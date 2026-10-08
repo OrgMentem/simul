@@ -8,6 +8,22 @@
 	background: var(--l1);
 }
 
+/* A settings row changes its setting on click, so it reads as a button too. */
+[data-role='agent-radar.setting'] {
+	cursor: pointer;
+	border-radius: 6px;
+	padding: 6px 8px;
+}
+
+[data-role='agent-radar.setting']:hover {
+	background: var(--l1);
+}
+
+/* The Settings / Done badge in the dock is a button. */
+.sf-dock .sf-badge.sf-act {
+	cursor: pointer;
+}
+
 /* A waiting agent's ring is thicker and takes the warning color, like its
    badge. It stays a ring: in light themes the working pulse is amber too. */
 .sf-agent[data-role='agent-radar.row'].st-pending .sf-agent-g .hollow {

@@ -154,36 +154,63 @@ function radar.sort(agents: { Agent })
 	end)
 end
 
--- The waiting agent to show next: the one after `focused` in waiting order
--- (longest waiting first), wrapping around, or the first when `focused` is not
--- a waiting agent. Nil when no agent waits.
-function radar.next_waiting(agents: { Agent }, focused: number?): Agent?
-	local waiting: { Agent } = {}
+-- The agent in `state` to show next: the one after `focused` in roster order
+-- (longest waiting first, most recently idle first), wrapping around, or the
+-- first when `focused` is not such an agent. Nil when no agent is in `state`.
+function radar.next_agent(agents: { Agent }, state: string, focused: number?): Agent?
+	local matching: { Agent } = {}
 	for _, agent in agents do
-		if agent.state == "waiting_input" then
-			table.insert(waiting, agent)
+		if agent.state == state then
+			table.insert(matching, agent)
 		end
 	end
-	if #waiting == 0 then
+	if #matching == 0 then
 		return nil
 	end
-	radar.sort(waiting)
-	for i, agent in waiting do
+	radar.sort(matching)
+	for i, agent in matching do
 		if agent.pane == focused then
-			return waiting[i % #waiting + 1]
+			return matching[i % #matching + 1]
 		end
 	end
-	return waiting[1]
+	return matching[1]
+end
+
+-- Waiting agents that have waited `limit` seconds or more and still need a
+-- reminder: one per waiting spell, never for the focused pane. `reminded`
+-- maps a pane to the `since` of the spell it was reminded of (or that was
+-- already overdue when the radar started). Returns the agents to remind and
+-- the map for the next poll, which keeps only panes that still wait.
+function radar.reminders(
+	agents: { Agent },
+	now: number,
+	limit: number,
+	reminded: { [number]: number }
+): ({ Agent }, { [number]: number })
+	local due: { Agent } = {}
+	local out: { [number]: number } = {}
+	for _, agent in agents do
+		if agent.state == "waiting_input" then
+			if reminded[agent.pane] == agent.since then
+				out[agent.pane] = agent.since
+			elseif limit > 0 and now - agent.since >= limit and not agent.focused then
+				table.insert(due, agent)
+				out[agent.pane] = agent.since
+			end
+		end
+	end
+	return due, out
 end
 
 -- The toast for agents that changed the same way in one poll (`kind` is
--- "waiting" or "finished"): one agent is named with its project as the
--- detail; several are counted and named in the detail.
+-- "waiting", "finished" or "reminder"): one agent is named with its project as
+-- the detail; several are counted and named in the detail.
 function radar.notice(kind: string, agents: { Agent }): (string, string?)
 	if #agents == 1 then
 		local agent = agents[1]
 		local text = if kind == "waiting"
 			then agent.name .. " is waiting for input"
+			elseif kind == "reminder" then agent.name .. " is still waiting for input"
 			else agent.name .. " finished"
 		return text, if agent.project ~= "" then agent.project else nil
 	end
@@ -193,8 +220,78 @@ function radar.notice(kind: string, agents: { Agent }): (string, string?)
 	end
 	local text = if kind == "waiting"
 		then string.format("%d agents are waiting for input", #agents)
+		elseif kind == "reminder" then string.format("%d agents are still waiting for input", #agents)
 		else string.format("%d agents finished", #agents)
 	return text, radar.clip(table.concat(names, ", "), 120)
+end
+
+-- User settings, shared by every window through `tern.kv`.
+export type Settings = {
+	-- Toast when an agent starts waiting for input.
+	toast_waiting: boolean,
+	-- Toast when an agent finishes a turn that Tern did not announce.
+	toast_finished: boolean,
+	-- Remind once when an agent has waited this many minutes; 0 is off.
+	remind: number,
+	-- Show the idle count in the status line.
+	show_idle: boolean,
+}
+
+-- The reminder delays a click on the setting steps through, in minutes.
+radar.REMIND_STEPS = { 0, 5, 10, 30 }
+
+-- Settings from what `tern.kv` holds: known keys of the right type, else the
+-- defaults.
+function radar.settings(raw: any): Settings
+	local out: Settings = { toast_waiting = true, toast_finished = true, remind = 10, show_idle = true }
+	if type(raw) ~= "table" then
+		return out
+	end
+	if type(raw.toast_waiting) == "boolean" then
+		out.toast_waiting = raw.toast_waiting
+	end
+	if type(raw.toast_finished) == "boolean" then
+		out.toast_finished = raw.toast_finished
+	end
+	if type(raw.remind) == "number" and table.find(radar.REMIND_STEPS, raw.remind) then
+		out.remind = raw.remind
+	end
+	if type(raw.show_idle) == "boolean" then
+		out.show_idle = raw.show_idle
+	end
+	return out
+end
+
+-- `settings` with `name` flipped, or for `remind` moved to the next step.
+-- Unknown names change nothing.
+function radar.toggle(settings: Settings, name: string): Settings
+	local out = table.clone(settings)
+	if name == "toast_waiting" then
+		out.toast_waiting = not settings.toast_waiting
+	elseif name == "toast_finished" then
+		out.toast_finished = not settings.toast_finished
+	elseif name == "show_idle" then
+		out.show_idle = not settings.show_idle
+	elseif name == "remind" then
+		local steps = radar.REMIND_STEPS
+		local i = table.find(steps, settings.remind) or 0
+		out.remind = steps[i % #steps + 1]
+	end
+	return out
+end
+
+-- The roster's group heading for a state.
+function radar.group(state: string): string
+	if state == "waiting_input" then
+		return "Waiting for input"
+	elseif state == "working" then
+		return "Working"
+	elseif state == "idle" then
+		return "Idle"
+	elseif state == "exited" then
+		return "Exited"
+	end
+	return "Other"
 end
 
 -- Both separators count, so Windows paths (`C:\work\repo`) split too.

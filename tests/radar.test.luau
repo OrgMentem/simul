@@ -98,16 +98,61 @@ do
 	check("track drops the unlisted pane once stale", later["8"] == nil)
 end
 
--- next_waiting: longest-waiting first, cycles from the focused agent, wraps.
+-- next_agent: waiting longest first, idle most recent first; cycles from the
+-- focused agent and wraps.
 do
 	local list = { agent(10, "working", 0), agent(11, "waiting_input", 30), agent(12, "waiting_input", 10), agent(13, "waiting_input", 20) }
-	local first = radar.next_waiting(list, 10)
+	local first = radar.next_agent(list, "waiting_input", 10)
 	check("next from a non-waiting pane is the longest waiting", first ~= nil and first.pane == 12)
-	local second = radar.next_waiting(list, 12)
+	local second = radar.next_agent(list, "waiting_input", 12)
 	check("next from a waiting pane is the one after it", second ~= nil and second.pane == 13)
-	local wrap = radar.next_waiting(list, 11)
+	local wrap = radar.next_agent(list, "waiting_input", 11)
 	check("next wraps to the longest waiting", wrap ~= nil and wrap.pane == 12)
-	check("no waiting agent gives nil", radar.next_waiting({ agent(1, "idle", 0) }, nil) == nil)
+	check("no waiting agent gives nil", radar.next_agent({ agent(1, "idle", 0) }, "waiting_input", nil) == nil)
+	local idle = { agent(1, "idle", 5), agent(2, "idle", 9), agent(3, "working", 1) }
+	local recent = radar.next_agent(idle, "idle", 3)
+	check("next idle starts with the most recently finished", recent ~= nil and recent.pane == 2)
+	local older = radar.next_agent(idle, "idle", 2)
+	check("next idle then goes to the older one", older ~= nil and older.pane == 1)
+end
+
+-- reminders: once per waiting spell, after the limit, never when focused or off.
+do
+	local list = {
+		agent(1, "waiting_input", 100), -- waited 600 s: due
+		agent(2, "waiting_input", 650), -- waited 50 s: not yet
+		agent(3, "waiting_input", 100, { focused = true }), -- looking at it
+		agent(4, "waiting_input", 100), -- already reminded of this spell
+		agent(5, "idle", 100), -- not waiting
+	}
+	local due, map = radar.reminders(list, 700, 300, { [4] = 100, [5] = 100, [6] = 1 })
+	local got = {}
+	for _, a in due do
+		table.insert(got, a.pane)
+	end
+	local text = table.concat(got, ",")
+	check("reminds only an overdue, unfocused, unreminded wait", text == "1", text)
+	check("reminder map keeps reminded waits", map[1] == 100 and map[4] == 100)
+	check("reminder map drops panes that stopped waiting", map[5] == nil and map[6] == nil and map[2] == nil)
+	local again = radar.reminders(list, 1000, 300, map)
+	check("a reminded wait is not reminded again", #again == 1 and again[1].pane == 2)
+	local new_spell = radar.reminders({ agent(1, "waiting_input", 750) }, 1100, 300, map)
+	check("a new wait of the same pane is reminded", #new_spell == 1)
+	local off = radar.reminders(list, 700, 0, {})
+	check("limit 0 reminds nobody", #off == 0)
+end
+
+-- settings: defaults, type checks, toggles and the remind steps.
+do
+	local d = radar.settings(nil)
+	check("settings default", d.toast_waiting and d.toast_finished and d.remind == 10 and d.show_idle)
+	local s = radar.settings({ toast_waiting = false, remind = 7, show_idle = "no" })
+	check("settings keep valid values and drop invalid ones", not s.toast_waiting and s.remind == 10 and s.show_idle)
+	local t = radar.toggle(d, "toast_finished")
+	check("toggle flips one setting and leaves the input", not t.toast_finished and d.toast_finished)
+	local r = radar.toggle(radar.toggle(d, "remind"), "remind")
+	check("remind steps 10 -> 30 -> off", radar.toggle(d, "remind").remind == 30 and r.remind == 0)
+	check("unknown setting changes nothing", radar.toggle(d, "bogus").remind == 10)
 end
 
 -- sort: waiting, working, idle, exited, unknown; waiting and working longest

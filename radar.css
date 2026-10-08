@@ -1,0 +1,51 @@
+/* Agent Radar roster rows. A row opens its agent on click, so it reads as a button. */
+.sf-agent[data-role='agent-radar.row'] > .sf-agent-row {
+	cursor: pointer;
+	border-radius: 6px;
+}
+
+.sf-agent[data-role='agent-radar.row']:hover > .sf-agent-row {
+	background: var(--l1);
+}
+
+/* A waiting agent's ring is thicker and takes the warning color, like its
+   badge. It stays a ring: in light themes the working pulse is amber too. */
+.sf-agent[data-role='agent-radar.row'].st-pending .sf-agent-g .hollow {
+	box-shadow: inset 0 0 0 2px var(--warn);
+}
+
+/* In a narrow pane the last message gives way first; the name keeps its
+   width up to a cap; the badges and the time stay whole. */
+.sf-agent[data-role='agent-radar.row'] .sf-agent-name {
+	max-width: 45%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sf-agent[data-role='agent-radar.row'] .sf-badge,
+.sf-agent[data-role='agent-radar.row'] .sf-agent-stats {
+	flex-shrink: 0;
+}
+
+/* Below this width the last message and the model chip only crowd the row. */
+@media (max-width: 760px) {
+	.sf-agent[data-role='agent-radar.row'] .sf-agent-task,
+	.sf-agent[data-role='agent-radar.row'] .sf-agent-stats .model {
+		display: none;
+	}
+}
+
+/* The working, waiting and idle segments read as one item: 2 working · 1 waiting · 1 idle. */
+#statusline .sl-plugin[data-plugin='agent-radar'] + .sl-plugin[data-plugin='agent-radar']::before {
+	content: '·';
+	margin-right: 5px;
+	color: var(--t4);
+}
+
+/* The empty roster's mark. */
+[data-role='agent-radar.empty'] .sf-icon,
+[data-role='agent-radar.empty'] .sf-icon .ico {
+	width: 28px;
+	height: 28px;
+}

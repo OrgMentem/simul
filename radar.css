@@ -1,10 +1,10 @@
 /* Agent Radar roster rows. A row opens its agent on click, so it reads as a button. */
-.sf-agent[data-role='agent-radar.row'] > .sf-agent-row {
+.sf-agent[data-role~='agent-radar.row'] > .sf-agent-row {
 	cursor: pointer;
 	border-radius: 6px;
 }
 
-.sf-agent[data-role='agent-radar.row']:hover > .sf-agent-row {
+.sf-agent[data-role~='agent-radar.row']:hover > .sf-agent-row {
 	background: var(--l1);
 }
 
@@ -26,28 +26,75 @@
 
 /* A waiting agent's ring is thicker and takes the warning color, like its
    badge. It stays a ring: in light themes the working pulse is amber too. */
-.sf-agent[data-role='agent-radar.row'].st-pending .sf-agent-g .hollow {
+.sf-agent[data-role~='agent-radar.row'].st-pending .sf-agent-g .hollow {
 	box-shadow: inset 0 0 0 2px var(--warn);
 }
 
 /* In a narrow pane the last message gives way first; the name keeps its
    width up to a cap; the badges and the time stay whole. */
-.sf-agent[data-role='agent-radar.row'] .sf-agent-name {
+.sf-agent[data-role~='agent-radar.row'] .sf-agent-name {
 	max-width: 45%;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.sf-agent[data-role='agent-radar.row'] .sf-badge,
-.sf-agent[data-role='agent-radar.row'] .sf-agent-stats {
+.sf-agent[data-role~='agent-radar.row'] .sf-badge,
+.sf-agent[data-role~='agent-radar.row'] .sf-agent-stats {
 	flex-shrink: 0;
 }
 
-/* Below this width the last message and the model chip only crowd the row. */
+/* omp's context meter is Tern's own bar with the percentage after it (the
+   bar's aria-valuenow). Tern tints the bar only at 75% and 90%; window.luau adds
+   a second role word at 50% (ctx-warn) and at 85% (ctx-bad, where omp compacts
+   by itself), and these rules color the bar and the number to match. */
+.sf-agent[data-role~='agent-radar.row'] .sf-agent-meter {
+	position: relative;
+	overflow: visible;
+	margin-right: 32px;
+}
+
+.sf-agent[data-role~='agent-radar.row'] .sf-agent-meter::after {
+	content: attr(aria-valuenow) '%';
+	position: absolute;
+	left: calc(100% + 6px);
+	top: 50%;
+	transform: translateY(-50%);
+	font-size: 11px;
+	line-height: 14px;
+	white-space: nowrap;
+	color: var(--t3);
+}
+
+.sf-agent[data-role~='agent-radar.ctx-warn'] .sf-agent-meter .fill {
+	background: var(--warn);
+}
+
+.sf-agent[data-role~='agent-radar.ctx-bad'] .sf-agent-meter .fill {
+	background: var(--bad);
+}
+
+.sf-agent[data-role~='agent-radar.ctx-warn'] .sf-agent-meter::after {
+	color: var(--warn);
+}
+
+.sf-agent[data-role~='agent-radar.ctx-bad'] .sf-agent-meter::after {
+	color: var(--bad);
+}
+
+/* Below this width the last message, the model chip and the percentage only
+   crowd the row; the bar stays. */
 @media (max-width: 760px) {
-	.sf-agent[data-role='agent-radar.row'] .sf-agent-task,
-	.sf-agent[data-role='agent-radar.row'] .sf-agent-stats .model {
+	.sf-agent[data-role~='agent-radar.row'] .sf-agent-task,
+	.sf-agent[data-role~='agent-radar.row'] .sf-agent-stats .model {
+		display: none;
+	}
+
+	.sf-agent[data-role~='agent-radar.row'] .sf-agent-meter {
+		margin-right: 0;
+	}
+
+	.sf-agent[data-role~='agent-radar.row'] .sf-agent-meter::after {
 		display: none;
 	}
 }

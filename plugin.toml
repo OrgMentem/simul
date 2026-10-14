@@ -1,8 +1,8 @@
 schema = 1
 id = "agent-radar"
 name = "Agent Radar"
-version = "0.3.0"
-description = "Counts working, waiting and idle agents in the status line, toasts when one needs you, and jumps to the next waiting agent."
+version = "0.4.0"
+description = "Counts working, waiting and idle agents in the status line, toasts and sounds once when one needs you, and jumps to the next agent that needs you."
 icon = "app-omp"
 window = "window.luau"
 styles = ["radar.css"]

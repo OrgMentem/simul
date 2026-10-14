@@ -1,14 +1,18 @@
 --!strict
--- Agent Radar, window half. Every second it reads `cx.agents:list()` and:
---   * keeps status line segments with how many agents work, wait and idle;
---   * toasts when an agent starts waiting for input, when one finishes a turn
---     that Tern did not announce itself, and once when one has waited long;
---   * keeps the Agent Radar canvas (the roster, or its settings) up to date.
--- Commands: "Show Agent Radar" opens the roster, "Jump to next agent waiting
--- for input" (cmd+alt+j) and "Jump to next idle agent" cycle through agents,
--- "Jump back" (cmd+alt+shift+j) returns to the pane shown before the last
--- jump, and "Agent Radar settings" opens the settings. A click on a roster row
--- focuses that agent.
+-- Agent Radar, window half. It has two sources:
+--   * Tern's `agent_finished` event: a turn that ends gets its toast at once;
+--   * a poll of `cx.agents:list()` every second, for what no event reports:
+--     the waiting state (a toast when an agent starts waiting, and one
+--     reminder when it keeps waiting) and the counts in the status line.
+-- Either way a notice shows in one window only: the window that wins the claim
+-- in `tern.kv` (see `claim`) toasts it and plays the sound. The poll also keeps
+-- the Agent Radar canvas (the roster, or its settings) up to date.
+-- Commands: "Show Agent Radar" opens the roster, "Jump to next agent that needs
+-- you" (cmd+alt+j) goes to a waiting agent, then to one that finished while you
+-- were away, "Jump to next agent waiting for input" and "Jump to next idle
+-- agent" cycle through one state, "Jump back" (cmd+alt+shift+j) returns to the
+-- pane shown before the last jump, and "Agent Radar settings" opens the
+-- settings. A click on a roster row focuses that agent.
 
 local radar = require("./radar")
 
@@ -16,20 +20,33 @@ type Agent = radar.Agent
 
 local ID = tern.plugin.id
 local OPEN = "plugin." .. ID .. ".open"
-local NEXT = "plugin." .. ID .. ".next-waiting"
+local WAITING = "plugin." .. ID .. ".next-waiting"
 local TITLE = "Agent Radar"
-local ABOUT = "Every agent in Tern with its project, its state and how long it has been in that state, "
-	.. "and Agent Radar's settings. Clicking a row opens that agent; clicking a setting changes it. "
-	.. "Agent Radar only reads agent state; it never types into an agent."
+local ABOUT = "Every agent in Tern with its project, its state, how long it has been in that state "
+	.. "and, for omp, its model and context use, and Agent Radar's settings. Clicking a row opens that "
+	.. "agent; clicking a setting changes it. Agent Radar only reads agent state; it never types into an agent."
 local POLL_MS = 1000
 local SINCE_KEY = "since"
 local SETTINGS_KEY = "settings"
+local CLAIMS_KEY = "claims"
 local HOME = tern.getenv("HOME")
 local MOD = if tern.runtime.os == "macos" then "cmd" else "ctrl"
-local NEXT_KEY = MOD .. "+alt+j"
+local ATTENTION_KEY = MOD .. "+alt+j"
 local BACK_KEY = MOD .. "+alt+shift+j"
--- `role` of a roster row; radar.css styles it as a button.
+-- `role` of a roster row; radar.css styles it as a button. A row whose context
+-- is high adds a second role word, which radar.css turns into a warning or error
+-- meter: Tern's own meter only changes color at 75% and 90%.
 local ROW_ROLE = "agent-radar.row"
+local CONTEXT_ROLE: { [string]: string } = { warn = "agent-radar.ctx-warn", bad = "agent-radar.ctx-bad" }
+-- How often a pane's context is read again, and the most one poll spends on
+-- reading them, in milliseconds. Tern disables a hook that runs over 50 ms.
+local CONTEXT_EVERY_MS = 3000
+local CONTEXT_BUDGET_MS = 8
+-- The sound of a notice: macOS's Glass; on Linux the freedesktop theme's
+-- message sound, through the first of pw-play and paplay that exists.
+local SOUND_MACOS = "/System/Library/Sounds/Glass.aiff"
+local SOUND_LINUX = "/usr/share/sounds/freedesktop/stereo/message.oga"
+local LINUX_PLAYER = 'for p in pw-play paplay; do if command -v "$p" >/dev/null 2>&1; then exec "$p" "$1"; fi; done; exit 127'
 -- `role` of a settings row; radar.css styles it as a button too.
 local SETTING_ROLE = "agent-radar.setting"
 
@@ -52,15 +69,20 @@ local mode = "agents"
 -- State per pane at the last poll; nil until the first poll, which only
 -- records states and never toasts.
 local prev: { [number]: string }? = nil
--- Panes that finished at the last poll, toasted at this one unless Tern
--- announced them (see `radar.unannounced`).
-local finished: { number } = {}
 -- Waiting spells already reminded of (see `radar.reminders`).
 local reminded: { [number]: number } = {}
 -- Where the last jump left from, for "Jump back".
 local back: { pane: number, session: number? }? = nil
 -- Project name per working directory.
 local projects: { [string]: string } = {}
+-- omp's context per pane and when `tern.now()` it was read; `context` is nil
+-- for a pane that reports none, which is asked again like any other.
+local contexts: { [number]: { context: radar.Context?, at: number } } = {}
+-- This window's name in a claim. Windows that run at the same moment still
+-- differ in the milliseconds since they started and in the random part.
+local OWNER = string.format("%x.%x.%x", os.time(), math.floor(tern.now() * 1000), math.random(0, 0xffffff))
+-- Whether a failed sound was logged, so it logs once.
+local sound_warned = false
 -- The encoded view each owned canvas shows now, by pane.
 local shown: { [number]: string } = {}
 -- The status line segments, built by `poll` so the 4 ms formatter only returns
@@ -120,17 +142,7 @@ end
 -- The persisted entry times, shared by every window through `tern.kv`.
 local function load_since(): radar.Since
 	local ok, value = pcall(tern.kv.get, SINCE_KEY)
-	local out: radar.Since = {}
-	if ok and type(value) == "table" then
-		for key, entry in value do
-			if type(key) == "string" and type(entry) == "table"
-				and type(entry.state) == "string" and type(entry.at) == "number" then
-				local seen = if type(entry.seen) == "number" then entry.seen else entry.at
-				out[key] = { state = entry.state, at = entry.at, seen = seen }
-			end
-		end
-	end
-	return out
+	return radar.since(if ok then value else nil)
 end
 
 -- The shared settings and canvas mode, from `tern.kv`.
@@ -160,22 +172,37 @@ local function row(agent: Agent, now: number): Node
 	local badges = {}
 	if agent.state == "waiting_input" then
 		table.insert(badges, { text = "waiting for input", tone = "warning" })
+	elseif radar.unseen(agent) then
+		table.insert(badges, { text = "finished", tone = "success", title = "Finished a turn you have not looked at yet" })
 	end
 	local ms = math.max(0, now - agent.since) * 1000
+	-- `agent` counts `age` live only while running or pending and shows a
+	-- frozen `took` otherwise. Every poll sends both again from `since`.
+	local stats: { [string]: any } = if agent.state == "working" or agent.state == "waiting_input"
+		then { age = ms }
+		else { took = ms }
+	local role = ROW_ROLE
+	local context = agent.context
+	if context then
+		-- omp's own tooltip says how many tokens of how many; the percentage is
+		-- all this row can say without it.
+		stats.context = context.value
+		stats.contextLabel = context.title or string.format("Context %d%%", radar.percent(context.value))
+		local level = CONTEXT_ROLE[radar.context_level(context.value)]
+		if level then
+			role = role .. " " .. level
+		end
+	end
 	return tern.ui.node("agent", {
 		key = "a" .. tostring(agent.pane),
-		role = ROW_ROLE,
+		role = role,
 		name = agent.name,
 		agent = if agent.project ~= "" then agent.project else nil,
 		badges = badges,
 		task = if agent.last_message then radar.clip(agent.last_message, 200) else nil,
 		status = ROW_STATUS[agent.state] or "parked",
 		model = agent.model,
-		-- `agent` counts `age` live only while running or pending and shows a
-		-- frozen `took` otherwise. Every poll sends both again from `since`.
-		stats = if agent.state == "working" or agent.state == "waiting_input"
-			then { age = ms }
-			else { took = ms },
+		stats = stats,
 		title = radar.tilde(agent.cwd, HOME),
 		-- Pane ids can differ between windows and the canvas is shared, so the
 		-- click also carries the directory to check the pane against.
@@ -189,7 +216,7 @@ local function empty(): Node
 		tern.ui.node("spacer", { size = "lg" }),
 		tern.ui.node("icon", { name = "app-omp", tone = "muted" }),
 		tern.ui.text({ tern.ui.span("No agents are running") }),
-		tern.ui.text({ tern.ui.span("Start omp in any pane and it shows up here.", "muted") }),
+		tern.ui.text({ tern.ui.span("Start an agent block in any pane and it shows up here.", "muted") }),
 	})
 end
 
@@ -249,7 +276,7 @@ local function settings_view(): Node
 		setting("toast_waiting", "Toast when an agent waits for input",
 			"Names the agent and its project. Never for the pane you are looking at.",
 			on_off(s.toast_waiting), s.toast_waiting),
-		setting("toast_finished", "Toast when an agent finishes a turn",
+		setting("toast_finished", "Toast when an agent finishes or fails a turn",
 			"Only when Tern did not announce the turn itself.",
 			on_off(s.toast_finished), s.toast_finished),
 		setting("remind", "Remind me when an agent keeps waiting",
@@ -258,6 +285,9 @@ local function settings_view(): Node
 		setting("show_idle", "Show the idle count in the status line",
 			"Working and waiting counts always show while an agent is open.",
 			on_off(s.show_idle), s.show_idle),
+		setting("sound", "Sound when an agent needs you",
+			"Plays with each notice: Glass on macOS, pw-play or paplay on Linux. One window plays it.",
+			on_off(s.sound), s.sound),
 	})
 end
 
@@ -278,8 +308,8 @@ local function dock(): Node
 	end
 	table.insert(parts, tern.ui.node("row", { grow = 1 }, {}))
 	table.insert(parts, tern.ui.node("row", { gap = "sm", basis = "content" }, {
-		tern.ui.node("kbd", { keys = string.split(NEXT_KEY, "+") }),
-		line("next waiting", "muted"),
+		tern.ui.node("kbd", { keys = string.split(ATTENTION_KEY, "+") }),
+		line("next needing you", "muted"),
 		tern.ui.node("kbd", { keys = string.split(BACK_KEY, "+") }),
 		line("back", "muted"),
 	}))
@@ -345,7 +375,7 @@ local function status_segments(c: radar.Counts): { StatusSegment }?
 		{
 			text = string.format("%d waiting", c.waiting),
 			tone = if c.waiting > 0 then "warn" else "muted",
-			command = if c.waiting > 0 then NEXT else OPEN,
+			command = if c.waiting > 0 then WAITING else OPEN,
 		},
 	}
 	if settings.show_idle then
@@ -365,79 +395,190 @@ local function refresh_segments()
 	end
 end
 
+-- Notices
+
+-- Plays the notice sound, if this system has one. Fire and forget: the player
+-- runs on its own; a failure is logged once.
+local function play_sound()
+	local argv: { string }
+	if tern.runtime.os == "macos" then
+		argv = { "afplay", SOUND_MACOS }
+	elseif tern.runtime.os == "linux" then
+		argv = { "sh", "-c", LINUX_PLAYER, "agent-radar", SOUND_LINUX }
+	else
+		return
+	end
+	local function done(result: ProcessResult)
+		if result.status ~= 0 and not sound_warned then
+			sound_warned = true
+			tern.log.warn("agent-radar sound failed", argv[1], result.status, result.stderr)
+		end
+	end
+	local ok, err = pcall(function()
+		tern.process.run(argv, { timeout_ms = 10000 }, done)
+	end)
+	if not ok and not sound_warned then
+		sound_warned = true
+		tern.log.warn("agent-radar sound failed", tostring(err))
+	end
+end
+
+-- Claims the notice of one transition for this window, through `tern.kv`,
+-- which every window shares. Every window sees a wait, a reminder and a finish
+-- and would toast it; the one that wins the claim does, the others stay quiet.
+-- `tern.kv` has no compare-and-set, so a claim is read back after it is stored:
+-- a window that another overwrote at the same moment backs off. When the store
+-- cannot be read or written, the answer is yes: a repeated toast beats none.
+local function claim(pane: number, kind: string, began: number): boolean
+	local ok, raw = pcall(tern.kv.get, CLAIMS_KEY)
+	if not ok then
+		return true
+	end
+	local won, claims = radar.claim(radar.claims(raw), pane, kind, began, os.time(), OWNER)
+	if not won then
+		return false
+	end
+	if not pcall(tern.kv.set, CLAIMS_KEY, claims) then
+		return true
+	end
+	local ok_back, back = pcall(tern.kv.get, CLAIMS_KEY)
+	return not ok_back or radar.holds(radar.claims(back), pane, kind, began, OWNER)
+end
+
+-- Announces `due` agents that share one kind of notice: claims each one's
+-- transition (it began at its `since`), then toasts the ones this window won,
+-- as one toast, when `toast` is on, and plays the sound once when it is on.
+-- The claim does not depend on the settings, which every window shares.
+local function announce(cx: WindowCx, kind: string, due: { Agent }, toast: boolean)
+	local mine: { Agent } = {}
+	for _, agent in due do
+		if claim(agent.pane, kind, agent.since) then
+			table.insert(mine, agent)
+		end
+	end
+	if #mine == 0 then
+		return
+	end
+	if toast then
+		cx:toast(radar.level(kind), radar.notice(kind, mine))
+	end
+	if settings.sound then
+		play_sound()
+	end
+end
+
+-- Context
+
+-- Reads omp's context meter of each listed pane that is due, within a small
+-- time budget, and drops the panes that are gone. omp's composer sits in its
+-- dock region; the node is found by its role, so a pane without omp's composer
+-- reads nothing and the row shows no meter.
+local function refresh_contexts(cx: WindowCx, list: { Agent })
+	local started = tern.now()
+	local live: { [number]: boolean } = {}
+	for _, agent in list do
+		if agent.state ~= "exited" then
+			live[agent.pane] = true
+			local held = contexts[agent.pane]
+			if (held == nil or started - held.at >= CONTEXT_EVERY_MS) and tern.now() - started < CONTEXT_BUDGET_MS then
+				local ok, tree = pcall(function()
+					return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+				end)
+				held = { context = if ok then radar.context(tree) else nil, at = started }
+				contexts[agent.pane] = held
+			end
+			agent.context = if held then held.context else nil
+		end
+	end
+	for pane in contexts do
+		if not live[pane] then
+			contexts[pane] = nil
+		end
+	end
+end
+
 -- Polling
+
+-- The agent behind one `cx.agents:list()` row. `since` is when it entered its
+-- state; `from` and `looked` are what the shared map holds for that spell. The
+-- fields after `last_message` are not in the SDK types: this build reports
+-- them for every pane (`focused`, `alert`, `title`, `session`).
+local function make_agent(
+	cx: WindowCx,
+	item: AgentBlock,
+	locals: { [number]: boolean }?,
+	since: number,
+	from: string?,
+	looked: boolean?
+): Agent
+	local extra = item :: any
+	local cwd = str(item.cwd) or ""
+	local project = project_of(cwd, locals == nil or locals[item.pane] == true)
+	local title = str(extra.title)
+	if title == nil then
+		local info = cx.session:pane(item.pane)
+		title = if info then str(info.title) else nil
+	end
+	return {
+		pane = item.pane,
+		state = str(item.state) or "unknown",
+		name = radar.name(title, str(item.command) or str(extra.program), project, item.pane),
+		project = project,
+		cwd = cwd,
+		model = str(item.model),
+		session = if type(extra.session) == "number" then extra.session else nil,
+		since = since,
+		from = from,
+		looked = looked,
+		last_message = str(item.last_message),
+		focused = extra.focused == true,
+		alert = extra.alert == true,
+	}
+end
 
 local function poll(cx: WindowCx)
 	load_shared()
 	local rows = cx.agents:list()
-	local states: { { pane: number, state: string } } = {}
+	local now = os.time()
+	local states: { { pane: number, state: string, focused: boolean } } = {}
 	for _, item in rows do
-		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown" })
+		local extra = item :: any
+		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true })
 	end
-	local since, changed = radar.track(load_since(), states, os.time())
+	local times, changed = radar.track(load_since(), states, now)
 	if changed then
-		tern.kv.set(SINCE_KEY, since)
+		tern.kv.set(SINCE_KEY, times)
 	end
 
 	local list: { Agent } = {}
 	local locals = local_panes(cx)
-	for i, item in rows do
-		local extra = item :: any -- this build also reports title, session, focused and alert
-		local cwd = str(item.cwd) or ""
-		local project = project_of(cwd, locals == nil or locals[item.pane] == true)
-		local name = str(extra.title)
-		if name == nil then
-			local info = cx.session:pane(item.pane)
-			name = if info then str(info.title) else nil
-		end
-		table.insert(list, {
-			pane = item.pane,
-			state = states[i].state,
-			name = name or (if project ~= "" then project else "Agent " .. tostring(item.pane)),
-			project = project,
-			cwd = cwd,
-			model = str(item.model),
-			session = if type(extra.session) == "number" then extra.session else nil,
-			since = since[tostring(item.pane)].at,
-			last_message = str(item.last_message),
-			focused = extra.focused == true,
-			alert = extra.alert == true,
-		})
+	for _, item in rows do
+		local entry = times[tostring(item.pane)]
+		table.insert(list, make_agent(cx, item, locals, entry.at, entry.from, entry.looked))
 	end
 	radar.sort(list)
+	refresh_contexts(cx, list)
 	agents = list
 
 	if prev ~= nil then
-		-- Tern shows one toast at a time, so each kind of change becomes one
-		-- toast, and waiting goes last to stay up.
-		local done = radar.unannounced(finished, list)
-		if #done > 0 and settings.toast_finished then
-			cx:toast("success", radar.notice("finished", done))
-		end
-		finished = {}
+		-- Tern shows one toast at a time, so each kind of notice becomes one
+		-- toast, and waiting goes last to stay up. A finished turn is not here:
+		-- its event announces it.
 		local due
-		due, reminded = radar.reminders(list, os.time(), settings.remind * 60, reminded)
+		due, reminded = radar.reminders(list, now, settings.remind * 60, reminded)
 		if #due > 0 then
-			cx:toast("info", radar.notice("reminder", due))
+			announce(cx, "reminder", due, true)
 		end
-		local waiting: { Agent } = {}
-		for _, change in radar.changes(prev, list) do
-			local agent = find(change.pane)
-			if change.kind == "finished" then
-				table.insert(finished, change.pane)
-			elseif agent then
-				table.insert(waiting, agent)
-			end
-		end
-		if #waiting > 0 and settings.toast_waiting then
-			cx:toast("info", radar.notice("waiting", waiting))
+		local waiting = radar.newly_waiting(prev, list)
+		if #waiting > 0 then
+			announce(cx, "waiting", waiting, settings.toast_waiting)
 		end
 	else
 		-- Waits that were already long when the radar started get no reminder.
 		reminded = {}
 		for _, agent in list do
 			if agent.state == "waiting_input" and settings.remind > 0
-				and os.time() - agent.since >= settings.remind * 60 then
+				and now - agent.since >= settings.remind * 60 then
 				reminded[agent.pane] = agent.since
 			end
 		end
@@ -565,6 +706,29 @@ local function jump(cx: WindowCx, state: string, none: string)
 	reveal(cx, target.pane, target.session)
 end
 
+-- Focuses the agent that needs the user next: a waiting agent (longest wait
+-- first), then one that finished a turn nobody has looked at (most recent
+-- first), cycling from the focused pane. Toasts "All agents clear" when none
+-- does. A failed poll toasts its own error and leaves the jump undone: the
+-- list is stale then, and "clear" would be a guess.
+local function jump_attention(cx: WindowCx)
+	safe_poll(cx)
+	if last_error then
+		return
+	end
+	local focused = cx.session:focused()
+	local target = radar.next_attention(agents, focused)
+	if target == nil then
+		cx:toast("success", "All agents clear")
+		return
+	end
+	if target.pane == focused then
+		cx:toast("info", target.name .. " is the only agent that needs you")
+		return
+	end
+	reveal(cx, target.pane, target.session)
+end
+
 -- Commands
 
 tern.command({
@@ -588,10 +752,17 @@ tern.command({
 })
 
 tern.command({
+	id = "next-attention",
+	title = "Jump to next agent that needs you",
+	icon = "bell",
+	keys = { ATTENTION_KEY },
+	run = jump_attention,
+})
+
+tern.command({
 	id = "next-waiting",
 	title = "Jump to next agent waiting for input",
 	icon = "bell",
-	keys = { NEXT_KEY },
 	run = function(cx: WindowCx)
 		jump(cx, "waiting_input", "No agent is waiting for input")
 	end,
@@ -654,6 +825,33 @@ local function open_row(cx: WindowCx, value: string)
 	end
 	reveal(cx, agent.pane, agent.session)
 end
+
+-- A turn that ends is announced from its event, as it happens. Only `done` and
+-- `failed` are turns: `exited` and `closed` are the pane going away, which
+-- Tern announces itself. The notice follows `radar.finish_kind`. Tern raises
+-- its own alert before it sends the event, so the alert is already in the list
+-- here; no second look is needed.
+tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
+	if ev.result ~= "done" and ev.result ~= "failed" then
+		return
+	end
+	load_shared()
+	if not (settings.toast_finished or settings.sound) then
+		return
+	end
+	for _, item in cx.agents:list() do
+		if item.pane == ev.pane then
+			-- The turn ended now, unless a poll already saw the pane idle.
+			local began = radar.began(load_since(), ev.pane, "idle", os.time())
+			local agent = make_agent(cx, item, local_panes(cx), began, nil, nil)
+			local kind = radar.finish_kind(ev.result, agent)
+			if kind then
+				announce(cx, kind, { agent }, settings.toast_finished)
+			end
+			return
+		end
+	end
+end)
 
 tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean?
 	local value = ev.value or ""

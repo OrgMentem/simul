@@ -205,12 +205,13 @@ When no window is left the host half writes `"live":false` so the bar hides.
 - **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
   `sketchybar/plugins/agent_radar.sh`): one item, left of the notch
   (`position=q`, the left-of-notch slot of the fork this was built on; use
-  `left` or `right` on stock SketchyBar), a vertical line and the project name of
-  the queue head, cut to 12 characters, with no count. The line **drains** with
-  the remaining fraction of the lifetime. Amber while the cache is warm or
-  unknown; red with the minutes left in the last quarter; grey with a dimmed name
-  once cold. It hides when the queue is empty, the file is stale or missing, or
-  Tern is the frontmost app (you are looking at it). A click does what the hotkey
+  `left` or `right` on stock SketchyBar): the project name of the queue head,
+  cut to 12 characters, then a vertical line hard against the notch, with no
+  count. The line **drains** with the remaining fraction of the lifetime. Amber
+  while the cache is warm or unknown; red with the minutes left in the last
+  quarter; grey with a dimmed name once cold. It hides only when the queue is
+  empty or the file is stale or missing. It stays while Tern is frontmost, so it
+  never moves under your eyes. A click does what the hotkey
   does. Copy both scripts next to your other items and plugins, source the item
   script from `sketchybarrc`, and have `jq` installed. The item uses
   `updates=on`, because a hidden `when_shown` item never runs again. It tells

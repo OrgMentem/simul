@@ -86,6 +86,10 @@ local prev: { [number]: string }? = nil
 local exporting = false
 local exported_key: string? = nil
 local exported_dir = ""
+-- When this window last wrote the file. It writes at least every
+-- HEARTBEAT_S, so a reader can tell a stopped window from a quiet queue.
+local exported_at = -math.huge
+local HEARTBEAT_S = 60
 local export_warned = false
 local channel = publish.channel()
 -- What this window last told the host about its omp agents (`report_omp`).
@@ -671,8 +675,8 @@ local function export_step(now: number)
 	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
 		exported_key = nil
 	end
-	if key ~= exported_key then
-		exported_key, exported_dir = key, dir
+	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
+		exported_key, exported_dir, exported_at = key, dir, now
 		write_export(dir, head, true, now)
 	end
 end
@@ -731,9 +735,19 @@ end
 
 -- Polls. A failure is logged, toasted once until a poll succeeds or fails
 -- differently, and shown in the roster's dock while it lasts.
+local SLOW_POLL_MS = 30
+local slow_logged = -math.huge
+
 local function safe_poll(cx: WindowCx)
-	last_poll = tern.now()
+	local started = tern.now()
+	last_poll = started
 	local ok, err = pcall(poll, cx)
+	local took = tern.now() - started
+	if took >= SLOW_POLL_MS and started - slow_logged >= 60000 then
+		-- A call past 50 ms disables its hook; this says how close polls come.
+		slow_logged = started
+		tern.log.warn("agent-radar poll slow", string.format("%d ms", took))
+	end
 	if ok then
 		return
 	end
@@ -749,10 +763,13 @@ local function safe_poll(cx: WindowCx)
 	pcall(update_canvases, cx)
 end
 
--- Two drivers poll, each skipping a tick the other just ran. Tern disables a
+-- Several drivers poll, each skipping a tick another just ran. Tern disables a
 -- hook for the rest of the VM's life after one call runs over its budget (a
--- stalled UI thread is enough), and timers and awaits are separate hooks: if
--- one driver is disabled, the other keeps the radar alive.
+-- stalled UI thread is enough), and timers, awaits and each event are separate
+-- hooks. The timer and the sleep loop keep the pace; the window events bring
+-- the radar back after both loops were disabled, the first time you use the
+-- window. The export's heartbeat stops with the loops, so the bar item hides
+-- rather than show a frozen head.
 local function poll_if_due(cx: WindowCx?)
 	if cx and tern.now() - last_poll >= POLL_MS - 100 then
 		safe_poll(cx)
@@ -767,6 +784,12 @@ end
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	tern.sleep(POLL_MS):next(sleep_loop)
 	poll_if_due(cx)
+end
+
+for _, name in { "focus", "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "command_finished" } do
+	tern.on(name, function(_ev: any, cx: WindowCx)
+		poll_if_due(cx)
+	end)
 end
 
 -- Shows `pane`, switching to its session first when it lives in another one,

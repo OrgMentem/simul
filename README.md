@@ -197,10 +197,12 @@ overrides it), schema 1:
 ```
 
 `head` is null when nothing needs you. `deadline` and `ttl` are null while the
-lifetime is unknown. The file is replaced atomically, and rewritten, followed by
-`sketchybar --trigger agent_radar_changed`, only when the head, its state or its
-deadline changes, never as time passes: readers compute colours from `deadline`.
-When no window is left the host half writes `"live":false` so the bar hides.
+lifetime is unknown. The file is replaced atomically, followed by
+`sketchybar --trigger agent_radar_changed`, when the head, its state or its
+deadline changes, and at least once a minute as a heartbeat: readers compute
+colours from `deadline`, and treat a file whose `at` is over 3 minutes old as
+stale (its window stopped polling). When no window is left the host half writes
+`"live":false` so the bar hides.
 
 - **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
   `sketchybar/plugins/agent_radar.sh`): one item, left of the notch
@@ -209,8 +211,8 @@ When no window is left the host half writes `"live":false` so the bar hides.
   cut to 12 characters, then a vertical line hard against the notch, with no
   count. The line **drains** with the remaining fraction of the lifetime. Amber
   while the cache is warm or unknown; red with the minutes left in the last
-  quarter; grey with a dimmed name once cold. It hides only when the queue is
-  empty or the file is stale or missing. It stays while Tern is frontmost, so it
+  quarter; once cold, the line is gone and the name is grey. It hides only when
+  the queue is empty or the file is stale or missing. It stays while Tern is frontmost, so it
   never moves under your eyes. A click does what the hotkey
   does. Copy both scripts next to your other items and plugins, source the item
   script from `sketchybarrc`, and have `jq` installed. The item uses

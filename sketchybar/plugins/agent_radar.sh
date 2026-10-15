@@ -15,10 +15,13 @@
 #
 # Colour:  amber  needs you, cache warm or deadline unknown
 #          red    last quarter of the ttl; minutes left follow the name
-#          grey   cache cold (now >= deadline)
+#          grey   cache cold (now >= deadline); the line is gone, the name dims
 # Line:    full height while the deadline is unknown, otherwise it drains with
-#          the remaining fraction (deadline - now) / ttl, never below a stub.
-# Hidden:  no file, schema != 1, live false or head null. It stays while Tern is
+#          the remaining fraction (deadline - now) / ttl, never below a stub
+#          while warm.
+# Hidden:  no file, schema != 1, live false, head null, or `at` older than
+#          STALE_AFTER: the plugin rewrites the file at least every minute, so
+#          an old file means its window stopped. It stays while Tern is
 #          frontmost, so it never moves under your eyes.
 #
 # The script triggers `showy_quota_layout` only when the item appears or
@@ -31,7 +34,8 @@ AMBER=0xfff5a524
 RED=0xfff3727f
 GREY=0xff7b8496
 LINE_MAX=18      # line height at a full cache, in points
-LINE_MIN=3       # stub kept while the cache is warm or cold
+LINE_MIN=3       # stub kept while the cache is still warm
+STALE_AFTER=180  # seconds; the plugin rewrites the file every 60 s
 NAME_MAX=12      # characters kept from the project name
 
 SB=/opt/homebrew/bin/sketchybar
@@ -44,12 +48,13 @@ FILE="${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/at
 # Present while the item is drawn; the item script clears it when it declares the item.
 SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/agent-radar-shown"
 
-# Prints: on|off, colour, line height, label (one per line).
+# Prints: on|off, text colour, line colour, line height, label (one per line).
 read -r -d '' PROGRAM <<'JQ' || true
 def clamp01: if . < 0 then 0 elif . > 1 then 1 else . end;
 def clean: tostring | explode | map(select(. >= 32 and . != 127)) | implode;
 (now | floor) as $now
 | if (type != "object") or .schema != 1 or .live != true or (.head | type) != "object"
+     or ((.at | type) != "number") or ($now - .at > $stale_after)
   then "off"
   else
     .head as $h
@@ -62,7 +67,7 @@ def clean: tostring | explode | map(select(. >= 32 and . != 127)) | implode;
       else
         ($deadline - $now) as $left
         | if $left <= 0 then
-            { color: $grey, frac: 0, label: $name }
+            { color: $grey, line: "0x00000000", frac: 0, label: $name }
           else
             (if $ttl == null then 1 else ($left / $ttl | clamp01) end) as $frac
             | if $ttl != null and $left <= $ttl / 4
@@ -71,7 +76,7 @@ def clean: tostring | explode | map(select(. >= 32 and . != 127)) | implode;
               end
           end
       end
-    | "on", .color, (($line_min + ($line_max - $line_min) * .frac) * 10 | round / 10), .label
+    | "on", .color, (.line // .color), (($line_min + ($line_max - $line_min) * .frac) * 10 | round / 10), .label
   end
 JQ
 
@@ -79,12 +84,14 @@ out=off
 if [[ -r "$FILE" ]]; then
     out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" \
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
-        --argjson name_max "$NAME_MAX" "$PROGRAM" "$FILE" 2>/dev/null) || out=off
+        --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
+        "$PROGRAM" "$FILE" 2>/dev/null) || out=off
 fi
-mode=off color="" height="" label=""
+mode=off color="" line="" height="" label=""
 {
     IFS= read -r mode
     IFS= read -r color
+    IFS= read -r line
     IFS= read -r height
     IFS= read -r label
 } <<<"$out"
@@ -94,7 +101,7 @@ was=off
 
 if [[ "$mode" == on ]]; then
     "$SB" --set "$ITEM" drawing=on \
-        label.background.color="$color" \
+        label.background.color="$line" \
         label.background.height="$height" \
         icon="$label" \
         icon.color="$color"

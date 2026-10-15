@@ -1,8 +1,9 @@
 schema = 1
 id = "agent-radar"
 name = "Agent Radar"
-version = "0.4.0"
-description = "Counts working, waiting and idle agents in the status line, toasts and sounds once when one needs you, and jumps to the next agent that needs you."
+version = "0.5.0"
+description = "Tells you which agent needs you: counts working, waiting and idle agents, reads each agent's prompt cache, orders the agents that need you by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey."
 icon = "app-omp"
+host = "host.luau"
 window = "window.luau"
 styles = ["radar.css"]

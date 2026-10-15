@@ -2,18 +2,23 @@
 -- Agent Radar, window half. It has two sources:
 --   * Tern's `agent_finished` event: a turn that ends gets its toast at once;
 --   * a poll of `cx.agents:list()` every second, for what no event reports:
---     the waiting state (a toast when an agent starts waiting, and one
---     reminder when it keeps waiting) and the counts in the status line.
+--     the waiting state (a toast when an agent starts waiting), the counts in
+--     the status line, each agent's prompt-cache state (the host half reads the
+--     transcripts; see `host.luau`) and the export of the queue head.
 -- Either way a notice shows in one window only: the window that wins the claim
 -- in `tern.kv` (see `claim`) toasts it and plays the sound. The poll also keeps
 -- the Agent Radar canvas (the roster, or its settings) up to date.
 -- Commands: "Show Agent Radar" opens the roster, "Jump to next agent that needs
--- you" (cmd+alt+j) goes to a waiting agent, then to one that finished while you
--- were away, "Jump to next agent waiting for input" and "Jump to next idle
--- agent" cycle through one state, "Jump back" (cmd+alt+shift+j) returns to the
--- pane shown before the last jump, and "Agent Radar settings" opens the
--- settings. A click on a roster row focuses that agent.
+-- you" (cmd+alt+j) goes to the next agent in the queue (see `radar.attention`)
+-- and cycles, "Jump to the agent that needs you most" (ctrl+cmd+alt+j, which
+-- the Hammerspoon hotkey sends) goes to the head of the queue, "Jump to next
+-- agent waiting for input" and "Jump to next idle agent" cycle through one
+-- state, "Jump back" (cmd+alt+shift+j) returns to the pane shown before the
+-- last jump, and "Agent Radar settings" opens the settings. A click on a
+-- roster row focuses that agent.
 
+local cache = require("./cache")
+local publish = require("./publish")
 local radar = require("./radar")
 
 type Agent = radar.Agent
@@ -33,6 +38,13 @@ local HOME = tern.getenv("HOME")
 local MOD = if tern.runtime.os == "macos" then "cmd" else "ctrl"
 local ATTENTION_KEY = MOD .. "+alt+j"
 local BACK_KEY = MOD .. "+alt+shift+j"
+-- The chord the Hammerspoon hotkey sends to jump to the head of the queue; it
+-- only exists on macOS, where that hotkey does.
+local HEAD_KEY = "ctrl+cmd+alt+j"
+-- `tern.kv` keys the host half also uses.
+local CACHE_KEY = "cache"
+local OMP_KEY = "omp"
+local LEASE_KEY = "export_lease"
 -- `role` of a roster row; radar.css styles it as a button. A row whose context
 -- is high adds a second role word, which radar.css turns into a warning or error
 -- meter: Tern's own meter only changes color at 75% and 90%.
@@ -69,8 +81,15 @@ local mode = "agents"
 -- State per pane at the last poll; nil until the first poll, which only
 -- records states and never toasts.
 local prev: { [number]: string }? = nil
--- Waiting spells already reminded of (see `radar.reminders`).
-local reminded: { [number]: number } = {}
+-- The export of the queue head (see `export_step`): whether this window holds
+-- the lease and has written a live file, and what it last wrote and where.
+local exporting = false
+local exported_key: string? = nil
+local exported_dir = ""
+local export_warned = false
+local channel = publish.channel()
+-- What this window last told the host about its omp agents (`report_omp`).
+local omp_sent = ""
 -- Where the last jump left from, for "Jump back".
 local back: { pane: number, session: number? }? = nil
 -- Project name per working directory.
@@ -174,6 +193,20 @@ local function row(agent: Agent, now: number): Node
 		table.insert(badges, { text = "waiting for input", tone = "warning" })
 	elseif radar.unseen(agent) then
 		table.insert(badges, { text = "finished", tone = "success", title = "Finished a turn you have not looked at yet" })
+	end
+	if radar.needs_you(agent) then
+		local state = cache.state(agent.cache, now)
+		-- Red with the minutes left in the last quarter of the lifetime, grey once
+		-- cold; warm and unknown add nothing to the badge beside it.
+		if state.state == "expiring" and state.left ~= nil then
+			table.insert(badges, {
+				text = string.format("cache %dm", cache.minutes(state.left)),
+				tone = "error",
+				title = cache.describe(state) .. " · " .. cache.basis(agent.cache),
+			})
+		elseif state.state == "cold" then
+			table.insert(badges, { text = "cache cold", tone = "neutral", title = cache.describe(state) .. " · " .. cache.basis(agent.cache) })
+		end
 	end
 	local ms = math.max(0, now - agent.since) * 1000
 	-- `agent` counts `age` live only while running or pending and shows a
@@ -279,15 +312,15 @@ local function settings_view(): Node
 		setting("toast_finished", "Toast when an agent finishes or fails a turn",
 			"Only when Tern did not announce the turn itself.",
 			on_off(s.toast_finished), s.toast_finished),
-		setting("remind", "Remind me when an agent keeps waiting",
-			"One more toast per wait. A click steps through Off, 5, 10 and 30 minutes.",
-			if s.remind > 0 then string.format("After %d min", s.remind) else "Off", s.remind > 0),
 		setting("show_idle", "Show the idle count in the status line",
 			"Working and waiting counts always show while an agent is open.",
 			on_off(s.show_idle), s.show_idle),
 		setting("sound", "Sound when an agent needs you",
 			"Plays with each notice: Glass on macOS, pw-play or paplay on Linux. One window plays it.",
 			on_off(s.sound), s.sound),
+		setting("export", "Write attention.json for the SketchyBar item and the hotkey",
+			"One window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it.",
+			on_off(s.export), s.export),
 	})
 end
 
@@ -424,8 +457,8 @@ local function play_sound()
 end
 
 -- Claims the notice of one transition for this window, through `tern.kv`,
--- which every window shares. Every window sees a wait, a reminder and a finish
--- and would toast it; the one that wins the claim does, the others stay quiet.
+-- which every window shares. Every window sees a wait and a finish and would
+-- toast it; the one that wins the claim does, the others stay quiet.
 -- `tern.kv` has no compare-and-set, so a claim is read back after it is stored:
 -- a window that another overwrote at the same moment backs off. When the store
 -- cannot be read or written, the answer is yes: a repeated toast beats none.
@@ -526,6 +559,7 @@ local function make_agent(
 		project = project,
 		cwd = cwd,
 		model = str(item.model),
+		program = radar.program(str(item.command) or str((item :: any).program)),
 		session = if type(extra.session) == "number" then extra.session else nil,
 		since = since,
 		from = from,
@@ -534,6 +568,113 @@ local function make_agent(
 		focused = extra.focused == true,
 		alert = extra.alert == true,
 	}
+end
+
+-- The cache facts of each agent, from what the host half stored for its pane
+-- and the sourced rules (`cache.facts`). Only this machine's panes are looked
+-- up: a remote pane can share its id with a local one. `ttl_override` in the
+-- plugin's `tern.kv` replaces every lifetime, for trying the radar out.
+local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
+	local ok, raw = pcall(tern.kv.get, CACHE_KEY)
+	local links = cache.links(if ok then raw else nil)
+	local ok_ttl, override = pcall(tern.kv.get, "ttl_override")
+	local ttl = if ok_ttl and type(override) == "number" then override else nil
+	for _, agent in list do
+		if agent.state ~= "exited" then
+			local link = if locals == nil or locals[agent.pane] == true then links[agent.pane] else nil
+			agent.cache = cache.facts({ program = agent.program, model = agent.model, since = agent.since }, link, ttl)
+		end
+	end
+end
+
+-- Tells the host which panes are omp agents and where, for the match by
+-- directory: it cannot tell an agent from any other pane. Written when the set
+-- changes, never per poll.
+local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
+	local omp: { [string]: string } = {}
+	for _, agent in list do
+		if agent.program == "omp" and agent.state ~= "exited" and agent.cwd ~= "" and (locals == nil or locals[agent.pane] == true) then
+			omp[tostring(agent.pane)] = agent.cwd
+		end
+	end
+	local encoded = tern.json.encode(omp)
+	if encoded ~= omp_sent then
+		omp_sent = encoded
+		tern.kv.set(OMP_KEY, omp)
+	end
+end
+
+-- Export
+
+-- Hands the file to the publisher: `head` is nil for an empty queue, and a
+-- file that is not `live` has none. Nulls are explicit, as the file's readers
+-- expect.
+local function write_export(dir: string, head: radar.Head?, live: boolean, now: number)
+	local file = radar.attention_file(head, live, now)
+	local out: { [string]: any } = { schema = file.schema, live = file.live, at = file.at, head = tern.json.null }
+	local item = file.head
+	if item ~= nil then
+		out.head = {
+			pane = item.pane,
+			project = item.project,
+			state = item.state,
+			deadline = if item.deadline ~= nil then item.deadline else tern.json.null,
+			ttl = if item.ttl ~= nil then item.ttl else tern.json.null,
+			since = item.since,
+		}
+	end
+	channel.send(dir, out)
+end
+
+-- One poll's share of the export. Only the window that holds the lease (a
+-- record in `tern.kv` that it renews every few seconds) writes `attention.json`,
+-- and only when the head, its state or its deadline changed: the bar computes
+-- colors from the deadline as time passes. Every renewal also compares the file
+-- with what this window meant to write, which puts right a stale mark that the
+-- host half wrote in the moment between two windows.
+local function export_step(now: number)
+	local held = radar.lease(tern.kv.get(LEASE_KEY))
+	if not settings.export then
+		if exporting then
+			-- Turned off: hide the bar item and let the lease go.
+			write_export(exported_dir, nil, false, now)
+			if held ~= nil and held.owner == OWNER then
+				tern.kv.set(LEASE_KEY, nil)
+			end
+			exporting, exported_key = false, nil
+		end
+		return
+	end
+	local dir = publish.dir()
+	local step = radar.lease_step(held, OWNER, now)
+	if step == "yield" then
+		exporting, exported_key = false, nil
+		return
+	end
+	if step ~= "keep" then
+		tern.kv.set(LEASE_KEY, { owner = OWNER, at = now, dir = dir })
+		if step == "take" then
+			-- Read it back: another window may have taken it in the same moment.
+			local again = radar.lease(tern.kv.get(LEASE_KEY))
+			if again == nil or again.owner ~= OWNER then
+				exporting, exported_key = false, nil
+				return
+			end
+			exported_key = nil
+		end
+	end
+	exporting = true
+	local head = radar.head_item(agents, now)
+	local key = radar.head_key(head)
+	if dir ~= exported_dir then
+		exported_key = nil
+	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
+		exported_key = nil
+	end
+	if key ~= exported_key then
+		exported_key, exported_dir = key, dir
+		write_export(dir, head, true, now)
+	end
 end
 
 local function poll(cx: WindowCx)
@@ -558,29 +699,15 @@ local function poll(cx: WindowCx)
 	end
 	radar.sort(list)
 	refresh_contexts(cx, list)
+	attach_cache(list, locals)
+	report_omp(list, locals)
 	agents = list
 
 	if prev ~= nil then
-		-- Tern shows one toast at a time, so each kind of notice becomes one
-		-- toast, and waiting goes last to stay up. A finished turn is not here:
-		-- its event announces it.
-		local due
-		due, reminded = radar.reminders(list, now, settings.remind * 60, reminded)
-		if #due > 0 then
-			announce(cx, "reminder", due, true)
-		end
+		-- A finished turn is not here: its event announces it.
 		local waiting = radar.newly_waiting(prev, list)
 		if #waiting > 0 then
 			announce(cx, "waiting", waiting, settings.toast_waiting)
-		end
-	else
-		-- Waits that were already long when the radar started get no reminder.
-		reminded = {}
-		for _, agent in list do
-			if agent.state == "waiting_input" and settings.remind > 0
-				and now - agent.since >= settings.remind * 60 then
-				reminded[agent.pane] = agent.since
-			end
 		end
 	end
 	local seen: { [number]: string } = {}
@@ -588,6 +715,13 @@ local function poll(cx: WindowCx)
 		seen[agent.pane] = agent.state
 	end
 	prev = seen
+	-- The export has its own failure handling: a poll that cannot write a file
+	-- still counts, toasts and draws.
+	local exported, failure = pcall(export_step, now)
+	if not exported and not export_warned then
+		export_warned = true
+		tern.log.warn("agent-radar export failed", tostring(failure))
+	end
 	counts = radar.count(list)
 	refresh_segments()
 	last_error = nil
@@ -706,18 +840,17 @@ local function jump(cx: WindowCx, state: string, none: string)
 	reveal(cx, target.pane, target.session)
 end
 
--- Focuses the agent that needs the user next: a waiting agent (longest wait
--- first), then one that finished a turn nobody has looked at (most recent
--- first), cycling from the focused pane. Toasts "All agents clear" when none
--- does. A failed poll toasts its own error and leaves the jump undone: the
--- list is stale then, and "clear" would be a guess.
+-- Focuses the agent that needs the user next in queue order (see
+-- `radar.attention`), cycling from the focused pane. Toasts "All agents clear"
+-- when none does. A failed poll toasts its own error and leaves the jump
+-- undone: the list is stale then, and "clear" would be a guess.
 local function jump_attention(cx: WindowCx)
 	safe_poll(cx)
 	if last_error then
 		return
 	end
 	local focused = cx.session:focused()
-	local target = radar.next_attention(agents, focused)
+	local target = radar.next_attention(agents, focused, os.time())
 	if target == nil then
 		cx:toast("success", "All agents clear")
 		return
@@ -727,6 +860,24 @@ local function jump_attention(cx: WindowCx)
 		return
 	end
 	reveal(cx, target.pane, target.session)
+end
+
+-- Focuses the head of the queue: the agent the bar item names. The Hammerspoon
+-- hotkey sends this from another app, where "the next one after the focused
+-- pane" is not what the user means. Already there: nothing to do.
+local function jump_head(cx: WindowCx)
+	safe_poll(cx)
+	if last_error then
+		return
+	end
+	local target = radar.head(agents, os.time())
+	if target == nil then
+		cx:toast("success", "All agents clear")
+		return
+	end
+	if target.pane ~= cx.session:focused() then
+		reveal(cx, target.pane, target.session)
+	end
 end
 
 -- Commands
@@ -757,6 +908,14 @@ tern.command({
 	icon = "bell",
 	keys = { ATTENTION_KEY },
 	run = jump_attention,
+})
+
+tern.command({
+	id = "attention-head",
+	title = "Jump to the agent that needs you most",
+	icon = "bell",
+	keys = if tern.runtime.os == "macos" then { HEAD_KEY } else {},
+	run = jump_head,
 })
 
 tern.command({

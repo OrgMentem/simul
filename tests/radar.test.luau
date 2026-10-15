@@ -1,5 +1,6 @@
 -- Run with: luau tests/radar.test.luau
 local radar = require("../radar")
+local cache = require("../cache")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -66,7 +67,7 @@ do
 	check("one failed agent is named", failed == "Build failed" and failed_sub == "api")
 	local many_failed = radar.notice("failed", { agent(1, "idle", 0), agent(2, "idle", 0) })
 	check("several failed agents are counted", many_failed == "2 agents failed")
-	check("notice levels", radar.level("waiting") == "info" and radar.level("reminder") == "info" and radar.level("finished") == "success" and radar.level("failed") == "error")
+	check("notice levels", radar.level("waiting") == "info" and radar.level("finished") == "success" and radar.level("failed") == "error")
 end
 
 -- track: keeps times of unchanged states, stamps changed and new ones, keeps
@@ -159,10 +160,10 @@ do
 	check("the other window loses the new wait too", not lost_late)
 	-- Other panes and other kinds are separate transitions.
 	local won_other_pane = radar.claim(after_a, 4, "waiting", 100, 101, "B")
-	local won_reminder, after_reminder = radar.claim(after_a, 3, "reminder", 100, 101, "B")
-	local won_finished = radar.claim(after_reminder, 3, "finished", 100, 101, "A")
+	local won_finished_other, after_other = radar.claim(after_a, 3, "failed", 100, 101, "B")
+	local won_finished = radar.claim(after_other, 3, "finished", 100, 101, "A")
 	check("another pane claims separately", won_other_pane)
-	check("a reminder claims separately from the wait", won_reminder and after_reminder["3:waiting"].owner == "A" and after_reminder["3:reminder"].owner == "B")
+	check("a failure claims separately from the wait", won_finished_other and after_other["3:waiting"].owner == "A" and after_other["3:failed"].owner == "B")
 	check("a finish claims separately from a wait", won_finished)
 	-- Claims older than the keep time are dropped when a new one is stored.
 	local old = { ["9:waiting"] = { began = 1, at = 1, owner = "A" }, ["3:waiting"] = { began = 90, at = 100, owner = "A" } }
@@ -180,15 +181,16 @@ do
 	check("claims keeps well formed entries", read["3:waiting"].owner == "A" and read.bad == nil and next(radar.claims(nil)) == nil)
 end
 
--- unseen and attention: waiting agents first (longest wait first), then unseen
--- finished agents (most recent first); cycles; empty means clear.
+-- unseen and attention: the agents that need the user, in queue order; cycles;
+-- empty means clear. Without cache facts every agent is "unknown": a waiting
+-- agent comes before one that only finished, longest wait first.
 do
 	local list = {
 		agent(1, "working", 0),
 		agent(2, "waiting_input", 50), -- waited since 50
 		agent(3, "idle", 70, { from = "working" }), -- finished at 70, unseen
 		agent(4, "waiting_input", 20), -- waited since 20: longest
-		agent(5, "idle", 90, { from = "working" }), -- finished at 90, unseen: most recent
+		agent(5, "idle", 90, { from = "working" }), -- finished at 90, unseen
 		agent(6, "idle", 80, { from = "working", looked = true }), -- finished but looked at
 		agent(7, "idle", 60), -- idle since it started: never finished a turn
 		agent(8, "idle", 85, { from = "waiting_input" }), -- answered, not finished
@@ -197,11 +199,11 @@ do
 		agent(11, "exited", 99, { from = "working" }),
 	}
 	local order = {}
-	for _, a in radar.attention(list) do
+	for _, a in radar.attention(list, 200) do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
-	check("attention lists waiting first, then unseen finished, newest first", text == "4,2,5,3,10", text)
+	check("with no cache facts, waiting comes first, then finished, longest wait first", text == "4,2,10,3,5", text)
 	check("an idle agent that was never working is not unseen", not radar.unseen(agent(7, "idle", 60)))
 	check("a focused agent is not unseen", not radar.unseen(agent(9, "idle", 95, { from = "working", focused = true })))
 	check("a looked-at finish is not unseen", not radar.unseen(agent(6, "idle", 80, { from = "working", looked = true })))
@@ -211,7 +213,7 @@ do
 	local function walk(focused: number?, steps: number): string
 		local visited = {}
 		for _ = 1, steps do
-			local target = radar.next_attention(list, focused)
+			local target = radar.next_attention(list, focused, 200)
 			if target == nil then
 				table.insert(visited, "none")
 				break
@@ -222,22 +224,76 @@ do
 		return table.concat(visited, ",")
 	end
 	local from_working = walk(1, 6)
-	check("next attention starts with the longest waiting and cycles", from_working == "4,2,5,3,10,4", from_working)
-	local from_finished = walk(3, 2)
-	check("next attention wraps from the last to the first", from_finished == "10,4", from_finished)
+	check("next attention starts with the head and cycles", from_working == "4,2,10,3,5,4", from_working)
+	local from_last = walk(5, 2)
+	check("next attention wraps from the last to the first", from_last == "4,2", from_last)
 	local from_unlisted = walk(nil, 1)
-	check("next attention with no focus is the first", from_unlisted == "4", from_unlisted)
-	check("next attention from a waiting agent is the next waiting one", radar.next_attention(list, 4).pane == 2)
-	check("next attention from the last waiting agent is the first finished", radar.next_attention(list, 2).pane == 5)
+	check("next attention with no focus is the head", from_unlisted == "4", from_unlisted)
+	check("next attention from a waiting agent is the next one", radar.next_attention(list, 4, 200).pane == 2)
+	check("head is the first of the queue", radar.head(list, 200).pane == 4)
 
 	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "working", looked = true }), agent(4, "exited", 7) }
-	check("nothing needs the user: attention is empty", #radar.attention(clear) == 0)
-	check("nothing needs the user: next attention is nil", radar.next_attention(clear, 1) == nil)
-	check("no agents: next attention is nil", radar.next_attention({}, nil) == nil)
+	check("nothing needs the user: attention is empty", #radar.attention(clear, 200) == 0)
+	check("nothing needs the user: next attention is nil", radar.next_attention(clear, 1, 200) == nil)
+	check("nothing needs the user: no head", radar.head(clear, 200) == nil and radar.head_item(clear, 200) == nil)
+	check("no agents: next attention is nil", radar.next_attention({}, nil, 200) == nil)
 
 	local only = { agent(8, "waiting_input", 5), agent(9, "working", 1) }
-	local self_target = radar.next_attention(only, 8)
+	local self_target = radar.next_attention(only, 8, 200)
 	check("the only agent that needs the user is itself", self_target ~= nil and self_target.pane == 8)
+end
+
+-- Queue order across all four cache states at one moment: expiring (the last
+-- quarter of the lifetime) by earliest deadline, warm by earliest deadline,
+-- unknown (a waiting agent first), cold by longest wait.
+do
+	local now = 10000
+	local function facts(last: number, ttl: number, reset: string?): cache.Facts
+		return { last = last, ttl = ttl, reset = reset, source = "measured" }
+	end
+	local list = {
+		agent(1, "waiting_input", 5000, { cache = facts(9760, 300) }), -- 60 s left of 300: expiring, deadline 10060
+		agent(2, "waiting_input", 5100, { cache = facts(9730, 300) }), -- 30 s left: expiring, deadline 10030
+		agent(3, "waiting_input", 5200, { cache = facts(9900, 300) }), -- 200 s left: warm, deadline 10200
+		agent(4, "waiting_input", 5300, { cache = facts(9800, 300) }), -- 100 s left: warm, deadline 10100
+		agent(5, "idle", 100, { from = "working" }), -- finished, no facts: unknown
+		agent(6, "waiting_input", 9000), -- waiting, no facts: unknown, before the finished one
+		agent(7, "waiting_input", 9500, { cache = facts(9000, 300) }), -- expired: cold, waited 500
+		agent(8, "waiting_input", 9400, { cache = facts(9990, 3600, "compaction") }), -- reset: cold, waited 600
+		agent(9, "idle", 9300, { from = "working", cache = facts(9000, 300) }), -- cold, waited 700
+		agent(10, "working", 1, { cache = facts(9999, 300) }), -- working: not in the queue
+	}
+	local order = {}
+	for _, a in radar.attention(list, now) do
+		table.insert(order, a.pane)
+	end
+	local text = table.concat(order, ",")
+	check("queue order: expiring, warm, unknown, cold", text == "2,1,4,3,6,5,9,8,7", text)
+	check("the roster keeps its own order", (function()
+		local roster = table.clone(list)
+		radar.sort(roster)
+		local panes = {}
+		for _, a in roster do
+			table.insert(panes, a.pane)
+		end
+		return table.concat(panes, ",") == "1,2,3,4,6,8,7,10,9,5"
+	end)())
+	-- The same agents later: time moves agents from warm to expiring to cold.
+	local later = {}
+	for _, a in radar.attention(list, 10090) do
+		table.insert(later, a.pane)
+	end
+	-- 1 and 2 are cold (deadlines 10060 and 10030); 4 has 10 s left: expiring; 3 has 110 s: warm.
+	check("queue order moves with time", table.concat(later, ",") == "4,3,6,5,1,2,9,8,7", table.concat(later, ","))
+	local head = radar.head_item(list, now)
+	check("the head item carries the state, deadline, lifetime and wait", head ~= nil and head.pane == 2 and head.state == "expiring" and head.deadline == 10030 and head.ttl == 300 and head.since == 5100 and head.project == "a2")
+	local head_unknown = radar.head_item({ agent(6, "waiting_input", 9000, { project = "web" }) }, now)
+	check("an agent with no cache facts exports no deadline and is unknown", head_unknown ~= nil and head_unknown.state == "unknown" and head_unknown.deadline == nil and head_unknown.ttl == nil and head_unknown.project == "web")
+	check("the head key changes with the pane, the deadline or the state, not with time", radar.head_key(head) == radar.head_key(radar.head_item(list, now + 1)) and radar.head_key(head) ~= radar.head_key(radar.head_item(list, now + 40)) and radar.head_key(nil) == "-")
+	local file = radar.attention_file(head, true, now)
+	check("the file carries schema, live, time and head", file.schema == 1 and file.live and file.at == now and file.head == head)
+	local stale = radar.attention_file(head, false, now)
+	check("a stale file has no head", not stale.live and stale.head == nil)
 end
 
 -- name: pane title, else the program the command runs, else the project.
@@ -319,45 +375,33 @@ do
 	check("next idle then goes to the older one", older ~= nil and older.pane == 1)
 end
 
--- reminders: once per waiting spell, after the limit, never when focused or off.
+-- The export lease: one window writes at a time.
 do
-	local list = {
-		agent(1, "waiting_input", 100), -- waited 600 s: due
-		agent(2, "waiting_input", 650), -- waited 50 s: not yet
-		agent(3, "waiting_input", 100, { focused = true }), -- looking at it
-		agent(4, "waiting_input", 100), -- already reminded of this spell
-		agent(5, "idle", 100), -- not waiting
-	}
-	local due, map = radar.reminders(list, 700, 300, { [4] = 100, [5] = 100, [6] = 1 })
-	local got = {}
-	for _, a in due do
-		table.insert(got, a.pane)
-	end
-	local text = table.concat(got, ",")
-	check("reminds only an overdue, unfocused, unreminded wait", text == "1", text)
-	check("reminder map keeps reminded waits", map[1] == 100 and map[4] == 100)
-	check("reminder map drops panes that stopped waiting", map[5] == nil and map[6] == nil and map[2] == nil)
-	local again = radar.reminders(list, 1000, 300, map)
-	check("a reminded wait is not reminded again", #again == 1 and again[1].pane == 2)
-	local new_spell = radar.reminders({ agent(1, "waiting_input", 750) }, 1100, 300, map)
-	check("a new wait of the same pane is reminded", #new_spell == 1)
-	local off = radar.reminders(list, 700, 0, {})
-	check("limit 0 reminds nobody", #off == 0)
+	local lease = { owner = "A", at = 100, dir = "/state" }
+	check("no lease is taken", radar.lease_step(nil, "A", 100) == "take")
+	check("a fresh lease of this window is kept", radar.lease_step(lease, "A", 101) == "keep")
+	check("a lease of this window is renewed when due", radar.lease_step(lease, "A", 103) == "renew")
+	check("a fresh lease of another window is yielded to", radar.lease_step(lease, "B", 101) == "yield" and radar.lease_step(lease, "B", 109) == "yield")
+	check("a stale lease is taken by any window", radar.lease_step(lease, "B", 110) == "take" and radar.lease_step(lease, "A", 110) == "take")
+	check("stale means more than the limit since the last renewal", not radar.lease_stale(lease, 109) and radar.lease_stale(lease, 110) and radar.lease_stale(nil, 0))
+	local read = radar.lease({ owner = "A", at = 5, dir = "/s" })
+	check("lease reads a complete entry", read ~= nil and read.owner == "A" and read.dir == "/s")
+	check("lease drops an incomplete entry", radar.lease({ owner = "A", at = 5 }) == nil and radar.lease("x") == nil and radar.lease(nil) == nil)
 end
 
--- settings: defaults, type checks, toggles and the remind steps.
+-- settings: defaults, type checks and toggles.
 do
 	local d = radar.settings(nil)
-	check("settings default", d.toast_waiting and d.toast_finished and d.remind == 10 and d.show_idle and d.sound == false)
-	local s = radar.settings({ toast_waiting = false, remind = 7, show_idle = "no" })
-	check("settings keep valid values and drop invalid ones", not s.toast_waiting and s.remind == 10 and s.show_idle)
+	check("settings default", d.toast_waiting and d.toast_finished and d.show_idle and d.sound == false and d.export == false)
+	local s = radar.settings({ toast_waiting = false, show_idle = "no", remind = 7 })
+	check("settings keep valid values and drop invalid ones", not s.toast_waiting and s.show_idle and (s :: any).remind == nil)
 	local t = radar.toggle(d, "toast_finished")
 	check("toggle flips one setting and leaves the input", not t.toast_finished and d.toast_finished)
-	local r = radar.toggle(radar.toggle(d, "remind"), "remind")
-	check("remind steps 10 -> 30 -> off", radar.toggle(d, "remind").remind == 30 and r.remind == 0)
-	check("unknown setting changes nothing", radar.toggle(d, "bogus").remind == 10)
+	check("unknown setting changes nothing", radar.toggle(d, "bogus").toast_waiting and radar.toggle(d, "remind").export == false)
 	check("sound toggles on and back off", radar.toggle(d, "sound").sound and not radar.toggle(radar.toggle(d, "sound"), "sound").sound)
 	check("sound reads a stored boolean only", radar.settings({ sound = true }).sound and not radar.settings({ sound = "on" }).sound)
+	check("the export is off by default and toggles on", not d.export and radar.toggle(d, "export").export and not radar.toggle(radar.toggle(d, "export"), "export").export)
+	check("the export reads a stored boolean only", radar.settings({ export = true }).export and not radar.settings({ export = "yes" }).export)
 end
 
 -- sort: waiting, working, idle, exited, unknown; waiting and working longest
@@ -406,6 +450,212 @@ do
 	check("clip joins lines", radar.clip("a\n  b", 10) == "a b")
 	check("clip cuts with ellipsis", radar.clip("abcdef", 4) == "abc…")
 	check("clip counts characters", radar.clip("ééééé", 3) == "éé…")
+end
+
+
+-- A transcript entry for an assistant turn (the shape omp writes).
+local function turn(at_ms: number?, provider: string, model: string, read: number, write: number, cttl: any, iso: string?): any
+	return {
+		type = "message",
+		timestamp = iso,
+		message = {
+			role = "assistant", provider = provider, model = model, timestamp = at_ms,
+			usage = { cacheRead = read, cacheWrite = write, cttl = cttl },
+		},
+	}
+end
+
+-- cache.observe: the last turn that used the cache, its measured lifetime, and
+-- what reset the cache after it.
+do
+	local one = cache.observe({ turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 }) })
+	check("observe reads the request time of a turn, in seconds", one ~= nil and one.at == 1e9 and one.provider == "anthropic" and one.model == "claude-opus-5-5" and one.reset == nil)
+	check("a one hour write measures 3600 seconds", one ~= nil and one.ttl == 3600)
+	local short = cache.observe({ turn(1e12, "anthropic", "claude-opus-5", 100, 20, { ephemeral5m = 20 }) })
+	check("a five minute write measures 300 seconds", short ~= nil and short.ttl == 300)
+	check("a write of both lifetimes takes the shorter", cache.measured({ ephemeral1h = 5, ephemeral5m = 5 }) == 300)
+	check("no tokens in a lifetime measures nothing", cache.measured({ ephemeral1h = 0 }) == nil and cache.measured({}) == nil and cache.measured("1h") == nil and cache.measured(nil) == nil)
+	local remembered = cache.observe({
+		turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 }),
+		turn(1e12 + 5000, "anthropic", "claude-opus-5-5", 120, 0, nil),
+	})
+	check("a turn with no measurement keeps the lifetime measured before", remembered ~= nil and remembered.ttl == 3600 and remembered.at == 1e9 + 5)
+	local other = cache.observe({
+		turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 }),
+		turn(1e12 + 5000, "openai-codex", "gpt-6-astra", 120, 0, nil),
+	})
+	check("a measurement of another provider does not carry over", other ~= nil and other.ttl == nil and other.provider == "openai-codex")
+	local skipped = cache.observe({
+		turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 }),
+		turn(1e12 + 9000, "anthropic", "claude-opus-5-5", 0, 0, nil),
+	})
+	check("a turn that used no cache is not a request that counts", skipped ~= nil and skipped.at == 1e9)
+	check("no turn that used the cache gives nothing", cache.observe({ turn(1e12, "anthropic", "m", 0, 0, nil) }) == nil and cache.observe({}) == nil)
+	local dated = cache.observe({ turn(nil, "anthropic", "m", 10, 0, nil, "2026-10-15T00:32:44.302Z") })
+	check("without a message time the entry's own time is used", dated ~= nil and math.abs(dated.at - 1792024364.302) < 0.001)
+	check("iso reads UTC times", cache.iso("1970-01-01T00:00:01Z") == 1 and cache.iso("2000-02-29T12:00:00Z") == 951825600 and cache.iso("soon") == nil and cache.iso(5) == nil)
+
+	-- A reset after the last turn drops the cache.
+	local base = turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 })
+	local compacted = cache.observe({ base, { type = "compaction" } })
+	check("a compaction after the turn is a reset", compacted ~= nil and compacted.reset == "compaction")
+	local switched = cache.observe({ base, { type = "model_change", model = "anthropic/claude-opus-5" } })
+	check("a switch to another model after the turn is a reset", switched ~= nil and switched.reset == "model")
+	local same = cache.observe({ base, { type = "model_change", model = "anthropic/claude-opus-5-5" } })
+	check("a switch to the same model is not", same ~= nil and same.reset == nil)
+	local before = cache.observe({ { type = "compaction" }, { type = "model_change", model = "x/y" }, base })
+	check("a reset before the turn is over", before ~= nil and before.reset == nil)
+	local after_next = cache.observe({ base, { type = "compaction" }, turn(1e12 + 60000, "anthropic", "claude-opus-5-5", 5, 90, { ephemeral1h = 90 }) })
+	check("a turn after the reset starts a cache again", after_next ~= nil and after_next.reset == nil and after_next.at == 1e9 + 60)
+end
+
+-- cache.rule: sourced lifetimes by provider and model.
+do
+	local anthropic = cache.rule("anthropic", "claude-opus-5-5")
+	check("Anthropic has a sourced five minutes", anthropic ~= nil and anthropic.ttl == 300 and anthropic.confidence == "documented" and anthropic.source.retrieved == "2026-08-24" and string.find(anthropic.source.url, "anthropic") == nil and string.find(anthropic.source.url, "claude.com") ~= nil)
+	check("OpenAI GPT-5.6 and later have 30 minutes", cache.rule("openai-codex", "gpt-5.6-sol").ttl == 1800 and cache.rule("openai", "gpt-6.1-sol").ttl == 1800 and cache.rule("openai-codex", "gpt-6-astra").ttl == 1800)
+	check("older OpenAI models have five minutes", cache.rule("openai", "gpt-5.5").ttl == 300 and cache.rule("openai", "gpt-4o").ttl == 300)
+	check("an OpenAI name that does not parse takes the shorter lifetime", cache.rule("openai", "codex-mini").ttl == 300 and cache.rule("openai", "o3").ttl == 300)
+	check("Google has a reported three minutes", cache.rule("google", "gemini-3").ttl == 180 and cache.rule("google-vertex", "gemini-3").confidence == "reported")
+	check("OpenRouter is the vendor in the model id", cache.rule("openrouter", "anthropic/claude-opus-5").ttl == 300 and cache.rule("openrouter", "openai/gpt-5.6-sol").ttl == 1800 and cache.rule("openrouter", "x-ai/grok-4") == nil and cache.rule("openrouter", "mystery") == nil)
+	check("a provider with no documented lifetime has no rule", cache.rule("muse-code", "muse-spark-1.3") == nil and cache.rule("commandcode", "meta/x") == nil and cache.rule(nil, nil) == nil)
+	check("a model alone names its vendor when no provider is known", cache.rule(nil, "claude-opus-5-5").ttl == 300 and cache.rule(nil, "gpt-5.6-sol").ttl == 1800 and cache.rule(nil, "gemini-3-pro").ttl == 180 and cache.rule(nil, "grok-4") == nil)
+	check("a vendor prefix in the model names the vendor", cache.rule(nil, "anthropic/claude-opus-5-5").ttl == 300)
+end
+
+-- cache.facts: the lifetime comes from the transcript, else a sourced rule,
+-- else nothing; the clock from the request.
+do
+	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
+	local function link(extra: { [string]: any }?): cache.Link
+		local l: cache.Link = { via = "exact", at = 4000, provider = "anthropic", model = "claude-opus-5-5", checked = 6000 }
+		for key, value in extra or {} do
+			(l :: any)[key] = value
+		end
+		return l
+	end
+	local by_rule = cache.facts(omp, link(), nil)
+	check("with no measurement the sourced rule gives the lifetime", by_rule ~= nil and by_rule.ttl == 300 and by_rule.source == "rule" and by_rule.rule ~= nil and by_rule.rule.id == "anthropic" and by_rule.last == 4000)
+	local measured = cache.facts(omp, link({ ttl = 3600 }), nil)
+	check("a measured lifetime beats the rule", measured ~= nil and measured.ttl == 3600 and measured.source == "measured")
+	local unmeasured_odd = cache.facts(omp, link({ provider = "muse-code", model = "muse-spark-1.3" }), nil)
+	check("no measurement and no rule is unknown", unmeasured_odd == nil)
+	local measured_odd = cache.facts(omp, link({ provider = "muse-code", model = "muse-spark-1.3", ttl = 1800 }), nil)
+	check("a measurement needs no rule", measured_odd ~= nil and measured_odd.ttl == 1800 and measured_odd.source == "measured")
+	local codex = cache.facts(omp, link({ provider = "openai-codex", model = "gpt-6-astra" }), nil)
+	check("the OpenAI rule follows the model", codex ~= nil and codex.ttl == 1800)
+	local overridden = cache.facts(omp, link({ ttl = 3600 }), 20)
+	check("the testing override beats the measurement", overridden ~= nil and overridden.ttl == 20 and overridden.source == "override")
+	check("an override does not make an unmatched agent known", cache.facts(omp, link({ via = "ambiguous" }), 20) == nil and cache.facts(omp, nil, 20) == nil)
+	check("a transcript read before the agent stopped is not trusted yet", cache.facts(omp, link({ checked = 5000 }), nil) == nil and cache.facts(omp, link({ checked = 5001 }), nil) ~= nil and cache.facts(omp, { via = "exact", at = 4000, provider = "anthropic" }, nil) == nil)
+	check("no request in the transcript is unknown", cache.facts(omp, { via = "exact", checked = 6000 }, nil) == nil)
+	check("a link by directory counts like an exact one", cache.facts(omp, link({ via = "cwd" }), nil) ~= nil)
+	local reset = cache.facts(omp, link({ reset = "compaction" }), nil)
+	check("a reset rides along", reset ~= nil and reset.reset == "compaction")
+	local other = cache.facts({ program = "claude", model = "claude-opus-5-5", since = 5000 }, nil, nil)
+	check("an agent that is not omp takes the rule for its model, clocked from when it stopped", other ~= nil and other.ttl == 300 and other.last == 5000 and other.source == "estimate")
+	check("an agent that is not omp with an unknown model is unknown", cache.facts({ program = "claude", model = nil, since = 5000 }, nil, nil) == nil and cache.facts({ program = "aider", model = "grok-4", since = 5000 }, nil, nil) == nil)
+	local piped = cache.facts({ program = "pi", model = "gpt-5.6-sol", since = 5000 }, link(), nil)
+	check("an agent Tern names a transcript for is read from it, whatever its program", piped ~= nil and piped.ttl == 300 and piped.last == 4000 and piped.source == "rule")
+	local by_dir = cache.facts({ program = "claude", model = "gpt-5.6-sol", since = 5000 }, link({ via = "cwd" }), nil)
+	check("a directory match is not read for an agent that is not omp", by_dir ~= nil and by_dir.source == "estimate" and by_dir.last == 5000 and by_dir.ttl == 1800)
+	check("an agent with no program and no link takes the rule for its model", cache.facts({ program = nil, model = "gpt-5.6-sol", since = 5000 }, nil, nil).ttl == 1800)
+	local keyed = radar.file_key({ schema = 1, live = true, at = 5, head = { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 } })
+	check("file_key reads the head of a live file as head_key spells it", keyed == radar.head_key({ pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 }))
+	check("file_key of a live file without a head is the empty key", radar.file_key({ schema = 1, live = true, at = 5 }) == "-" and radar.file_key({ schema = 1, live = true, head = "x" }) == "-")
+	check("file_key of a stale, foreign or broken file is nil", radar.file_key({ schema = 1, live = false }) == nil and radar.file_key({ schema = 2, live = true }) == nil and radar.file_key("x") == nil and radar.file_key({ schema = 1, live = true, head = { pane = "7" } }) == nil)
+end
+
+-- cache.state: warm, expiring in the last quarter, cold; unknown is never red.
+do
+	local f: cache.Facts = { last = 1000, ttl = 300, source = "measured" }
+	local early = cache.state(f, 1224)
+	check("warm before the last quarter", early.state == "warm" and early.deadline == 1300 and early.ttl == 300 and early.left == 76)
+	check("expiring from exactly a quarter before the deadline", cache.state(f, 1225).state == "expiring" and cache.state(f, 1225).left == 75)
+	check("expiring until the deadline", cache.state(f, 1299).state == "expiring")
+	local dead = cache.state(f, 1300)
+	check("cold at the deadline", dead.state == "cold" and dead.reason == "expired" and dead.left == 0)
+	check("cold long after", cache.state(f, 9000).state == "cold" and cache.state(f, 9000).left == -7700)
+	local hour: cache.Facts = { last = 0, ttl = 3600, source = "measured" }
+	check("the last quarter of an hour is its last 15 minutes", cache.state(hour, 2699).state == "warm" and cache.state(hour, 2700).state == "expiring" and cache.state(hour, 3599).state == "expiring" and cache.state(hour, 3600).state == "cold")
+	local unknown = cache.state(nil, 1000)
+	check("no facts is unknown, with no deadline to turn red", unknown.state == "unknown" and unknown.deadline == nil and unknown.left == nil and unknown.ttl == nil)
+	local reset = cache.state({ last = 1000, ttl = 3600, reset = "compaction", source = "measured" }, 1100)
+	check("a reset is cold although the clock still runs", reset.state == "cold" and reset.reason == "compaction" and reset.left == 3500)
+	check("a reset by a model switch is cold too", cache.state({ last = 1000, ttl = 3600, reset = "model", source = "measured" }, 1100).reason == "model")
+	check("minutes left round up, at least one", cache.minutes(130) == 3 and cache.minutes(120) == 2 and cache.minutes(61) == 2 and cache.minutes(60) == 1 and cache.minutes(1) == 1 and cache.minutes(0.2) == 1)
+	check("describe says what the user needs", cache.describe(cache.state(f, 1100)) == "cache warm, 4 min left of 5 min" and cache.describe(cache.state(f, 1500)) == "cache cold: expired" and cache.describe(unknown) == "cache unknown")
+end
+
+-- An omp agent that shares its directory with another and has no exact link
+-- cannot be matched: its cache is unknown. Matching by directory otherwise.
+do
+	local function newest(cwd: string): string?
+		if cwd == "/a" then
+			return "/s/a/2026-10-15T00-00-00-000Z_x.jsonl"
+		elseif cwd == "/b" then
+			return "/s/b/2026-10-15T00-00-00-000Z_y.jsonl"
+		end
+		return nil
+	end
+	local alone = cache.fallback({ { pane = 1, cwd = "/a" } }, {}, newest)
+	check("the only agent of a directory gets its newest transcript", alone[1] ~= nil and alone[1].via == "cwd" and alone[1].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
+	local pair = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" }, { pane = 3, cwd = "/b" } }, {}, newest)
+	check("two agents in one directory are ambiguous", pair[1].via == "ambiguous" and pair[2].via == "ambiguous" and pair[1].path == nil and pair[3].via == "cwd")
+	local taken = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/2026-10-15T00-00-00-000Z_x.jsonl" }, newest)
+	check("an unlinked agent is ambiguous when the newest transcript is another agent's", taken[1] == nil and taken[2].via == "ambiguous")
+	local older = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/older.jsonl" }, newest)
+	check("an unlinked agent whose directory's newest transcript is free gets it", older[2].via == "cwd" and older[2].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
+	check("a directory with no transcript gives no entry", next(cache.fallback({ { pane = 1, cwd = "/nowhere" } }, {}, newest)) == nil)
+	-- What the window does with such a match: unknown, so amber and never red.
+	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
+	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })
+	check("an ambiguous match is an unknown cache state", cache.state(cache.facts(omp, links[1], nil), 5100).state == "unknown")
+	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/me/@dev/web", "/Users/me"), ",") == "-@dev-web,--Users-me-@dev-web--" and cache.slugs("/Users/me", "/Users/me")[1] == "-" and table.concat(cache.slugs("/tmp/ompask", "/Users/me"), ",") == "--private-tmp-ompask--" and #cache.slugs("rel/path", "/Users/me") == 0)
+	local links2 = cache.links({ panes = { ["12"] = { via = "exact", at = 5, ttl = 300, provider = "anthropic", checked = 9 }, x = { via = "exact" }, ["13"] = { at = 1 } } })
+	check("links keeps well formed entries", links2[12] ~= nil and links2[12].ttl == 300 and links2[12].checked == 9 and links2[13] == nil and next(cache.links(nil)) == nil)
+	local inspected = cache.sessions({
+		panes = {
+			{ pane = 957777707009, program = "/bin/zsh", omp_session_file = "/Users/me/.omp/agent/sessions/-@dev-web/2026-10-05T07-34-12-547Z_01a10afc.jsonl", followed = false },
+			{ pane = 5, program = "/bin/zsh", omp_session_file = 5 },
+			{ pane = 6, program = "/bin/zsh" },
+			{ pane = 7, omp_session_file = "" },
+			{ pane = "8", omp_session_file = "/x.jsonl" },
+		},
+	})
+	check("sessions reads the transcript Tern names for each pane", inspected[957777707009] == "/Users/me/.omp/agent/sessions/-@dev-web/2026-10-05T07-34-12-547Z_01a10afc.jsonl" and inspected[5] == nil and inspected[6] == nil and inspected[7] == nil and next(cache.sessions("x")) == nil and next(cache.sessions({})) == nil)
+end
+
+-- cache.entries: only the relevant lines of a tail, newest few, no partial first line.
+do
+	local assistant = '{"type":"message","message":{"role":"assistant","n":%d}}'
+	local lines = {
+		'{"type":"message","message":{"role":"toolResult"}}',
+		string.format(assistant, 1),
+		'{"type":"compaction","summary":"x"}',
+		'{"type":"message","message":{"role":"toolResult","big":"..."}}',
+		string.format(assistant, 2),
+		'{"type":"message","message":{"role":"assistant","usage":', -- being written right now
+	}
+	local calls = 0
+	local function decode(line: string): any
+		calls += 1
+		local n = string.match(line, '"n":(%d+)')
+		if n then
+			return { type = "message", n = tonumber(n) }
+		elseif string.find(line, "compaction") then
+			return { type = "compaction" }
+		end
+		return nil
+	end
+	local text = 'cut in the middle of a line"}}\n' .. table.concat(lines, "\n")
+	local got = cache.entries(text, true, decode, 10)
+	check("entries keeps assistant turns and compactions in order, skipping a half-written line", #got == 3 and got[1].n == 1 and got[2].type == "compaction" and got[3].n == 2)
+	check("entries decodes only the relevant lines", calls == 4, tostring(calls))
+	local newest_two = cache.entries(text, true, decode, 2)
+	check("entries keeps only the newest few", #newest_two == 2 and newest_two[1].type == "compaction" and newest_two[2].n == 2)
+	local whole = cache.entries(table.concat(lines, "\n"), false, decode, 10)
+	check("an untruncated text keeps its first line", #whole == 3)
 end
 
 if failures > 0 then

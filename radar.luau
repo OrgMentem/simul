@@ -3,6 +3,8 @@
 -- it under the plain `luau` CLI. `window.luau` feeds it what `cx.agents:list()`
 -- reports and acts on the answers.
 
+local cache = require("./cache")
+
 local radar = {}
 
 -- An agent as the window half keeps it after each poll.
@@ -27,6 +29,10 @@ export type Agent = {
 	alert: boolean,
 	-- How much of its context window omp reports used, when it reports it.
 	context: Context?,
+	-- The program the agent runs, `radar.program` of its command: "omp" for omp.
+	program: string?,
+	-- What is known about its prompt cache; nil when nothing is.
+	cache: cache.Facts?,
 }
 
 -- omp's context meter: `value` is 0 to 1; `title` is omp's own tooltip.
@@ -231,31 +237,70 @@ function radar.unseen(agent: Agent): boolean
 	return agent.alert or (agent.from == "working" and agent.looked ~= true)
 end
 
--- The agents that need the user: those waiting for input, longest wait first,
--- then those that finished a turn unseen, most recent first.
-function radar.attention(agents: { Agent }): { Agent }
-	local waiting: { Agent } = {}
-	local finished: { Agent } = {}
-	for _, agent in agents do
-		if agent.state == "waiting_input" then
-			table.insert(waiting, agent)
-		elseif radar.unseen(agent) then
-			table.insert(finished, agent)
-		end
-	end
-	radar.sort(waiting)
-	radar.sort(finished)
-	for _, agent in finished do
-		table.insert(waiting, agent)
-	end
-	return waiting
+type Keyed = { agent: Agent, rank: number, deadline: number, blocked: boolean }
+
+-- Queue order of the agents that need the user: what waiting costs them now.
+-- 1: the cache is in the last quarter of its lifetime, earliest deadline first.
+-- 2: the cache is warm, earliest deadline first. 3: lifetime unknown, longest
+-- wait first. 4: the cache is already cold, longest wait first.
+local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, cold = 4 }
+
+-- Whether an agent needs the user: it waits for input, or it finished a turn
+-- nobody has looked at.
+function radar.needs_you(agent: Agent): boolean
+	return agent.state == "waiting_input" or radar.unseen(agent)
 end
 
--- The agent that needs the user after `focused` in `radar.attention` order,
--- wrapping around, or the first when `focused` is not one of them. Nil when
--- nothing needs the user. It is `focused` itself when that is the only one.
-function radar.next_attention(agents: { Agent }, focused: number?): Agent?
-	local list = radar.attention(agents)
+-- The agents that need the user, in queue order at `now`. The roster keeps its
+-- own order (`radar.sort`); this is the order of the hotkey and the bar. With
+-- no cache information to rank by (rank 3), a waiting agent comes before one
+-- that only finished.
+function radar.attention(agents: { Agent }, now: number): { Agent }
+	local keyed: { Keyed } = {}
+	for _, agent in agents do
+		if radar.needs_you(agent) then
+			local state = cache.state(agent.cache, now)
+			table.insert(keyed, {
+				agent = agent,
+				rank = QUEUE_RANK[state.state] or 3,
+				deadline = state.deadline or math.huge,
+				blocked = agent.state == "waiting_input",
+			})
+		end
+	end
+	table.sort(keyed, function(a: Keyed, b: Keyed): boolean
+		if a.rank ~= b.rank then
+			return a.rank < b.rank
+		end
+		-- Ranks 1 and 2 go by deadline; 3 and 4 by the length of the wait.
+		if a.rank <= 2 and a.deadline ~= b.deadline then
+			return a.deadline < b.deadline
+		end
+		if a.rank == 3 and a.blocked ~= b.blocked then
+			return a.blocked
+		end
+		if a.agent.since ~= b.agent.since then
+			return a.agent.since < b.agent.since
+		end
+		return a.agent.pane < b.agent.pane
+	end)
+	local out: { Agent } = {}
+	for _, row in keyed do
+		table.insert(out, row.agent)
+	end
+	return out
+end
+
+-- The agent the user should go to first, or nil when nothing needs them.
+function radar.head(agents: { Agent }, now: number): Agent?
+	return radar.attention(agents, now)[1]
+end
+
+-- The agent that needs the user after `focused` in queue order, wrapping
+-- around, or the first when `focused` is not one of them. Nil when nothing
+-- needs the user. It is `focused` itself when that is the only one.
+function radar.next_attention(agents: { Agent }, focused: number?, now: number): Agent?
+	local list = radar.attention(agents, now)
 	if #list == 0 then
 		return nil
 	end
@@ -265,32 +310,6 @@ function radar.next_attention(agents: { Agent }, focused: number?): Agent?
 		end
 	end
 	return list[1]
-end
-
--- Waiting agents that have waited `limit` seconds or more and still need a
--- reminder: one per waiting spell, never for the focused pane. `reminded`
--- maps a pane to the `since` of the spell it was reminded of (or that was
--- already overdue when the radar started). Returns the agents to remind and
--- the map for the next poll, which keeps only panes that still wait.
-function radar.reminders(
-	agents: { Agent },
-	now: number,
-	limit: number,
-	reminded: { [number]: number }
-): ({ Agent }, { [number]: number })
-	local due: { Agent } = {}
-	local out: { [number]: number } = {}
-	for _, agent in agents do
-		if agent.state == "waiting_input" then
-			if reminded[agent.pane] == agent.since then
-				out[agent.pane] = agent.since
-			elseif limit > 0 and now - agent.since >= limit and not agent.focused then
-				table.insert(due, agent)
-				out[agent.pane] = agent.since
-			end
-		end
-	end
-	return due, out
 end
 
 -- Notices claimed so far, by `"<pane>:<kind>"`. Windows share the map through
@@ -320,8 +339,8 @@ function radar.claims(raw: any): Claims
 	return out
 end
 
--- Tries to claim the notice of one transition: `kind` ("waiting", "reminder",
--- "finished" or "failed") of `pane`, that began at `began`. Wins unless some
+-- Tries to claim the notice of one transition: `kind` ("waiting", "finished"
+-- or "failed") of `pane`, that began at `began`. Wins unless some
 -- window already claimed the same transition, that is the same pane and kind
 -- with a `began` within `CLAIM_SLACK`. A new transition of the same pane and
 -- kind wins again. Returns whether `owner` won and the claims to store (those
@@ -358,14 +377,13 @@ function radar.holds(claims: Claims, pane: number, kind: string, began: number, 
 end
 
 -- The toast for agents that changed the same way in one poll (`kind` is
--- "waiting", "reminder", "finished" or "failed"): one agent is named with its
--- project as the detail; several are counted and named in the detail.
+-- "waiting", "finished" or "failed"): one agent is named with its project as
+-- the detail; several are counted and named in the detail.
 function radar.notice(kind: string, agents: { Agent }): (string, string?)
 	if #agents == 1 then
 		local agent = agents[1]
 		local text = if kind == "waiting"
 			then agent.name .. " is waiting for input"
-			elseif kind == "reminder" then agent.name .. " is still waiting for input"
 			elseif kind == "failed" then agent.name .. " failed"
 			else agent.name .. " finished"
 		return text, if agent.project ~= "" then agent.project else nil
@@ -376,7 +394,6 @@ function radar.notice(kind: string, agents: { Agent }): (string, string?)
 	end
 	local text = if kind == "waiting"
 		then string.format("%d agents are waiting for input", #agents)
-		elseif kind == "reminder" then string.format("%d agents are still waiting for input", #agents)
 		elseif kind == "failed" then string.format("%d agents failed", #agents)
 		else string.format("%d agents finished", #agents)
 	return text, radar.clip(table.concat(names, ", "), 120)
@@ -398,21 +415,18 @@ export type Settings = {
 	toast_waiting: boolean,
 	-- Toast when an agent finishes a turn that Tern did not announce.
 	toast_finished: boolean,
-	-- Remind once when an agent has waited this many minutes; 0 is off.
-	remind: number,
 	-- Show the idle count in the status line.
 	show_idle: boolean,
 	-- Play a system sound with each notice.
 	sound: boolean,
+	-- Write `attention.json` for the SketchyBar item and the hotkey.
+	export: boolean,
 }
-
--- The reminder delays a click on the setting steps through, in minutes.
-radar.REMIND_STEPS = { 0, 5, 10, 30 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, remind = 10, show_idle = true, sound = false }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -422,20 +436,19 @@ function radar.settings(raw: any): Settings
 	if type(raw.toast_finished) == "boolean" then
 		out.toast_finished = raw.toast_finished
 	end
-	if type(raw.remind) == "number" and table.find(radar.REMIND_STEPS, raw.remind) then
-		out.remind = raw.remind
-	end
 	if type(raw.show_idle) == "boolean" then
 		out.show_idle = raw.show_idle
 	end
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
 	end
+	if type(raw.export) == "boolean" then
+		out.export = raw.export
+	end
 	return out
 end
 
--- `settings` with `name` flipped, or for `remind` moved to the next step.
--- Unknown names change nothing.
+-- `settings` with `name` flipped. Unknown names change nothing.
 function radar.toggle(settings: Settings, name: string): Settings
 	local out = table.clone(settings)
 	if name == "toast_waiting" then
@@ -446,10 +459,8 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.show_idle = not settings.show_idle
 	elseif name == "sound" then
 		out.sound = not settings.sound
-	elseif name == "remind" then
-		local steps = radar.REMIND_STEPS
-		local i = table.find(steps, settings.remind) or 0
-		out.remind = steps[i % #steps + 1]
+	elseif name == "export" then
+		out.export = not settings.export
 	end
 	return out
 end
@@ -648,6 +659,129 @@ end
 -- A context fraction as a whole percentage.
 function radar.percent(value: number): number
 	return math.floor(value * 100 + 0.5)
+end
+
+-- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
+-- hotkey read. Schema 1: `{ schema, live, at, head }`; `head` is the first agent
+-- of the queue, or null when none needs the user; `live` is false once no Tern
+-- window exports any more.
+radar.EXPORT_SCHEMA = 1
+
+export type Head = {
+	pane: number,
+	project: string,
+	-- The cache state when written: "warm", "expiring", "cold" or "unknown".
+	state: string,
+	-- Epoch seconds when the cache dies, and its lifetime; nil when unknown.
+	deadline: number?,
+	ttl: number?,
+	-- Epoch seconds when the agent began to wait (or finished its turn).
+	since: number,
+}
+
+export type Attention = { schema: number, live: boolean, at: number, head: Head? }
+
+-- The head of the queue at `now`, or nil when nothing needs the user. The
+-- project falls back to the agent's name when its directory is unknown.
+function radar.head_item(agents: { Agent }, now: number): Head?
+	local agent = radar.head(agents, now)
+	if agent == nil then
+		return nil
+	end
+	local state = cache.state(agent.cache, now)
+	return {
+		pane = agent.pane,
+		project = if agent.project ~= "" then agent.project else agent.name,
+		state = state.state,
+		deadline = if state.deadline ~= nil then math.floor(state.deadline + 0.5) else nil,
+		ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
+		since = agent.since,
+	}
+end
+
+-- What identifies a head for the bar: the file is written again only when this
+-- changes, never as time passes (the bar computes colors from the deadline).
+function radar.head_key(head: Head?): string
+	if head == nil then
+		return "-"
+	end
+	return string.format(
+		"%d|%s|%s|%s|%s|%d",
+		head.pane,
+		head.project,
+		head.state,
+		if head.deadline ~= nil then string.format("%d", head.deadline) else "",
+		if head.ttl ~= nil then string.format("%d", head.ttl) else "",
+		head.since
+	)
+end
+
+-- What a decoded `attention.json` says about the head, as `radar.head_key`
+-- spells it, or nil when the file is stale, of another schema or not a file at
+-- all. A window compares it with the head it meant to write.
+function radar.file_key(raw: any): string?
+	if type(raw) ~= "table" or raw.schema ~= radar.EXPORT_SCHEMA or raw.live ~= true then
+		return nil
+	end
+	local head = raw.head
+	if type(head) ~= "table" then
+		return radar.head_key(nil)
+	end
+	if type(head.pane) ~= "number" or type(head.project) ~= "string" or type(head.state) ~= "string" or type(head.since) ~= "number" then
+		return nil
+	end
+	return radar.head_key({
+		pane = head.pane,
+		project = head.project,
+		state = head.state,
+		deadline = if type(head.deadline) == "number" then head.deadline else nil,
+		ttl = if type(head.ttl) == "number" then head.ttl else nil,
+		since = head.since,
+	})
+end
+
+-- The file's content: stale (`live` false, no head) when `live` is false.
+function radar.attention_file(head: Head?, live: boolean, now: number): Attention
+	return { schema = radar.EXPORT_SCHEMA, live = live, at = now, head = if live then head else nil }
+end
+
+-- The export lease: only the window that holds it writes `attention.json`, and
+-- it renews the lease while it lives. A window that stops (closed, or hung) lets
+-- the lease go stale, so another window takes over, and the host half marks the
+-- file stale when none does. `dir` is where the holder writes, so the host
+-- marks the same file.
+export type Lease = { owner: string, at: number, dir: string }
+
+-- A lease renews this often, and is stale this long after its last renewal,
+-- in seconds.
+radar.LEASE_RENEW = 3
+radar.LEASE_STALE = 9
+
+-- The lease from what `tern.kv` holds: a complete entry, else nothing.
+function radar.lease(raw: any): Lease?
+	if type(raw) == "table" and type(raw.owner) == "string" and type(raw.at) == "number" and type(raw.dir) == "string" then
+		return { owner = raw.owner, at = raw.at, dir = raw.dir }
+	end
+	return nil
+end
+
+-- Whether nobody holds the lease any more at `now`.
+function radar.lease_stale(lease: Lease?, now: number): boolean
+	return lease == nil or now - lease.at > radar.LEASE_STALE
+end
+
+-- What `owner` does with the lease at `now`: "keep" (it holds it and it is
+-- fresh), "renew" (it holds it and it is due), "take" (nobody holds it) or
+-- "yield" (another window holds it).
+function radar.lease_step(held: Lease?, owner: string, now: number): string
+	if radar.lease_stale(held, now) then
+		return "take"
+	end
+	local lease = held :: Lease
+	if lease.owner ~= owner then
+		return "yield"
+	end
+	return if now - lease.at >= radar.LEASE_RENEW then "renew" else "keep"
 end
 
 return radar

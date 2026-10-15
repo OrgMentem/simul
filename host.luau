@@ -1,0 +1,519 @@
+--!strict
+-- Agent Radar, host half. It runs in the session daemon, so it keeps working
+-- whichever windows are open or awake. Two jobs:
+--
+-- 1. Cache state. It finds the omp transcript of each agent pane, reads the tail
+--    of the file for the last request, its measured cache lifetime and any reset
+--    since (`cache.observe`), and stores the result in `tern.kv` (`cache`) for the
+--    windows, which turn it into a state per agent.
+-- 2. The export's watchdog. The window that holds the export lease keeps
+--    `attention.json` current. When the lease goes stale and no window is left,
+--    this half marks the file stale, so the SketchyBar item hides.
+--
+-- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
+-- the session file an omp agent writes (`omp_session_file`). That is the exact
+-- link ("exact"). When Tern names none for an omp agent the window told this half
+-- about (`omp` in `tern.kv`), the newest transcript of the pane's directory
+-- counts for an agent that is alone in its directory ("cwd"); two agents in one
+-- directory that Tern cannot tell apart are "ambiguous", and a window shows that
+-- agent's cache as unknown.
+--
+-- Cost: one `tern inspect --json` every ten seconds (about 90 ms), and one `sh`
+-- per two seconds that runs `stat` on each linked transcript and `tail` on the
+-- ones that changed. Nothing here runs in a window.
+
+if tern.runtime.os == "windows" then
+	return
+end
+
+local cache = require("./cache")
+local publish = require("./publish")
+local radar = require("./radar")
+
+local TICK_MS = 2000
+local INSPECT_MS = 10000
+local WATCH_EVERY = 3
+-- How many relevant transcript lines are decoded per read, and how many bytes
+-- of tail are read: a transcript line can be large, so a tail that holds no
+-- complete turn is read again with the next size.
+local KEEP = 40
+local TAIL_BYTES = { 256 * 1024, 1024 * 1024, 4 * 1024 * 1024 }
+local INSPECT_TIMEOUT_MS = 10000
+local TAIL_TIMEOUT_MS = 4000
+local HOME = tern.getenv("HOME") or ""
+local OMP_KEY = "omp"
+-- The daemon's PATH is short: look for the CLI where the app and its link live.
+local TERN_PATHS = {
+	"/Applications/Tern.app/Contents/MacOS/tern",
+	HOME .. "/.local/bin/tern",
+	"/opt/homebrew/bin/tern",
+	"/usr/local/bin/tern",
+	"/usr/bin/tern",
+}
+
+-- The tail read. Arguments, per transcript: pane, path, size and mtime last read
+-- ("-" when none) and how many bytes of tail to read. Prints, per transcript,
+-- "@@ <pane> same" when the size and mtime did not change, "@@ <pane> gone" when
+-- it cannot be read, else "@@ <pane> <size> <mtime> <bytes>", then that many
+-- bytes of tail and a newline.
+local TAIL_SCRIPT = [==[
+PATH=/usr/bin:/bin
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+os=$(uname)
+while [ $# -ge 5 ]; do
+  pane=$1; path=$2; seen_size=$3; seen_mtime=$4; bytes=$5; shift 5
+  if [ "$os" = Darwin ]; then st=$(stat -f '%z %m' -- "$path" 2>/dev/null); else st=$(stat -c '%s %Y' -- "$path" 2>/dev/null); fi
+  if [ -z "$st" ]; then printf '@@ %s gone\n' "$pane"; continue; fi
+  size=${st% *}; mtime=${st#* }
+  if [ "$size" = "$seen_size" ] && [ "$mtime" = "$seen_mtime" ]; then printf '@@ %s same\n' "$pane"; continue; fi
+  tail -c "$bytes" -- "$path" > "$tmp" 2>/dev/null
+  n=$(wc -c < "$tmp" | tr -d ' ')
+  printf '@@ %s %s %s %s\n' "$pane" "$size" "$mtime" "$n"
+  cat "$tmp"; printf '\n'
+done
+]==]
+
+type Link = {
+	-- "exact", "cwd" or "ambiguous".
+	via: string,
+	path: string?,
+	-- Index into TAIL_BYTES.
+	level: number,
+	-- Size and mtime when the transcript was last read.
+	size: string?,
+	mtime: string?,
+	obs: cache.Obs?,
+	-- Epoch seconds when the host last looked at the transcript.
+	checked: number?,
+}
+
+local links: { [number]: Link } = {}
+-- What `tern inspect` said at its last run: pane to session file.
+local exact: { [number]: string } = {}
+-- The panes the last tick listed, and the omp panes the windows reported then,
+-- to notice a new one.
+local listed: { [number]: boolean } = {}
+local reported = ""
+local inspect_at = -math.huge
+local inspect_busy = false
+local tail_busy = false
+local published = ""
+local watch_at = 0
+local watching = false
+local warned: { [string]: boolean } = {}
+local channel = publish.channel()
+
+local function warn_once(key: string, ...: any)
+	if not warned[key] then
+		warned[key] = true
+		tern.log.warn("agent-radar host:", ...)
+	end
+end
+
+-- The Tern CLI: kv `tern`, else the first of TERN_PATHS that exists.
+local function tern_cli(): string?
+	local configured = tern.kv.get("tern")
+	if type(configured) == "string" and configured ~= "" then
+		return configured
+	end
+	for _, path in TERN_PATHS do
+		if tern.fs.exists(path) then
+			return path
+		end
+	end
+	return nil
+end
+
+-- The folder omp keeps sessions in: kv `sessions_dir`, else `~/.omp/agent/sessions`.
+local function sessions_dir(): string
+	local configured = tern.kv.get("sessions_dir")
+	if type(configured) == "string" and configured ~= "" then
+		return configured
+	end
+	return HOME .. "/.omp/agent/sessions"
+end
+
+-- The newest transcript by modification time in each folder given: one line
+-- "<folder>\t<path>" per folder that holds one. A name's date says when a
+-- session began; the file written last is the live one.
+local NEWEST_SCRIPT = [==[
+PATH=/usr/bin:/bin
+for d in "$@"; do
+  f=$(ls -t -- "$d"/*.jsonl 2>/dev/null | head -n 1)
+  if [ -n "$f" ]; then printf '%s\t%s\n' "$d" "$f"; fi
+done
+]==]
+
+-- The folder omp names after a working directory, when it exists.
+local function folder_of(cwd: string): string?
+	local root = sessions_dir()
+	for _, slug in cache.slugs(cwd, HOME) do
+		local dir = root .. "/" .. slug
+		if tern.fs.exists(dir) then
+			return dir
+		end
+	end
+	return nil
+end
+
+-- The omp panes the windows reported (pane and working directory), from kv.
+local function omp_panes(): { { pane: number, cwd: string } }
+	local out: { { pane: number, cwd: string } } = {}
+	local raw = tern.kv.get(OMP_KEY)
+	if type(raw) == "table" then
+		for key, cwd in raw do
+			local pane = tonumber(key)
+			if pane ~= nil and type(cwd) == "string" and cwd ~= "" then
+				table.insert(out, { pane = pane, cwd = cwd })
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		return a.pane < b.pane
+	end)
+	return out
+end
+
+local relinking = false
+local relink_again = false
+
+-- Rebuilds the links from the exact transcripts Tern named and the directory
+-- match for the omp panes it did not (the newest transcript of their folder, found
+-- by one `ls` spawn). A link whose transcript did not change keeps what was read
+-- from it; the old links stand until the new ones are ready.
+local function relink()
+	if relinking then
+		relink_again = true
+		return
+	end
+	local panes = omp_panes()
+	local folders: { [string]: string } = {}
+	local list: { string } = {}
+	local listed_folder: { [string]: boolean } = {}
+	for _, row in panes do
+		if exact[row.pane] == nil and folders[row.cwd] == nil then
+			local dir = folder_of(row.cwd)
+			if dir ~= nil then
+				folders[row.cwd] = dir
+				if not listed_folder[dir] then
+					listed_folder[dir] = true
+					table.insert(list, dir)
+				end
+			end
+		end
+	end
+	local function finish(found: { [string]: string })
+		relinking = false
+		local out: { [number]: Link } = {}
+		local function put(pane: number, via: string, path: string?)
+			local old = links[pane]
+			if old ~= nil and old.via == via and old.path == path then
+				out[pane] = old
+			else
+				out[pane] = { via = via, path = path, level = 1 }
+			end
+		end
+		for pane, path in exact do
+			put(pane, "exact", path)
+		end
+		local function newest(cwd: string): string?
+			local dir = folders[cwd]
+			return if dir ~= nil then found[dir] else nil
+		end
+		for pane, match in cache.fallback(panes, exact, newest) do
+			put(pane, match.via, match.path)
+		end
+		links = out
+		if relink_again then
+			relink_again = false
+			relink()
+		end
+	end
+	if #list == 0 then
+		finish({})
+		return
+	end
+	relinking = true
+	local args: { string } = { "/bin/sh", "-c", NEWEST_SCRIPT, "sh" }
+	for _, dir in list do
+		table.insert(args, dir)
+	end
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			local found: { [string]: string } = {}
+			if result.status == 0 then
+				for line in string.gmatch(result.stdout, "[^\n]+") do
+					local dir, path = string.match(line, "^(.-)\t(.+)$")
+					if dir ~= nil and path ~= nil then
+						found[dir] = path
+					end
+				end
+			else
+				warn_once("newest", "listing transcripts failed", result.status, result.stderr)
+			end
+			local ok, failure = pcall(finish, found)
+			if not ok then
+				relinking = false
+				warn_once("relink", "cannot link transcripts", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		warn_once("newest-spawn", "cannot run /bin/sh", tostring(err))
+		finish({})
+	end
+end
+
+-- Asks Tern for the transcript of each pane; runs `done(info)` with the decoded
+-- answer, or nil when it could not be had.
+local function inspect(done: (info: any?) -> ())
+	local cli = tern_cli()
+	if cli == nil then
+		warn_once("cli", "no tern binary found; only directory matches are possible")
+		done(nil)
+		return
+	end
+	local started, err = pcall(function()
+		tern.process.run({ cli, "inspect", "--json" }, { timeout_ms = INSPECT_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			if result.status ~= 0 then
+				warn_once("inspect", "tern inspect failed", result.status, result.stderr)
+				done(nil)
+				return
+			end
+			local ok, info = pcall(tern.json.decode, result.stdout)
+			if not ok then
+				warn_once("inspect-json", "tern inspect gave no JSON")
+			end
+			done(if ok then info else nil)
+		end)
+	end)
+	if not started then
+		warn_once("inspect-spawn", "cannot run", cli, tostring(err))
+		done(nil)
+	end
+end
+
+local function run_inspect()
+	inspect_busy = true
+	inspect(function(info: any?)
+		inspect_busy = false
+		inspect_at = tern.now()
+		exact = if info ~= nil then cache.sessions(info) else {}
+		local ok, failure = pcall(relink)
+		if not ok then
+			warn_once("relink", "cannot link transcripts", tostring(failure))
+		end
+	end)
+end
+
+-- Applies one transcript's read to its link. `text` is the tail; `size` and
+-- `mtime` are what `stat` said.
+local function apply_tail(link: Link, size: string, mtime: string, text: string, now: number)
+	local truncated = (tonumber(size) or 0) > #text
+	local entries = cache.entries(text, truncated, function(line: string): any
+		local ok, value = pcall(tern.json.decode, line)
+		return if ok then value else nil
+	end, KEEP)
+	link.obs = cache.observe(entries)
+	link.checked = now
+	if link.obs == nil and truncated and link.level < #TAIL_BYTES then
+		-- Not one complete turn fit in the tail: look again with a longer one.
+		link.level += 1
+		link.size, link.mtime = nil, nil
+	else
+		link.size, link.mtime = size, mtime
+	end
+end
+
+-- Reads the tails of the linked transcripts that changed.
+local function run_tails(now: number)
+	local panes: { number } = {}
+	for pane, link in links do
+		if link.path ~= nil and (link.via == "exact" or link.via == "cwd") then
+			table.insert(panes, pane)
+		end
+	end
+	if #panes == 0 then
+		return
+	end
+	table.sort(panes)
+	local args: { string } = { "/bin/sh", "-c", TAIL_SCRIPT, "sh" }
+	for _, pane in panes do
+		local link = links[pane]
+		table.insert(args, tostring(pane))
+		table.insert(args, link.path :: string)
+		table.insert(args, link.size or "-")
+		table.insert(args, link.mtime or "-")
+		table.insert(args, tostring(TAIL_BYTES[link.level]))
+	end
+	tail_busy = true
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			tail_busy = false
+			if result.status ~= 0 then
+				warn_once("tail", "transcript read failed", result.status, result.stderr)
+				return
+			end
+			local out = result.stdout
+			local at = 1
+			while true do
+				local header_start = string.find(out, "@@ ", at, true)
+				if header_start == nil then
+					break
+				end
+				local newline = string.find(out, "\n", header_start, true)
+				if newline == nil then
+					break
+				end
+				local fields = string.split(string.sub(out, header_start + 3, newline - 1), " ")
+				local pane = tonumber(fields[1])
+				local link = if pane ~= nil then links[pane] else nil
+				at = newline + 1
+				if #fields >= 4 then
+					local count = tonumber(fields[4]) or 0
+					local body = string.sub(out, at, at + count - 1)
+					at += count + 1
+					if link ~= nil then
+						pcall(apply_tail, link, fields[2], fields[3], body, now)
+					end
+				elseif link ~= nil and fields[2] == "same" then
+					link.checked = now
+				elseif link ~= nil and fields[2] == "gone" then
+					link.obs, link.checked, link.size, link.mtime = nil, now, nil, nil
+				end
+			end
+		end)
+	end)
+	if not started then
+		tail_busy = false
+		warn_once("tail-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Stores what the windows read: per pane the match, the last request, the
+-- measured lifetime, the provider and model, the reset and when it was
+-- looked at. Written every tick while any transcript is linked (the windows
+-- trust a read only if it is newer than the agent's last state change), and
+-- once more when the last one goes.
+local function publish_cache(now: number)
+	local panes: { [string]: any } = {}
+	local count = 0
+	for pane, link in links do
+		local entry: { [string]: any } = { via = link.via, checked = link.checked }
+		local obs = link.obs
+		if obs ~= nil then
+			entry.at = obs.at
+			entry.ttl = obs.ttl
+			entry.provider = obs.provider
+			entry.model = obs.model
+			entry.reset = obs.reset
+		end
+		panes[tostring(pane)] = entry
+		count += 1
+	end
+	local value = { v = 1, at = now, panes = panes }
+	local signature = if count == 0 then "empty" else tern.json.encode(value)
+	if signature ~= published and (count > 0 or published ~= "empty") then
+		published = signature
+		tern.kv.set("cache", value)
+	end
+end
+
+-- Whether a decoded `tern inspect` answer lists a window.
+local function has_window(info: any): boolean
+	if type(info) ~= "table" or type(info.clients) ~= "table" then
+		return false
+	end
+	for _, client in info.clients do
+		if type(client) == "table" and client.kind == "window" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Marks `attention.json` stale when the window that wrote it is gone: its lease
+-- is stale and no window is attached. A window that is merely asleep (Tern runs
+-- a hidden window's timers only when something wakes it) still counts.
+local function watch_export(now: number)
+	if watching then
+		return
+	end
+	local lease = radar.lease(tern.kv.get("export_lease"))
+	if lease == nil or not radar.lease_stale(lease, now) then
+		return
+	end
+	local current = publish.read(lease.dir)
+	if type(current) ~= "table" or current.live ~= true then
+		tern.kv.set("export_lease", nil)
+		return
+	end
+	watching = true
+	inspect(function(info: any?)
+		watching = false
+		-- No answer is no proof: leave the file as it is.
+		if info == nil or has_window(info) then
+			return
+		end
+		local stamp = os.time()
+		local held = radar.lease(tern.kv.get("export_lease"))
+		if held ~= nil and not radar.lease_stale(held, stamp) then
+			return
+		end
+		channel.send(lease.dir, radar.attention_file(nil, false, stamp))
+		tern.kv.set("export_lease", nil)
+	end)
+end
+
+local function step()
+	local now = os.time()
+	local list = tern.pane.list()
+	local seen: { [number]: boolean } = {}
+	local fresh = false
+	for _, info in list do
+		seen[info.pane] = true
+		if not listed[info.pane] then
+			fresh = true
+		end
+	end
+	listed = seen
+	-- A new omp pane the windows reported counts as fresh, too.
+	local panes = omp_panes()
+	local key = tern.json.encode(panes)
+	if key ~= reported then
+		reported = key
+		fresh = true
+		local ok, failure = pcall(relink)
+		if not ok then
+			warn_once("relink", "cannot link transcripts", tostring(failure))
+		end
+	end
+	for pane in links do
+		if not seen[pane] then
+			links[pane] = nil
+		end
+	end
+	if not inspect_busy and (fresh or tern.now() - inspect_at >= INSPECT_MS) then
+		run_inspect()
+	end
+	if not tail_busy then
+		run_tails(now)
+	end
+	publish_cache(now)
+	if now - watch_at >= WATCH_EVERY then
+		watch_at = now
+		watch_export(now)
+	end
+end
+
+local function tick()
+	-- Armed first, so an error below never stops the loop.
+	tern.timer(TICK_MS, tick)
+	local ok, err = pcall(step)
+	if not ok then
+		warn_once("step", "tick failed", tostring(err))
+	end
+end
+
+tern.timer(0, tick)

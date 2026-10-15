@@ -1,8 +1,15 @@
 # Agent Radar
 
-A window-only Tern plugin that watches every agent block Tern knows about (omp,
-Claude Code, Codex or any other command, and shells where `omp` was typed at
-the prompt) in every session, and tells you which one needs you.
+A Tern plugin that watches every agent block Tern knows about (omp, Claude Code,
+Codex or any other command, and shells where `omp` was typed at the prompt) in
+every session, and tells you which one needs you, and how much waiting costs.
+
+Waiting costs something because of the agent's prompt cache. While it is warm,
+going back to an agent is cheap. Once it is cold, the next turn pays for the
+whole conversation again. So Agent Radar reads each agent's cache state, puts
+the agents that need you in one queue, and shows the head of that queue where you
+can always see it: in the roster, with a hotkey that works from any app, and in
+one SketchyBar item.
 
 - **Status line:** `2 working · 1 waiting · 1 idle`, as three segments. The
   waiting count turns amber while any agent waits; a click on it jumps to the
@@ -13,7 +20,9 @@ the prompt) in every session, and tells you which one needs you.
 - **Toasts:** "*name* is waiting for input" when an agent starts waiting, with
   its project as the detail. Several in the same second become one toast
   ("2 agents are waiting for input", names in the detail), because Tern shows
-  one toast at a time. There is no toast for the pane you have focused.
+  one toast at a time. There is no toast for the pane you have focused. Agent
+  Radar shows no other notice: there is no reminder toast, and nothing in the
+  macOS menu bar.
 - **Names:** an agent is called by its pane title (for omp, its session title).
   Without a title it is called by the program in its command (`claude`,
   `codex`), and without a command by its project. A title that only repeats the
@@ -26,53 +35,71 @@ the prompt) in every session, and tells you which one needs you.
   tab and a ring round the pane), so Agent Radar stays quiet when Tern raised
   that alert for the pane, and for the pane you have focused. A finished turn
   never gets two notices.
-- **Reminders:** when an agent has waited for input for 10 minutes (the
-  default; 5, 30 or off in the settings) and you are not looking at it, one
-  more toast says "*name* is still waiting for input". One reminder per wait.
-- **One window speaks:** with several Tern windows open, a wait, a reminder or a
-  finished turn is toasted, and its sound played, in one window only: the one
-  that claims it first (see [How it works](#how-it-works)).
+- **One window speaks:** with several Tern windows open, a wait or a finished
+  turn is toasted, and its sound played, in one window only: the one that claims
+  it first (see [How it works](#how-it-works)).
 - **Sound:** optional. With **Sound when an agent needs you** on, each notice
   also plays a system sound: Glass on macOS; on Linux the freedesktop `message`
   sound through the first of `pw-play` and `paplay` that exists. Other systems
   stay silent. It is off by default.
+- **The queue:** the agents that need you are those that wait for input, plus
+  those that finished a turn you have not looked at yet (the **finished** badge).
+  A failed command is not one of them. The queue is ordered by what waiting costs
+  you now, and the first agent is its head:
+
+  | Order | Agent | Colour |
+  | --- | --- | --- |
+  | 1 | Cache in the **last quarter** of its lifetime, earliest deadline first | red, with the minutes left |
+  | 2 | Cache warm, earliest deadline first | amber |
+  | 3 | Lifetime unknown (waiting agents before finished ones, longest wait first) | amber |
+  | 4 | Cache already **cold**, longest wait first | grey |
+
+  An unknown lifetime is never red: Agent Radar does not warn about a clock it
+  cannot read. Grey means there is nothing to hurry for any more. The roster keeps
+  its own order (waiting, working, idle); only the hotkey, the jump and the bar
+  follow the queue.
+- **Cache state:** see [The prompt cache](#the-prompt-cache).
 - **Keyboard flow:**
 
   | Keys (macOS) | Palette command | Action id | Does |
   | --- | --- | --- | --- |
-  | ⌥⌘J | Jump to next agent that needs you | `next-attention` | Goes to a waiting agent (longest wait first), then to an agent that finished a turn you have not looked at since (most recent first), and cycles. When nothing needs you it toasts "All agents clear". |
+  | ⌥⌘J | Jump to next agent that needs you | `next-attention` | Goes to the next agent in the queue after the pane you are on, and cycles. When nothing needs you it toasts "All agents clear". |
+  | ⌃⌥⌘J | Jump to the agent that needs you most | `attention-head` | Goes to the head of the queue. The Hammerspoon hotkey sends this chord. |
   | ⇧⌥⌘J | Jump back to where the last agent jump started | `back` | Returns to the pane you were on; press again to go forward |
   | none | Jump to next agent waiting for input | `next-waiting` | Cycles through waiting agents only, longest waiting first |
   | none | Jump to next idle agent | `next-idle` | Cycles through idle agents, most recently idle first |
   | none | Show Agent Radar | `open` | Opens the roster |
   | none | Agent Radar settings | `settings` | Opens the roster on its settings |
 
-  Off macOS the keys use Ctrl for ⌘. Every jump switches session when needed,
-  and a row click or opening the roster also counts as a jump for ⇧⌥⌘J.
+  Off macOS the keys use Ctrl for ⌘, and `attention-head` has no key. Every jump
+  switches session when needed, and a row click or opening the roster also counts
+  as a jump for ⇧⌥⌘J.
 
-  **Changed in 0.4.0:** ⌥⌘J used to run `next-waiting`. It now runs the new
-  `next-attention`, which includes waiting agents first and so replaces the old
-  key for most uses. `next-waiting` keeps its meaning (waiting agents only) and
-  stays in the palette, but has no default key. If your `settings.json` binds a
-  key to `plugin.agent-radar.next-waiting`, it still does what it did.
+  **Changed in 0.5.0:** the order of ⌥⌘J is now the queue above (it was: waiting
+  agents, longest wait first, then finished ones, newest first). **The reminder
+  toast and its setting are gone.** If your `settings.json` binds a key to
+  `plugin.agent-radar.next-waiting`, it still does what it did.
 - **Roster:** a tab with one row per agent, drawn with Tern's own agent rows
   and grouped under labeled rules ("Waiting for input · 2", "Working · 1",
   "Idle · 3"): a pulse while working, an amber ring and a **waiting for
   input** badge while waiting, a grey ring when idle, and a green **finished**
-  badge on an idle agent whose last turn you have not looked at yet. Each row
-  shows the name, the project, the agent's last message and model when it
-  reports them, and the time in the current state. For an omp agent a small
-  bar with the context use as a percentage follows the model: grey below 50%,
-  amber from 50%, red from 85% (where omp compacts on its own); hover it for
-  omp's own tooltip with the token counts. Nothing shows for an agent that
-  reports no context. Waiting agents come first (longest waiting first), then
-  working ones, then idle ones (most recently finished first). Click a row to
-  open that agent; hover it for its directory. The tab title shows the waiting
-  count. The footer repeats the counts and the keys, and its **Settings**
-  button switches the tab to the settings. In a narrow pane the name is cut
-  with "…" before the badges and the time; in a window 760 px wide or less, the
-  last message, the model and the context percentage are hidden and the bar
-  stays (Tern's `@media` measures the window, not the pane).
+  badge on an idle agent whose last turn you have not looked at yet. An agent
+  that needs you also carries a cache mark: a red **cache 4m** badge in the last
+  quarter of its cache's lifetime (the minutes left), a grey **cache cold** badge
+  once it is cold; hover either for the lifetime and where it came from. A warm or
+  unknown cache adds nothing. Each row shows the name, the project, the agent's
+  last message and model when it reports them, and the time in the current state.
+  For an omp agent a small bar with the context use as a percentage follows the
+  model: grey below 50%, amber from 50%, red from 85% (where omp compacts on its
+  own); hover it for omp's own tooltip with the token counts. Nothing shows for
+  an agent that reports no context. Waiting agents come first (longest waiting
+  first), then working ones, then idle ones (most recently finished first). Click
+  a row to open that agent; hover it for its directory. The tab title shows the
+  waiting count. The footer repeats the counts and the keys, and its
+  **Settings** button switches the tab to the settings. In a narrow pane the name
+  is cut with "…" before the badges and the time; in a window 760 px wide or
+  less, the last message, the model and the context percentage are hidden and the
+  bar stays (Tern's `@media` measures the window, not the pane).
 - **Settings:** click a row to change it; **Done** returns to the roster.
   Settings are shared by every window and survive reloads (`tern.kv`).
 
@@ -80,21 +107,130 @@ the prompt) in every session, and tells you which one needs you.
   | --- | --- |
   | Toast when an agent waits for input | On |
   | Toast when an agent finishes or fails a turn | On |
-  | Remind me when an agent keeps waiting | After 10 min (Off, 5, 10, 30) |
   | Show the idle count in the status line | On |
   | Sound when an agent needs you | Off |
+  | Write `attention.json` for the SketchyBar item and the hotkey | Off |
 
+- **SketchyBar item and global hotkey:** see
+  [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the last
+  setting on.
 - **Errors:** if reading the agents fails, one toast says so, and the roster's
   footer reads "Not updating: …" until a read works again.
 
 The project is the name of the nearest folder at or above the agent's
 directory that holds `.git`, else the directory's own name.
 
+## The prompt cache
+
+Each agent gets one of four cache states. They need a clock (when the cache was
+last used) and a lifetime (how long it lives after that).
+
+| State | Means | Colour |
+| --- | --- | --- |
+| warm | The cache lives, with more than a quarter of its lifetime left | amber |
+| expiring | The last quarter of its lifetime: `deadline - now <= lifetime / 4` | red, with the minutes left |
+| cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey |
+| unknown | The clock or the lifetime cannot be told | amber, never red |
+
+**The lifetime.** In this order, and the shorter one when unsure:
+
+1. *Measured.* omp's transcript says how long the cache it wrote lives
+   (`usage.cttl`: `ephemeral1h` is 3600 s, `ephemeral5m` is 300 s; both in one turn
+   take the shorter). The newest measurement for the agent's provider wins; it
+   outranks every rule. This is what separates `claude-opus-5-5` (one hour in omp)
+   from `claude-opus-5` (five minutes).
+2. *A sourced rule* for the provider and model, ported from
+   [Collie](https://github.com/AltanS/collie) (see [Credits](#credits)), with
+   the page, quote and date each was read (`cache.luau`, `cache.RULES`):
+
+   | Provider | Lifetime | Source | Confidence |
+   | --- | --- | --- | --- |
+   | Anthropic | 5 min | Anthropic prompt caching docs: "By default, the cache has a 5-minute lifetime." (read 2026-08-24) | documented |
+   | OpenAI, GPT-5.6 and later (`gpt-5.6-sol`, `gpt-6-astra`, …) | 30 min | OpenAI prompt caching guide (read 2026-08-24) | documented |
+   | OpenAI, earlier models or a name that does not parse | 5 min, the low end of "5 to 10 minutes" | same page | documented |
+   | Google | 3 min, the low end of "3-5 minutes" | OpenRouter's restatement (read 2026-08-24) | reported |
+
+   OpenRouter is a gateway: the vendor in the model id (`openai/gpt-5.6-sol`)
+   picks the rule. The dates are Collie's reading dates and were not re-read here.
+3. *Unknown.* A provider no rule covers (Muse, Command Code, xAI, …) has no
+   lifetime unless the transcript measured one; its agent is `unknown`.
+
+**The clock.** For an omp agent, the start of its last request that used the
+cache (`message.timestamp` of the last assistant turn that read or wrote cache
+tokens; Anthropic counts the lifetime from the start of the request). A compaction
+or a switch to a different model after that turn marks the cache cold at once:
+in 118 compactions in a sample of omp transcripts, 110 were followed by a cold
+turn; model switches, 7 of 10. Other changes (thinking level, mode) are not
+counted: they were followed by a cold turn in 18% of cases or fewer. For an agent
+that is not omp there is no transcript here, so only the rule for its `model`
+applies, counted from when the agent stopped or began to wait (an estimate, a
+little generous by the length of the last answer); a model no rule covers is
+`unknown`.
+
+**Which transcript.**
+
+- *Exact:* Tern itself says which session file an omp agent writes
+  (`tern inspect --json`, `omp_session_file`). That is the link.
+- *By directory:* when Tern names none for an omp agent, Agent Radar takes the
+  newest transcript of the agent's directory (the folder omp names after it under
+  `~/.omp/agent/sessions`), but only for an agent that is alone in its directory.
+  Two omp agents in one directory that Tern cannot tell apart are *ambiguous*, and
+  their cache is `unknown`: it would be a guess. The newest file can also belong
+  to an omp that is not in Tern; that failure is not detected. omp's folder naming
+  for the system's temporary folder is not followed, so an agent there stays
+  `unknown`.
+- A transcript is trusted only when it was read at least a second after the agent
+  changed state, so the entry that ended the turn is in it. Until then the agent
+  is `unknown` (amber).
+
+## The bar item and the hotkey
+
+Turn on **Write attention.json for the SketchyBar item and the hotkey** in the
+settings. One window (the one that holds a lease in `tern.kv`; the others stay
+quiet) then writes
+`${XDG_STATE_HOME:-~/.local/state}/agent-radar/attention.json` (kv `export_dir`
+overrides it), schema 1:
+
+```json
+{"schema":1,"live":true,"at":1760500000,
+ "head":{"pane":123,"project":"agent-radar","state":"warm","deadline":1760500300,"ttl":300,"since":1760499900}}
+```
+
+`head` is null when nothing needs you. `deadline` and `ttl` are null while the
+lifetime is unknown. The file is replaced atomically, and rewritten, followed by
+`sketchybar --trigger agent_radar_changed`, only when the head, its state or its
+deadline changes, never as time passes: readers compute colours from `deadline`.
+When no window is left the host half writes `"live":false` so the bar hides.
+
+- **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
+  `sketchybar/plugins/agent_radar.sh`): one item, left of the notch
+  (`position=q`, the left-of-notch slot of the fork this was built on; use
+  `left` or `right` on stock SketchyBar), a vertical line and the project name of
+  the queue head, cut to 12 characters, with no count. The line **drains** with
+  the remaining fraction of the lifetime. Amber while the cache is warm or
+  unknown; red with the minutes left in the last quarter; grey with a dimmed name
+  once cold. It hides when the queue is empty, the file is stale or missing, or
+  Tern is the frontmost app (you are looking at it). A click does what the hotkey
+  does. Copy both scripts next to your other items and plugins, source the item
+  script from `sketchybarrc`, and have `jq` installed. The item uses
+  `updates=on`, because a hidden `when_shown` item never runs again. It tells
+  showy-quota to re-plan its notch layout (`showy_quota_layout`) only when it
+  appears or disappears.
+- **Hotkey** (`hammerspoon/agent_radar.lua`): ⌥⌘J from any app other than Tern.
+  If the file says the queue is empty or stale, it does nothing. Otherwise it
+  brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to `attention-head`:
+  the head of the queue. Inside Tern the hotkey is off, so ⌥⌘J is Agent Radar's
+  own key and cycles. `hammerspoon://agent-radar` does what the hotkey does (the
+  bar item's click uses it). Put the folder on `package.path` and call
+  `require("agent_radar").start()` from `~/.hammerspoon/init.lua`. The chords sit
+  in one `M.config` table at the top.
+
 ## Install
 
-Needs Tern 0.8.3 or later (the `agent_finished` event) on macOS, Linux or
-Windows. The plugin has only a window half, so it needs no daemon restart and no
-network access.
+Needs Tern 0.8.3 or later (the `agent_finished` event) on macOS or Linux; the
+window half also runs on Windows (without the cache state). The plugin has a
+window half and, since 0.5.0, a host half that runs in the session daemon. It
+needs no network access.
 
 1. Add the plugin. Either link this folder, so edits here load on the next
    reload:
@@ -112,7 +248,7 @@ network access.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.4.0 Agent Radar … ready`.
+   `agent-radar 0.5.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -130,10 +266,11 @@ network access.
    ```
 
    The action names are `plugin.agent-radar.open`, `.settings`,
-   `.next-attention`, `.next-waiting`, `.next-idle` and `.back`. If your keymap
-   preset already uses ⌥⌘J or ⇧⌥⌘J, Tern leaves the plugin's key out (a `plugin
-   bind left out` line in the log); the palette commands still work, so bind them
-   as above.
+   `.next-attention`, `.attention-head`, `.next-waiting`, `.next-idle` and
+   `.back`. If your keymap preset already uses ⌥⌘J, ⌃⌥⌘J or ⇧⌥⌘J, Tern leaves the
+   plugin's key out (a `plugin bind left out` line in the log); the palette
+   commands still work, so bind them as above.
+4. Optional: the bar item and the hotkey, as above.
 
 To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
@@ -142,9 +279,11 @@ it.
 
 ## How it works
 
-Two sources feed `window.luau`.
+Two halves share `tern.kv`.
 
-**The event.** Tern sends `agent_finished` when an agent's turn ends. Agent
+**The window half** (`window.luau`) has two sources.
+
+*The event.* Tern sends `agent_finished` when an agent's turn ends. Agent
 Radar reads it as it arrives: for `done` and `failed` it looks the pane up in
 `cx.agents:list()` and toasts at once. `exited` and `closed` are the pane going
 away, which Tern announces itself, so Agent Radar ignores them. Tern raises its
@@ -153,27 +292,47 @@ already set when the handler runs; that is how Agent Radar knows not to say it
 twice. A turn that ends while a prompt waits for the agent is not reported by
 Tern, and Agent Radar does not report it either.
 
-**The poll.** There is no event for an agent that starts waiting, so
+*The poll.* There is no event for an agent that starts waiting, so
 `cx.agents:list()` is read once a second in each window. Tern derives the state
 from the agent's OSC 9;4 progress reports (paused progress or an ask overlay is
 `waiting_input`). The poll drives the counts in the status line, the roster, the
-waiting toast and the reminder. The time each agent entered its state, the
-state it left and whether any window has had its pane focused since are kept in
-the plugin's `tern.kv` (`since`), so all windows and reloads show the same
-durations and agree on which finished turns are still unseen (the **finished**
-badge and the ⌥⌘J jump). An entry that no window has listed for two minutes is
-dropped. The first poll after a window opens or the plugin reloads only records
-states, so it never toasts.
+waiting toast, each agent's cache state and the export. The time each agent
+entered its state, the state it left and whether any window has had its pane
+focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
+reloads show the same durations and agree on which finished turns are still
+unseen (the **finished** badge and the queue). An entry that no window has listed
+for two minutes is dropped. The first poll after a window opens or the plugin
+reloads only records states, so it never toasts.
 
 **One window speaks.** Every window sees each transition, so each would toast
 it. A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by
-the pane, the kind (waiting, reminder, finished or failed) and the time the
-transition began. The first window to claim a transition shows the toast and
-plays the sound; the others stay quiet. The next transition of the same pane,
-for example the next wait, is a new claim. `tern.kv` cannot swap a value only
-if it is unchanged, so a claim is read back after it is stored, and a window
-that was overwritten at the same instant backs off. Two windows that act within
-the same millisecond can still both win.
+the pane, the kind (waiting, finished or failed) and the time the transition
+began. The first window to claim a transition shows the toast and plays the
+sound; the others stay quiet. The next transition of the same pane, for example
+the next wait, is a new claim. `tern.kv` cannot swap a value only if it is
+unchanged, so a claim is read back after it is stored, and a window that was
+overwritten at the same instant backs off. Two windows that act within the same
+millisecond can still both win.
+
+**The host half** (`host.luau`) runs in the session daemon. Every ten seconds it
+runs `tern inspect --json` for the exact transcript of each pane; every two
+seconds it runs `stat` on each linked transcript and reads the last 256 KB (more
+if no whole turn fits) of those that changed, and stores per pane the match, the
+last request, the measured lifetime, the provider, the model, a reset and when it
+last looked in `tern.kv` (`cache`). The window turns that into a state
+(`cache.facts`, `cache.state`). It also tells the host which of its agents are
+omp (`omp`), for the directory match. The reads are one `sh` spawn per tick; a
+window never reads a transcript.
+
+**The export.** Whichever window first writes the lease (`export_lease` in
+`tern.kv`, renewed every 3 seconds, stale after 9) writes `attention.json`;
+others stay quiet and take over when it goes stale. The write is a temporary
+file moved into place plus `sketchybar --trigger`, started without waiting, so
+the hook stays far under Tern's 50 ms limit. Every renewal compares the file with
+what the window meant to write and puts it right. When the lease is stale and
+`tern inspect` shows no window, the host half marks the file stale. A window that
+is only asleep still counts as a window: Tern runs a hidden window's timers only
+when something wakes it, and an agent's output wakes it.
 
 **The roster.** For omp, the context meter comes from the agent's composer
 (`cx.session:surface`, the dock region): the node with the role
@@ -182,26 +341,31 @@ seconds per pane and within a few milliseconds per poll, because Tern disables a
 hook for the rest of the session after one call runs over 50 ms. When a pane has
 no such node, the row shows no meter.
 
-`radar.luau` holds the pure logic (transitions, claims, ordering, names,
-reminders, settings, toast text, context levels, project names) and has no
-`tern` calls. `radar.css` (the manifest `styles`) makes roster and settings rows
-read as buttons, colors the waiting ring and the context meter, keeps badges and
-times whole in narrow panes, and puts the `·` between the status line segments.
+`radar.luau` and `cache.luau` hold the pure logic (transitions, claims, the queue,
+the export file and lease, names, settings, toast text, context levels, project
+names, cache rules, states and transcript parsing) and have no `tern` calls.
+`publish.luau` writes `attention.json`. `radar.css` (the manifest `styles`) makes
+roster and settings rows read as buttons, colors the waiting ring and the context
+meter, keeps badges and times whole in narrow panes, and puts the `·` between the
+status line segments.
 
 ## Limits
 
 - A window that is hidden runs its timers only when something wakes it. Agent
-  output wakes it, so toasts can come late while the window is out of sight.
+  output wakes it, so toasts and the export can come late while the window is out
+  of sight. The bar item does not depend on it for time: it computes colours from
+  the deadline itself.
 - An agent that never reports `done` or `failed` (it clears its progress
   without saying how the turn went) sends no `agent_finished` event, so it gets
   no finished toast. It still counts as idle, shows in the roster and, until you
-  look at it, shows the **finished** badge and takes part in ⌥⌘J.
+  look at it, shows the **finished** badge and takes part in the queue.
 - Tern's alert stands until you look at the pane, and Tern raises no second
   alert while it stands. Agent Radar follows the same rule, so a pane that
   finished twice without you looking at it is announced once.
 - For agents on a remote host (a pane that `cx.hosts:list()` does not place
   on the local machine), the project is the directory name: the `.git` check
-  reads only this machine.
+  reads only this machine; the cache state is not read (the host half sees the
+  local machine's transcripts), so only the model's rule applies.
 - Pane ids can differ between windows, and the roster canvas and the claims are
   shared. A row therefore also carries the agent's directory; when the id does
   not match it, the click opens the one agent in that directory, if there is
@@ -209,6 +373,16 @@ times whole in narrow panes, and puts the `·` between the status line segments.
   notices separately, so each can toast it.
 - The context meter exists for omp only: it reads omp's composer, and shows
   nothing for any other agent.
+- The cache state of an agent that is not omp is an estimate from its model's
+  rule: a Claude Code agent on a subscription is cold after five minutes here,
+  though Anthropic keeps its cache an hour; a wrong early grey costs a glance, as
+  Collie argues, while a wrong warm would send you back to a dead cache.
+- The cache state is only as good as the transcript match. See
+  [Which transcript](#the-prompt-cache) for the failure cases: an agent without
+  Tern's session link that shares its directory is `unknown`; an omp outside Tern
+  can fool the directory match; the host half reads only the local machine.
+- The host half has not been run on Linux (its `stat` and `tern` lookup have a
+  Linux branch). It does not run on Windows.
 - `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
   are not in the SDK types yet. Without them the name falls back to the pane
   title, then the command, and every pane can toast.
@@ -222,11 +396,11 @@ times whole in narrow panes, and puts the `·` between the status line segments.
 ```sh
 brew install luau
 luau tests/radar.test.luau
-luau-analyze --mode=strict radar.luau
+luau-analyze --mode=strict radar.luau cache.luau
 ```
 
-For editor type checks of `window.luau`, run `tern plugin types .` and point
-luau-lsp at the generated `tern.d.luau`.
+For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
+`tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
 
 ## Trying it without touching your Tern
 
@@ -249,12 +423,43 @@ lands in your own Tern. A fake agent is a script that prints a line and sleeps,
 and reports its state with OSC 9;4 (`printf '\033]9;4;1;40\007'` for working,
 `'\033]9;4;4;50\007'` for waiting for input, `'\033]9;4;0;0\007'` for idle,
 `'\033]9;4;2;100\007'` for a failed turn). `tern help dev` lists the control
-commands. Look in `$STENCIL_LOG_DIR/tern.log` for `exceeded` lines.
+commands. Look in `$STENCIL_LOG_DIR/tern.log` and `tern-daemon.log` for
+`exceeded` lines. A hidden test window runs its timers only when something wakes
+it: keep calling `tern ctl 'wait 400'` while you watch it.
+
+To try the cache states, edit the plugin's `kv.json` (`$TERN_CONFIG_DIR/plugin-data/agent-radar/`):
+
+| Key | Does |
+| --- | --- |
+| `settings.export` | `true` writes `attention.json` |
+| `export_dir` | Where it goes (the default is your own state folder: set this in a test Tern) |
+| `ttl_override` | A number of seconds that replaces every lifetime, so warm, expiring and cold pass in a minute |
+| `sessions_dir` | Where omp's sessions live (default `~/.omp/agent/sessions`), for the directory match |
+| `sketchybar`, `tern` | Binary paths, when the usual places do not hold them |
+
+A fake omp holds a transcript open and appends turns like this one (the fields
+Agent Radar reads):
+
+```json
+{"type":"message","timestamp":"2026-10-15T00:32:44.302Z","message":{"role":"assistant","provider":"anthropic","model":"claude-opus-5-5","timestamp":1792024358121,"usage":{"cacheRead":38373,"cacheWrite":574,"cttl":{"ephemeral1h":574}}}}
+```
+
+Name its program `omp`, and give its transcript the folder omp would name after
+its directory (`-` for your home folder) under `sessions_dir`.
 
 ## Credits
 
-Ideas borrowed from other Tern plugins; no code was copied.
+Ideas borrowed from other projects.
 
+- The cache model, the sourced lifetimes and the rules that go with them (a
+  measured lifetime beats a documented one; when unsure take the shorter; nothing
+  is shown before it is known; red is the last quarter of the lifetime; a
+  compaction or a model switch drops the cache) come from
+  [Collie](https://github.com/AltanS/collie) and its ancestor
+  [herdr-cache-alert](https://github.com/AltanS/herdr-cache-alert), both MIT,
+  by Altan Sarisin. The provider rules in `cache.luau` carry Collie's values,
+  quotes and reading dates. The idea that an agent that finished and was not seen
+  is "done" and one that needs a real answer is "blocked" is herdr's.
 - The claim that makes one window notify comes from
   [tern-chime](https://github.com/H4vC/tern-chime), which claims each chime in
   `tern.kv` so that one window plays it. Agent Radar keys its claim on the
@@ -266,3 +471,9 @@ Ideas borrowed from other Tern plugins; no code was copied.
 - Reading omp's context meter from its composer, and the 50% and 85% steps of
   its warning and error colors, come from
   [omp Tiles](https://github.com/MrsKugla/omp-tiles-plugin).
+- Writing a state file atomically and triggering SketchyBar only on a change
+  follows the retired SketchyBar Bridge plugin; its agent snapshot and popup are
+  gone, folded into the one item above.
+
+No code was copied from these projects, except the provider rule values and
+their quotes, which are data.

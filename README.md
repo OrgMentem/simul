@@ -219,11 +219,11 @@ stale (its window stopped polling). When no window is left the host half writes
   `updates=on`, because a hidden `when_shown` item never runs again. It tells
   showy-quota to re-plan its notch layout (`showy_quota_layout`) only when it
   appears or disappears.
-- **Hotkey** (`hammerspoon/agent_radar.lua`): ⌥⌘J from any app other than Tern.
-  If the file says the queue is empty or stale, it does nothing. Otherwise it
-  brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to `attention-head`:
-  the head of the queue. Inside Tern the hotkey is off, so ⌥⌘J is Agent Radar's
-  own key and cycles. `hammerspoon://agent-radar` does what the hotkey does (the
+- **Hotkey** (`hammerspoon/agent_radar.lua`): Hyper+A (⌃⌥⌘A) in every app.
+  Outside Tern, if the file says the queue is empty or stale, it does nothing.
+  Otherwise it brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to
+  `attention-head`: the head of the queue. Inside Tern it sends ⌥⌘J, Agent
+  Radar's own `next-attention` key, so pressing it again cycles. `hammerspoon://agent-radar` does what the hotkey does (the
   bar item's click uses it). Put the folder on `package.path` and call
   `require("agent_radar").start()` from `~/.hammerspoon/init.lua`. The chords sit
   in one `M.config` table at the top.

@@ -1,28 +1,31 @@
--- agent_radar.lua: global ⌥⌘J takes you to the Agent Radar queue head in Tern.
+-- agent_radar.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you.
 --
 -- Loaded from ~/.hammerspoon/init.lua (the module lives in the plugin repo, so
 -- init.lua puts this directory on package.path). `require` has no side effects;
 -- call `.start()` to bind the hotkey and the `hammerspoon://agent-radar` URL.
 --
--- Flow: read attention.json -> (queue empty or stale: do nothing) -> activate
--- Tern -> wait until it is frontmost -> post the head chord, which the plugin
--- binds to its `attention-head` command. Inside Tern, ⌥⌘J must reach Tern
--- itself (it cycles to the next agent), so the hotkey is disabled while Tern
--- is frontmost.
+-- Outside Tern: read attention.json -> (queue empty or stale: do nothing) ->
+-- activate Tern -> wait until it is frontmost -> post the head chord, which the
+-- plugin binds to its `attention-head` command.
+-- Inside Tern: post the plugin's own `next-attention` chord, which cycles to
+-- the next agent that needs you. The hotkey never has to reach Tern itself, so
+-- it stays bound in every app.
 
 local M = {}
 
 -- Shared constants: nothing below spells a chord or a path twice.
 M.config = {
-  hotkey = { mods = { "alt", "cmd" }, key = "j" },
+  hotkey = { mods = { "ctrl", "alt", "cmd" }, key = "a" },
+  -- The plugin's own binds (window.luau ATTENTION_KEY and HEAD_KEY).
+  next = { mods = { "alt", "cmd" }, key = "j" },
   head = { mods = { "ctrl", "alt", "cmd" }, key = "j" },
   tern_path = "/Applications/Tern.app",
   url_event = "agent-radar",
   schema = 1,
+  stale_after = 180, -- seconds; the plugin rewrites the file every 60 s
   poll_interval = 0.05, -- seconds between "is Tern frontmost yet" checks
   poll_timeout = 1.5, -- give up waiting for Tern after this long
   key_delay = 10000, -- microseconds between key down and key up
-  passthrough_rearm = 0.15, -- seconds before the hotkey is re-enabled after a pass-through
 }
 
 local function state_file()
@@ -39,12 +42,10 @@ local function state_file()
 end
 M.state_file = state_file
 
--- Module-level, never chunk locals: Hammerspoon stops watchers, hotkeys and
--- timers via __gc, so anything held only by a local can go dead silently.
+-- Module-level, never chunk locals: Hammerspoon stops hotkeys and timers via
+-- __gc, so anything held only by a local can go dead silently.
 M.hotkey = nil
-M.watcher = nil
 M.poll = nil -- active "wait for Tern" timer
-M.rearm = nil -- active pass-through re-enable timer
 M.debug = false
 M.log = hs.logger.new("agent-radar", "info")
 
@@ -96,10 +97,14 @@ local function read_state()
   return data
 end
 
--- True when the file says there is nothing to jump to: stale, or queue empty.
+-- True when the file says there is nothing to jump to: not live, queue empty,
+-- or not rewritten for a while (the window that writes it stopped).
 local function nothing_to_do(state)
   if not state then
     return false
+  end
+  if type(state.at) == "number" and os.time() - state.at > M.config.stale_after then
+    return true
   end
   return state.live == false or state.head == nil
 end
@@ -118,6 +123,11 @@ end
 
 -- The action behind both the hotkey and the URL. `source` is for the log only.
 function M.go(source)
+  if tern_is_frontmost() then
+    -- Tern decides what "next" is, from its live state.
+    post(M.config.next)
+    return true
+  end
   local state = read_state()
   if nothing_to_do(state) then
     dbg("%s: queue empty or stale, nothing to do", tostring(source))
@@ -126,10 +136,6 @@ function M.go(source)
   local app = tern_app()
   if not app then
     dbg("%s: Tern is not running", tostring(source))
-    return false
-  end
-  if tern_is_frontmost() then
-    dbg("%s: Tern already frontmost, nothing to do", tostring(source))
     return false
   end
 
@@ -148,68 +154,8 @@ function M.go(source)
   return true
 end
 
--- Fired while Tern is frontmost (the watcher normally keeps the hotkey off):
--- hand the chord to Tern and never swallow it.
-local function pass_through()
-  dbg("hotkey fired inside Tern: passing through")
-  M.hotkey:disable()
-  hs.eventtap.keyStroke(M.config.hotkey.mods, M.config.hotkey.key, M.config.key_delay)
-  if M.rearm then
-    M.rearm:stop()
-  end
-  M.rearm = hs.timer.doAfter(M.config.passthrough_rearm, function()
-    M.rearm = nil
-    if M.hotkey and not tern_is_frontmost() then
-      M.hotkey:enable()
-    end
-  end)
-end
-
-local function on_hotkey()
-  if tern_is_frontmost() then
-    pass_through()
-  else
-    M.go("hotkey")
-  end
-end
-
--- Hotkey on while another app is frontmost, off while Tern is.
-local function sync_hotkey()
-  if not M.hotkey then
-    return
-  end
-  if tern_is_frontmost() then
-    M.hotkey:disable()
-  else
-    M.hotkey:enable()
-  end
-end
-M.sync = sync_hotkey
-
-local function on_app_event(_, event, app)
-  local w = hs.application.watcher
-  local is_tern = app ~= nil and app:bundleID() == tern_bundle_id()
-  if event == w.activated then
-    if is_tern then
-      M.hotkey:disable()
-    else
-      M.hotkey:enable()
-    end
-  elseif is_tern and (event == w.deactivated or event == w.terminated) then
-    M.hotkey:enable()
-  end
-end
-
 function M.stop()
   stop_poll()
-  if M.rearm then
-    M.rearm:stop()
-    M.rearm = nil
-  end
-  if M.watcher then
-    M.watcher:stop()
-    M.watcher = nil
-  end
   if M.hotkey then
     M.hotkey:delete()
     M.hotkey = nil
@@ -221,13 +167,12 @@ end
 function M.start()
   M.stop()
   local hk = M.config.hotkey
-  M.hotkey = hs.hotkey.new(hk.mods, hk.key, on_hotkey)
-  M.watcher = hs.application.watcher.new(on_app_event)
-  M.watcher:start()
+  M.hotkey = hs.hotkey.bind(hk.mods, hk.key, function()
+    M.go("hotkey")
+  end)
   hs.urlevent.bind(M.config.url_event, function()
     M.go("url")
   end)
-  sync_hotkey()
   return M
 end
 

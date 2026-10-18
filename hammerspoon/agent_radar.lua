@@ -21,7 +21,7 @@ M.config = {
   head = { mods = { "ctrl", "alt", "cmd" }, key = "j" },
   tern_path = "/Applications/Tern.app",
   url_event = "agent-radar",
-  schema = 1,
+  schema = 2,
   stale_after = 180, -- seconds; the plugin rewrites the file every 60 s
   poll_interval = 0.05, -- seconds between "is Tern frontmost yet" checks
   poll_timeout = 1.5, -- give up waiting for Tern after this long
@@ -106,7 +106,7 @@ local function nothing_to_do(state)
   if type(state.at) == "number" and os.time() - state.at > M.config.stale_after then
     return true
   end
-  return state.live == false or state.head == nil
+  return state.live == false or type(state.queue) ~= "table" or state.queue[1] == nil
 end
 
 local function post(chord)

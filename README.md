@@ -189,36 +189,50 @@ Turn on **Write attention.json for the SketchyBar item and the hotkey** in the
 settings. One window (the one that holds a lease in `tern.kv`; the others stay
 quiet) then writes
 `${XDG_STATE_HOME:-~/.local/state}/agent-radar/attention.json` (kv `export_dir`
-overrides it), schema 1:
+overrides it), schema 2:
 
 ```json
-{"schema":1,"live":true,"at":1760500000,
- "head":{"pane":123,"project":"agent-radar","state":"warm","deadline":1760500300,"ttl":300,"since":1760499900}}
+{"schema":2,"live":true,"at":1760500000,
+ "queue":[{"pane":123,"project":"agent-radar","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900},
+          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000}]}
 ```
 
-`head` is null when nothing needs you. `deadline` and `ttl` are null while the
-lifetime is unknown. The file is replaced atomically, followed by
-`sketchybar --trigger agent_radar_changed`, when the head, its state or its
-deadline changes, and at least once a minute as a heartbeat: readers compute
-colours from `deadline`, and treat a file whose `at` is over 3 minutes old as
-stale (its window stopped polling). When no window is left the host half writes
-`"live":false` so the bar hides.
+`queue` lists every agent that needs you, in queue order; the first entry is
+the head. It is empty when nothing needs you. `title` is the session title, null
+when the agent's name only repeats its project or program. `deadline` and `ttl`
+are null while the lifetime is unknown. The file is replaced atomically,
+followed by `sketchybar --trigger agent_radar_changed`, when an agent joins or
+leaves the queue or its title, state or deadline changes, and at least once a
+minute as a heartbeat: readers compute colours from `deadline`, and treat a file
+whose `at` is over 3 minutes old as stale (its window stopped polling). When no
+window is left the host half writes `"live":false` so the bar hides.
 
 - **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
-  `sketchybar/plugins/agent_radar.sh`): one item, left of the notch
+  `sketchybar/plugins/agent_radar.sh`): one pill left of the notch
   (`position=q`, the left-of-notch slot of the fork this was built on; use
-  `left` or `right` on stock SketchyBar): the project name of the queue head,
-  cut to 12 characters, then a vertical line hard against the notch, with no
-  count. The line **drains** with the remaining fraction of the lifetime. Amber
-  while the cache is warm or unknown; red with the minutes left in the last
-  quarter; once cold, the line is gone and the name is grey. It hides only when
-  the queue is empty or the file is stale or missing. It stays while Tern is frontmost, so it
-  never moves under your eyes. A click does what the hotkey
-  does. Copy both scripts next to your other items and plugins, source the item
-  script from `sketchybarrc`, and have `jq` installed. The item uses
-  `updates=on`, because a hidden `when_shown` item never runs again. It tells
-  showy-quota to re-plan its notch layout (`showy_quota_layout`) only when it
-  appears or disappears.
+  `left` or `right` on stock SketchyBar). From the notch outwards: one marker
+  per agent in the queue, the head hard against the notch, then `+n` for the
+  agents left out, then the head's name. A marker is a vertical line that
+  **drains** with the remaining fraction of its agent's lifetime: amber while
+  the cache is warm or unknown, red in the last quarter. A cold agent is a grey
+  dot. At most 6 lines and 3 dots show; the gaps between markers are equal.
+  The name is the head's project, cut to 16 characters, or its session title
+  when another agent that is not cold needs you in the same project. The red
+  head's minutes left follow its name; a cold head (every agent is cold) greys
+  the name. It hides only when the queue is empty or the file is stale or
+  missing. It stays while Tern is frontmost, so it never moves under your eyes.
+  A click does what the hotkey does. Copy both scripts next to your other items
+  and plugins, source the item script from `sketchybarrc`, and have `jq`
+  installed. The item uses `updates=on`, because a hidden `when_shown` item
+  never runs again. It tells showy-quota to re-plan its notch layout
+  (`showy_quota_layout`) only when the pill appears, disappears or changes
+  width.
+
+  **Redraw cost.** Each marker is its own small window. A 10-second tick sets
+  every marker in one `sketchybar` call; heights are whole points and the
+  minutes have a fixed width, so a tick that changes nothing visible redraws
+  nothing, and a tick that does redraws one 3-point line without a new layout.
+  Only an agent that joins or leaves the queue moves the other items.
 - **Hotkey** (`hammerspoon/agent_radar.lua`): Hyper+A (⌃⌥⌘A) in every app.
   Outside Tern, if the file says the queue is empty or stale, it does nothing.
   Otherwise it brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to

@@ -1,31 +1,38 @@
 #!/usr/bin/env bash
-# Agent Radar bar item: the project name of the agent that needs you next (the
-# agent the global hotkey jumps to), then a line hard against the notch.
-# The name is the item's icon text; the line is its label's background.
+# Agent Radar bar item: the name of the agent that needs you next (the agent
+# the global hotkey jumps to), then one marker per agent in the queue, the
+# head hard against the notch. A marker is a line that drains with its
+# agent's prompt cache, or a grey dot when the cache is cold.
 #
 # Reads attention.json, written by the Agent Radar Tern plugin:
 #   ${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/attention.json
-# The writer runs `sketchybar --trigger agent_radar_changed` when the queue head
+# The writer runs `sketchybar --trigger agent_radar_changed` when the queue
 # changes. It does not rewrite the file as time passes, so this script derives
-# colour, drain and minutes from `deadline`/`ttl` and its own clock. A slow
-# update_freq timer keeps them moving.
+# colours, drains and minutes from each `deadline`/`ttl` and its own clock. A
+# slow update_freq timer keeps them moving.
 #
 # Runs on: agent_radar_changed, system_woke, update_freq.
 # The item is declared with updates=on: a hidden item must still get events.
 #
 # Colour:  amber  needs you, cache warm or deadline unknown
-#          red    last quarter of the ttl; minutes left follow the name
-#          grey   cache cold (now >= deadline); the line is gone, the name dims
+#          red    last quarter of the ttl; the head's minutes follow its name
+#          grey   cache cold (now >= deadline): a dot; a cold head dims the name
 # Line:    full height while the deadline is unknown, otherwise it drains with
 #          the remaining fraction (deadline - now) / ttl, never below a stub
-#          while warm.
-# Hidden:  no file, schema != 1, live false, head null, or `at` older than
+#          while warm. Heights are whole points, so most ticks change nothing
+#          and SketchyBar redraws nothing.
+# Markers: queue order, lines first (at most LINES_MAX), then cold dots (at
+#          most COLD_MAX); "+n" counts the agents left out.
+# Name:    the head's project; its session title instead when another agent
+#          that is not cold needs you in the same project.
+# Hidden:  no file, schema != 2, live false, queue empty, or `at` older than
 #          STALE_AFTER: the plugin rewrites the file at least every minute, so
 #          an old file means its window stopped. It stays while Tern is
 #          frontmost, so it never moves under your eyes.
 #
-# The script triggers `showy_quota_layout` only when the item appears or
-# disappears (showy-quota plans its notch split around visible neighbours).
+# The script triggers `showy_quota_layout` only when the pill appears,
+# disappears or changes width (showy-quota plans its notch split around the
+# left edge of the items at q). Minutes have a fixed width, so they do not count.
 #
 # Kept to bash 3.2 (macOS /bin/bash). Absolute binary paths: launchd's PATH is short.
 
@@ -33,10 +40,14 @@ ITEM=agent_radar
 AMBER=0xfff5a524
 RED=0xfff3727f
 GREY=0xff7b8496
+DOT=0xff4a4f5a
 LINE_MAX=18      # line height at a full cache, in points
-LINE_MIN=3       # stub kept while the cache is still warm
+LINE_MIN=3       # stub kept while the cache is still warm; also the dot
 STALE_AFTER=180  # seconds; the plugin rewrites the file every 60 s
-NAME_MAX=12      # characters kept from the project name
+NAME_MAX=16      # characters kept from the project name or title
+LINES_MAX=6
+COLD_MAX=3
+MARKERS=$((LINES_MAX + COLD_MAX)) # the item script declares this many
 
 SB=/opt/homebrew/bin/sketchybar
 [[ -x "$SB" ]] || SB=$(command -v sketchybar) || exit 0
@@ -45,77 +56,107 @@ JQ=/opt/homebrew/bin/jq
 [[ -x "$JQ" ]] || exit 0
 
 FILE="${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/attention.json"
-# Present while the item is drawn; the item script clears it when it declares the item.
+# Holds the pill's shape while it is drawn; the item script clears it when it
+# declares the items.
 SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/agent-radar-shown"
 
-# Prints: on|off, text colour, line colour, line height, label (one per line).
+# Prints "off", or "on", the pill's shape, then the sketchybar arguments, one
+# per line.
 read -r -d '' PROGRAM <<'JQ' || true
+# Private-use characters (omp's Nerd Font title icons) are dropped: SF Pro has
+# no glyph for them.
+def clean: tostring | explode
+  | map(select(. >= 32 and . != 127 and (. < 57344 or . > 63743) and . < 983040))
+  | implode | gsub("^ +| +$"; "");
 def clamp01: if . < 0 then 0 elif . > 1 then 1 else . end;
-def clean: tostring | explode | map(select(. >= 32 and . != 127)) | implode;
+def short: if length > $name_max then .[0:$name_max] + "…" else . end;
+def num: if type == "number" then . else null end;
 (now | floor) as $now
-| if (type != "object") or .schema != 1 or .live != true or (.head | type) != "object"
-     or ((.at | type) != "number") or ($now - .at > $stale_after)
+| if (type != "object") or .schema != 2 or .live != true or ((.at | type) != "number")
+     or ($now - .at > $stale_after) or ((.queue | type) != "array")
   then "off"
   else
-    .head as $h
-    | ($h.deadline | if type == "number" then . else null end) as $deadline
-    | ($h.ttl | if type == "number" and . > 0 then . else null end) as $ttl
-    | (($h.project // "") | clean | gsub("^ +| +$"; "")
-       | if . == "" then "agent" elif length > $name_max then .[0:$name_max] + "…" else . end) as $name
-    | if $deadline == null then
-        { color: $amber, frac: 1, label: $name }
+    [ .queue[] | select(type == "object")
+      | (.deadline | num) as $deadline
+      | (.ttl | num | if . != null and . > 0 then . else null end) as $ttl
+      | (if $deadline == null then null else $deadline - $now end) as $left
+      | {
+          project: ((.project // "") | clean | if . == "" then "agent" else . end),
+          title: ((.title // "") | clean),
+          cold: (if $left == null then .state == "cold" else $left <= 0 end),
+          red: ($left != null and $ttl != null and $left > 0 and $left <= $ttl / 4),
+          left: $left,
+          frac: (if $left == null or $ttl == null then 1 else ($left / $ttl | clamp01) end)
+        }
+    ] as $all
+    | if ($all | length) == 0 then "off"
       else
-        ($deadline - $now) as $left
-        | if $left <= 0 then
-            { color: $grey, line: "0x00000000", frac: 0, label: $name }
-          else
-            (if $ttl == null then 1 else ($left / $ttl | clamp01) end) as $frac
-            | if $ttl != null and $left <= $ttl / 4
-              then { color: $red, frac: $frac, label: ($name + " " + (($left / 60) | ceil | tostring) + "m") }
-              else { color: $amber, frac: $frac, label: $name }
-              end
-          end
+        ([$all[] | select(.cold | not)][0:$lines_max]) as $lines
+        | ([$all[] | select(.cold)][0:$cold_max]) as $dots
+        | ($lines + $dots) as $shown
+        | (($all | length) - ($shown | length)) as $more
+        | $shown[0] as $head
+        | ([$all[] | select((.cold | not) and .project == $head.project)] | length) as $same
+        | (if $head.title != "" and ($head.cold | not) and $same > 1 then $head.title else $head.project end
+           | short) as $name
+        | (if $head.cold then $grey elif $head.red then $red else $amber end) as $color
+        | "on",
+          "\($name)|\($shown | length)|\($more)|\($head.red)",
+          "--set", "agent_radar", "drawing=on", "icon=\($name)", "icon.color=\($color)",
+          (if $head.red
+           then "label=\(($head.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
+           else "label.drawing=off" end),
+          (range(0; $lines_max + $cold_max) as $i
+            | "--set", "agent_radar.m\($i)",
+              ($shown[$i] as $m
+               | if $m == null then "drawing=off"
+                 elif $m.cold then "drawing=on", "label.background.color=\($dot)", "label.background.height=\($line_min)"
+                 else "drawing=on",
+                   "label.background.color=\(if $m.red then $red else $amber end)",
+                   "label.background.height=\(($line_min + ($line_max - $line_min) * $m.frac) | round)"
+                 end)),
+          "--set", "agent_radar.more",
+          (if $more > 0 then "drawing=on", "label=+\($more)" else "drawing=off" end)
       end
-    | "on", .color, (.line // .color), (($line_min + ($line_max - $line_min) * .frac) * 10 | round / 10), .label
   end
 JQ
 
 out=off
 if [[ -r "$FILE" ]]; then
-    out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" \
+    out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
+        --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
         "$PROGRAM" "$FILE" 2>/dev/null) || out=off
 fi
-mode=off color="" line="" height="" label=""
+
+mode=off shape="" args=()
 {
     IFS= read -r mode
-    IFS= read -r color
-    IFS= read -r line
-    IFS= read -r height
-    IFS= read -r label
+    IFS= read -r shape
+    while IFS= read -r arg; do
+        args+=("$arg")
+    done
 } <<<"$out"
 
-was=off
-[[ -e "$SHOWN_FLAG" ]] && was=on
+was=""
+[[ -e "$SHOWN_FLAG" ]] && was=$(<"$SHOWN_FLAG")
 
 if [[ "$mode" == on ]]; then
-    "$SB" --set "$ITEM" drawing=on \
-        label.background.color="$line" \
-        label.background.height="$height" \
-        icon="$label" \
-        icon.color="$color"
-    if [[ "$was" != on ]]; then
-        mkdir -p "${SHOWN_FLAG%/*}" && : > "$SHOWN_FLAG"
+    "$SB" "${args[@]}"
+    if [[ ! -e "$SHOWN_FLAG" || "$was" != "$shape" ]]; then
+        mkdir -p "${SHOWN_FLAG%/*}" && printf '%s' "$shape" > "$SHOWN_FLAG"
+        "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
     fi
-elif [[ "$was" == on ]]; then
-    "$SB" --set "$ITEM" drawing=off
+elif [[ -e "$SHOWN_FLAG" ]]; then
+    hide=(--set "$ITEM" drawing=off --set "$ITEM.more" drawing=off)
+    i=0
+    while [[ $i -lt $MARKERS ]]; do
+        hide+=(--set "$ITEM.m$i" drawing=off)
+        i=$((i + 1))
+    done
+    "$SB" "${hide[@]}"
     rm -f "$SHOWN_FLAG"
-fi
-
-# The showy-quota pill plans its notch split from the space beside this item,
-# so tell it only when this item appears or disappears.
-if [[ "$was" != "$mode" ]]; then
     "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
 fi
 exit 0

@@ -1,7 +1,7 @@
 --!strict
 -- Hands `attention.json` to the SketchyBar item: writes the file atomically,
 -- then runs `sketchybar --trigger agent_radar_changed`. Both halves use it: the
--- window that holds the export lease writes the queue head, and the host half
+-- window that holds the export lease writes the queue, and the host half
 -- marks the file stale when no window does.
 --
 -- The write is a temporary file in the same folder moved over the real one, so a

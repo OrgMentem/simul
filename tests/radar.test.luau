@@ -235,7 +235,7 @@ do
 	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "working", looked = true }), agent(4, "exited", 7) }
 	check("nothing needs the user: attention is empty", #radar.attention(clear, 200) == 0)
 	check("nothing needs the user: next attention is nil", radar.next_attention(clear, 1, 200) == nil)
-	check("nothing needs the user: no head", radar.head(clear, 200) == nil and radar.head_item(clear, 200) == nil)
+	check("nothing needs the user: no head", radar.head(clear, 200) == nil)
 	check("no agents: next attention is nil", radar.next_attention({}, nil, 200) == nil)
 
 	local only = { agent(8, "waiting_input", 5), agent(9, "working", 1) }
@@ -285,15 +285,39 @@ do
 	end
 	-- 1 and 2 are cold (deadlines 10060 and 10030); 4 has 10 s left: expiring; 3 has 110 s: warm.
 	check("queue order moves with time", table.concat(later, ",") == "4,3,6,5,1,2,9,8,7", table.concat(later, ","))
-	local head = radar.head_item(list, now)
-	check("the head item carries the state, deadline, lifetime and wait", head ~= nil and head.pane == 2 and head.state == "expiring" and head.deadline == 10030 and head.ttl == 300 and head.since == 5100 and head.project == "a2")
-	local head_unknown = radar.head_item({ agent(6, "waiting_input", 9000, { project = "web" }) }, now)
-	check("an agent with no cache facts exports no deadline and is unknown", head_unknown ~= nil and head_unknown.state == "unknown" and head_unknown.deadline == nil and head_unknown.ttl == nil and head_unknown.project == "web")
-	check("the head key changes with the pane, the deadline or the state, not with time", radar.head_key(head) == radar.head_key(radar.head_item(list, now + 1)) and radar.head_key(head) ~= radar.head_key(radar.head_item(list, now + 40)) and radar.head_key(nil) == "-")
-	local file = radar.attention_file(head, true, now)
-	check("the file carries schema, live, time and head", file.schema == 1 and file.live and file.at == now and file.head == head)
-	local stale = radar.attention_file(head, false, now)
-	check("a stale file has no head", not stale.live and stale.head == nil)
+	local queue = radar.queue_entries(list, now)
+	local panes = {}
+	for _, entry in queue do
+		table.insert(panes, entry.pane)
+	end
+	check("the exported queue keeps the attention order", table.concat(panes, ",") == "2,1,4,3,6,5,9,8,7", table.concat(panes, ","))
+	local head = queue[1]
+	check("an entry carries the state, deadline, lifetime and wait", head.pane == 2 and head.state == "expiring" and head.deadline == 10030 and head.ttl == 300 and head.since == 5100 and head.project == "a2")
+	check("a cold entry says so", queue[7].pane == 9 and queue[7].state == "cold")
+	local unknown = radar.queue_entries({ agent(6, "waiting_input", 9000, { project = "web" }) }, now)[1]
+	check("an agent with no cache facts exports no deadline and is unknown", unknown.state == "unknown" and unknown.deadline == nil and unknown.ttl == nil and unknown.project == "web")
+	local titled = radar.queue_entries({
+		agent(1, "waiting_input", 9000, { project = "web", name = "Fix the cache drain" }),
+		agent(2, "waiting_input", 9100, { project = "web", name = "web" }),
+		agent(3, "waiting_input", 9200, { project = "web", name = "omp", program = "omp" }),
+		agent(4, "waiting_input", 9300, { name = "Untitled" }),
+	}, now)
+	check("an entry carries the session title of its own", titled[1].title == "Fix the cache drain")
+	check("a name that repeats the project or the program is no title", titled[2].title == nil and titled[3].title == nil)
+	check("with no project, the name is the project and no title", titled[4].project == "Untitled" and titled[4].title == nil)
+	local renamed = table.clone(titled)
+	renamed[1] = table.clone(titled[1])
+	renamed[1].title = "Ship it"
+	check("the queue key changes with a title", radar.queue_key(titled) ~= radar.queue_key(renamed))
+	check("nothing needs the user: the queue is empty", #radar.queue_entries({ agent(1, "working", 0), agent(2, "idle", 5) }, now) == 0 and radar.queue_key({}) == "-")
+	check("the queue key holds as time passes, until a deadline turns a state", radar.queue_key(queue) == radar.queue_key(radar.queue_entries(list, now + 1)) and radar.queue_key(queue) ~= radar.queue_key(radar.queue_entries(list, now + 40)))
+	local fewer = table.clone(list)
+	table.remove(fewer, 7)
+	check("the queue key changes when an agent at the tail leaves", radar.queue_key(queue) ~= radar.queue_key(radar.queue_entries(fewer, now)))
+	local file = radar.attention_file(queue, true, now)
+	check("the file carries schema, live, time and queue", file.schema == 2 and file.live and file.at == now and file.queue == queue)
+	local stale = radar.attention_file(queue, false, now)
+	check("a stale file has no queue", not stale.live and stale.queue == nil)
 end
 
 -- name: pane title, else the program the command runs, else the project.
@@ -560,10 +584,12 @@ do
 	local by_dir = cache.facts({ program = "claude", model = "gpt-5.6-sol", since = 5000 }, link({ via = "cwd" }), nil)
 	check("a directory match is not read for an agent that is not omp", by_dir ~= nil and by_dir.source == "estimate" and by_dir.last == 5000 and by_dir.ttl == 1800)
 	check("an agent with no program and no link takes the rule for its model", cache.facts({ program = nil, model = "gpt-5.6-sol", since = 5000 }, nil, nil).ttl == 1800)
-	local keyed = radar.file_key({ schema = 1, live = true, at = 5, head = { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 } })
-	check("file_key reads the head of a live file as head_key spells it", keyed == radar.head_key({ pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 }))
-	check("file_key of a live file without a head is the empty key", radar.file_key({ schema = 1, live = true, at = 5 }) == "-" and radar.file_key({ schema = 1, live = true, head = "x" }) == "-")
-	check("file_key of a stale, foreign or broken file is nil", radar.file_key({ schema = 1, live = false }) == nil and radar.file_key({ schema = 2, live = true }) == nil and radar.file_key("x") == nil and radar.file_key({ schema = 1, live = true, head = { pane = "7" } }) == nil)
+	local entry = { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 }
+	local cold = { pane = 8, project = "api", state = "cold", since = 500 }
+	local keyed = radar.file_key({ schema = 2, live = true, at = 5, queue = { entry, cold } })
+	check("file_key reads the queue of a live file as queue_key spells it", keyed == radar.queue_key({ entry, cold }))
+	check("file_key of a live file with no queue is the empty key", radar.file_key({ schema = 2, live = true, at = 5 }) == "-" and radar.file_key({ schema = 2, live = true, queue = {} }) == "-")
+	check("file_key of a stale, foreign or broken file is nil", radar.file_key({ schema = 2, live = false }) == nil and radar.file_key({ schema = 1, live = true }) == nil and radar.file_key("x") == nil and radar.file_key({ schema = 2, live = true, queue = { { pane = "7" } } }) == nil)
 end
 
 -- cache.state: warm, expiring in the last quarter, cold; unknown is never red.

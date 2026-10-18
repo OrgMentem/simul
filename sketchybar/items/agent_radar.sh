@@ -1,11 +1,21 @@
 #!/usr/bin/env sh
 
-# Agent Radar: the project name of the agent that needs you next, then a line
-# that drains with its prompt cache, hard against the notch (position q).
+# Agent Radar: the project name of the agent that needs you next, then one
+# line per agent in the queue, the head hard against the notch (position q).
+# Each line drains with its agent's prompt cache; a cold agent is a grey dot.
 # Hidden only when nothing needs you; it stays while Tern is frontmost, so it
 # never moves. Click = the Agent Radar hotkey (Hammerspoon).
 # Sourced from sketchybarrc; uses FONT, BAR_COLOR, PILL_HEIGHT, PILL_RADIUS
 # and PLUGIN_DIR when the rc defines them.
+#
+# Items, right to left from the notch (the first one added at q is nearest):
+#   agent_radar.m0 .. m8   markers, queue order: lines first, then cold dots
+#   agent_radar.more       "+n" for the agents no marker shows
+#   agent_radar            the head's name (icon) and minutes left (label)
+#   agent_radar.pill       the bracket that draws the pill behind them
+# Every marker has padding_left=4 and padding_right=0, so the gaps are equal;
+# m0 alone keeps 10 points to the pill's edge. Marker widths never change:
+# the script only changes heights and colours, so a tick redraws no layout.
 #
 # updates=on, not when_shown: a hidden item must still receive
 # agent_radar_changed, or it would never come back.
@@ -15,6 +25,8 @@ AR_FONT="${FONT:-SF Pro}"
 AR_BAR_COLOR="${BAR_COLOR:-0xcc2a2a2a}"
 AR_PILL_HEIGHT="${PILL_HEIGHT:-28}"
 AR_PILL_RADIUS="${PILL_RADIUS:-14}"
+AR_MARKERS=9 # the plugin's LINES_MAX + COLD_MAX
+AR_CLICK='/usr/bin/open -g "hammerspoon://agent-radar"'
 
 # The plugin keeps a flag while the item is drawn, so it can tell
 # showy-quota about a hidden<->shown change. A fresh item is hidden.
@@ -22,29 +34,69 @@ rm -f "${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/agent-radar-shown"
 
 sketchybar --add event agent_radar_changed
 
+ar_members=""
+i=0
+while [ "$i" -lt "$AR_MARKERS" ]; do
+  ar_pad_right=0
+  [ "$i" -eq 0 ] && ar_pad_right=10
+  sketchybar --add item "agent_radar.m$i" q \
+             --set "agent_radar.m$i" \
+                 drawing=off \
+                 padding_left=4 \
+                 padding_right=$ar_pad_right \
+                 icon.drawing=off \
+                 label="" \
+                 label.width=3 \
+                 label.padding_left=0 \
+                 label.padding_right=0 \
+                 label.background.drawing=on \
+                 label.background.color=0xfff5a524 \
+                 label.background.height=18 \
+                 label.background.corner_radius=1 \
+                 click_script="$AR_CLICK"
+  ar_members="$ar_members agent_radar.m$i"
+  i=$((i + 1))
+done
+
+sketchybar --add item agent_radar.more q \
+           --set agent_radar.more \
+               drawing=off \
+               padding_left=6 \
+               padding_right=0 \
+               icon.drawing=off \
+               label="" \
+               label.font="$AR_FONT:Medium:10.0" \
+               label.color=0xff7b8496 \
+               label.padding_left=0 \
+               label.padding_right=0 \
+               click_script="$AR_CLICK"
+
 sketchybar --add item agent_radar q \
            --set agent_radar \
                drawing=off \
                updates=on \
                update_freq=10 \
-               padding_right=0 \
+               padding_left=0 \
+               padding_right=6 \
                icon="" \
                icon.font="$AR_FONT:Semibold:12.0" \
                icon.color=0xfff5a524 \
                icon.padding_left=10 \
-               icon.padding_right=6 \
+               icon.padding_right=0 \
                label="" \
-               label.width=3 \
-               label.padding_left=0 \
+               label.drawing=off \
+               label.font="$AR_FONT:Medium:10.0" \
+               label.width=20 \
+               label.padding_left=4 \
                label.padding_right=0 \
-               label.background.drawing=on \
-               label.background.color=0xfff5a524 \
-               label.background.height=18 \
-               label.background.corner_radius=1 \
+               script="$AR_PLUGIN_DIR/agent_radar.sh" \
+               click_script="$AR_CLICK" \
+           --subscribe agent_radar agent_radar_changed system_woke
+
+# shellcheck disable=SC2086 # the member list splits on purpose
+sketchybar --add bracket agent_radar.pill agent_radar agent_radar.more $ar_members \
+           --set agent_radar.pill \
                background.color=$AR_BAR_COLOR \
                background.height=$AR_PILL_HEIGHT \
                background.corner_radius=$AR_PILL_RADIUS \
-               background.drawing=on \
-               script="$AR_PLUGIN_DIR/agent_radar.sh" \
-               click_script='/usr/bin/open -g "hammerspoon://agent-radar"' \
-           --subscribe agent_radar agent_radar_changed system_woke
+               background.drawing=on

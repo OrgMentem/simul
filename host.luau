@@ -461,7 +461,7 @@ local function watch_export(now: number)
 		if held ~= nil and not radar.lease_stale(held, stamp) then
 			return
 		end
-		channel.send(lease.dir, radar.attention_file(nil, false, stamp))
+		channel.send(lease.dir, radar.attention_file({}, false, stamp))
 		tern.kv.set("export_lease", nil)
 	end)
 end

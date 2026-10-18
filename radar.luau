@@ -662,14 +662,19 @@ function radar.percent(value: number): number
 end
 
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
--- hotkey read. Schema 1: `{ schema, live, at, head }`; `head` is the first agent
--- of the queue, or null when none needs the user; `live` is false once no Tern
--- window exports any more.
-radar.EXPORT_SCHEMA = 1
+-- hotkey read. Schema 2: `{ schema, live, at, queue }`; `queue` is every agent
+-- that needs the user, in the order of `radar.attention` (its first entry is the
+-- head the hotkey jumps to), and empty when none does; `live` is false, with no
+-- queue, once no Tern window exports any more.
+radar.EXPORT_SCHEMA = 2
 
-export type Head = {
+export type Entry = {
 	pane: number,
 	project: string,
+	-- The session title (the pane title), when the agent has one of its own:
+	-- nil when its name only repeats the project or the program. The bar shows
+	-- it instead of the project when two agents of one project need the user.
+	title: string?,
 	-- The cache state when written: "warm", "expiring", "cold" or "unknown".
 	state: string,
 	-- Epoch seconds when the cache dies, and its lifetime; nil when unknown.
@@ -679,70 +684,86 @@ export type Head = {
 	since: number,
 }
 
-export type Attention = { schema: number, live: boolean, at: number, head: Head? }
+export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }? }
 
--- The head of the queue at `now`, or nil when nothing needs the user. The
--- project falls back to the agent's name when its directory is unknown.
-function radar.head_item(agents: { Agent }, now: number): Head?
-	local agent = radar.head(agents, now)
-	if agent == nil then
-		return nil
+-- The queue at `now` as the file carries it. The project falls back to the
+-- agent's name when its directory is unknown.
+function radar.queue_entries(agents: { Agent }, now: number): { Entry }
+	local out: { Entry } = {}
+	for _, agent in radar.attention(agents, now) do
+		local state = cache.state(agent.cache, now)
+		local project = if agent.project ~= "" then agent.project else agent.name
+		table.insert(out, {
+			pane = agent.pane,
+			project = project,
+			title = if agent.name ~= project and agent.name ~= agent.program then agent.name else nil,
+			state = state.state,
+			deadline = if state.deadline ~= nil then math.floor(state.deadline + 0.5) else nil,
+			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
+			since = agent.since,
+		})
 	end
-	local state = cache.state(agent.cache, now)
-	return {
-		pane = agent.pane,
-		project = if agent.project ~= "" then agent.project else agent.name,
-		state = state.state,
-		deadline = if state.deadline ~= nil then math.floor(state.deadline + 0.5) else nil,
-		ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
-		since = agent.since,
-	}
+	return out
 end
 
--- What identifies a head for the bar: the file is written again only when this
--- changes, never as time passes (the bar computes colors from the deadline).
-function radar.head_key(head: Head?): string
-	if head == nil then
-		return "-"
-	end
+local function entry_key(entry: Entry): string
 	return string.format(
-		"%d|%s|%s|%s|%s|%d",
-		head.pane,
-		head.project,
-		head.state,
-		if head.deadline ~= nil then string.format("%d", head.deadline) else "",
-		if head.ttl ~= nil then string.format("%d", head.ttl) else "",
-		head.since
+		"%d|%s|%s|%s|%s|%s|%d",
+		entry.pane,
+		entry.project,
+		entry.title or "",
+		entry.state,
+		if entry.deadline ~= nil then string.format("%d", entry.deadline) else "",
+		if entry.ttl ~= nil then string.format("%d", entry.ttl) else "",
+		entry.since
 	)
 end
 
--- What a decoded `attention.json` says about the head, as `radar.head_key`
+-- What identifies a queue for the bar: the file is written again only when this
+-- changes, never as time passes (the bar computes colors from the deadlines).
+function radar.queue_key(queue: { Entry }): string
+	if #queue == 0 then
+		return "-"
+	end
+	local parts = table.create(#queue)
+	for i, entry in queue do
+		parts[i] = entry_key(entry)
+	end
+	return table.concat(parts, ";")
+end
+
+-- What a decoded `attention.json` says about the queue, as `radar.queue_key`
 -- spells it, or nil when the file is stale, of another schema or not a file at
--- all. A window compares it with the head it meant to write.
+-- all. A window compares it with the queue it meant to write.
 function radar.file_key(raw: any): string?
 	if type(raw) ~= "table" or raw.schema ~= radar.EXPORT_SCHEMA or raw.live ~= true then
 		return nil
 	end
-	local head = raw.head
-	if type(head) ~= "table" then
-		return radar.head_key(nil)
+	local queue = raw.queue
+	if type(queue) ~= "table" then
+		return radar.queue_key({})
 	end
-	if type(head.pane) ~= "number" or type(head.project) ~= "string" or type(head.state) ~= "string" or type(head.since) ~= "number" then
-		return nil
+	local out: { Entry } = {}
+	for _, entry in queue do
+		if type(entry) ~= "table" or type(entry.pane) ~= "number" or type(entry.project) ~= "string" or type(entry.state) ~= "string" or type(entry.since) ~= "number" then
+			return nil
+		end
+		table.insert(out, {
+			pane = entry.pane,
+			project = entry.project,
+			title = if type(entry.title) == "string" then entry.title else nil,
+			state = entry.state,
+			deadline = if type(entry.deadline) == "number" then entry.deadline else nil,
+			ttl = if type(entry.ttl) == "number" then entry.ttl else nil,
+			since = entry.since,
+		})
 	end
-	return radar.head_key({
-		pane = head.pane,
-		project = head.project,
-		state = head.state,
-		deadline = if type(head.deadline) == "number" then head.deadline else nil,
-		ttl = if type(head.ttl) == "number" then head.ttl else nil,
-		since = head.since,
-	})
+	return radar.queue_key(out)
 end
 
--- The file's content: stale (`live` false, no head) when `live` is false.
-function radar.attention_file(head: Head?, live: boolean, now: number): Attention
-	return { schema = radar.EXPORT_SCHEMA, live = live, at = now, head = if live then head else nil }
+-- The file's content: stale (`live` false, no queue) when `live` is false.
+function radar.attention_file(queue: { Entry }, live: boolean, now: number): Attention
+	return { schema = radar.EXPORT_SCHEMA, live = live, at = now, queue = if live then queue else nil }
 end
 
 -- The export lease: only the window that holds it writes `attention.json`, and

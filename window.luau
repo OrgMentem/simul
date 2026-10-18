@@ -4,7 +4,7 @@
 --   * a poll of `cx.agents:list()` every second, for what no event reports:
 --     the waiting state (a toast when an agent starts waiting), the counts in
 --     the status line, each agent's prompt-cache state (the host half reads the
---     transcripts; see `host.luau`) and the export of the queue head.
+--     transcripts; see `host.luau`) and the export of the queue.
 -- Either way a notice shows in one window only: the window that wins the claim
 -- in `tern.kv` (see `claim`) toasts it and plays the sound. The poll also keeps
 -- the Agent Radar canvas (the roster, or its settings) up to date.
@@ -81,7 +81,7 @@ local mode = "agents"
 -- State per pane at the last poll; nil until the first poll, which only
 -- records states and never toasts.
 local prev: { [number]: string }? = nil
--- The export of the queue head (see `export_step`): whether this window holds
+-- The export of the queue (see `export_step`): whether this window holds
 -- the lease and has written a live file, and what it last wrote and where.
 local exporting = false
 local exported_key: string? = nil
@@ -610,30 +610,34 @@ end
 
 -- Export
 
--- Hands the file to the publisher: `head` is nil for an empty queue, and a
--- file that is not `live` has none. Nulls are explicit, as the file's readers
--- expect.
-local function write_export(dir: string, head: radar.Head?, live: boolean, now: number)
-	local file = radar.attention_file(head, live, now)
-	local out: { [string]: any } = { schema = file.schema, live = file.live, at = file.at, head = tern.json.null }
-	local item = file.head
-	if item ~= nil then
-		out.head = {
-			pane = item.pane,
-			project = item.project,
-			state = item.state,
-			deadline = if item.deadline ~= nil then item.deadline else tern.json.null,
-			ttl = if item.ttl ~= nil then item.ttl else tern.json.null,
-			since = item.since,
-		}
+-- Hands the file to the publisher: `queue` is empty when nothing needs the
+-- user, and a file that is not `live` has none. Nulls and the empty array are
+-- explicit, as the file's readers expect.
+local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number)
+	local file = radar.attention_file(queue, live, now)
+	local out: { [string]: any } = { schema = file.schema, live = file.live, at = file.at, queue = tern.json.null }
+	if file.queue ~= nil then
+		local items = tern.json.array()
+		for _, entry in file.queue do
+			table.insert(items, {
+				pane = entry.pane,
+				project = entry.project,
+				title = if entry.title ~= nil then entry.title else tern.json.null,
+				state = entry.state,
+				deadline = if entry.deadline ~= nil then entry.deadline else tern.json.null,
+				ttl = if entry.ttl ~= nil then entry.ttl else tern.json.null,
+				since = entry.since,
+			})
+		end
+		out.queue = items
 	end
 	channel.send(dir, out)
 end
 
 -- One poll's share of the export. Only the window that holds the lease (a
 -- record in `tern.kv` that it renews every few seconds) writes `attention.json`,
--- and only when the head, its state or its deadline changed: the bar computes
--- colors from the deadline as time passes. Every renewal also compares the file
+-- and only when the queue, a state or a deadline changed: the bar computes
+-- colors from the deadlines as time passes. Every renewal also compares the file
 -- with what this window meant to write, which puts right a stale mark that the
 -- host half wrote in the moment between two windows.
 local function export_step(now: number)
@@ -641,7 +645,7 @@ local function export_step(now: number)
 	if not settings.export then
 		if exporting then
 			-- Turned off: hide the bar item and let the lease go.
-			write_export(exported_dir, nil, false, now)
+			write_export(exported_dir, {}, false, now)
 			if held ~= nil and held.owner == OWNER then
 				tern.kv.set(LEASE_KEY, nil)
 			end
@@ -668,8 +672,8 @@ local function export_step(now: number)
 		end
 	end
 	exporting = true
-	local head = radar.head_item(agents, now)
-	local key = radar.head_key(head)
+	local queue = radar.queue_entries(agents, now)
+	local key = radar.queue_key(queue)
 	if dir ~= exported_dir then
 		exported_key = nil
 	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
@@ -677,7 +681,7 @@ local function export_step(now: number)
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
-		write_export(dir, head, true, now)
+		write_export(dir, queue, true, now)
 	end
 end
 

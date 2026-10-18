@@ -8,11 +8,15 @@
 #   ${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/attention.json
 # The writer runs `sketchybar --trigger agent_radar_changed` when the queue
 # changes. It does not rewrite the file as time passes, so this script derives
-# colours, drains and minutes from each `deadline`/`ttl` and its own clock. A
-# slow update_freq timer keeps them moving.
+# colours, drains and minutes from each `deadline`/`ttl` and its own clock.
 #
 # Runs on: agent_radar_changed, system_woke, update_freq.
 # The item is declared with updates=on: a hidden item must still get events.
+# Timer:   each run sets update_freq to the seconds until the next change you
+#          can see: a line losing a whole point, a cache turning red or cold,
+#          the head's minutes, or the file going stale. Hidden, the timer is
+#          off (0) and only events wake the script. SketchyBar counts the
+#          seconds from the last run (bar_item.c resets its counter).
 #
 # Colour:  amber  needs you, cache warm or deadline unknown
 #          red    last quarter of the ttl; the head's minutes follow its name
@@ -71,11 +75,17 @@ def clean: tostring | explode
 def clamp01: if . < 0 then 0 elif . > 1 then 1 else . end;
 def short: if length > $name_max then .[0:$name_max] + "…" else . end;
 def num: if type == "number" then . else null end;
+def until_drop($left; $ttl):
+  # Seconds until round(height) falls one point; the stub holds until cold.
+  (($line_min + ($line_max - $line_min) * ($left / $ttl)) | round) as $h
+  | if $h <= $line_min then $left
+    else $left - ($h - 0.5 - $line_min) * $ttl / ($line_max - $line_min) end;
 (now | floor) as $now
 | if (type != "object") or .schema != 2 or .live != true or ((.at | type) != "number")
      or ($now - .at > $stale_after) or ((.queue | type) != "array")
   then "off"
   else
+    .at as $at |
     [ .queue[] | select(type == "object")
       | (.deadline | num) as $deadline
       | (.ttl | num | if . != null and . > 0 then . else null end) as $ttl
@@ -86,6 +96,7 @@ def num: if type == "number" then . else null end;
           cold: (if $left == null then .state == "cold" else $left <= 0 end),
           red: ($left != null and $ttl != null and $left > 0 and $left <= $ttl / 4),
           left: $left,
+          ttl: $ttl,
           frac: (if $left == null or $ttl == null then 1 else ($left / $ttl | clamp01) end)
         }
     ] as $all
@@ -100,9 +111,16 @@ def num: if type == "number" then . else null end;
         | (if $head.title != "" and ($head.cold | not) and $same > 1 then $head.title else $head.project end
            | short) as $name
         | (if $head.cold then $grey elif $head.red then $red else $amber end) as $color
+        | ([ ($at + $stale_after + 1 - $now),
+             ($all[] | select((.cold | not) and .left != null)
+               | .left, (if .ttl != null then .left - .ttl / 4 else empty end)),
+             ($lines[] | select(.left != null and .ttl != null) | until_drop(.left; .ttl)),
+             (if $head.red then $head.left - ((($head.left / 60) | ceil) - 1) * 60 else empty end)
+           ] | map(select(. >= 0)) | min // 60 | ceil
+           | if . < 1 then 1 elif . > 3600 then 3600 else . end) as $wake
         | "on",
           "\($name)|\($shown | length)|\($more)|\($head.red)",
-          "--set", "agent_radar", "drawing=on", "icon=\($name)", "icon.color=\($color)",
+          "--set", "agent_radar", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)",
           (if $head.red
            then "label=\(($head.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
            else "label.drawing=off" end),
@@ -149,7 +167,7 @@ if [[ "$mode" == on ]]; then
         "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
     fi
 elif [[ -e "$SHOWN_FLAG" ]]; then
-    hide=(--set "$ITEM" drawing=off --set "$ITEM.more" drawing=off)
+    hide=(--set "$ITEM" drawing=off update_freq=0 --set "$ITEM.more" drawing=off)
     i=0
     while [[ $i -lt $MARKERS ]]; do
         hide+=(--set "$ITEM.m$i" drawing=off)

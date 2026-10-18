@@ -228,11 +228,16 @@ window is left the host half writes `"live":false` so the bar hides.
   (`showy_quota_layout`) only when the pill appears, disappears or changes
   width.
 
-  **Redraw cost.** Each marker is its own small window. A 10-second tick sets
-  every marker in one `sketchybar` call; heights are whole points and the
-  minutes have a fixed width, so a tick that changes nothing visible redraws
-  nothing, and a tick that does redraws one 3-point line without a new layout.
-  Only an agent that joins or leaves the queue moves the other items.
+  **Redraw cost.** Each marker is its own small window. The script runs on
+  `agent_radar_changed`, on wake, and on a timer that it sets itself: each run
+  sets `update_freq` to the seconds until the next change you can see (a line
+  losing a whole point, a cache turning red or cold, the head's minutes, the
+  file going stale), and to 0 while the pill is hidden. A warm 1-hour cache
+  wakes it every 4 minutes; a queue of cold or unknown agents only on the
+  writer's heartbeat. Each run sets every marker in one `sketchybar` call.
+  Heights are whole points and the minutes have a fixed width, so a run
+  redraws at most a few 3-point lines without a new layout. Only an agent that
+  joins or leaves the queue moves the other items.
 - **Hotkey** (`hammerspoon/agent_radar.lua`): Hyper+A (⌃⌥⌘A) in every app.
   Outside Tern, if the file says the queue is empty or stale, it does nothing.
   Otherwise it brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to

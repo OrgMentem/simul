@@ -18,7 +18,8 @@
 # the script only changes heights and colours, so a tick redraws no layout.
 #
 # updates=on, not when_shown: a hidden item must still receive
-# agent_radar_changed, or it would never come back.
+# agent_radar_changed, or it would never come back. update_freq starts at 0:
+# the plugin script sets it to the seconds until the next visible change.
 
 AR_PLUGIN_DIR="${PLUGIN_DIR:-$HOME/.config/sketchybar/plugins}"
 AR_FONT="${FONT:-SF Pro}"
@@ -75,7 +76,7 @@ sketchybar --add item agent_radar q \
            --set agent_radar \
                drawing=off \
                updates=on \
-               update_freq=10 \
+               update_freq=0 \
                padding_left=0 \
                padding_right=6 \
                icon="" \
@@ -100,3 +101,7 @@ sketchybar --add bracket agent_radar.pill agent_radar agent_radar.more $ar_membe
                background.height=$AR_PILL_HEIGHT \
                background.corner_radius=$AR_PILL_RADIUS \
                background.drawing=on
+
+# The first run: SketchyBar runs no script when it loads the config, and the
+# timer is off until the script sets it.
+sketchybar --trigger agent_radar_changed

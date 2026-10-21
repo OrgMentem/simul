@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Agent Radar bar item: the name of the agent that needs you next (the agent
-# the global hotkey jumps to), then one marker per agent in the queue, the
-# head hard against the notch. A marker is a line that drains with its
-# agent's prompt cache, or a grey dot when the cache is cold.
+# Agent Radar bar item: a name, then one marker per agent in the queue, the
+# head hard against the notch. A marker is a line that drains with its agent's
+# prompt cache, or a grey dot when the cache is cold. The name is the agent you
+# are on while Tern is the front app, else the agent that needs you next.
 #
 # Reads attention.json, written by the Agent Radar Tern plugin:
 #   ${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/attention.json
@@ -10,17 +10,19 @@
 # changes. It does not rewrite the file as time passes, so this script derives
 # colours, drains and minutes from each `deadline`/`ttl` and its own clock.
 #
-# Runs on: agent_radar_changed, system_woke, update_freq.
+# Runs on: agent_radar_changed, system_woke, front_app_switched, update_freq.
 # The item is declared with updates=on: a hidden item must still get events.
 # Timer:   each run sets update_freq to the seconds until the next change you
 #          can see: a line losing a whole point, a cache turning red or cold,
-#          the head's minutes, or the file going stale. Hidden, the timer is
-#          off (0) and only events wake the script. SketchyBar counts the
-#          seconds from the last run (bar_item.c resets its counter).
+#          the named agent's minutes, or the file going stale. Hidden, the
+#          timer is off (0) and only events wake the script. SketchyBar counts
+#          the seconds from the last run (bar_item.c resets its counter).
 #
 # Colour:  amber  needs you, cache warm or deadline unknown
-#          red    last quarter of the ttl; the head's minutes follow its name
-#          grey   cache cold (now >= deadline): a dot; a cold head dims the name
+#          red    last quarter of the ttl; the named agent's minutes follow
+#                 its name
+#          grey   cache cold (now >= deadline): a dot; a cold named agent
+#                 dims the name
 # Line:    full height while the deadline is unknown, otherwise it drains with
 #          the remaining fraction (deadline - now) / ttl, never below a stub
 #          while warm. Heights are whole points, so most ticks change nothing
@@ -28,16 +30,22 @@
 # Markers: queue order, lines first (at most LINES_MAX), then cold dots (at
 #          most COLD_MAX); "+n" counts the agents left out. The marker of
 #          `active` (the queued agent you are on) has a 1-point white outline.
-# Name:    the head's project; its session title instead when another agent
-#          that is not cold needs you in the same project.
+# Name:    while Tern is the front app, `active` (the agent you are on: the
+#          marker with the outline), so moving between agents renames the pill
+#          at once; else, or with no `active`, the head (where Hyper+A goes from
+#          another app). The name's colour and minutes follow the same agent.
+#          It is the project, or the session title when another agent that is
+#          not cold needs you in the same project. The front app comes from
+#          $INFO on front_app_switched, else from lsappinfo.
 # Hidden:  no file, schema != 2, live false, queue empty, or `at` older than
 #          STALE_AFTER: the plugin rewrites the file at least every minute, so
-#          an old file means its window stopped. It stays while Tern is
-#          frontmost, so it never moves under your eyes.
+#          an old file means its window stopped. It stays while Tern is the
+#          front app: the pill does not hide while you work in Tern.
 #
 # The script triggers `showy_quota_layout` only when the pill appears,
 # disappears or changes width (showy-quota plans its notch split around the
-# left edge of the items at q). Minutes have a fixed width, so they do not count.
+# left edge of the items at q). Minutes have a fixed width, so they do not count;
+# a new name can change the width, so moving between agents in Tern can.
 #
 # Kept to bash 3.2 (macOS /bin/bash). Absolute binary paths: launchd's PATH is short.
 
@@ -64,6 +72,26 @@ FILE="${AGENT_RADAR_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar}/at
 # Holds the pill's shape while it is drawn; the item script clears it when it
 # declares the items.
 SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/agent-radar-shown"
+# The app whose name means "Tern is in front": what front_app_switched puts in
+# $INFO and what lsappinfo prints first.
+TERN_APP=Tern
+LSAPPINFO=/usr/bin/lsappinfo
+
+# Prints the front app's name, or nothing when it cannot tell.
+front_app() {
+    if [[ "${SENDER:-}" == front_app_switched ]]; then
+        printf '%s' "${INFO:-}"
+        return 0
+    fi
+    [[ -x "$LSAPPINFO" ]] || return 0
+    local asn info re='^"([^"]*)"'
+    asn=$("$LSAPPINFO" front 2>/dev/null) || return 0
+    [[ -n "$asn" ]] || return 0
+    # The first line reads: "Tern" ASN:0x0-0x24da4d8: (in front)
+    info=$("$LSAPPINFO" info -only name "$asn" 2>/dev/null) || return 0
+    [[ "$info" =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
+    return 0
+}
 
 # Prints "off", or "on", the pill's shape, then the sketchybar arguments, one
 # per line.
@@ -109,22 +137,25 @@ def until_drop($left; $ttl):
         | ($lines + $dots) as $shown
         | (($all | length) - ($shown | length)) as $more
         | $shown[0] as $head
-        | ([$all[] | select((.cold | not) and .project == $head.project)] | length) as $same
-        | (if $head.title != "" and ($head.cold | not) and $same > 1 then $head.title else $head.project end
+        | (if $tern_front and $active != null
+           then ([$all[] | select(.pane == $active)][0] // $head)
+           else $head end) as $named
+        | ([$all[] | select((.cold | not) and .project == $named.project)] | length) as $same
+        | (if $named.title != "" and ($named.cold | not) and $same > 1 then $named.title else $named.project end
            | short) as $name
-        | (if $head.cold then $grey elif $head.red then $red else $amber end) as $color
+        | (if $named.cold then $grey elif $named.red then $red else $amber end) as $color
         | ([ ($at + $stale_after + 1 - $now),
              ($all[] | select((.cold | not) and .left != null)
                | .left, (if .ttl != null then .left - .ttl / 4 else empty end)),
              ($lines[] | select(.left != null and .ttl != null) | until_drop(.left; .ttl)),
-             (if $head.red then $head.left - ((($head.left / 60) | ceil) - 1) * 60 else empty end)
+             (if $named.red then $named.left - ((($named.left / 60) | ceil) - 1) * 60 else empty end)
            ] | map(select(. >= 0)) | min // 60 | ceil
            | if . < 1 then 1 elif . > 3600 then 3600 else . end) as $wake
         | "on",
-          "\($name)|\($shown | length)|\($more)|\($head.red)",
+          "\($name)|\($shown | length)|\($more)|\($named.red)",
           "--set", "agent_radar", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)",
-          (if $head.red
-           then "label=\(($head.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
+          (if $named.red
+           then "label=\(($named.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
            else "label.drawing=off" end),
           (range(0; $lines_max + $cold_max) as $i
             | "--set", "agent_radar.m\($i)",
@@ -145,10 +176,13 @@ JQ
 
 out=off
 if [[ -r "$FILE" ]]; then
+    tern_front=false
+    [[ "$(front_app)" == "$TERN_APP" ]] && tern_front=true
     out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
+        --argjson tern_front "$tern_front" \
         "$PROGRAM" "$FILE" 2>/dev/null) || out=off
 fi
 

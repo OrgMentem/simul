@@ -214,41 +214,46 @@ that pane is not in the queue. The file is replaced atomically, followed by
 queue, its title, state or deadline changes, or `active` changes, and at least
 once a minute as a heartbeat: readers compute colours from `deadline`, and
 treat a file whose `at` is over 3 minutes old as stale (its window stopped
-polling). When no window is left the host half writes `"live":false` so the bar
-hides.
+polling). A change of `active` is written the moment the focus moves (a jump,
+or Tern's `focus` event), not at the next poll. When no window is left the host
+half writes `"live":false` so the bar hides.
 
 - **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
   `sketchybar/plugins/agent_radar.sh`): one pill left of the notch
   (`position=q`, the left-of-notch slot of the fork this was built on; use
   `left` or `right` on stock SketchyBar). From the notch outwards: one marker
   per agent in the queue, the head hard against the notch, then `+n` for the
-  agents left out, then the head's name. A marker is a vertical line that
+  agents left out, then a name. A marker is a vertical line that
   **drains** with the remaining fraction of its agent's lifetime: amber while
   the cache is warm or unknown, red in the last quarter. A cold agent is a grey
   dot. At most 6 lines and 3 dots show; the gaps between markers are equal.
   The marker of the agent you are on has a 1-point white outline.
-  The name is the head's project, cut to 16 characters, or its session title
-  when another agent that is not cold needs you in the same project. The red
-  head's minutes left follow its name; a cold head (every agent is cold) greys
-  the name. It hides only when the queue is empty or the file is stale or
-  missing. It stays while Tern is frontmost, so it never moves under your eyes.
-  A click does what the hotkey does. Copy both scripts next to your other items
-  and plugins, source the item script from `sketchybarrc`, and have `jq`
-  installed. The item uses `updates=on`, because a hidden `when_shown` item
+  The name follows the outline while Tern is the front app: it names the agent
+  you are on, so moving between agents renames the pill at once. In another app,
+  or on a pane that is not in the queue, it names the head, which is where
+  Hyper+A goes from another app. It is the project, cut to 16 characters, or the
+  session title when another agent that is not cold needs you in the same
+  project. The named agent's minutes left follow its name in the last quarter of
+  its lifetime; a cold named agent greys the name. It hides only when the queue
+  is empty or the file is stale or missing; it does not hide while Tern is the
+  front app. A click does what the hotkey does. Copy both scripts next to your
+  other items and plugins, source the item script from `sketchybarrc`, and have
+  `jq` installed. The item uses `updates=on`, because a hidden `when_shown` item
   never runs again. It tells showy-quota to re-plan its notch layout
   (`showy_quota_layout`) only when the pill appears, disappears or changes
-  width.
+  width; a new name can change the width.
 
   **Redraw cost.** Each marker is its own small window. The script runs on
-  `agent_radar_changed`, on wake, and on a timer that it sets itself: each run
-  sets `update_freq` to the seconds until the next change you can see (a line
-  losing a whole point, a cache turning red or cold, the head's minutes, the
-  file going stale), and to 0 while the pill is hidden. A warm 1-hour cache
-  wakes it every 4 minutes; a queue of cold or unknown agents only on the
-  writer's heartbeat. Each run sets every marker in one `sketchybar` call.
-  Heights are whole points and the minutes have a fixed width, so a run
+  `agent_radar_changed`, on wake, on `front_app_switched` (the name depends on
+  the front app; other runs ask `lsappinfo`), and on a timer that it sets
+  itself: each run sets `update_freq` to the seconds until the next change you
+  can see (a line losing a whole point, a cache turning red or cold, the named
+  agent's minutes, the file going stale), and to 0 while the pill is hidden. A
+  warm 1-hour cache wakes it every 4 minutes; a queue of cold or unknown agents
+  only on the writer's heartbeat. Each run sets every marker in one `sketchybar`
+  call. Heights are whole points and the minutes have a fixed width, so a run
   redraws at most a few 3-point lines without a new layout. Only an agent that
-  joins or leaves the queue moves the other items.
+  joins or leaves the queue, or a new name, moves the other items.
 - **Hotkey** (`hammerspoon/agent_radar.lua`): Hyper+A (⌃⌥⌘A) in every app.
   Outside Tern, if the file says the queue is empty or stale, it does nothing.
   Otherwise it brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to
@@ -327,7 +332,7 @@ it.
 
 Two halves share `tern.kv`.
 
-**The window half** (`window.luau`) has two sources.
+**The window half** (`window.luau`) has three sources.
 
 *The event.* Tern sends `agent_finished` when an agent's turn ends. Agent
 Radar reads it as it arrives: for `done` and `failed` it looks the pane up in
@@ -349,6 +354,15 @@ reloads show the same durations and agree on which finished turns are still
 unseen (the **finished** badge). An entry that no window has listed
 for two minutes is dropped. The first poll after a window opens or the plugin
 reloads only records states, so it never toasts.
+
+*The focus.* Tern sends `focus` when the focused pane changes, and every jump
+moves the focus itself. Both export `active` at once (a due poll does it with a
+fresh list; otherwise the export runs alone on the last poll's queue, never
+both in one hook call), so the bar outlines the agent you are on without
+waiting for the next poll. The poll alone could not do it: every jump polls just
+before it moves the focus, so the poll the event asks for is not due yet, and
+the bar would lag the focus by a second and, while you cycle, show the agent you
+just left.
 
 **One window speaks.** Every window sees each transition, so each would toast
 it. A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by

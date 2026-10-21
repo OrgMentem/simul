@@ -1,13 +1,16 @@
 --!strict
--- Agent Radar, window half. It has two sources:
+-- Agent Radar, window half. It has three sources:
 --   * Tern's `agent_finished` event: a turn that ends gets its toast at once;
+--   * Tern's `focus` event, and every jump as it moves the focus: the export's
+--     `active` (the agent you are on, which the bar outlines) changes at once;
 --   * a poll of `cx.agents:list()` every second, for what no event reports:
 --     the waiting state (a toast when an agent starts waiting), the counts in
 --     the status line, each agent's prompt-cache state (the host half reads the
 --     transcripts; see `host.luau`) and the export of the queue.
--- Either way a notice shows in one window only: the window that wins the claim
--- in `tern.kv` (see `claim`) toasts it and plays the sound. The poll also keeps
--- the Agent Radar canvas (the roster, or its settings) up to date.
+-- A notice, from the event or the poll, shows in one window only: the window
+-- that wins the claim in `tern.kv` (see `claim`) toasts it and plays the sound.
+-- The poll also keeps the Agent Radar canvas (the roster, or its settings) up
+-- to date.
 -- Commands: "Show Agent Radar" opens the roster, "Jump to next agent that needs
 -- you" (cmd+alt+j) goes to the next agent in the queue (see `radar.attention`)
 -- and cycles, "Jump to the agent that needs you most" (ctrl+cmd+alt+j, which
@@ -654,13 +657,16 @@ local function write_export(dir: string, queue: { radar.Entry }, live: boolean, 
 	channel.send(dir, out)
 end
 
--- One poll's share of the export. Only the window that holds the lease (a
--- record in `tern.kv` that it renews every few seconds) writes `attention.json`,
--- and only when the queue, a state, a deadline or the active agent changed: the
--- bar computes colors from the deadlines as time passes. Every renewal also
--- compares the file with what this window meant to write, which puts right a
--- stale mark that the host half wrote in the moment between two windows.
-local function export_step(now: number)
+-- One step of the export, from a poll or a focus change. Only the window that
+-- holds the lease (a record in `tern.kv` that it renews every few seconds)
+-- writes `attention.json`, and only when the queue, a state, a deadline or the
+-- active agent changed: the bar computes colors from the deadlines as time
+-- passes. `focused` is the pane this window shows, which the caller reads from
+-- Tern rather than from the last poll's list (a second old after a jump); the
+-- queue is the last poll's. Every renewal also compares the file with what
+-- this window meant to write, which puts right a stale mark that the host half
+-- wrote in the moment between two windows.
+local function export_step(now: number, focused: number?)
 	local held = radar.lease(tern.kv.get(LEASE_KEY))
 	if not settings.export then
 		if exporting then
@@ -693,12 +699,6 @@ local function export_step(now: number)
 	end
 	exporting = true
 	local queue = radar.queue_entries(agents, now)
-	local focused: number? = nil
-	for _, agent in agents do
-		if agent.focused then
-			focused = agent.pane
-		end
-	end
 	local active = radar.active(queue, focused)
 	local key = radar.queue_key(queue, active)
 	if dir ~= exported_dir then
@@ -709,6 +709,17 @@ local function export_step(now: number)
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
 		write_export(dir, queue, true, now, active)
+	end
+end
+
+-- Runs one export step. A failure is logged once and never stops the caller:
+-- a poll that cannot write the file still counts, toasts and draws, and a jump
+-- still moves the focus.
+local function export(now: number, focused: number?)
+	local exported, failure = pcall(export_step, now, focused)
+	if not exported and not export_warned then
+		export_warned = true
+		tern.log.warn("agent-radar export failed", tostring(failure))
 	end
 end
 
@@ -761,13 +772,7 @@ local function poll(cx: WindowCx)
 	end
 	prev = seen
 	recent = radar.remember(recent, focused_agent, alive, RECENT_KEEP)
-	-- The export has its own failure handling: a poll that cannot write a file
-	-- still counts, toasts and draws.
-	local exported, failure = pcall(export_step, now)
-	if not exported and not export_warned then
-		export_warned = true
-		tern.log.warn("agent-radar export failed", tostring(failure))
-	end
+	export(now, cx.session:focused())
 	counts = radar.count(list)
 	refresh_segments()
 	last_error = nil
@@ -812,8 +817,12 @@ end
 -- the radar back after both loops were disabled, the first time you use the
 -- window. The export's heartbeat stops with the loops, so the bar item hides
 -- rather than show a frozen head.
+local function poll_due(): boolean
+	return tern.now() - last_poll >= POLL_MS - 100
+end
+
 local function poll_if_due(cx: WindowCx?)
-	if cx and tern.now() - last_poll >= POLL_MS - 100 then
+	if cx and poll_due() then
 		safe_poll(cx)
 	end
 end
@@ -828,11 +837,26 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	poll_if_due(cx)
 end
 
-for _, name in { "focus", "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "command_finished" } do
+for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "command_finished" } do
 	tern.on(name, function(_ev: any, cx: WindowCx)
 		poll_if_due(cx)
 	end)
 end
+
+-- A focus change is exported at once, outside the pace above: `active` names
+-- the agent you are on, and every jump polls just before it moves the focus, so
+-- the poll this event asks for is not due yet and the bar would wait up to a
+-- second for the next tick. A due poll exports the new focus itself; otherwise
+-- only the export runs, on the last poll's queue, writing only when something
+-- changed. Never both in one call: a poll can take most of the 50 ms a hook
+-- gets. Before the first poll there is no queue to export.
+tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+	if poll_due() then
+		safe_poll(cx)
+	elseif prev ~= nil then
+		export(os.time(), ev.pane)
+	end
+end)
 
 -- Shows `pane`, switching to its host and session first when it lives in
 -- another one, and remembers where it left from for "Jump back".
@@ -891,6 +915,12 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 		end
 	end
 	cx.layout:focus(pane)
+	-- Export the move at once as well, so the bar outlines the agent you are on
+	-- now. When Tern applies the focus only after this hook returns, the focus
+	-- event exports it then.
+	if prev ~= nil then
+		export(os.time(), cx.session:focused())
+	end
 	-- Record the move at once, so "Previous agent" right after a jump goes
 	-- back even before the next poll sees the new focus.
 	local alive: { [number]: boolean } = {}

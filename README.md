@@ -70,6 +70,11 @@ one SketchyBar item.
   | ⇧⌥⌘J | Jump back to where the last agent jump started | `back` | Returns to the pane you were on; press again to go forward |
   | none | Jump to next agent waiting for input | `next-waiting` | Cycles through waiting agents only, longest waiting first |
   | none | Jump to next idle agent | `next-idle` | Cycles through idle agents, most recently idle first |
+  | ⌃⌥⌘K | Jump to previous agent that needs you | `prev-attention` | One place back in the queue, and cycles; from a pane outside the queue, its last agent |
+  | ⌃⌥⌘H | Jump to the agent you were on before | `previous-agent` | The agent focused before this one, however you got to it; press again to go back, like ⌘Tab |
+  | ⌃⌥⌘N | Dismiss this agent until it changes | `dismiss` | Takes the agent you are on out of the queue until its state changes (a new prompt, a new wait), then jumps to the next |
+  | ⌃⌥⌘1 to ⌃⌥⌘5 | Jump to the agent at bar marker N | `marker-1` … `marker-5` | Marker 1 is the head, against the notch |
+  | ⌃⌥⌘M | Show Agent Radar | `open` | The roster |
   | none | Show Agent Radar | `open` | Opens the roster |
   | none | Agent Radar settings | `settings` | Opens the roster on its settings |
 
@@ -253,6 +258,19 @@ hides.
   bar item's click uses it). Put the folder on `package.path` and call
   `require("agent_radar").start()` from `~/.hammerspoon/init.lua`. The chords sit
   in one `M.config` table at the top.
+- **kanata agent layer** (optional): hold `a` and press a right-hand key.
+  Each key sends a kanata `push-msg`; the Hammerspoon module is a client of
+  kanata's TCP server (`127.0.0.1:5829`, `M.config.kanata_port`), brings Tern
+  forward and posts the chord above. It connects again every 5 seconds after
+  kanata restarts.
+
+  | Key | Message | Command |
+  | --- | --- | --- |
+  | `p` `o` `i` `u` `y` | `agent:marker:1` … `5` | Marker 1 to 5, right to left as on the bar |
+  | `j` / `k` | `agent:next` / `agent:prev` | Next (what Hyper+A does) / previous in the queue |
+  | `h` | `agent:back` | The agent you were on before |
+  | `n` | `agent:dismiss` | Dismiss this agent, go to the next |
+  | `m` | `agent:roster` | The roster |
 
 ## Install
 

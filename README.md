@@ -397,6 +397,11 @@ status line segments.
 
 ## Limits
 
+- Tern's `cx.sessions:switch` rejects some session ids that its own session
+  and agent lists report ("Unknown session"), but takes the same session by
+  name. A jump then switches by name when that name is unique; to an agent in
+  a session whose name another session shares (every host has a "Default"),
+  the jump only focuses the pane, and logs the failed switch.
 - A window that is hidden runs its timers only when something wakes it. Agent
   output wakes it, so toasts and the export can come late while the window is out
   of sight. The bar item does not depend on it for time: it computes colours from

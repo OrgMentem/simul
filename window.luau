@@ -797,24 +797,24 @@ for _, name in { "focus", "pane_created", "pane_closed", "tab_created", "tab_clo
 end
 
 -- Shows `pane`, switching to its session first when it lives in another one,
--- and remembers where it left from for "Jump back". The session the agent list
--- reports is used only when this window knows it (it can name a session of
--- another window or host); else the session is found from the pane's tab.
+-- and remembers where it left from for "Jump back". `cx.sessions:switch` takes
+-- the ids of `cx.sessions:list()` (every host), which need not match the
+-- session the agent list reports or the ids of `cx.session:sessions()`; so a
+-- candidate is switched to only when that list holds it, and a pane no
+-- session here holds is left to `cx.layout:focus`.
 local function reveal(cx: WindowCx, pane: number, session: number?)
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
-	local sessions = cx.session:sessions()
-	local target: number? = nil
-	for _, info in sessions do
-		if info.id == session then
-			target = session
-		end
+	local known: { [number]: boolean } = {}
+	for _, info in cx.sessions:list() do
+		known[info.id] = true
 	end
+	local target: number? = if session ~= nil and known[session] then session else nil
 	if target == nil then
 		local tab = cx.session:tab_of(pane)
 		if tab then
-			for _, info in sessions do
-				if table.find(info.tabs, tab) then
+			for _, info in cx.session:sessions() do
+				if table.find(info.tabs, tab) and known[info.id] then
 					target = info.id
 				end
 			end
@@ -823,7 +823,19 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 	if target ~= nil and target ~= from_session then
 		cx.sessions:switch(target)
 	end
-	cx.layout:focus(pane)
+	local focused, err = pcall(function()
+		cx.layout:focus(pane)
+	end)
+	if not focused then
+		error(string.format("cannot show pane %d (agent session %s, this window's sessions: %s): %s",
+			pane, tostring(session), table.concat((function()
+				local ids = {}
+				for id in known do
+					table.insert(ids, tostring(id))
+				end
+				return ids
+			end)(), ", "), tostring(err)), 0)
+	end
 	if from ~= nil and from ~= pane then
 		back = { pane = from, session = from_session }
 	end

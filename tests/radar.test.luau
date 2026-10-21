@@ -245,6 +245,31 @@ do
 	local only = { agent(8, "waiting_input", 5), agent(9, "working", 1) }
 	local self_target = radar.next_attention(only, 8, 200)
 	check("the only agent that needs the user is itself", self_target ~= nil and self_target.pane == 8)
+	check("previous attention goes back one place and wraps", radar.next_attention(list, 2, 200, -1).pane == 4 and radar.next_attention(list, 4, 200, -1).pane == 9)
+	check("previous attention from outside the queue is its last", radar.next_attention(list, 1, 200, -1).pane == 9)
+
+	-- dismiss: out of the queue until the state changes.
+	local since = { ["4"] = { state = "waiting_input", at = 20, seen = 20 } }
+	local dismissed = radar.dismiss(since, 4)
+	check("dismiss marks the spell and leaves the input alone", dismissed["4"].dismissed == true and since["4"].dismissed == nil)
+	local kept = radar.track(dismissed, { { pane = 4, state = "waiting_input" } }, 100)
+	check("a dismissal holds while the state holds", kept["4"].dismissed == true)
+	local changed = radar.track(dismissed, { { pane = 4, state = "working" } }, 100)
+	check("a dismissal ends when the state changes", changed["4"].dismissed == nil)
+	check("a dismissed agent is not queued", not radar.needs_you(agent(4, "waiting_input", 20, { dismissed = true })))
+	check("dismissing an unknown pane changes nothing", radar.dismiss(since, 99) == since)
+
+	-- remember / previous_agent: the most recent agent other than this one.
+	local alive = { [1] = true, [2] = true, [3] = true }
+	local r = radar.remember({}, 1, alive, 8)
+	r = radar.remember(r, 2, alive, 8)
+	r = radar.remember(r, 2, alive, 8)
+	check("remember moves the focused agent to the front once", table.concat(r, ",") == "2,1")
+	check("previous agent is the one before", radar.previous_agent(r, 2) == 1)
+	r = radar.remember(r, 1, alive, 8)
+	check("pressed again it goes back", radar.previous_agent(r, 1) == 2)
+	check("from a pane that is not an agent, the last agent", radar.previous_agent(r, 77) == 1)
+	check("closed agents drop out and the list is capped", table.concat(radar.remember({ 3, 2, 1 }, nil, { [3] = true, [1] = true }, 1), ",") == "3")
 end
 
 -- Queue order across all four cache states at one moment: expiring (the last

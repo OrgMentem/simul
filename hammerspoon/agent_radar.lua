@@ -1,24 +1,49 @@
--- agent_radar.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you.
+-- agent_radar.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you,
+-- and the kanata agent layer (hold `a`) reaches the other Agent Radar commands.
 --
 -- Loaded from ~/.hammerspoon/init.lua (the module lives in the plugin repo, so
 -- init.lua puts this directory on package.path). `require` has no side effects;
--- call `.start()` to bind the hotkey and the `hammerspoon://agent-radar` URL.
+-- call `.start()` to bind the hotkey, the `hammerspoon://agent-radar` URL and
+-- the kanata listener.
 --
--- Outside Tern: read attention.json -> (queue empty or stale: do nothing) ->
--- activate Tern -> wait until it is frontmost -> post the head chord, which the
--- plugin binds to its `attention-head` command.
--- Inside Tern: post the plugin's own `next-attention` chord, which cycles to
--- the next agent that needs you. The hotkey never has to reach Tern itself, so
--- it stays bound in every app.
+-- Hyper+A outside Tern: read attention.json -> (queue empty or stale: do
+-- nothing) -> activate Tern -> wait until it is frontmost -> post the head
+-- chord, which the plugin binds to its `attention-head` command.
+-- Hyper+A inside Tern: post the plugin's own `next-attention` chord, which
+-- cycles to the next agent that needs you. The hotkey never has to reach Tern
+-- itself, so it stays bound in every app.
+--
+-- The kanata layer sends `push-msg` messages ("agent:prev", ...) to the TCP
+-- clients of kanata's server. This module is one of them: it brings Tern
+-- forward and posts the plugin chord for the message. kanata restarts drop
+-- the connection; a timer connects again.
 
 local M = {}
 
+local hyper = { "ctrl", "alt", "cmd" }
+
 -- Shared constants: nothing below spells a chord or a path twice.
 M.config = {
-  hotkey = { mods = { "ctrl", "alt", "cmd" }, key = "a" },
-  -- The plugin's own binds (window.luau ATTENTION_KEY and HEAD_KEY).
+  hotkey = { mods = hyper, key = "a" },
+  -- The plugin's own binds (window.luau ATTENTION_KEY, HEAD_KEY and the
+  -- agent-layer chords).
   next = { mods = { "alt", "cmd" }, key = "j" },
-  head = { mods = { "ctrl", "alt", "cmd" }, key = "j" },
+  head = { mods = hyper, key = "j" },
+  -- kanata push-msg -> plugin chord. "agent:next" is Hyper+A's own action.
+  messages = {
+    ["agent:prev"] = { mods = hyper, key = "k" },
+    ["agent:back"] = { mods = hyper, key = "h" },
+    ["agent:dismiss"] = { mods = hyper, key = "n" },
+    ["agent:roster"] = { mods = hyper, key = "m" },
+    ["agent:marker:1"] = { mods = hyper, key = "1" },
+    ["agent:marker:2"] = { mods = hyper, key = "2" },
+    ["agent:marker:3"] = { mods = hyper, key = "3" },
+    ["agent:marker:4"] = { mods = hyper, key = "4" },
+    ["agent:marker:5"] = { mods = hyper, key = "5" },
+  },
+  kanata_host = "127.0.0.1",
+  kanata_port = 5829, -- com.jtroo.kanata runs with -p 5829
+  reconnect_every = 5, -- seconds between "is the kanata link up" checks
   tern_path = "/Applications/Tern.app",
   url_event = "agent-radar",
   schema = 2,
@@ -46,6 +71,8 @@ M.state_file = state_file
 -- __gc, so anything held only by a local can go dead silently.
 M.hotkey = nil
 M.poll = nil -- active "wait for Tern" timer
+M.kanata = nil -- hs.socket to kanata's TCP server
+M.kanata_timer = nil -- reconnects it
 M.debug = false
 M.log = hs.logger.new("agent-radar", "info")
 
@@ -138,7 +165,6 @@ function M.go(source)
     dbg("%s: Tern is not running", tostring(source))
     return false
   end
-
   stop_poll()
   app:activate()
   local deadline = hs.timer.secondsSinceEpoch() + M.config.poll_timeout
@@ -154,11 +180,93 @@ function M.go(source)
   return true
 end
 
+-- Posts `chord` to Tern, bringing Tern forward first when another app is in
+-- front. The plugin decides what the chord means from its live state.
+function M.send(chord, source)
+  if tern_is_frontmost() then
+    post(chord)
+    return true
+  end
+  local app = tern_app()
+  if not app then
+    dbg("%s: Tern is not running", tostring(source))
+    return false
+  end
+  stop_poll()
+  app:activate()
+  local deadline = hs.timer.secondsSinceEpoch() + M.config.poll_timeout
+  M.poll = hs.timer.doEvery(M.config.poll_interval, function()
+    if tern_is_frontmost() then
+      stop_poll()
+      post(chord)
+    elseif hs.timer.secondsSinceEpoch() >= deadline then
+      stop_poll()
+      dbg("%s: Tern did not become frontmost in time", tostring(source))
+    end
+  end)
+  return true
+end
+
+-- One kanata message: `agent:next` is Hyper+A's action, the others post their
+-- chord; anything else (layer changes, other configs' messages) is ignored.
+function M.on_message(message)
+  if message == "agent:next" then
+    return M.go("kanata")
+  end
+  local chord = M.config.messages[message]
+  if chord then
+    return M.send(chord, "kanata " .. message)
+  end
+  return false
+end
+
+-- kanata writes one JSON object per line; push-msg arrives as
+-- {"MessagePush":{"message":"..."}}.
+local function on_kanata_line(data)
+  for line in string.gmatch(data or "", "[^\n]+") do
+    local ok, decoded = pcall(hs.json.decode, line)
+    if ok and type(decoded) == "table" and type(decoded.MessagePush) == "table" then
+      local message = decoded.MessagePush.message
+      dbg("kanata: %s", tostring(message))
+      if type(message) == "string" then
+        M.on_message(message)
+      end
+    end
+  end
+end
+
+local function connect_kanata()
+  if M.kanata and M.kanata:connected() then
+    return
+  end
+  if M.kanata then
+    M.kanata:disconnect()
+  end
+  M.kanata = hs.socket.new(function(data)
+    on_kanata_line(data)
+    if M.kanata then
+      M.kanata:read("\n")
+    end
+  end)
+  M.kanata:connect(M.config.kanata_host, M.config.kanata_port, function()
+    dbg("kanata: connected")
+    M.kanata:read("\n")
+  end)
+end
+
 function M.stop()
   stop_poll()
   if M.hotkey then
     M.hotkey:delete()
     M.hotkey = nil
+  end
+  if M.kanata_timer then
+    M.kanata_timer:stop()
+    M.kanata_timer = nil
+  end
+  if M.kanata then
+    M.kanata:disconnect()
+    M.kanata = nil
   end
   hs.urlevent.bind(M.config.url_event, nil)
 end
@@ -173,6 +281,8 @@ function M.start()
   hs.urlevent.bind(M.config.url_event, function()
     M.go("url")
   end)
+  connect_kanata()
+  M.kanata_timer = hs.timer.doEvery(M.config.reconnect_every, connect_kanata)
   return M
 end
 

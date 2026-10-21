@@ -21,6 +21,9 @@ export type Agent = {
 	from: string?,
 	-- Some window has had its pane focused since it entered `state`.
 	looked: boolean?,
+	-- The user dismissed it during this spell: it is out of the queue until its
+	-- state changes.
+	dismissed: boolean?,
 	last_message: string?,
 	-- The focused pane of this window: the user can see it.
 	focused: boolean,
@@ -43,9 +46,9 @@ export type Context = { value: number, label: string?, title: string? }
 -- have a different id in each window, so an entry also records when a window
 -- last listed it (`seen`) and is dropped only once no window has for a while.
 -- `from` is the state before this one; `looked` is set once a window has had
--- the pane focused during this spell.
+-- the pane focused during this spell; `dismissed` once the user dismissed it.
 export type Since = {
-	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean? },
+	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean?, dismissed: boolean? },
 }
 
 -- How often a listed pane's `seen` is renewed, and how long an unlisted entry
@@ -90,6 +93,7 @@ function radar.since(raw: any): Since
 				seen = if type(entry.seen) == "number" then entry.seen else entry.at,
 				from = if type(entry.from) == "string" then entry.from else nil,
 				looked = if entry.looked == true then true else nil,
+				dismissed = if entry.dismissed == true then true else nil,
 			}
 		end
 	end
@@ -121,6 +125,7 @@ function radar.track(
 					seen = now,
 					from = entry.from,
 					looked = if looked then true else nil,
+					dismissed = entry.dismissed,
 				}
 				changed = true
 			else
@@ -154,6 +159,50 @@ end
 function radar.began(since: Since, pane: number, state: string, now: number): number
 	local entry = since[tostring(pane)]
 	return if entry ~= nil and entry.state == state then entry.at else now
+end
+
+-- `since` with the pane's current spell marked dismissed: it leaves the queue
+-- until its state changes. Unchanged when the pane has no entry.
+function radar.dismiss(since: Since, pane: number): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil then
+		return since
+	end
+	local out = table.clone(since)
+	local marked = table.clone(entry)
+	marked.dismissed = true
+	out[key] = marked
+	return out
+end
+
+-- The recently focused agents, newest first: `pane` moves to the front, panes
+-- no longer in `alive` drop out, and at most `keep` stay.
+function radar.remember(recent: { number }, pane: number?, alive: { [number]: boolean }, keep: number): { number }
+	local out: { number } = {}
+	if pane ~= nil and alive[pane] then
+		table.insert(out, pane)
+	end
+	for _, other in recent do
+		if #out >= keep then
+			break
+		end
+		if other ~= pane and alive[other] then
+			table.insert(out, other)
+		end
+	end
+	return out
+end
+
+-- The agent to go back to: the most recently focused one that is not
+-- `focused`, or nil when there is none.
+function radar.previous_agent(recent: { number }, focused: number?): number?
+	for _, pane in recent do
+		if pane ~= focused then
+			return pane
+		end
+	end
+	return nil
 end
 
 -- The agents that began waiting for input since the last poll: known panes
@@ -254,10 +303,11 @@ function radar.finished(agent: Agent): boolean
 end
 
 -- Whether an agent needs the user: it waits for input, or it finished a turn
--- and was not prompted again. Looking at an agent does not take it out of the
--- queue, so the marker of the agent in front of the user stays on the bar.
+-- and was not prompted again, and the user did not dismiss it. Looking at an
+-- agent does not take it out of the queue, so the marker of the agent in front
+-- of the user stays on the bar.
 function radar.needs_you(agent: Agent): boolean
-	return agent.state == "waiting_input" or radar.finished(agent)
+	return agent.dismissed ~= true and (agent.state == "waiting_input" or radar.finished(agent))
 end
 
 -- The agents that need the user, in queue order at `now`. The roster keeps its
@@ -305,20 +355,22 @@ function radar.head(agents: { Agent }, now: number): Agent?
 	return radar.attention(agents, now)[1]
 end
 
--- The agent that needs the user after `focused` in queue order, wrapping
--- around, or the first when `focused` is not one of them. Nil when nothing
--- needs the user. It is `focused` itself when that is the only one.
-function radar.next_attention(agents: { Agent }, focused: number?, now: number): Agent?
+-- The agent that needs the user `step` places from `focused` in queue order
+-- (1 is the next, -1 the previous), wrapping around, or the first (with -1,
+-- the last) when `focused` is not one of them. Nil when nothing needs the
+-- user. It is `focused` itself when that is the only one.
+function radar.next_attention(agents: { Agent }, focused: number?, now: number, step: number?): Agent?
 	local list = radar.attention(agents, now)
+	local by = step or 1
 	if #list == 0 then
 		return nil
 	end
 	for i, agent in list do
 		if agent.pane == focused then
-			return list[i % #list + 1]
+			return list[(i - 1 + by) % #list + 1]
 		end
 	end
-	return list[1]
+	return if by < 0 then list[#list] else list[1]
 end
 
 -- Notices claimed so far, by `"<pane>:<kind>"`. Windows share the map through

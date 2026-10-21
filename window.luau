@@ -41,6 +41,18 @@ local BACK_KEY = MOD .. "+alt+shift+j"
 -- The chord the Hammerspoon hotkey sends to jump to the head of the queue; it
 -- only exists on macOS, where that hotkey does.
 local HEAD_KEY = "ctrl+cmd+alt+j"
+-- The chords the kanata agent layer reaches through Hammerspoon (macOS only,
+-- like HEAD_KEY). Hyper plus a key Hammerspoon does not bind itself.
+local PREV_KEY = "ctrl+cmd+alt+k"
+local RECENT_KEY = "ctrl+cmd+alt+h"
+local DISMISS_KEY = "ctrl+cmd+alt+n"
+local ROSTER_KEY = "ctrl+cmd+alt+m"
+local MARKERS = 5
+local function marker_key(n: number): string
+	return "ctrl+cmd+alt+" .. tostring(n)
+end
+-- How many recently focused agents "Previous agent" remembers.
+local RECENT_KEEP = 8
 -- `tern.kv` keys the host half also uses.
 local CACHE_KEY = "cache"
 local OMP_KEY = "omp"
@@ -96,6 +108,8 @@ local channel = publish.channel()
 local omp_sent = ""
 -- Where the last jump left from, for "Jump back".
 local back: { pane: number, session: number? }? = nil
+-- The recently focused agents, newest first, for "Previous agent".
+local recent: { number } = {}
 -- Project name per working directory.
 local projects: { [string]: string } = {}
 -- omp's context per pane and when `tern.now()` it was read; `context` is nil
@@ -716,7 +730,9 @@ local function poll(cx: WindowCx)
 	local locals = local_panes(cx)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
-		table.insert(list, make_agent(cx, item, locals, entry.at, entry.from, entry.looked))
+		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
+		agent.dismissed = entry.dismissed
+		table.insert(list, agent)
 	end
 	radar.sort(list)
 	refresh_contexts(cx, list)
@@ -732,10 +748,19 @@ local function poll(cx: WindowCx)
 		end
 	end
 	local seen: { [number]: string } = {}
+	local alive: { [number]: boolean } = {}
+	local focused_agent: number? = nil
 	for _, agent in list do
 		seen[agent.pane] = agent.state
+		if agent.state ~= "exited" then
+			alive[agent.pane] = true
+		end
+		if agent.focused then
+			focused_agent = agent.pane
+		end
 	end
 	prev = seen
+	recent = radar.remember(recent, focused_agent, alive, RECENT_KEEP)
 	-- The export has its own failure handling: a poll that cannot write a file
 	-- still counts, toasts and draws.
 	local exported, failure = pcall(export_step, now)
@@ -940,12 +965,85 @@ local function jump_head(cx: WindowCx)
 	end
 end
 
+-- Focuses the agent that needs the user before the focused one in queue
+-- order, cycling; from a pane outside the queue, the last of it.
+local function jump_prev(cx: WindowCx)
+	safe_poll(cx)
+	if last_error then
+		return
+	end
+	local focused = cx.session:focused()
+	local target = radar.next_attention(agents, focused, os.time(), -1)
+	if target == nil then
+		cx:toast("success", "All agents clear")
+	elseif target.pane ~= focused then
+		reveal(cx, target.pane, target.session)
+	end
+end
+
+-- Focuses the agent at marker `n` of the bar, counted from the notch (1 is the
+-- head): the bar draws the queue in order, so it is the queue's `n`th agent.
+local function jump_marker(cx: WindowCx, n: number)
+	safe_poll(cx)
+	if last_error then
+		return
+	end
+	local target = radar.attention(agents, os.time())[n]
+	if target == nil then
+		cx:toast("info", string.format("No agent at marker %d", n))
+	elseif target.pane ~= cx.session:focused() then
+		reveal(cx, target.pane, target.session)
+	end
+end
+
+-- Focuses the agent you were on before this one, whichever way you got there:
+-- pressed twice it goes back, like cmd+tab. The list is updated at once, so a
+-- second press before the next poll still goes back.
+local function jump_recent(cx: WindowCx)
+	safe_poll(cx)
+	local focused = cx.session:focused()
+	local pane = radar.previous_agent(recent, focused)
+	local target = if pane ~= nil then find(pane) else nil
+	if target == nil then
+		cx:toast("info", "No previous agent")
+		return
+	end
+	reveal(cx, target.pane, target.session)
+	local alive: { [number]: boolean } = {}
+	for _, agent in agents do
+		alive[agent.pane] = true
+	end
+	recent = radar.remember(recent, target.pane, alive, RECENT_KEEP)
+end
+
+-- Takes the queued agent you are on out of the queue until its state changes,
+-- then goes to the next agent that needs you.
+local function dismiss(cx: WindowCx)
+	safe_poll(cx)
+	if last_error then
+		return
+	end
+	local focused = cx.session:focused()
+	local current = if focused ~= nil then find(focused) else nil
+	if current == nil or not radar.needs_you(current) then
+		cx:toast("info", "This pane is not an agent that needs you")
+		return
+	end
+	local after = radar.next_attention(agents, focused, os.time())
+	tern.kv.set(SINCE_KEY, radar.dismiss(load_since(), current.pane))
+	safe_poll(cx)
+	if after ~= nil and after.pane ~= current.pane then
+		reveal(cx, after.pane, after.session)
+	end
+end
+
 -- Commands
 
 tern.command({
 	id = "open",
 	title = "Show Agent Radar",
 	icon = "app-omp",
+	keys = if tern.runtime.os == "macos" then { ROSTER_KEY } else {},
 	run = function(cx: WindowCx)
 		set_mode(cx, "agents")
 		show(cx)
@@ -1014,6 +1112,44 @@ tern.command({
 		end
 	end,
 })
+
+local MACOS = tern.runtime.os == "macos"
+
+tern.command({
+	id = "prev-attention",
+	title = "Jump to previous agent that needs you",
+	icon = "bell",
+	keys = if MACOS then { PREV_KEY } else {},
+	run = jump_prev,
+})
+
+tern.command({
+	id = "previous-agent",
+	title = "Jump to the agent you were on before",
+	icon = "back",
+	keys = if MACOS then { RECENT_KEY } else {},
+	run = jump_recent,
+})
+
+tern.command({
+	id = "dismiss",
+	title = "Dismiss this agent until it changes, then jump to the next",
+	icon = "check",
+	keys = if MACOS then { DISMISS_KEY } else {},
+	run = dismiss,
+})
+
+for n = 1, MARKERS do
+	tern.command({
+		id = "marker-" .. tostring(n),
+		title = string.format("Jump to the agent at bar marker %d", n),
+		icon = "bell",
+		keys = if MACOS then { marker_key(n) } else {},
+		run = function(cx: WindowCx)
+			jump_marker(cx, n)
+		end,
+	})
+end
 
 -- A row click opens its agent.
 local function open_row(cx: WindowCx, value: string)

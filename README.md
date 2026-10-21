@@ -75,7 +75,6 @@ one SketchyBar item.
   | ⌃⌥⌘N | Dismiss this agent until it changes | `dismiss` | Takes the agent you are on out of the queue until its state changes (a new prompt, a new wait), then jumps to the next |
   | ⌃⌥⌘1 to ⌃⌥⌘5 | Jump to the agent at bar marker N | `marker-1` … `marker-5` | Marker 1 is the head, against the notch |
   | ⌃⌥⌘M | Show Agent Radar | `open` | The roster |
-  | none | Show Agent Radar | `open` | Opens the roster |
   | none | Agent Radar settings | `settings` | Opens the roster on its settings |
 
   Off macOS the keys use Ctrl for ⌘, and `attention-head` has no key. Every jump

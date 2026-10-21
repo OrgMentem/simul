@@ -221,12 +221,16 @@ function M.on_message(message)
 end
 
 -- kanata writes one JSON object per line; push-msg arrives as
--- {"MessagePush":{"message":"..."}}.
+-- {"MessagePush":{"message":["..."]}}.
 local function on_kanata_line(data)
   for line in string.gmatch(data or "", "[^\n]+") do
     local ok, decoded = pcall(hs.json.decode, line)
     if ok and type(decoded) == "table" and type(decoded.MessagePush) == "table" then
+      -- kanata 1.12 sends the push-msg arguments as an array of strings.
       local message = decoded.MessagePush.message
+      if type(message) == "table" then
+        message = message[1]
+      end
       dbg("kanata: %s", tostring(message))
       if type(message) == "string" then
         M.on_message(message)

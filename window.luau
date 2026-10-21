@@ -835,11 +835,14 @@ for _, name in { "focus", "pane_created", "pane_closed", "tab_created", "tab_clo
 end
 
 -- Shows `pane`, switching to its host and session first when it lives in
--- another one, and remembers where it left from for "Jump back". An agent on a
--- remote host lives in a session of that host: `cx.sessions:switch` rejects it
--- ("Unknown session") until `cx.hosts:switch` shows the host. The host is the
--- one whose panes or sessions hold the agent. A failed switch is logged with
--- the ids involved, and the focus is still tried.
+-- another one, and remembers where it left from for "Jump back".
+--
+-- `cx.sessions:switch` rejects some session ids that `cx.sessions:list()` and
+-- the agent list report ("Unknown session"; seen in Tern for sessions made
+-- after the window opened), but takes the same session by its exact name. So
+-- a failed id switch is tried again by name when that name is unique in the
+-- list ("Default" is not: every host has one). A switch that still fails is
+-- logged, and the focus is tried anyway.
 local function reveal(cx: WindowCx, pane: number, session: number?)
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
@@ -866,7 +869,25 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 			cx.sessions:switch(wanted)
 		end)
 		if not switched then
-			tern.log.warn("agent-radar: cannot switch to the agent's session", string.format("pane %d session %d", pane, wanted), tostring(err))
+			local name: string? = nil
+			local same = 0
+			local listed = cx.sessions:list()
+			for _, info in listed do
+				if info.id == wanted then
+					name = info.name
+				end
+			end
+			for _, info in listed do
+				if info.name == name then
+					same += 1
+				end
+			end
+			local by_name = name ~= nil and same == 1 and pcall(function()
+				cx.sessions:switch(name)
+			end)
+			if not by_name then
+				tern.log.warn("agent-radar: cannot switch to the agent's session", string.format("pane %d session %d", pane, wanted), tostring(err))
+			end
 		end
 	end
 	cx.layout:focus(pane)

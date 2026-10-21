@@ -191,10 +191,10 @@ do
 		agent(3, "idle", 70, { from = "working" }), -- finished at 70, unseen
 		agent(4, "waiting_input", 20), -- waited since 20: longest
 		agent(5, "idle", 90, { from = "working" }), -- finished at 90, unseen
-		agent(6, "idle", 80, { from = "working", looked = true }), -- finished but looked at
+		agent(6, "idle", 80, { from = "working", looked = true }), -- finished and looked at: still queued
 		agent(7, "idle", 60), -- idle since it started: never finished a turn
 		agent(8, "idle", 85, { from = "waiting_input" }), -- answered, not finished
-		agent(9, "idle", 95, { from = "working", focused = true }), -- the user is looking at it
+		agent(9, "idle", 95, { from = "working", focused = true }), -- the user is looking at it: still queued
 		agent(10, "idle", 40, { alert = true }), -- Tern's alert still stands
 		agent(11, "exited", 99, { from = "working" }),
 	}
@@ -203,7 +203,11 @@ do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
-	check("with no cache facts, waiting comes first, then finished, longest wait first", text == "4,2,10,3,5", text)
+	check("with no cache facts, waiting comes first, then finished, longest wait first", text == "4,2,10,3,6,5,9", text)
+	check("a finished turn stays queued while the user looks at it, and after", radar.needs_you(list[9]) and radar.needs_you(list[6]))
+	check("a finished turn leaves the queue once the agent is prompted again", not radar.needs_you(agent(9, "working", 96, { from = "idle" })))
+	check("a finished turn leaves the queue once the agent exits", not radar.needs_you(list[11]))
+	check("an answered agent that went idle without working is not queued", not radar.needs_you(list[8]) and not radar.needs_you(list[7]))
 	check("an idle agent that was never working is not unseen", not radar.unseen(agent(7, "idle", 60)))
 	check("a focused agent is not unseen", not radar.unseen(agent(9, "idle", 95, { from = "working", focused = true })))
 	check("a looked-at finish is not unseen", not radar.unseen(agent(6, "idle", 80, { from = "working", looked = true })))
@@ -224,15 +228,15 @@ do
 		return table.concat(visited, ",")
 	end
 	local from_working = walk(1, 6)
-	check("next attention starts with the head and cycles", from_working == "4,2,10,3,5,4", from_working)
-	local from_last = walk(5, 2)
+	check("next attention starts with the head and cycles", from_working == "4,2,10,3,6,5", from_working)
+	local from_last = walk(9, 2)
 	check("next attention wraps from the last to the first", from_last == "4,2", from_last)
 	local from_unlisted = walk(nil, 1)
 	check("next attention with no focus is the head", from_unlisted == "4", from_unlisted)
 	check("next attention from a waiting agent is the next one", radar.next_attention(list, 4, 200).pane == 2)
 	check("head is the first of the queue", radar.head(list, 200).pane == 4)
 
-	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "working", looked = true }), agent(4, "exited", 7) }
+	local clear = { agent(1, "working", 0), agent(2, "idle", 5), agent(3, "idle", 6, { from = "waiting_input" }), agent(4, "exited", 7, { from = "working" }) }
 	check("nothing needs the user: attention is empty", #radar.attention(clear, 200) == 0)
 	check("nothing needs the user: next attention is nil", radar.next_attention(clear, 1, 200) == nil)
 	check("nothing needs the user: no head", radar.head(clear, 200) == nil)
@@ -590,6 +594,11 @@ do
 	check("file_key reads the queue of a live file as queue_key spells it", keyed == radar.queue_key({ entry, cold }))
 	check("file_key of a live file with no queue is the empty key", radar.file_key({ schema = 2, live = true, at = 5 }) == "-" and radar.file_key({ schema = 2, live = true, queue = {} }) == "-")
 	check("file_key of a stale, foreign or broken file is nil", radar.file_key({ schema = 2, live = false }) == nil and radar.file_key({ schema = 1, live = true }) == nil and radar.file_key("x") == nil and radar.file_key({ schema = 2, live = true, queue = { { pane = "7" } } }) == nil)
+	check("the active agent is the focused pane only when it is queued", radar.active({ entry, cold }, 8) == 8 and radar.active({ entry, cold }, 99) == nil and radar.active({ entry }, nil) == nil)
+	check("the key changes with the active agent", radar.queue_key({ entry, cold }, 7) ~= radar.queue_key({ entry, cold }, 8) and radar.queue_key({ entry, cold }, 7) ~= radar.queue_key({ entry, cold }))
+	check("file_key reads the active agent", radar.file_key({ schema = 2, live = true, queue = { entry, cold }, active = 8 }) == radar.queue_key({ entry, cold }, 8))
+	local stale_active = radar.attention_file({ entry }, false, 5, 7)
+	check("a stale file has no active agent", stale_active.active == nil and radar.attention_file({ entry }, true, 5, 7).active == 7)
 end
 
 -- cache.state: warm, expiring in the last quarter, cold; unknown is never red.

@@ -43,9 +43,11 @@ one SketchyBar item.
   sound through the first of `pw-play` and `paplay` that exists. Other systems
   stay silent. It is off by default.
 - **The queue:** the agents that need you are those that wait for input, plus
-  those that finished a turn you have not looked at yet (the **finished** badge).
-  A failed command is not one of them. The queue is ordered by what waiting costs
-  you now, and the first agent is its head:
+  those that finished a turn and were not prompted again. A finished agent
+  stays in the queue while you look at it and after; it leaves when it works
+  again, exits or its pane closes. A failed command is not one of them. The
+  queue is ordered by what waiting costs you now, and the first agent is its
+  head:
 
   | Order | Agent | Colour |
   | --- | --- | --- |
@@ -194,18 +196,22 @@ overrides it), schema 2:
 ```json
 {"schema":2,"live":true,"at":1760500000,
  "queue":[{"pane":123,"project":"agent-radar","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900},
-          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000}]}
+          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000}],
+ "active":124}
 ```
 
 `queue` lists every agent that needs you, in queue order; the first entry is
 the head. It is empty when nothing needs you. `title` is the session title, null
 when the agent's name only repeats its project or program. `deadline` and `ttl`
-are null while the lifetime is unknown. The file is replaced atomically,
-followed by `sketchybar --trigger agent_radar_changed`, when an agent joins or
-leaves the queue or its title, state or deadline changes, and at least once a
-minute as a heartbeat: readers compute colours from `deadline`, and treat a file
-whose `at` is over 3 minutes old as stale (its window stopped polling). When no
-window is left the host half writes `"live":false` so the bar hides.
+are null while the lifetime is unknown. `active` is the pane of the queued agent
+you are on (the focused pane of the window that writes the file), null when
+that pane is not in the queue. The file is replaced atomically, followed by
+`sketchybar --trigger agent_radar_changed`, when an agent joins or leaves the
+queue, its title, state or deadline changes, or `active` changes, and at least
+once a minute as a heartbeat: readers compute colours from `deadline`, and
+treat a file whose `at` is over 3 minutes old as stale (its window stopped
+polling). When no window is left the host half writes `"live":false` so the bar
+hides.
 
 - **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
   `sketchybar/plugins/agent_radar.sh`): one pill left of the notch
@@ -216,6 +222,7 @@ window is left the host half writes `"live":false` so the bar hides.
   **drains** with the remaining fraction of its agent's lifetime: amber while
   the cache is warm or unknown, red in the last quarter. A cold agent is a grey
   dot. At most 6 lines and 3 dots show; the gaps between markers are equal.
+  The marker of the agent you are on has a 1-point white outline.
   The name is the head's project, cut to 16 characters, or its session title
   when another agent that is not cold needs you in the same project. The red
   head's minutes left follow its name; a cold head (every agent is cold) greys
@@ -322,7 +329,7 @@ waiting toast, each agent's cache state and the export. The time each agent
 entered its state, the state it left and whether any window has had its pane
 focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
 reloads show the same durations and agree on which finished turns are still
-unseen (the **finished** badge and the queue). An entry that no window has listed
+unseen (the **finished** badge). An entry that no window has listed
 for two minutes is dropped. The first poll after a window opens or the plugin
 reloads only records states, so it never toasts.
 

@@ -26,7 +26,8 @@
 #          while warm. Heights are whole points, so most ticks change nothing
 #          and SketchyBar redraws nothing.
 # Markers: queue order, lines first (at most LINES_MAX), then cold dots (at
-#          most COLD_MAX); "+n" counts the agents left out.
+#          most COLD_MAX); "+n" counts the agents left out. The marker of
+#          `active` (the queued agent you are on) has a 1-point white outline.
 # Name:    the head's project; its session title instead when another agent
 #          that is not cold needs you in the same project.
 # Hidden:  no file, schema != 2, live false, queue empty, or `at` older than
@@ -85,12 +86,13 @@ def until_drop($left; $ttl):
      or ($now - .at > $stale_after) or ((.queue | type) != "array")
   then "off"
   else
-    .at as $at |
+    .at as $at | (.active | num) as $active |
     [ .queue[] | select(type == "object")
       | (.deadline | num) as $deadline
       | (.ttl | num | if . != null and . > 0 then . else null end) as $ttl
       | (if $deadline == null then null else $deadline - $now end) as $left
       | {
+          pane: .pane,
           project: ((.project // "") | clean | if . == "" then "agent" else . end),
           title: ((.title // "") | clean),
           cold: (if $left == null then .state == "cold" else $left <= 0 end),
@@ -128,10 +130,12 @@ def until_drop($left; $ttl):
             | "--set", "agent_radar.m\($i)",
               ($shown[$i] as $m
                | if $m == null then "drawing=off"
-                 elif $m.cold then "drawing=on", "label.background.color=\($dot)", "label.background.height=\($line_min)"
                  else "drawing=on",
-                   "label.background.color=\(if $m.red then $red else $amber end)",
-                   "label.background.height=\(($line_min + ($line_max - $line_min) * $m.frac) | round)"
+                   "label.background.border_width=\(if $active != null and $m.pane == $active then 1 else 0 end)",
+                   (if $m.cold then "label.background.color=\($dot)", "label.background.height=\($line_min)"
+                    else "label.background.color=\(if $m.red then $red else $amber end)",
+                      "label.background.height=\(($line_min + ($line_max - $line_min) * $m.frac) | round)"
+                    end)
                  end)),
           "--set", "agent_radar.more",
           (if $more > 0 then "drawing=on", "label=+\($more)" else "drawing=off" end)

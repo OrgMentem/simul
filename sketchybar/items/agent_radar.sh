@@ -54,6 +54,8 @@ while [ "$i" -lt "$AR_MARKERS" ]; do
                  label.background.color=0xfff5a524 \
                  label.background.height=18 \
                  label.background.corner_radius=1 \
+                 label.background.border_width=0 \
+                 label.background.border_color=0xffffffff \
                  click_script="$AR_CLICK"
   ar_members="$ar_members agent_radar.m$i"
   i=$((i + 1))

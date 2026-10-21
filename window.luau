@@ -613,9 +613,15 @@ end
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
 -- user, and a file that is not `live` has none. Nulls and the empty array are
 -- explicit, as the file's readers expect.
-local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number)
-	local file = radar.attention_file(queue, live, now)
-	local out: { [string]: any } = { schema = file.schema, live = file.live, at = file.at, queue = tern.json.null }
+local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number, active: number?)
+	local file = radar.attention_file(queue, live, now, active)
+	local out: { [string]: any } = {
+		schema = file.schema,
+		live = file.live,
+		at = file.at,
+		queue = tern.json.null,
+		active = if file.active ~= nil then file.active else tern.json.null,
+	}
 	if file.queue ~= nil then
 		local items = tern.json.array()
 		for _, entry in file.queue do
@@ -636,10 +642,10 @@ end
 
 -- One poll's share of the export. Only the window that holds the lease (a
 -- record in `tern.kv` that it renews every few seconds) writes `attention.json`,
--- and only when the queue, a state or a deadline changed: the bar computes
--- colors from the deadlines as time passes. Every renewal also compares the file
--- with what this window meant to write, which puts right a stale mark that the
--- host half wrote in the moment between two windows.
+-- and only when the queue, a state, a deadline or the active agent changed: the
+-- bar computes colors from the deadlines as time passes. Every renewal also
+-- compares the file with what this window meant to write, which puts right a
+-- stale mark that the host half wrote in the moment between two windows.
 local function export_step(now: number)
 	local held = radar.lease(tern.kv.get(LEASE_KEY))
 	if not settings.export then
@@ -673,7 +679,14 @@ local function export_step(now: number)
 	end
 	exporting = true
 	local queue = radar.queue_entries(agents, now)
-	local key = radar.queue_key(queue)
+	local focused: number? = nil
+	for _, agent in agents do
+		if agent.focused then
+			focused = agent.pane
+		end
+	end
+	local active = radar.active(queue, focused)
+	local key = radar.queue_key(queue, active)
 	if dir ~= exported_dir then
 		exported_key = nil
 	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
@@ -681,7 +694,7 @@ local function export_step(now: number)
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
-		write_export(dir, queue, true, now)
+		write_export(dir, queue, true, now, active)
 	end
 end
 

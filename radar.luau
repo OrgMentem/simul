@@ -245,10 +245,19 @@ type Keyed = { agent: Agent, rank: number, deadline: number, blocked: boolean }
 -- wait first. 4: the cache is already cold, longest wait first.
 local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, cold = 4 }
 
+-- A finished turn the agent has not been given a new prompt for: the agent is
+-- idle and was working before (or Tern's own alert for it still stands). It
+-- stays so while the user looks at it, and ends when the agent works again or
+-- exits, or its pane closes.
+function radar.finished(agent: Agent): boolean
+	return agent.state == "idle" and (agent.from == "working" or agent.alert)
+end
+
 -- Whether an agent needs the user: it waits for input, or it finished a turn
--- nobody has looked at.
+-- and was not prompted again. Looking at an agent does not take it out of the
+-- queue, so the marker of the agent in front of the user stays on the bar.
 function radar.needs_you(agent: Agent): boolean
-	return agent.state == "waiting_input" or radar.unseen(agent)
+	return agent.state == "waiting_input" or radar.finished(agent)
 end
 
 -- The agents that need the user, in queue order at `now`. The roster keeps its
@@ -662,10 +671,12 @@ function radar.percent(value: number): number
 end
 
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
--- hotkey read. Schema 2: `{ schema, live, at, queue }`; `queue` is every agent
--- that needs the user, in the order of `radar.attention` (its first entry is the
--- head the hotkey jumps to), and empty when none does; `live` is false, with no
--- queue, once no Tern window exports any more.
+-- hotkey read. Schema 2: `{ schema, live, at, queue, active }`; `queue` is every
+-- agent that needs the user, in the order of `radar.attention` (its first entry
+-- is the head the hotkey jumps to), and empty when none does; `active` is the
+-- pane of the queued agent in front of the user, nil when the focused pane is
+-- not in the queue; `live` is false, with neither, once no Tern window exports
+-- any more.
 radar.EXPORT_SCHEMA = 2
 
 export type Entry = {
@@ -684,7 +695,18 @@ export type Entry = {
 	since: number,
 }
 
-export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }? }
+export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number? }
+
+-- The pane of `focused` when it is in `queue`, else nil: the agent the bar
+-- outlines.
+function radar.active(queue: { Entry }, focused: number?): number?
+	for _, entry in queue do
+		if entry.pane == focused then
+			return focused
+		end
+	end
+	return nil
+end
 
 -- The queue at `now` as the file carries it. The project falls back to the
 -- agent's name when its directory is unknown.
@@ -719,29 +741,29 @@ local function entry_key(entry: Entry): string
 	)
 end
 
--- What identifies a queue for the bar: the file is written again only when this
--- changes, never as time passes (the bar computes colors from the deadlines).
-function radar.queue_key(queue: { Entry }): string
-	if #queue == 0 then
-		return "-"
-	end
+-- What identifies an export for the bar: the file is written again only when
+-- this changes, never as time passes (the bar computes colors from the
+-- deadlines).
+function radar.queue_key(queue: { Entry }, active: number?): string
 	local parts = table.create(#queue)
 	for i, entry in queue do
 		parts[i] = entry_key(entry)
 	end
-	return table.concat(parts, ";")
+	local text = if #queue == 0 then "-" else table.concat(parts, ";")
+	return if active ~= nil then string.format("%s@%d", text, active) else text
 end
 
--- What a decoded `attention.json` says about the queue, as `radar.queue_key`
--- spells it, or nil when the file is stale, of another schema or not a file at
--- all. A window compares it with the queue it meant to write.
+-- What a decoded `attention.json` says about the queue and the active agent,
+-- as `radar.queue_key` spells it, or nil when the file is stale, of another
+-- schema or not a file at all. A window compares it with what it meant to write.
 function radar.file_key(raw: any): string?
 	if type(raw) ~= "table" or raw.schema ~= radar.EXPORT_SCHEMA or raw.live ~= true then
 		return nil
 	end
+	local active = if type(raw.active) == "number" then raw.active else nil
 	local queue = raw.queue
 	if type(queue) ~= "table" then
-		return radar.queue_key({})
+		return radar.queue_key({}, active)
 	end
 	local out: { Entry } = {}
 	for _, entry in queue do
@@ -758,12 +780,19 @@ function radar.file_key(raw: any): string?
 			since = entry.since,
 		})
 	end
-	return radar.queue_key(out)
+	return radar.queue_key(out, active)
 end
 
--- The file's content: stale (`live` false, no queue) when `live` is false.
-function radar.attention_file(queue: { Entry }, live: boolean, now: number): Attention
-	return { schema = radar.EXPORT_SCHEMA, live = live, at = now, queue = if live then queue else nil }
+-- The file's content: stale (`live` false, no queue, no active agent) when
+-- `live` is false.
+function radar.attention_file(queue: { Entry }, live: boolean, now: number, active: number?): Attention
+	return {
+		schema = radar.EXPORT_SCHEMA,
+		live = live,
+		at = now,
+		queue = if live then queue else nil,
+		active = if live then active else nil,
+	}
 end
 
 -- The export lease: only the window that holds it writes `attention.json`, and

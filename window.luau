@@ -797,15 +797,23 @@ for _, name in { "focus", "pane_created", "pane_closed", "tab_created", "tab_clo
 end
 
 -- Shows `pane`, switching to its session first when it lives in another one,
--- and remembers where it left from for "Jump back".
+-- and remembers where it left from for "Jump back". The session the agent list
+-- reports is used only when this window knows it (it can name a session of
+-- another window or host); else the session is found from the pane's tab.
 local function reveal(cx: WindowCx, pane: number, session: number?)
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
-	local target = session
+	local sessions = cx.session:sessions()
+	local target: number? = nil
+	for _, info in sessions do
+		if info.id == session then
+			target = session
+		end
+	end
 	if target == nil then
 		local tab = cx.session:tab_of(pane)
 		if tab then
-			for _, info in cx.session:sessions() do
+			for _, info in sessions do
 				if table.find(info.tabs, tab) then
 					target = info.id
 				end

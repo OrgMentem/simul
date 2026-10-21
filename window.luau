@@ -834,46 +834,49 @@ for _, name in { "focus", "pane_created", "pane_closed", "tab_created", "tab_clo
 	end)
 end
 
--- Shows `pane`, switching to its session first when it lives in another one,
--- and remembers where it left from for "Jump back". `cx.sessions:switch` takes
--- the ids of `cx.sessions:list()` (every host), which need not match the
--- session the agent list reports or the ids of `cx.session:sessions()`; so a
--- candidate is switched to only when that list holds it, and a pane no
--- session here holds is left to `cx.layout:focus`.
+-- Shows `pane`, switching to its host and session first when it lives in
+-- another one, and remembers where it left from for "Jump back". An agent on a
+-- remote host lives in a session of that host: `cx.sessions:switch` rejects it
+-- ("Unknown session") until `cx.hosts:switch` shows the host. The host is the
+-- one whose panes or sessions hold the agent. A failed switch is logged with
+-- the ids involved, and the focus is still tried.
 local function reveal(cx: WindowCx, pane: number, session: number?)
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
-	local known: { [number]: boolean } = {}
-	for _, info in cx.sessions:list() do
-		known[info.id] = true
-	end
-	local target: number? = if session ~= nil and known[session] then session else nil
+	local target: number? = session
 	if target == nil then
 		local tab = cx.session:tab_of(pane)
 		if tab then
 			for _, info in cx.session:sessions() do
-				if table.find(info.tabs, tab) and known[info.id] then
+				if table.find(info.tabs, tab) then
 					target = info.id
 				end
 			end
 		end
 	end
-	if target ~= nil and target ~= from_session then
-		cx.sessions:switch(target)
+	for _, host in cx.hosts:list() do
+		local holds = table.find(host.panes, pane) ~= nil or (target ~= nil and table.find(host.sessions, target) ~= nil)
+		if holds and not host.current then
+			cx.hosts:switch(host.id)
+		end
 	end
-	local focused, err = pcall(function()
-		cx.layout:focus(pane)
-	end)
-	if not focused then
-		error(string.format("cannot show pane %d (agent session %s, this window's sessions: %s): %s",
-			pane, tostring(session), table.concat((function()
-				local ids = {}
-				for id in known do
-					table.insert(ids, tostring(id))
-				end
-				return ids
-			end)(), ", "), tostring(err)), 0)
+	local wanted = target
+	if wanted ~= nil and wanted ~= cx.sessions:current().id then
+		local switched, err = pcall(function()
+			cx.sessions:switch(wanted)
+		end)
+		if not switched then
+			tern.log.warn("agent-radar: cannot switch to the agent's session", string.format("pane %d session %d", pane, wanted), tostring(err))
+		end
 	end
+	cx.layout:focus(pane)
+	-- Record the move at once, so "Previous agent" right after a jump goes
+	-- back even before the next poll sees the new focus.
+	local alive: { [number]: boolean } = {}
+	for _, agent in agents do
+		alive[agent.pane] = true
+	end
+	recent = radar.remember(radar.remember(recent, from, alive, RECENT_KEEP), pane, alive, RECENT_KEEP)
 	if from ~= nil and from ~= pane then
 		back = { pane = from, session = from_session }
 	end
@@ -997,23 +1000,19 @@ local function jump_marker(cx: WindowCx, n: number)
 end
 
 -- Focuses the agent you were on before this one, whichever way you got there:
--- pressed twice it goes back, like cmd+tab. The list is updated at once, so a
--- second press before the next poll still goes back.
+-- pressed twice it goes back, like cmd+tab. `reveal` updates the list at once,
+-- so a second press before the next poll still goes back. The list starts
+-- empty when the plugin loads and fills as you visit agents.
 local function jump_recent(cx: WindowCx)
 	safe_poll(cx)
 	local focused = cx.session:focused()
 	local pane = radar.previous_agent(recent, focused)
 	local target = if pane ~= nil then find(pane) else nil
 	if target == nil then
-		cx:toast("info", "No previous agent")
+		cx:toast("info", "No previous agent yet: it fills as you visit agents")
 		return
 	end
 	reveal(cx, target.pane, target.session)
-	local alive: { [number]: boolean } = {}
-	for _, agent in agents do
-		alive[agent.pane] = true
-	end
-	recent = radar.remember(recent, target.pane, alive, RECENT_KEEP)
 end
 
 -- Takes the queued agent you are on out of the queue until its state changes,

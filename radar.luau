@@ -886,4 +886,42 @@ function radar.lease_step(held: Lease?, owner: string, now: number): string
 	return if now - lease.at >= radar.LEASE_RENEW then "renew" else "keep"
 end
 
+-- Pane ids
+
+-- A window names a pane of its own machine differently from the daemon (seen in
+-- Tern 0.9.5): it keeps only the low 12 of the id's upper 32 bits, so the two
+-- ids agree only while those bits stay below 4096. The daemon's tools
+-- (`tern.pane.list`, `tern inspect`, `tern focus`) use the daemon's id; the
+-- window's agent list, focus and events use the window's. A window cannot act
+-- on a pane whose id it cut: `cx.layout:focus` does nothing and
+-- `cx.sessions:switch` answers "Unknown session".
+local UPPER = 2 ^ 32
+local KEPT = 2 ^ 12
+
+-- The id a window gives the pane the daemon calls `daemon`.
+function radar.window_pane(daemon: number): number
+	local upper = math.floor(daemon / UPPER)
+	return (upper % KEPT) * UPPER + (daemon - upper * UPPER)
+end
+
+-- The daemon's id of each pane, by the id a window gives it, from the daemon's
+-- ids. Two panes that a window would give one id are both left out: that id
+-- names neither of them for sure.
+function radar.daemon_panes(daemon: { number }): { [number]: number }
+	local out: { [number]: number } = {}
+	local clash: { [number]: boolean } = {}
+	for _, id in daemon do
+		local window = radar.window_pane(id)
+		local held = out[window]
+		if held ~= nil and held ~= id then
+			clash[window] = true
+		end
+		out[window] = id
+	end
+	for window in clash do
+		out[window] = nil
+	end
+	return out
+end
+
 return radar

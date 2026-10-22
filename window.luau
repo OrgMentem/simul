@@ -60,6 +60,9 @@ local RECENT_KEEP = 8
 local CACHE_KEY = "cache"
 local OMP_KEY = "omp"
 local LEASE_KEY = "export_lease"
+local IDS_KEY = "ids"
+-- How long `tern focus` may take before it is stopped.
+local FOCUS_TIMEOUT_MS = 5000
 -- `role` of a roster row; radar.css styles it as a button. A row whose context
 -- is high adds a second role word, which radar.css turns into a warning or error
 -- meter: Tern's own meter only changes color at 75% and 90%.
@@ -723,9 +726,31 @@ local function export(now: number, focused: number?)
 	end
 end
 
+-- How long each part of the last poll took, in milliseconds, for the warning
+-- about a slow poll: which part comes close to the 50 ms a hook gets.
+local PHASES = { "list", "agents", "contexts", "states", "export", "view" }
+local phase_ms: { number } = table.create(#PHASES, 0)
+local phase_at = 0
+local phase_n = 0
+
+local function phase_start()
+	table.clear(phase_ms)
+	phase_at = tern.now()
+	phase_n = 0
+end
+
+local function phase_end()
+	local t = tern.now()
+	phase_n += 1
+	phase_ms[phase_n] = t - phase_at
+	phase_at = t
+end
+
 local function poll(cx: WindowCx)
+	phase_start()
 	load_shared()
 	local rows = cx.agents:list()
+	phase_end()
 	local now = os.time()
 	local states: { { pane: number, state: string, focused: boolean } } = {}
 	for _, item in rows do
@@ -746,7 +771,9 @@ local function poll(cx: WindowCx)
 		table.insert(list, agent)
 	end
 	radar.sort(list)
+	phase_end()
 	refresh_contexts(cx, list)
+	phase_end()
 	attach_cache(list, locals)
 	report_omp(list, locals)
 	agents = list
@@ -772,12 +799,15 @@ local function poll(cx: WindowCx)
 	end
 	prev = seen
 	recent = radar.remember(recent, focused_agent, alive, RECENT_KEEP)
+	phase_end()
 	export(now, cx.session:focused())
+	phase_end()
 	counts = radar.count(list)
 	refresh_segments()
 	last_error = nil
 	update_canvases(cx)
 	toasted_error = nil
+	phase_end()
 end
 
 -- Polls. A failure is logged, toasted once until a poll succeeds or fails
@@ -791,9 +821,14 @@ local function safe_poll(cx: WindowCx)
 	local ok, err = pcall(poll, cx)
 	local took = tern.now() - started
 	if took >= SLOW_POLL_MS and started - slow_logged >= 60000 then
-		-- A call past 50 ms disables its hook; this says how close polls come.
+		-- A call past 50 ms disables its hook; this says how close polls come,
+		-- and where the time went.
 		slow_logged = started
-		tern.log.warn("agent-radar poll slow", string.format("%d ms", took))
+		local parts: { string } = {}
+		for i, name in PHASES do
+			table.insert(parts, string.format("%s %.1f", name, phase_ms[i] or 0))
+		end
+		tern.log.warn("agent-radar poll slow", string.format("%d ms", took), table.concat(parts, ", "))
 	end
 	if ok then
 		return
@@ -812,11 +847,11 @@ end
 
 -- Several drivers poll, each skipping a tick another just ran. Tern disables a
 -- hook for the rest of the VM's life after one call runs over its budget (a
--- stalled UI thread is enough), and timers, awaits and each event are separate
--- hooks. The timer and the sleep loop keep the pace; the window events bring
--- the radar back after both loops were disabled, the first time you use the
--- window. The export's heartbeat stops with the loops, so the bar item hides
--- rather than show a frozen head.
+-- stalled UI thread is enough), and timers, awaits, process callbacks and each
+-- event are separate hooks. The timer and the sleep loop keep the pace. The
+-- watch loop is a `sleep` child every WATCH_S seconds, whose end runs a process
+-- callback: it polls only once the other two have stopped, so the export's
+-- heartbeat goes on and the bar item stays. The window events poll too.
 local function poll_due(): boolean
 	return tern.now() - last_poll >= POLL_MS - 100
 end
@@ -837,17 +872,35 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	poll_if_due(cx)
 end
 
-for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "command_finished" } do
+local WATCH_S = 10
+local WATCH_ARGV = { "/bin/sleep", tostring(WATCH_S) }
+local WATCH_OPTS = { timeout_ms = (WATCH_S + 5) * 1000 }
+-- No poll for this long: the timer and the sleep loop have stopped.
+local STALLED_MS = 3 * POLL_MS
+local watch_warned = false
+
+local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
+	local started, err = pcall(tern.process.run, WATCH_ARGV, WATCH_OPTS, watch_loop)
+	if not started and not watch_warned then
+		watch_warned = true
+		tern.log.warn("agent-radar: cannot run the watch loop", tostring(err))
+	end
+	if cx and tern.now() - last_poll >= STALLED_MS then
+		safe_poll(cx)
+	end
+end
+
+for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "cwd", "command_started", "command_finished" } do
 	tern.on(name, function(_ev: any, cx: WindowCx)
 		poll_if_due(cx)
 	end)
 end
 
 -- A focus change is exported at once, outside the pace above: `active` names
--- the agent you are on, and every jump polls just before it moves the focus, so
--- the poll this event asks for is not due yet and the bar would wait up to a
--- second for the next tick. A due poll exports the new focus itself; otherwise
--- only the export runs, on the last poll's queue, writing only when something
+-- the agent you are on, and a jump that polled just before it moved the focus
+-- leaves this event's poll not due yet, so the bar would wait up to a second
+-- for the next tick. A due poll exports the new focus itself; otherwise only
+-- the export runs, on the last poll's queue, writing only when something
 -- changed. Never both in one call: a poll can take most of the 50 ms a hook
 -- gets. Before the first poll there is no queue to export.
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
@@ -858,18 +911,44 @@ tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
 	end
 end)
 
--- Shows `pane`, switching to its host and session first when it lives in
--- another one, and remembers where it left from for "Jump back".
---
--- `cx.sessions:switch` rejects some session ids that `cx.sessions:list()` and
--- the agent list report ("Unknown session"; seen in Tern for sessions made
--- after the window opened), but takes the same session by its exact name. So
--- a failed id switch is tried again by name when that name is unique in the
--- list ("Default" is not: every host has one). A switch that still fails is
--- logged, and the focus is tried anyway.
-local function reveal(cx: WindowCx, pane: number, session: number?)
-	local from = cx.session:focused()
-	local from_session = cx.sessions:current().id
+-- The daemon's id of `pane` and the Tern CLI's path, from `ids` in `tern.kv`
+-- (the host half's list of this machine's panes); nil for a remote pane, or
+-- before the host half has listed it.
+local function daemon_pane(pane: number, locals: { [number]: boolean }?): (number?, string?)
+	if locals ~= nil and locals[pane] ~= true then
+		return nil, nil
+	end
+	local ok, raw = pcall(tern.kv.get, IDS_KEY)
+	if not ok or type(raw) ~= "table" or type(raw.cli) ~= "string" or type(raw.panes) ~= "table" then
+		return nil, nil
+	end
+	local daemon = raw.panes[tostring(pane)]
+	if type(daemon) ~= "number" then
+		return nil, nil
+	end
+	return daemon, raw.cli
+end
+
+-- Has the daemon show the pane it calls `daemon` (`tern focus`): its session,
+-- its tab and the pane. It runs on its own; a failure is logged.
+local function focus_by_cli(cli: string, daemon: number)
+	local id = tostring(daemon)
+	local started, err = pcall(tern.process.run, { cli, "focus", id }, { timeout_ms = FOCUS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		if result.status ~= 0 then
+			tern.log.warn("agent-radar: tern focus failed", id, radar.clip(result.stderr, 200))
+		end
+	end)
+	if not started then
+		tern.log.warn("agent-radar: cannot run tern focus", tostring(err))
+	end
+end
+
+-- Switches this window to the host and the session that hold `pane`; false
+-- when Tern takes neither the session's id nor its name. `cx.sessions:switch`
+-- rejects a session id the window cut (see `radar.window_pane`: "Unknown
+-- session") but takes the session's exact name, so a failed id is tried again
+-- by name when that name is unique ("Default" is not: every host has one).
+local function switch_to(cx: WindowCx, pane: number, session: number?): boolean
 	local target: number? = session
 	if target == nil then
 		local tab = cx.session:tab_of(pane)
@@ -888,38 +967,56 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 		end
 	end
 	local wanted = target
-	if wanted ~= nil and wanted ~= cx.sessions:current().id then
-		local switched, err = pcall(function()
-			cx.sessions:switch(wanted)
-		end)
-		if not switched then
-			local name: string? = nil
-			local same = 0
-			local listed = cx.sessions:list()
-			for _, info in listed do
-				if info.id == wanted then
-					name = info.name
-				end
-			end
-			for _, info in listed do
-				if info.name == name then
-					same += 1
-				end
-			end
-			local by_name = name ~= nil and same == 1 and pcall(function()
-				cx.sessions:switch(name)
-			end)
-			if not by_name then
-				tern.log.warn("agent-radar: cannot switch to the agent's session", string.format("pane %d session %d", pane, wanted), tostring(err))
-			end
+	if wanted == nil or wanted == cx.sessions:current().id then
+		return true
+	end
+	if pcall(function()
+		cx.sessions:switch(wanted)
+	end) then
+		return true
+	end
+	local name: string? = nil
+	local same = 0
+	local listed = cx.sessions:list()
+	for _, info in listed do
+		if info.id == wanted then
+			name = info.name
 		end
 	end
-	cx.layout:focus(pane)
-	-- Export the move at once as well, so the bar outlines the agent you are on
-	-- now. When Tern applies the focus only after this hook returns, the focus
-	-- event exports it then.
-	if prev ~= nil then
-		export(os.time(), cx.session:focused())
+	for _, info in listed do
+		if info.name == name then
+			same += 1
+		end
+	end
+	return name ~= nil and same == 1 and pcall(function()
+		cx.sessions:switch(name)
+	end)
+end
+
+-- Shows `pane`, and remembers where it left from for "Jump back". This window
+-- cannot focus a pane whose id it cut (`cx.layout:focus` does nothing; see
+-- `radar.window_pane`), so the daemon shows it, by the daemon's id. Any other
+-- pane is shown here: its host, its session, then the pane; one of this
+-- machine whose session Tern will not switch to goes through the daemon too.
+local function reveal(cx: WindowCx, pane: number, session: number?)
+	local from = cx.session:focused()
+	local from_session = cx.sessions:current().id
+	local daemon, cli = daemon_pane(pane, local_panes(cx))
+	if daemon ~= nil and cli ~= nil and daemon ~= pane then
+		focus_by_cli(cli, daemon)
+	elseif switch_to(cx, pane, session) then
+		cx.layout:focus(pane)
+		-- Export the move at once as well, so the bar outlines the agent you are
+		-- on now. When Tern applies the focus only after this hook returns, the
+		-- focus event exports it then.
+		if prev ~= nil then
+			export(os.time(), cx.session:focused())
+		end
+	elseif daemon ~= nil and cli ~= nil then
+		focus_by_cli(cli, daemon)
+	else
+		tern.log.warn("agent-radar: cannot switch to the agent's session", string.format("pane %d session %s", pane, tostring(session)))
+		cx.layout:focus(pane)
 	end
 	-- Record the move at once, so "Previous agent" right after a jump goes
 	-- back even before the next poll sees the new focus.
@@ -935,7 +1032,7 @@ end
 
 -- Opens the roster canvas, or shows the one this plugin already has.
 local function show(cx: WindowCx)
-	safe_poll(cx)
+	poll_if_due(cx)
 	local panes = canvases(cx)
 	if #panes > 0 then
 		reveal(cx, panes[1])
@@ -970,7 +1067,7 @@ end
 
 -- Focuses the next agent in `state`, or toasts `none` when there is none.
 local function jump(cx: WindowCx, state: string, none: string)
-	safe_poll(cx)
+	poll_if_due(cx)
 	local target = radar.next_agent(agents, state, cx.session:focused())
 	if target == nil then
 		cx:toast("info", none)
@@ -984,7 +1081,7 @@ end
 -- when none does. A failed poll toasts its own error and leaves the jump
 -- undone: the list is stale then, and "clear" would be a guess.
 local function jump_attention(cx: WindowCx)
-	safe_poll(cx)
+	poll_if_due(cx)
 	if last_error then
 		return
 	end
@@ -1005,7 +1102,7 @@ end
 -- hotkey sends this from another app, where "the next one after the focused
 -- pane" is not what the user means. Already there: nothing to do.
 local function jump_head(cx: WindowCx)
-	safe_poll(cx)
+	poll_if_due(cx)
 	if last_error then
 		return
 	end
@@ -1022,7 +1119,7 @@ end
 -- Focuses the agent that needs the user before the focused one in queue
 -- order, cycling; from a pane outside the queue, the last of it.
 local function jump_prev(cx: WindowCx)
-	safe_poll(cx)
+	poll_if_due(cx)
 	if last_error then
 		return
 	end
@@ -1038,7 +1135,7 @@ end
 -- Focuses the agent at marker `n` of the bar, counted from the notch (1 is the
 -- head): the bar draws the queue in order, so it is the queue's `n`th agent.
 local function jump_marker(cx: WindowCx, n: number)
-	safe_poll(cx)
+	poll_if_due(cx)
 	if last_error then
 		return
 	end
@@ -1055,7 +1152,7 @@ end
 -- so a second press before the next poll still goes back. The list starts
 -- empty when the plugin loads and fills as you visit agents.
 local function jump_recent(cx: WindowCx)
-	safe_poll(cx)
+	poll_if_due(cx)
 	local focused = cx.session:focused()
 	local pane = radar.previous_agent(recent, focused)
 	local target = if pane ~= nil then find(pane) else nil
@@ -1069,7 +1166,7 @@ end
 -- Takes the queued agent you are on out of the queue until its state changes,
 -- then goes to the next agent that needs you.
 local function dismiss(cx: WindowCx)
-	safe_poll(cx)
+	poll_if_due(cx)
 	if last_error then
 		return
 	end
@@ -1081,7 +1178,9 @@ local function dismiss(cx: WindowCx)
 	end
 	local after = radar.next_attention(agents, focused, os.time())
 	tern.kv.set(SINCE_KEY, radar.dismiss(load_since(), current.pane))
-	safe_poll(cx)
+	-- Out of the queue at once, not at the next poll: the bar drops its marker.
+	current.dismissed = true
+	export(os.time(), focused)
 	if after ~= nil and after.pane ~= current.pane then
 		reveal(cx, after.pane, after.session)
 	end
@@ -1283,3 +1382,6 @@ end)
 -- A reload need not emit window_start, so the drivers start at load.
 tern.timer(0, timer_loop)
 tern.sleep(POLL_MS // 2):next(sleep_loop)
+if tern.runtime.os ~= "windows" then
+	watch_loop(nil, nil)
+end

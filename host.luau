@@ -18,6 +18,13 @@
 -- directory that Tern cannot tell apart are "ambiguous", and a window shows that
 -- agent's cache as unknown.
 --
+-- Pane ids. A window names some panes differently from the daemon (see
+-- `radar.window_pane`): `tern.pane.list` and `tern inspect` give the daemon's
+-- id, the windows report and read by theirs. So this half keys what it stores
+-- by the window's id. It also stores the daemon's id of each pane (`ids` in
+-- `tern.kv`, with the CLI's path), which a window needs to focus a pane whose id
+-- it cut: `tern focus <daemon id>`.
+--
 -- Cost: one `tern inspect --json` every ten seconds (about 90 ms), and one `sh`
 -- per two seconds that runs `stat` on each linked transcript and `tail` on the
 -- ones that changed. Nothing here runs in a window.
@@ -91,6 +98,11 @@ type Link = {
 local links: { [number]: Link } = {}
 -- What `tern inspect` said at its last run: pane to session file.
 local exact: { [number]: string } = {}
+-- The daemon's id of each pane by the window's, as the last tick listed them;
+-- the CLI's path; what `ids` in `tern.kv` holds.
+local daemon_ids: { [number]: number } = {}
+local cli_path: string? = nil
+local ids_published = ""
 -- The panes the last tick listed, and the omp panes the windows reported then,
 -- to notice a new one.
 local listed: { [number]: boolean } = {}
@@ -269,6 +281,7 @@ end
 -- answer, or nil when it could not be had.
 local function inspect(done: (info: any?) -> ())
 	local cli = tern_cli()
+	cli_path = cli
 	if cli == nil then
 		warn_once("cli", "no tern binary found; only directory matches are possible")
 		done(nil)
@@ -294,12 +307,25 @@ local function inspect(done: (info: any?) -> ())
 	end
 end
 
+-- `by_daemon` keyed by the window's id of each pane instead; a pane no window
+-- id names for sure is left out.
+local function by_window<T>(by_daemon: { [number]: T }): { [number]: T }
+	local out: { [number]: T } = {}
+	for window, daemon in daemon_ids do
+		local value = by_daemon[daemon]
+		if value ~= nil then
+			out[window] = value
+		end
+	end
+	return out
+end
+
 local function run_inspect()
 	inspect_busy = true
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
-		exact = if info ~= nil then cache.sessions(info) else {}
+		exact = if info ~= nil then by_window(cache.sessions(info)) else {}
 		local ok, failure = pcall(relink)
 		if not ok then
 			warn_once("relink", "cannot link transcripts", tostring(failure))
@@ -420,6 +446,29 @@ local function publish_cache(now: number)
 	end
 end
 
+-- Stores the daemon's id of each pane by the window's (`ids`: `panes`, and the
+-- CLI's path as `cli`) when either changed. A window focuses a pane whose id it
+-- cut through the CLI, with the daemon's id.
+local function publish_ids()
+	local windows: { number } = {}
+	for window in daemon_ids do
+		table.insert(windows, window)
+	end
+	table.sort(windows)
+	local panes: { [string]: number } = {}
+	local parts: { string } = { cli_path or "" }
+	for _, window in windows do
+		local daemon = daemon_ids[window]
+		panes[tostring(window)] = daemon
+		table.insert(parts, tostring(window) .. "=" .. tostring(daemon))
+	end
+	local signature = table.concat(parts, " ")
+	if signature ~= ids_published then
+		ids_published = signature
+		tern.kv.set("ids", { cli = if cli_path ~= nil then cli_path else tern.json.null, panes = panes })
+	end
+end
+
 -- Whether a decoded `tern inspect` answer lists a window.
 local function has_window(info: any): boolean
 	if type(info) ~= "table" or type(info.clients) ~= "table" then
@@ -468,12 +517,16 @@ end
 
 local function step()
 	local now = os.time()
-	local list = tern.pane.list()
+	local ids: { number } = {}
+	for _, info in tern.pane.list() do
+		table.insert(ids, info.pane)
+	end
+	daemon_ids = radar.daemon_panes(ids)
 	local seen: { [number]: boolean } = {}
 	local fresh = false
-	for _, info in list do
-		seen[info.pane] = true
-		if not listed[info.pane] then
+	for pane in daemon_ids do
+		seen[pane] = true
+		if not listed[pane] then
 			fresh = true
 		end
 	end
@@ -501,6 +554,7 @@ local function step()
 		run_tails(now)
 	end
 	publish_cache(now)
+	publish_ids()
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)

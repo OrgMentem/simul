@@ -359,10 +359,15 @@ reloads only records states, so it never toasts.
 moves the focus itself. Both export `active` at once (a due poll does it with a
 fresh list; otherwise the export runs alone on the last poll's queue, never
 both in one hook call), so the bar outlines the agent you are on without
-waiting for the next poll. The poll alone could not do it: every jump polls just
-before it moves the focus, so the poll the event asks for is not due yet, and
-the bar would lag the focus by a second and, while you cycle, show the agent you
-just left.
+waiting for the next poll. A jump works on the last poll's list, which is at
+most a second old, and polls first only when a poll is due: a poll and a jump
+in one hook call come closer to the 50 ms a hook gets.
+
+*The jump.* A jump shows the agent's host, its session, then the pane, in the
+window. A pane whose id the window cut (see [Limits](#limits)) cannot be shown
+that way; for it, and for a local pane whose session Tern will not switch to,
+the window runs `tern focus` with the daemon's id, which switches the session,
+the tab and the pane in about 45 ms.
 
 **One window speaks.** Every window sees each transition, so each would toast
 it. A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by
@@ -382,7 +387,10 @@ last request, the measured lifetime, the provider, the model, a reset and when i
 last looked in `tern.kv` (`cache`). The window turns that into a state
 (`cache.facts`, `cache.state`). It also tells the host which of its agents are
 omp (`omp`), for the directory match. The reads are one `sh` spawn per tick; a
-window never reads a transcript.
+window never reads a transcript. The daemon and a window name some panes by
+different ids, so the host half keys what it stores by the window's id, and
+stores the daemon's id of each pane of this machine with the CLI's path
+(`ids`), for the jumps.
 
 **The export.** Whichever window first writes the lease (`export_lease` in
 `tern.kv`, renewed every 3 seconds, stale after 9) writes `attention.json`;
@@ -411,11 +419,17 @@ status line segments.
 
 ## Limits
 
-- Tern's `cx.sessions:switch` rejects some session ids that its own session
-  and agent lists report ("Unknown session"), but takes the same session by
-  name. A jump then switches by name when that name is unique; to an agent in
-  a session whose name another session shares (every host has a "Default"),
-  the jump only focuses the pane, and logs the failed switch.
+- A Tern window gives some panes and sessions other ids than its daemon does
+  (seen in Tern 0.9.5): it keeps only the low 12 of the id's upper 32 bits, so
+  the two differ once those bits reach 4096, as they do for most new panes. With
+  such an id the window cannot focus the pane (`cx.layout:focus` does nothing)
+  or switch to the session (`cx.sessions:switch` says "Unknown session"), and
+  the daemon's tools (`tern inspect`, `tern focus`) do not know it. Agent Radar
+  maps the ids back (`radar.window_pane`) and jumps to such a pane through
+  `tern focus`, which acts on the first window when several are open. The host
+  half knows only this machine's panes, so a jump to a remote pane with a cut id
+  switches to its session at most. Two panes that one window id would name are
+  both left out: they get no cache state, and a jump to either can fail.
 - A window that is hidden runs its timers only when something wakes it. Agent
   output wakes it, so toasts and the export can come late while the window is out
   of sight. The bar item does not depend on it for time: it computes colours from
@@ -452,9 +466,13 @@ status line segments.
   are not in the SDK types yet. Without them the name falls back to the pane
   title, then the command, and every pane can toast.
 - Tern turns off a hook for the rest of the session after one call runs over
-  its time budget. The radar therefore polls from two drivers (`tern.timer`
-  and `tern.sleep`). If the status segments stop changing, run **Reload
-  plugins**.
+  its time budget, and a stalled UI thread is enough. The radar therefore polls
+  from three drivers of different hook kinds: `tern.timer`, `tern.sleep`, and a
+  watch loop, a `sleep` child every 10 seconds whose end runs a process
+  callback. The watch loop polls only once the other two have stopped, so the
+  export's heartbeat goes on, with the window's events and commands as more
+  drivers. A poll of 30 ms or more logs `agent-radar poll slow` with the time of
+  each part. If the status segments stop changing, run **Reload plugins**.
 
 ## Tests
 

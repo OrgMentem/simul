@@ -1,8 +1,10 @@
 # Agent Radar
 
-A Tern plugin that watches every agent block Tern knows about (omp, Claude Code,
-Codex or any other command, and shells where `omp` was typed at the prompt) in
-every session, and tells you which one needs you, and how much waiting costs.
+A Tern plugin that watches every agent in Tern (omp, Claude Code, Codex,
+Copilot and any agent Tern chats with, and shells where `omp` was typed at the
+prompt) in every session, and tells you which one needs you, and how much
+waiting costs. A pane that only reports progress is not an agent (see
+[The poll](#how-it-works)).
 
 Waiting costs something because of the agent's prompt cache. While it is warm,
 going back to an agent is cheap. Once it is cold, the next turn pays for the
@@ -15,7 +17,7 @@ one SketchyBar item.
   waiting count turns amber while any agent waits; a click on it jumps to the
   waiting agent, a click on the other two opens the roster. The segments hide
   when no agent is open. The idle count can be turned off in the settings.
-  The counts come from each agent's state alone, so every kind of agent block
+  The counts come from each agent's state alone, so every kind of agent
   counts, not only omp.
 - **Toasts:** "*name* is waiting for input" when an agent starts waiting, with
   its project as the detail. Several in the same second become one toast
@@ -346,7 +348,12 @@ Tern, and Agent Radar does not report it either.
 *The poll.* There is no event for an agent that starts waiting, so
 `cx.agents:list()` is read once a second in each window. Tern derives the state
 from the agent's OSC 9;4 progress reports (paused progress or an ask overlay is
-`waiting_input`). The poll drives the counts in the status line, the roster, the
+`waiting_input`), and it lists any pane that reports progress that way as an
+agent block: also a script's tab that waits for Touch ID, or a build with a
+progress bar. Agent Radar counts a block as an agent only when Tern reports its
+model or a reply, or its program is omp, `claude`, `codex` or `copilot`
+(`radar.is_agent`); it leaves every other block out of everything. The poll
+drives the counts in the status line, the roster, the
 waiting toast, each agent's cache state and the export. The time each agent
 entered its state, the state it left and whether any window has had its pane
 focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
@@ -430,6 +437,11 @@ status line segments.
   half knows only this machine's panes, so a jump to a remote pane with a cut id
   switches to its session at most. Two panes that one window id would name are
   both left out: they get no cache state, and a jump to either can fail.
+- Agent Radar tells an agent from a script only by what Tern reports. An agent
+  block with no model and no reply yet, whose program is not omp, `claude`,
+  `codex` or `copilot`, does not count until it replies: for example, an agent
+  Tern runs under another program's name that asks for permission before its
+  first answer.
 - A window that is hidden runs its timers only when something wakes it. Agent
   output wakes it, so toasts and the export can come late while the window is out
   of sight. The bar item does not depend on it for time: it computes colours from
@@ -505,7 +517,9 @@ Set both variables for every command, `tern plugin link` included, or the plugin
 lands in your own Tern. A fake agent is a script that prints a line and sleeps,
 and reports its state with OSC 9;4 (`printf '\033]9;4;1;40\007'` for working,
 `'\033]9;4;4;50\007'` for waiting for input, `'\033]9;4;0;0\007'` for idle,
-`'\033]9;4;2;100\007'` for a failed turn). `tern help dev` lists the control
+`'\033]9;4;2;100\007'` for a failed turn). Name the script `omp`: Tern reports
+no model or reply for it, so under any other name Agent Radar leaves it out as
+a pane that only reports progress. `tern help dev` lists the control
 commands. Look in `$STENCIL_LOG_DIR/tern.log` and `tern-daemon.log` for
 `exceeded` lines. A hidden test window runs its timers only when something wakes
 it: keep calling `tern ctl 'wait 400'` while you watch it.

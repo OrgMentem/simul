@@ -556,6 +556,19 @@ end
 
 -- Polling
 
+-- The rows of `cx.agents:list()` that are agents (see `radar.is_agent`): a pane
+-- that only reports progress is left out here, before anything else sees it.
+local function agent_rows(cx: WindowCx): { AgentBlock }
+	local out: { AgentBlock } = {}
+	for _, item in cx.agents:list() do
+		local program = radar.program(str(item.command) or str((item :: any).program))
+		if radar.is_agent(str(item.model), str(item.last_message), program) then
+			table.insert(out, item)
+		end
+	end
+	return out
+end
+
 -- The agent behind one `cx.agents:list()` row. `since` is when it entered its
 -- state; `from` and `looked` are what the shared map holds for that spell. The
 -- fields after `last_message` are not in the SDK types: this build reports
@@ -749,7 +762,7 @@ end
 local function poll(cx: WindowCx)
 	phase_start()
 	load_shared()
-	local rows = cx.agents:list()
+	local rows = agent_rows(cx)
 	phase_end()
 	local now = os.time()
 	local states: { { pane: number, state: string, focused: boolean } } = {}
@@ -1343,7 +1356,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if not (settings.toast_finished or settings.sound) then
 		return
 	end
-	for _, item in cx.agents:list() do
+	for _, item in agent_rows(cx) do
 		if item.pane == ev.pane then
 			-- The turn ended now, unless a poll already saw the pane idle.
 			local began = radar.began(load_since(), ev.pane, "idle", os.time())

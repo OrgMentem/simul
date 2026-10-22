@@ -732,6 +732,17 @@ do
 	check("a pane listed twice is no clash", radar.daemon_panes({ 668305501192197, 668305501192197 })[17394617548805] == 668305501192197)
 end
 
+-- radar.is_agent: an omp agent and a Touch ID tab as Tern 0.9.5 reported them
+-- (the tab is a script that printed OSC 9;4;4, then ran `exec sleep`), and a
+-- build with a progress bar.
+do
+	check("an agent that reports a model is an agent", radar.is_agent("Opus 5.5", nil, "zsh"))
+	check("an agent that replied is an agent, model or not", radar.is_agent(nil, "Done: the tests pass.", nil))
+	check("omp, Claude Code, Codex and Copilot are agents before Tern reports a model", radar.is_agent(nil, nil, "omp") and radar.is_agent(nil, nil, "claude") and radar.is_agent(nil, nil, "codex") and radar.is_agent(nil, nil, "copilot"))
+	check("a pane that only reports progress is not an agent", not radar.is_agent(nil, nil, "sleep") and not radar.is_agent(nil, nil, "cargo") and not radar.is_agent(nil, nil, nil))
+	check("an empty model or reply is none", not radar.is_agent("", "", "zsh"))
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

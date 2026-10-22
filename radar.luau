@@ -61,6 +61,24 @@ export type Counts = { working: number, waiting: number, idle: number }
 -- Sort rank per state; unknown states sort after these.
 local RANK: { [string]: number } = { waiting_input = 1, working = 2, idle = 3, exited = 4 }
 
+-- The programs of the agents Tern itself knows: omp, and the CLIs it opens as
+-- chats. One of them as a pane's program makes the pane an agent even before
+-- Tern reports its model.
+local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex = true, copilot = true }
+
+-- Whether a block that `cx.agents:list()` reports is an agent: Tern reports a
+-- model for it, or a reply, or its program is a known agent's (`program` as
+-- `radar.program` names it). Tern lists any pane that reports progress with
+-- OSC 9;4 as an agent block, for example a script's tab that waits for Touch ID
+-- or a build with a progress bar. Those have none of the three, and Agent Radar
+-- leaves them out of everything: the queue, the bar, the keys, the roster, the
+-- counts and the toasts.
+function radar.is_agent(model: string?, last_message: string?, program: string?): boolean
+	return (model ~= nil and model ~= "")
+		or (last_message ~= nil and last_message ~= "")
+		or (program ~= nil and AGENT_PROGRAMS[program] == true)
+end
+
 -- How many agents are working, waiting for input and idle. Exited agents and
 -- states this version does not know are not counted. Only `state` counts, so
 -- every kind of agent block is included.

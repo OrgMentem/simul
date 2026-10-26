@@ -135,9 +135,14 @@ one SketchyBar item.
 
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
-  omp than the newest installed, a row over the roster says how many, and a
-  click on it restarts the idle ones: the first click arms it ("Click again
-  …"), a second within five seconds restarts. Each agent's omp stops, and the
+  omp than the newest installed, a row over the roster says how many. Click
+  it, or press `r`, to review the idle agents and their current and target omp
+  versions in a confirmation sheet. Cancel starts selected. Escape or a click
+  outside closes the sheet; Enter activates Restart. Tab or the arrow keys
+  select a button, and Space activates that button. The confirmation keeps
+  the listed identities: newly idle agents never join it. Before restarting,
+  the window checks the roster again and skips agents that are no longer
+  eligible. A failed refresh blocks confirmation. Each agent's omp stops, and the
   same shell starts the newest omp with the same flags, resuming the same
   session; the toast says how it went. Agents that work or wait for input are
   left alone, so no turn or question is lost; the row says so while none is
@@ -154,6 +159,26 @@ one SketchyBar item.
 
 The project is the name of the nearest folder at or above the agent's
 directory that holds `.git`, else the directory's own name.
+
+### Roster keys
+
+Press `?` or click **? keys** in the dock for the sheet built from `KEYS` in
+`roster.luau`. It includes the global chords above and these block keys.
+The cursor follows the same agent across roster updates; Enter uses the same
+action as a click, including bringing a parked agent back.
+
+| Key | Action |
+| --- | --- |
+| `j` / `↓` | Next agent |
+| `k` / `↑` | Previous agent |
+| Enter | Open the selected agent; confirm Restart while its sheet is open |
+| `r` | Review idle agents to restart |
+| `,` | Settings / Done |
+| `?` | Keys sheet |
+| Escape | Close either sheet without restarting |
+| Tab / `←` / `→` | Select a restart button; Cancel starts selected |
+| Space | Activate the selected restart button |
+
 
 ## The prompt cache
 
@@ -615,51 +640,30 @@ For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 
 ## Trying it without touching your Tern
 
-Run a second Tern with its own configuration and session daemon. Plugins load in
-a window, not in `tern serve`, so start a window with a control endpoint:
+Run `prototype/run` for a synthetic roster in one disposable sandbox. Press
+Enter in its terminal to close it. `prototype/run sync` reloads edits, and
+`prototype/run stop` closes the sandbox from another terminal.
 
-```sh
-D=$HOME/tmp/agent-radar-dev
-export TERN_CONFIG_DIR=$D/config TERN_DAEMON_SOCKET=$D/daemon.sock STENCIL_LOG_DIR=$D/logs
-tern plugin link ~/@dev/tern-plugins/agent-radar   # writes into $TERN_CONFIG_DIR only
-tern --control $D/ctl.sock &
-tern ctl --control $D/ctl.sock 'agent-command "/path/to/fake-agent"'
-tern ctl --control $D/ctl.sock 'block agent'
-tern ctl --control $D/ctl.sock plugins run plugin.agent-radar.open
-tern ctl --control $D/ctl.sock shot roster     # PNG in target/shots/tern/live/
-```
+The scripts use `~/@dev/tern-plugins/tools/tern-sandbox`. Its configuration,
+daemon and plugin copy live under `/tmp/tern-sandbox/agent-radar/`. The fixture
+requires both `AGENT_RADAR_FIXTURE=1` and that isolated configuration path.
+It supplies synthetic waiting, working and idle agents to the normal renderer.
+The host does not read transcripts or run backends; opening or restarting a
+stub agent only shows a toast. It never launches real omp or writes the export.
 
-Set both variables for every command, `tern plugin link` included, or the plugin
-lands in your own Tern. A fake agent is a script that prints a line and sleeps,
-and reports its state with OSC 9;4 (`printf '\033]9;4;1;40\007'` for working,
-`'\033]9;4;4;50\007'` for waiting for input, `'\033]9;4;0;0\007'` for idle,
-`'\033]9;4;2;100\007'` for a failed turn). Name the script `omp`: Tern reports
-no model or reply for it, so under any other name Agent Radar leaves it out as
-a pane that only reports progress. `tern help dev` lists the control
-commands. Look in `$STENCIL_LOG_DIR/tern.log` and `tern-daemon.log` for
-`exceeded` lines. A hidden test window runs its timers only when something wakes
-it: keep calling `tern ctl 'wait 400'` while you watch it.
+Run `tools/shots.sh` to generate the screenshots below. The script uses one
+sandbox, switches themes and sizes, opens both sheets, and injects a fixture
+poll error. It stops the sandbox on exit. Screenshot generation is a separate
+verification step; these files do not appear until that script runs.
 
-To try the cache states, edit the plugin's `kv.json` (`$TERN_CONFIG_DIR/plugin-data/agent-radar/`):
-
-| Key | Does |
+| View | Screenshot |
 | --- | --- |
-| `settings.export` | `true` writes `attention.json` |
-| `export_dir` | Where it goes (the default is your own state folder: set this in a test Tern) |
-| `ttl_override` | A number of seconds that replaces every lifetime, so warm, expiring and cold pass in a minute |
-| `sessions_dir` | Where omp's sessions live (default `~/.omp/agent/sessions`), for the directory match |
-| `sketchybar`, `tern` | Binary paths, when the usual places do not hold them |
-| `omp_bin` | The newest omp, which the version badges compare against and a restart starts when an agent was started by a path |
-
-A fake omp holds a transcript open and appends turns like this one (the fields
-Agent Radar reads):
-
-```json
-{"type":"message","timestamp":"2026-10-15T00:32:44.302Z","message":{"role":"assistant","provider":"anthropic","model":"claude-opus-5-5","timestamp":1792024358121,"usage":{"cacheRead":38373,"cacheWrite":574,"cttl":{"ephemeral1h":574}}}}
-```
-
-Name its program `omp`, and give its transcript the folder omp would name after
-its directory (`-` for your home folder) under `sessions_dir`.
+| Wide, dark | ![Roster, dark](docs/roster-wide-dark.png) |
+| Wide, light | ![Roster, light](docs/roster-wide-light.png) |
+| Narrow, 760 × 900 | ![Narrow roster](docs/roster-narrow.png) |
+| Keys sheet | ![Keys](docs/keys-sheet.png) |
+| Restart confirmation | ![Restart](docs/restart-sheet.png) |
+| Last good roster with error dock | ![Error](docs/error-dock.png) |
 
 ## Credits
 

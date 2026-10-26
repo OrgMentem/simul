@@ -1,0 +1,19 @@
+#!/bin/bash
+# Isolated Agent Radar with synthetic agents; no omp, transcript or service calls.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
+NAME=radar-play
+export AGENT_RADAR_FIXTURE=1
+t() { "$SB" --plugin "$here" "$NAME" "$@"; }
+case ${1:-start} in
+  stop) t stop; exit ;;
+  sync) t sync; exit ;;
+  start) ;;
+  *) echo 'Usage: prototype/run [start|sync|stop]' >&2; exit 2 ;;
+esac
+trap 't stop >/dev/null 2>&1 || true' EXIT
+trap 'exit 130' INT TERM
+t start
+echo 'Synthetic roster only. Press Enter to close the sandbox.'
+read -r _

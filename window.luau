@@ -23,6 +23,17 @@
 local cache = require("./cache")
 local publish = require("./publish")
 local radar = require("./radar")
+local fixture = require("./prototype/fixture")
+if fixture.enabled then
+	tern.command({
+		id = "fixture-error",
+		title = "Toggle the fixture error dock",
+		run = function()
+			local ok, value = pcall(tern.kv.get, "fixture_error")
+			tern.kv.set("fixture_error", not (ok and value == true))
+		end,
+	})
+end
 
 type Agent = radar.Agent
 
@@ -83,10 +94,8 @@ local UNPARK_HIDE_S = 20
 local RESTARTS_KEY = "restarts"
 local RESTART_SETTLE_S = 120
 local RESTART_GRACE_S = 10
--- How long one restart may take (omp's exit, the shell's prompt, the typing),
--- and how long the restart row stays armed after its first click, in seconds.
+-- How long one restart may take, in milliseconds.
 local RESTART_TIMEOUT_MS = 40000
-local ARM_S = 5
 -- `role` of the restart row: a button while idle agents can restart, else text.
 local RESTART_ROLE = "agent-radar.restart"
 local RESTART_WAIT_ROLE = "agent-radar.restart-wait"
@@ -175,8 +184,6 @@ local last_poll = -math.huge
 local versions_bin: string? = nil
 -- The parked panes this window brought back, by the daemon's id: when.
 local unparked: { [number]: number } = {}
--- Until when (`os.time()`) the restart row's next click restarts; 0 when unarmed.
-local restart_armed = 0
 -- The panes being restarted now: their rows say so until the restart ends.
 local restarting: { [number]: boolean } = {}
 
@@ -249,6 +256,11 @@ end
 
 local function summary(): string
 	return string.format("%d working · %d waiting · %d idle", counts.working, counts.waiting, counts.idle)
+end
+
+local function row_action(agent: Agent): string
+	return if agent.daemon ~= nil then "unpark=" .. tostring(agent.daemon)
+		else "open=" .. tostring(agent.pane) .. "\t" .. agent.cwd
 end
 
 local function row(agent: Agent, now: number): Node
@@ -334,9 +346,7 @@ local function row(agent: Agent, now: number): Node
 		-- click also carries the directory to check the pane against. A parked
 		-- agent's click carries the daemon's id, which brings it back.
 		actions = {
-			click = if agent.daemon ~= nil
-				then "unpark=" .. tostring(agent.daemon)
-				else "open=" .. tostring(agent.pane) .. "\t" .. agent.cwd,
+			click = row_action(agent),
 		},
 	})
 end
@@ -351,10 +361,8 @@ local function empty(): Node
 	})
 end
 
--- The row over the roster while any agent runs an older omp: how many, and a
--- click that restarts the idle ones. The first click arms it for ARM_S
--- seconds; the second restarts. Working and waiting agents are left alone.
-local function restart_row(now: number): Node?
+-- The restart sheet previews the idle agents before the host sends confirmation.
+local function restart_row(): Node?
 	local outdated, ready = radar.restart_plan(agents)
 	if #outdated == 0 then
 		return nil
@@ -371,17 +379,14 @@ local function restart_row(now: number): Node?
 			}),
 		})
 	end
-	local armed = now < restart_armed
 	local count = if #ready == 1 then "1 idle agent" else string.format("%d idle agents", #ready)
-	local hint = if armed
-		then string.format("Click again to stop %s and resume each on omp %s.", count, latest)
-		else string.format("Click to restart %s on omp %s. Each resumes its session in its pane.", count, latest)
+	local hint = string.format("Review %s before restarting on omp %s. Each resumes its session in its pane.", count, latest)
 	return tern.ui.node("row", { key = "restart", role = RESTART_ROLE, gap = "md", actions = { click = "restart=all" } }, {
 		tern.ui.node("col", { grow = 1, gap = "none" }, {
 			tern.ui.text({ tern.ui.span(label) }),
 			tern.ui.text({ tern.ui.span(hint, "muted") }),
 		}),
-		tern.ui.badge(if armed then "Confirm" else "Restart", if armed then "warning" else "accent"),
+		tern.ui.badge("Restart", "accent"),
 	})
 end
 
@@ -393,7 +398,7 @@ local function roster(): Node
 	end
 	local now = os.time()
 	local rows: { Node } = {}
-	local banner = restart_row(now)
+	local banner = restart_row()
 	if banner then
 		table.insert(rows, banner)
 	end
@@ -481,6 +486,7 @@ local function dock(): Node
 		line("next needing you", "muted"),
 		tern.ui.node("kbd", { keys = string.split(BACK_KEY, "+") }),
 		line("back", "muted"),
+		tern.ui.node("text", { spans = { tern.ui.span("? keys", "muted") }, actions = { click = "keys" } }),
 	}))
 	local settings_open = mode == "settings"
 	local toggle = tern.ui.badge(if settings_open then "Done" else "Settings", if settings_open then "accent" else "neutral")
@@ -524,10 +530,20 @@ local function update_roster(_cx: WindowCx?, force: boolean?)
 		return
 	end
 	local main, bar, title = view(), dock(), roster_title()
-	local encoded = tern.json.encode({ title, main, bar })
+	local items, ready = {}, {}
+	if mode ~= "settings" then
+		for _, agent in agents do
+			table.insert(items, { id = tostring(agent.daemon or agent.pane) .. "\t" .. agent.cwd, key = "a" .. tostring(agent.pane), action = row_action(agent) })
+		end
+	end
+	local _, targets = radar.restart_plan(agents)
+	for _, agent in targets do
+		table.insert(ready, { id = tostring(agent.pane) .. "\t" .. agent.cwd, name = agent.name, version = agent.launch and agent.launch.version or "?", latest = agent.latest or "?" })
+	end
+	local encoded = tern.json.encode({ title, main, bar, items, ready, mode })
 	if encoded ~= published_roster then
 		published_roster = encoded
-		tern.kv.set(ROSTER_DATA_KEY, { at = tern.now(), title = title, main = main, dock = bar })
+		tern.kv.set(ROSTER_DATA_KEY, { at = tern.now(), title = title, main = main, dock = bar, items = items, ready = ready, mode = mode })
 	end
 end
 
@@ -913,6 +929,7 @@ end
 -- a poll that cannot write the file still counts, toasts and draws, and a jump
 -- still moves the focus.
 local function export(now: number, focused: number?)
+	if fixture.enabled then return end
 	local exported, failure = pcall(export_step, now, focused)
 	if not exported and not export_warned then
 		export_warned = true
@@ -941,6 +958,17 @@ local function phase_end()
 end
 
 local function poll(cx: WindowCx)
+	if fixture.enabled then
+		load_shared()
+		agents = fixture.agents()
+		radar.sort(agents)
+		counts = radar.count(agents)
+		refresh_segments()
+		local ok, failed = pcall(tern.kv.get, "fixture_error")
+		last_error = if ok and failed == true then "Fixture poll failed; last good roster stays visible" else nil
+		update_roster(cx)
+		return
+	end
 	phase_start()
 	load_shared()
 	local rows = agent_rows(cx)
@@ -1216,6 +1244,7 @@ end
 -- pane is shown here: its host, its session, then the pane; one of this
 -- machine whose session Tern will not switch to goes through the daemon too.
 local function reveal(cx: WindowCx, pane: number, session: number?)
+	if fixture.enabled then cx:toast("info", "Stub agent", "No real pane or omp process is opened."); return end
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
 	local daemon, cli = daemon_pane(pane, local_panes(cx))
@@ -1647,6 +1676,7 @@ end
 -- once; one toast says how it went when the last one ends. Each agent is
 -- checked again first (`radar.restart_blocker`): the list may be a second old.
 local function restart(cx: WindowCx, targets: { Agent })
+	if fixture.enabled then cx:toast("info", "Stub restart", "No real omp process is restarted."); return end
 	local locals = local_panes(cx)
 	local done: { string } = {}
 	local failed: { { name: string, reason: string } } = {}
@@ -1769,17 +1799,23 @@ local function restart_focused(cx: WindowCx)
 	restart(cx, { agent })
 end
 
--- A click on the restart row: the first arms it, the second within ARM_S
--- seconds restarts.
-local function restart_click(cx: WindowCx)
-	local now = os.time()
-	if now < restart_armed then
-		restart_armed = 0
-		restart_outdated(cx)
-	else
-		restart_armed = now + ARM_S
-		update_roster(cx)
+-- Restart only the identities shown in the sheet; never add newly idle agents.
+local function restart_click(cx: WindowCx, value: string)
+	local ok, ids = pcall(tern.json.decode, value)
+	if not ok or type(ids) ~= "table" then return end
+	safe_poll(cx)
+	if last_error ~= nil then
+		cx:toast("error", "Cannot restart from a stale roster", last_error)
+		return
 	end
+	local targets = {}
+	for _, agent in agents do
+		local id = tostring(agent.pane) .. "\t" .. agent.cwd
+		if table.find(ids, id) and radar.restart_blocker(agent) == nil and radar.outdated(agent) then
+			table.insert(targets, agent)
+		end
+	end
+	if #targets > 0 then restart(cx, targets) end
 end
 
 -- Commands
@@ -1985,8 +2021,8 @@ local function handle_action(cx: WindowCx, act: string, value: string)
 		update_roster(cx)
 	elseif act == "mode" then
 		set_mode(cx, value)
-	elseif act == "restart" then
-		restart_click(cx)
+	elseif act == "restart-confirm" then
+		restart_click(cx, value)
 	elseif act == "unpark" then
 		unpark(cx, value)
 	end
@@ -2035,6 +2071,7 @@ end
 -- A roster canvas from an earlier version becomes a roster block, once.
 local migrated = false
 local function migrate(cx: WindowCx?)
+	if fixture.enabled then return end
 	if migrated or cx == nil then
 		return
 	end

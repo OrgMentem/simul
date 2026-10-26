@@ -38,6 +38,8 @@
 
 -- The roster block draws what a window lists, on every platform.
 require("./roster")
+-- The isolated prototype never starts transcript readers or real backends.
+if require("./prototype/fixture").enabled then return end
 
 if tern.runtime.os == "windows" then
 	return

@@ -1,3 +1,77 @@
+.sf-region[data-surface='plugin.agent-radar.roster'] {
+	--ar-ok: light-dark(#23834a, #72cc96);
+	--ar-ok-t: light-dark(#155d33, #a0e4b9);
+	--ar-warn: light-dark(#b57508, #edb55b);
+	--ar-warn-t: light-dark(#754600, #ffd18a);
+	--ar-bad: light-dark(#ce394b, #ef8794);
+	--ar-bad-t: light-dark(#9e2233, #ffb4be);
+	--ar-bg: light-dark(#ffffff, #202229);
+	--ar-fg: light-dark(#242832, #e6e8ee);
+	--ar-line: light-dark(#cbd0d9, #505560);
+	--ar-cursor: light-dark(#3565b5, #8fb8ff);
+	--warn: var(--ar-warn);
+	--sf-warn: var(--ar-warn);
+	--sf-c-warning: var(--ar-warn);
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-scrim {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	background: #0008;
+	pointer-events: auto;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	width: min(680px, 100%);
+	max-height: 90%;
+	padding: 24px;
+	border: 1px solid var(--ar-line);
+	border-radius: 12px;
+	background: var(--ar-bg);
+	color: var(--ar-fg);
+	box-shadow: 0 16px 60px #0006;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet-body {
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 12px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border: 1px solid var(--ar-line);
+	border-radius: 6px;
+	background: var(--ar-bg);
+	color: var(--ar-fg);
+	cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-button.is-primary {
+	background: var(--ar-warn);
+	color: light-dark(#221500, #221500);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-button.is-cursor,
+.sf-region[data-surface='plugin.agent-radar.roster'] [data-role~='is-cursor'] > .sf-agent-row {
+	outline: 2px solid var(--ar-cursor);
+	outline-offset: -2px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .sf-badge[data-tone='warning'] { color: var(--ar-warn-t); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .sf-badge[data-tone='error'] { color: var(--ar-bad-t); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .sf-badge[data-tone='success'] { color: var(--ar-ok-t); }
+
 /* Agent Radar roster rows. A row opens its agent on click, so it reads as a button. */
 .sf-agent[data-role~='agent-radar.row'] > .sf-agent-row {
 	cursor: pointer;
@@ -45,7 +119,7 @@
 /* A waiting agent's ring is thicker and takes the warning color, like its
    badge. It stays a ring: in light themes the working pulse is amber too. */
 .sf-agent[data-role~='agent-radar.row'].st-pending .sf-agent-g .hollow {
-	box-shadow: inset 0 0 0 2px var(--warn);
+	box-shadow: inset 0 0 0 2px var(--ar-warn);
 }
 
 /* In a narrow pane the last message gives way first; the name keeps its
@@ -85,19 +159,19 @@
 }
 
 .sf-agent[data-role~='agent-radar.ctx-warn'] .sf-agent-meter .fill {
-	background: var(--warn);
+	background: var(--ar-warn);
 }
 
 .sf-agent[data-role~='agent-radar.ctx-bad'] .sf-agent-meter .fill {
-	background: var(--bad);
+	background: var(--ar-bad);
 }
 
 .sf-agent[data-role~='agent-radar.ctx-warn'] .sf-agent-meter::after {
-	color: var(--warn);
+	color: var(--ar-warn-t);
 }
 
 .sf-agent[data-role~='agent-radar.ctx-bad'] .sf-agent-meter::after {
-	color: var(--bad);
+	color: var(--ar-bad-t);
 }
 
 /* Below this width the last message, the model chip and the percentage only

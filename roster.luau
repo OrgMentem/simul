@@ -187,12 +187,17 @@ local function setting_row(roster: Roster, field: any, i: number, on: boolean): 
 	})
 end
 
--- One dock hint: clickable kbd chips plus a short verb, doing what the key does.
+-- A single-key hint is one tappable verb; cursor-only hints hide on phones.
 local function hint(keys: { string }, label: string, act: string): Node
-	return div("ar-hint", {
+	local cursor = #keys > 1 or act == "toggle" or act == "space-btn"
+	local extra = if act == "settings" or act == "keys" then " is-utility" else ""
+	return tern.ui.el("button", {
+		class = "ar-hint " .. (if cursor then "is-multi" else "is-tap") .. extra .. " ar-hint-" .. act,
+		key = "h-" .. act, actions = { click = act },
+	}, {
 		div("ar-hint-key", { tern.ui.node("kbd", { keys = keys }) }, {}),
 		tern.ui.text({ tern.ui.span(label, "muted") }),
-	}, { key = "h-" .. act, actions = { click = act } })
+	})
 end
 
 -- The dock: one line of summary on the left, and the keys that work in the
@@ -440,7 +445,7 @@ tern.block.define("roster", {
 				layer = sheet(roster),
 			}
 		end
-		return { main = tern.ui.col({ tern.ui.text({ tern.ui.span("Waiting for a Tern window to list the agents…", "muted") }) }) }
+		return { main = tern.ui.col({ tern.ui.text({ tern.ui.span("Waiting for a desktop Tern window to list the agents…", "muted") }) }) }
 	end,
 
 	save = function(roster: Roster): any

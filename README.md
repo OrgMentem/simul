@@ -674,6 +674,43 @@ separate verification step; these files do not appear until that script runs.
 | Restart confirmation | ![Restart](docs/restart-sheet.png) |
 | Last good roster with error dock | ![Error](docs/error-dock.png) |
 
+## Phone
+
+At widths up to 520 px, the working, waiting and idle chips stay on one row.
+The brand text and Keys icon hide; the sync control shows a dot unless a refresh fails.
+The dock contains tappable verbs without key caps or cursor controls.
+The settings icon stays in the top bar.
+
+Agent names and states take priority over the shortened project labels.
+Models use a separate, truncated line; time, context meters and secondary badges hide.
+Settings and restart sheets fill the available width.
+Cancel stays first and selected when the restart sheet opens.
+There is no search field, filter row, detail view or timeline in this plugin.
+
+On iOS, `window.luau` registers only the command that opens the roster, then returns.
+It does not read the phone's environment, poll agents, start timers, export files or run processes.
+A desktop Tern window supplies the roster through the shared host.
+Without a stored roster, the phone shows `Waiting for a desktop Tern window to list the agents…`.
+A desktop window also handles refresh, settings changes and agent actions.
+The phone does not provide its own process watcher or restart runner.
+
+`tools/shots.sh` uses the `phone` sandbox with `AGENT_RADAR_FIXTURE=1`.
+It captures 390 × 844 layouts and clicks Settings, Close, Restart and Cancel.
+The restart click opens the confirmation; the script never confirms a real restart.
+The screenshots check desktop rendering at phone dimensions, not an iPhone.
+Touch itself, iOS rendering and remote-host action delivery were not tested.
+
+An isolated Luau check loaded the iOS branch with only command registration and block-opening stubs.
+It confirmed that the branch never accesses a process runner, environment getter, poll or timer.
+
+| View | Screenshot |
+| --- | --- |
+| Phone roster | ![Phone roster](docs/phone-roster.png) |
+| Phone settings | ![Phone settings](docs/phone-settings.png) |
+| Phone restart confirmation | ![Phone restart](docs/phone-restart.png) |
+| After Cancel | ![Phone after Cancel](docs/phone-cancelled.png) |
+| Refresh failure | ![Phone refresh failure](docs/phone-error.png) |
+
 ## Credits
 
 Ideas borrowed from other projects.

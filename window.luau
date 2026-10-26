@@ -20,6 +20,22 @@
 -- last jump, and "Agent Radar settings" opens the settings. A click on a
 -- roster row focuses that agent.
 
+-- The phone reads the host's shared roster. It must never start desktop
+-- polling, inspect the phone's HOME, or launch a process (including sleep).
+if tern.runtime.os == "ios" then
+	tern.command({
+		id = "open",
+		title = "Show Agent Radar",
+		icon = "app-omp",
+		run = function(cx: WindowCx)
+			if cx:new_block(tern.plugin.id .. ".roster", nil, "tab") == nil then
+				cx:toast("error", "Agent Radar could not open")
+			end
+		end,
+	})
+	return
+end
+
 local cache = require("./cache")
 local publish = require("./publish")
 local radar = require("./radar")
@@ -172,6 +188,7 @@ local seen_action = -1
 local segments: { StatusSegment }? = nil
 local segments_key = ""
 -- The error the roster's dock shows; nil once a poll succeeds.
+local last_error: string? = nil
 -- `os.time()` of the last poll that worked; the top bar shows it as the sync
 -- state, or the error while one lasts.
 local synced_at: number? = nil
@@ -265,10 +282,14 @@ end
 
 local function row(agent: Agent, now: number): Node
 	local badges = {}
+	local role = ROW_ROLE
+	if agent.project ~= "" then role ..= " agent-radar.project" end
 	if agent.state == "waiting_input" then
 		table.insert(badges, { text = "waiting for input", tone = "warning" })
+		role ..= " agent-radar.state"
 	elseif radar.unseen(agent) then
 		table.insert(badges, { text = "finished", tone = "success", title = "Finished a turn you have not looked at yet" })
+		role ..= " agent-radar.state"
 	end
 	if radar.needs_you(agent) then
 		local state = cache.state(agent.cache, now)
@@ -319,7 +340,6 @@ local function row(agent: Agent, now: number): Node
 	local stats: { [string]: any } = if agent.state == "working" or agent.state == "waiting_input"
 		then { age = ms }
 		else { took = ms }
-	local role = ROW_ROLE
 	local context = agent.context
 	if context then
 		-- omp's own tooltip says how many tokens of how many; the percentage is
@@ -476,7 +496,7 @@ local function top(): Node
 		}, { tern.ui.node("icon", { key = "i", name = "sliders" }) }),
 		tern.ui.el("button", {
 			key = "help",
-			class = "ar-ibtn",
+			class = "ar-ibtn is-keys",
 			title = "Keys (?)",
 			actions = { click = "keys" },
 		}, { tern.ui.node("icon", { key = "i", name = "keyboard" }) }),

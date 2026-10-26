@@ -78,6 +78,8 @@ one SketchyBar item.
   | ⌃⌥⌘1 to ⌃⌥⌘5 | Jump to the agent at bar marker N | `marker-1` … `marker-5` | Marker 1 is the head, against the notch |
   | ⌃⌥⌘M | Show Agent Radar | `open` | The roster |
   | none | Agent Radar settings | `settings` | Opens the roster on its settings |
+  | none | Restart idle agents that run an older omp | `restart-outdated` | Restarts every idle omp agent that runs an older omp than the newest installed (see **omp versions**) |
+  | none | Restart this omp agent on the newest omp | `restart-agent` | Restarts the omp agent you are on, older or not: a restart also reads its configuration and extensions again |
 
   Off macOS the keys use Ctrl for ⌘, and `attention-head` has no key. Every jump
   switches session when needed, and a row click or opening the roster also counts
@@ -96,13 +98,25 @@ one SketchyBar item.
   quarter of its cache's lifetime (the minutes left), a grey **cache cold** badge
   once it is cold; hover either for the lifetime and where it came from. A warm or
   unknown cache adds nothing. Each row shows the name, the project, the agent's
-  last message and model when it reports them, and the time in the current state.
+  last message (as plain text: markdown marks such as `**`, `#` and backticks
+  are left out) and model when it reports them, and the time in the current
+  state. For an omp agent that Agent Radar first saw already idle or waiting
+  (after Tern or the plugin started), that time comes from its transcript: the
+  moment its last turn was written, not the moment Agent Radar first listed it.
   For an omp agent a small bar with the context use as a percentage follows the
   model: grey below 50%, amber from 50%, red from 85% (where omp compacts on its
   own); hover it for omp's own tooltip with the token counts. Nothing shows for
-  an agent that reports no context. Waiting agents come first (longest waiting
-  first), then working ones, then idle ones (most recently finished first). Click
-  a row to open that agent; hover it for its directory. The tab title shows the
+  an agent that reports no context. An omp agent of this machine that runs an
+  older omp than the newest installed shows an amber **omp 18.12.5** badge;
+  hover it for the newest version, whether it can restart now, and the command
+  it was started with. An agent on the newest omp shows no version badge.
+  Waiting agents come first (longest waiting first), then working ones, then
+  idle ones (most recently finished first), then **Parked** ones: omp agents of
+  this machine in no tab, still running (⌃⇧↓ parks a pane; closing a tab or a
+  session can also leave its agents so). Tern's own agent list leaves most of
+  them out, so without this group they are easy to forget. Click a row to open
+  that agent, or a parked row to bring it back as the last tab of the current
+  session; hover it for its directory. The tab title shows the
   waiting count. The footer repeats the counts and the keys, and its
   **Settings** button switches the tab to the settings. In a narrow pane the name
   is cut with "…" before the badges and the time; in a window 760 px wide or
@@ -119,6 +133,19 @@ one SketchyBar item.
   | Sound when an agent needs you | Off |
   | Write `attention.json` for the SketchyBar item and the hotkey | Off |
 
+- **omp versions and restart:** an omp agent keeps the omp it started with,
+  so a long session falls behind each update. While any agent runs an older
+  omp than the newest installed, a row over the roster says how many, and a
+  click on it restarts the idle ones: the first click arms it ("Click again
+  …"), a second within five seconds restarts. Each agent's omp stops, and the
+  same shell starts the newest omp with the same flags, resuming the same
+  session; the toast says how it went. Agents that work or wait for input are
+  left alone, so no turn or question is lost; the row says so while none is
+  idle. The two palette commands above do the same without the row. The
+  newest omp is Tern's managed omp (`omp/bin/omp` in Tern's configuration
+  folder), else the first `omp` in `~/.local/bin`, `~/.bun/bin`,
+  `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin` (kv `omp_bin`
+  overrides it). See [Limits](#limits) for what a restart does not keep.
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the last
   setting on.
@@ -281,7 +308,9 @@ half writes `"live":false` so the bar hides.
 ## Install
 
 Needs Tern 0.8.3 or later (the `agent_finished` event) on macOS or Linux; the
-window half also runs on Windows (without the cache state). The plugin has a
+window half also runs on Windows (without the cache state). The omp versions
+and the restart use `tern process`, `tern wait --until idle=MS` and
+`tern send`, tried with Tern 0.9.5 on macOS. The plugin has a
 window half and, since 0.5.0, a host half that runs in the session daemon. It
 needs no network access.
 
@@ -319,8 +348,9 @@ needs no network access.
    ```
 
    The action names are `plugin.agent-radar.open`, `.settings`,
-   `.next-attention`, `.attention-head`, `.next-waiting`, `.next-idle` and
-   `.back`. If your keymap preset already uses ⌥⌘J, ⌃⌥⌘J or ⇧⌥⌘J, Tern leaves the
+   `.next-attention`, `.attention-head`, `.next-waiting`, `.next-idle`,
+   `.back`, `.restart-outdated` and `.restart-agent`. If your keymap preset
+   already uses ⌥⌘J, ⌃⌥⌘J or ⇧⌥⌘J, Tern leaves the
    plugin's key out (a `plugin bind left out` line in the log); the palette
    commands still work, so bind them as above.
 4. Optional: the bar item and the hotkey, as above.
@@ -399,6 +429,55 @@ different ids, so the host half keys what it stores by the window's id, and
 stores the daemon's id of each pane of this machine with the CLI's path
 (`ids`), for the jumps.
 
+Every fifteen seconds, when the omp panes change, and when a window asks
+after a restart (`versions_request`), the host half also runs one `sh` that
+asks the newest omp for `omp --version` and runs `tern process --json` on
+each omp pane: the pane's foreground process (omp, its pid, command line and
+directory) and the shell it runs in. Tern's managed omp keeps each build as
+`omp/versions/<version>`, so the process name is the version; for an omp
+whose name says nothing, the newest build stamp in its transcript
+(`runtime.version`, written since omp 18.12) stands in. It stores the result
+per pane in `tern.kv` (`versions`), with the session file `tern inspect`
+names.
+
+Each `tern inspect` also says which panes no tab holds. The host half stores
+the omp ones among them (`parked`: the window's id, the daemon's id, title,
+directory and session file), for the roster's Parked group. Tails are applied
+for at most 20 ms per read: right after a load every tail is new, and one
+callback past Tern's 50 ms budget would have it load the plugin again.
+
+**The restart.** A window restarts an agent with one `sh` per agent, all at
+once. The script checks that the omp it was told about is still the pane's
+foreground program and stops it with SIGTERM (omp restores the terminal and
+exits with status 143). Under a shell, it waits until the pane is quiet for
+300 ms (`tern wait --until idle=300`), then types the new command line and
+Enter (`tern send`). The command line is what omp's own `/restart` keeps
+(`radar.restart_argv`, ported from omp's `restartArgv` and flag tables): every
+flag with its value, without the session selectors and the first prompt, plus
+`--resume <session file>`. A bare program name (`omp`) is typed as it was, so
+the shell finds omp as it did at launch; an old build started by its path is
+replaced by the newest omp's path. When omp moved to another directory than
+its shell's (`/move`), the line starts with `cd`. When omp is the pane's own
+program, no shell is left to type into: the script keeps the pane open
+(`tern keep-open`), stops omp, splits a new pane beside it that runs the newest
+omp by its path with the same flags and `--resume` in omp's directory
+(`tern split … --cwd`), and closes the old pane, so the new one takes its
+place in the same tab. Two of those moves at once put a new pane in the wrong
+tab or in none, so they run one at a time (a lock directory in `/tmp`). While
+the restart runs, its pane is in `restarts` in `tern.kv`; every idle spell of
+the pane in that time is marked `restarted`, so omp's start and Tern's alert
+for the old omp's exit count as no finished turn (no badge, no toast, no place
+in the queue).
+
+**Bringing a parked pane back.** `cx.layout:unpark` and `move_to_new_tab`
+reject a pane id the window cut, and `tern move`, `pip` and `dock` refuse a
+pane in no tab. `cx.layout:arrange` deals a parked pane into a new tab by a
+resolve spec, the daemon's id as text, which works for any id; it puts that
+tab first. So the window opens a placeholder tab at the end (`tern new tab`),
+moves the pane into it (`tern move … tab N`; the empty first tab closes),
+closes the placeholder and focuses the pane. The roster itself comes back the
+same way when it is parked.
+
 **The export.** Whichever window first writes the lease (`export_lease` in
 `tern.kv`, renewed every 3 seconds, stale after 9) writes `attention.json`;
 others stay quiet and take over when it goes stale. The write is a temporary
@@ -409,7 +488,22 @@ what the window meant to write and puts it right. When the lease is stale and
 is only asleep still counts as a window: Tern runs a hidden window's timers only
 when something wakes it, and an agent's output wakes it.
 
-**The roster.** For omp, the context meter comes from the agent's composer
+**The roster.** The roster is a plugin block (`roster.luau`, in the host
+half), not a canvas: a window cannot update a canvas whose pane id it cut
+(`cx.canvas:set` rejects both ids), but it never has to address a block.
+Only a window can list the agents, so each poll stores the roster's view, dock
+and title in `tern.kv` (`roster`) while a roster is open; the block looks for a
+new one every 250 ms and re-renders through its own `cx`. A click on the block
+goes back the same way: the block stores it (`roster_action`, numbered), and a
+window acts on it within 150 ms; with several windows, the first to record it
+in `roster_handled` acts. The block lists the daemon's id of each open roster
+(`roster_blocks`), so **Show Agent Radar** goes to the open roster in any
+session instead of opening another. A parked roster comes back as the last tab
+of the current session (see **Bringing a parked pane back**). A roster canvas left by an
+earlier version is closed when the window loads, and a roster block opens in
+its place.
+
+For omp, the context meter comes from the agent's composer
 (`cx.session:surface`, the dock region): the node with the role
 `omp.composer.context` carries the fraction used. It is read at most every three
 seconds per pane and within a few milliseconds per poll, because Tern disables a
@@ -437,6 +531,8 @@ status line segments.
   half knows only this machine's panes, so a jump to a remote pane with a cut id
   switches to its session at most. Two panes that one window id would name are
   both left out: they get no cache state, and a jump to either can fail.
+- A click on the roster acts within about 150 ms, but only while the window
+  runs its timers: a hidden window acts once something wakes it.
 - Agent Radar tells an agent from a script only by what Tern reports. An agent
   block with no model and no reply yet, whose program is not omp, `claude`,
   `codex` or `copilot`, does not count until it replies: for example, an agent
@@ -457,7 +553,7 @@ status line segments.
   on the local machine), the project is the directory name: the `.git` check
   reads only this machine; the cache state is not read (the host half sees the
   local machine's transcripts), so only the model's rule applies.
-- Pane ids can differ between windows, and the roster canvas and the claims are
+- Pane ids can differ between windows, and the roster and the claims are
   shared. A row therefore also carries the agent's directory; when the id does
   not match it, the click opens the one agent in that directory, if there is
   just one. Windows that know one remote pane under different ids claim its
@@ -485,6 +581,26 @@ status line segments.
   export's heartbeat goes on, with the window's events and commands as more
   drivers. A poll of 30 ms or more logs `agent-radar poll slow` with the time of
   each part. If the status segments stop changing, run **Reload plugins**.
+- A restart needs omp to run in a pane of this machine and a session file that
+  exists (omp writes it after the first reply). An omp that is its pane's own
+  program restarts in a new pane in the same place: Tern starts it without your
+  shell's setup, and the pane's scrollback starts again.
+- A parked agent cannot restart until it is back in a tab, and Tern does not
+  say which session it was parked in, so it comes back in the current one.
+  While it is parked, its row has no last message and no context: those come
+  from the window, which cannot read a pane in no tab.
+- For an agent that is not omp, a time that Agent Radar first saw after a Tern
+  or plugin start is when it first saw it, not when the state began.
+- A restart keeps the flags, the directory and the shell's environment, but
+  not variables set for that one command (`PI_CONFIG_FILES=… omp`): only the
+  command line is visible from outside.
+- The shell, not Agent Radar, decides which omp a bare `omp` starts. When the
+  shell's `omp` is not the newest omp that Agent Radar found, the restarted
+  agent runs the shell's, and its badge stays amber.
+- Tern announces the old omp's exit as a failed command (status 143) for a
+  pane you are not looking at: one Tern notice per restarted agent.
+- A restart does not keep what lives only in the old process: background jobs,
+  an unsent draft in the composer, and Tern's scrollback of the old omp.
 
 ## Tests
 
@@ -533,6 +649,7 @@ To try the cache states, edit the plugin's `kv.json` (`$TERN_CONFIG_DIR/plugin-d
 | `ttl_override` | A number of seconds that replaces every lifetime, so warm, expiring and cold pass in a minute |
 | `sessions_dir` | Where omp's sessions live (default `~/.omp/agent/sessions`), for the directory match |
 | `sketchybar`, `tern` | Binary paths, when the usual places do not hold them |
+| `omp_bin` | The newest omp, which the version badges compare against and a restart starts when an agent was started by a path |
 
 A fake omp holds a transcript open and appends turns like this one (the fields
 Agent Radar reads):

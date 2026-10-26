@@ -9,6 +9,11 @@
 -- 2. The export's watchdog. The window that holds the export lease keeps
 --    `attention.json` current. When the lease goes stale and no window is left,
 --    this half marks the file stale, so the SketchyBar item hides.
+-- 3. omp versions. For each omp pane, `tern process` names the omp process,
+--    its command line and the shell it runs in; Tern's managed omp names each
+--    build's executable by its version. With the newest omp's own
+--    `omp --version`, that goes to `tern.kv` (`versions`): the roster shows an
+--    agent that runs an older omp, and a window restarts it from there.
 --
 -- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
@@ -25,9 +30,14 @@
 -- `tern.kv`, with the CLI's path), which a window needs to focus a pane whose id
 -- it cut: `tern focus <daemon id>`.
 --
--- Cost: one `tern inspect --json` every ten seconds (about 90 ms), and one `sh`
+-- Cost: one `tern inspect --json` every ten seconds (about 90 ms), one `sh`
 -- per two seconds that runs `stat` on each linked transcript and `tail` on the
--- ones that changed. Nothing here runs in a window.
+-- ones that changed, and one `sh` every fifteen seconds that runs
+-- `omp --version` and `tern process` per omp pane (about 40 ms each). Nothing
+-- here runs in a window.
+
+-- The roster block draws what a window lists, on every platform.
+require("./roster")
 
 if tern.runtime.os == "windows" then
 	return
@@ -45,10 +55,16 @@ local WATCH_EVERY = 3
 -- complete turn is read again with the next size.
 local KEEP = 40
 local TAIL_BYTES = { 256 * 1024, 1024 * 1024, 4 * 1024 * 1024 }
-local INSPECT_TIMEOUT_MS = 10000
 local TAIL_TIMEOUT_MS = 4000
+-- The most one tail callback spends applying what it read, in milliseconds.
+local TAIL_BUDGET_MS = 20
+local VERSIONS_MS = 15000
+local VERSIONS_TIMEOUT_MS = 10000
 local HOME = tern.getenv("HOME") or ""
 local OMP_KEY = "omp"
+local VERSIONS_KEY = "versions"
+-- A window sets this to `os.time()` after a restart, for a fresh look at once.
+local VERSIONS_REQUEST_KEY = "versions_request"
 -- The daemon's PATH is short: look for the CLI where the app and its link live.
 local TERN_PATHS = {
 	"/Applications/Tern.app/Contents/MacOS/tern",
@@ -93,6 +109,10 @@ type Link = {
 	obs: cache.Obs?,
 	-- Epoch seconds when the host last looked at the transcript.
 	checked: number?,
+	-- The newest omp build stamp in the transcript's tail.
+	version: string?,
+	-- Epoch seconds when the transcript's newest turn was written.
+	written: number?,
 }
 
 local links: { [number]: Link } = {}
@@ -115,6 +135,16 @@ local watch_at = 0
 local watching = false
 local warned: { [string]: boolean } = {}
 local channel = publish.channel()
+-- The last look at the omp versions: the newest omp, the binary that said so
+-- and each omp pane's launch; the panes it asked about, and when.
+local versions: radar.Versions = { panes = {} }
+local versions_at = -math.huge
+local versions_busy = false
+local versions_asked = ""
+local versions_request = 0
+local versions_published = ""
+-- What `parked` in `tern.kv` holds, encoded: the omp panes in no tab.
+local parked_published = ""
 
 local function warn_once(key: string, ...: any)
 	if not warned[key] then
@@ -320,6 +350,20 @@ local function by_window<T>(by_daemon: { [number]: T }): { [number]: T }
 	return out
 end
 
+-- Stores the omp panes in no tab (`parked`: by the window's id, with the
+-- daemon's id the window needs to bring one back) when they changed.
+local function publish_parked(info: any)
+	local panes: { [string]: any } = {}
+	for window, pane in by_window(radar.parked_panes(info)) do
+		panes[tostring(window)] = { daemon = daemon_ids[window], title = pane.title, cwd = pane.cwd, file = pane.file }
+	end
+	local encoded = tern.json.encode(panes)
+	if encoded ~= parked_published then
+		parked_published = encoded
+		tern.kv.set("parked", { panes = panes })
+	end
+end
+
 local function run_inspect()
 	inspect_busy = true
 	inspect(function(info: any?)
@@ -329,6 +373,12 @@ local function run_inspect()
 		local ok, failure = pcall(relink)
 		if not ok then
 			warn_once("relink", "cannot link transcripts", tostring(failure))
+		end
+		if info ~= nil then
+			local ok_parked, failure_parked = pcall(publish_parked, info)
+			if not ok_parked then
+				warn_once("parked", "cannot store the parked panes", tostring(failure_parked))
+			end
 		end
 	end)
 end
@@ -343,6 +393,8 @@ local function apply_tail(link: Link, size: string, mtime: string, text: string,
 	end, KEEP)
 	link.obs = cache.observe(entries)
 	link.checked = now
+	link.version = cache.runtime_version(entries)
+	link.written = cache.written(entries)
 	if link.obs == nil and truncated and link.level < #TAIL_BYTES then
 		-- Not one complete turn fit in the tail: look again with a longer one.
 		link.level += 1
@@ -352,7 +404,11 @@ local function apply_tail(link: Link, size: string, mtime: string, text: string,
 	end
 end
 
--- Reads the tails of the linked transcripts that changed.
+-- Reads the tails of the linked transcripts that changed. The callback applies
+-- them for at most TAIL_BUDGET_MS: a hook past 50 ms is cut off and the plugin
+-- loaded again, and the first read after a load, when every tail is new, would
+-- loop that way. A tail it leaves keeps its old size and time, so the next read
+-- (every TICK_MS) brings it again.
 local function run_tails(now: number)
 	local panes: { number } = {}
 	for pane, link in links do
@@ -377,6 +433,7 @@ local function run_tails(now: number)
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			tail_busy = false
+			local began = tern.now()
 			if result.status ~= 0 then
 				warn_once("tail", "transcript read failed", result.status, result.stderr)
 				return
@@ -400,7 +457,7 @@ local function run_tails(now: number)
 					local count = tonumber(fields[4]) or 0
 					local body = string.sub(out, at, at + count - 1)
 					at += count + 1
-					if link ~= nil then
+					if link ~= nil and tern.now() - began < TAIL_BUDGET_MS then
 						pcall(apply_tail, link, fields[2], fields[3], body, now)
 					end
 				elseif link ~= nil and fields[2] == "same" then
@@ -426,7 +483,7 @@ local function publish_cache(now: number)
 	local panes: { [string]: any } = {}
 	local count = 0
 	for pane, link in links do
-		local entry: { [string]: any } = { via = link.via, checked = link.checked }
+		local entry: { [string]: any } = { via = link.via, checked = link.checked, written = link.written }
 		local obs = link.obs
 		if obs ~= nil then
 			entry.at = obs.at
@@ -443,6 +500,173 @@ local function publish_cache(now: number)
 	if signature ~= published and (count > 0 or published ~= "empty") then
 		published = signature
 		tern.kv.set("cache", value)
+	end
+end
+
+-- Where Tern keeps its configuration, and so its managed omp: the test
+-- Tern's `TERN_CONFIG_DIR`, else the platform's default folder.
+local function managed_omp(): { string }
+	local out: { string } = {}
+	local configured = tern.getenv("TERN_CONFIG_DIR")
+	if configured ~= nil and configured ~= "" then
+		table.insert(out, configured .. "/omp/bin/omp")
+	end
+	if tern.runtime.os == "macos" then
+		table.insert(out, HOME .. "/Library/Application Support/Tern/omp/bin/omp")
+	else
+		local xdg = tern.getenv("XDG_CONFIG_HOME")
+		table.insert(out, (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/tern/omp/bin/omp")
+	end
+	return out
+end
+
+-- The newest omp: kv `omp_bin`, else Tern's managed omp, else the first omp in
+-- the usual places. Tern links `omp/bin/omp` to the build it installed last.
+local function omp_binary(): string?
+	local configured = tern.kv.get("omp_bin")
+	if type(configured) == "string" and configured ~= "" then
+		return configured
+	end
+	local candidates = managed_omp()
+	for _, path in { HOME .. "/.local/bin/omp", HOME .. "/.bun/bin/omp", "/opt/homebrew/bin/omp", "/usr/local/bin/omp", "/usr/bin/omp" } do
+		table.insert(candidates, path)
+	end
+	for _, path in candidates do
+		if tern.fs.exists(path) then
+			return path
+		end
+	end
+	return nil
+end
+
+-- The version look. Arguments: the Tern CLI, the newest omp ("" when none),
+-- then the window's and the daemon's id of each omp pane. Prints
+-- "@@ latest <what omp --version printed>", then per pane "@@ <window id> "
+-- and `tern process --json` on one line.
+local VERSIONS_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; bin=$2; shift 2
+if [ -n "$bin" ]; then printf '@@ latest %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"; fi
+while [ $# -ge 2 ]; do
+  printf '@@ %s ' "$1"
+  "$cli" process "$2" --json 2>/dev/null | tr -d '\n'
+  printf '\n'
+  shift 2
+done
+]==]
+
+-- The panes to look at: those Tern links to an omp session, and the omp panes
+-- the windows reported, by the window's id; only panes with a daemon id.
+local function version_panes(): { number }
+	local wanted: { [number]: boolean } = {}
+	for pane in exact do
+		wanted[pane] = true
+	end
+	for _, row in omp_panes() do
+		wanted[row.pane] = true
+	end
+	local out: { number } = {}
+	for pane in wanted do
+		if daemon_ids[pane] ~= nil then
+			table.insert(out, pane)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+-- Stores what the version look found (`versions`) when it changed.
+local function publish_versions(now: number)
+	local panes: { [string]: any } = {}
+	for pane, launch in versions.panes do
+		panes[tostring(pane)] = {
+			pid = launch.pid,
+			version = launch.version,
+			via = launch.via,
+			argv = launch.argv,
+			cwd = launch.cwd,
+			shell = launch.shell,
+			shell_cwd = launch.shell_cwd,
+			file = launch.file,
+		}
+	end
+	local value = { v = 1, latest = versions.latest, bin = versions.bin, panes = panes }
+	local signature = tern.json.encode(value)
+	if signature ~= versions_published then
+		versions_published = signature
+		value.at = now
+		tern.kv.set(VERSIONS_KEY, value)
+	end
+end
+
+-- Looks at the newest omp and at each omp pane's process: one `sh` spawn.
+local function run_versions(panes: { number })
+	local cli = tern_cli()
+	if cli == nil then
+		return
+	end
+	local bin = omp_binary()
+	local args: { string } = { "/bin/sh", "-c", VERSIONS_SCRIPT, "sh", cli, bin or "" }
+	for _, pane in panes do
+		table.insert(args, tostring(pane))
+		table.insert(args, tostring(daemon_ids[pane]))
+	end
+	versions_busy = true
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			versions_busy = false
+			versions_at = tern.now()
+			if result.status ~= 0 then
+				warn_once("versions", "version look failed", result.status, result.stderr)
+				return
+			end
+			local found: radar.Versions = { bin = bin, panes = {} }
+			for line in string.gmatch(result.stdout, "[^\n]+") do
+				local key, rest = string.match(line, "^@@ (%S+) ?(.*)$")
+				if key == "latest" then
+					found.latest = radar.version_line(rest)
+				elseif key ~= nil and rest ~= nil and rest ~= "" then
+					local pane = tonumber(key)
+					local ok, info = pcall(tern.json.decode, rest)
+					if pane ~= nil and ok then
+						local link = links[pane]
+						local launch = radar.launch(info, exact[pane], if link ~= nil then link.version else nil)
+						if launch ~= nil then
+							found.panes[pane] = launch
+						end
+					end
+				end
+			end
+			versions = found
+			local ok, failure = pcall(publish_versions, os.time())
+			if not ok then
+				warn_once("versions-publish", "cannot store versions", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		versions_busy = false
+		versions_at = tern.now()
+		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Looks at the versions every VERSIONS_MS, when the omp panes change, and when
+-- a window asks after a restart.
+local function check_versions()
+	if versions_busy then
+		return
+	end
+	local panes = version_panes()
+	local asked = tern.json.encode(panes)
+	local request = tern.kv.get(VERSIONS_REQUEST_KEY)
+	local requested = type(request) == "number" and request > versions_request
+	if requested then
+		versions_request = request :: number
+	end
+	if asked ~= versions_asked or requested or tern.now() - versions_at >= VERSIONS_MS then
+		versions_asked = asked
+		run_versions(panes)
 	end
 end
 
@@ -559,6 +783,7 @@ local function step()
 		watch_at = now
 		watch_export(now)
 	end
+	check_versions()
 end
 
 local function tick()

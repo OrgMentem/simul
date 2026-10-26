@@ -10,7 +10,7 @@ local radar = {}
 -- An agent as the window half keeps it after each poll.
 export type Agent = {
 	pane: number,
-	state: string, -- "working", "waiting_input", "idle", "exited" or a newer value
+	state: string, -- "working", "waiting_input", "idle", "exited", "parked" or a newer value
 	name: string,
 	project: string,
 	cwd: string,
@@ -24,6 +24,9 @@ export type Agent = {
 	-- The user dismissed it during this spell: it is out of the queue until its
 	-- state changes.
 	dismissed: boolean?,
+	-- This idle spell began when Agent Radar restarted it: omp's start is not a
+	-- finished turn.
+	restarted: boolean?,
 	last_message: string?,
 	-- The focused pane of this window: the user can see it.
 	focused: boolean,
@@ -36,7 +39,39 @@ export type Agent = {
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.
 	cache: cache.Facts?,
+	-- How the omp behind it runs (its process, version and session file), from
+	-- the host half; nil for an agent that is not a local omp.
+	launch: Launch?,
+	-- The newest omp installed, when the host half could ask it.
+	latest: string?,
+	-- The daemon's id of a parked agent's pane, which brings it back to a tab.
+	daemon: number?,
 }
+
+-- How an omp agent runs, from `tern process` on its pane: what the host half
+-- stores per pane (`versions` in `tern.kv`) and what a restart needs.
+export type Launch = {
+	-- The omp process, the pane's foreground process.
+	pid: number,
+	-- The omp version it runs, when known, and how that is known: "process"
+	-- (its executable's name: Tern's managed omp names each build by its
+	-- version) or "transcript" (the newest build stamp in its session file).
+	version: string?,
+	via: string?,
+	-- The command line it was started with, and its working directory.
+	argv: { string },
+	cwd: string,
+	-- The shell omp runs in and the shell's directory; nil when omp is the
+	-- pane's own program, which leaves no prompt to start a new omp from.
+	shell: number?,
+	shell_cwd: string?,
+	-- The session file Tern links to the pane; nil when it names none.
+	file: string?,
+}
+
+-- What the host half stores as `versions`: the newest omp installed, the
+-- binary that says so, and the launch of each local omp pane by its window id.
+export type Versions = { latest: string?, bin: string?, panes: { [number]: Launch } }
 
 -- omp's context meter: `value` is 0 to 1; `title` is omp's own tooltip.
 export type Context = { value: number, label: string?, title: string? }
@@ -46,9 +81,10 @@ export type Context = { value: number, label: string?, title: string? }
 -- have a different id in each window, so an entry also records when a window
 -- last listed it (`seen`) and is dropped only once no window has for a while.
 -- `from` is the state before this one; `looked` is set once a window has had
--- the pane focused during this spell; `dismissed` once the user dismissed it.
+-- the pane focused during this spell; `dismissed` once the user dismissed it;
+-- `restarted` when the spell is the idle that follows a restart.
 export type Since = {
-	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean?, dismissed: boolean? },
+	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean?, dismissed: boolean?, restarted: boolean? },
 }
 
 -- How often a listed pane's `seen` is renewed, and how long an unlisted entry
@@ -58,8 +94,10 @@ local KEEP_UNSEEN = 120
 
 export type Counts = { working: number, waiting: number, idle: number }
 
--- Sort rank per state; unknown states sort after these.
-local RANK: { [string]: number } = { waiting_input = 1, working = 2, idle = 3, exited = 4 }
+-- Sort rank per state; unknown states sort after these. "parked" is an omp
+-- whose pane is in no tab (the host half finds it; Tern's agent list does not
+-- name it): it goes last, out of the queue and the counts.
+local RANK: { [string]: number } = { waiting_input = 1, working = 2, idle = 3, exited = 4, parked = 5 }
 
 -- The programs of the agents Tern itself knows: omp, and the CLIs it opens as
 -- chats. One of them as a pane's program makes the pane an agent even before
@@ -112,6 +150,7 @@ function radar.since(raw: any): Since
 				from = if type(entry.from) == "string" then entry.from else nil,
 				looked = if entry.looked == true then true else nil,
 				dismissed = if entry.dismissed == true then true else nil,
+				restarted = if entry.restarted == true then true else nil,
 			}
 		end
 	end
@@ -144,6 +183,7 @@ function radar.track(
 					from = entry.from,
 					looked = if looked then true else nil,
 					dismissed = entry.dismissed,
+					restarted = entry.restarted,
 				}
 				changed = true
 			else
@@ -192,6 +232,54 @@ function radar.dismiss(since: Since, pane: number): Since
 	marked.dismissed = true
 	out[key] = marked
 	return out
+end
+
+-- The restarts not yet settled, keyed by `tostring(pane)` as `tern.kv` holds
+-- them: when (`os.time()`) each began, and when its restart reported success.
+export type Restarts = { [string]: { began: number, done: number? } }
+
+function radar.restarts(raw: any): Restarts
+	local out: Restarts = {}
+	if type(raw) == "table" then
+		for key, mark in raw do
+			if type(key) == "string" and type(mark) == "table" and type(mark.began) == "number" then
+				out[key] = { began = mark.began, done = if type(mark.done) == "number" then mark.done else nil }
+			end
+		end
+	end
+	return out
+end
+
+-- Marks every idle spell of a pane while its restart is pending
+-- (`restarted`), so a restart is never a finished turn: not omp's start after
+-- it, and not Tern's alert for the old omp's exit when the pane stays idle
+-- throughout. A restart settles once a spell that began after it is idle, or
+-- `grace` seconds after it reported success; one older than `keep` seconds is
+-- dropped. Returns the new map, the restarts left, and whether either changed.
+function radar.settle_restarts(since: Since, restarts: Restarts, now: number, keep: number, grace: number): (Since, Restarts, boolean)
+	local out = since
+	local left: Restarts = {}
+	local changed = false
+	for key, mark in restarts do
+		local entry = out[key]
+		local idle = entry ~= nil and entry.state == "idle"
+		if idle and entry.restarted ~= true then
+			if out == since then
+				out = table.clone(since)
+			end
+			local marked = table.clone(entry)
+			marked.restarted = true
+			out[key] = marked
+			changed = true
+		end
+		local settled = (idle and entry.at >= mark.began) or (mark.done ~= nil and now - mark.done > grace)
+		if settled or now - mark.began > keep then
+			changed = true
+		else
+			left[key] = mark
+		end
+	end
+	return out, left, changed
 end
 
 -- The recently focused agents, newest first: `pane` moves to the front, panes
@@ -296,9 +384,10 @@ end
 
 -- A finished turn nobody has looked at yet: the agent is idle, was working
 -- before, and no window has had its pane focused since (or Tern's own alert
--- for it still stands). The pane in front of the user is never unseen.
+-- for it still stands). The pane in front of the user is never unseen, and
+-- neither is the idle after a restart.
 function radar.unseen(agent: Agent): boolean
-	if agent.state ~= "idle" or agent.focused then
+	if agent.state ~= "idle" or agent.focused or agent.restarted then
 		return false
 	end
 	return agent.alert or (agent.from == "working" and agent.looked ~= true)
@@ -317,7 +406,7 @@ local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, 
 -- stays so while the user looks at it, and ends when the agent works again or
 -- exits, or its pane closes.
 function radar.finished(agent: Agent): boolean
-	return agent.state == "idle" and (agent.from == "working" or agent.alert)
+	return agent.state == "idle" and agent.restarted ~= true and (agent.from == "working" or agent.alert)
 end
 
 -- Whether an agent needs the user: it waits for input, or it finished a turn
@@ -554,6 +643,8 @@ function radar.group(state: string): string
 		return "Idle"
 	elseif state == "exited" then
 		return "Exited"
+	elseif state == "parked" then
+		return "Parked"
 	end
 	return "Other"
 end
@@ -667,6 +758,81 @@ function radar.clip(text: string, max: number): string
 	end
 	local cut = utf8.offset(line, max) or (#line + 1)
 	return string.sub(line, 1, cut - 1) .. "…"
+end
+
+-- `text` without the markdown marks that read as noise on one line: headings,
+-- quote and list markers, bold, inline code, and links (their text stays).
+-- Single `*` and `_` stay: they also appear in plain text and identifiers.
+function radar.plain(text: string): string
+	local lines: { string } = {}
+	for _, line in string.split(text, "\n") do
+		line = string.gsub(line, "^%s*#+%s+", "")
+		line = string.gsub(line, "^%s*>%s?", "")
+		line = string.gsub(line, "^%s*[%-%*+]%s+", "")
+		table.insert(lines, line)
+	end
+	local out = table.concat(lines, "\n")
+	out = string.gsub(out, "%*%*", "")
+	out = string.gsub(out, "__([^_\n]+)__", "%1")
+	out = string.gsub(out, "`+", "")
+	out = string.gsub(out, "%[([^%]\n]+)%]%([^%)\n]*%)", "%1")
+	return out
+end
+
+-- When an agent's state began, for the roster's time and the queue's order.
+-- `since` is when the windows first listed it in that state; with no `from`
+-- that is only when Agent Radar first saw it (after a Tern or plugin start),
+-- not when the state began. For an idle, waiting or parked agent the
+-- transcript knows better: `written` is when its newest turn was written, the
+-- moment it stopped. A later `written` is a turn after `since` and changes
+-- nothing.
+function radar.state_began(since: number, from: string?, state: string, written: number?): number
+	if from == nil and written ~= nil and written < since and (state == "idle" or state == "waiting_input" or state == "parked") then
+		return written
+	end
+	return since
+end
+
+-- The omp panes in no tab, from a decoded `tern inspect --json`, by the
+-- daemon's id: a pane none of the sessions' tabs holds is parked (in a deck,
+-- or left when its tab or session closed) and still runs. Only panes with an
+-- omp session file count, so a parked shell or plugin block is left out.
+export type Parked = { title: string, cwd: string, file: string }
+function radar.parked_panes(info: any): { [number]: Parked }
+	local out: { [number]: Parked } = {}
+	if type(info) ~= "table" or type(info.panes) ~= "table" or type(info.sessions) ~= "table" then
+		return out
+	end
+	local in_tab: { [number]: boolean } = {}
+	for _, session in info.sessions do
+		if type(session) == "table" and type(session.tabs) == "table" then
+			for _, tab in session.tabs do
+				if type(tab) == "table" and type(tab.blocks) == "table" then
+					for _, block in tab.blocks do
+						if type(block) == "table" and type(block.id) == "number" then
+							in_tab[block.id] = true
+						end
+					end
+				end
+			end
+		end
+	end
+	for _, pane in info.panes do
+		if
+			type(pane) == "table"
+			and type(pane.pane) == "number"
+			and not in_tab[pane.pane]
+			and type(pane.omp_session_file) == "string"
+			and pane.omp_session_file ~= ""
+		then
+			out[pane.pane] = {
+				title = if type(pane.title) == "string" then pane.title else "",
+				cwd = if type(pane.cwd) == "string" then pane.cwd else "",
+				file = pane.omp_session_file,
+			}
+		end
+	end
+	return out
 end
 
 -- `path` with the home directory written `~`.
@@ -940,6 +1106,373 @@ function radar.daemon_panes(daemon: { number }): { [number]: number }
 		out[window] = nil
 	end
 	return out
+end
+
+-- omp versions and restarts
+
+-- The version in an executable's name, when the whole name is one: Tern's
+-- managed omp keeps each build as `omp/versions/18.12.6`, so its processes are
+-- named `18.12.6`. Nil for any other name (`omp`, `bun`, `python3.12`).
+function radar.build_name(name: any): string?
+	if type(name) ~= "string" then
+		return nil
+	end
+	return string.match(name, "^v?(%d+%.%d+%.%d+[%w%.%-]*)$")
+end
+
+-- The version `omp --version` prints (`omp/18.12.6`), else nil.
+function radar.version_line(text: any): string?
+	if type(text) ~= "string" then
+		return nil
+	end
+	return string.match(text, "omp/(%d+%.%d+%.%d+[%w%.%-]*)")
+end
+
+-- -1, 0 or 1 as version `a` is older than, the same as or newer than `b`. The
+-- three numbers decide; with the same numbers a pre-release (`18.13.0-rc.1`)
+-- is older than the release.
+function radar.version_compare(a: string, b: string): number
+	local a1, a2, a3, arest = string.match(a, "^(%d+)%.(%d+)%.(%d+)(.*)$")
+	local b1, b2, b3, brest = string.match(b, "^(%d+)%.(%d+)%.(%d+)(.*)$")
+	if a1 == nil or b1 == nil then
+		return if a == b then 0 elseif a < b then -1 else 1
+	end
+	local na = { tonumber(a1) :: number, tonumber(a2) :: number, tonumber(a3) :: number }
+	local nb = { tonumber(b1) :: number, tonumber(b2) :: number, tonumber(b3) :: number }
+	for i = 1, 3 do
+		if na[i] ~= nb[i] then
+			return if na[i] < nb[i] then -1 else 1
+		end
+	end
+	if arest == brest then
+		return 0
+	elseif arest == "" then
+		return 1
+	elseif brest == "" then
+		return -1
+	end
+	return if (arest :: string) < (brest :: string) then -1 else 1
+end
+
+-- The launch of the omp in a pane, from a decoded `tern process --json`
+-- (`foreground` and `child` hold `pid`, `name`, `argv` and `cwd`), the session
+-- file Tern links to the pane and the newest build stamp in that file. Nil
+-- when the pane's foreground process is not omp (omp exited, or the shell runs
+-- something else).
+function radar.launch(info: any, file: string?, stamped: string?): Launch?
+	if type(info) ~= "table" or type(info.foreground) ~= "table" then
+		return nil
+	end
+	local fg = info.foreground
+	if type(fg.pid) ~= "number" or type(fg.argv) ~= "table" or type(fg.argv[1]) ~= "string" then
+		return nil
+	end
+	local argv: { string } = {}
+	for _, arg in fg.argv do
+		if type(arg) ~= "string" then
+			return nil
+		end
+		table.insert(argv, arg)
+	end
+	local from_name = radar.build_name(fg.name)
+	local command = basename(argv[1])
+	if from_name == nil and command ~= "omp" and radar.build_name(command) == nil then
+		return nil
+	end
+	local version, via = from_name, if from_name ~= nil then "process" else nil
+	if version == nil and stamped ~= nil then
+		version, via = stamped, "transcript"
+	end
+	local child = info.child
+	local shell: number? = nil
+	local shell_cwd: string? = nil
+	if type(child) == "table" and type(child.pid) == "number" and child.pid ~= fg.pid then
+		shell = child.pid
+		shell_cwd = if type(child.cwd) == "string" then child.cwd else nil
+	end
+	return {
+		pid = fg.pid,
+		version = version,
+		via = via,
+		argv = argv,
+		cwd = if type(fg.cwd) == "string" then fg.cwd else "",
+		shell = shell,
+		shell_cwd = shell_cwd,
+		file = if file ~= nil and file ~= "" then file else nil,
+	}
+end
+
+-- `versions` as `tern.kv` holds it: the complete entries only, keyed by pane.
+function radar.versions(raw: any): Versions
+	local out: Versions = { panes = {} }
+	if type(raw) ~= "table" then
+		return out
+	end
+	out.latest = if type(raw.latest) == "string" then raw.latest else nil
+	out.bin = if type(raw.bin) == "string" then raw.bin else nil
+	if type(raw.panes) == "table" then
+		for key, entry in raw.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and type(entry) == "table" and type(entry.pid) == "number" and type(entry.argv) == "table" then
+				local argv: { string } = {}
+				local whole = true
+				for _, arg in entry.argv do
+					if type(arg) ~= "string" then
+						whole = false
+						break
+					end
+					table.insert(argv, arg)
+				end
+				if whole and #argv > 0 then
+					out.panes[pane] = {
+						pid = entry.pid,
+						version = if type(entry.version) == "string" then entry.version else nil,
+						via = if type(entry.via) == "string" then entry.via else nil,
+						argv = argv,
+						cwd = if type(entry.cwd) == "string" then entry.cwd else "",
+						shell = if type(entry.shell) == "number" then entry.shell else nil,
+						shell_cwd = if type(entry.shell_cwd) == "string" then entry.shell_cwd else nil,
+						file = if type(entry.file) == "string" and entry.file ~= "" then entry.file else nil,
+					}
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- omp's launch flags, from `packages/coding-agent/src/cli/flag-tables.ts`
+-- (omp 18.12.6): the flags that take a value whatever follows, the optional-
+-- value ones, the one that yields to a flag-looking successor, and the ones
+-- that never take a value. A long flag in none of them may be an extension's,
+-- which takes a successor that does not start with "-".
+local STRING_VALUE_FLAGS: { [string]: boolean } = {}
+for _, flag in {
+	"--cwd", "--config", "--add-dir", "--mode", "--fork", "--provider", "--model", "--smol", "--slow",
+	"--goal", "--plan", "--prewalk-into", "--plan-yolo-into", "--max-time", "--service-tier", "--api-key",
+	"--system-prompt", "--system-prompt-template", "--append-system-prompt", "--provider-session-id",
+	"--prompt-cache-key", "--session-dir", "--models", "--tools", "--thinking", "--export", "--hook",
+	"--extension", "-e", "--trusted-extension", "--plugin-dir", "--skills", "--approval-mode",
+} do
+	STRING_VALUE_FLAGS[flag] = true
+end
+local OPTIONAL_VALUE_FLAGS: { [string]: boolean } = { ["--resume"] = true, ["-r"] = true, ["--restore"] = true, ["--session"] = true }
+local SHADOWABLE_FLAGS: { [string]: boolean } = { ["--plan"] = true }
+local VALUELESS_FLAGS: { [string]: boolean } = {}
+for _, flag in {
+	"--help", "--version", "--allow-home", "--continue", "--from-claude", "--from-codex", "--no-session",
+	"--no-tools", "--no-lsp", "--no-pty", "--hide-thinking", "--advisor", "--external-thinking", "--prewalk",
+	"--no-prewalk", "--plan-yolo", "--print", "--print-thoughts", "--no-extensions", "--no-skills",
+	"--no-rules", "--no-title", "--no-ui", "--auto-approve", "--yolo",
+} do
+	VALUELESS_FLAGS[flag] = true
+end
+-- The selectors a relaunch drops: it resumes its own session instead.
+local ONE_SHOT_FLAGS: { [string]: boolean } = {}
+for _, flag in { "--resume", "-r", "--restore", "--session", "--continue", "-c", "--fork", "--from-claude", "--from-codex", "--goal" } do
+	ONE_SHOT_FLAGS[flag] = true
+end
+
+-- Whether launch flag `flag` takes the next argument `next` as its value
+-- (omp's `flagConsumesValue`).
+local function consumes_value(flag: string, next: string?): boolean
+	if string.sub(flag, 1, 2) == "--" and string.find(flag, "=", 1, true) then
+		return false
+	end
+	if next == nil then
+		return false
+	end
+	if STRING_VALUE_FLAGS[flag] then
+		return true
+	end
+	local value_like = string.sub(next, 1, 1) ~= "-"
+	if SHADOWABLE_FLAGS[flag] then
+		return value_like
+	end
+	if OPTIONAL_VALUE_FLAGS[flag] then
+		return value_like and next ~= ""
+	end
+	if string.sub(flag, 1, 2) == "--" and not VALUELESS_FLAGS[flag] then
+		return value_like
+	end
+	return false
+end
+
+-- omp's launch arguments (after the program) as a relaunch of the same session
+-- keeps them, like omp's own `/restart` (`restartArgv`): every flag stays with
+-- its value; the session selectors go, and so do positionals (the first
+-- prompt, `@file` arguments), which are already in the transcript. Everything
+-- after `--` is prompt text.
+function radar.restart_argv(args: { string }): { string }
+	local kept: { string } = {}
+	local i = 1
+	while i <= #args do
+		local arg = args[i]
+		if arg == "--" then
+			break
+		end
+		if string.sub(arg, 1, 1) == "-" then
+			local takes = consumes_value(arg, args[i + 1])
+			local flag = if string.sub(arg, 1, 2) == "--" then (string.match(arg, "^([^=]*)") :: string) else arg
+			if ONE_SHOT_FLAGS[flag] then
+				if takes then
+					i += 1
+				end
+			else
+				table.insert(kept, arg)
+				if takes then
+					i += 1
+					table.insert(kept, args[i])
+				end
+			end
+		end
+		i += 1
+	end
+	return kept
+end
+
+-- `word` as one shell word: as it is when it holds only safe characters, else
+-- in single quotes. Both POSIX shells and fish read the result the same way.
+function radar.shell_quote(word: string): string
+	if word ~= "" and string.match(word, "^[%w%-%._/=:@,+%%]+$") then
+		return word
+	end
+	return "'" .. string.gsub(word, "'", "'\\''") .. "'"
+end
+
+-- The command line that starts `launch` again on the newest omp and resumes
+-- its session, typed at the prompt of the shell it ran in. A bare program name
+-- (`omp`) is typed as it was, so the shell finds omp the way it did at launch;
+-- a path (an old build started by its path) is replaced by `bin`, the newest
+-- omp. When omp moved to another directory than its shell's (`/move`), the
+-- line changes to it first. Nil without a shell or a session file.
+function radar.restart_line(launch: Launch, bin: string?): string?
+	if launch.shell == nil or launch.file == nil then
+		return nil
+	end
+	local program = launch.argv[1]
+	if string.find(program, "/", 1, true) or string.find(program, "\\", 1, true) then
+		program = bin or "omp"
+	end
+	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
+	local words: { string } = { radar.shell_quote(program) }
+	for _, arg in radar.restart_argv(args) do
+		table.insert(words, radar.shell_quote(arg))
+	end
+	table.insert(words, "--resume")
+	table.insert(words, radar.shell_quote(launch.file :: string))
+	local line = table.concat(words, " ")
+	if launch.cwd ~= "" and launch.shell_cwd ~= nil and launch.cwd ~= launch.shell_cwd then
+		line = "cd -- " .. radar.shell_quote(launch.cwd) .. " && " .. line
+	end
+	return line
+end
+
+-- The command that starts `launch` again on the newest omp and resumes its
+-- session in a new pane, for an omp that is its pane's own program (no shell
+-- to type into). Tern starts it without the user's shell setup, so the program
+-- is `bin`, the newest omp, by its path; a bare name stays only when `bin` is
+-- unknown. Nil without a session file.
+function radar.restart_command(launch: Launch, bin: string?): { string }?
+	if launch.file == nil then
+		return nil
+	end
+	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
+	local out: { string } = { bin or launch.argv[1] }
+	for _, arg in radar.restart_argv(args) do
+		table.insert(out, arg)
+	end
+	table.insert(out, "--resume")
+	table.insert(out, launch.file :: string)
+	return out
+end
+
+-- Whether an agent runs an older omp than the newest installed.
+function radar.outdated(agent: Agent): boolean
+	local launch = agent.launch
+	return launch ~= nil and launch.version ~= nil and agent.latest ~= nil
+		and radar.version_compare(launch.version :: string, agent.latest :: string) < 0
+end
+
+-- Why an agent cannot be restarted now, or nil when it can: only an idle omp
+-- with a session file to resume is restarted, in its shell or, when omp is the
+-- pane's own program, in a new pane in its place. A working agent would lose
+-- its turn, and a waiting one its question.
+function radar.restart_blocker(agent: Agent): string?
+	local launch = agent.launch
+	if launch == nil then
+		return "not a local omp"
+	elseif agent.state == "working" then
+		return "working"
+	elseif agent.state == "waiting_input" then
+		return "waiting for input"
+	elseif agent.state == "parked" then
+		return "it is parked: bring it back to a tab first"
+	elseif agent.state ~= "idle" then
+		return agent.state
+	elseif launch.file == nil then
+		return "Tern names no session file for it"
+	end
+	return nil
+end
+
+-- The agents that run an older omp (`outdated`), and those of them that can be
+-- restarted now, in roster order.
+function radar.restart_plan(agents: { Agent }): ({ Agent }, { Agent })
+	local outdated: { Agent } = {}
+	local ready: { Agent } = {}
+	for _, agent in agents do
+		if radar.outdated(agent) then
+			table.insert(outdated, agent)
+			if radar.restart_blocker(agent) == nil then
+				table.insert(ready, agent)
+			end
+		end
+	end
+	return outdated, ready
+end
+
+-- The restart row's hint when none of the `outdated` agents can restart now:
+-- the reason, when it is not only that they work or wait for input.
+function radar.restart_wait_hint(outdated: { Agent }): string
+	local other: string? = nil
+	for _, agent in outdated do
+		local blocker = radar.restart_blocker(agent)
+		if blocker ~= nil and blocker ~= "working" and blocker ~= "waiting for input" then
+			other = blocker
+			break
+		end
+	end
+	if other == nil then
+		return "None is idle. Agents that work or wait for input are not restarted."
+	elseif #outdated == 1 then
+		return "It cannot restart now: " .. other .. "."
+	end
+	return "None can restart now. Hover an amber version badge to see why."
+end
+
+-- The toast after a restart: how many agents run the newest omp again, and
+-- what failed (the agent's name and the reason), or nil when nothing did.
+function radar.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?): (string, string?)
+	local target = if latest ~= nil then "omp " .. latest else "the newest omp"
+	local text: string
+	if #failed == 0 then
+		text = if #done == 1
+			then string.format("%s restarted on %s", done[1], target)
+			else string.format("%d agents restarted on %s", #done, target)
+	elseif #done == 0 then
+		text = if #failed == 1 then string.format("Could not restart %s", failed[1].name) else string.format("Could not restart %d agents", #failed)
+	else
+		text = string.format("%d of %d agents restarted on %s", #done, #done + #failed, target)
+	end
+	if #failed == 0 then
+		return text, nil
+	end
+	local parts: { string } = {}
+	for _, item in failed do
+		table.insert(parts, item.name .. ": " .. item.reason)
+	end
+	return text, table.concat(parts, "; ")
 end
 
 return radar

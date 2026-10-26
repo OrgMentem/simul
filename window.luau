@@ -9,8 +9,8 @@
 --     transcripts; see `host.luau`) and the export of the queue.
 -- A notice, from the event or the poll, shows in one window only: the window
 -- that wins the claim in `tern.kv` (see `claim`) toasts it and plays the sound.
--- The poll also keeps the Agent Radar canvas (the roster, or its settings) up
--- to date.
+-- The poll also stores the roster (or its settings) in `tern.kv` (`roster`)
+-- for the roster block, which the host half draws (see `roster.luau`).
 -- Commands: "Show Agent Radar" opens the roster, "Jump to next agent that needs
 -- you" (cmd+alt+j) goes to the next agent in the queue (see `radar.attention`)
 -- and cycles, "Jump to the agent that needs you most" (ctrl+cmd+alt+j, which
@@ -30,9 +30,18 @@ local ID = tern.plugin.id
 local OPEN = "plugin." .. ID .. ".open"
 local WAITING = "plugin." .. ID .. ".next-waiting"
 local TITLE = "Agent Radar"
-local ABOUT = "Every agent in Tern with its project, its state, how long it has been in that state "
-	.. "and, for omp, its model and context use, and Agent Radar's settings. Clicking a row opens that "
-	.. "agent; clicking a setting changes it. Agent Radar only reads agent state; it never types into an agent."
+-- The roster block (`roster.luau`) and the `tern.kv` keys it shares: the
+-- roster this window builds, the open rosters, and the clicks on them, with
+-- the last click a window acted on.
+local ROSTER_KIND = ID .. ".roster"
+local ROSTER_DATA_KEY = "roster"
+local ROSTER_BLOCKS_KEY = "roster_blocks"
+local ROSTER_ACTION_KEY = "roster_action"
+local ROSTER_HANDLED_KEY = "roster_handled"
+-- How often a window looks for a click on a roster, in milliseconds, and how
+-- old a click may be and still count, in seconds.
+local ACTION_MS = 150
+local ACTION_MAX_AGE_S = 10
 local POLL_MS = 1000
 local SINCE_KEY = "since"
 local SETTINGS_KEY = "settings"
@@ -61,6 +70,26 @@ local CACHE_KEY = "cache"
 local OMP_KEY = "omp"
 local LEASE_KEY = "export_lease"
 local IDS_KEY = "ids"
+local VERSIONS_KEY = "versions"
+local VERSIONS_REQUEST_KEY = "versions_request"
+-- The omp panes in no tab (see `radar.parked_panes`), and how long one a
+-- window brought back stays out of the roster's Parked group: the host half
+-- looks again within ten seconds.
+local PARKED_KEY = "parked"
+local UNPARK_HIDE_S = 20
+-- The restarts not yet settled, by pane (see `radar.settle_restarts`): how
+-- long one may take to settle, and how long after a restart reported success
+-- its pane still counts as restarting, in seconds.
+local RESTARTS_KEY = "restarts"
+local RESTART_SETTLE_S = 120
+local RESTART_GRACE_S = 10
+-- How long one restart may take (omp's exit, the shell's prompt, the typing),
+-- and how long the restart row stays armed after its first click, in seconds.
+local RESTART_TIMEOUT_MS = 40000
+local ARM_S = 5
+-- `role` of the restart row: a button while idle agents can restart, else text.
+local RESTART_ROLE = "agent-radar.restart"
+local RESTART_WAIT_ROLE = "agent-radar.restart-wait"
 -- How long `tern focus` may take before it is stopped.
 local FOCUS_TIMEOUT_MS = 5000
 -- `role` of a roster row; radar.css styles it as a button. A row whose context
@@ -126,8 +155,11 @@ local contexts: { [number]: { context: radar.Context?, at: number } } = {}
 local OWNER = string.format("%x.%x.%x", os.time(), math.floor(tern.now() * 1000), math.random(0, 0xffffff))
 -- Whether a failed sound was logged, so it logs once.
 local sound_warned = false
--- The encoded view each owned canvas shows now, by pane.
-local shown: { [number]: string } = {}
+-- The encoded roster this window stored last.
+local published_roster = ""
+-- The number of the last roster click this window saw; clicks from before it
+-- loaded never count.
+local seen_action = -1
 -- The status line segments, built by `poll` so the 4 ms formatter only returns
 -- them, and their encoding, to refresh the status line only on a change.
 local segments: { StatusSegment }? = nil
@@ -139,6 +171,14 @@ local last_error: string? = nil
 local toasted_error: string? = nil
 -- tern.now() of the last poll.
 local last_poll = -math.huge
+-- The newest omp binary, as the host half last found it (`versions`).
+local versions_bin: string? = nil
+-- The parked panes this window brought back, by the daemon's id: when.
+local unparked: { [number]: number } = {}
+-- Until when (`os.time()`) the restart row's next click restarts; 0 when unarmed.
+local restart_armed = 0
+-- The panes being restarted now: their rows say so until the restart ends.
+local restarting: { [number]: boolean } = {}
 
 -- A non-empty string, else nil (`cx.agents` reports unknown fields as tern.json.null).
 local function str(value: any): string?
@@ -232,6 +272,35 @@ local function row(agent: Agent, now: number): Node
 			table.insert(badges, { text = "cache cold", tone = "neutral", title = cache.describe(state) .. " · " .. cache.basis(agent.cache) })
 		end
 	end
+	if agent.daemon ~= nil then
+		table.insert(badges, {
+			text = "parked",
+			tone = "neutral",
+			title = "In no tab, still running (a parked pane, or one left when its tab or session closed). Click to bring it back as the last tab of this session.",
+		})
+	end
+	local launch = agent.launch
+	if restarting[agent.pane] then
+		table.insert(badges, { text = "restarting", tone = "accent", title = "Agent Radar is starting this agent again on the newest omp" })
+	elseif launch ~= nil and launch.version ~= nil and radar.outdated(agent) then
+		-- Only an older omp gets a badge: one on every current agent says nothing.
+		local words: { string } = {}
+		for _, arg in launch.argv do
+			table.insert(words, radar.shell_quote(arg))
+		end
+		local started = "Started as: " .. radar.clip(table.concat(words, " "), 160)
+		local from = if launch.via == "transcript" then " (from its session file)" else ""
+		local version = launch.version :: string
+		local blocker = radar.restart_blocker(agent)
+		local next_step = if blocker == nil
+			then "Restart it from the row at the top, or with Restart this omp agent."
+			else "It cannot restart now: " .. blocker .. "."
+		table.insert(badges, {
+			text = "omp " .. version,
+			tone = "warning",
+			title = string.format("Runs omp %s%s; %s is installed. %s · %s", version, from, agent.latest or "?", next_step, started),
+		})
+	end
 	local ms = math.max(0, now - agent.since) * 1000
 	-- `agent` counts `age` live only while running or pending and shows a
 	-- frozen `took` otherwise. Every poll sends both again from `since`.
@@ -256,14 +325,19 @@ local function row(agent: Agent, now: number): Node
 		name = agent.name,
 		agent = if agent.project ~= "" then agent.project else nil,
 		badges = badges,
-		task = if agent.last_message then radar.clip(agent.last_message, 200) else nil,
+		task = if agent.last_message then radar.clip(radar.plain(agent.last_message), 200) else nil,
 		status = ROW_STATUS[agent.state] or "parked",
 		model = agent.model,
 		stats = stats,
 		title = radar.tilde(agent.cwd, HOME),
-		-- Pane ids can differ between windows and the canvas is shared, so the
-		-- click also carries the directory to check the pane against.
-		actions = { click = "open=" .. tostring(agent.pane) .. "\t" .. agent.cwd },
+		-- Pane ids can differ between windows and the roster is shared, so the
+		-- click also carries the directory to check the pane against. A parked
+		-- agent's click carries the daemon's id, which brings it back.
+		actions = {
+			click = if agent.daemon ~= nil
+				then "unpark=" .. tostring(agent.daemon)
+				else "open=" .. tostring(agent.pane) .. "\t" .. agent.cwd,
+		},
 	})
 end
 
@@ -277,14 +351,52 @@ local function empty(): Node
 	})
 end
 
+-- The row over the roster while any agent runs an older omp: how many, and a
+-- click that restarts the idle ones. The first click arms it for ARM_S
+-- seconds; the second restarts. Working and waiting agents are left alone.
+local function restart_row(now: number): Node?
+	local outdated, ready = radar.restart_plan(agents)
+	if #outdated == 0 then
+		return nil
+	end
+	local latest = outdated[1].latest or "?"
+	local label = if #outdated == 1
+		then string.format("1 agent runs an older omp than %s", latest)
+		else string.format("%d agents run an older omp than %s", #outdated, latest)
+	if #ready == 0 then
+		return tern.ui.node("row", { key = "restart", role = RESTART_WAIT_ROLE, gap = "md" }, {
+			tern.ui.node("col", { grow = 1, gap = "none" }, {
+				tern.ui.text({ tern.ui.span(label) }),
+				tern.ui.text({ tern.ui.span(radar.restart_wait_hint(outdated), "muted") }),
+			}),
+		})
+	end
+	local armed = now < restart_armed
+	local count = if #ready == 1 then "1 idle agent" else string.format("%d idle agents", #ready)
+	local hint = if armed
+		then string.format("Click again to stop %s and resume each on omp %s.", count, latest)
+		else string.format("Click to restart %s on omp %s. Each resumes its session in its pane.", count, latest)
+	return tern.ui.node("row", { key = "restart", role = RESTART_ROLE, gap = "md", actions = { click = "restart=all" } }, {
+		tern.ui.node("col", { grow = 1, gap = "none" }, {
+			tern.ui.text({ tern.ui.span(label) }),
+			tern.ui.text({ tern.ui.span(hint, "muted") }),
+		}),
+		tern.ui.badge(if armed then "Confirm" else "Restart", if armed then "warning" else "accent"),
+	})
+end
+
 -- The agents in roster order, with a labeled rule over each state's group:
--- "Waiting for input · 2".
+-- "Waiting for input · 2", under the restart row when one shows.
 local function roster(): Node
 	if #agents == 0 then
 		return empty()
 	end
 	local now = os.time()
 	local rows: { Node } = {}
+	local banner = restart_row(now)
+	if banner then
+		table.insert(rows, banner)
+	end
 	local i = 1
 	while i <= #agents do
 		local state = agents[i].state
@@ -380,8 +492,8 @@ local function dock(): Node
 	return tern.ui.node("row", { gap = "sm" }, parts)
 end
 
--- The canvas header: the waiting count while any agent waits.
-local function canvas_title(): string
+-- The roster's tab title: the waiting count while any agent waits.
+local function roster_title(): string
 	return if counts.waiting > 0 then string.format("%s · %d waiting", TITLE, counts.waiting) else TITLE
 end
 
@@ -389,34 +501,34 @@ local function view(): Node
 	return if mode == "settings" then settings_view() else roster()
 end
 
--- Canvases this plugin owns (normally one; a second window could open another).
-local function canvases(cx: WindowCx): { number }
+-- The daemon's id of each open roster block (`roster_blocks`, which the host
+-- half keeps).
+local function roster_blocks(): { number }
+	local ok, raw = pcall(tern.kv.get, ROSTER_BLOCKS_KEY)
 	local out: { number } = {}
-	for _, canvas in cx.canvas:list() do
-		if canvas.owner == ID then
-			table.insert(out, canvas.pane)
+	if ok and type(raw) == "table" and type(raw.panes) == "table" then
+		for _, pane in raw.panes do
+			if type(pane) == "number" then
+				table.insert(out, pane)
+			end
 		end
 	end
 	return out
 end
 
-local function update_canvases(cx: WindowCx)
-	local panes = canvases(cx)
-	if #panes == 0 then
-		table.clear(shown)
+-- Stores the roster for the roster blocks when it changed, while one is open
+-- (or `force`, for a roster that is opening).
+local function update_roster(_cx: WindowCx?, force: boolean?)
+	if not force and #roster_blocks() == 0 then
+		published_roster = ""
 		return
 	end
-	local main, bar = view(), dock()
-	local title = canvas_title()
+	local main, bar, title = view(), dock(), roster_title()
 	local encoded = tern.json.encode({ title, main, bar })
-	local live: { [number]: string } = {}
-	for _, pane in panes do
-		if shown[pane] ~= encoded then
-			cx.canvas:set(pane, { title = title, view = main, dock = bar })
-		end
-		live[pane] = encoded
+	if encoded ~= published_roster then
+		published_roster = encoded
+		tern.kv.set(ROSTER_DATA_KEY, { at = tern.now(), title = title, main = main, dock = bar })
 	end
-	shown = live
 end
 
 -- Status line
@@ -534,7 +646,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent })
 	local started = tern.now()
 	local live: { [number]: boolean } = {}
 	for _, agent in list do
-		if agent.state ~= "exited" then
+		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
 			local held = contexts[agent.pane]
 			if (held == nil or started - held.at >= CONTEXT_EVERY_MS) and tern.now() - started < CONTEXT_BUDGET_MS then
@@ -607,10 +719,61 @@ local function make_agent(
 	}
 end
 
+-- The omp agents in no tab, as the host half stored them (`parked`), and the
+-- daemon's id of each by the window's id. Tern's agent list names a pane
+-- parked in the session this window shows (as idle or working) but not one
+-- elsewhere: the first come back here as the ids, which `poll` marks parked;
+-- the others as agents of their own. One this window just brought back is
+-- left out (the host half looks again within seconds). They are this
+-- machine's panes: the host half sees only those.
+local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: number })
+	local out: { Agent } = {}
+	local ids: { [number]: number } = {}
+	local ok, raw = pcall(tern.kv.get, PARKED_KEY)
+	if not ok or type(raw) ~= "table" or type(raw.panes) ~= "table" then
+		return out, ids
+	end
+	local listed: { [number]: boolean } = {}
+	for _, item in rows do
+		listed[item.pane] = true
+	end
+	local now = os.time()
+	for daemon, at in unparked do
+		if now - at >= UNPARK_HIDE_S then
+			unparked[daemon] = nil
+		end
+	end
+	for key, entry in raw.panes do
+		local pane = tonumber(key)
+		if pane ~= nil and type(entry) == "table" and type(entry.daemon) == "number" and unparked[entry.daemon] == nil then
+			ids[pane] = entry.daemon
+			if not listed[pane] then
+				local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
+				local project = project_of(cwd, true)
+				local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
+				table.insert(out, {
+					pane = pane,
+					state = "parked",
+					name = radar.name(title, "omp", project, pane),
+					project = project,
+					cwd = cwd,
+					program = "omp",
+					since = now,
+					focused = false,
+					alert = false,
+					daemon = entry.daemon,
+				})
+			end
+		end
+	end
+	return out, ids
+end
+
 -- The cache facts of each agent, from what the host half stored for its pane
 -- and the sourced rules (`cache.facts`). Only this machine's panes are looked
 -- up: a remote pane can share its id with a local one. `ttl_override` in the
--- plugin's `tern.kv` replaces every lifetime, for trying the radar out.
+-- plugin's `tern.kv` replaces every lifetime, for trying the radar out. The
+-- transcript also corrects when an agent's state began (`radar.state_began`).
 local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 	local ok, raw = pcall(tern.kv.get, CACHE_KEY)
 	local links = cache.links(if ok then raw else nil)
@@ -618,8 +781,26 @@ local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 	local ttl = if ok_ttl and type(override) == "number" then override else nil
 	for _, agent in list do
 		if agent.state ~= "exited" then
-			local link = if locals == nil or locals[agent.pane] == true then links[agent.pane] else nil
+			local link = if locals == nil or locals[agent.pane] == true or agent.state == "parked" then links[agent.pane] else nil
+			if link ~= nil then
+				agent.since = radar.state_began(agent.since, agent.from, agent.state, link.written)
+			end
 			agent.cache = cache.facts({ program = agent.program, model = agent.model, since = agent.since }, link, ttl)
+		end
+	end
+end
+
+-- How the omp behind each local agent runs (its process, version and session
+-- file) and the newest omp, from what the host half stored (`versions`). The
+-- host keys a pane by this machine's window id, so remote panes are skipped.
+local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
+	local ok, raw = pcall(tern.kv.get, VERSIONS_KEY)
+	local found = radar.versions(if ok then raw else nil)
+	versions_bin = found.bin
+	for _, agent in list do
+		if agent.state ~= "exited" and (locals == nil or locals[agent.pane] == true or agent.state == "parked") then
+			agent.launch = found.panes[agent.pane]
+			agent.latest = found.latest
 		end
 	end
 end
@@ -630,7 +811,7 @@ end
 local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
 	local omp: { [string]: string } = {}
 	for _, agent in list do
-		if agent.program == "omp" and agent.state ~= "exited" and agent.cwd ~= "" and (locals == nil or locals[agent.pane] == true) then
+		if agent.program == "omp" and agent.state ~= "exited" and agent.state ~= "parked" and agent.cwd ~= "" and (locals == nil or locals[agent.pane] == true) then
 			omp[tostring(agent.pane)] = agent.cwd
 		end
 	end
@@ -771,16 +952,36 @@ local function poll(cx: WindowCx)
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true })
 	end
 	local times, changed = radar.track(load_since(), states, now)
+	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
+	local pending_restarts = radar.restarts(if ok_restarts then raw_restarts else nil)
+	if next(pending_restarts) ~= nil then
+		local settled, left, moved = radar.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
+		if moved then
+			times, changed = settled, true
+			tern.kv.set(RESTARTS_KEY, left)
+		end
+	end
 	if changed then
 		tern.kv.set(SINCE_KEY, times)
 	end
 
 	local list: { Agent } = {}
 	local locals = local_panes(cx)
+	local parked, parked_ids = parked_agents(rows)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
 		agent.dismissed = entry.dismissed
+		agent.restarted = entry.restarted
+		-- A listed pane in no tab: parked, unless it waits for input, which still
+		-- toasts and queues (its row brings it back all the same).
+		agent.daemon = parked_ids[item.pane]
+		if agent.daemon ~= nil and agent.state ~= "waiting_input" then
+			agent.state = "parked"
+		end
+		table.insert(list, agent)
+	end
+	for _, agent in parked do
 		table.insert(list, agent)
 	end
 	radar.sort(list)
@@ -788,6 +989,9 @@ local function poll(cx: WindowCx)
 	refresh_contexts(cx, list)
 	phase_end()
 	attach_cache(list, locals)
+	attach_versions(list, locals)
+	-- The transcript may have moved a start back (`radar.state_began`).
+	radar.sort(list)
 	report_omp(list, locals)
 	agents = list
 
@@ -818,7 +1022,7 @@ local function poll(cx: WindowCx)
 	counts = radar.count(list)
 	refresh_segments()
 	last_error = nil
-	update_canvases(cx)
+	update_roster(cx)
 	toasted_error = nil
 	phase_end()
 end
@@ -855,7 +1059,7 @@ local function safe_poll(cx: WindowCx)
 		toasted_error = message
 		cx:toast("error", "Agent Radar is not updating", message)
 	end
-	pcall(update_canvases, cx)
+	pcall(update_roster, cx)
 end
 
 -- Several drivers poll, each skipping a tick another just ran. Tern disables a
@@ -1043,39 +1247,194 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 	end
 end
 
--- Opens the roster canvas, or shows the one this plugin already has.
-local function show(cx: WindowCx)
-	poll_if_due(cx)
-	local panes = canvases(cx)
-	if #panes > 0 then
-		reveal(cx, panes[1])
-		return
+-- Closes the canvases earlier versions of Agent Radar opened for the roster:
+-- the roster block replaces them. A canvas whose id the window cut is closed
+-- through the daemon, by the daemon's id. True when there was one.
+local function close_old_canvases(cx: WindowCx): boolean
+	local found = false
+	local ok, list = pcall(function()
+		return cx.canvas:list()
+	end)
+	if not ok then
+		return false
 	end
+	for _, canvas in list do
+		if canvas.owner == ID then
+			found = true
+			local daemon, cli = daemon_pane(canvas.pane, nil)
+			if daemon ~= nil and cli ~= nil and daemon ~= canvas.pane then
+				pcall(tern.process.run, { cli, "close", tostring(daemon) }, { timeout_ms = FOCUS_TIMEOUT_MS }, function(_result: ProcessResult, _cx: any) end)
+			else
+				pcall(function()
+					cx.layout:close(canvas.pane)
+				end)
+			end
+		end
+	end
+	return found
+end
+
+-- Opens a new roster block in a new tab of the current session.
+local function open_roster(cx: WindowCx)
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
-	local main, bar, title = view(), dock(), canvas_title()
-	local pane, err = cx.canvas:open({
-		title = title,
-		about = ABOUT,
-		view = main,
-		dock = bar,
-		how = "tab",
-	})
+	local pane = cx:new_block(ROSTER_KIND, nil, "tab")
 	if pane == nil then
-		cx:toast("error", "Agent Radar could not open", err)
+		cx:toast("error", "Agent Radar could not open", "Run tern plugin list to see why.")
 		return
 	end
-	shown[pane] = tern.json.encode({ title, main, bar })
+	published_roster = ""
+	update_roster(cx, true)
 	if from ~= nil and from ~= pane then
 		back = { pane = from, session = from_session }
 	end
 end
 
--- Shows the roster or the settings in every Agent Radar canvas.
+-- Brings a pane in no tab back, by the daemon's id, as the last tab of the
+-- current session, and shows it. `cx.layout:arrange` deals a parked pane by a
+-- resolve spec (the daemon's id as text), which works where the window cut the
+-- pane's id (`unpark` and `move_to_new_tab` reject a cut id). It puts the new
+-- tab first, so the script opens a placeholder tab at the end, moves the pane
+-- into it (the first tab, now empty, closes) and closes the placeholder; with
+-- one tab only, nothing moves. A failure prints its reason on stderr.
+local UNPARK_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; pane=$2; session=$3; tabs=$4
+if [ "$tabs" -gt 1 ]; then
+  holder=$("$cli" new tab "$session" -- /bin/sleep 600) || { echo "cannot open a tab at the end" >&2; exit 2; }
+  "$cli" move "$pane" tab $((tabs + 1)) >/dev/null 2>&1; moved=$?
+  "$cli" close "$holder" >/dev/null 2>&1
+  [ "$moved" -eq 0 ] || { echo "cannot move it to the last tab" >&2; exit 3; }
+fi
+"$cli" focus "$pane" >/dev/null 2>&1 || { echo "cannot show it" >&2; exit 4; }
+]==]
+
+-- Deals the parked pane `daemon` into the current session and runs the script
+-- above; false when the deal failed (the pane stays parked).
+local function bring_back(cx: WindowCx, daemon: number, cli: string): boolean
+	local from = cx.session:focused()
+	local from_session = cx.sessions:current().id
+	local ok, tabs, err = pcall(function()
+		return cx.layout:arrange({ tabs = { { blocks = { tostring(daemon) } } }, rest = "keep" })
+	end)
+	if not ok or tabs == nil then
+		tern.log.warn("agent-radar: cannot bring back a parked pane", tostring(daemon), tostring(if ok then err else tabs))
+		return false
+	end
+	unparked[daemon] = os.time()
+	local session = cx.sessions:current()
+	local args = { "/bin/sh", "-c", UNPARK_SCRIPT, "sh", cli, tostring(daemon), session.name, tostring(session.tabs) }
+	local started, run_err = pcall(tern.process.run, args, { timeout_ms = FOCUS_TIMEOUT_MS * 2 }, function(result: ProcessResult, now_cx: WindowCx?)
+		if result.status == 0 then
+			if from ~= nil then
+				back = { pane = from, session = from_session }
+			end
+		else
+			local reason = radar.clip(result.stderr or "", 160)
+			tern.log.warn("agent-radar: a parked pane came back, but", tostring(daemon), reason)
+			if now_cx then
+				now_cx:toast("info", "It is back in a tab of this session", reason)
+			end
+		end
+	end)
+	if not started then
+		tern.log.warn("agent-radar: cannot run /bin/sh", tostring(run_err))
+	end
+	return true
+end
+
+-- A click on a parked agent's row: brings it back (see `bring_back`).
+local function unpark(cx: WindowCx, value: string)
+	local daemon = tonumber(value)
+	local ok, raw = pcall(tern.kv.get, IDS_KEY)
+	local cli = if ok and type(raw) == "table" and type(raw.cli) == "string" then raw.cli else nil
+	if daemon == nil or cli == nil then
+		cx:toast("error", "Agent Radar cannot bring it back", "The host half has not found the Tern CLI.")
+		return
+	end
+	if not bring_back(cx, daemon, cli) then
+		cx:toast("error", "Agent Radar cannot bring it back", "Tern did not deal it into a tab; see the log.")
+		return
+	end
+	update_roster(cx)
+end
+
+-- Shows a roster the window cannot see by its own id (see `radar.window_pane`)
+-- through the daemon. A parked roster has no tab to show: `tern focus` says
+-- "in no tab" and the script exits 3.
+local ROSTER_FOCUS_SCRIPT = [==[
+out=$("$1" focus "$2" 2>&1) && exit 0
+case $out in
+*"in no tab"*) exit 3 ;;
+esac
+printf '%s\n' "$out" >&2
+exit 1
+]==]
+
+-- Goes to the `i`th open roster (daemon ids, see `roster_blocks`), or opens a
+-- new one when none is left. A parked roster (no tab, still running: closing
+-- its tab or session can leave it so) comes back as the last tab of the
+-- current session; one that cannot is closed and the next is tried.
+local function show_roster(cx: WindowCx, open: { number }, i: number)
+	local daemon = open[i]
+	if daemon == nil then
+		open_roster(cx)
+		return
+	end
+	local pane = radar.window_pane(daemon)
+	local info = cx.session:pane(pane)
+	if info ~= nil then
+		if info.parked == true then
+			local tab, err = cx.layout:move_to_new_tab(pane, cx.sessions:current().id)
+			if tab == nil then
+				tern.log.warn("agent-radar: cannot bring back the parked roster", tostring(err))
+				cx.layout:close(pane)
+				show_roster(cx, open, i + 1)
+				return
+			end
+		end
+		reveal(cx, pane)
+		return
+	end
+	local _, cli = daemon_pane(pane, nil)
+	if cli == nil then
+		show_roster(cx, open, i + 1)
+		return
+	end
+	local from = cx.session:focused()
+	local from_session = cx.sessions:current().id
+	local args = { "/bin/sh", "-c", ROSTER_FOCUS_SCRIPT, "sh", cli, tostring(daemon) }
+	local started, err = pcall(tern.process.run, args, { timeout_ms = FOCUS_TIMEOUT_MS * 2 }, function(result: ProcessResult, now_cx: WindowCx?)
+		if result.status == 0 then
+			if from ~= nil then
+				back = { pane = from, session = from_session }
+			end
+		elseif result.status == 3 and now_cx ~= nil then
+			if not bring_back(now_cx, daemon, cli :: string) then
+				pcall(tern.process.run, { cli :: string, "close", tostring(daemon) }, { timeout_ms = FOCUS_TIMEOUT_MS }, function(_r: ProcessResult, _c: any) end)
+				show_roster(now_cx, open, i + 1)
+			end
+		else
+			tern.log.warn("agent-radar: cannot show the roster", tostring(daemon), radar.clip(result.stderr or "", 200))
+		end
+	end)
+	if not started then
+		tern.log.warn("agent-radar: cannot run tern focus", tostring(err))
+	end
+end
+
+-- Opens a roster block, or goes to the one already open in any session.
+local function show(cx: WindowCx)
+	poll_if_due(cx)
+	close_old_canvases(cx)
+	show_roster(cx, roster_blocks(), 1)
+end
+
+-- Shows the roster or the settings in every roster block.
 local function set_mode(cx: WindowCx, value: string)
 	mode = if value == "settings" then "settings" else "agents"
 	tern.kv.set("mode", mode)
-	update_canvases(cx)
+	update_roster(cx)
 end
 
 -- Focuses the next agent in `state`, or toasts `none` when there is none.
@@ -1199,6 +1558,230 @@ local function dismiss(cx: WindowCx)
 	end
 end
 
+-- Restart
+
+-- One restart, in the pane's shell. Arguments: the Tern CLI, the daemon's id
+-- of the pane, omp's pid, its session file and the line to type. It checks that
+-- omp is still the pane's foreground program, stops it with SIGTERM (omp
+-- restores the terminal and exits), lets the pane go quiet, then types the line
+-- and Enter. omp has exited by then, so the shell reads what is typed even
+-- before it draws its prompt. A failure prints its reason on stderr.
+local RESTART_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; pane=$2; pid=$3; file=$4; line=$5
+[ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
+fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
+case $fg in
+  *"\"foreground\":{\"pid\":$pid,"*) ;;
+  *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
+esac
+kill -TERM "$pid" 2>/dev/null || { echo "cannot stop omp" >&2; exit 4; }
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
+  sleep 0.1
+done
+"$cli" wait "$pane" --until idle=300 --timeout 5 >/dev/null 2>&1 || true
+"$cli" send "$pane" text "$line" >/dev/null 2>&1 || { echo "cannot type into the pane" >&2; exit 6; }
+"$cli" send "$pane" keys enter >/dev/null 2>&1 || { echo "cannot press Enter in the pane" >&2; exit 7; }
+]==]
+
+-- One restart of an omp that is its pane's own program: no shell is left to
+-- type into, so a new pane takes its place. Arguments: the Tern CLI, the
+-- daemon's id of the pane, omp's pid, its session file, its directory, then the
+-- command (`radar.restart_command`). It checks omp as above, keeps the pane open
+-- (so its tab stays), stops omp, splits a pane beside it that runs the
+-- command, then closes the old pane, which leaves the new one in its place.
+-- Two such moves at once put a new pane in the wrong tab or in none, so the
+-- split and the close run one restart at a time (a lock directory; one older
+-- than a minute is left over from a killed run), with a pause for the window
+-- to apply them.
+local OWN_RESTART_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; pane=$2; pid=$3; file=$4; cwd=$5; shift 5
+[ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
+fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
+case $fg in
+  *"\"foreground\":{\"pid\":$pid,"*) ;;
+  *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
+esac
+"$cli" keep-open "$pane" on >/dev/null 2>&1 || { echo "cannot keep its pane open" >&2; exit 8; }
+kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "cannot stop omp" >&2; exit 4; }
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
+  sleep 0.1
+done
+lock=/tmp/agent-radar-restart.$(id -u).lock
+i=0
+until mkdir "$lock" 2>/dev/null; do
+  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
+  i=$((i + 1))
+  if [ "$i" -ge 200 ]; then echo "another restart held the pane layout for 20 s" >&2; exit 11; fi
+  sleep 0.1
+done
+trap 'rmdir "$lock" 2>/dev/null' EXIT
+if [ -n "$cwd" ]; then
+  new=$("$cli" split "$pane" right --cwd "$cwd" -- "$@") || { echo "cannot start omp in a new pane" >&2; exit 9; }
+else
+  new=$("$cli" split "$pane" right -- "$@") || { echo "cannot start omp in a new pane" >&2; exit 9; }
+fi
+"$cli" close "$pane" >/dev/null 2>&1 || { echo "omp runs again in a new pane, but the old one did not close" >&2; exit 10; }
+sleep 0.5
+]==]
+
+-- Drops a pane's restart mark after a failed restart: its next idle may be a
+-- real finished turn.
+local function forget_restart(pane: number)
+	local ok, raw = pcall(tern.kv.get, RESTARTS_KEY)
+	local marks = radar.restarts(if ok then raw else nil)
+	if marks[tostring(pane)] ~= nil then
+		marks[tostring(pane)] = nil
+		pcall(tern.kv.set, RESTARTS_KEY, marks)
+	end
+end
+
+-- Restarts `targets` on the newest omp, each in its own pane and shell, all at
+-- once; one toast says how it went when the last one ends. Each agent is
+-- checked again first (`radar.restart_blocker`): the list may be a second old.
+local function restart(cx: WindowCx, targets: { Agent })
+	local locals = local_panes(cx)
+	local done: { string } = {}
+	local failed: { { name: string, reason: string } } = {}
+	local latest: string? = nil
+	local pending = 0
+	local function finish(now_cx: WindowCx?)
+		if pending > 0 then
+			return
+		end
+		pcall(tern.kv.set, VERSIONS_REQUEST_KEY, os.time())
+		local text, detail = radar.restart_notice(done, failed, latest)
+		if #failed > 0 then
+			tern.log.warn("agent-radar restart", text, detail or "")
+		end
+		if now_cx then
+			now_cx:toast(if #failed == 0 then "success" else "error", text, detail)
+		end
+	end
+	for _, agent in targets do
+		latest = latest or agent.latest
+		local blocker = radar.restart_blocker(agent)
+		local launch = agent.launch
+		local daemon, cli = daemon_pane(agent.pane, locals)
+		-- Under a shell the new omp is typed at its prompt; as the pane's own
+		-- program it starts in a new pane that takes the old one's place.
+		local args: { string }? = nil
+		if launch ~= nil and daemon ~= nil and cli ~= nil then
+			if launch.shell ~= nil then
+				local line = radar.restart_line(launch, versions_bin)
+				if line ~= nil then
+					args = { "/bin/sh", "-c", RESTART_SCRIPT, "sh", cli, tostring(daemon), tostring(launch.pid), launch.file :: string, line }
+				end
+			else
+				local command = radar.restart_command(launch, versions_bin)
+				if command ~= nil then
+					local own = { "/bin/sh", "-c", OWN_RESTART_SCRIPT, "sh", cli, tostring(daemon), tostring(launch.pid), launch.file :: string, launch.cwd }
+					table.move(command, 1, #command, #own + 1, own)
+					args = own
+				end
+			end
+		end
+		if blocker ~= nil then
+			table.insert(failed, { name = agent.name, reason = blocker })
+		elseif restarting[agent.pane] then
+			table.insert(failed, { name = agent.name, reason = "already restarting" })
+		elseif args == nil then
+			table.insert(failed, { name = agent.name, reason = "the host half has not listed its pane yet" })
+		else
+			local pane = agent.pane
+			local name = agent.name
+			restarting[pane] = true
+			local ok_raw, raw = pcall(tern.kv.get, RESTARTS_KEY)
+			local marks = radar.restarts(if ok_raw then raw else nil)
+			marks[tostring(pane)] = { began = os.time() }
+			pcall(tern.kv.set, RESTARTS_KEY, marks)
+			pending += 1
+			local started, err = pcall(tern.process.run, args, { timeout_ms = RESTART_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+				pending -= 1
+				restarting[pane] = nil
+				if result.status == 0 then
+					table.insert(done, name)
+					local ok_done, raw_done = pcall(tern.kv.get, RESTARTS_KEY)
+					local held = radar.restarts(if ok_done then raw_done else nil)
+					local mark = held[tostring(pane)]
+					if mark ~= nil then
+						mark.done = os.time()
+						pcall(tern.kv.set, RESTARTS_KEY, held)
+					end
+				else
+					local reason = radar.clip(result.stderr or "", 120)
+					if result.timed_out then
+						reason = "it took longer than 40 s"
+					elseif reason == "" then
+						reason = string.format("exit %d", result.status)
+					end
+					table.insert(failed, { name = name, reason = reason })
+					forget_restart(pane)
+				end
+				finish(now_cx)
+			end)
+			if not started then
+				pending -= 1
+				restarting[pane] = nil
+				table.insert(failed, { name = name, reason = "cannot run /bin/sh: " .. tostring(err) })
+				forget_restart(pane)
+			end
+		end
+	end
+	update_roster(cx)
+	finish(if pending == 0 then cx else nil)
+end
+
+-- The idle agents that run an older omp, restarted on the newest.
+local function restart_outdated(cx: WindowCx)
+	safe_poll(cx)
+	local outdated, ready = radar.restart_plan(agents)
+	if #ready > 0 then
+		restart(cx, ready)
+	elseif #outdated == 0 then
+		cx:toast("info", "Every omp agent runs the newest omp")
+	else
+		cx:toast("info", string.format("%d agents run an older omp", #outdated), radar.restart_wait_hint(outdated))
+	end
+end
+
+-- The focused agent, restarted on the newest omp, older or not: a restart
+-- also makes it read its configuration and extensions again.
+local function restart_focused(cx: WindowCx)
+	safe_poll(cx)
+	local agent = find(cx.session:focused() or -1)
+	if agent == nil or agent.launch == nil then
+		cx:toast("info", "This pane is not a local omp agent")
+		return
+	end
+	local blocker = radar.restart_blocker(agent)
+	if blocker ~= nil then
+		cx:toast("info", "Cannot restart this agent now", blocker)
+		return
+	end
+	restart(cx, { agent })
+end
+
+-- A click on the restart row: the first arms it, the second within ARM_S
+-- seconds restarts.
+local function restart_click(cx: WindowCx)
+	local now = os.time()
+	if now < restart_armed then
+		restart_armed = 0
+		restart_outdated(cx)
+	else
+		restart_armed = now + ARM_S
+		update_roster(cx)
+	end
+end
+
 -- Commands
 
 tern.command({
@@ -1313,6 +1896,20 @@ for n = 1, MARKERS do
 	})
 end
 
+tern.command({
+	id = "restart-outdated",
+	title = "Restart idle agents that run an older omp",
+	icon = "app-omp",
+	run = restart_outdated,
+})
+
+tern.command({
+	id = "restart-agent",
+	title = "Restart this omp agent on the newest omp",
+	icon = "app-omp",
+	run = restart_focused,
+})
+
 -- A row click opens its agent.
 local function open_row(cx: WindowCx, value: string)
 	local pane_text, cwd = string.match(value, "^(%d+)\t(.*)$")
@@ -1352,6 +1949,11 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if ev.result ~= "done" and ev.result ~= "failed" then
 		return
 	end
+	-- omp's start after a restart is not a finished turn.
+	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
+	if ok_restarts and radar.restarts(raw_restarts)[tostring(ev.pane)] ~= nil then
+		return
+	end
 	load_shared()
 	if not (settings.toast_finished or settings.sound) then
 		return
@@ -1370,23 +1972,77 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	end
 end)
 
-tern.on("canvas_action", function(ev: CanvasAction, cx: WindowCx): boolean?
-	local value = ev.value or ""
-	if ev.act == "open" then
+-- A click on a roster: a row opens its agent, a setting changes, the dock's
+-- button switches the view, the restart row restarts.
+local function handle_action(cx: WindowCx, act: string, value: string)
+	if act == "open" then
 		open_row(cx, value)
-	elseif ev.act == "set" then
+	elseif act == "set" then
 		load_shared()
 		settings = radar.toggle(settings, value)
 		tern.kv.set(SETTINGS_KEY, settings)
 		refresh_segments()
-		update_canvases(cx)
-	elseif ev.act == "mode" then
+		update_roster(cx)
+	elseif act == "mode" then
 		set_mode(cx, value)
-	else
-		return false
+	elseif act == "restart" then
+		restart_click(cx)
+	elseif act == "unpark" then
+		unpark(cx, value)
 	end
-	return true
-end)
+end
+
+-- Acts on a new roster click (`roster_action`, which the roster block stores).
+-- With several windows open, the first to record it in `roster_handled` acts.
+local function take_action(cx: WindowCx)
+	local raw = tern.kv.get(ROSTER_ACTION_KEY)
+	if type(raw) ~= "table" or type(raw.n) ~= "number" or type(raw.act) ~= "string" or raw.n <= seen_action then
+		return
+	end
+	seen_action = raw.n
+	if type(raw.at) ~= "number" or os.time() - raw.at > ACTION_MAX_AGE_S then
+		return
+	end
+	local done = tern.kv.get(ROSTER_HANDLED_KEY)
+	if type(done) == "number" and done >= raw.n then
+		return
+	end
+	tern.kv.set(ROSTER_HANDLED_KEY, raw.n)
+	handle_action(cx, raw.act, if type(raw.value) == "string" then raw.value else "")
+end
+
+local action_warned = false
+
+local function action_loop(cx: WindowCx?)
+	tern.timer(ACTION_MS, action_loop)
+	if cx then
+		local ok, err = pcall(take_action, cx)
+		if not ok and not action_warned then
+			action_warned = true
+			tern.log.warn("agent-radar: roster click failed", tostring(err))
+		end
+	end
+end
+
+-- Clicks stored before this window loaded are not this window's to act on.
+do
+	local ok, raw = pcall(tern.kv.get, ROSTER_ACTION_KEY)
+	if ok and type(raw) == "table" and type(raw.n) == "number" then
+		seen_action = raw.n
+	end
+end
+
+-- A roster canvas from an earlier version becomes a roster block, once.
+local migrated = false
+local function migrate(cx: WindowCx?)
+	if migrated or cx == nil then
+		return
+	end
+	migrated = true
+	if close_old_canvases(cx) and #roster_blocks() == 0 then
+		cx:new_block(ROSTER_KIND, nil, "tab", { focus = false })
+	end
+end
 
 tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
 	return segments
@@ -1395,6 +2051,10 @@ end)
 -- A reload need not emit window_start, so the drivers start at load.
 tern.timer(0, timer_loop)
 tern.sleep(POLL_MS // 2):next(sleep_loop)
+tern.timer(0, action_loop)
+tern.timer(500, function(cx: WindowCx?)
+	pcall(migrate, cx)
+end)
 if tern.runtime.os ~= "windows" then
 	watch_loop(nil, nil)
 end

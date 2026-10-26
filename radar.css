@@ -19,6 +19,24 @@
 	background: var(--l1);
 }
 
+/* The row over the roster while an agent runs an older omp: a button while
+   idle agents can restart, plain text while none can. */
+[data-role='agent-radar.restart'],
+[data-role='agent-radar.restart-wait'] {
+	border-radius: 6px;
+	padding: 6px 8px;
+	margin-bottom: 4px;
+	background: var(--l1);
+}
+
+[data-role='agent-radar.restart'] {
+	cursor: pointer;
+}
+
+[data-role='agent-radar.restart']:hover {
+	background: var(--l2);
+}
+
 /* The Settings / Done badge in the dock is a button. */
 .sf-dock .sf-badge.sf-act {
 	cursor: pointer;

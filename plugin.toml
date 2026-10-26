@@ -1,9 +1,17 @@
 schema = 1
 id = "agent-radar"
 name = "Agent Radar"
-version = "0.9.1"
-description = "Tells you which agent needs you: counts working, waiting and idle agents, reads each agent's prompt cache, orders the agents that need you by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey."
+version = "0.11.0"
+description = "Tells you which agent needs you: counts working, waiting and idle agents, reads each agent's prompt cache, orders the agents that need you by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey. Lists parked omp agents and brings them back, and restarts idle agents on the newest omp."
 icon = "app-omp"
 host = "host.luau"
 window = "window.luau"
 styles = ["radar.css"]
+
+# The roster. "Show Agent Radar" opens it or goes to the open one; a palette
+# row that adds another roster would only duplicate it.
+[[blocks]]
+id = "roster"
+title = "Agent Radar"
+icon = "app-omp"
+palette = false

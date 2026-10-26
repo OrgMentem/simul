@@ -743,6 +743,213 @@ do
 	check("an empty model or reply is none", not radar.is_agent("", "", "zsh"))
 end
 
+local function join(list: { string }): string
+	return table.concat(list, " ")
+end
+
+-- Versions: Tern's managed omp names each build's process by its version; the
+-- numbers compare as numbers, and a pre-release is older than its release.
+do
+	check("a build's process name is its version", radar.build_name("18.10.4") == "18.10.4" and radar.build_name("18.13.0-rc.1") == "18.13.0-rc.1")
+	check("other process names give no version", radar.build_name("omp") == nil and radar.build_name("python3.12.1") == nil and radar.build_name(nil) == nil)
+	check("omp --version gives the version", radar.version_line("omp/18.12.6\n") == "18.12.6" and radar.version_line("") == nil)
+	check("versions compare by number", radar.version_compare("18.10.4", "18.12.6") == -1 and radar.version_compare("18.12.10", "18.12.9") == 1 and radar.version_compare("18.12.6", "18.12.6") == 0)
+	check("a pre-release is older than its release", radar.version_compare("18.13.0-rc.1", "18.13.0") == -1 and radar.version_compare("18.13.0", "18.13.0-rc.1") == 1)
+end
+
+-- launch: what `tern process --json` said for an omp under zsh (Tern 0.9.5,
+-- omp 18.10.4), for a shell whose omp exited, and for omp as a pane's own program.
+do
+	local file = "/s/-@dev-orbit-maps/a.jsonl"
+	local under_shell = {
+		pane = 7017976561718,
+		child = { pid = 83753, name = "zsh", argv = { "/bin/zsh", "-l" }, cwd = "/Users/me/@dev/orbit-maps" },
+		group = 87709,
+		foreground = { pid = 87709, name = "18.10.4", argv = { "omp" }, cwd = "/Users/me/@dev/orbit-maps" },
+	}
+	local launch = radar.launch(under_shell, file, "18.12.6")
+	check("an omp under a shell: its pid, its shell, and the version from its process before the transcript's",
+		launch ~= nil and launch.pid == 87709 and launch.shell == 83753 and launch.version == "18.10.4" and launch.via == "process" and launch.file == file,
+		launch and tostring(launch.version))
+	local exited = { child = under_shell.child, foreground = under_shell.child }
+	check("a shell whose omp exited has no launch", radar.launch(exited, file, nil) == nil)
+	local own = { child = { pid = 5, name = "omp", argv = { "omp" }, cwd = "/p" }, foreground = { pid = 5, name = "omp", argv = { "omp" }, cwd = "/p" } }
+	local alone = radar.launch(own, file, "18.12.6")
+	check("omp as the pane's own program has no shell; the transcript names its version", alone ~= nil and alone.shell == nil and alone.version == "18.12.6" and alone.via == "transcript")
+	check("an omp whose version nothing says has none", (radar.launch(own, nil, nil) :: any).version == nil)
+end
+
+-- restart_argv: flags stay with their values; the first prompt and the session
+-- selectors go, as omp's own /restart does.
+do
+	check("the first prompt after a flag without a value is not sent again", join(radar.restart_argv({ "--auto-approve", "In this plugin, merge two" })) == "--auto-approve")
+	check("repeated value flags stay; the prompt goes", join(radar.restart_argv({ "--add-dir", "/a", "--add-dir", "/b", "Read the brief" })) == "--add-dir /a --add-dir /b")
+	check("the session selectors go, with their values", join(radar.restart_argv({ "--resume", "/x.jsonl", "--model", "opus", "-c" })) == "--model opus")
+	check("inline values stay; an inline selector goes", join(radar.restart_argv({ "--config=/a.yml", "--resume=/x" })) == "--config=/a.yml")
+	check("an extension's flag keeps a value-like successor", join(radar.restart_argv({ "--my-flag", "val", "prompt" })) == "--my-flag val")
+	check("a string flag takes even a flag-looking value", join(radar.restart_argv({ "--system-prompt", "--odd", "--yolo" })) == "--system-prompt --odd --yolo")
+	check("--plan yields to a flag-looking successor", join(radar.restart_argv({ "--plan", "--yolo" })) == "--plan --yolo")
+	check("everything after -- is prompt text", join(radar.restart_argv({ "--yolo", "--", "--model", "x" })) == "--yolo")
+end
+
+-- restart_line: the command typed at the shell's prompt.
+do
+	check("safe words stay bare; others are single-quoted", radar.shell_quote("omp") == "omp" and radar.shell_quote("/a b") == "'/a b'" and radar.shell_quote("it's") == "'it'\\''s'" and radar.shell_quote("") == "''")
+	local launch: radar.Launch = { pid = 1, argv = { "omp", "--auto-approve", "Do X" }, cwd = "/p", shell = 2, shell_cwd = "/p", file = "/s/a b.jsonl" }
+	check("a bare program is typed as launched, with the session to resume", radar.restart_line(launch, "/bin/new/omp") == "omp --auto-approve --resume '/s/a b.jsonl'", radar.restart_line(launch, nil))
+	local by_path = table.clone(launch)
+	by_path.argv = { "/T/omp/versions/18.12.5" }
+	check("an old build started by its path is replaced by the newest omp", radar.restart_line(by_path, "/T/omp/bin/omp") == "/T/omp/bin/omp --resume '/s/a b.jsonl'")
+	local moved = table.clone(launch)
+	moved.cwd = "/q r"
+	check("omp that moved directory starts again where it is", radar.restart_line(moved, nil) == "cd -- '/q r' && omp --auto-approve --resume '/s/a b.jsonl'")
+	local no_shell = table.clone(launch)
+	no_shell.shell = nil
+	local no_file = table.clone(launch)
+	no_file.file = nil
+	check("no line without a shell or a session file", radar.restart_line(no_shell, nil) == nil and radar.restart_line(no_file, nil) == nil)
+end
+
+-- restart_plan: older omp agents; idle ones with a session file restart,
+-- under a shell or as their pane's own program. A parked one does not.
+do
+	local function omp(pane: number, state: string, version: string?, shell: number?, file: string?): radar.Agent
+		return agent(pane, state, 0, {
+			name = "a" .. pane,
+			latest = "18.12.6",
+			launch = { pid = pane, version = version, argv = { "omp" }, cwd = "/p", shell = shell, shell_cwd = "/p", file = file },
+		})
+	end
+	local list = {
+		omp(1, "idle", "18.10.4", 9, "/f"), -- restarts in its shell
+		omp(2, "working", "18.10.4", 9, "/f"), -- would lose its turn
+		omp(3, "waiting_input", "18.12.1", 9, "/f"), -- would lose its question
+		omp(4, "idle", "18.12.6", 9, "/f"), -- current
+		omp(5, "idle", nil, 9, "/f"), -- version unknown: not called older
+		omp(6, "idle", "18.12.5", nil, "/f"), -- its pane's own program: restarts in a new pane
+		omp(7, "idle", "18.12.5", 9, nil), -- no session file
+		agent(8, "idle", 0), -- not omp
+		omp(9, "parked", "18.12.1", 9, "/f"), -- in no tab
+	}
+	local outdated, ready = radar.restart_plan(list)
+	local function panes(l: { radar.Agent }): string
+		local out = {}
+		for _, a in l do
+			table.insert(out, tostring(a.pane))
+		end
+		return table.concat(out, ",")
+	end
+	check("older omp agents are listed; an unknown version is not called older", panes(outdated) == "1,2,3,6,7,9", panes(outdated))
+	check("idle ones with a session file restart, with or without a shell", panes(ready) == "1,6", panes(ready))
+	check("each refusal names its reason", radar.restart_blocker(list[2]) == "working" and radar.restart_blocker(list[3]) == "waiting for input"
+		and string.find(radar.restart_blocker(list[7]) or "", "session file", 1, true) ~= nil
+		and string.find(radar.restart_blocker(list[9]) or "", "parked", 1, true) ~= nil
+		and radar.restart_blocker(list[8]) == "not a local omp")
+	-- The FAULTS case: one blocked older omp was described as "None is idle".
+	local lone = radar.restart_wait_hint({ list[7] })
+	check("a lone blocked agent's hint names its real reason", string.find(lone, "session file", 1, true) ~= nil and string.find(lone, "None is idle", 1, true) == nil, lone)
+	check("busy agents only: the hint says none is idle", radar.restart_wait_hint({ list[2], list[3] }) == "None is idle. Agents that work or wait for input are not restarted.")
+	check("several with another reason point to the badges", string.find(radar.restart_wait_hint({ list[2], list[7] }), "version badge", 1, true) ~= nil)
+
+	-- restart_command: the own-program relaunch keeps flags, drops the first
+	-- prompt, and runs the newest omp by its path.
+	local own: radar.Launch = { pid = 1, argv = { "omp", "--add-dir", "/a b", "Read the brief" }, cwd = "/p", file = "/s.jsonl" }
+	local command = radar.restart_command(own, "/bin/omp-new")
+	check("an own-program restart runs the newest omp with the flags and --resume", command ~= nil and table.concat(command, "|") == "/bin/omp-new|--add-dir|/a b|--resume|/s.jsonl", if command then table.concat(command, "|") else "nil")
+	check("without the newest omp's path the program stays as it was", (radar.restart_command(own, nil) or {})[1] == "omp")
+	check("no session file, no command", radar.restart_command({ pid = 1, argv = { "omp" }, cwd = "/p" }, "/bin/omp") == nil)
+end
+
+-- parked_panes: an omp pane no tab holds is parked; a pane in a tab, or a
+-- parked pane with no omp session file (a shell, the roster), is not.
+do
+	local info = {
+		sessions = {
+			{ tabs = { { blocks = { { id = 1 }, { id = 2 } } } } },
+			{ tabs = {} },
+		},
+		panes = {
+			{ pane = 1, title = "in a tab", cwd = "/a", omp_session_file = "/s1" },
+			{ pane = 3, title = "INBOX", cwd = "/pim", omp_session_file = "/s3" },
+			{ pane = 4, title = "Agent Radar", cwd = "/", omp_session_file = nil },
+			{ pane = 5, title = "", cwd = "/b", omp_session_file = "" },
+		},
+	}
+	local found = radar.parked_panes(info)
+	local keys = {}
+	for pane in found do
+		table.insert(keys, pane)
+	end
+	check("only the omp pane in no tab is parked", #keys == 1 and found[3] ~= nil and found[3].file == "/s3" and found[3].cwd == "/pim", tostring(#keys))
+	check("an answer without sessions finds nothing", next(radar.parked_panes({ panes = info.panes })) == nil)
+end
+
+-- state_began: a first-seen idle or waiting agent's start comes from its
+-- transcript; a known transition or a working agent keeps the windows' time.
+do
+	check("first seen idle: the transcript's time", radar.state_began(1000, nil, "idle", 400) == 400)
+	check("first seen parked: the transcript's time", radar.state_began(1000, nil, "parked", 400) == 400)
+	check("a seen transition keeps its time", radar.state_began(1000, "working", "idle", 400) == 1000)
+	check("working keeps its time: the last turn is not its start", radar.state_began(1000, nil, "working", 400) == 1000)
+	check("a turn written after the state began changes nothing", radar.state_began(1000, nil, "idle", 1200) == 1000)
+end
+
+-- plain: the preview loses markdown marks but keeps its words.
+do
+	local text = "## Summary\n**Warning first:** the `/` disk is full. See [the log](https://x.y/z).\n- item one\n> quoted\nkeep __init__ and a_b * c"
+	local got = radar.plain(text)
+	check("headings, bold, code, links, list and quote marks go", got == "Summary\nWarning first: the / disk is full. See the log.\nitem one\nquoted\nkeep init and a_b * c", got)
+end
+
+-- written: the newest entry's own time, the end of the last turn.
+do
+	local entries = {
+		{ type = "message", timestamp = "2026-10-26T01:00:00.000Z" },
+		{ type = "message", timestamp = "2026-10-26T02:30:00.000Z" },
+		{ type = "model_change" },
+	}
+	check("the newest entry with a time is the end of the last turn", cache.written(entries) == cache.iso("2026-10-26T02:30:00.000Z"))
+	check("no times, nothing", cache.written({ { type = "message" } }) == nil)
+end
+
+-- restart_notice: one toast for a restart of one or several agents.
+do
+	local one = radar.restart_notice({ "Fix tests" }, {}, "18.12.6")
+	check("one agent restarted is named", one == "Fix tests restarted on omp 18.12.6", one)
+	local mixed, detail = radar.restart_notice({ "a" }, { { name = "b", reason = "omp did not exit within 15 s" } }, "18.12.6")
+	check("a partial restart counts both and names the failure", mixed == "1 of 2 agents restarted on omp 18.12.6" and detail == "b: omp did not exit within 15 s", mixed)
+end
+
+-- cache.runtime_version: the newest build stamp in a transcript's tail.
+do
+	local entries = { { type = "message", runtime = { version = "18.12.4" } }, { type = "compaction" }, { type = "message", runtime = { version = "18.12.6" } }, { type = "model_change" } }
+	check("the newest stamp wins", cache.runtime_version(entries) == "18.12.6")
+	check("a transcript from before the stamps has none", cache.runtime_version({ { type = "message" } }) == nil)
+end
+
+-- settle_restarts: a restart is never a finished turn, whether omp's start
+-- shows as work, or the pane stays idle throughout (Tern's alert for the old
+-- omp's exit then stands); pending restarts settle or expire.
+do
+	local since: radar.Since = {
+		["1"] = { state = "idle", at = 105, seen = 105, from = "working" }, -- the idle after its restart at 100
+		["2"] = { state = "idle", at = 90, seen = 90 }, -- idle throughout its restart at 100
+		["3"] = { state = "working", at = 101, seen = 101 }, -- omp still starting
+		["5"] = { state = "idle", at = 90, seen = 90 }, -- idle throughout; its restart succeeded at 102
+	}
+	local restarts = { ["1"] = { began = 100 }, ["2"] = { began = 100 }, ["3"] = { began = 100 }, ["4"] = { began = 10 }, ["5"] = { began = 100, done = 102 } }
+	local out, left, changed = radar.settle_restarts(since, restarts, 110, 60, 5)
+	local agent1 = agent(1, "idle", 105, { from = "working", restarted = out["1"].restarted })
+	check("the idle after a restart is neither finished nor unseen", out["1"].restarted == true and not radar.finished(agent1) and not radar.unseen(agent1) and not radar.needs_you(agent1))
+	local agent2 = agent(2, "idle", 90, { alert = true, restarted = out["2"].restarted })
+	check("Tern's alert for the old omp's exit is no finished turn either", out["2"].restarted == true and not radar.unseen(agent2) and not radar.finished(agent2))
+	check("a new idle spell settles a restart; one still starting stays", left["1"] == nil and left["3"] ~= nil and out["3"].restarted == nil)
+	check("an idle-throughout restart stays until its grace after success ends", left["2"] ~= nil and left["5"] == nil and out["5"].restarted == true)
+	check("an old restart is dropped", left["4"] == nil and changed)
+	local tracked = radar.track(out, { { pane = 1, state = "working" } }, 120)
+	check("the mark ends with the spell", tracked["1"].restarted == nil)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

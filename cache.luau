@@ -312,6 +312,38 @@ function cache.entries(text: string, truncated: boolean, decode: (string) -> any
 	return found
 end
 
+-- The newest omp build stamp (`runtime.version`, which omp writes on every
+-- entry since 14 Oct 2026) among decoded entries, oldest first; nil when none
+-- carries one. A version for an omp whose process name does not say it.
+function cache.runtime_version(entries: { any }): string?
+	for i = #entries, 1, -1 do
+		local entry = entries[i]
+		if type(entry) == "table" and type(entry.runtime) == "table" then
+			local version = entry.runtime.version
+			if type(version) == "string" and version ~= "" then
+				return version
+			end
+		end
+	end
+	return nil
+end
+
+-- Epoch seconds when the newest of the decoded entries (oldest first) was
+-- written: the entry's own ISO `timestamp`, the end of the last turn. Nil when
+-- none carries one.
+function cache.written(entries: { any }): number?
+	for i = #entries, 1, -1 do
+		local entry = entries[i]
+		if type(entry) == "table" then
+			local at = cache.iso(entry.timestamp)
+			if at ~= nil then
+				return at
+			end
+		end
+	end
+	return nil
+end
+
 -- What the window knows about an agent's cache before it computes a state.
 export type Facts = {
 	-- Epoch seconds when the cache's clock last started.
@@ -384,6 +416,8 @@ export type Link = {
 	reset: string?,
 	-- Epoch seconds when the host last read the transcript.
 	checked: number?,
+	-- Epoch seconds when the transcript's newest turn was written.
+	written: number?,
 }
 
 -- An agent, as far as the cache needs it.
@@ -406,6 +440,7 @@ function cache.links(raw: any): { [number]: Link }
 				model = text_or_nil(entry.model),
 				reset = text_or_nil(entry.reset),
 				checked = number_or_nil(entry.checked),
+				written = number_or_nil(entry.written),
 			}
 		end
 	end

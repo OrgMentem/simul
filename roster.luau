@@ -16,7 +16,7 @@ local TITLE = "Agent Radar"
 -- How often the block looks for a new roster from the window, in milliseconds.
 local LOOK_MS = 250
 
-type Roster = { cx: BlockCx, cursor: string?, modal: string?, ready: { any }, cancel: boolean }
+type Roster = { cx: BlockCx, cursor: string?, modal: string?, ready: { any }, cancel: boolean, sel: number? }
 
 local rosters: { [number]: Roster } = {}
 -- The roster the windows stored last, and its stamp.
@@ -25,7 +25,8 @@ local data_at: number? = nil
 local blocks_published = ""
 local warned: { [string]: boolean } = {}
 
--- One source for the sheet, including the window commands and block keys.
+-- One source for the dock hints, the keys sheet and the README keys table.
+-- Each entry is { scope, keys, action }.
 local KEYS = {
 	{ "Global", "⌥⌘J", "Next agent needing you" },
 	{ "Global", "⌃⌥⌘J", "Agent needing you most" },
@@ -35,16 +36,29 @@ local KEYS = {
 	{ "Global", "⌃⌥⌘1–5", "Jump to marker 1–5" },
 	{ "Global", "⌃⌥⌘N", "Dismiss the focused agent" },
 	{ "Global", "⇧⌥⌘J", "Back to the pane before the jump" },
-	{ "Roster", "j / ↓", "Next agent" },
-	{ "Roster", "k / ↑", "Previous agent" },
+	{ "Roster", "↑↓ / j k", "Move to the next or previous agent" },
 	{ "Roster", "enter", "Open the selected agent" },
 	{ "Roster", "r", "Review idle agents to restart" },
-	{ "Roster", ",", "Settings / Done" },
+	{ "Roster", ",", "Settings" },
 	{ "Roster", "?", "Keys" },
-	{ "Sheet", "esc", "Cancel / close" },
-	{ "Restart", "tab / ← / →", "Select Cancel or Restart (starts on Cancel)" },
-	{ "Restart", "enter", "Restart the listed idle agents" },
-	{ "Restart", "space", "Activate the selected button (starts on Cancel)" },
+	{ "Settings sheet", "↑↓", "Choose a row" },
+	{ "Settings sheet", "enter", "Change the setting" },
+	{ "Settings sheet", "esc", "Close" },
+	{ "Restart sheet", "tab / ← / →", "Select Cancel or Restart (starts on Cancel)" },
+	{ "Restart sheet", "enter", "Restart the listed idle agents" },
+	{ "Restart sheet", "space", "Activate the selected button (starts on Cancel)" },
+	{ "Restart sheet", "esc", "Close without restarting" },
+	{ "Keys sheet", "esc", "Close" },
+}
+
+-- The settings rows of the settings sheet: the shared values arrive in the
+-- roster (`settings`), the labels and hints live here with the sheet.
+local SETTINGS_FIELDS = {
+	{ name = "toast_waiting", label = "Toast when an agent waits for input", hint = "Names the agent and its project. Never for the pane you are looking at.", default = true },
+	{ name = "toast_finished", label = "Toast when an agent finishes or fails a turn", hint = "Only when Tern did not announce the turn itself.", default = true },
+	{ name = "show_idle", label = "Show the idle count in the status line", hint = "Working and waiting counts always show while an agent is open.", default = true },
+	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays with each notice: Glass on macOS, pw-play or paplay on Linux. One window plays it.", default = false },
+	{ name = "export", label = "Write attention.json for the SketchyBar item and the hotkey", hint = "One window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it.", default = false },
 }
 
 local function send(act: string, value: string?)
@@ -55,6 +69,10 @@ end
 
 local function items(): { any }
 	return if type(data) == "table" and type(data.items) == "table" then data.items else {}
+end
+
+local function ready(): { any }
+	return if type(data) == "table" and type(data.ready) == "table" then data.ready else {}
 end
 
 local function selected(roster: Roster): number
@@ -69,10 +87,8 @@ end
 
 local function open_restart(roster: Roster)
 	roster.ready = {}
-	if type(data) == "table" and type(data.ready) == "table" then
-		for _, agent in data.ready do table.insert(roster.ready, table.clone(agent)) end
-	end
-	if #roster.ready > 0 then roster.modal, roster.cancel = "restart", true end
+	for _, agent in ready() do table.insert(roster.ready, table.clone(agent)) end
+	roster.modal, roster.cancel = "restart", true
 end
 
 local function confirm(roster: Roster)
@@ -82,12 +98,49 @@ local function confirm(roster: Roster)
 	roster.modal = nil
 end
 
+-- Closes the open sheet. A settings sheet also clears the shared request that
+-- opened it, so it stays closed.
+local function close_modal(roster: Roster)
+	if roster.modal == "settings" then send("mode", "agents") end
+	roster.modal, roster.sel = nil, nil
+end
+
+local function toggle_setting(roster: Roster)
+	local field = SETTINGS_FIELDS[roster.sel or 1]
+	if field then send("set", field.name) end
+end
+
+-- Opens the selected roster row: the same action a click on it sends.
+local function open_selected(roster: Roster)
+	local item = items()[selected(roster)]
+	if item then
+		local act, value = string.match(item.action, "^([^=]+)=(.*)$")
+		if act then send(act, value or "") end
+	end
+end
+
 local function activate(roster: Roster, act: string, value: string?)
-	if act == "keys" then roster.modal = "keys"
-	elseif act == "close" then roster.modal = nil
+	if act == "keys" then roster.modal, roster.cancel = "keys", true
+	elseif act == "close" then close_modal(roster)
 	elseif act == "sheet" then return
-	elseif act == "restart" then open_restart(roster)
+	elseif act == "restart" or act == "restart=all" then open_restart(roster)
 	elseif act == "confirm" then confirm(roster)
+	elseif act == "toggle" then
+		if roster.modal == "restart" then roster.cancel = not roster.cancel end
+	elseif act == "space-btn" then
+		if roster.modal == "restart" then
+			if roster.cancel then close_modal(roster) else confirm(roster) end
+		end
+	elseif act == "row-open" then
+		if roster.modal == nil then open_selected(roster) end
+	elseif act == "set-up" then
+		if roster.modal == "settings" then roster.sel = math.max(1, (roster.sel or 1) - 1) end
+	elseif act == "set-down" then
+		if roster.modal == "settings" then roster.sel = math.min(#SETTINGS_FIELDS, (roster.sel or 1) + 1) end
+	elseif act == "set-toggle" then
+		if roster.modal == "settings" then toggle_setting(roster) end
+	elseif act == "settings" then send("mode", "settings")
+	elseif act == "refresh" or act == "mode" or act == "set" then send(act, value or "")
 	elseif roster.modal == nil then
 		for _, item in items() do
 			if item.action == act .. "=" .. (value or "") then roster.cursor = item.id end
@@ -102,6 +155,10 @@ local function div(class: string, children: { Node }, props: any?): Node
 	return tern.ui.el("div", p, children)
 end
 
+local function span(class: string, text: string): Node
+	return tern.ui.el("span", { class = class, text = text })
+end
+
 local function button(label: string, action: string, focus: boolean, primary: boolean): Node
 	return tern.ui.el("button", {
 		class = "ar-button" .. (if primary then " is-primary" else "") .. (if focus then " is-cursor" else ""),
@@ -109,34 +166,170 @@ local function button(label: string, action: string, focus: boolean, primary: bo
 	}, { tern.ui.text({ tern.ui.span(label) }), tern.ui.node("kbd", { keys = { if primary then "enter" else "esc" } }) })
 end
 
-local function sheet(roster: Roster): Node?
-	if roster.modal == nil then return nil end
-	local rows = {}
-	local title = "Keys"
-	if roster.modal == "keys" then
-		for _, entry in KEYS do
-			table.insert(rows, tern.ui.node("row", { gap = "md" }, {
-				tern.ui.node("kbd", { keys = { entry[2] } }),
-				tern.ui.text({ tern.ui.span(entry[1] .. " · " .. entry[3]) }),
-			}))
-		end
-		table.insert(rows, tern.ui.text({ tern.ui.span("Global chords shown for macOS; use Ctrl instead of Cmd for next/back on other systems.", "muted") }))
+local function setting_row(roster: Roster, field: any, i: number, on: boolean): Node
+	local mark: Node = if on == field.default
+		then tern.ui.text({ tern.ui.span("(default)", "muted") })
+		else span("ar-set-pad", "")
+	return tern.ui.el("div", {
+		key = "s-" .. field.name,
+		class = "ar-set" .. (if (roster.sel or 1) == i then " is-cur" else ""),
+		role = "agent-radar.setting",
+		actions = { click = "set=" .. field.name },
+	}, {
+		div("ar-set-b", {
+			span("ar-set-l", field.label),
+			span("ar-set-h", field.hint),
+		}, { key = "b" }),
+		div("ar-set-r", {
+			tern.ui.badge(if on then "On" else "Off", if on then "accent" else "neutral"),
+			mark,
+		}, { key = "r" }),
+	})
+end
+
+-- One dock hint: clickable kbd chips plus a short verb, doing what the key does.
+local function hint(keys: { string }, label: string, act: string): Node
+	return div("ar-hint", {
+		div("ar-hint-key", { tern.ui.node("kbd", { keys = keys }) }, {}),
+		tern.ui.text({ tern.ui.span(label, "muted") }),
+	}, { key = "h-" .. act, actions = { click = act } })
+end
+
+-- The dock: one line of summary on the left, and the keys that work in the
+-- current focus on the right. Every chip does what its key does.
+local function dock(roster: Roster): Node
+	-- An older window still publishes the dock tree itself; draw that.
+	if type(data) == "table" and type(data.summary) ~= "string" and type(data.dock) == "table" then
+		return tern.ui.col({ data.dock })
+	end
+	local left: Node
+	local err = if type(data) == "table" and type(data.err) == "string" and data.err ~= "" then data.err else nil
+	if err then
+		-- The rows above are from the last poll that worked.
+		left = div("ar-dock-summary", {
+			tern.ui.node("icon", { name = "warn", tone = "error" }),
+			tern.ui.text({ tern.ui.span("Not updating: " .. err, "error") }),
+		}, {})
 	else
-		title = string.format("Restart %d idle agents?", #roster.ready)
-		table.insert(rows, tern.ui.text({ tern.ui.span("Each agent resumes its session in its pane. Working and waiting agents stay unchanged.") }))
+		local summary = if type(data) == "table" and type(data.summary) == "string" then data.summary else ""
+		local synced = if type(data) == "table" and type(data.synced) == "number" then " · synced " .. os.date("%H:%M", data.synced) else ""
+		local text = if #items() > 0 then summary .. synced else "No agents are running"
+		left = div("ar-dock-summary", { tern.ui.text({ tern.ui.span(text, "muted") }) }, {})
+	end
+	local hints: { Node } = {}
+	if roster.modal == "settings" then
+		table.insert(hints, hint({ "↑", "↓" }, "row", "set-down"))
+		table.insert(hints, hint({ "enter" }, "change", "set-toggle"))
+		table.insert(hints, hint({ "esc" }, "close", "close"))
+	elseif roster.modal == "keys" then
+		table.insert(hints, hint({ "esc" }, "close", "close"))
+	elseif roster.modal == "restart" then
+		table.insert(hints, hint({ "tab" }, "choose", "toggle"))
+		table.insert(hints, hint({ "enter" }, "restart", "confirm"))
+		table.insert(hints, hint({ "space" }, "activate", "space-btn"))
+		table.insert(hints, hint({ "esc" }, "cancel", "close"))
+	else
+		if #items() > 0 then
+			table.insert(hints, hint({ "enter" }, "open", "row-open"))
+		end
+		if #ready() > 0 then
+			table.insert(hints, hint({ "r" }, "restart", "restart"))
+		end
+		table.insert(hints, hint({ "," }, "settings", "settings"))
+		table.insert(hints, hint({ "?" }, "keys", "keys"))
+	end
+	return div("ar-dock", { left, div("ar-fill", {}, {}), div("ar-hints", hints, {}) }, {})
+end
+
+local function sheet_head(icon: string, title: string, sub: string): Node
+	return div("ar-sheet-h", {
+		tern.ui.node("icon", { name = icon }),
+		tern.ui.node("col", { gap = "none" }, {
+			tern.ui.text({ tern.ui.span(title, "strong") }),
+			tern.ui.text({ tern.ui.span(sub, "muted") }),
+		}),
+	}, {})
+end
+
+local function sheet_foot(buttons: { Node }, note: string?): Node
+	local kids = table.clone(buttons)
+	if note then table.insert(kids, tern.ui.text({ tern.ui.span(note, "muted") })) end
+	return div("ar-sheet-footer", kids, {})
+end
+
+local function keys_sheet(): Node
+	local groups: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for _, entry in KEYS do
+		if not seen[entry[1]] then
+			seen[entry[1]] = true
+			table.insert(groups, entry[1])
+		end
+	end
+	local body: { Node } = {}
+	for _, scope in groups do
+		table.insert(body, tern.ui.node("rule", { key = "k-" .. scope, label = scope }))
+		for _, entry in KEYS do
+			if entry[1] == scope then
+				table.insert(body, div("ar-key-row", {
+					tern.ui.node("kbd", { keys = { entry[2] } }),
+					tern.ui.text({ tern.ui.span(entry[3]) }),
+				}, {}))
+			end
+		end
+	end
+	return tern.ui.col({ div("ar-scrim", {
+		div("ar-sheet", {
+			sheet_head("keyboard", "Keys", "Every key that works here, grouped by scope."),
+			div("ar-sheet-body", body, {}),
+			sheet_foot({ button("Close", "close", true, false) }, "Global chords shown for macOS; use Ctrl instead of Cmd on other systems."),
+		}, { actions = { click = "sheet" } }),
+	}, { actions = { click = "close" } }) })
+end
+
+local function settings_sheet(roster: Roster): Node
+	local values = if type(data) == "table" and type(data.settings) == "table" then data.settings else {}
+	local rows: { Node } = {}
+	for i, field in SETTINGS_FIELDS do
+		local raw = values[field.name]
+		local on = if type(raw) == "boolean" then raw else field.default
+		table.insert(rows, setting_row(roster, field, i, on))
+	end
+	return tern.ui.col({ div("ar-scrim", {
+		div("ar-sheet", {
+			sheet_head("sliders", "Settings", "Shared by every window. A change applies at the next poll."),
+			div("ar-sheet-body", rows, {}),
+			sheet_foot({ button("Close", "close", true, false) }, "↑↓ choose · enter changes the setting"),
+		}, { actions = { click = "sheet" } }),
+	}, { actions = { click = "close" } }) })
+end
+
+local function restart_sheet(roster: Roster): Node
+	local body: { Node } = {}
+	if #roster.ready == 0 then
+		table.insert(body, tern.ui.text({ tern.ui.span("No idle agents run an older omp right now.") }))
+	else
 		for _, agent in roster.ready do
-			table.insert(rows, tern.ui.text({ tern.ui.span(agent.name), tern.ui.span(" · omp " .. agent.version .. " → " .. agent.latest, "muted") }))
+			table.insert(body, tern.ui.text({ tern.ui.span(agent.name), tern.ui.span(" · omp " .. agent.version .. " → " .. agent.latest, "muted") }))
 		end
 	end
 	local buttons = { button("Cancel", "close", roster.cancel, false) }
-	if roster.modal == "restart" then table.insert(buttons, button("Restart", "confirm", not roster.cancel, true)) end
+	if #roster.ready > 0 then table.insert(buttons, button("Restart", "confirm", not roster.cancel, true)) end
 	return tern.ui.col({ div("ar-scrim", {
 		div("ar-sheet", {
-			tern.ui.text({ tern.ui.span(title, "strong") }),
-			div("ar-sheet-body", rows),
-			div("ar-sheet-footer", buttons),
+			sheet_head("app-omp", string.format("Restart %d idle agents?", #roster.ready), "Each agent resumes its session in its pane. Working and waiting agents stay unchanged."),
+			div("ar-sheet-body", body, {}),
+			sheet_foot(buttons, nil),
 		}, { actions = { click = "sheet" } }),
 	}, { actions = { click = "close" } }) })
+end
+
+local function sheet(roster: Roster): Node?
+	if roster.modal == "keys" then return keys_sheet()
+	elseif roster.modal == "settings" then return settings_sheet(roster)
+	elseif roster.modal == "restart" then return restart_sheet(roster)
+	end
+	return nil
 end
 
 -- Clone only the rendered node tree; shared snapshots never acquire pane-local state.
@@ -212,7 +405,7 @@ end
 
 tern.block.define("roster", {
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
-		local roster: Roster = { cx = cx, cursor = if type(saved) == "table" then saved.cursor else nil, modal = nil, ready = {}, cancel = true }
+		local roster: Roster = { cx = cx, cursor = if type(saved) == "table" then saved.cursor else nil, modal = nil, ready = {}, cancel = true, sel = 1 }
 		rosters[cx.pane] = roster
 		local ok, err = pcall(publish_blocks)
 		if not ok then
@@ -229,14 +422,21 @@ tern.block.define("roster", {
 	-- drawn, only its children, so the stored roots keep their own layout.
 	view = function(roster: Roster, _cx: BlockCx): BlockView
 		if type(data) == "table" and type(data.main) == "table" then
+			-- The settings live in a sheet now. The shared `mode` is the open
+			-- request: the palette command and the icon set it, closing the
+			-- sheet clears it.
+			if data.mode == "settings" and roster.modal == nil then
+				roster.modal, roster.cancel, roster.sel = "settings", true, 1
+			elseif roster.modal == "settings" and data.mode ~= "settings" then
+				roster.modal, roster.sel = nil, nil
+			end
 			local item = items()[selected(roster)]
 			local main = cursor_tree(data.main, if item then item.key else nil)
 			main.p = main.p or {}
 			main.p.key = "roster"
 			return {
 				main = tern.ui.col({ main }),
-				dock = if roster.modal then tern.ui.col({ tern.ui.text({ tern.ui.span(if roster.modal == "restart" then "esc cancel · enter restart · tab choose · space activate" else "esc close", "muted") }) })
-					else if type(data.dock) == "table" then tern.ui.col({ data.dock }) else nil,
+				dock = tern.ui.col({ dock(roster) }),
 				layer = sheet(roster),
 			}
 		end
@@ -251,15 +451,19 @@ tern.block.define("roster", {
 		if key.ctrl or key.alt or key.meta then return false end
 		local name = key.text or key.name
 		if roster.modal then
-			if key.name == "escape" then roster.modal = nil
+			if key.name == "escape" then close_modal(roster)
 			elseif roster.modal == "restart" and (key.name == "tab" or key.name == "left" or key.name == "right") then roster.cancel = not roster.cancel
 			elseif roster.modal == "restart" and key.name == "enter" then confirm(roster)
 			elseif roster.modal == "restart" and key.name == "space" then
-				if roster.cancel then roster.modal = nil else confirm(roster) end
+				if roster.cancel then close_modal(roster) else confirm(roster) end
+			elseif roster.modal == "settings" and (key.name == "down" or name == "j") then roster.sel = math.min(#SETTINGS_FIELDS, (roster.sel or 1) + 1)
+			elseif roster.modal == "settings" and (key.name == "up" or name == "k") then roster.sel = math.max(1, (roster.sel or 1) - 1)
+			elseif roster.modal == "settings" and key.name == "enter" then toggle_setting(roster)
+			elseif roster.modal == "keys" and name == "?" then close_modal(roster)
 			end
 			return true
 		end
-		if name == "?" then roster.modal = "keys"; return true end
+		if name == "?" then roster.modal, roster.cancel = "keys", true; return true end
 		if name == "r" then open_restart(roster); return true end
 		if name == "," then send("mode", if type(data) == "table" and data.mode == "settings" then "agents" else "settings"); return true end
 		local rows = items()
@@ -268,8 +472,7 @@ tern.block.define("roster", {
 		if name == "j" or key.name == "down" then index = math.min(#rows, index + 1)
 		elseif name == "k" or key.name == "up" then index = math.max(1, index - 1)
 		elseif key.name == "enter" then
-			local act, value = string.match(rows[index].action, "^([^=]+)=(.*)$")
-			if act then activate(roster, act, value) end
+			open_selected(roster)
 			return true
 		else return false end
 		roster.cursor = rows[index].id

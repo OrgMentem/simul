@@ -115,15 +115,17 @@ one SketchyBar item.
   this machine in no tab, still running (⌃⇧↓ parks a pane; closing a tab or a
   session can also leave its agents so). Tern's own agent list leaves most of
   them out, so without this group they are easy to forget. Click a row to open
-  that agent, or a parked row to bring it back as the last tab of the current
   session; hover it for its directory. The tab title shows the
-  waiting count. The footer repeats the counts and the keys, and its
-  **Settings** button switches the tab to the settings. In a narrow pane the name
-  is cut with "…" before the badges and the time; in a window 760 px wide or
-  less, the last message, the model and the context percentage are hidden and the
-  bar stays (Tern's `@media` measures the window, not the pane).
-- **Settings:** click a row to change it; **Done** returns to the roster.
-  Settings are shared by every window and survive reloads (`tern.kv`).
+  waiting count. The fixed top bar shows the brand, `2 working`, `1 waiting`
+  and `2 idle` chips, the sync state, and the settings and keys icons. In a
+  narrow pane the name is cut with "…" before the badges and the time; in a
+  window 760 px wide or less, the last message, the model and the context
+  percentage are hidden and the bar stays (Tern's `@media` measures the
+  window, not the pane).
+- **Settings:** the sliders icon in the top bar (`,`), or the `settings` command,
+  opens a sheet. Click a row, or use `↑↓` and Enter, to change it. Escape or
+  a click outside closes it. Settings are shared by every window and survive
+  reloads (`tern.kv`).
 
   | Setting | Default |
   | --- | --- |
@@ -155,30 +157,36 @@ one SketchyBar item.
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the last
   setting on.
 - **Errors:** if reading the agents fails, one toast says so, and the roster's
-  footer reads "Not updating: …" until a read works again.
+  dock reads "Not updating: …" until a read works again while the top bar
+  reads "Refresh failed".
 
 The project is the name of the nearest folder at or above the agent's
 directory that holds `.git`, else the directory's own name.
 
 ### Roster keys
 
-Press `?` or click **? keys** in the dock for the sheet built from `KEYS` in
-`roster.luau`. It includes the global chords above and these block keys.
-The cursor follows the same agent across roster updates; Enter uses the same
-action as a click, including bringing a parked agent back.
+Press `?` or click `?` in the top bar for the sheet built from `KEYS` in
+`roster.luau`. It includes the global chords above and these block keys,
+grouped by scope. The cursor follows the same agent across roster updates;
+Enter uses the same action as a click, including bringing a parked agent back.
+The dock repeats the keys that work right now; every chip does what its key
+does.
 
-| Key | Action |
-| --- | --- |
-| `j` / `↓` | Next agent |
-| `k` / `↑` | Previous agent |
-| Enter | Open the selected agent; confirm Restart while its sheet is open |
-| `r` | Review idle agents to restart |
-| `,` | Settings / Done |
-| `?` | Keys sheet |
-| Escape | Close either sheet without restarting |
-| Tab / `←` / `→` | Select a restart button; Cancel starts selected |
-| Space | Activate the selected restart button |
-
+| Scope | Key | Action |
+| --- | --- | --- |
+| Roster | `↑↓` / `j k` | Move to the next or previous agent |
+| Roster | Enter | Open the selected agent |
+| Roster | `r` | Review idle agents to restart |
+| Roster | `,` | Settings |
+| Roster | `?` | Keys |
+| Settings sheet | `↑↓` | Choose a row |
+| Settings sheet | Enter | Change the setting |
+| Settings sheet | Escape | Close |
+| Restart sheet | Enter | Restart the listed idle agents |
+| Restart sheet | Tab / `←` / `→` | Select Cancel or Restart (starts on Cancel) |
+| Restart sheet | Space | Activate the selected button (starts on Cancel) |
+| Restart sheet | Escape | Close without restarting |
+| Keys sheet | Escape | Close |
 
 ## The prompt cache
 
@@ -652,9 +660,9 @@ The host does not read transcripts or run backends; opening or restarting a
 stub agent only shows a toast. It never launches real omp or writes the export.
 
 Run `tools/shots.sh` to generate the screenshots below. The script uses one
-sandbox, switches themes and sizes, opens both sheets, and injects a fixture
-poll error. It stops the sandbox on exit. Screenshot generation is a separate
-verification step; these files do not appear until that script runs.
+sandbox, switches themes and sizes, opens all three sheets, and injects a
+fixture poll error. It stops the sandbox on exit. Screenshot generation is a
+separate verification step; these files do not appear until that script runs.
 
 | View | Screenshot |
 | --- | --- |
@@ -662,6 +670,7 @@ verification step; these files do not appear until that script runs.
 | Wide, light | ![Roster, light](docs/roster-wide-light.png) |
 | Narrow, 760 × 900 | ![Narrow roster](docs/roster-narrow.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
+| Settings sheet | ![Settings](docs/settings-sheet.png) |
 | Restart confirmation | ![Restart](docs/restart-sheet.png) |
 | Last good roster with error dock | ![Error](docs/error-dock.png) |
 

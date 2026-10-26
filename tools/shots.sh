@@ -26,10 +26,16 @@ t size 1280 860
 t type '?'
 shot keys-sheet
 t key escape
+t type ','
+shot settings-sheet
+t key escape
+sleep 1.5
 t type r
 shot restart-sheet
 t key escape
+sleep 1
 t ctl plugins run plugin.agent-radar.fixture-error
 sleep 2
 shot error-dock
+t ctl plugins run plugin.agent-radar.fixture-error
 printf 'Screenshots: %s/*.png\n' "$OUT"

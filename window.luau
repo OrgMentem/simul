@@ -115,8 +115,6 @@ local CONTEXT_BUDGET_MS = 8
 local SOUND_MACOS = "/System/Library/Sounds/Glass.aiff"
 local SOUND_LINUX = "/usr/share/sounds/freedesktop/stereo/message.oga"
 local LINUX_PLAYER = 'for p in pw-play paplay; do if command -v "$p" >/dev/null 2>&1; then exec "$p" "$1"; fi; done; exit 127'
--- `role` of a settings row; radar.css styles it as a button too.
-local SETTING_ROLE = "agent-radar.setting"
 
 -- Status of a roster row's `agent` node per agent state: a live pulse while
 -- working, a hollow ring while waiting or idle, a slash once exited.
@@ -174,7 +172,9 @@ local seen_action = -1
 local segments: { StatusSegment }? = nil
 local segments_key = ""
 -- The error the roster's dock shows; nil once a poll succeeds.
-local last_error: string? = nil
+-- `os.time()` of the last poll that worked; the top bar shows it as the sync
+-- state, or the error while one lasts.
+local synced_at: number? = nil
 -- The last error toasted, so a repeating one toasts once; nil only after a
 -- whole poll, canvas update included, succeeds.
 local toasted_error: string? = nil
@@ -422,81 +422,69 @@ local function roster(): Node
 	return tern.ui.node("col", { gap = "none" }, rows)
 end
 
--- One settings row: the label, a hint under it, and the value as a badge. A
--- click on the row changes the setting.
-local function setting(name: string, label: string, hint: string, value: string, on: boolean): Node
-	return tern.ui.node("row", {
-		key = "s-" .. name,
-		role = SETTING_ROLE,
-		gap = "md",
-		actions = { click = "set=" .. name },
+
+local function count_chip(n: number, label: string, state: string): Node
+	return tern.ui.el("div", {
+		key = "c-" .. state,
+		class = "ar-count is-" .. state .. (if n > 0 then " is-hot" else ""),
+		title = string.format("%d %s", n, label),
 	}, {
-		tern.ui.node("col", { grow = 1, gap = "none" }, {
-			tern.ui.text({ tern.ui.span(label) }),
-			tern.ui.text({ tern.ui.span(hint, "muted") }),
-		}),
-		tern.ui.badge(value, if on then "accent" else "neutral"),
+		tern.ui.el("span", { key = "n", class = "ar-count-n", text = tostring(n) }),
+		tern.ui.el("span", { key = "l", class = "ar-count-l", text = label }),
 	})
 end
-
-local function on_off(value: boolean): string
-	return if value then "On" else "Off"
-end
-
-local function settings_view(): Node
-	local s = settings
-	return tern.ui.node("col", { gap = "sm" }, {
-		tern.ui.node("rule", { key = "g-settings", label = "Settings · shared by every window" }),
-		setting("toast_waiting", "Toast when an agent waits for input",
-			"Names the agent and its project. Never for the pane you are looking at.",
-			on_off(s.toast_waiting), s.toast_waiting),
-		setting("toast_finished", "Toast when an agent finishes or fails a turn",
-			"Only when Tern did not announce the turn itself.",
-			on_off(s.toast_finished), s.toast_finished),
-		setting("show_idle", "Show the idle count in the status line",
-			"Working and waiting counts always show while an agent is open.",
-			on_off(s.show_idle), s.show_idle),
-		setting("sound", "Sound when an agent needs you",
-			"Plays with each notice: Glass on macOS, pw-play or paplay on Linux. One window plays it.",
-			on_off(s.sound), s.sound),
-		setting("export", "Write attention.json for the SketchyBar item and the hotkey",
-			"One window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it.",
-			on_off(s.export), s.export),
-	})
-end
-
--- One line of spans that ends in "…" when the dock is too narrow for it; the
--- full text is its tooltip.
-local function line(text: string, style: string): Node
-	return tern.ui.node("text", { spans = { tern.ui.span(text, style) }, truncate = "end", title = text })
-end
-
-local function dock(): Node
-	local parts: { Node } = {}
+local function top(): Node
+	local sync: { Node }
 	if last_error then
-		-- The rows above are from the last poll that worked.
-		table.insert(parts, tern.ui.node("icon", { name = "warn", tone = "error", basis = "content" }))
-		table.insert(parts, line("Not updating: " .. last_error, "error"))
-	elseif #agents > 0 then
-		table.insert(parts, line(summary(), "muted"))
+		sync = {
+			tern.ui.node("icon", { key = "i", name = "warn", tone = "error" }),
+			tern.ui.el("span", { key = "t", class = "ar-sync-t", text = "Refresh failed" }),
+		}
+	elseif synced_at then
+		sync = {
+			tern.ui.el("span", { key = "d", class = "ar-sync-dot" }),
+			tern.ui.el("span", { key = "t", class = "ar-sync-t", text = "synced " .. os.date("%H:%M", synced_at) }),
+		}
+	else
+		sync = {
+			tern.ui.node("icon", { key = "i", name = "refresh" }),
+			tern.ui.el("span", { key = "t", class = "ar-sync-t", text = "loading…" }),
+		}
 	end
-	table.insert(parts, tern.ui.node("row", { grow = 1 }, {}))
-	table.insert(parts, tern.ui.node("row", { gap = "sm", basis = "content" }, {
-		tern.ui.node("kbd", { keys = string.split(ATTENTION_KEY, "+") }),
-		line("next needing you", "muted"),
-		tern.ui.node("kbd", { keys = string.split(BACK_KEY, "+") }),
-		line("back", "muted"),
-		tern.ui.node("text", { spans = { tern.ui.span("? keys", "muted") }, actions = { click = "keys" } }),
-	}))
-	local settings_open = mode == "settings"
-	local toggle = tern.ui.badge(if settings_open then "Done" else "Settings", if settings_open then "accent" else "neutral")
-	local p: { [string]: any } = toggle.p or {}
-	p.key = "mode"
-	p.actions = { click = if settings_open then "mode=agents" else "mode=settings" }
-	toggle.p = p
-	table.insert(parts, toggle)
-	return tern.ui.node("row", { gap = "sm" }, parts)
+	return tern.ui.el("div", { key = "top", class = "ar-top" }, {
+		tern.ui.el("div", { key = "brand", class = "ar-brand" }, {
+			tern.ui.node("icon", { key = "i", name = "app-omp" }),
+			tern.ui.el("span", { key = "t", class = "ar-brand-t", text = TITLE }),
+		}),
+		tern.ui.el("div", { key = "counts", class = "ar-counts" }, {
+			count_chip(counts.working, "working", "working"),
+			count_chip(counts.waiting, "waiting", "waiting"),
+			count_chip(counts.idle, "idle", "idle"),
+		}),
+		tern.ui.el("div", { key = "fill", class = "ar-fill" }, {}),
+		tern.ui.el("button", {
+			key = "sync",
+			class = "ar-sync" .. (if last_error then " is-bad" else ""),
+			title = "Refresh now",
+			actions = { click = "refresh" },
+		}, sync),
+		tern.ui.el("button", {
+			key = "cfg",
+			class = "ar-ibtn",
+			title = "Settings (,)",
+			actions = { click = "settings" },
+		}, { tern.ui.node("icon", { key = "i", name = "sliders" }) }),
+		tern.ui.el("button", {
+			key = "help",
+			class = "ar-ibtn",
+			title = "Keys (?)",
+			actions = { click = "keys" },
+		}, { tern.ui.node("icon", { key = "i", name = "keyboard" }) }),
+	})
 end
+
+-- (The dock is drawn by the roster block from the summary below, so its
+-- chips follow the open sheet. See `roster.luau`.)
 
 -- The roster's tab title: the waiting count while any agent waits.
 local function roster_title(): string
@@ -504,7 +492,7 @@ local function roster_title(): string
 end
 
 local function view(): Node
-	return if mode == "settings" then settings_view() else roster()
+	return tern.ui.node("col", { gap = "none" }, { top(), roster() })
 end
 
 -- The daemon's id of each open roster block (`roster_blocks`, which the host
@@ -523,27 +511,32 @@ local function roster_blocks(): { number }
 end
 
 -- Stores the roster for the roster blocks when it changed, while one is open
--- (or `force`, for a roster that is opening).
+-- (or `force`, for a roster that is opening). The block draws the view, the
+-- dock (from the summary, sync time and error in the payload) and the sheets.
 local function update_roster(_cx: WindowCx?, force: boolean?)
 	if not force and #roster_blocks() == 0 then
 		published_roster = ""
 		return
 	end
-	local main, bar, title = view(), dock(), roster_title()
+	local main, title = view(), roster_title()
 	local items, ready = {}, {}
-	if mode ~= "settings" then
-		for _, agent in agents do
-			table.insert(items, { id = tostring(agent.daemon or agent.pane) .. "\t" .. agent.cwd, key = "a" .. tostring(agent.pane), action = row_action(agent) })
-		end
+	for _, agent in agents do
+		table.insert(items, { id = tostring(agent.daemon or agent.pane) .. "\t" .. agent.cwd, key = "a" .. tostring(agent.pane), action = row_action(agent) })
 	end
 	local _, targets = radar.restart_plan(agents)
 	for _, agent in targets do
 		table.insert(ready, { id = tostring(agent.pane) .. "\t" .. agent.cwd, name = agent.name, version = agent.launch and agent.launch.version or "?", latest = agent.latest or "?" })
 	end
-	local encoded = tern.json.encode({ title, main, bar, items, ready, mode })
+	local payload = {
+		at = tern.now(), title = title, main = main,
+		summary = summary(), synced = synced_at, err = last_error,
+		settings = { toast_waiting = settings.toast_waiting, toast_finished = settings.toast_finished, show_idle = settings.show_idle, sound = settings.sound, export = settings.export },
+		items = items, ready = ready, mode = mode,
+	}
+	local encoded = tern.json.encode(payload)
 	if encoded ~= published_roster then
 		published_roster = encoded
-		tern.kv.set(ROSTER_DATA_KEY, { at = tern.now(), title = title, main = main, dock = bar, items = items, ready = ready, mode = mode })
+		tern.kv.set(ROSTER_DATA_KEY, payload)
 	end
 end
 
@@ -954,7 +947,6 @@ local function phase_end()
 	local t = tern.now()
 	phase_n += 1
 	phase_ms[phase_n] = t - phase_at
-	phase_at = t
 end
 
 local function poll(cx: WindowCx)
@@ -966,9 +958,11 @@ local function poll(cx: WindowCx)
 		refresh_segments()
 		local ok, failed = pcall(tern.kv.get, "fixture_error")
 		last_error = if ok and failed == true then "Fixture poll failed; last good roster stays visible" else nil
+		if last_error == nil then synced_at = os.time() end
 		update_roster(cx)
 		return
 	end
+
 	phase_start()
 	load_shared()
 	local rows = agent_rows(cx)
@@ -1050,6 +1044,7 @@ local function poll(cx: WindowCx)
 	counts = radar.count(list)
 	refresh_segments()
 	last_error = nil
+	synced_at = now
 	update_roster(cx)
 	toasted_error = nil
 	phase_end()
@@ -1459,7 +1454,9 @@ local function show(cx: WindowCx)
 	show_roster(cx, roster_blocks(), 1)
 end
 
--- Shows the roster or the settings in every roster block.
+-- Asks every roster block to open (`settings`) or close (`agents`) its
+-- settings sheet. The sheet lives in the block (`roster.luau`); `mode` is the
+-- shared request, so the palette command and the icon agree.
 local function set_mode(cx: WindowCx, value: string)
 	mode = if value == "settings" then "settings" else "agents"
 	tern.kv.set("mode", mode)
@@ -2008,11 +2005,17 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	end
 end)
 
--- A click on a roster: a row opens its agent, a setting changes, the dock's
--- button switches the view, the restart row restarts.
+-- A click on the roster: a row opens its agent, the keys/settings icons ask
+-- for their sheets, the sync icon polls again, a setting changes, the restart
+-- row restarts.
 local function handle_action(cx: WindowCx, act: string, value: string)
 	if act == "open" then
 		open_row(cx, value)
+	elseif act == "keys" or act == "settings" then
+		return
+	elseif act == "refresh" then
+		safe_poll(cx)
+		return
 	elseif act == "set" then
 		load_shared()
 		settings = radar.toggle(settings, value)

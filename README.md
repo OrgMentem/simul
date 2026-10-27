@@ -625,8 +625,13 @@ status line segments.
   watch loop, a `sleep` child every 10 seconds whose end runs a process
   callback. The watch loop polls only once the other two have stopped, so the
   export's heartbeat goes on, with the window's events and commands as more
-  drivers. A poll of 30 ms or more logs `agent-radar poll slow` with the time of
-  each part. If the status segments stop changing, run **Reload plugins**.
+  drivers. A long stall can still turn off all three within a minute; it turns
+  off other plugins' hooks too. Then the window's events still poll, and the
+  file is still written: a write whose callback never comes counts as ended
+  after 6 seconds, because the shell moves the file without it. The bar then
+  follows focus changes and commands, and hides 3 minutes after the last one.
+  A poll of 30 ms or more logs `agent-radar poll slow` with the time of each
+  part. If the status segments stop changing, run **Reload plugins**.
 - A restart needs omp to run in a pane of this machine and a session file that
   exists (omp writes it after the first reply). An omp that is its pane's own
   program restarts in a new pane in the same place: Tern starts it without your

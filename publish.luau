@@ -67,15 +67,21 @@ export type Channel = {
 	send: (dir: string, payload: any) -> (),
 }
 
--- A channel with one write in flight at a time.
+-- A channel with one write in flight at a time. The shell moves the file
+-- whether or not its callback runs, and Tern stops running a VM's process
+-- callbacks once one ran over its budget (a stalled UI thread is enough): a
+-- write with no answer after its timeout counts as ended, so the export goes
+-- on from the hooks that still run.
+local WRITE_TIMEOUT_MS = 5000
+
 function publish.channel(): Channel
-	local busy = false
+	local busy_at: number? = nil
 	local pending: { dir: string, body: string }? = nil
 	local warned = false
 
 	local flush
 	flush = function()
-		if busy or pending == nil then
+		if pending == nil or (busy_at ~= nil and tern.now() - busy_at < WRITE_TIMEOUT_MS + 1000) then
 			return
 		end
 		local job = pending :: { dir: string, body: string }
@@ -92,13 +98,18 @@ function publish.channel(): Channel
 			pcall(tern.fs.remove, tmp)
 			return
 		end
-		busy = true
+		local at = tern.now()
+		busy_at = at
 		local started, spawn_err = pcall(function()
 			tern.process.run(
 				{ "/bin/sh", "-c", SCRIPT, "sh", tmp, final, publish.sketchybar() or "", publish.EVENT },
-				{ timeout_ms = 5000 },
+				{ timeout_ms = WRITE_TIMEOUT_MS },
 				function(result: ProcessResult, _cx: WindowCx?)
-					busy = false
+					-- A late answer to a write the channel already gave up on
+					-- leaves the newer write alone.
+					if busy_at == at then
+						busy_at = nil
+					end
 					if result.status == 1 then
 						tern.log.warn("agent-radar: cannot move", tmp, "to", final, result.stderr)
 						pcall(tern.fs.remove, tmp)
@@ -112,7 +123,7 @@ function publish.channel(): Channel
 			)
 		end)
 		if not started then
-			busy = false
+			busy_at = nil
 			tern.log.warn("agent-radar: cannot run /bin/sh", spawn_err)
 			pcall(tern.fs.remove, tmp)
 		end

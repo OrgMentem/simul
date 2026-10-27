@@ -49,6 +49,13 @@ if fixture.enabled then
 			tern.kv.set("fixture_error", not (ok and value == true))
 		end,
 	})
+	tern.command({
+		id = "fixture-empty",
+		title = "Toggle the empty fixture roster",
+		run = function()
+			tern.kv.set("fixture_empty", tern.kv.get("fixture_empty") ~= true)
+		end,
+	})
 end
 
 type Agent = radar.Agent
@@ -444,10 +451,11 @@ end
 
 
 local function count_chip(n: number, label: string, state: string): Node
-	return tern.ui.el("div", {
+	return tern.ui.el("button", {
 		key = "c-" .. state,
 		class = "ar-count is-" .. state .. (if n > 0 then " is-hot" else ""),
 		title = string.format("%d %s", n, label),
+		actions = { click = "state=" .. state },
 	}, {
 		tern.ui.el("span", { key = "n", class = "ar-count-n", text = tostring(n) }),
 		tern.ui.el("span", { key = "l", class = "ar-count-l", text = label }),
@@ -972,7 +980,7 @@ end
 local function poll(cx: WindowCx)
 	if fixture.enabled then
 		load_shared()
-		agents = fixture.agents()
+		agents = if tern.kv.get("fixture_empty") == true then {} else fixture.agents()
 		radar.sort(agents)
 		counts = radar.count(agents)
 		refresh_segments()
@@ -1835,6 +1843,29 @@ local function restart_click(cx: WindowCx, value: string)
 	if #targets > 0 then restart(cx, targets) end
 end
 
+local function jump_back(cx: WindowCx)
+	local to = back
+	if to == nil then
+		cx:toast("info", "No jump to go back from")
+		return
+	end
+	local ok = pcall(reveal, cx, to.pane, to.session)
+	if not ok then
+		back = nil
+		cx:toast("info", "The pane you jumped from is closed")
+	end
+end
+
+local TAP_COMMANDS = {
+	["next-attention"] = jump_attention,
+	["attention-head"] = jump_head,
+	["prev-attention"] = jump_prev,
+	["previous-agent"] = jump_recent,
+	["dismiss"] = dismiss,
+	["back"] = jump_back,
+	["open"] = function(cx: WindowCx) set_mode(cx, "agents"); show(cx) end,
+}
+
 -- Commands
 
 tern.command({
@@ -1897,18 +1928,7 @@ tern.command({
 	title = "Jump back to where the last agent jump started",
 	icon = "back",
 	keys = { BACK_KEY },
-	run = function(cx: WindowCx)
-		local to = back
-		if to == nil then
-			cx:toast("info", "No jump to go back from")
-			return
-		end
-		local ok = pcall(reveal, cx, to.pane, to.session)
-		if not ok then
-			back = nil
-			cx:toast("info", "The pane you jumped from is closed")
-		end
-	end,
+	run = jump_back,
 })
 
 local MACOS = tern.runtime.os == "macos"
@@ -2029,6 +2049,23 @@ end)
 -- for their sheets, the sync icon polls again, a setting changes, the restart
 -- row restarts.
 local function handle_action(cx: WindowCx, act: string, value: string)
+	if act == "command" then
+		if fixture.enabled then
+			cx:toast("info", "Stub action", value)
+			return
+		end
+		local command = TAP_COMMANDS[value]
+		local marker = tonumber(string.match(value, "^marker%-([1-5])$"))
+		if command then command(cx)
+		elseif marker then jump_marker(cx, marker) end
+		return
+	elseif act == "state" then
+		local state = if value == "waiting" then "waiting_input" else value
+		if state == "working" or state == "waiting_input" or state == "idle" then
+			jump(cx, state, "No agent is " .. value)
+		end
+		return
+	end
 	if act == "open" then
 		open_row(cx, value)
 	elseif act == "keys" or act == "settings" then

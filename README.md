@@ -117,8 +117,9 @@ one SketchyBar item.
   them out, so without this group they are easy to forget. Click a row to open
   session; hover it for its directory. The tab title shows the
   waiting count. The fixed top bar shows the brand, `2 working`, `1 waiting`
-  and `2 idle` chips, the sync state, and the settings and keys icons. In a
-  narrow pane the name is cut with "…" before the badges and the time; in a
+  and `2 idle` buttons, the sync state, and the settings and keys icons.
+  Tap a count to jump to an agent in that state. In a narrow pane the name
+  is cut with "…" before the badges and the time; in a
   window 760 px wide or less, the last message, the model and the context
   percentage are hidden and the bar stays (Tern's `@media` measures the
   window, not the pane).
@@ -677,6 +678,16 @@ separate verification step; these files do not appear until that script runs.
 ## Phone
 
 At widths up to 520 px, the working, waiting and idle chips stay on one row.
+
+**Tap:** Tap an agent row, its project chip, or its state badge to open that agent, exactly like Enter.
+Tap a state count to jump to an agent in that state. Settings rows toggle their values.
+Restart opens a review sheet with separate Cancel and Restart buttons.
+The dock's **actions** button opens the Keys and actions sheet; its global rows perform the listed commands.
+Marker buttons cover all five markers. Global actions use the desktop window's focus, just like their keys.
+Dismiss needs a focused agent; recent/back need navigation history. No action needs typed text.
+The error dock keeps its cause visible on phone and provides **retry**.
+These paths use fixture-only desktop clicks at phone dimensions; actual iPhone touch remains untested.
+
 The brand text and Keys icon hide; the sync control shows a dot unless a refresh fails.
 The dock contains tappable verbs without key caps or cursor controls.
 The settings icon stays in the top bar.
@@ -695,7 +706,7 @@ A desktop window also handles refresh, settings changes and agent actions.
 The phone does not provide its own process watcher or restart runner.
 
 `tools/shots.sh` uses the `phone` sandbox with `AGENT_RADAR_FIXTURE=1`.
-It captures 390 × 844 layouts and clicks Settings, Close, Restart and Cancel.
+It captures 390 × 844 layouts and clicks Settings, Close, Restart, Cancel and Actions, including empty and error states.
 The restart click opens the confirmation; the script never confirms a real restart.
 The screenshots check desktop rendering at phone dimensions, not an iPhone.
 Touch itself, iOS rendering and remote-host action delivery were not tested.

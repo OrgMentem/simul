@@ -26,16 +26,20 @@ local blocks_published = ""
 local warned: { [string]: boolean } = {}
 
 -- One source for the dock hints, the keys sheet and the README keys table.
--- Each entry is { scope, keys, action }.
+-- Each entry is { scope, keys, action, optional tap command }.
 local KEYS = {
-	{ "Global", "⌥⌘J", "Next agent needing you" },
-	{ "Global", "⌃⌥⌘J", "Agent needing you most" },
-	{ "Global", "⌃⌥⌘K", "Previous agent in the queue" },
-	{ "Global", "⌃⌥⌘H", "Recently focused agent" },
-	{ "Global", "⌃⌥⌘M", "Show the roster" },
-	{ "Global", "⌃⌥⌘1–5", "Jump to marker 1–5" },
-	{ "Global", "⌃⌥⌘N", "Dismiss the focused agent" },
-	{ "Global", "⇧⌥⌘J", "Back to the pane before the jump" },
+	{ "Global", "⌥⌘J", "Next agent needing you", "next-attention" },
+	{ "Global", "⌃⌥⌘J", "Agent needing you most", "attention-head" },
+	{ "Global", "⌃⌥⌘K", "Previous agent in the queue", "prev-attention" },
+	{ "Global", "⌃⌥⌘H", "Recently focused agent", "previous-agent" },
+	{ "Global", "⌃⌥⌘M", "Show the roster", "open" },
+	{ "Global", "⌃⌥⌘1", "Jump to marker 1", "marker-1" },
+	{ "Global", "⌃⌥⌘2", "Jump to marker 2", "marker-2" },
+	{ "Global", "⌃⌥⌘3", "Jump to marker 3", "marker-3" },
+	{ "Global", "⌃⌥⌘4", "Jump to marker 4", "marker-4" },
+	{ "Global", "⌃⌥⌘5", "Jump to marker 5", "marker-5" },
+	{ "Global", "⌃⌥⌘N", "Dismiss the focused agent", "dismiss" },
+	{ "Global", "⇧⌥⌘J", "Back to the pane before the jump", "back" },
 	{ "Roster", "↑↓ / j k", "Move to the next or previous agent" },
 	{ "Roster", "enter", "Open the selected agent" },
 	{ "Roster", "r", "Review idle agents to restart" },
@@ -125,7 +129,7 @@ local function activate(roster: Roster, act: string, value: string?)
 	elseif act == "sheet" then return
 	elseif act == "restart" or act == "restart=all" then open_restart(roster)
 	elseif act == "confirm" then confirm(roster)
-	elseif act == "toggle" then
+	elseif act == "restart-choice" then
 		if roster.modal == "restart" then roster.cancel = not roster.cancel end
 	elseif act == "space-btn" then
 		if roster.modal == "restart" then
@@ -140,7 +144,13 @@ local function activate(roster: Roster, act: string, value: string?)
 	elseif act == "set-toggle" then
 		if roster.modal == "settings" then toggle_setting(roster) end
 	elseif act == "settings" then send("mode", "settings")
-	elseif act == "refresh" or act == "mode" or act == "set" then send(act, value or "")
+	elseif act == "command" then close_modal(roster); send(act, value)
+	elseif act == "set" then
+		for i, field in SETTINGS_FIELDS do
+			if field.name == value then roster.sel = i end
+		end
+		send(act, value or "")
+	elseif act == "refresh" or act == "mode" then send(act, value or "")
 	elseif roster.modal == nil then
 		for _, item in items() do
 			if item.action == act .. "=" .. (value or "") then roster.cursor = item.id end
@@ -189,7 +199,7 @@ end
 
 -- A single-key hint is one tappable verb; cursor-only hints hide on phones.
 local function hint(keys: { string }, label: string, act: string): Node
-	local cursor = #keys > 1 or act == "toggle" or act == "space-btn"
+	local cursor = #keys > 1 or act == "restart-choice" or act == "space-btn" or act == "set-up" or act == "set-down"
 	local extra = if act == "settings" or act == "keys" then " is-utility" else ""
 	return tern.ui.el("button", {
 		class = "ar-hint " .. (if cursor then "is-multi" else "is-tap") .. extra .. " ar-hint-" .. act,
@@ -222,14 +232,16 @@ local function dock(roster: Roster): Node
 		left = div("ar-dock-summary", { tern.ui.text({ tern.ui.span(text, "muted") }) }, {})
 	end
 	local hints: { Node } = {}
+	if err then table.insert(hints, hint({ "refresh" }, "retry", "refresh")) end
 	if roster.modal == "settings" then
-		table.insert(hints, hint({ "↑", "↓" }, "row", "set-down"))
+		table.insert(hints, hint({ "↑" }, "previous row", "set-up"))
+		table.insert(hints, hint({ "↓" }, "next row", "set-down"))
 		table.insert(hints, hint({ "enter" }, "change", "set-toggle"))
 		table.insert(hints, hint({ "esc" }, "close", "close"))
 	elseif roster.modal == "keys" then
 		table.insert(hints, hint({ "esc" }, "close", "close"))
 	elseif roster.modal == "restart" then
-		table.insert(hints, hint({ "tab" }, "choose", "toggle"))
+		table.insert(hints, hint({ "tab" }, "choose", "restart-choice"))
 		table.insert(hints, hint({ "enter" }, "restart", "confirm"))
 		table.insert(hints, hint({ "space" }, "activate", "space-btn"))
 		table.insert(hints, hint({ "esc" }, "cancel", "close"))
@@ -241,9 +253,9 @@ local function dock(roster: Roster): Node
 			table.insert(hints, hint({ "r" }, "restart", "restart"))
 		end
 		table.insert(hints, hint({ "," }, "settings", "settings"))
-		table.insert(hints, hint({ "?" }, "keys", "keys"))
+		table.insert(hints, hint({ "?" }, "actions", "keys"))
 	end
-	return div("ar-dock", { left, div("ar-fill", {}, {}), div("ar-hints", hints, {}) }, {})
+	return div("ar-dock" .. (if err then " is-error" else ""), { left, div("ar-fill", {}, {}), div("ar-hints", hints, {}) }, {})
 end
 
 local function sheet_head(icon: string, title: string, sub: string): Node
@@ -276,16 +288,16 @@ local function keys_sheet(): Node
 		table.insert(body, tern.ui.node("rule", { key = "k-" .. scope, label = scope }))
 		for _, entry in KEYS do
 			if entry[1] == scope then
-				table.insert(body, div("ar-key-row", {
+				table.insert(body, div("ar-key-row" .. (if entry[4] then " is-action" else ""), {
 					tern.ui.node("kbd", { keys = { entry[2] } }),
 					tern.ui.text({ tern.ui.span(entry[3]) }),
-				}, {}))
+				}, if entry[4] then { actions = { click = "command=" .. entry[4] } } else {}))
 			end
 		end
 	end
 	return tern.ui.col({ div("ar-scrim", {
 		div("ar-sheet", {
-			sheet_head("keyboard", "Keys", "Every key that works here, grouped by scope."),
+			sheet_head("keyboard", "Keys and actions", "Tap a global action. It uses the desktop window's focus."),
 			div("ar-sheet-body", body, {}),
 			sheet_foot({ button("Close", "close", true, false) }, "Global chords shown for macOS; use Ctrl instead of Cmd on other systems."),
 		}, { actions = { click = "sheet" } }),
@@ -330,11 +342,14 @@ local function restart_sheet(roster: Roster): Node
 end
 
 local function sheet(roster: Roster): Node?
-	if roster.modal == "keys" then return keys_sheet()
-	elseif roster.modal == "settings" then return settings_sheet(roster)
-	elseif roster.modal == "restart" then return restart_sheet(roster)
+	local content: Node?
+	if roster.modal == "keys" then content = keys_sheet()
+	elseif roster.modal == "settings" then content = settings_sheet(roster)
+	elseif roster.modal == "restart" then content = restart_sheet(roster)
 	end
-	return nil
+	if content == nil then return nil end
+	-- Tern routes modal input to the layer. Keep its dock in that region too.
+	return tern.ui.col({ content, div("ar-layer-dock", { dock(roster) }, {}) })
 end
 
 -- Clone only the rendered node tree; shared snapshots never acquire pane-local state.
@@ -441,7 +456,7 @@ tern.block.define("roster", {
 			main.p.key = "roster"
 			return {
 				main = tern.ui.col({ main }),
-				dock = tern.ui.col({ dock(roster) }),
+				dock = if roster.modal == nil then tern.ui.col({ dock(roster) }) else nil,
 				layer = sheet(roster),
 			}
 		end

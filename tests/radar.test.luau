@@ -950,6 +950,16 @@ do
 	check("the mark ends with the spell", tracked["1"].restarted == nil)
 end
 
+-- State-chip taps use the same state-specific jump as the window commands.
+do
+	local rows = { agent(1, "waiting_input", 10), agent(2, "working", 20), agent(3, "idle", 30) }
+	for i, state in { "waiting_input", "working", "idle" } do
+		local target = radar.next_agent(rows, state, nil)
+		check("state chip selects " .. state, target ~= nil and target.pane == i)
+	end
+	check("an empty state chip has no jump target", radar.next_agent({}, "working", nil) == nil)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

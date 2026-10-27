@@ -8,7 +8,7 @@ OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 t() { "$SB" --plugin "$here" "$NAME" "$@"; }
 # Shared actions cross the window poll (1 s) and the roster timer (250 ms).
-shot() { sleep 2; t shot "$OUT/$1.png"; }
+shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
@@ -50,6 +50,14 @@ t click '.ar-hint-restart'
 shot phone-restart
 t click '.ar-sheet-footer .ar-button:not(.is-primary)'
 shot phone-cancelled
+t click '.ar-hint-keys'
+shot phone-actions
+t click '.ar-sheet-footer .ar-button'
+sleep 1.5
+t ctl plugins run plugin.agent-radar.fixture-empty
+shot phone-empty
+t ctl plugins run plugin.agent-radar.fixture-empty
+sleep 1.5
 t ctl plugins run plugin.agent-radar.fixture-error
 sleep 1.5
 shot phone-error

@@ -619,17 +619,22 @@ status line segments.
 - `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
   are not in the SDK types yet. Without them the name falls back to the pane
   title, then the command, and every pane can toast.
-- Tern turns off a hook for the rest of the session after one call runs over
-  its time budget, and a stalled UI thread is enough. The radar therefore polls
-  from three drivers of different hook kinds: `tern.timer`, `tern.sleep`, and a
-  watch loop, a `sleep` child every 10 seconds whose end runs a process
-  callback. The watch loop polls only once the other two have stopped, so the
-  export's heartbeat goes on, with the window's events and commands as more
-  drivers. A long stall can still turn off all three within a minute; it turns
-  off other plugins' hooks too. Then the window's events still poll, and the
-  file is still written: a write whose callback never comes counts as ended
-  after 6 seconds, because the shell moves the file without it. The bar then
-  follows focus changes and commands, and hides 3 minutes after the last one.
+- Tern turns off a hook kind for the rest of the session after one call runs
+  over its time budget, and a stall of the whole app is enough: one stall
+  turned off hooks of five plugins at once. A stall can only turn off a hook
+  that runs while it lasts, so the radar polls from three drivers of different
+  hook kinds in a relay: `tern.timer`, then `tern.sleep`, then a watch loop, a
+  `sleep` child every 10 seconds whose end runs a process callback. Only one
+  driver polls (milliseconds of work); the others only note that they ran
+  (microseconds). A driver takes over once every driver before it has been
+  silent for 2 minutes while it kept running, which outlasts the stall, and it
+  logs `agent-radar polls from the sleep loop` (or `the watch loop`). In that
+  wait the window's events poll, and the bar follows focus changes and
+  commands. A sleeping window stops all its drivers at once, so it never hands
+  the turn on. The export goes on after Tern turns off process callbacks: a
+  write whose callback never comes counts as ended after 6 seconds, because the
+  shell moves the file without it. Each stall still costs one driver; after
+  the third, only events poll, and the bar hides 3 minutes after the last one.
   A poll of 30 ms or more logs `agent-radar poll slow` with the time of each
   part. If the status segments stop changing, run **Reload plugins**.
 - A restart needs omp to run in a pane of this machine and a session file that

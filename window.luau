@@ -56,6 +56,13 @@ if fixture.enabled then
 			tern.kv.set("fixture_empty", tern.kv.get("fixture_empty") ~= true)
 		end,
 	})
+	tern.command({
+		id = "fixture-stall",
+		title = "Stall the next fixture poll past the hook budget",
+		run = function()
+			tern.kv.set("fixture_stall", true)
+		end,
+	})
 end
 
 type Agent = radar.Agent
@@ -1054,6 +1061,12 @@ local function poll(cx: WindowCx)
 		last_error = if ok and failed == true then "Fixture poll failed; last good roster stays visible" else nil
 		if last_error == nil then synced_at = os.time() end
 		update_roster(cx)
+		if tern.kv.get("fixture_stall") == true then
+			-- A stall of the app while this hook runs: Tern turns the hook off.
+			tern.kv.set("fixture_stall", false)
+			local stall_at = tern.now()
+			while tern.now() - stall_at < 70 do end
+		end
 		return
 	end
 
@@ -1190,13 +1203,14 @@ local function safe_poll(cx: WindowCx)
 	pcall(update_roster, cx)
 end
 
--- Several drivers poll, each skipping a tick another just ran. Tern disables a
--- hook for the rest of the VM's life after one call runs over its budget (a
--- stalled UI thread is enough), and timers, awaits, process callbacks and each
--- event are separate hooks. The timer and the sleep loop keep the pace. The
--- watch loop is a `sleep` child every WATCH_S seconds, whose end runs a process
--- callback: it polls only once the other two have stopped, so the export's
--- heartbeat goes on and the bar item stays. The window events poll too.
+-- Three drivers of different hook kinds poll in a relay (see
+-- `radar.may_poll`): the timer, then the sleep loop, then the watch loop, a
+-- `sleep` child every WATCH_S seconds whose end runs a process callback. Each
+-- one beats on every call, which takes no time in the UI; only the one whose
+-- turn it is polls, so a stall that turns off the poller's hook leaves the
+-- others on. The window events poll only while no driver does, for example in
+-- the wait before the next driver takes over. Commands poll when a poll is due,
+-- so a jump acts on a fresh list.
 local function poll_due(): boolean
 	return tern.now() - last_poll >= POLL_MS - 100
 end
@@ -1207,22 +1221,42 @@ local function poll_if_due(cx: WindowCx?)
 	end
 end
 
+local WATCH_S = 10
+local WATCH_ARGV = { "/bin/sleep", tostring(WATCH_S) }
+local WATCH_OPTS = { timeout_ms = (WATCH_S + 5) * 1000 }
+-- No poll for this long: no driver polls.
+local STALLED_MS = 3 * POLL_MS
+local watch_warned = false
+
+local DRIVERS = { "the timer", "the sleep loop", "the watch loop" }
+-- A gap this long in a driver's beats breaks its run.
+local DRIVER_GAPS = { 3 * POLL_MS, 3 * POLL_MS, 3 * WATCH_S * 1000 }
+local beats: { [number]: radar.Beat } = {}
+-- The driver that polled last, for the log line when another takes over.
+local poller = 1
+
+local function drive(rank: number, cx: WindowCx?)
+	local now = tern.now()
+	beats[rank] = radar.beat(beats[rank], now, DRIVER_GAPS[rank])
+	if cx == nil or not poll_due() or not radar.may_poll(beats, rank, now, radar.TAKEOVER_MS) then
+		return
+	end
+	if rank ~= poller then
+		tern.log.warn("agent-radar polls from " .. DRIVERS[rank], "after " .. DRIVERS[poller])
+		poller = rank
+	end
+	safe_poll(cx)
+end
+
 local function timer_loop(cx: WindowCx?)
 	tern.timer(POLL_MS, timer_loop)
-	poll_if_due(cx)
+	drive(1, cx)
 end
 
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	tern.sleep(POLL_MS):next(sleep_loop)
-	poll_if_due(cx)
+	drive(2, cx)
 end
-
-local WATCH_S = 10
-local WATCH_ARGV = { "/bin/sleep", tostring(WATCH_S) }
-local WATCH_OPTS = { timeout_ms = (WATCH_S + 5) * 1000 }
--- No poll for this long: the timer and the sleep loop have stopped.
-local STALLED_MS = 3 * POLL_MS
-local watch_warned = false
 
 local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
 	local started, err = pcall(tern.process.run, WATCH_ARGV, WATCH_OPTS, watch_loop)
@@ -1230,26 +1264,30 @@ local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
 		watch_warned = true
 		tern.log.warn("agent-radar: cannot run the watch loop", tostring(err))
 	end
-	if cx and tern.now() - last_poll >= STALLED_MS then
+	drive(3, cx)
+end
+
+local function poll_if_stalled(cx: WindowCx)
+	if tern.now() - last_poll >= STALLED_MS then
 		safe_poll(cx)
 	end
 end
 
 for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "cwd", "command_started", "command_finished" } do
 	tern.on(name, function(_ev: any, cx: WindowCx)
-		poll_if_due(cx)
+		poll_if_stalled(cx)
 	end)
 end
 
 -- A focus change is exported at once, outside the pace above: `active` names
--- the agent you are on, and a jump that polled just before it moved the focus
--- leaves this event's poll not due yet, so the bar would wait up to a second
--- for the next tick. A due poll exports the new focus itself; otherwise only
--- the export runs, on the last poll's queue, writing only when something
--- changed. Never both in one call: a poll can take most of the 50 ms a hook
--- gets. Before the first poll there is no queue to export.
+-- the agent you are on, and the bar would wait up to a second for the next
+-- poll. The export runs on the last poll's queue, writing only when something
+-- changed, and touches no UI. Only while no driver polls does the event poll
+-- instead, which exports the new focus itself. Never both in one call: a poll
+-- can take most of the 50 ms a hook gets. Before the first poll there is no
+-- queue to export.
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
-	if poll_due() then
+	if tern.now() - last_poll >= STALLED_MS then
 		safe_poll(cx)
 	elseif prev ~= nil then
 		export(os.time(), ev.pane)

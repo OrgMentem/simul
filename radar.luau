@@ -1155,6 +1155,52 @@ function radar.lease_step(held: Lease?, owner: string, now: number): string
 	return if now - lease.at >= radar.LEASE_RENEW then "renew" else "keep"
 end
 
+-- Poll drivers
+
+-- A window polls from several drivers of different hook kinds, because Tern
+-- turns off a hook kind for the VM's life after one call runs over 50 ms, and a
+-- stall of the whole app is enough. A stall can only turn off a hook that runs
+-- while it lasts, and a poll runs for milliseconds where a beat runs for
+-- microseconds. So the drivers relay: only one polls, and the others beat. The
+-- first driver always polls. A later one takes over only once every driver
+-- before it has been silent for `takeover` ms, while it beat with no gap all
+-- that time. The wait outlasts the stall that stopped the driver before it,
+-- and a window that sleeps (all its drivers silent together) breaks the
+-- streak, so a driver that only paused keeps its turn. A driver that comes
+-- back takes its turn again.
+
+-- A driver's run of beats: when it began and the last one, in ms.
+export type Beat = { first: number, last: number }
+
+radar.TAKEOVER_MS = 120000
+
+-- The beat at `now` after `beat`: a gap of more than `gap` ms starts a new run.
+function radar.beat(beat: Beat?, now: number, gap: number): Beat
+	if beat == nil or now - beat.last > gap then
+		return { first = now, last = now }
+	end
+	return { first = beat.first, last = now }
+end
+
+-- Whether driver `rank` (1 is the first) may poll at `now`, from each driver's
+-- last run of beats.
+function radar.may_poll(beats: { [number]: Beat }, rank: number, now: number, takeover: number): boolean
+	if rank == 1 then
+		return true
+	end
+	local own = beats[rank]
+	if own == nil or now - own.first < takeover then
+		return false
+	end
+	for i = 1, rank - 1 do
+		local before = beats[i]
+		if before ~= nil and now - before.last < takeover then
+			return false
+		end
+	end
+	return true
+end
+
 -- Pane ids
 
 -- A window names a pane of its own machine differently from the daemon (seen in

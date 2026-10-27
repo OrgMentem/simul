@@ -1007,6 +1007,35 @@ do
 	check("a damaged history is empty", #radar.history({ recent = "no", back = { pane = "4" } }, 8).recent == 0 and radar.history(nil, 8).back == nil)
 end
 
+-- Poll drivers relay: one polls, a later one takes over only after the ones
+-- before it have been silent for the whole wait while it kept beating.
+do
+	local T = 120000
+	-- Beats every second from 0 to `stop` (ms), the way a driver's loop runs.
+	local function run(from: number, stop: number, period: number): radar.Beat
+		local b: radar.Beat? = nil
+		for t = from, stop, period do
+			b = radar.beat(b, t, 3 * period)
+		end
+		return b :: radar.Beat
+	end
+	local beats = { run(0, 10000, 1000), run(500, 10500, 1000) }
+	check("the second driver waits while the first beats", not radar.may_poll(beats, 2, 10500, T) and radar.may_poll(beats, 1, 10000, T))
+	-- The first stops at 10 s; the second keeps beating.
+	beats[2] = run(500, 129500, 1000)
+	check("the second driver waits out the stall", not radar.may_poll(beats, 2, 129500, T))
+	beats[2] = run(500, 130500, 1000)
+	check("the second driver takes over once the first was silent for the whole wait", radar.may_poll(beats, 2, 130500, T))
+	beats[1] = radar.beat(beats[1], 131000, 3000)
+	check("a first driver that comes back takes its turn again", not radar.may_poll(beats, 2, 131500, T))
+	-- A sleeping window: both drivers silent for 10 minutes, then both beat again.
+	local asleep = { run(0, 10000, 1000), radar.beat(run(500, 10500, 1000), 610500, 3000) }
+	check("a sleep breaks the second driver's run, so the first keeps its turn", not radar.may_poll(asleep, 2, 610500, T))
+	local third = { run(0, 10000, 1000), run(500, 20500, 1000), run(0, 150000, 10000) }
+	check("the third driver waits for every driver before it", not radar.may_poll(third, 3, 140000, T) and radar.may_poll(third, 3, 150000, T))
+	check("a driver with no beats does not hold the turn", radar.may_poll({ [2] = run(0, 130000, 1000) }, 2, 130000, T))
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

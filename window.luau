@@ -155,8 +155,9 @@ local counts: radar.Counts = { working = 0, waiting = 0, idle = 0 }
 local settings: radar.Settings = radar.settings(nil)
 -- What the canvas shows: the roster ("agents") or the settings ("settings").
 local mode = "agents"
--- State per pane at the last poll; nil until the first poll, which only
--- records states and never toasts.
+-- State per pane at the last poll. The first poll after a load compares with
+-- the states `since` holds (`radar.stored_states`), so a wait that began during
+-- a reload still toasts; a pane no window listed lately has no state there.
 local prev: { [number]: string }? = nil
 -- The export of the queue (see `export_step`): whether this window holds
 -- the lease and has written a live file, and what it last wrote and where.
@@ -171,10 +172,19 @@ local export_warned = false
 local channel = publish.channel()
 -- What this window last told the host about its omp agents (`report_omp`).
 local omp_sent = ""
--- Where the last jump left from, for "Jump back".
-local back: { pane: number, session: number? }? = nil
--- The recently focused agents, newest first, for "Previous agent".
-local recent: { number } = {}
+-- Where the last jump left from, for "Jump back", and the recently focused
+-- agents, newest first, for "Previous agent". Both live in `tern.kv`
+-- (`history`) as well, so a reload keeps them; with several windows, the one
+-- that stored last wins.
+local HISTORY_KEY = "history"
+local stored_history = (function(): radar.History
+	local ok, raw = pcall(tern.kv.get, HISTORY_KEY)
+	return radar.history(if ok then raw else nil, RECENT_KEEP)
+end)()
+local back: { pane: number, session: number? }? = stored_history.back
+local recent: { number } = stored_history.recent
+-- The history as last stored, encoded; written again only when it changed.
+local history_sent = tern.json.encode({ recent = recent, back = back or tern.json.null })
 -- Project name per working directory.
 local projects: { [string]: string } = {}
 -- omp's context per pane and when `tern.now()` it was read; `context` is nil
@@ -287,6 +297,21 @@ local function row_action(agent: Agent): string
 		else "open=" .. tostring(agent.pane) .. "\t" .. agent.cwd
 end
 
+-- A row's task line: the last message as plain text, cut to 200 characters.
+-- `radar.plain` on a long reply takes milliseconds and every poll draws every
+-- row, so each message is converted once; the cache keeps the messages of the
+-- last two polls.
+local tasks: { [string]: string } = {}
+local tasks_old: { [string]: string } = {}
+local function task_of(message: string): string
+	local task = tasks[message] or tasks_old[message]
+	if task == nil then
+		task = radar.clip(radar.plain(message), 200)
+	end
+	tasks[message] = task
+	return task
+end
+
 local function row(agent: Agent, now: number): Node
 	local badges = {}
 	local role = ROW_ROLE
@@ -343,10 +368,14 @@ local function row(agent: Agent, now: number): Node
 	end
 	local ms = math.max(0, now - agent.since) * 1000
 	-- `agent` counts `age` live only while running or pending and shows a
-	-- frozen `took` otherwise. Every poll sends both again from `since`.
+	-- frozen `took` otherwise. A live `age` leaves the roster's change check
+	-- (`roster_key`), so it is sent again only with another change. A frozen
+	-- `took` is counted to the start of the clock's ten seconds (its minute past
+	-- an hour), so every row's changes at once: each change rewrites kv.json.
+	local step = if ms >= 3600000 then 60 else 10
 	local stats: { [string]: any } = if agent.state == "working" or agent.state == "waiting_input"
 		then { age = ms }
-		else { took = ms }
+		else { took = math.max(0, now - now % step - agent.since) * 1000 }
 	local context = agent.context
 	if context then
 		-- omp's own tooltip says how many tokens of how many; the percentage is
@@ -358,13 +387,14 @@ local function row(agent: Agent, now: number): Node
 			role = role .. " " .. level
 		end
 	end
+	local task = if agent.last_message then task_of(agent.last_message) else nil
 	return tern.ui.node("agent", {
 		key = "a" .. tostring(agent.pane),
 		role = role,
 		name = agent.name,
 		agent = if agent.project ~= "" then agent.project else nil,
 		badges = badges,
-		task = if agent.last_message then radar.clip(radar.plain(agent.last_message), 200) else nil,
+		task = task,
 		status = ROW_STATUS[agent.state] or "parked",
 		model = agent.model,
 		stats = stats,
@@ -425,6 +455,8 @@ local function roster(): Node
 	end
 	local now = os.time()
 	local rows: { Node } = {}
+	-- A new poll's rows: messages no longer shown leave the task cache.
+	tasks_old, tasks = tasks, {}
 	local banner = restart_row()
 	if banner then
 		table.insert(rows, banner)
@@ -538,9 +570,43 @@ local function roster_blocks(): { number }
 	return out
 end
 
+-- What decides whether the roster changed: the payload without its stamp and
+-- without the live `age` of each row, which the block counts on its own.
+local function roster_key(payload: { [string]: any }): string
+	local ages: { { [string]: any } } = {}
+	local function strip(node: any)
+		if type(node) ~= "table" then
+			return
+		end
+		local stats = type(node.p) == "table" and node.p.stats
+		if type(stats) == "table" and stats.age ~= nil then
+			table.insert(ages, stats)
+			table.insert(ages, stats.age)
+			stats.age = nil
+		end
+		if type(node.c) == "table" then
+			for _, child in node.c do
+				strip(child)
+			end
+		end
+	end
+	strip(payload.main)
+	local at = payload.at
+	payload.at = nil
+	local key = tern.json.encode(payload)
+	payload.at = at
+	for i = 1, #ages, 2 do
+		ages[i].age = ages[i + 1]
+	end
+	return key
+end
+
 -- Stores the roster for the roster blocks when it changed, while one is open
 -- (or `force`, for a roster that is opening). The block draws the view, the
 -- dock (from the summary, sync time and error in the payload) and the sheets.
+-- Each store rewrites the plugin's whole `kv.json`, which every other VM then
+-- reads again, so a poll that changed nothing the block shows stores nothing:
+-- the sync time goes in whole minutes (the dock shows HH:MM).
 local function update_roster(_cx: WindowCx?, force: boolean?)
 	if not force and #roster_blocks() == 0 then
 		published_roster = ""
@@ -555,15 +621,15 @@ local function update_roster(_cx: WindowCx?, force: boolean?)
 	for _, agent in targets do
 		table.insert(ready, { id = tostring(agent.pane) .. "\t" .. agent.cwd, name = agent.name, version = agent.launch and agent.launch.version or "?", latest = agent.latest or "?" })
 	end
-	local payload = {
+	local payload: { [string]: any } = {
 		at = tern.now(), title = title, main = main,
-		summary = summary(), synced = synced_at, err = last_error,
+		summary = summary(), synced = if synced_at ~= nil then synced_at - synced_at % 60 else nil, err = last_error,
 		settings = { toast_waiting = settings.toast_waiting, toast_finished = settings.toast_finished, show_idle = settings.show_idle, sound = settings.sound, export = settings.export },
 		items = items, ready = ready, mode = mode,
 	}
-	local encoded = tern.json.encode(payload)
-	if encoded ~= published_roster then
-		published_roster = encoded
+	local key = roster_key(payload)
+	if force or key ~= published_roster then
+		published_roster = key
 		tern.kv.set(ROSTER_DATA_KEY, payload)
 	end
 end
@@ -1001,7 +1067,11 @@ local function poll(cx: WindowCx)
 		local extra = item :: any
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true })
 	end
-	local times, changed = radar.track(load_since(), states, now)
+	local stored = load_since()
+	if prev == nil then
+		prev = radar.stored_states(stored)
+	end
+	local times, changed = radar.track(stored, states, now)
 	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
 	local pending_restarts = radar.restarts(if ok_restarts then raw_restarts else nil)
 	if next(pending_restarts) ~= nil then
@@ -1067,6 +1137,12 @@ local function poll(cx: WindowCx)
 	end
 	prev = seen
 	recent = radar.remember(recent, focused_agent, alive, RECENT_KEEP)
+	-- Jumps change `back` between polls; the next poll stores it.
+	local history = tern.json.encode({ recent = recent, back = back or tern.json.null })
+	if history ~= history_sent then
+		history_sent = history
+		pcall(tern.kv.set, HISTORY_KEY, { recent = recent, back = back or tern.json.null })
+	end
 	phase_end()
 	export(now, cx.session:focused())
 	phase_end()

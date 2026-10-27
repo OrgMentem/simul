@@ -425,7 +425,10 @@ focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
 reloads show the same durations and agree on which finished turns are still
 unseen (the **finished** badge). An entry that no window has listed
 for two minutes is dropped. The first poll after a window opens or the plugin
-reloads only records states, so it never toasts.
+reloads compares with the states `since` holds, so a wait that began during the
+reload toasts once, and one that was already toasted does not. The jump history
+(**Jump back** and **Previous agent**) is kept in `tern.kv` (`history`) too, so a
+reload keeps it; with several windows, the one that stored it last wins.
 
 *The focus.* Tern sends `focus` when the focused pane changes, and every jump
 moves the focus itself. Both export `active` at once (a due poll does it with a
@@ -530,8 +533,12 @@ when something wakes it, and an agent's output wakes it.
 **The roster.** The roster is a plugin block (`roster.luau`, in the host
 half), not a canvas: a window cannot update a canvas whose pane id it cut
 (`cx.canvas:set` rejects both ids), but it never has to address a block.
-Only a window can list the agents, so each poll stores the roster's view, dock
-and title in `tern.kv` (`roster`) while a roster is open; the block looks for a
+Only a window can list the agents, so a poll stores the roster's view, dock
+and title in `tern.kv` (`roster`) while a roster is open, but only when it
+changed: each store rewrites the plugin's whole `kv.json`. A working or waiting
+row's age counts on its own in the block and is not a change; an idle row's
+time moves in steps of ten seconds (a minute past an hour), and the sync time
+by the minute. The block looks for a
 new one every 250 ms and re-renders through its own `cx`. A click on the block
 goes back the same way: the block stores it (`roster_action`, numbered), and a
 window acts on it within 150 ms; with several windows, the first to record it

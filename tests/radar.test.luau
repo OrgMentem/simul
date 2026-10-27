@@ -992,6 +992,21 @@ do
 	check("an empty state chip has no jump target", radar.next_agent({}, "working", nil) == nil)
 end
 
+-- After a reload: the first poll compares with the stored states, so only a
+-- wait that began during the reload toasts; the jump history comes back.
+do
+	local stored = radar.stored_states(radar.since({
+		["1"] = { state = "working", at = 10 },
+		["2"] = { state = "waiting_input", at = 10 },
+	}))
+	local now = { agent(1, "waiting_input", 20), agent(2, "waiting_input", 10), agent(3, "waiting_input", 20) }
+	local waiting = radar.newly_waiting(stored, now)
+	check("a wait that began during a reload toasts; an old one and an unknown pane do not", #waiting == 1 and waiting[1].pane == 1)
+	local h = radar.history({ recent = { 5, 4, 5, "x", 3 }, back = { pane = 4, session = 9 } }, 2)
+	check("the stored history comes back, deduplicated and capped", #h.recent == 2 and h.recent[1] == 5 and h.recent[2] == 4 and h.back ~= nil and h.back.pane == 4 and h.back.session == 9)
+	check("a damaged history is empty", #radar.history({ recent = "no", back = { pane = "4" } }, 8).recent == 0 and radar.history(nil, 8).back == nil)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

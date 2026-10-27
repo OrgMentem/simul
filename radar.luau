@@ -240,6 +240,44 @@ function radar.dismiss(since: Since, pane: number): Since
 	return out
 end
 
+-- The jump history a window keeps in `tern.kv` (`history`), so a reload keeps
+-- "Previous agent" and "Jump back": the recently focused agents, newest first,
+-- at most `keep`, and where the last jump left from.
+export type History = { recent: { number }, back: { pane: number, session: number? }? }
+
+function radar.history(raw: any, keep: number): History
+	local out: History = { recent = {}, back = nil }
+	if type(raw) ~= "table" then
+		return out
+	end
+	if type(raw.recent) == "table" then
+		for _, pane in raw.recent do
+			if type(pane) == "number" and #out.recent < keep and not table.find(out.recent, pane) then
+				table.insert(out.recent, pane)
+			end
+		end
+	end
+	local back = raw.back
+	if type(back) == "table" and type(back.pane) == "number" then
+		out.back = { pane = back.pane, session = if type(back.session) == "number" then back.session else nil }
+	end
+	return out
+end
+
+-- The state each pane was in as `since` holds it, keyed like the poll's `prev`:
+-- what a window that just loaded compares its first poll with, so a wait that
+-- began while it reloaded still toasts, and one that already did does not.
+function radar.stored_states(since: Since): { [number]: string }
+	local out: { [number]: string } = {}
+	for key, entry in since do
+		local pane = tonumber(key)
+		if pane ~= nil then
+			out[pane] = entry.state
+		end
+	end
+	return out
+end
+
 -- The restarts not yet settled, keyed by `tostring(pane)` as `tern.kv` holds
 -- them: when (`os.time()`) each began, when its restart reported success, and
 -- whether it came during a finished turn (`turn`) and whether that turn had

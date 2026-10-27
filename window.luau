@@ -1023,6 +1023,7 @@ local function poll(cx: WindowCx)
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
 		agent.dismissed = entry.dismissed
 		agent.restarted = entry.restarted
+		agent.turn = entry.turn
 		-- A listed pane in no tab: parked, unless it waits for input, which still
 		-- toasts and queues (its row brings it back all the same).
 		agent.daemon = parked_ids[item.pane]
@@ -1650,7 +1651,8 @@ done
 -- Two such moves at once put a new pane in the wrong tab or in none, so the
 -- split and the close run one restart at a time (a lock directory; one older
 -- than a minute is left over from a killed run), with a pause for the window
--- to apply them.
+-- to apply them. It prints the daemon's id of the new pane (what `tern split`
+-- prints), so the restart's mark can follow the agent there.
 local OWN_RESTART_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; pane=$2; pid=$3; file=$4; cwd=$5; shift 5
@@ -1684,6 +1686,7 @@ else
 fi
 "$cli" close "$pane" >/dev/null 2>&1 || { echo "omp runs again in a new pane, but the old one did not close" >&2; exit 10; }
 sleep 0.5
+printf '%s\n' "$new"
 ]==]
 
 -- Drops a pane's restart mark after a failed restart: its next idle may be a
@@ -1752,10 +1755,11 @@ local function restart(cx: WindowCx, targets: { Agent })
 		else
 			local pane = agent.pane
 			local name = agent.name
+			local own = launch ~= nil and launch.shell == nil
 			restarting[pane] = true
 			local ok_raw, raw = pcall(tern.kv.get, RESTARTS_KEY)
 			local marks = radar.restarts(if ok_raw then raw else nil)
-			marks[tostring(pane)] = { began = os.time() }
+			marks[tostring(pane)] = radar.restart_mark(agent, os.time())
 			pcall(tern.kv.set, RESTARTS_KEY, marks)
 			pending += 1
 			local started, err = pcall(tern.process.run, args, { timeout_ms = RESTART_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
@@ -1768,6 +1772,16 @@ local function restart(cx: WindowCx, targets: { Agent })
 					local mark = held[tostring(pane)]
 					if mark ~= nil then
 						mark.done = os.time()
+						-- The agent now runs in the new pane: its mark goes along,
+						-- so omp's start there is no finished turn and a turn the
+						-- restart came during stays one. That pane's first idle
+						-- settles it, as for a restart in a shell.
+						local new = if own then tonumber(string.match(result.stdout, "%d+")) else nil
+						if new ~= nil then
+							local moved = table.clone(mark)
+							moved.done = nil
+							held[tostring(radar.window_pane(new))] = moved
+						end
 						pcall(tern.kv.set, RESTARTS_KEY, held)
 					end
 				else

@@ -46,8 +46,9 @@ one SketchyBar item.
   stay silent. It is off by default.
 - **The queue:** the agents that need you are those that wait for input, plus
   those that finished a turn and were not prompted again. A finished agent
-  stays in the queue while you look at it and after; it leaves when it works
-  again, exits or its pane closes. A failed command is not one of them. The
+  stays in the queue while you look at it and after, and through a restart on
+  a newer omp; it leaves when it works again, exits or its pane closes. A
+  failed command is not one of them. The
   queue is ordered by what waiting costs you now, and the first agent is its
   head:
 
@@ -500,8 +501,12 @@ place in the same tab. Two of those moves at once put a new pane in the wrong
 tab or in none, so they run one at a time (a lock directory in `/tmp`). While
 the restart runs, its pane is in `restarts` in `tern.kv`; every idle spell of
 the pane in that time is marked `restarted`, so omp's start and Tern's alert
-for the old omp's exit count as no finished turn (no badge, no toast, no place
-in the queue).
+for the old omp's exit count as no finished turn of their own (no badge, no
+toast). A restart is no answer to the agent, though: when it comes during a
+finished turn that you have not prompted or dismissed, the mark carries that
+turn (`turn`), so the agent keeps its place in the queue, and its badge while
+nobody had looked at the turn. After an own-program restart, the script prints
+the new pane's id and the mark moves to that pane.
 
 **Bringing a parked pane back.** `cx.layout:unpark` and `move_to_new_tab`
 reject a pane id the window cut, and `tern move`, `pip` and `dock` refuse a

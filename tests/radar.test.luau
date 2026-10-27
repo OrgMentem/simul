@@ -950,6 +950,38 @@ do
 	check("the mark ends with the spell", tracked["1"].restarted == nil)
 end
 
+-- A restart that comes during a finished turn passes it on: the agent keeps
+-- its place in the queue, and its badge only while nobody had seen the turn.
+do
+	local finished = agent(1, "idle", 90, { from = "working", looked = true })
+	local mark = radar.restart_mark(finished, 100)
+	check("a restart during a finished turn records the turn and that it was seen", mark.began == 100 and mark.turn == true and mark.looked == true)
+	check("a restart of an agent with no finished turn records none", radar.restart_mark(agent(2, "idle", 90), 100).turn == nil)
+	check("a dismissed turn is not passed on", radar.restart_mark(agent(3, "idle", 90, { from = "working", dismissed = true }), 100).turn == nil)
+	check("the mark survives tern.kv", radar.restarts({ ["1"] = { began = 100, turn = true, looked = true, done = "x" } })["1"].turn == true and radar.restarts({ ["1"] = { began = 100, turn = "yes" } })["1"].turn == nil)
+
+	local since: radar.Since = {
+		["1"] = { state = "idle", at = 90, seen = 90, from = "working", looked = true }, -- idle throughout
+		["2"] = { state = "idle", at = 105, seen = 105 }, -- the new pane of an own-program restart
+		["3"] = { state = "idle", at = 90, seen = 90, from = "working" }, -- unseen, idle throughout
+	}
+	local out = radar.settle_restarts(since, {
+		["1"] = { began = 100, turn = true, looked = true },
+		["2"] = { began = 100, turn = true },
+		["3"] = { began = 100, turn = true },
+	}, 103, 60, 5)
+	local kept = agent(1, "idle", 90, { from = "working", alert = true, looked = out["1"].looked, restarted = out["1"].restarted, turn = out["1"].turn })
+	check("an idle-throughout restart keeps the finished turn in the queue", radar.finished(kept) and radar.needs_you(kept))
+	check("a seen turn gets no badge back from Tern's alert for the old omp's exit", not radar.unseen(kept))
+	local moved = agent(2, "idle", 105, { restarted = out["2"].restarted, turn = out["2"].turn })
+	check("the new pane of an own-program restart keeps the turn", radar.needs_you(moved) and radar.unseen(moved))
+	local unseen = agent(3, "idle", 90, { from = "working", restarted = out["3"].restarted, turn = out["3"].turn })
+	check("an unseen turn stays unseen through its restart", radar.unseen(unseen))
+	local reread = radar.since(out)
+	check("the passed-on turn survives tern.kv and the next poll", reread["1"].turn == true and radar.track(reread, { { pane = 1, state = "idle" } }, 200)["1"].turn == true)
+	check("the turn ends with the spell", radar.track(reread, { { pane = 1, state = "working" } }, 200)["1"].turn == nil)
+end
+
 -- State-chip taps use the same state-specific jump as the window commands.
 do
 	local rows = { agent(1, "waiting_input", 10), agent(2, "working", 20), agent(3, "idle", 30) }

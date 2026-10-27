@@ -27,6 +27,9 @@ export type Agent = {
 	-- This idle spell began when Agent Radar restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
+	-- The restart came during a finished turn that had no new prompt yet: the
+	-- restarted spell still counts as that turn.
+	turn: boolean?,
 	last_message: string?,
 	-- The focused pane of this window: the user can see it.
 	focused: boolean,
@@ -82,9 +85,10 @@ export type Context = { value: number, label: string?, title: string? }
 -- last listed it (`seen`) and is dropped only once no window has for a while.
 -- `from` is the state before this one; `looked` is set once a window has had
 -- the pane focused during this spell; `dismissed` once the user dismissed it;
--- `restarted` when the spell is the idle that follows a restart.
+-- `restarted` when the spell is the idle that follows a restart, and `turn`
+-- when that restart came during a finished turn (see `radar.settle_restarts`).
 export type Since = {
-	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean?, dismissed: boolean?, restarted: boolean? },
+	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean?, dismissed: boolean?, restarted: boolean?, turn: boolean? },
 }
 
 -- How often a listed pane's `seen` is renewed, and how long an unlisted entry
@@ -151,6 +155,7 @@ function radar.since(raw: any): Since
 				looked = if entry.looked == true then true else nil,
 				dismissed = if entry.dismissed == true then true else nil,
 				restarted = if entry.restarted == true then true else nil,
+				turn = if entry.turn == true then true else nil,
 			}
 		end
 	end
@@ -184,6 +189,7 @@ function radar.track(
 					looked = if looked then true else nil,
 					dismissed = entry.dismissed,
 					restarted = entry.restarted,
+					turn = entry.turn,
 				}
 				changed = true
 			else
@@ -235,27 +241,50 @@ function radar.dismiss(since: Since, pane: number): Since
 end
 
 -- The restarts not yet settled, keyed by `tostring(pane)` as `tern.kv` holds
--- them: when (`os.time()`) each began, and when its restart reported success.
-export type Restarts = { [string]: { began: number, done: number? } }
+-- them: when (`os.time()`) each began, when its restart reported success, and
+-- whether it came during a finished turn (`turn`) and whether that turn had
+-- been looked at (`looked`), which the restarted spell keeps.
+export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean? }
+export type Restarts = { [string]: Mark }
 
 function radar.restarts(raw: any): Restarts
 	local out: Restarts = {}
 	if type(raw) == "table" then
 		for key, mark in raw do
 			if type(key) == "string" and type(mark) == "table" and type(mark.began) == "number" then
-				out[key] = { began = mark.began, done = if type(mark.done) == "number" then mark.done else nil }
+				out[key] = {
+					began = mark.began,
+					done = if type(mark.done) == "number" then mark.done else nil,
+					turn = if mark.turn == true then true else nil,
+					looked = if mark.looked == true then true else nil,
+				}
 			end
 		end
 	end
 	return out
 end
 
+-- The mark of a restart of `agent` that begins at `now`. A finished turn the
+-- user had not dismissed stays one through the restart: a restart for a new
+-- omp is not an answer to the agent.
+function radar.restart_mark(agent: Agent, now: number): Mark
+	local turn = radar.finished(agent) and agent.dismissed ~= true
+	return {
+		began = now,
+		turn = if turn then true else nil,
+		looked = if turn and (agent.looked == true or agent.focused) then true else nil,
+	}
+end
+
 -- Marks every idle spell of a pane while its restart is pending
--- (`restarted`), so a restart is never a finished turn: not omp's start after
--- it, and not Tern's alert for the old omp's exit when the pane stays idle
--- throughout. A restart settles once a spell that began after it is idle, or
--- `grace` seconds after it reported success; one older than `keep` seconds is
--- dropped. Returns the new map, the restarts left, and whether either changed.
+-- (`restarted`), so a restart is never a finished turn of its own: not omp's
+-- start after it, and not Tern's alert for the old omp's exit when the pane
+-- stays idle throughout. A restart that came during a finished turn passes it
+-- on (`turn`, and `looked` when the user had seen it), so the agent keeps its
+-- place in the queue. A restart settles once a spell that began after it is
+-- idle, or `grace` seconds after it reported success; one older than `keep`
+-- seconds is dropped. Returns the new map, the restarts left, and whether
+-- either changed.
 function radar.settle_restarts(since: Since, restarts: Restarts, now: number, keep: number, grace: number): (Since, Restarts, boolean)
 	local out = since
 	local left: Restarts = {}
@@ -269,6 +298,12 @@ function radar.settle_restarts(since: Since, restarts: Restarts, now: number, ke
 			end
 			local marked = table.clone(entry)
 			marked.restarted = true
+			if mark.turn then
+				marked.turn = true
+				if mark.looked then
+					marked.looked = true
+				end
+			end
 			out[key] = marked
 			changed = true
 		end
@@ -384,11 +419,16 @@ end
 
 -- A finished turn nobody has looked at yet: the agent is idle, was working
 -- before, and no window has had its pane focused since (or Tern's own alert
--- for it still stands). The pane in front of the user is never unseen, and
--- neither is the idle after a restart.
+-- for it still stands). The pane in front of the user is never unseen. The
+-- idle after a restart is unseen only as the turn it carries (`turn`), when
+-- nobody had looked at that turn: Tern's alert for the old omp's exit is not
+-- one.
 function radar.unseen(agent: Agent): boolean
-	if agent.state ~= "idle" or agent.focused or agent.restarted then
+	if agent.state ~= "idle" or agent.focused then
 		return false
+	end
+	if agent.restarted then
+		return agent.turn == true and agent.looked ~= true
 	end
 	return agent.alert or (agent.from == "working" and agent.looked ~= true)
 end
@@ -404,9 +444,16 @@ local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, 
 -- A finished turn the agent has not been given a new prompt for: the agent is
 -- idle and was working before (or Tern's own alert for it still stands). It
 -- stays so while the user looks at it, and ends when the agent works again or
--- exits, or its pane closes.
+-- exits, or its pane closes. The idle after a restart is one only when the
+-- restart came during a finished turn (`turn`).
 function radar.finished(agent: Agent): boolean
-	return agent.state == "idle" and agent.restarted ~= true and (agent.from == "working" or agent.alert)
+	if agent.state ~= "idle" then
+		return false
+	end
+	if agent.restarted then
+		return agent.turn == true
+	end
+	return agent.from == "working" or agent.alert
 end
 
 -- Whether an agent needs the user: it waits for input, or it finished a turn

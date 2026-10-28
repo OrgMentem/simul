@@ -68,25 +68,25 @@ one SketchyBar item.
 
   | Keys (macOS) | Palette command | Action id | Does |
   | --- | --- | --- | --- |
-  | ⌥⌘J | Jump to next agent that needs you | `next-attention` | Goes to the next agent in the queue after the pane you are on, and cycles. When nothing needs you it toasts "All agents clear". |
-  | ⌃⌥⌘J | Jump to the agent that needs you most | `attention-head` | Goes to the head of the queue. The Hammerspoon hotkey sends this chord. |
-  | ⇧⌥⌘J | Jump back to where the last agent jump started | `back` | Returns to the pane you were on; press again to go forward |
+  | ⌥⌘j | Jump to next agent that needs you | `next-attention` | Goes to the next agent in the queue after the pane you are on, and cycles. When nothing needs you it toasts "All agents clear". |
+  | ⌃⌥⌘j | Jump to the agent that needs you most | `attention-head` | Goes to the head of the queue. The Hammerspoon hotkey sends this chord. |
+  | ⌥⌘J | Jump back to where the last agent jump started | `back` | Returns to the pane you were on; press again to go forward |
   | none | Jump to next agent waiting for input | `next-waiting` | Cycles through waiting agents only, longest waiting first |
   | none | Jump to next idle agent | `next-idle` | Cycles through idle agents, most recently idle first |
-  | ⌃⌥⌘K | Jump to previous agent that needs you | `prev-attention` | One place back in the queue, and cycles; from a pane outside the queue, its last agent |
-  | ⌃⌥⌘H | Jump to the agent you were on before | `previous-agent` | The agent focused before this one, however you got to it; press again to go back, like ⌘Tab |
-  | ⌃⌥⌘N | Dismiss this agent until it changes | `dismiss` | Takes the agent you are on out of the queue until its state changes (a new prompt, a new wait), then jumps to the next |
+  | ⌃⌥⌘k | Jump to previous agent that needs you | `prev-attention` | One place back in the queue, and cycles; from a pane outside the queue, its last agent |
+  | ⌃⌥⌘h | Jump to the agent you were on before | `previous-agent` | The agent focused before this one, however you got to it; press again to go back, like ⌘tab |
+  | ⌃⌥⌘n | Dismiss this agent until it changes | `dismiss` | Takes the agent you are on out of the queue until its state changes (a new prompt, a new wait), then jumps to the next |
   | ⌃⌥⌘1 to ⌃⌥⌘5 | Jump to the agent at bar marker N | `marker-1` … `marker-5` | Marker 1 is the head, against the notch |
-  | ⌃⌥⌘M | Show Agent Radar | `open` | The roster |
+  | ⌃⌥⌘m | Show Agent Radar | `open` | The roster |
   | none | Agent Radar settings | `settings` | Opens the roster on its settings |
   | none | Restart idle agents that run an older omp | `restart-outdated` | Restarts every idle omp agent that runs an older omp than the newest installed (see **omp versions**) |
   | none | Restart this omp agent on the newest omp | `restart-agent` | Restarts the omp agent you are on, older or not: a restart also reads its configuration and extensions again |
 
   Off macOS the keys use Ctrl for ⌘, and `attention-head` has no key. Every jump
   switches session when needed, and a row click or opening the roster also counts
-  as a jump for ⇧⌥⌘J.
+  as a jump for ⌥⌘J. An uppercase letter means Shift plus that letter; it has no separate ⇧ cap.
 
-  **Changed in 0.5.0:** the order of ⌥⌘J is now the queue above (it was: waiting
+  **Changed in 0.5.0:** the order of ⌥⌘j is now the queue above (it was: waiting
   agents, longest wait first, then finished ones, newest first). **The reminder
   toast and its setting are gone.** If your `settings.json` binds a key to
   `plugin.agent-radar.next-waiting`, it still does what it did.
@@ -177,18 +177,18 @@ does.
 | Scope | Key | Action |
 | --- | --- | --- |
 | Roster | `↑↓` / `j k` | Move to the next or previous agent |
-| Roster | Enter | Open the selected agent |
+| Roster | `enter` | Open the selected agent |
 | Roster | `r` | Review idle agents to restart |
 | Roster | `,` | Settings |
 | Roster | `?` | Keys |
 | Settings sheet | `↑↓` | Choose a row |
-| Settings sheet | Enter | Change the setting |
-| Settings sheet | Escape | Close |
-| Restart sheet | Enter | Restart the listed idle agents |
-| Restart sheet | Tab / `←` / `→` | Select Cancel or Restart (starts on Cancel) |
-| Restart sheet | Space | Activate the selected button (starts on Cancel) |
-| Restart sheet | Escape | Close without restarting |
-| Keys sheet | Escape | Close |
+| Settings sheet | `enter` | Change the setting |
+| Settings sheet | `esc` | Close |
+| Restart sheet | `enter` | Restart the listed idle agents |
+| Restart sheet | `tab` / `←` / `→` | Select Cancel or Restart (starts on Cancel) |
+| Restart sheet | `space` | Activate the selected button (starts on Cancel) |
+| Restart sheet | `esc` | Close without restarting |
+| Keys sheet | `esc` | Close |
 
 ## The prompt cache
 
@@ -318,10 +318,10 @@ half writes `"live":false` so the bar hides.
   call. Heights are whole points and the minutes have a fixed width, so a run
   redraws at most a few 3-point lines without a new layout. Only an agent that
   joins or leaves the queue, or a new name, moves the other items.
-- **Hotkey** (`hammerspoon/agent_radar.lua`): Hyper+A (⌃⌥⌘A) in every app.
+- **Hotkey** (`hammerspoon/agent_radar.lua`): Hyper+a (⌃⌥⌘a) in every app.
   Outside Tern, if the file says the queue is empty or stale, it does nothing.
-  Otherwise it brings Tern forward and sends ⌃⌥⌘J, which Agent Radar binds to
-  `attention-head`: the head of the queue. Inside Tern it sends ⌥⌘J, Agent
+  Otherwise it brings Tern forward and sends ⌃⌥⌘j, which Agent Radar binds to
+  `attention-head`: the head of the queue. Inside Tern it sends ⌥⌘j, Agent
   Radar's own `next-attention` key, so pressing it again cycles. `hammerspoon://agent-radar` does what the hotkey does (the
   bar item's click uses it). Put the folder on `package.path` and call
   `require("agent_radar").start()` from `~/.hammerspoon/init.lua`. The chords sit
@@ -335,7 +335,7 @@ half writes `"live":false` so the bar hides.
   | Key | Message | Command |
   | --- | --- | --- |
   | `p` `o` `i` `u` `y` | `agent:marker:1` … `5` | Marker 1 to 5, right to left as on the bar |
-  | `j` / `k` | `agent:next` / `agent:prev` | Next (what Hyper+A does) / previous in the queue |
+  | `j` / `k` | `agent:next` / `agent:prev` | Next (what Hyper+a does) / previous in the queue |
   | `h` | `agent:back` | The agent you were on before |
   | `n` | `agent:dismiss` | Dismiss this agent, go to the next |
   | `m` | `agent:roster` | The roster |
@@ -385,7 +385,7 @@ needs no network access.
    The action names are `plugin.agent-radar.open`, `.settings`,
    `.next-attention`, `.attention-head`, `.next-waiting`, `.next-idle`,
    `.back`, `.restart-outdated` and `.restart-agent`. If your keymap preset
-   already uses ⌥⌘J, ⌃⌥⌘J or ⇧⌥⌘J, Tern leaves the
+   already uses ⌥⌘j, ⌃⌥⌘j or ⌥⌘J, Tern leaves the
    plugin's key out (a `plugin bind left out` line in the log); the palette
    commands still work, so bind them as above.
 4. Optional: the bar item and the hotkey, as above.

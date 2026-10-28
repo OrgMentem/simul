@@ -28,18 +28,18 @@ local warned: { [string]: boolean } = {}
 -- One source for the dock hints, the keys sheet and the README keys table.
 -- Each entry is { scope, keys, action, optional tap command }.
 local KEYS = {
-	{ "Global", "⌥⌘J", "Next agent needing you", "next-attention" },
-	{ "Global", "⌃⌥⌘J", "Agent needing you most", "attention-head" },
-	{ "Global", "⌃⌥⌘K", "Previous agent in the queue", "prev-attention" },
-	{ "Global", "⌃⌥⌘H", "Recently focused agent", "previous-agent" },
-	{ "Global", "⌃⌥⌘M", "Show the roster", "open" },
-	{ "Global", "⌃⌥⌘1", "Jump to marker 1", "marker-1" },
-	{ "Global", "⌃⌥⌘2", "Jump to marker 2", "marker-2" },
-	{ "Global", "⌃⌥⌘3", "Jump to marker 3", "marker-3" },
-	{ "Global", "⌃⌥⌘4", "Jump to marker 4", "marker-4" },
-	{ "Global", "⌃⌥⌘5", "Jump to marker 5", "marker-5" },
-	{ "Global", "⌃⌥⌘N", "Dismiss the focused agent", "dismiss" },
-	{ "Global", "⇧⌥⌘J", "Back to the pane before the jump", "back" },
+	{ "Global", "alt+cmd+j", "Next agent needing you", "next-attention" },
+	{ "Global", "ctrl+alt+cmd+j", "Agent needing you most", "attention-head" },
+	{ "Global", "ctrl+alt+cmd+k", "Previous agent in the queue", "prev-attention" },
+	{ "Global", "ctrl+alt+cmd+h", "Recently focused agent", "previous-agent" },
+	{ "Global", "ctrl+alt+cmd+m", "Show the roster", "open" },
+	{ "Global", "ctrl+alt+cmd+1", "Jump to marker 1", "marker-1" },
+	{ "Global", "ctrl+alt+cmd+2", "Jump to marker 2", "marker-2" },
+	{ "Global", "ctrl+alt+cmd+3", "Jump to marker 3", "marker-3" },
+	{ "Global", "ctrl+alt+cmd+4", "Jump to marker 4", "marker-4" },
+	{ "Global", "ctrl+alt+cmd+5", "Jump to marker 5", "marker-5" },
+	{ "Global", "ctrl+alt+cmd+n", "Dismiss the focused agent", "dismiss" },
+	{ "Global", "alt+cmd+shift+j", "Back to the pane before the jump", "back" },
 	{ "Roster", "↑↓ / j k", "Move to the next or previous agent" },
 	{ "Roster", "enter", "Open the selected agent" },
 	{ "Roster", "r", "Review idle agents to restart" },
@@ -169,11 +169,30 @@ local function span(class: string, text: string): Node
 	return tern.ui.el("span", { class = class, text = text })
 end
 
+-- Keep shifted letters uppercase without a separate Shift cap.
+local function keycap(keys: { string }): Node
+	if #keys == 1 and string.find(keys[1], "+", 1, true) then
+		keys = string.split(keys[1], "+")
+	end
+	local shift = table.find(keys, "shift")
+	local letter: number? = nil
+	for i, key in keys do
+		if string.match(key, "^[a-zA-Z]$") then letter = i end
+	end
+	if shift and letter then
+		keys = table.clone(keys)
+		keys[letter] = string.upper(keys[letter])
+		table.remove(keys, shift)
+		return tern.ui.node("kbd", { keys = keys, role = "key-upper" })
+	end
+	return tern.ui.node("kbd", { keys = keys })
+end
+
 local function button(label: string, action: string, focus: boolean, primary: boolean): Node
 	return tern.ui.el("button", {
 		class = "ar-button" .. (if primary then " is-primary" else "") .. (if focus then " is-cursor" else ""),
 		actions = { click = action },
-	}, { tern.ui.text({ tern.ui.span(label) }), tern.ui.node("kbd", { keys = { if primary then "enter" else "esc" } }) })
+	}, { tern.ui.text({ tern.ui.span(label) }), keycap({ if primary then "enter" else "esc" }) })
 end
 
 local function setting_row(roster: Roster, field: any, i: number, on: boolean): Node
@@ -205,7 +224,7 @@ local function hint(keys: { string }, label: string, act: string): Node
 		class = "ar-hint " .. (if cursor then "is-multi" else "is-tap") .. extra .. " ar-hint-" .. act,
 		key = "h-" .. act, actions = { click = act },
 	}, {
-		div("ar-hint-key", { tern.ui.node("kbd", { keys = keys }) }, {}),
+		div("ar-hint-key", { keycap(keys) }, {}),
 		tern.ui.text({ tern.ui.span(label, "muted") }),
 	})
 end
@@ -289,7 +308,7 @@ local function keys_sheet(): Node
 		for _, entry in KEYS do
 			if entry[1] == scope then
 				table.insert(body, div("ar-key-row" .. (if entry[4] then " is-action" else ""), {
-					tern.ui.node("kbd", { keys = { entry[2] } }),
+					keycap({ entry[2] }),
 					tern.ui.text({ tern.ui.span(entry[3]) }),
 				}, if entry[4] then { actions = { click = "command=" .. entry[4] } } else {}))
 			end

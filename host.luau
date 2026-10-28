@@ -23,12 +23,8 @@
 -- directory that Tern cannot tell apart are "ambiguous", and a window shows that
 -- agent's cache as unknown.
 --
--- Pane ids. A window names some panes differently from the daemon (see
--- `radar.window_pane`): `tern.pane.list` and `tern inspect` give the daemon's
--- id, the windows report and read by theirs. So this half keys what it stores
--- by the window's id. It also stores the daemon's id of each pane (`ids` in
--- `tern.kv`, with the CLI's path), which a window needs to focus a pane whose id
--- it cut: `tern focus <daemon id>`.
+-- Pane ids. `tern.pane.list`, `tern inspect` and the windows all give a pane
+-- the same id, so this half keys what it stores by it.
 --
 -- Cost: one `tern inspect --json` every ten seconds (about 90 ms), one `sh`
 -- per two seconds that runs `stat` on each linked transcript and `tail` on the
@@ -120,11 +116,6 @@ type Link = {
 local links: { [number]: Link } = {}
 -- What `tern inspect` said at its last run: pane to session file.
 local exact: { [number]: string } = {}
--- The daemon's id of each pane by the window's, as the last tick listed them;
--- the CLI's path; what `ids` in `tern.kv` holds.
-local daemon_ids: { [number]: number } = {}
-local cli_path: string? = nil
-local ids_published = ""
 -- The panes the last tick listed, and the omp panes the windows reported then,
 -- to notice a new one.
 local listed: { [number]: boolean } = {}
@@ -313,7 +304,6 @@ end
 -- answer, or nil when it could not be had.
 local function inspect(done: (info: any?) -> ())
 	local cli = tern_cli()
-	cli_path = cli
 	if cli == nil then
 		warn_once("cli", "no tern binary found; only directory matches are possible")
 		done(nil)
@@ -339,25 +329,11 @@ local function inspect(done: (info: any?) -> ())
 	end
 end
 
--- `by_daemon` keyed by the window's id of each pane instead; a pane no window
--- id names for sure is left out.
-local function by_window<T>(by_daemon: { [number]: T }): { [number]: T }
-	local out: { [number]: T } = {}
-	for window, daemon in daemon_ids do
-		local value = by_daemon[daemon]
-		if value ~= nil then
-			out[window] = value
-		end
-	end
-	return out
-end
-
--- Stores the omp panes in no tab (`parked`: by the window's id, with the
--- daemon's id the window needs to bring one back) when they changed.
+-- Stores the omp panes in no tab (`parked`) when they changed.
 local function publish_parked(info: any)
 	local panes: { [string]: any } = {}
-	for window, pane in by_window(radar.parked_panes(info)) do
-		panes[tostring(window)] = { daemon = daemon_ids[window], title = pane.title, cwd = pane.cwd, file = pane.file }
+	for pane, found in radar.parked_panes(info) do
+		panes[tostring(pane)] = { title = found.title, cwd = found.cwd, file = found.file }
 	end
 	local encoded = tern.json.encode(panes)
 	if encoded ~= parked_published then
@@ -371,7 +347,7 @@ local function run_inspect()
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
-		exact = if info ~= nil then by_window(cache.sessions(info)) else {}
+		exact = if info ~= nil then cache.sessions(info) else {}
 		local ok, failure = pcall(relink)
 		if not ok then
 			warn_once("relink", "cannot link transcripts", tostring(failure))
@@ -542,23 +518,22 @@ local function omp_binary(): string?
 end
 
 -- The version look. Arguments: the Tern CLI, the newest omp ("" when none),
--- then the window's and the daemon's id of each omp pane. Prints
--- "@@ latest <what omp --version printed>", then per pane "@@ <window id> "
--- and `tern process --json` on one line.
+-- then the id of each omp pane. Prints "@@ latest <what omp --version printed>",
+-- then per pane "@@ <pane id> " and `tern process --json` on one line.
 local VERSIONS_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; bin=$2; shift 2
 if [ -n "$bin" ]; then printf '@@ latest %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"; fi
-while [ $# -ge 2 ]; do
+while [ $# -ge 1 ]; do
   printf '@@ %s ' "$1"
-  "$cli" process "$2" --json 2>/dev/null | tr -d '\n'
+  "$cli" process "$1" --json 2>/dev/null | tr -d '\n'
   printf '\n'
-  shift 2
+  shift
 done
 ]==]
 
 -- The panes to look at: those Tern links to an omp session, and the omp panes
--- the windows reported, by the window's id; only panes with a daemon id.
+-- the windows reported; only panes the daemon lists.
 local function version_panes(): { number }
 	local wanted: { [number]: boolean } = {}
 	for pane in exact do
@@ -569,7 +544,7 @@ local function version_panes(): { number }
 	end
 	local out: { number } = {}
 	for pane in wanted do
-		if daemon_ids[pane] ~= nil then
+		if listed[pane] then
 			table.insert(out, pane)
 		end
 	end
@@ -611,7 +586,6 @@ local function run_versions(panes: { number })
 	local args: { string } = { "/bin/sh", "-c", VERSIONS_SCRIPT, "sh", cli, bin or "" }
 	for _, pane in panes do
 		table.insert(args, tostring(pane))
-		table.insert(args, tostring(daemon_ids[pane]))
 	end
 	versions_busy = true
 	local started, err = pcall(function()
@@ -672,29 +646,6 @@ local function check_versions()
 	end
 end
 
--- Stores the daemon's id of each pane by the window's (`ids`: `panes`, and the
--- CLI's path as `cli`) when either changed. A window focuses a pane whose id it
--- cut through the CLI, with the daemon's id.
-local function publish_ids()
-	local windows: { number } = {}
-	for window in daemon_ids do
-		table.insert(windows, window)
-	end
-	table.sort(windows)
-	local panes: { [string]: number } = {}
-	local parts: { string } = { cli_path or "" }
-	for _, window in windows do
-		local daemon = daemon_ids[window]
-		panes[tostring(window)] = daemon
-		table.insert(parts, tostring(window) .. "=" .. tostring(daemon))
-	end
-	local signature = table.concat(parts, " ")
-	if signature ~= ids_published then
-		ids_published = signature
-		tern.kv.set("ids", { cli = if cli_path ~= nil then cli_path else tern.json.null, panes = panes })
-	end
-end
-
 -- Whether a decoded `tern inspect` answer lists a window.
 local function has_window(info: any): boolean
 	if type(info) ~= "table" or type(info.clients) ~= "table" then
@@ -741,16 +692,24 @@ local function watch_export(now: number)
 	end)
 end
 
+-- Stores the Tern CLI's path (`cli`) when it changed: a window runs its restart
+-- scripts with it.
+local cli_published = ""
+local function publish_cli()
+	local cli = tern_cli()
+	local path = if cli ~= nil then cli else ""
+	if path ~= cli_published then
+		cli_published = path
+		tern.kv.set("cli", { path = if cli ~= nil then cli else tern.json.null })
+	end
+end
+
 local function step()
 	local now = os.time()
-	local ids: { number } = {}
-	for _, info in tern.pane.list() do
-		table.insert(ids, info.pane)
-	end
-	daemon_ids = radar.daemon_panes(ids)
 	local seen: { [number]: boolean } = {}
 	local fresh = false
-	for pane in daemon_ids do
+	for _, info in tern.pane.list() do
+		local pane = info.pane
 		seen[pane] = true
 		if not listed[pane] then
 			fresh = true
@@ -779,8 +738,8 @@ local function step()
 	if not tail_busy then
 		run_tails(now)
 	end
+	publish_cli()
 	publish_cache(now)
-	publish_ids()
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)

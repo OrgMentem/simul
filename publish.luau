@@ -68,10 +68,10 @@ export type Channel = {
 }
 
 -- A channel with one write in flight at a time. The shell moves the file
--- whether or not its callback runs, and Tern stops running a VM's process
--- callbacks once one ran over its budget (a stalled UI thread is enough): a
--- write with no answer after its timeout counts as ended, so the export goes
--- on from the hooks that still run.
+-- whether or not its callback runs. Tern pauses a hook that runs over its
+-- budget (5 s, up to 5 min) and runs the callbacks that came due afterwards;
+-- a pause can be long, so a write with no answer after its timeout counts as
+-- ended, and the export goes on from the hooks that still run.
 local WRITE_TIMEOUT_MS = 5000
 
 function publish.channel(): Channel

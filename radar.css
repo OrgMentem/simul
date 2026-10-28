@@ -220,7 +220,7 @@
 	font-family: var(--sans);
 }
 .sf-layer[data-surface='plugin.agent-radar.roster'] .ar-layer-dock {
-	position: absolute; bottom: 0; left: 0; right: 0; pointer-events: auto;
+	position: absolute; bottom: 0; left: 0; right: 0;
 }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-scrim {
@@ -233,7 +233,6 @@
 	padding-top: clamp(40px, 12vh, 120px);
 	background: color-mix(in srgb, var(--bg, #000) 55%, transparent);
 	backdrop-filter: blur(3px);
-	pointer-events: auto;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet {
 	display: flex;

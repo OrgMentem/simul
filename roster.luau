@@ -2,11 +2,10 @@
 -- Agent Radar's roster block, host side. The window half builds the roster
 -- (only a window can list the agents) and stores it in `tern.kv` (`roster`);
 -- this block draws it and hands its clicks back (`roster_action`). Tern calls
--- the block's `view` and the block re-renders through its own `cx`, so no pane
--- id is involved: a window cannot update a canvas whose pane id it cut (see
--- `radar.window_pane`), but it never has to address this block.
+-- the block's `view` and the block re-renders through its own `cx`, so a
+-- window never has to address this block.
 --
--- `roster_blocks` lists the daemon's id of each open roster, so a window
+-- `roster_blocks` lists the pane id of each open roster, so a window
 -- publishes the roster only while one is open and can go to it in any session.
 
 local ROSTER_KEY = "roster"

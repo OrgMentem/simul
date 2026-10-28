@@ -718,20 +718,6 @@ do
 	check("an untruncated text keeps its first line", #whole == 3)
 end
 
--- radar.window_pane / radar.daemon_panes: the ids a window gives the daemon's
--- panes (pairs seen in Tern 0.9.5), and the way back.
-do
-	check("a pane whose upper bits are below 4096 keeps its id in a window", radar.window_pane(957777707011) == 957777707011 and radar.window_pane(7017976561722) == 7017976561722 and radar.window_pane(4) == 4)
-	check("a window keeps only the low 12 of the upper 32 bits", radar.window_pane(668305501192197) == 17394617548805 and radar.window_pane(282613143044098) == 1138166333442 and radar.window_pane(446431785648150) == 6627134537750)
-	check("4096 times 2^32 is where the ids part", radar.window_pane(4095 * 2 ^ 32 + 9) == 4095 * 2 ^ 32 + 9 and radar.window_pane(4096 * 2 ^ 32 + 9) == 9)
-	local ids = radar.daemon_panes({ 957777707011, 668305501192197, 282613143044098 })
-	check("daemon_panes maps each window id back to the daemon's", ids[957777707011] == 957777707011 and ids[17394617548805] == 668305501192197 and ids[1138166333442] == 282613143044098 and ids[668305501192197] == nil)
-	-- 2^44 more than 668305501192197 cuts to the same window id.
-	local clashing = radar.daemon_panes({ 668305501192197, 668305501192197 + 2 ^ 44, 957777707011 })
-	check("two panes one window id would name are both left out", clashing[17394617548805] == nil and clashing[957777707011] == 957777707011)
-	check("a pane listed twice is no clash", radar.daemon_panes({ 668305501192197, 668305501192197 })[17394617548805] == 668305501192197)
-end
-
 -- radar.is_agent: an omp agent and a Touch ID tab as Tern 0.9.5 reported them
 -- (the tab is a script that printed OSC 9;4;4, then ran `exec sleep`), and a
 -- build with a progress bar.

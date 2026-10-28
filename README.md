@@ -342,10 +342,10 @@ half writes `"live":false` so the bar hides.
 
 ## Install
 
-Needs Tern 0.8.3 or later (the `agent_finished` event) on macOS or Linux; the
+Needs Tern 0.9.6 or later on macOS or Linux; the
 window half also runs on Windows (without the cache state). The omp versions
 and the restart use `tern process`, `tern wait --until idle=MS` and
-`tern send`, tried with Tern 0.9.5 on macOS. The plugin has a
+`tern send`, tried with Tern 0.9.6 on macOS. The plugin has a
 window half and, since 0.5.0, a host half that runs in the session daemon. It
 needs no network access.
 
@@ -410,16 +410,22 @@ already set when the handler runs; that is how Agent Radar knows not to say it
 twice. A turn that ends while a prompt waits for the agent is not reported by
 Tern, and Agent Radar does not report it either.
 
-*The poll.* There is no event for an agent that starts waiting, so
-`cx.agents:list()` is read once a second in each window. Tern derives the state
-from the agent's OSC 9;4 progress reports (paused progress or an ask overlay is
-`waiting_input`), and it lists any pane that reports progress that way as an
-agent block: also a script's tab that waits for Touch ID, or a build with a
-progress bar. Agent Radar counts a block as an agent only when Tern reports its
-model or a reply, or its program is omp, `claude`, `codex` or `copilot`
-(`radar.is_agent`); it leaves every other block out of everything. The poll
-drives the counts in the status line, the roster, the
-waiting toast, each agent's cache state and the export. The time each agent
+*The poll.* `cx.agents:list()` is read once a second in each window. Tern
+derives the state from the agent's OSC 9;4 progress reports (paused progress or
+an ask overlay is `waiting_input`), and it lists any pane that reports progress
+that way as an agent block: also a script's tab that waits for Touch ID, or a
+build with a progress bar. Agent Radar counts a block as an agent only when Tern
+reports its model or a reply, or its program is omp, `claude`, `codex` or
+`copilot` (`radar.is_agent`); it leaves every other block out of everything. The
+poll drives the counts in the status line, the roster, the waiting toast, each
+agent's cache state, the context meters and the export.
+
+*The state event.* Tern sends `agent_state` when an agent starts, waits for
+input, goes idle or exits. Agent Radar starts a poll at once, so the waiting
+toast, the counts and the bar do not wait for the next second. The one-second
+poll stays for the context meters, the cache state and the export.
+
+The time each agent
 entered its state, the state it left and whether any window has had its pane
 focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
 reloads show the same durations and agree on which finished turns are still
@@ -439,10 +445,8 @@ most a second old, and polls first only when a poll is due: a poll and a jump
 in one hook call come closer to the 50 ms a hook gets.
 
 *The jump.* A jump shows the agent's host, its session, then the pane, in the
-window. A pane whose id the window cut (see [Limits](#limits)) cannot be shown
-that way; for it, and for a local pane whose session Tern will not switch to,
-the window runs `tern focus` with the daemon's id, which switches the session,
-the tab and the pane in about 45 ms.
+window (`cx.layout:focus`). When Tern rejects a session id, the window tries
+again with the session's exact name, if that name is unique.
 
 **One window speaks.** Every window sees each transition, so each would toast
 it. A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by
@@ -462,10 +466,9 @@ last request, the measured lifetime, the provider, the model, a reset and when i
 last looked in `tern.kv` (`cache`). The window turns that into a state
 (`cache.facts`, `cache.state`). It also tells the host which of its agents are
 omp (`omp`), for the directory match. The reads are one `sh` spawn per tick; a
-window never reads a transcript. The daemon and a window name some panes by
-different ids, so the host half keys what it stores by the window's id, and
-stores the daemon's id of each pane of this machine with the CLI's path
-(`ids`), for the jumps.
+window never reads a transcript. Tern gives a window the same pane ids as
+`tern inspect`, so the host half keys what it stores by that id, and the window
+finds each fact by the id it lists.
 
 Every fifteen seconds, when the omp panes change, and when a window asks
 after a restart (`versions_request`), the host half also runs one `sh` that
@@ -476,13 +479,14 @@ directory) and the shell it runs in. Tern's managed omp keeps each build as
 whose name says nothing, the newest build stamp in its transcript
 (`runtime.version`, written since omp 18.12) stands in. It stores the result
 per pane in `tern.kv` (`versions`), with the session file `tern inspect`
-names.
+names. It also stores the Tern CLI's path (`cli`) for a window's restart
+scripts.
 
 Each `tern inspect` also says which panes no tab holds. The host half stores
-the omp ones among them (`parked`: the window's id, the daemon's id, title,
-directory and session file), for the roster's Parked group. Tails are applied
-for at most 20 ms per read: right after a load every tail is new, and one
-callback past Tern's 50 ms budget would have it load the plugin again.
+the omp ones among them (`parked`: the pane's id, title, directory and session
+file), for the roster's Parked group. Tails are applied for at most 20 ms per
+read: right after a load every tail is new, and the host half's own Lua gets
+only 2 s per call before Tern pauses the hook.
 
 **The restart.** A window restarts an agent with one `sh` per agent, all at
 once. The script checks that the omp it was told about is still the pane's
@@ -511,14 +515,9 @@ turn (`turn`), so the agent keeps its place in the queue, and its badge while
 nobody had looked at the turn. After an own-program restart, the script prints
 the new pane's id and the mark moves to that pane.
 
-**Bringing a parked pane back.** `cx.layout:unpark` and `move_to_new_tab`
-reject a pane id the window cut, and `tern move`, `pip` and `dock` refuse a
-pane in no tab. `cx.layout:arrange` deals a parked pane into a new tab by a
-resolve spec, the daemon's id as text, which works for any id; it puts that
-tab first. So the window opens a placeholder tab at the end (`tern new tab`),
-moves the pane into it (`tern move … tab N`; the empty first tab closes),
-closes the placeholder and focuses the pane. The roster itself comes back the
-same way when it is parked.
+**Bringing a parked pane back.** The window moves a parked pane into the
+current session with `cx.layout:move_to_new_tab`, as a new tab at the end, then
+focuses the pane. The roster itself comes back the same way when it is parked.
 
 **The export.** Whichever window first writes the lease (`export_lease` in
 `tern.kv`, renewed every 3 seconds, stale after 9) writes `attention.json`;
@@ -531,9 +530,9 @@ is only asleep still counts as a window: Tern runs a hidden window's timers only
 when something wakes it, and an agent's output wakes it.
 
 **The roster.** The roster is a plugin block (`roster.luau`, in the host
-half), not a canvas: a window cannot update a canvas whose pane id it cut
-(`cx.canvas:set` rejects both ids), but it never has to address a block.
-Only a window can list the agents, so a poll stores the roster's view, dock
+half), not a canvas: only a window can list the agents, and the block draws
+what a window stores, so no window has to address it. A poll stores the
+roster's view, dock
 and title in `tern.kv` (`roster`) while a roster is open, but only when it
 changed: each store rewrites the plugin's whole `kv.json`. A working or waiting
 row's age counts on its own in the block and is not a change; an idle row's
@@ -542,7 +541,7 @@ by the minute. The block looks for a
 new one every 250 ms and re-renders through its own `cx`. A click on the block
 goes back the same way: the block stores it (`roster_action`, numbered), and a
 window acts on it within 150 ms; with several windows, the first to record it
-in `roster_handled` acts. The block lists the daemon's id of each open roster
+in `roster_handled` acts. The block lists the id of each open roster
 (`roster_blocks`), so **Show Agent Radar** goes to the open roster in any
 session instead of opening another. A parked roster comes back as the last tab
 of the current session (see **Bringing a parked pane back**). A roster canvas left by an
@@ -553,7 +552,7 @@ For omp, the context meter comes from the agent's composer
 (`cx.session:surface`, the dock region): the node with the role
 `omp.composer.context` carries the fraction used. It is read at most every three
 seconds per pane and within a few milliseconds per poll, because Tern disables a
-hook for the rest of the session after one call runs over 50 ms. When a pane has
+hook for a while after one call runs over 50 ms. When a pane has
 no such node, the row shows no meter.
 
 `radar.luau` and `cache.luau` hold the pure logic (transitions, claims, the queue,
@@ -566,17 +565,6 @@ status line segments.
 
 ## Limits
 
-- A Tern window gives some panes and sessions other ids than its daemon does
-  (seen in Tern 0.9.5): it keeps only the low 12 of the id's upper 32 bits, so
-  the two differ once those bits reach 4096, as they do for most new panes. With
-  such an id the window cannot focus the pane (`cx.layout:focus` does nothing)
-  or switch to the session (`cx.sessions:switch` says "Unknown session"), and
-  the daemon's tools (`tern inspect`, `tern focus`) do not know it. Agent Radar
-  maps the ids back (`radar.window_pane`) and jumps to such a pane through
-  `tern focus`, which acts on the first window when several are open. The host
-  half knows only this machine's panes, so a jump to a remote pane with a cut id
-  switches to its session at most. Two panes that one window id would name are
-  both left out: they get no cache state, and a jump to either can fail.
 - A click on the roster acts within about 150 ms, but only while the window
   runs its timers: a hidden window acts once something wakes it.
 - Agent Radar tells an agent from a script only by what Tern reports. An agent
@@ -619,24 +607,22 @@ status line segments.
 - `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
   are not in the SDK types yet. Without them the name falls back to the pane
   title, then the command, and every pane can toast.
-- Tern turns off a hook kind for the rest of the session after one call runs
-  over its time budget, and a stall of the whole app is enough: one stall
-  turned off hooks of five plugins at once. A stall can only turn off a hook
-  that runs while it lasts, so the radar polls from three drivers of different
-  hook kinds in a relay: `tern.timer`, then `tern.sleep`, then a watch loop, a
-  `sleep` child every 10 seconds whose end runs a process callback. Only one
-  driver polls (milliseconds of work); the others only note that they ran
-  (microseconds). A driver takes over once every driver before it has been
-  silent for 2 minutes while it kept running, which outlasts the stall, and it
-  logs `agent-radar polls from the sleep loop` (or `the watch loop`). In that
-  wait the window's events poll, and the bar follows focus changes and
-  commands. A sleeping window stops all its drivers at once, so it never hands
-  the turn on. The export goes on after Tern turns off process callbacks: a
-  write whose callback never comes counts as ended after 6 seconds, because the
-  shell moves the file without it. Each stall still costs one driver; after
-  the third, only events poll, and the bar hides 3 minutes after the last one.
-  A poll of 30 ms or more logs `agent-radar poll slow` with the time of each
-  part. If the status segments stop changing, run **Reload plugins**.
+- Tern pauses a hook that runs over its time budget (5 s at first, doubling
+  for each new trip within 10 minutes, up to 5 minutes) and resumes it by
+  itself. Only the plugin's own Lua counts; the calls into Tern do not. A stall
+  of the whole app is enough to trip a hook, and it pauses that hook kind of
+  every plugin. So the radar polls from three drivers of different hook kinds in
+  a relay: `tern.timer`, then `tern.sleep`, then a watch loop, a `sleep` child
+  every 10 seconds whose end runs a process callback. Only one driver polls
+  (milliseconds of work); the others only note that they ran (microseconds). A
+  driver takes over once every driver before it has been silent for 2 minutes
+  while it kept running, and it logs `agent-radar polls from the sleep loop` (or
+  `the watch loop`). In that wait the window's events poll, and the bar follows
+  focus changes and commands. A sleeping window stops all its drivers at once,
+  so it never hands the turn on. The export does not wait for a paused process
+  callback: a write with no answer after 6 seconds counts as ended, because the
+  shell moves the file without it. A poll of 30 ms or more logs
+  `agent-radar poll slow` with the time of each part.
 - A restart needs omp to run in a pane of this machine and a session file that
   exists (omp writes it after the first reply). An omp that is its pane's own
   program restarts in a new pane in the same place: Tern starts it without your

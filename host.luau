@@ -47,6 +47,9 @@ local radar = require("./radar")
 
 local TICK_MS = 2000
 local INSPECT_MS = 10000
+-- `tern inspect` answers in about 90 ms; one that has not answered by then is
+-- stopped, so a hung call cannot hold back every later look.
+local INSPECT_TIMEOUT_MS = 5000
 local WATCH_EVERY = 3
 -- How many relevant transcript lines are decoded per read, and how many bytes
 -- of tail are read: a transcript line can be large, so a tail that holds no

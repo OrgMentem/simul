@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+# PROTOTYPE - throwaway. Delete this folder, or fold the chosen depiction into
+# the bar (see NOTES.md next to this file).
+#
+# Question: Agent Radar keeps an agent's marker on the SketchyBar pill after you
+# look at it. How should the bar show the markers you have seen apart from the
+# ones you have not?
+#
+# Five extra SketchyBar bars appear under your real bar, one depiction per row,
+# all fed the same synthetic queue. Each row is its own SketchyBar instance with
+# its own name (arseen0 .. arseen4: SketchyBar names an instance after argv[0]),
+# so your real bar, its items and attention.json are not touched. While it runs,
+# the rows cover the top of the windows under them.
+#
+#   prototype/seen/run [--step N] [--pause] [--every SECONDS]
+#   prototype/seen/run stop      removes rows that a crash left behind
+#
+# Keys: right or n next step, left or p back, space pause, q, esc or enter quit.
+# SIGUSR1 and SIGUSR2 also step forward and back (for scripted screenshots).
+
+import json
+import math
+import os
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+
+TMP = "/tmp/agent-radar-seen-proto"
+BIN = TMP + "/bin"
+SB = "/opt/homebrew/bin/sketchybar"
+if not os.access(SB, os.X_OK):
+    SB = shutil.which("sketchybar") or sys.exit("run: sketchybar not found")
+
+# The real pill: agent-radar/sketchybar and ~/.config/sketchybar/colors.sh.
+AMBER, RED, GREY, DOT, WHITE = 0xFFF5A524, 0xFFF3727F, 0xFF7B8496, 0xFF4A4F5A, 0xFFFFFFFF
+CLEAR = 0x00000000
+BAR_COLOR = 0xCC2A2A2A
+FONT = "SF Pro"
+LINE_MAX, LINE_MIN = 18, 3
+LINES_MAX, COLD_MAX = 6, 3
+MARKERS = LINES_MAX + COLD_MAX
+TOP = 38  # the first row's top edge, in points from the top; your bar is 32 high
+ROW = 32  # one bar per row; a pill is 28 high
+
+ROWS = [
+    ("0", "now", "no difference, as today"),
+    ("A", "hollow", "seen = outline only"),
+    ("B", "dot", "unseen = dot above the line"),
+    ("C", "dim", "seen = faded"),
+    ("D", "split", "unseen next to the notch, seen past a rule"),
+]
+
+
+def c(color):
+    return "0x%08x" % color
+
+
+def faded(color, alpha):
+    return (color & 0x00FFFFFF) | (alpha << 24)
+
+
+# ---------------------------------------------------------------- scenario --
+
+def agent(ttl, left, seen, since):
+    # ttl and seconds left of the prompt cache; `since` orders the cold ones.
+    return {"ttl": ttl, "left": left, "seen": seen, "since": since}
+
+
+def scenario():
+    a = {
+        "desk": agent(300, 70, False, 1),
+        "quota": agent(300, 240, True, 2),
+        "notes": agent(3600, 1200, False, 3),
+        "forge": agent(3600, 1800, True, 4),
+        "radar": agent(3600, 3550, False, 5),
+        "homelab": agent(300, 0, True, 6),
+        "rumen": agent(300, 0, False, 7),
+    }
+    plan = []
+
+    def add(text, active, front):
+        plan.append((text, {k: dict(v) for k, v in a.items()}, active, front))
+
+    add("you are on quota in Tern · 3 seen, 4 unseen", "quota", True)
+    a["desk"]["seen"] = True
+    add("you jump to desk: desk is seen", "desk", True)
+    a["notes"]["seen"] = True
+    add("you open notes: notes is seen", "notes", True)
+    add("you leave Tern: the name goes back to the head", "notes", False)
+    del a["forge"]
+    add("forge gets a new prompt: its marker goes", "notes", False)
+    a["forge"] = agent(3600, 3590, False, 8)
+    add("forge finishes its turn: it comes back unseen", "notes", False)
+    return plan
+
+
+def markers(agents):
+    # Queue order as radar.attention (expiring, warm, cold), then the bar's
+    # rule: lines first (at most LINES_MAX), then cold dots (at most COLD_MAX).
+    rows = []
+    for name, a in agents.items():
+        left, ttl = a["left"], a["ttl"]
+        cold = left <= 0
+        red = not cold and left <= ttl / 4
+        frac = 0 if cold else min(1.0, left / ttl)
+        rank = 4 if cold else 1 if red else 2
+        rows.append({
+            "name": name, "cold": cold, "red": red, "seen": a["seen"], "left": left,
+            "height": LINE_MIN if cold else math.floor(LINE_MIN + (LINE_MAX - LINE_MIN) * frac + 0.5),
+            "key": (rank, left if rank <= 2 else 0, a["since"]),
+        })
+    rows.sort(key=lambda m: m["key"])
+    lines = [m for m in rows if not m["cold"]][:LINES_MAX]
+    dots = [m for m in rows if m["cold"]][:COLD_MAX]
+    return rows, lines + dots
+
+
+# ----------------------------------------------------------------- the bars --
+
+procs = []
+
+
+def sb(k, args):
+    name = f"arseen{k}"
+    return subprocess.run([name, *args], executable=f"{BIN}/{name}",
+                          capture_output=True, text=True, timeout=5)
+
+
+def query(k):
+    r = sb(k, ["--query", "bar"])
+    if r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def declare(k):
+    letter, short, what = ROWS[k]
+    args = []
+    for i in range(MARKERS):
+        args += ["--add", "item", f"m{i}", "q", "--set", f"m{i}",
+                 "drawing=off", "padding_left=4", f"padding_right={10 if i == 0 else 0}",
+                 "icon.drawing=off", "label=", "label.width=3",
+                 "label.padding_left=0", "label.padding_right=0",
+                 "label.background.drawing=on", f"label.background.color={c(AMBER)}",
+                 "label.background.height=18", "label.background.corner_radius=1",
+                 "label.background.border_width=0", f"label.background.border_color={c(WHITE)}",
+                 # B: the dot above the line, drawn for unseen markers only.
+                 "background.drawing=off", f"background.color={c(WHITE)}",
+                 "background.height=2", "background.corner_radius=1", "background.y_offset=11"]
+    if letter == "D":
+        # The rule between the unseen and the seen markers; moved each step.
+        args += ["--add", "item", "rule", "q", "--set", "rule",
+                 "drawing=off", "padding_left=4", "padding_right=0",
+                 "icon.drawing=off", "label=", "label.width=1",
+                 "label.padding_left=0", "label.padding_right=0",
+                 "label.background.drawing=on", f"label.background.color={c(faded(WHITE, 0x70))}",
+                 "label.background.height=14", "label.background.corner_radius=0"]
+    args += ["--add", "item", "more", "q", "--set", "more",
+             "drawing=off", "padding_left=6", "padding_right=0", "icon.drawing=off", "label=",
+             f"label.font={FONT}:Medium:10.0", f"label.color={c(GREY)}",
+             "label.padding_left=0", "label.padding_right=0"]
+    args += ["--add", "item", "name", "q", "--set", "name",
+             "padding_left=0", "padding_right=6",
+             "icon=", f"icon.font={FONT}:Semibold:12.0", f"icon.color={c(AMBER)}",
+             "icon.padding_left=10", "icon.padding_right=0",
+             "label=", "label.drawing=off", f"label.font={FONT}:Medium:10.0",
+             "label.width=20", "label.padding_left=4", "label.padding_right=0"]
+    members = ["name", "more"] + [f"m{i}" for i in range(MARKERS)] + (["rule"] if letter == "D" else [])
+    args += ["--add", "bracket", "pill", *members, "--set", "pill",
+             f"background.color={c(BAR_COLOR)}", "background.height=28",
+             "background.corner_radius=14", "background.drawing=on"]
+    # Prototype chrome, right of the notch: blue, so it is not read as design.
+    args += ["--add", "item", "caption", "e", "--set", "caption",
+             "padding_left=14", "padding_right=0", "icon.drawing=off",
+             f"label={letter}  {short} · {what}", f"label.font={FONT}:Medium:11.0",
+             f"label.color={c(WHITE)}", "label.padding_left=9", "label.padding_right=9",
+             "background.drawing=on", f"background.color={c(0xD0345A9E)}",
+             "background.height=20", "background.corner_radius=6"]
+    if k == 0:
+        args += ["--add", "item", "step", "e", "--set", "step",
+                 "padding_left=6", "padding_right=0", "icon.drawing=off", "label=",
+                 f"label.font={FONT}:Regular:11.0", f"label.color={c(WHITE)}",
+                 "label.padding_left=9", "label.padding_right=9",
+                 "background.drawing=on", f"background.color={c(0xD0404040)}",
+                 "background.height=20", "background.corner_radius=6"]
+    return args
+
+
+def marker(letter, m, active):
+    color = DOT if m["cold"] else RED if m["red"] else AMBER
+    fill, border, edge, dot = color, 1 if active else 0, WHITE, "off"
+    if letter == "A" and m["seen"]:
+        fill, border = CLEAR, 1
+        edge = WHITE if active else GREY if m["cold"] else color
+    elif letter == "B" and not m["seen"]:
+        dot = "on"
+    elif letter == "C" and m["seen"]:
+        fill = faded(color, 0x80 if m["cold"] else 0x59)
+    return ["drawing=on", f"label.background.color={c(fill)}",
+            f"label.background.height={m['height']}",
+            f"label.background.border_width={border}", f"label.background.border_color={c(edge)}",
+            f"background.drawing={dot}"]
+
+
+def render(k, plan, i):
+    text, agents, active, front = plan[i]
+    letter = ROWS[k][0]
+    every, shown = markers(agents)
+    if letter == "D":
+        shown = [m for m in shown if not m["seen"]] + [m for m in shown if m["seen"]]
+    named = None
+    if front and active:
+        named = next((m for m in every if m["name"] == active), None)
+    named = named or shown[0]
+    args = []
+    for j in range(MARKERS):
+        args += ["--set", f"m{j}"]
+        args += marker(letter, shown[j], shown[j]["name"] == active) if j < len(shown) else ["drawing=off"]
+    if letter == "D":
+        unseen = sum(1 for m in shown if not m["seen"])
+        if 0 < unseen < len(shown):
+            args += ["--move", "rule", "after", f"m{unseen - 1}", "--set", "rule", "drawing=on"]
+        else:
+            args += ["--set", "rule", "drawing=off"]
+    more = len(every) - len(shown)
+    args += ["--set", "more"] + ([f"label=+{more}", "drawing=on"] if more > 0 else ["drawing=off"])
+    color = GREY if named["cold"] else RED if named["red"] else AMBER
+    args += ["--set", "name", f"icon={named['name']}", f"icon.color={c(color)}"]
+    if named["red"]:
+        args += [f"label={math.ceil(named['left'] / 60)}m", f"label.color={c(RED)}", "label.drawing=on"]
+    else:
+        args += ["label.drawing=off"]
+    if k == 0:
+        args += ["--set", "step", f"label={i + 1}/{len(plan)}  {text}"]
+    r = sb(k, args)
+    if r.returncode != 0:
+        print(f"run: arseen{k}: {r.stderr.strip()}", file=sys.stderr)
+
+
+def start_bars():
+    stop_all()
+    os.makedirs(BIN)
+    env = dict(os.environ, PATH=BIN + ":" + os.environ.get("PATH", "/usr/bin:/bin"))
+    for k in range(len(ROWS)):
+        name = f"arseen{k}"
+        os.symlink(SB, f"{BIN}/{name}")
+        rc = f"{TMP}/{name}rc"
+        with open(rc, "w") as f:
+            # Places the empty bar at once, so it never covers your real bar. A
+            # dark band like the strip behind your real bar, centred on the notch.
+            f.write(f'#!/bin/sh\n[ "$BAR_NAME" = {name} ] || exit 0\n'
+                    f"{name} --bar position=top height={ROW} y_offset={TOP + ROW * k} "
+                    "color=0xf0161616 topmost=on sticky=on display=1 notch_width=186 "
+                    "padding_left=18 padding_right=18 shadow=off blur_radius=20 margin=150 corner_radius=0\n")
+        os.chmod(rc, 0o755)
+        log = open(f"{TMP}/{name}.log", "w")
+        procs.append(subprocess.Popen([name, "-c", rc], executable=f"{BIN}/{name}", env=env,
+                                      stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                      start_new_session=True))
+    for k in range(len(ROWS)):
+        for _ in range(50):
+            bar = query(k)
+            if bar is not None and bar.get("y_offset") == TOP + ROW * k:
+                break
+            time.sleep(0.1)
+        else:
+            sys.exit(f"run: bar arseen{k} did not start; see {TMP}/arseen{k}.log")
+        if bar.get("items"):
+            sys.exit(f"run: bar arseen{k} already has items; try: run stop")
+        r = sb(k, declare(k))
+        if r.returncode != 0:
+            sys.exit(f"run: arseen{k}: {r.stderr.strip()}")
+
+
+def stop_all():
+    for p in procs:
+        if p.poll() is None:
+            p.terminate()
+    for p in procs:
+        try:
+            p.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    procs.clear()
+    # Rows of an earlier run: only instances named arseenN that read their config from TMP.
+    subprocess.run(["/usr/bin/pkill", "-f", f"^arseen[0-9]+ -c {TMP}/"], capture_output=True)
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+# -------------------------------------------------------------------- main --
+
+def show(plan, i):
+    for k in range(len(ROWS)):
+        render(k, plan, i)
+    text, agents, active, front = plan[i]
+    every, shown = markers(agents)
+    print(f"\nstep {i + 1}/{len(plan)}: {text}")
+    print("  markers from the notch   cache        line  seen")
+    for m in shown:
+        cache = "cold" if m["cold"] else ("red  " if m["red"] else "warm ") + "%dm%02ds" % divmod(m["left"], 60)
+        print(f"  {m['name']:<24} {cache:<12} {m['height']:>2}pt  {'seen' if m['seen'] else 'NEW '}"
+              f"{'  (you are on it)' if m['name'] == active else ''}")
+    print(f"  Tern in front: {'yes' if front else 'no'}")
+
+
+def read_key(timeout):
+    ready, _, _ = select.select([0], [], [], timeout)
+    if not ready:
+        return None
+    ch = os.read(0, 1).decode(errors="ignore")
+    if ch == "\x1b":
+        ready, _, _ = select.select([0], [], [], 0.02)
+        if ready:
+            return {"[C": "right", "[D": "left"}.get(os.read(0, 2).decode(errors="ignore"))
+    return ch
+
+
+signalled = 0
+
+
+def on_signal(signum, _frame):
+    global signalled
+    if signum == signal.SIGUSR1:
+        signalled = 1
+    elif signum == signal.SIGUSR2:
+        signalled = -1
+    else:
+        raise SystemExit(0)
+
+
+def main():
+    global signalled
+    sys.stdout.reconfigure(line_buffering=True)
+    args = sys.argv[1:]
+    if args[:1] == ["stop"]:
+        stop_all()
+        print("run: rows removed")
+        return
+    step, paused, every = 0, False, 6.0
+    while args:
+        flag = args.pop(0)
+        if flag == "--step":
+            step = int(args.pop(0)) - 1
+        elif flag == "--pause":
+            paused = True
+        elif flag == "--every":
+            every = float(args.pop(0))
+        else:
+            sys.exit(f"run: unknown argument {flag}")
+    plan = scenario()
+    step %= len(plan)
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGUSR1, signal.SIGUSR2):
+        signal.signal(s, on_signal)
+    keys = sys.stdin.isatty()
+    saved = None
+    try:
+        start_bars()
+        if keys:
+            saved = termios.tcgetattr(0)
+            tty.setcbreak(0)
+            print("keys: right/n next, left/p back, space pause, q quit")
+        show(plan, step)
+        due = time.monotonic() + every
+        while True:
+            wait = 0.25 if paused else max(0.05, min(0.25, due - time.monotonic()))
+            key = read_key(wait) if keys else time.sleep(wait)
+            move = 0
+            if key in ("q", "\x1b", "\n", "\r"):
+                break
+            if key in ("n", "right"):
+                move = 1
+            elif key in ("p", "left"):
+                move = -1
+            elif key == " ":
+                paused = not paused
+                print("paused" if paused else "playing")
+                due = time.monotonic() + every
+            if signalled:
+                move, signalled = signalled, 0
+            if not move and not paused and time.monotonic() >= due:
+                move = 1
+            if move:
+                step = (step + move) % len(plan)
+                show(plan, step)
+                due = time.monotonic() + every
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if saved is not None:
+            termios.tcsetattr(0, termios.TCSADRAIN, saved)
+        stop_all()
+        print("run: rows removed")
+
+
+main()

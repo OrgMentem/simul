@@ -11,12 +11,167 @@
 -- its width to the others (root class is-all-clear).
 
 local C = require("./contracts")
+local Model = require("./model")
+local U = require("./ui")
+local Card = require("./v_card")
+local Top = require("./v_top")
 
 local Lanes = {}
 
--- The lanes (key `lanes`); roster.luau puts it in `main.app.body`.
+-- A lane header: the count, the name and the lane's one fact. A click moves
+-- the cursor to the lane (the phone shows that lane).
+local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
+	local fact = Model.fact(list, lane, ctx.now)
+	local class = "ar-lhead is-" .. lane
+	if ctx.ui.lane == lane then
+		class ..= " is-active"
+	end
+	if count == 0 then
+		class ..= " is-zero"
+	elseif lane == "needs" then
+		class ..= " is-hot"
+	end
+	if fact ~= nil then
+		class ..= " has-fact"
+	end
+	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
+	if fact ~= nil then
+		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
+	end
+	return U.el("button", { key = "head", class = class, actions = { click = "lane=" .. lane } }, {
+		U.text("ar-lhead-n", tostring(count), "n"),
+		U.div("ar-lhead-t", text, "t"),
+	})
+end
+
+local function start_nodes(): { any }
+	local row: { any } = { U.icon("plus"), U.text("ar-start-l", "start an agent", "l") }
+	local cap = Card.key("sheet-new", "agents")
+	if cap ~= nil then
+		table.insert(row, U.keycap(cap))
+	end
+	return {
+		U.el("button", { key = "start", class = "ar-start", actions = { click = "sheet-new" } }, row),
+		-- Starting an agent needs typed text: the phone shows this line instead.
+		U.text("ar-start-phone", "start agents on the Mac", "start-phone"),
+	}
+end
+
+-- The version the older agents run: one when they agree, else a plain word.
+local function outdated_on(list: C.List): string
+	local found: string? = nil
+	for _, agent in list.agents do
+		local omp = agent.omp
+		if omp ~= nil and omp.outdated and omp.version ~= nil then
+			if found ~= nil and found ~= omp.version then
+				return "older versions"
+			end
+			found = omp.version
+		end
+	end
+	return found or "an older version"
+end
+
+local function plural(n: number, one: string, many: string): string
+	return if n == 1 then one else many
+end
+
+-- Care cards: they sit above the parked and exited agents and do not count.
+local function care_nodes(list: C.List): { any }
+	local out: { any } = {}
+	local outdated = list.facts.outdated
+	if outdated > 0 then
+		local text = string.format(
+			"%d %s on %s · %d idle can restart now",
+			outdated,
+			plural(outdated, "agent", "agents"),
+			outdated_on(list),
+			list.facts.restartable
+		)
+		table.insert(out, U.div("ar-care is-omp", {
+			U.text("ar-care-t", "older omp", "t"),
+			U.text("ar-care-d", text, "d"),
+			U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "agents") }),
+		}, "care-omp"))
+	end
+	local hot = 0
+	local first: C.Agent? = nil
+	for _, lane in Top.LANES do
+		for _, agent in Model.lane(list, lane) do
+			if agent.context ~= nil and agent.context >= C.THRESHOLD.context_bad then
+				hot += 1
+				first = first or agent
+			end
+		end
+	end
+	if first ~= nil then
+		local percent = math.floor(C.THRESHOLD.context_bad * 100 + 0.5)
+		table.insert(out, U.div("ar-care is-context", {
+			U.text("ar-care-t", "context", "t"),
+			U.text("ar-care-d", string.format("%d %s at %d%%+ context", hot, plural(hot, "agent", "agents"), percent), "d"),
+			U.button("jump", "jump", "jump=" .. first.pane),
+		}, "care-context"))
+	end
+	return out
+end
+
+local EMPTY_TEXT: { [string]: string } = {
+	working = "no agent is working",
+	idle = "no idle agents",
+}
+
+local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
+	local kids: { any } = {}
+	if lane == "fleet" then
+		for _, node in care_nodes(list) do
+			table.insert(kids, node)
+		end
+	end
+	if #agents == 0 then
+		if lane == "needs" then
+			table.insert(kids, U.div("ar-clear", { U.text("ar-clear-t", "all clear · nothing waits on you", "t") }, "clear"))
+		elseif EMPTY_TEXT[lane] ~= nil then
+			table.insert(kids, U.text("ar-lane-empty", EMPTY_TEXT[lane], "empty"))
+		end
+	end
+	for _, agent in agents do
+		table.insert(kids, Card.render(ctx, agent, "full"))
+	end
+	if lane == "fleet" then
+		for _, node in start_nodes() do
+			table.insert(kids, node)
+		end
+	end
+	return U.div("ar-lane-body", kids, "body")
+end
+
+local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any
+	local agents = Model.lane(list, lane)
+	local class = "ar-lane is-" .. lane
+	if #agents == 0 and lane ~= "fleet" then
+		class ..= " is-empty"
+	end
+	return U.div(class, { head(ctx, list, lane, #agents), lane_body(ctx, list, lane, agents) }, lane)
+end
+
+-- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
+-- first list it says `loading agents…`; with no agent at all, how to start one.
 function Lanes.render(ctx: C.ViewCtx): any
-	error("not built yet: Lanes.render (wave 2, Agents view slice)")
+	local list = ctx.list
+	if list == nil then
+		return U.div("ar-lanes is-loading", { U.text("ar-empty-t", "loading agents…", "empty") }, "lanes")
+	end
+	if #list.agents == 0 then
+		local kids: { any } = { U.text("ar-empty-t", "no agents run · start one with n", "t") }
+		for _, node in start_nodes() do
+			table.insert(kids, node)
+		end
+		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
+	end
+	return U.div("ar-lanes", {
+		U.div("ar-stack is-a", { lane_node(ctx, list, "needs"), lane_node(ctx, list, "working") }, "a"),
+		U.div("ar-stack is-b", { lane_node(ctx, list, "idle"), lane_node(ctx, list, "fleet") }, "b"),
+	}, "lanes")
 end
 
 return Lanes

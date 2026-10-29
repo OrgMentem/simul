@@ -1,13 +1,309 @@
-/* Agent Radar 0.14: view 1: the two stacks, the four lanes, their headers and
-   scrolling bodies, and the all-clear panel (lib/v_lanes.luau).
+/* Agent Radar 0.14: view 1, "agents" (lib/v_lanes.luau): four lanes in two stacks.
    Owner: the Agents view slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes. The page
+   never scrolls: each lane body is the only vertical scroller of its lane. */
 
 /* ------------------------------------------------------------------ wide */
+/* Above 1100 px: four lanes in a row (the two stacks are rows too); needs you
+   is 1.5 times wider (3 : 2 : 2 : 2), except when all clear. */
+
+.ar-lanes {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: row;
+	gap: 10px;
+	min-width: 0;
+	min-height: 0;
+	padding: 10px 12px;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+.ar-stack {
+	display: flex;
+	flex-direction: row;
+	gap: 10px;
+	min-width: 0;
+	min-height: 0;
+}
+.ar-stack.is-a {
+	flex: 5 1 0;
+}
+.ar-stack.is-b {
+	flex: 4 1 0;
+}
+
+.ar-lane {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-radius: 10px;
+	background: var(--ar-lane);
+	overflow: hidden;
+}
+.ar-lane.is-needs {
+	flex: 3 1 0;
+}
+.ar-lane.is-working,
+.ar-lane.is-idle,
+.ar-lane.is-fleet {
+	flex: 2 1 0;
+}
+
+/* All clear: needs you shrinks to a small panel and the others take its width. */
+.ar-app.is-all-clear .ar-lane.is-needs {
+	flex: 0 0 220px;
+}
+.ar-app.is-all-clear .ar-stack.is-a {
+	flex: 3 1 0;
+}
+
+/* A lane header: the count, the name, the one fact. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 48px;
+	padding: 8px 12px;
+	box-sizing: border-box;
+	border-radius: 10px 10px 0 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead.is-active {
+	background: var(--ar-sel);
+}
+.ar-lhead-n {
+	flex: none;
+	font-size: 24px;
+	font-weight: 600;
+	line-height: 1.1;
+	color: var(--ar-fg2);
+}
+.ar-lhead.is-needs.is-hot .ar-lhead-n {
+	color: var(--ar-warn-t);
+}
+.ar-lhead.is-working .ar-lhead-n {
+	color: var(--ar-info-t);
+}
+.ar-lhead.is-zero .ar-lhead-n {
+	color: var(--ar-fg3);
+	font-weight: 400;
+}
+.ar-lhead-t {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+.ar-lhead-name {
+	font-weight: 600;
+}
+.ar-lhead-fact {
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
+}
+
+/* The lane's one scroller; the open question grows inside it. */
+.ar-lane-body {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	gap: 8px;
+	min-height: 0;
+	padding: 0 8px 8px;
+	overflow-y: auto;
+}
+.ar-lane.is-idle .ar-lane-body {
+	gap: 2px;
+}
+.ar-lane.is-empty .ar-lane-body {
+	flex: 0 0 auto;
+	overflow-y: visible;
+}
+.ar-lane-empty {
+	flex: none;
+	padding: 6px 4px;
+	color: var(--ar-fg3);
+}
+
+.ar-clear {
+	flex: none;
+	padding: 12px;
+	border: 1px dashed var(--ar-line2);
+	border-radius: 8px;
+	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
+}
+
+/* Fleet: care cards (they do not count), then the start card. */
+.ar-care {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	padding: 10px 12px;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line2);
+	border-radius: 8px;
+	background: var(--ar-card);
+}
+.ar-care-t {
+	font-weight: 600;
+}
+.ar-care-d {
+	color: var(--ar-fg2);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+.ar-care.is-context {
+	border-color: var(--ar-bad);
+}
+.ar-care.is-context .ar-care-d {
+	color: var(--ar-bad-t);
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 0 12px;
+	box-sizing: border-box;
+	border: 1px dashed var(--ar-line2);
+	border-radius: 8px;
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start:hover {
+	background: var(--ar-card);
+	color: var(--ar-fg);
+}
+.ar-start .kbds {
+	color: var(--ar-fg3);
+}
+.ar-start-phone {
+	display: none;
+	flex: none;
+	padding: 6px 4px;
+	color: var(--ar-fg3);
+}
+
+/* Loading and no agents: one centred line. */
+.ar-lanes.is-loading,
+.ar-lanes.is-none {
+	align-items: center;
+	justify-content: center;
+}
+.ar-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	color: var(--ar-fg2);
+}
+.ar-empty-t {
+	color: var(--ar-fg2);
+}
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
+/* 641 to 1100 px: two independent stacks, needs you above working | idle
+   above fleet. Each lane body has its own height and scroll. */
+
+@media (max-width: 1100px) {
+	.ar-stack {
+		flex-direction: column;
+	}
+	.ar-stack.is-a,
+	.ar-stack.is-b,
+	.ar-app.is-all-clear .ar-stack.is-a {
+		flex: 1 1 0;
+	}
+	.ar-lane.is-needs {
+		flex: 3 1 0;
+	}
+	.ar-lane.is-working,
+	.ar-lane.is-fleet {
+		flex: 2 1 0;
+	}
+	.ar-lane.is-idle {
+		flex: 3 1 0;
+	}
+	.ar-lane.is-empty,
+	.ar-app.is-all-clear .ar-lane.is-needs {
+		flex: 0 0 auto;
+	}
+}
 
 /* ----------------------------------------------- narrow (max-width 640px) */
-/* One lane at a time; the root class is-lane-<lane> picks it. */
+/* One lane at a time under the sticky tabs (top.css); the root class
+   is-lane-<lane> chooses it. The phone shares the block state. */
+
+@media (max-width: 640px) {
+	.ar-lanes {
+		flex-direction: column;
+		gap: 0;
+		padding: 8px;
+	}
+	.ar-stack {
+		flex: 1 1 0;
+		gap: 0;
+	}
+	.ar-app.is-lane-needs .ar-stack.is-b,
+	.ar-app.is-lane-working .ar-stack.is-b,
+	.ar-app.is-lane-idle .ar-stack.is-a,
+	.ar-app.is-lane-fleet .ar-stack.is-a {
+		display: none;
+	}
+	.ar-app.is-lane-needs .ar-lane.is-working,
+	.ar-app.is-lane-working .ar-lane.is-needs,
+	.ar-app.is-lane-idle .ar-lane.is-fleet,
+	.ar-app.is-lane-fleet .ar-lane.is-idle {
+		display: none;
+	}
+	.ar-lane.is-needs,
+	.ar-lane.is-working,
+	.ar-lane.is-idle,
+	.ar-lane.is-fleet {
+		flex: 1 1 0;
+	}
+	.ar-lane.is-empty,
+	.ar-app.is-all-clear .ar-lane.is-needs {
+		flex: 0 0 auto;
+	}
+	/* The tabs name the lane and count it; the header keeps only its fact. */
+	.ar-lhead-n,
+	.ar-lhead-name {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
+		min-height: 34px;
+		padding: 4px 12px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead:not(.has-fact) {
+		display: none;
+	}
+}
 
 /* ------------------------------------------------ phone (max-width 520px) */
+/* Starting an agent needs typed text: the start card is hidden and the fleet
+   lane says `start agents on the Mac`. */
+
+@media (max-width: 520px) {
+	.ar-lanes {
+		padding: 6px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
+		display: none;
+	}
+	.ar-start-phone {
+		display: block;
+	}
+	.ar-lane-body {
+		padding: 0 4px 8px;
+	}
+}

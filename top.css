@@ -5,10 +5,318 @@
 
 /* ------------------------------------------------------------------ wide */
 
+.ar-top {
+	display: flex;
+	flex: none;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 12px;
+	min-height: 46px;
+	padding: 7px 14px;
+	box-sizing: border-box;
+	border-bottom: 1px solid var(--ar-line);
+}
+
+.ar-brand {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	color: var(--ar-fg);
+}
+.ar-brand .sf-icon {
+	color: var(--ar-accent);
+}
+.ar-brand-t {
+	font-size: 15px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.ar-views {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 3px;
+	padding: 2px;
+	border: 1px solid var(--ar-line2);
+	border-radius: 9px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 26px;
+	padding: 0 10px;
+	border-radius: 7px;
+	color: var(--ar-fg2);
+	white-space: nowrap;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab:hover {
+	background: var(--ar-card);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab.is-on {
+	background: var(--ar-card2);
+	color: var(--ar-fg);
+	font-weight: 600;
+}
+.ar-vtab-n {
+	font-weight: 400;
+	color: var(--ar-fg3);
+}
+.ar-vtab .kbds {
+	color: var(--ar-fg3);
+	font-size: 11px;
+}
+
+.ar-counts {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+}
+.ar-count {
+	display: inline-flex;
+	flex: none;
+	align-items: baseline;
+	gap: 5px;
+	height: 24px;
+	padding: 0 10px;
+	box-sizing: border-box;
+	border-radius: 12px;
+	border: 1px solid var(--ar-line2);
+	color: var(--ar-fg2);
+	line-height: 22px;
+	white-space: nowrap;
+}
+.ar-count-n {
+	font-weight: 600;
+	color: var(--ar-fg);
+}
+.ar-count-l {
+	font-size: 12px;
+}
+.ar-count.is-needs.is-hot {
+	border-color: var(--ar-warn);
+	background: color-mix(in srgb, var(--ar-warn) 12%, transparent);
+}
+.ar-count.is-needs.is-hot .ar-count-n,
+.ar-count.is-needs.is-hot .ar-count-l {
+	color: var(--ar-warn-t);
+}
+.ar-count.is-zero {
+	border-color: var(--ar-line);
+}
+.ar-count.is-zero .ar-count-n,
+.ar-count.is-zero .ar-count-l {
+	color: var(--ar-fg3);
+	font-weight: 400;
+}
+
+.ar-fill {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+/* One right-hand group: Tern's flex ignores `margin-left: auto`. */
+.ar-tr {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 28px;
+	padding: 0 8px;
+	border-radius: 7px;
+	color: var(--ar-fg2);
+	font-size: 12px;
+	white-space: nowrap;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync:hover {
+	background: var(--ar-card);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync.is-bad,
+.ar-sync.is-bad .sf-icon {
+	color: var(--ar-bad-t);
+}
+.ar-sync-dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 4px;
+	background: var(--ar-ok);
+}
+.ar-sync.is-bad .ar-sync-dot {
+	background: var(--ar-bad);
+}
+.ar-tr .ar-ibtn:hover {
+	background: var(--ar-card2);
+	color: var(--ar-fg);
+}
+
+/* The other-window note and the banner sit under the bar, above the body. */
+.ar-note {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px 14px;
+	border-bottom: 1px solid var(--ar-line);
+	background: var(--ar-card);
+	color: var(--ar-fg2);
+	font-size: 12px;
+}
+.ar-note-l.is-bar {
+	color: var(--ar-fg3);
+}
+
+.ar-banner {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 10px;
+	min-height: 36px;
+	padding: 4px 14px;
+	box-sizing: border-box;
+	border-bottom: 1px solid var(--ar-bad);
+	background: color-mix(in srgb, var(--ar-bad) 10%, transparent);
+	color: var(--ar-fg);
+}
+.ar-banner .sf-icon {
+	color: var(--ar-bad-t);
+}
+.ar-banner-t {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* The lane tabs show only at 640 px or less. */
+.ar-tabs {
+	display: none;
+}
+
 /* ---------------------------------------------- narrow (max-width 1100px) */
+
+@media (max-width: 1100px) {
+	.ar-counts {
+		gap: 4px;
+	}
+	.ar-count {
+		padding: 0 8px;
+	}
+}
+
+@media (max-width: 900px) {
+	/* The lane headers and the tabs carry the counts here. */
+	.ar-counts {
+		display: none;
+	}
+}
 
 /* ----------------------------------------------- narrow (max-width 640px) */
 /* The lane tabs show only here: one lane at a time under a sticky
    row (flex: none, nowrap, overflow-x: auto). */
 
+@media (max-width: 640px) {
+	.ar-tabs {
+		display: flex;
+		flex: none;
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 6px;
+		overflow-x: auto;
+		padding: 6px 12px;
+		border-bottom: 1px solid var(--ar-line);
+	}
+	/* Projects has no lanes to choose from. */
+	.ar-app.is-view-projects .ar-tabs {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		gap: 6px;
+		min-height: 34px;
+		padding: 0 14px;
+		box-sizing: border-box;
+		border-radius: 17px;
+		border: 1px solid var(--ar-line2);
+		color: var(--ar-fg);
+		white-space: nowrap;
+	}
+	.ar-tab-n {
+		color: var(--ar-fg2);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-on {
+		background: var(--ar-card2);
+		border-color: var(--ar-cursor);
+		font-weight: 600;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-needs.is-hot {
+		border-color: var(--ar-warn);
+		background: color-mix(in srgb, var(--ar-warn) 12%, transparent);
+		color: var(--ar-warn-t);
+	}
+	.ar-tab.is-needs.is-hot .ar-tab-n {
+		color: var(--ar-warn-t);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-zero,
+	.ar-tab.is-zero .ar-tab-n {
+		color: var(--ar-fg3);
+	}
+}
+
 /* ------------------------------------------------ phone (max-width 520px) */
+
+@media (max-width: 520px) {
+	/* Tern's own tab title names the plugin; the keys sheet needs a keyboard. */
+	.ar-top {
+		gap: 8px;
+		padding: 6px 10px;
+	}
+	.ar-brand,
+	.ar-counts,
+	.ar-fill,
+	.ar-vtab .kbds {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn.is-keys {
+		display: none;
+	}
+	.ar-views {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
+		min-height: 36px;
+		padding: 0 12px;
+	}
+	.ar-tr {
+		gap: 6px;
+	}
+	/* The sync status shows its dot; the words return when it failed. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync {
+		justify-content: center;
+		min-width: 40px;
+		min-height: 36px;
+	}
+	.ar-sync:not(.is-bad) .ar-sync-t {
+		display: none;
+	}
+	.ar-note,
+	.ar-banner {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+	.ar-banner {
+		flex-wrap: wrap;
+		min-height: 44px;
+	}
+}

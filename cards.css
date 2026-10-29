@@ -1,13 +1,455 @@
-/* Agent Radar 0.14: the cards of every lane, open and compact, the quick
-   replies and the reply editor (lib/v_card.luau).
+/* Agent Radar 0.14: one agent's card (lib/v_card.luau), in the lanes and in the
+   projects view's needs-you strip.
    Owner: the Agents view slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes.
+   The working lamp is static: Tern documents no @keyframes for plugins. */
 
 /* ------------------------------------------------------------------ wide */
 
+.ar-card {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	min-width: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line2);
+	border-radius: 8px;
+	background: var(--ar-card);
+	overflow: hidden;
+}
+/* A needs-you card is marked by its lane, its amber reason glyph and the amber
+   cache clock along its bottom edge; it keeps the normal border. */
+.ar-card.is-cursor,
+.ar-card.is-open {
+	border-color: var(--ar-cursor);
+}
+.ar-card.is-cursor {
+	background: var(--ar-sel);
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 100%;
+	min-width: 0;
+	padding: 10px 12px;
+	box-sizing: border-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main:hover {
+	background: var(--ar-card);
+}
+.ar-card-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.ar-card-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.ar-draft {
+	flex: none;
+	color: var(--ar-fg2);
+}
+.ar-card-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px 6px;
+	min-width: 0;
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.ar-sep {
+	color: var(--ar-fg3);
+}
+.ar-card-text,
+.ar-card-need,
+.ar-card-opts,
+.ar-card-step,
+.ar-card-loop {
+	min-width: 0;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+.ar-card-need {
+	font-weight: 600;
+}
+.ar-card-opts,
+.ar-card-note,
+.ar-card-progress {
+	font-size: 12px;
+	color: var(--ar-fg2);
+}
+.ar-card-note {
+	overflow-wrap: anywhere;
+}
+.ar-card-loop {
+	font-size: 12px;
+	color: var(--ar-fg2);
+}
+.ar-card-progress {
+	font-size: 11.5px;
+}
+.ar-card-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+/* Every closed needs-you card shows 3 lines (2 in the compact form). */
+.ar-card.is-needs:not(.is-open) .ar-card-text,
+.ar-card.is-needs:not(.is-open) .ar-card-need {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	overflow: hidden;
+}
+.ar-card.is-needs.is-compact:not(.is-open) .ar-card-text,
+.ar-card.is-needs.is-compact:not(.is-open) .ar-card-need {
+	-webkit-line-clamp: 2;
+}
+
+/* The open card's text: the whole message, no inner scroller. */
+.ar-card-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 0 12px 10px;
+}
+.ar-md {
+	min-width: 0;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+.ar-md pre {
+	max-width: 100%;
+	overflow-x: auto;
+}
+.ar-md img {
+	max-width: 100%;
+}
+
+/* One-line rows: idle agents and the fleet. */
+.ar-card.is-idle,
+.ar-card.is-fleet {
+	background: none;
+	border-color: transparent;
+}
+.ar-card.is-idle:hover,
+.ar-card.is-fleet:hover {
+	background: var(--ar-card);
+}
+.ar-card.is-idle.is-cursor,
+.ar-card.is-fleet.is-cursor {
+	background: var(--ar-sel);
+	border-color: var(--ar-cursor);
+}
+.ar-card.is-idle.is-open {
+	background: var(--ar-card);
+	border-color: var(--ar-cursor);
+}
+/* A lane's remembered card (not the active lane): a faint left marker only. */
+.ar-card.is-needs.is-remembered,
+.ar-card.is-working.is-remembered,
+.ar-card.is-idle.is-remembered,
+.ar-card.is-fleet.is-remembered {
+	border-left-color: var(--ar-fg3);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	min-height: 30px;
+	padding: 0 10px;
+}
+.ar-card-main.is-row .ar-card-title {
+	font-weight: 400;
+	color: var(--ar-fg2);
+}
+.ar-card.is-idle .ar-card-title {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-card.is-idle.is-open .ar-card-title {
+	font-weight: 600;
+	color: var(--ar-fg);
+	white-space: normal;
+}
+/* Seen or dismissed: dimmer, but still legible (no alpha on the text). */
+.ar-card.is-faded .ar-card-title,
+.ar-card.is-faded .ar-card-age {
+	color: var(--ar-fg3);
+}
+.ar-card-age {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
+.ar-card.is-fleet .ar-card-time,
+.ar-card.is-fleet .ar-card-project {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
+
+/* The open working card: the whole to-do list and the last tool calls. */
+.ar-todos,
+.ar-tools {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 0 12px 10px;
+}
+.ar-card-sec {
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
+.ar-todo-list,
+.ar-tool-list {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+.ar-todo {
+	display: flex;
+	align-items: flex-start;
+	gap: 7px;
+	min-width: 0;
+}
+.ar-todo-m {
+	flex: none;
+	width: 14px;
+	color: var(--ar-fg2);
+	text-align: center;
+}
+.ar-todo-t {
+	min-width: 0;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+.ar-todo.is-completed .ar-todo-t {
+	color: var(--ar-fg3);
+}
+.ar-todo.is-in_progress .ar-todo-m {
+	color: var(--ar-info-t);
+}
+.ar-tool {
+	min-width: 0;
+	font-family: var(--mono, monospace);
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
+}
+
+/* Quick replies and the reply area. */
+.ar-quicks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 0 12px 8px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 26px;
+	padding: 0 10px;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line2);
+	border-radius: 13px;
+	background: var(--ar-bg);
+	white-space: nowrap;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick:hover {
+	background: var(--ar-card2);
+}
+.ar-quick .kbds {
+	color: var(--ar-fg3);
+	font-size: 11px;
+}
+.ar-quick-l {
+	min-width: 0;
+}
+
+.ar-reply {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	min-width: 0;
+	padding: 0 12px 10px;
+}
+.ar-reply-to {
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+	overflow-wrap: anywhere;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
+	align-self: stretch;
+	width: 100%;
+	min-height: 64px;
+	padding: 8px 10px;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line2);
+	border-radius: 6px;
+	background: var(--ar-bg);
+	font-family: var(--sans);
+	font-size: 13px;
+	line-height: 1.5;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor .sf-text,
+[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor span {
+	font-family: var(--sans);
+	font-size: 13px;
+	line-height: 1.5;
+}
+/* The editor always draws a caret: only the active field shows it. */
+.ar-reply.is-active .sf-editor {
+	border-color: var(--ar-cursor);
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply.is-active .sf-caret {
+	opacity: 1;
+	background: var(--ar-fg);
+	animation: sf-blink 1.06s steps(2) infinite;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply:not(.is-active) .sf-caret {
+	visibility: hidden;
+}
+.ar-draft-state {
+	font-size: 12px;
+	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
+}
+.ar-draft-state.is-ok {
+	color: var(--ar-ok-t);
+}
+.ar-draft-state.is-bad {
+	color: var(--ar-bad-t);
+}
+/* The phone shows the review line instead of the editor. */
+.ar-review {
+	display: none;
+}
+
+.ar-card-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 0 12px 10px;
+}
+.ar-card.is-idle:not(.is-open) .ar-card-actions {
+	display: none;
+}
+.ar-card.is-fleet .ar-card-actions {
+	padding: 0 10px 8px;
+}
+.ar-card .ar-btn .kbds {
+	color: var(--ar-fg3);
+}
+.ar-card .ar-btn.is-primary .kbds {
+	color: inherit;
+}
+
+/* The cache clock along the bottom edge. */
+.ar-card-clock {
+	flex: none;
+}
+.ar-card-clock .ar-clock {
+	border-radius: 0;
+}
+
 /* ---------------------------------------------- narrow (max-width 1100px) */
+
+@media (max-width: 1100px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
+		padding: 9px 10px;
+	}
+	.ar-card-body,
+	.ar-todos,
+	.ar-tools,
+	.ar-quicks,
+	.ar-reply,
+	.ar-card-actions {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
+}
 
 /* ----------------------------------------------- narrow (max-width 640px) */
 
+@media (max-width: 640px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
+		min-height: 34px;
+	}
+}
+
 /* ------------------------------------------------ phone (max-width 520px) */
-/* Tap targets at least 34 px high; no text node wider than its card. */
+/* Every tap target is at least 34 px high; no key caps; the review line
+   replaces the editor (a quick reply fills it, send submits it). */
+
+@media (max-width: 520px) {
+	.ar-card-main {
+		min-height: 34px;
+	}
+	.ar-card .kbds,
+	.ar-quick .kbds {
+		display: none;
+	}
+	.ar-quicks {
+		gap: 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+		flex: 1 1 44%;
+		justify-content: center;
+		min-height: 40px;
+		border-radius: 8px;
+	}
+	.ar-card-actions {
+		gap: 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-actions .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-care .ar-btn {
+		min-height: 40px;
+		padding: 0 16px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
+		display: none;
+	}
+	.ar-review {
+		display: flex;
+		flex-direction: column;
+		align-self: stretch;
+		gap: 8px;
+		min-width: 0;
+		padding: 8px 10px;
+		box-sizing: border-box;
+		border: 1px solid var(--ar-line2);
+		border-radius: 8px;
+	}
+	.ar-review-t {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		overflow: hidden;
+	}
+	.ar-review .ar-btn {
+		justify-content: center;
+		align-self: stretch;
+	}
+}

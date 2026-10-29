@@ -1,0 +1,851 @@
+--!nonstrict
+-- Run with: luau tests/actions.test.luau
+local C = require("../lib/contracts")
+local Actions = require("../lib/actions")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function show(value): string
+	if type(value) == "table" then
+		local parts = {}
+		for k, v in value do
+			table.insert(parts, tostring(k) .. "=" .. show(v))
+		end
+		table.sort(parts)
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	return tostring(value)
+end
+
+local NOW = 100000
+local CWD = "/work/ledger-app"
+
+-- What the kv store does to a value: a fresh copy, so no table is shared.
+local function roundtrip(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in value do
+		out[k] = roundtrip(v)
+	end
+	return out
+end
+
+local function user(text: string)
+	return { role = "user", text = text }
+end
+
+local function assistant(text: string)
+	return { role = "assistant", text = text }
+end
+
+-- A fake world: transcripts by pane, and every verb call recorded.
+local function new_world()
+	return {
+		calls = {},
+		messages = {},
+		fail_reads = 0,
+		ask_error = nil,
+		delivery_error = nil,
+		start_pane = 7001,
+		start_error = nil,
+	}
+end
+
+local function count(world, verb: string, pane: number?): number
+	local n = 0
+	for _, call in world.calls do
+		if call.verb == verb and (pane == nil or call.pane == pane) then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function last_call(world, verb: string)
+	for i = #world.calls, 1, -1 do
+		if world.calls[i].verb == verb then
+			return world.calls[i]
+		end
+	end
+	return nil
+end
+
+local function make_verbs(world)
+	local function log(verb: string, pane, extra)
+		local entry = extra or {}
+		entry.verb, entry.pane = verb, pane
+		table.insert(world.calls, entry)
+	end
+	return {
+		ask = function(_cx, pane, text)
+			log("ask", pane, { text = text })
+			if world.ask_error ~= nil then
+				return false, world.ask_error
+			end
+			return true, nil
+		end,
+		transcript = function(_cx, pane, last)
+			log("transcript", pane, { last = last })
+			if world.fail_reads > 0 then
+				world.fail_reads -= 1
+				return nil
+			end
+			local all = world.messages[pane]
+			if all == nil then
+				return nil
+			end
+			local out = {}
+			for i = math.max(1, #all - last + 1), #all do
+				table.insert(out, all[i])
+			end
+			return out
+		end,
+		interrupt = function(_cx, pane)
+			log("interrupt", pane)
+			return true, nil
+		end,
+		stop = function(_cx, pane)
+			log("stop", pane)
+			return true, nil
+		end,
+		start = function(_cx, prompt, cwd)
+			log("start", nil, { prompt = prompt, cwd = cwd })
+			if world.start_error ~= nil then
+				return nil, world.start_error
+			end
+			return world.start_pane, nil
+		end,
+		move_to_new_tab = function(_cx, pane, session)
+			log("move", pane, { session = session })
+			return true, nil
+		end,
+		delivery_error = function(_cx, pane)
+			log("delivery_error", pane)
+			return world.delivery_error
+		end,
+	}
+end
+
+local function row(pane: number, state: string?, since: number?, extra)
+	local agent = { pane = pane, state = state or "idle", since = since or 100, cwd = CWD, session = pane * 10 }
+	for k, v in extra or {} do
+		agent[k] = v
+	end
+	return agent
+end
+
+local function identity(pane: number, state: string?, since: number?)
+	return { pane = pane, cwd = CWD, session = pane * 10, state = state or "idle", since = since or 100 }
+end
+
+local function make_ctx(world, agents, gen: string?)
+	local ctx = {
+		window = "main",
+		gen = gen or "g1",
+		now = NOW,
+		roster_pane = 900,
+		agents = agents or { row(5), row(6) },
+		project_sessions = nil,
+		verbs = make_verbs(world),
+		raise = nil,
+		unpark_ok = true,
+	}
+	local function log(verb: string, pane, extra)
+		local entry = extra or {}
+		entry.verb, entry.pane = verb, pane
+		table.insert(world.calls, entry)
+	end
+	ctx.jump = function(_cx, pane, session)
+		log("jump", pane, { session = session })
+	end
+	ctx.dismiss = function(_cx, pane)
+		log("dismiss", pane)
+	end
+	ctx.restart = function(_cx, panes)
+		log("restart", nil, { panes = panes })
+	end
+	ctx.unpark = function(_cx, pane)
+		log("unpark", pane)
+		return ctx.unpark_ok
+	end
+	ctx.settings = function(_cx, name, value)
+		log("settings", nil, { name = name, value = value })
+		if ctx.raise ~= nil then
+			error(ctx.raise)
+		end
+	end
+	ctx.refresh = function(_cx)
+		log("refresh", nil)
+	end
+	return ctx
+end
+
+local function rec(id: string, act: string, fields)
+	local record = { id = id, gen = "b1", act = act, at = NOW }
+	for k, v in fields or {} do
+		record[k] = v
+	end
+	return record
+end
+
+local function send_rec(id: string, pane: number, text: string, ident)
+	return rec(id, "send", { pane = pane, identity = ident or identity(pane), payload = { text = text, draft = id } })
+end
+
+local function box(records, gen: string?, schema: number?)
+	return { schema = schema or C.SCHEMA, block = 900, gen = gen or "b1", records = records }
+end
+
+-- One window turn: handle, write (the round trip), dispatch, write.
+local function cycle(outbox, acks, ctx)
+	local a = Actions.handle(nil, roundtrip(outbox), roundtrip(acks), ctx)
+	a = roundtrip(a)
+	a = Actions.dispatch(nil, a, ctx)
+	return roundtrip(a)
+end
+
+local function tick(acks, ctx)
+	return roundtrip((Actions.tick(nil, roundtrip(acks), ctx)))
+end
+
+local function ack_of(acks, id: string)
+	return acks.acks[id]
+end
+
+local function final_count(acks): number
+	local n = 0
+	for _ in acks.acks do
+		n += 1
+	end
+	return n
+end
+
+-- A send: sending, queued, confirming, sent. `handle` never asks; `ask` runs once.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first question"), assistant("first answer") }
+	local ctx = make_ctx(world)
+	local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
+
+	local acks = Actions.handle(nil, roundtrip(outbox), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("send: handle acks sending", ack ~= nil and ack.status == "sending", show(ack))
+	local d = ack and ack.dispatch
+	check("send: dispatch record is complete", d ~= nil
+		and d.draft == "900.b1.1" and d.pane == 5 and d.state == "sending" and d.gen == "g1"
+		and d.identity.pane == 5 and d.identity.since == 100
+		and d.text_fp == Actions.fingerprint("hello there")
+		and d.deadline == NOW + C.TIME.receipt_timeout_s
+		and d.baseline ~= nil and #d.baseline == 1 and d.baseline[1] == Actions.fingerprint("first question"), show(d))
+	check("send: baseline read asks the transcript for the receipt window", last_call(world, "transcript").last == C.TIME.receipt_last)
+	check("send: handle never calls ask", count(world, "ask") == 0)
+	check("send: acks carry the schema, window and gen", acks.schema == C.SCHEMA and acks.window == "main" and acks.gen == "g1")
+
+	-- Before its own ask a dispatch is not receipt-checked.
+	local reads = count(world, "transcript")
+	acks = tick(roundtrip(acks), ctx)
+	check("send: a dispatch waiting for its ask is not checked", count(world, "transcript") == reads and ack_of(acks, "900.b1.1").status == "sending")
+
+	acks = roundtrip(acks)
+	acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
+	ack = ack_of(acks, "900.b1.1")
+	check("send: dispatch asks once and queues", count(world, "ask") == 1 and ack.status == "queued" and ack.dispatch.state == "queued", show(ack))
+	check("send: ask gets the pane and the text", last_call(world, "ask").pane == 5 and last_call(world, "ask").text == "hello there")
+
+	-- Asking again from the same acks does not ask again.
+	local again = Actions.dispatch(nil, roundtrip(acks), ctx)
+	check("send: a second dispatch call never asks again", count(world, "ask") == 1, tostring(count(world, "ask")))
+	check("send: that call leaves the acks as they were", ack_of(again, "900.b1.1").status == "queued")
+
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	ack = ack_of(acks, "900.b1.1")
+	check("send: no new message yet gives confirming", ack.status == "confirming" and ack.dispatch.state == "confirming", show(ack))
+
+	table.insert(world.messages[5], user("hello there"))
+	ctx.now = NOW + 2
+	acks = tick(acks, ctx)
+	ack = ack_of(acks, "900.b1.1")
+	check("send: the new user message gives sent", ack.status == "sent" and ack.dispatch.state == "sent", show(ack))
+
+	reads = count(world, "transcript")
+	ctx.now = NOW + 3
+	acks = tick(acks, ctx)
+	acks = cycle(outbox, acks, ctx)
+	check("send: a sent dispatch is never read, asked or handled again", count(world, "transcript") == reads and count(world, "ask") == 1 and ack_of(acks, "900.b1.1").status == "sent")
+end
+
+-- An identity change gives not_sent before any ask or read.
+do
+	local cases = {
+		{ "state start changed", { row(5, "idle", 101) }, "its state changed" },
+		{ "directory changed", { row(5, "idle", 100, { cwd = "/work/other" }) }, "its directory changed" },
+		{ "session changed", { row(5, "idle", 100, { session = 99 }) }, "its session changed" },
+		{ "pane gone", { row(6) }, "the agent is gone" },
+	}
+	for _, case in cases do
+		Actions.reset()
+		local world = new_world()
+		world.messages[5] = { user("a") }
+		local ctx = make_ctx(world, case[2])
+		local acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
+		local ack = ack_of(acks, "900.b1.1")
+		check("identity: " .. case[1] .. " gives not_sent", ack.status == "not_sent" and ack.detail == case[3] and ack.dispatch == nil, show(ack))
+		check("identity: " .. case[1] .. " calls nothing", #world.calls == 0, show(world.calls))
+		acks = tick(acks, ctx)
+		check("identity: " .. case[1] .. " stays final", ack_of(acks, "900.b1.1").status == "not_sent" and #world.calls == 0)
+	end
+end
+
+-- Only an idle agent gets a send, whatever the block saw.
+do
+	local cases = {
+		{ "waiting_input", "answer in its pane" },
+		{ "working", "the agent is working" },
+		{ "exited", "the agent has exited" },
+		{ "parked", "the agent is parked" },
+	}
+	for _, case in cases do
+		Actions.reset()
+		local world = new_world()
+		world.messages[5] = { user("a") }
+		local ctx = make_ctx(world, { row(5, case[1], 100) })
+		local acks = cycle(box({ send_rec("900.b1.1", 5, "hello", identity(5, case[1], 100)) }), nil, ctx)
+		local ack = ack_of(acks, "900.b1.1")
+		check("refused: " .. case[1] .. " is not_sent", ack.status == "not_sent" and ack.detail == case[2], show(ack))
+		check("refused: " .. case[1] .. " never reads or asks", #world.calls == 0, show(world.calls))
+	end
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100) })
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello", identity(5, "working", 90)) }), nil, ctx)
+	check("refused: an agent that was working when the block saw it is not_sent", ack_of(acks, "900.b1.1").status == "not_sent" and #world.calls == 0)
+	local blank = cycle(box({ send_rec("900.b1.2", 5, "   \n") }), nil, ctx)
+	check("refused: a blank text is not sent", ack_of(blank, "900.b1.2").status == "failed" and #world.calls == 0)
+end
+
+-- A failing ask gives failed with its error, and nothing is read after it.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("a") }
+	world.ask_error = "omp needs updating"
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("ask failure: failed with the error", ack.status == "failed" and ack.detail == "omp needs updating" and ack.dispatch.state == "failed", show(ack))
+	local reads = count(world, "transcript")
+	acks = tick(acks, ctx)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello") }), acks, ctx)
+	check("ask failure: no read and no second ask", count(world, "transcript") == reads and count(world, "ask") == 1)
+end
+
+-- A reload: a new generation adopts the dispatch, never asks, and confirms.
+do
+	for _, stage in { "sending", "queued" } do
+		Actions.reset()
+		local world = new_world()
+		world.messages[5] = { user("first") }
+		local ctx1 = make_ctx(world, nil, "g1")
+		local outbox = box({ send_rec("900.b1.1", 5, "hello there") })
+		local acks = Actions.handle(nil, roundtrip(outbox), nil, ctx1)
+		if stage == "queued" then
+			acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx1)))
+		end
+		local asks = count(world, "ask")
+		check("reload " .. stage .. ": the old half asked " .. (if stage == "queued" then "once" else "never"), asks == (if stage == "queued" then 1 else 0))
+
+		-- The reload: new OWNER token, fresh module memory.
+		Actions.reset()
+		local ctx2 = make_ctx(world, nil, "g2")
+		ctx2.now = NOW + 5
+		acks = Actions.handle(nil, roundtrip(outbox), roundtrip(acks), ctx2)
+		check("reload " .. stage .. ": the record is not handled again", count(world, "ask") == asks and ack_of(acks, "900.b1.1").status == stage and acks.gen == "g2", show(acks))
+		acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx2)))
+		check("reload " .. stage .. ": dispatch never asks an adopted record", count(world, "ask") == asks and ack_of(acks, "900.b1.1").status == stage)
+
+		acks = tick(acks, ctx2)
+		check("reload " .. stage .. ": the receipt check resumes", ack_of(acks, "900.b1.1").status == "confirming" and count(world, "ask") == asks, show(ack_of(acks, "900.b1.1")))
+		table.insert(world.messages[5], user("hello there"))
+		ctx2.now = NOW + 6
+		acks = tick(acks, ctx2)
+		check("reload " .. stage .. ": the adopted dispatch ends sent", ack_of(acks, "900.b1.1").status == "sent" and count(world, "ask") == asks, show(ack_of(acks, "900.b1.1")))
+	end
+end
+
+-- The same text sent twice: only its new copy confirms.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("go on"), assistant("working on it"), user("hello there"), assistant("done") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	check("repeat: the baseline already holds the text", ack_of(acks, "900.b1.1").dispatch.baseline[2] == Actions.fingerprint("hello there"))
+	for i = 1, 3 do
+		ctx.now = NOW + i
+		acks = tick(acks, ctx)
+	end
+	check("repeat: the old copy never confirms", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+	table.insert(world.messages[5], assistant("anything else"))
+	ctx.now = NOW + 4
+	acks = tick(acks, ctx)
+	check("repeat: an assistant message does not confirm", ack_of(acks, "900.b1.1").status == "confirming")
+	table.insert(world.messages[5], user("hello there"))
+	ctx.now = NOW + 5
+	acks = tick(acks, ctx)
+	check("repeat: the new copy confirms", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
+end
+
+-- A failed first read leaves a nil baseline: nothing proves a delivery.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first") }
+	world.fail_reads = 1
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("failed first read: dispatch goes ahead with a nil baseline", ack.status == "queued" and ack.dispatch.baseline == nil and count(world, "ask") == 1, show(ack))
+	table.insert(world.messages[5], user("hello there"))
+	for i = 1, 5 do
+		ctx.now = NOW + i * 10
+		acks = tick(acks, ctx)
+		if i < 5 then
+			check("failed first read: no sent without a baseline (check " .. i .. ")", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+		end
+	end
+	ctx.now = NOW + C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	check("failed first read: ends unconfirmed", ack_of(acks, "900.b1.1").status == "unconfirmed", ack_of(acks, "900.b1.1").status)
+	check("failed first read: still one ask", count(world, "ask") == 1)
+end
+
+-- A baseline that cannot be aligned with the new list also proves nothing.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	world.messages[5] = { user("something else"), user("hello there") }
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("no overlap: no sent", ack_of(acks, "900.b1.1").status == "confirming", ack_of(acks, "900.b1.1").status)
+end
+
+-- A transcript read that fails during the receipt gives no sent either.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	world.fail_reads = 2
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("failed receipt read: stays confirming", ack_of(acks, "900.b1.1").status == "confirming")
+	table.insert(world.messages[5], user("hello there"))
+	ctx.now = NOW + 2
+	acks = tick(acks, ctx)
+	check("failed receipt read: a second failed read stays confirming", ack_of(acks, "900.b1.1").status == "confirming")
+	ctx.now = NOW + 3
+	acks = tick(acks, ctx)
+	check("failed receipt read: confirmed once the read works", ack_of(acks, "900.b1.1").status == "sent", ack_of(acks, "900.b1.1").status)
+end
+
+-- An explicit delivery_error gives not_delivered with the reason.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	world.delivery_error = "omp needs updating"
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("delivery_error: not_delivered with the reason", ack.status == "not_delivered" and ack.detail == "omp needs updating" and ack.dispatch.state == "not_delivered", show(ack))
+	local asks, reads = count(world, "ask"), count(world, "transcript")
+	acks = tick(acks, ctx)
+	check("delivery_error: nothing retries", count(world, "ask") == asks and count(world, "transcript") == reads)
+end
+
+-- The deadline gives unconfirmed, once, and never a retry.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("first") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	ctx.now = NOW + C.TIME.receipt_timeout_s - 1
+	acks = tick(acks, ctx)
+	check("deadline: confirming just before it", ack_of(acks, "900.b1.1").status == "confirming")
+	ctx.now = NOW + C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	check("deadline: unconfirmed at it", ack_of(acks, "900.b1.1").status == "unconfirmed" and ack_of(acks, "900.b1.1").dispatch.state == "unconfirmed")
+	local reads = count(world, "transcript")
+	ctx.now = NOW + 500
+	acks = tick(acks, ctx)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), acks, ctx)
+	check("deadline: no retry, no more reads", count(world, "ask") == 1 and count(world, "transcript") == reads and ack_of(acks, "900.b1.1").status == "unconfirmed")
+
+	-- The last read before the deadline still counts.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("first") }
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+	table.insert(world.messages[5], user("hello there"))
+	ctx.now = NOW + C.TIME.receipt_timeout_s + 5
+	acks = tick(acks, ctx)
+	check("deadline: a delivery seen at the deadline is sent", ack_of(acks, "900.b1.1").status == "sent")
+end
+
+-- At most one receipt check per tick, the longest-waiting first.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("a") }
+	world.messages[6] = { user("b") }
+	local ctx = make_ctx(world)
+	local outbox = box({ send_rec("900.b1.1", 5, "one"), send_rec("900.b1.2", 6, "two") })
+	local acks = cycle(outbox, nil, ctx)
+	check("one check: both dispatches queued", ack_of(acks, "900.b1.1").status == "queued" and ack_of(acks, "900.b1.2").status == "queued")
+	local order = {}
+	for i = 1, 4 do
+		local before = count(world, "transcript")
+		ctx.now = NOW + i
+		acks = tick(acks, ctx)
+		check("one check: tick " .. i .. " reads once", count(world, "transcript") - before == 1, tostring(count(world, "transcript") - before))
+		table.insert(order, last_call(world, "transcript").pane)
+	end
+	check("one check: the panes take turns", order[1] == 5 and order[2] == 6 and order[3] == 5 and order[4] == 6, show(order))
+	local before = count(world, "transcript")
+	local idle = tick(roundtrip(cycle(box({}), nil, ctx)), ctx)
+	check("one check: nothing pending reads nothing", count(world, "transcript") == before and final_count(idle) == 0)
+end
+
+-- Close and interrupt: identity first, then exactly one call per record.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local outbox = box({
+		rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5) }),
+		rec("900.b1.2", "close", { pane = 6, identity = identity(6) }),
+	})
+	local acks = cycle(outbox, nil, ctx)
+	check("close and interrupt: done", ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2").status == "done", show(acks))
+	check("close and interrupt: one call each", count(world, "interrupt", 5) == 1 and count(world, "stop", 6) == 1 and count(world, "stop") == 1 and count(world, "interrupt") == 1)
+	acks = cycle(outbox, acks, ctx)
+	acks = cycle(outbox, acks, ctx)
+	check("close and interrupt: a handled record is not run again", count(world, "interrupt") == 1 and count(world, "stop") == 1)
+	-- The ack write was lost: the same ack comes back, the call does not.
+	local lost = cycle(outbox, nil, ctx)
+	check("close and interrupt: a lost ack write does not repeat the call", count(world, "interrupt") == 1 and count(world, "stop") == 1 and ack_of(lost, "900.b1.1").status == "done")
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5, "working", 200), row(6) })
+	acks = cycle(box({
+		rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5, "idle", 100) }),
+		rec("900.b1.2", "close", { pane = 9, identity = identity(9) }),
+		rec("900.b1.3", "close", { pane = 6 }),
+	}), nil, ctx)
+	check("close and interrupt: a changed agent is refused", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "its state changed", show(ack_of(acks, "900.b1.1")))
+	check("close and interrupt: a gone agent is refused", ack_of(acks, "900.b1.2").status == "refused")
+	check("close and interrupt: no identity is refused", ack_of(acks, "900.b1.3").status == "refused")
+	check("close and interrupt: a refusal calls nothing", #world.calls == 0, show(world.calls))
+
+	-- A verb that fails gives failed with its error.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	ctx.verbs.stop = function()
+		return false, "pane is gone"
+	end
+	acks = cycle(box({ rec("900.b1.1", "close", { pane = 6, identity = identity(6) }) }), nil, ctx)
+	check("close: a failing stop gives failed", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "pane is gone")
+end
+
+-- Start: the new pane in the detail, moved when the project lives in a session.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	ctx.project_sessions = { [CWD] = 60 }
+	local acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("start: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
+	check("start: prompt and directory reach the verb", last_call(world, "start").prompt == "build the importer" and last_call(world, "start").cwd == CWD)
+	check("start: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	ctx.project_sessions = { ["/work/other"] = 60 }
+	acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build" } }) }), nil, ctx)
+	check("start: no session for the directory, no move", ack_of(acks, "900.b1.1").status == "done" and count(world, "move") == 0)
+
+	world.start_error = "no such directory"
+	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = CWD, prompt = "build" } }) }), acks, ctx)
+	check("start: a failing start gives failed", ack_of(acks, "900.b1.2").status == "failed" and ack_of(acks, "900.b1.2").detail == "no such directory" and count(world, "move") == 0)
+
+	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "" } }) }), acks, ctx)
+	check("start: no prompt gives failed and no call", ack_of(acks, "900.b1.3").status == "failed" and count(world, "start") == 2)
+end
+
+-- Full text: the last assistant message, cut at the limit.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("q"), assistant("first answer"), user("q2"), assistant("the **final** answer"), user("q3") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ rec("900.b1.1", "text", { pane = 5 }) }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("text: done with the last assistant message", ack.status == "done" and ack.text == "the **final** answer", show(ack))
+	check("text: one transcript read of the receipt window", count(world, "transcript") == 1 and last_call(world, "transcript").last == C.TIME.receipt_last)
+
+	acks = cycle(box({ rec("900.b1.2", "text", { pane = 7 }), rec("900.b1.3", "text", { pane = 8 }) }), nil, ctx)
+	check("text: a failed read gives failed unavailable", ack_of(acks, "900.b1.2").status == "failed" and ack_of(acks, "900.b1.2").detail == "unavailable", show(ack_of(acks, "900.b1.2")))
+	world.messages[8] = { user("only a question") }
+	acks = cycle(box({ rec("900.b1.6", "text", { pane = 8 }) }), acks, ctx)
+	check("text: no assistant message gives failed unavailable", ack_of(acks, "900.b1.6").status == "failed" and ack_of(acks, "900.b1.6").detail == "unavailable")
+
+	world.messages[9] = { assistant(string.rep("x", C.LIMIT.full_text + 10)) }
+	acks = cycle(box({ rec("900.b1.4", "text", { pane = 9 }) }), nil, ctx)
+	ack = ack_of(acks, "900.b1.4")
+	check("text: cut at the full-text limit", ack.status == "done" and #ack.text == C.LIMIT.full_text and ack.detail == "cut", tostring(#(ack.text or "")))
+
+	world.messages[9] = { assistant(string.rep("é", C.LIMIT.full_text + 3)) }
+	acks = cycle(box({ rec("900.b1.5", "text", { pane = 9 }) }), nil, ctx)
+	ack = ack_of(acks, "900.b1.5")
+	check("text: the cut is by characters and keeps whole ones", utf8.len(ack.text) == C.LIMIT.full_text)
+end
+
+-- Other acts call their callback and ack done or failed.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local acks = cycle(box({
+		rec("900.b1.1", "jump", { pane = 5 }),
+		rec("900.b1.2", "dismiss", { pane = 6 }),
+		rec("900.b1.3", "unpark", { pane = 5 }),
+		rec("900.b1.4", "restart", { payload = { panes = { 5, 6 } } }),
+		rec("900.b1.5", "settings", { payload = { name = "sound", value = false } }),
+		rec("900.b1.6", "refresh"),
+	}), nil, ctx)
+	local all_done = true
+	for id = 1, 6 do
+		all_done = all_done and ack_of(acks, "900.b1." .. id).status == "done"
+	end
+	check("acts: every act acks done", all_done, show(acks))
+	check("acts: jump gets the agent's session", last_call(world, "jump").pane == 5 and last_call(world, "jump").session == 50)
+	check("acts: dismiss and unpark get their pane", last_call(world, "dismiss").pane == 6 and last_call(world, "unpark").pane == 5)
+	check("acts: restart gets the panes", #last_call(world, "restart").panes == 2 and last_call(world, "restart").panes[2] == 6)
+	check("acts: settings get name and a false value", last_call(world, "settings").name == "sound" and last_call(world, "settings").value == false)
+	check("acts: refresh is called", count(world, "refresh") == 1)
+
+	ctx.unpark_ok = false
+	ctx.raise = "unknown setting"
+	acks = cycle(box({
+		rec("900.b1.7", "unpark", { pane = 5 }),
+		rec("900.b1.8", "settings", { payload = { name = "nope", value = 1 } }),
+		rec("900.b1.9", "consumed", { pane = 5 }),
+		rec("900.b1.10", "jump"),
+	}), acks, ctx)
+	check("acts: a false unpark gives failed", ack_of(acks, "900.b1.7").status == "failed")
+	check("acts: a raising callback gives failed with its message", ack_of(acks, "900.b1.8").status == "failed" and string.find(ack_of(acks, "900.b1.8").detail, "unknown setting", 1, true) ~= nil, show(ack_of(acks, "900.b1.8")))
+	check("acts: an act this side does not run is refused", ack_of(acks, "900.b1.9").status == "refused")
+	check("acts: a jump without a pane fails", ack_of(acks, "900.b1.10").status == "failed")
+end
+
+-- Expiry, other generations and other schemas.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local acks = cycle(box({
+		rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5), at = NOW - C.TIME.action_expiry_s - 1 }),
+		rec("900.b1.2", "interrupt", { pane = 6, identity = identity(6), at = NOW - C.TIME.action_expiry_s }),
+	}), nil, ctx)
+	check("expiry: an old record is refused as expired", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "expired", show(ack_of(acks, "900.b1.1")))
+	check("expiry: an expired record has no effect", count(world, "interrupt", 5) == 0)
+	check("expiry: a record at the limit still runs", ack_of(acks, "900.b1.2").status == "done" and count(world, "interrupt", 6) == 1)
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	acks = cycle(box({
+		rec("900.b0.1", "interrupt", { gen = "b0", pane = 5, identity = identity(5) }),
+		rec("900.b1.2", "interrupt", { pane = 6, identity = identity(6) }),
+	}), nil, ctx)
+	check("gen: a record of another block generation is ignored", ack_of(acks, "900.b0.1") == nil and count(world, "interrupt", 5) == 0)
+	check("gen: the current generation's record runs", ack_of(acks, "900.b1.2").status == "done")
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world)
+	acks = cycle(box({ rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5) }) }, "b1", 1), nil, ctx)
+	check("schema: an outbox of another schema is ignored", final_count(acks) == 0 and #world.calls == 0)
+	local result, changed = Actions.handle(nil, nil, nil, ctx)
+	check("handle: no outbox and no acks gives empty acks, unchanged", final_count(result) == 0 and changed == false)
+end
+
+-- A consumed ack goes; a pending dispatch stays whatever the outbox says.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("a") }
+	local ctx = make_ctx(world)
+	local outbox = box({
+		rec("900.b1.1", "dismiss", { pane = 5 }),
+		rec("900.b1.2", "refresh"),
+		send_rec("900.b1.3", 5, "hello"),
+	})
+	local acks = cycle(outbox, nil, ctx)
+	check("consumed: three acks while the records are in the outbox", final_count(acks) == 3)
+	acks = cycle(box({ outbox.records[2], outbox.records[3] }), acks, ctx)
+	check("consumed: the final ack leaves with its record", ack_of(acks, "900.b1.1") == nil and ack_of(acks, "900.b1.2") ~= nil)
+	acks = cycle(box({}), acks, ctx)
+	check("consumed: the final ack of a removed record goes too", ack_of(acks, "900.b1.2") == nil)
+	check("consumed: a queued dispatch stays without its record", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "queued")
+	table.insert(world.messages[5], user("hello"))
+	ctx.now = NOW + 1
+	acks = tick(acks, ctx)
+	check("consumed: the dispatch still confirms", ack_of(acks, "900.b1.3").status == "sent")
+	acks = cycle(box({}), acks, ctx)
+	check("consumed: and goes once it is final and its record is gone", ack_of(acks, "900.b1.3") == nil)
+	local result, changed = Actions.handle(nil, box({}), roundtrip(acks), ctx)
+	check("handle: nothing to do reports unchanged", changed == false and final_count(result) == 0)
+end
+
+-- Budgets: a full ack key makes new records wait; a pending dispatch stays.
+do
+	local function done_ack(id_detail: string?)
+		return { status = "done", gen = "g1", at = NOW, detail = id_detail }
+	end
+
+	-- Records.
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("a") }
+	local ctx = make_ctx(world)
+	local acks = cycle(box({ send_rec("900.b1.0", 5, "hello") }), nil, ctx)
+	local records = {}
+	local held = { schema = C.SCHEMA, window = "main", gen = "g1", acks = roundtrip(acks.acks) }
+	for i = 1, C.LIMIT.ack_records - 1 do
+		held.acks["900.b1.f" .. i] = done_ack(nil)
+		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+	end
+	table.insert(records, rec("900.b1.new", "interrupt", { pane = 6, identity = identity(6) }))
+	local full = cycle(box(records), held, ctx)
+	check("budget: a full ack count leaves the new record unhandled", ack_of(full, "900.b1.new") == nil and count(world, "interrupt") == 0)
+	check("budget: a full ack count keeps the pending dispatch", ack_of(full, "900.b1.0") ~= nil and ack_of(full, "900.b1.0").status == "queued")
+	check("budget: a full ack count keeps every final ack", final_count(full) == C.LIMIT.ack_records)
+	table.remove(records, 1)
+	local freed = cycle(box(records), full, ctx)
+	check("budget: room again, the waiting record is handled", ack_of(freed, "900.b1.new") ~= nil and ack_of(freed, "900.b1.new").status == "done" and count(world, "interrupt") == 1)
+
+	-- Bytes.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("a") }
+	ctx = make_ctx(world)
+	acks = cycle(box({ send_rec("900.b1.0", 5, "hello") }), nil, ctx)
+	held = { schema = C.SCHEMA, window = "main", gen = "g1", acks = roundtrip(acks.acks) }
+	records = {}
+	local big = string.rep("x", 7000)
+	for i = 1, 5 do
+		held.acks["900.b1.f" .. i] = done_ack(big)
+		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+	end
+	table.insert(records, rec("900.b1.new", "interrupt", { pane = 6, identity = identity(6) }))
+	full = cycle(box(records), held, ctx)
+	check("budget: full ack bytes leave the new record unhandled", ack_of(full, "900.b1.new") == nil and count(world, "interrupt") == 0)
+	check("budget: full ack bytes keep the pending dispatch", ack_of(full, "900.b1.0").status == "queued")
+	table.remove(records, 1)
+	table.remove(records, 1)
+	freed = cycle(box(records), full, ctx)
+	check("budget: room again, the record is handled", ack_of(freed, "900.b1.new") ~= nil and ack_of(freed, "900.b1.new").status == "done")
+
+	-- One full text on top of the budget, never two.
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("q"), assistant(string.rep("y", C.LIMIT.full_text)) }
+	world.messages[6] = { assistant("second text") }
+	ctx = make_ctx(world)
+	held = { schema = C.SCHEMA, window = "main", gen = "g1", acks = {} }
+	for i = 1, 3 do
+		held.acks["900.b1.f" .. i] = done_ack(string.rep("z", 6000))
+	end
+	records = {}
+	for i = 1, 3 do
+		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+	end
+	table.insert(records, rec("900.b1.t1", "text", { pane = 5 }))
+	table.insert(records, rec("900.b1.t2", "text", { pane = 6 }))
+	local texts = cycle(box(records), held, ctx)
+	check("budget: one full text fits on top of a nearly full key", ack_of(texts, "900.b1.t1") ~= nil and #ack_of(texts, "900.b1.t1").text == C.LIMIT.full_text)
+	check("budget: a second full text waits for the first to be consumed", ack_of(texts, "900.b1.t2") == nil)
+	table.remove(records, 4)
+	local second = cycle(box(records), texts, ctx)
+	check("budget: once the first text is consumed the second is answered", ack_of(second, "900.b1.t1") == nil and ack_of(second, "900.b1.t2") ~= nil and ack_of(second, "900.b1.t2").text == "second text")
+end
+
+-- delivered: the old and new lists align by their overlap.
+do
+	check("delivered: no baseline cannot tell", Actions.delivered(nil, { "a" }, "a") == nil)
+	check("delivered: an empty baseline makes every message new", Actions.delivered({}, { "a" }, "a") == true)
+	check("delivered: an empty baseline and no match is false", Actions.delivered({}, { "b" }, "a") == false)
+	check("delivered: the text among the new messages", Actions.delivered({ "a", "b" }, { "a", "b", "c" }, "c") == true)
+	check("delivered: no new message is false", Actions.delivered({ "a", "b" }, { "a", "b" }, "c") == false)
+	check("delivered: a window that slid still aligns", Actions.delivered({ "a", "b" }, { "b", "c" }, "c") == true)
+	check("delivered: no overlap cannot tell", Actions.delivered({ "a", "b" }, { "x", "y" }, "x") == nil)
+	check("delivered: nothing now cannot tell", Actions.delivered({ "a" }, {}, "a") == nil)
+	check("delivered: an old copy is not new", Actions.delivered({ "c", "a" }, { "c", "a" }, "c") == false)
+	check("delivered: a repeat after the overlap is new", Actions.delivered({ "a", "c" }, { "a", "c", "c" }, "c") == true)
+	check("delivered: a repeat that is missing is false", Actions.delivered({ "a", "c" }, { "a", "c" }, "c") == false)
+end
+
+-- fingerprint and identity_ok.
+do
+	local fp = Actions.fingerprint("hello there")
+	check("fingerprint: stable, with its length first", fp == Actions.fingerprint("hello there") and string.match(fp, "^11:%x+$") ~= nil, fp)
+	check("fingerprint: another text another value", fp ~= Actions.fingerprint("hello therf") and fp ~= Actions.fingerprint("hello there!"))
+	check("fingerprint: surrounding whitespace does not count", Actions.fingerprint("  hello there\n") == fp)
+	check("fingerprint: empty is valid", Actions.fingerprint("") == Actions.fingerprint("  "))
+	local long = string.rep("abcdefghij", 1000)
+	check("fingerprint: a long text differs at its tail and its head", Actions.fingerprint(long) ~= Actions.fingerprint(long .. "x")
+		and Actions.fingerprint(long) ~= Actions.fingerprint("x" .. string.sub(long, 2)))
+
+	local ok, reason = Actions.identity_ok(row(5), identity(5))
+	check("identity_ok: a matching agent", ok == true and reason == nil)
+	ok, reason = Actions.identity_ok(nil, identity(5))
+	check("identity_ok: no agent", ok == false and reason ~= nil)
+	ok, reason = Actions.identity_ok({ pane = 5, state = "idle", since = 100, cwd = CWD }, { pane = 5, cwd = CWD, session = nil, state = "idle", since = 100 })
+	check("identity_ok: a nil session matches a nil session", ok == true)
+	ok, reason = Actions.identity_ok(row(5, "working", 100), identity(5))
+	check("identity_ok: another state", ok == false and reason ~= nil)
+	ok, reason = Actions.identity_ok(row(5, "idle", 101), identity(5))
+	check("identity_ok: the same state with another start (a reused spell)", ok == false and reason ~= nil)
+	ok, reason = Actions.identity_ok(row(5, "idle", 100, { cwd = "/work/x" }), identity(5))
+	check("identity_ok: another directory", ok == false and reason ~= nil)
+end
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

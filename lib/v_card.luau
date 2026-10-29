@@ -3,28 +3,555 @@
 -- use the full form; the projects view's needs-you strip uses the compact form
 -- (this signature is the contract between those two slices).
 --
--- The card's key is `a<pane>`. Its form follows `agent.lane`:
---   needs   reason label (Model.reason_label), the cache clock along the bottom
---           edge (Model.clock), title, tag, project, the need sentence or the
---           last message. Open (`ctx.ui.open == agent.pane`, full form only):
---           the whole question (tern.ui.md, scrolling inside the lane), a
---           dialog's options read-only with `answer in its pane`, quick replies,
---           the reply editor at `reply.editor` (Contracts.path_editor) when
---           Model.can_send, the to-do list, the last tools, jump and dismiss.
---   working lamp, title, phase, done of total, the current step, context chip;
---           a loop holder names the partner that waits on it.
---   idle    one line: the project dot, the title, the age.
---   fleet   parked (bring back), exited (close), with care chips.
+-- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
+-- are keyed `main` (the one click area, act `card=<pane>`), `body` (the open
+-- text), `quick`, `reply` > `editor`, `actions` and `clock`; the form follows
+-- `agent.lane`:
+--   needs   the reason (U.reason, the amber glyph), title, tag
+--           and project, the time in the state, the need sentence or the last
+--           message, the cache clock along the bottom edge. A dialog shows its
+--           question and options as plain text, `answer in its pane`, and jump
+--           as the main action: the roster never sends to it. Open (full form,
+--           `ctx.ui.open == agent.pane`): the whole message as Markdown from
+--           `ctx.detail`, the quick replies and the reply editor when
+--           Model.can_send, jump and dismiss.
+--   working blue lamp, title, project, the time, the current step, the meter
+--           with `phase i of n · done/total`, the context chip. A loop holder
+--           names its partner and the handoffs; the waiter names the partner it
+--           waits on. Open: the whole to-do list, the last tool calls,
+--           interrupt, close and jump.
+--   idle    one line: the project dot, the title, the age. Open: where it runs,
+--           its last message, the reply area, restart review when its omp is
+--           old, jump and close.
+--   fleet   parked (bring back) and exited (close).
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
 local C = require("./contracts")
+local Keys = require("./keys")
+local Model = require("./model")
+local Reply = require("./reply")
+local U = require("./ui")
 
 local Card = {}
 
 export type Form = "full" | "compact"
 
+-- The KEYS row for an act (the first one, or the first of `scope`); nil when
+-- the table has none. Views use it to draw the caps of a button.
+function Card.key(act: string, scope: string?): Keys.Key?
+	for _, row in Keys do
+		if row.act == act and (scope == nil or row.scope == scope) then
+			return row
+		end
+	end
+	return nil
+end
+
+local STATE_WORD: { [string]: string } = {
+	working = "working",
+	waiting_input = "waiting",
+	idle = "idle",
+	parked = "parked",
+	exited = "exited",
+}
+
+-- "waiting 3m", "finished 3m", "working 12m": the time in the state.
+local function in_state(ctx: C.ViewCtx, agent: C.Agent): string
+	local word = STATE_WORD[agent.state] or agent.state
+	if agent.state == "idle" and agent.lane == "needs" then
+		word = if agent.reason ~= nil and agent.reason.kind == "failed" then "ended" else "finished"
+	end
+	return word .. " " .. Model.age(math.max(0, ctx.now - agent.since))
+end
+
+local function has_text(text: string): boolean
+	return string.find(text, "%S") ~= nil
+end
+
+local function draft_text(ctx: C.ViewCtx, pane: number): string
+	local draft = ctx.ui.drafts[tostring(pane)]
+	return if draft ~= nil then draft.buf.text else ""
+end
+
+-- Nodes with a muted dot between them; nil entries are skipped.
+local function joined(class: string, key: string, ...: any?): any
+	local items = table.pack(...)
+	local kids: { any } = {}
+	for i = 1, items.n do
+		local item = items[i]
+		if item ~= nil then
+			if #kids > 0 then
+				table.insert(kids, U.text("ar-sep", "·"))
+			end
+			table.insert(kids, item)
+		end
+	end
+	return U.div(class, kids, key)
+end
+
+local function is_dialog(agent: C.Agent): boolean
+	return agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog")
+end
+
+-- The ✎ mark of a draft that holds text.
+local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
+	if not has_text(draft_text(ctx, agent.pane)) then
+		return nil
+	end
+	return U.el("span", { class = "ar-draft", key = "draft", text = "✎", title = "draft" })
+end
+
+local function title_node(agent: C.Agent): any
+	return U.text("ar-card-title", agent.title, "title")
+end
+
+local function head_row(lead: any?, agent: C.Agent, mark: any?): any
+	local kids: { any } = {}
+	if lead ~= nil then
+		table.insert(kids, lead)
+	end
+	table.insert(kids, title_node(agent))
+	if agent.tag ~= nil and agent.tag ~= "" then
+		table.insert(kids, U.chip(agent.tag, nil, "tag"))
+	end
+	if mark ~= nil then
+		table.insert(kids, mark)
+	end
+	return U.div("ar-card-head", kids, "head")
+end
+
+local function project_node(agent: C.Agent): any?
+	if agent.project == "" then
+		return nil
+	end
+	return U.text("ar-card-project", agent.project, "project")
+end
+
+-- The main click area: the whole header of the card.
+local function main_button(agent: C.Agent, class: string, kids: { any }): any
+	return U.el("button", {
+		key = "main",
+		class = "ar-card-main " .. class,
+		actions = { click = "card=" .. agent.pane },
+	}, kids)
+end
+
+-- The open card's text ---------------------------------------------------------
+
+local function dialog_nodes(agent: C.Agent): { any }
+	local out: { any } = {}
+	local dialog = agent.dialog
+	local question = if dialog ~= nil then dialog.question else agent.text
+	if question ~= nil and question ~= "" then
+		table.insert(out, U.text("ar-card-text", question, "question"))
+	end
+	if dialog ~= nil and #dialog.options > 0 then
+		table.insert(out, U.text("ar-card-opts", "options: " .. table.concat(dialog.options, " · "), "options"))
+	end
+	table.insert(out, U.text("ar-card-note", "answer in its pane", "answer"))
+	return out
+end
+
+-- The whole message of the open card, from the detail the block read for it.
+-- With no detail yet the list's own text (at most LIMIT.text) stands in.
+local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane then
+		if agent.text ~= nil and agent.text ~= "" then
+			return { U.text("ar-card-text", agent.text, "text") }
+		end
+		return {}
+	end
+	if detail.text ~= nil then
+		local out: { any } = { U.md(detail.text, "text") }
+		if detail.cut then
+			table.insert(out, U.text("ar-card-note", "the rest is in the pane", "cut"))
+		end
+		return out
+	elseif detail.unavailable then
+		return { U.text("ar-card-note", "question unavailable · open the pane", "text") }
+	elseif detail.pending then
+		return { U.text("ar-card-note", "loading the question…", "text") }
+	end
+	return {}
+end
+
+-- The to-do marks of the open working card.
+local MARK: { [string]: string } = {
+	completed = "✓",
+	in_progress = "▸",
+	blocked = "◷",
+	abandoned = "–",
+	pending = "○",
+}
+
+local function todo_nodes(tasks: { { text: string, status: string } }): any
+	local rows: { any } = {}
+	for i, task in tasks do
+		local status = if MARK[task.status] ~= nil then task.status else "pending"
+		table.insert(rows, U.div("ar-todo is-" .. status, {
+			U.text("ar-todo-m", MARK[status], "m"),
+			U.text("ar-todo-t", task.text, "t"),
+		}, "t" .. i))
+	end
+	return U.div("ar-todos", {
+		U.text("ar-card-sec", "to-dos", "label"),
+		U.div("ar-todo-list", rows, "list"),
+	}, "todos")
+end
+
+local function tool_line(tool: C.Tool): string
+	if tool.target ~= nil and tool.target ~= "" then
+		return tool.name .. " " .. tool.target
+	end
+	return tool.name
+end
+
+local function tool_nodes(tools: { C.Tool }): any
+	local rows: { any } = {}
+	for i, tool in tools do
+		if i > C.LIMIT.tools then
+			break
+		end
+		table.insert(rows, U.text("ar-tool", tool_line(tool), "l" .. i))
+	end
+	return U.div("ar-tools", {
+		U.text("ar-card-sec", "last tool calls", "label"),
+		U.div("ar-tool-list", rows, "list"),
+	}, "tools")
+end
+
+-- Reply: quick replies, the editor, the draft state --------------------------------
+
+local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+local STATE_LABEL: { [string]: string } = {
+	sending = "sending…",
+	queued = "queued",
+	confirming = "confirming…",
+	sent = "sent",
+	unconfirmed = "delivery not confirmed",
+}
+
+-- One line for a draft that is not a plain draft: green for sent, muted while
+-- the send is in flight, red when it did not go through.
+local function state_node(draft: C.Draft): any?
+	local state = draft.state
+	if state == "draft" then
+		return nil
+	end
+	local tone = if state == "sent" then "is-ok" elseif IN_FLIGHT[state] then "is-pending" else "is-bad"
+	local label = STATE_LABEL[state]
+	if tone == "is-bad" and draft.detail ~= nil then
+		label = draft.detail
+	end
+	return U.text("ar-draft-state " .. tone, label or "not sent", "state")
+end
+
+local function quick_row(agent: C.Agent, quick: { string }): any?
+	local chips: { any } = {}
+	for n, text in quick do
+		if n > C.LIMIT.quick then
+			break
+		end
+		local row: Keys.Key = { scope = "agents", keys = { "⌥", tostring(n) }, label = "quick reply " .. n }
+		table.insert(chips, U.el("button", {
+			key = "q" .. n,
+			class = "ar-quick",
+			title = "quick reply " .. n,
+			actions = { click = string.format("quick=%d:%d", agent.pane, n) },
+		}, { U.keycap(row), U.text("ar-quick-l", text) }))
+	end
+	if #chips == 0 then
+		return nil
+	end
+	return U.div("ar-quicks", chips, "quick")
+end
+
+-- The reply area: who it goes to, the editor (Mac), the review line (phone;
+-- CSS shows one of them), the state, the duplicate warning and the send button.
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
+	local draft = Reply.draft(ctx.ui, agent, ctx.now)
+	local text = Reply.text(draft)
+	local filled = has_text(text)
+	local busy = IN_FLIGHT[draft.state] == true
+	local editing = ctx.ui.editing == agent.pane
+	local send_act = if busy then nil else "send=" .. agent.pane
+	local send_class = if busy then "is-primary is-off" else "is-primary"
+	local kids: { any } = {
+		U.text("ar-reply-to", "to " .. agent.title, "to"),
+		U.node("editor", {
+			key = "editor",
+			class = if editing then "ar-editor is-active" else "ar-editor",
+			text = text,
+			cursor = draft.buf.cursor,
+			anchor = draft.buf.anchor,
+			placeholder = "reply to this agent…",
+		}),
+	}
+	if filled then
+		table.insert(kids, U.div("ar-review", {
+			U.text("ar-review-t", "send: " .. text, "t"),
+			U.button("send", "send", send_act, { class = send_class }),
+		}, "review"))
+	end
+	local state = state_node(draft)
+	if state ~= nil then
+		table.insert(kids, state)
+	end
+	if filled and Reply.duplicate(draft) then
+		table.insert(kids, U.text("ar-draft-state is-bad", "you sent this text before", "dup"))
+	end
+	if filled then
+		table.insert(kids, U.button("send", "send", send_act, { class = send_class, caps = Card.key("send", "editor") }))
+	end
+	return U.div(if editing then "ar-reply is-active" else "ar-reply", kids, "reply")
+end
+
+-- Actions --------------------------------------------------------------------------
+
+local function actions_row(kids: { any }): any?
+	if #kids == 0 then
+		return nil
+	end
+	return U.div("ar-card-actions", kids, "actions")
+end
+
+local function jump_button(agent: C.Agent, primary: boolean, caps: boolean): any
+	return U.button("jump", "jump", "jump=" .. agent.pane, {
+		class = if primary then "is-primary" else nil,
+		caps = if caps then Card.key("jump", "agents") else nil,
+	})
+end
+
+local function close_button(agent: C.Agent, caps: boolean): any
+	return U.button("close", "close", "sheet-close=" .. agent.pane, {
+		class = "is-danger",
+		caps = if caps then Card.key("sheet-close", "agents") else nil,
+	})
+end
+
+-- The forms ------------------------------------------------------------------------
+
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, hot: boolean): { any }
+	local reason = agent.reason
+	local dialog = is_dialog(agent)
+	local main_kids: { any } = {
+		head_row(nil, agent, draft_mark(ctx, agent)),
+		joined(
+			"ar-card-meta",
+			"meta",
+			U.reason(agent),
+			project_node(agent),
+			U.text("ar-card-time", in_state(ctx, agent), "time"),
+			if reason ~= nil and reason.source == "rules" then U.chip("by rules", nil, "rules") else nil
+		),
+	}
+	local body: { any } = {}
+	if dialog then
+		for _, node in dialog_nodes(agent) do
+			table.insert(main_kids, node)
+		end
+	else
+		local need = if reason ~= nil then reason.need else nil
+		if need ~= nil and need ~= "" then
+			table.insert(main_kids, U.text("ar-card-need", need, "need"))
+		end
+		if open then
+			body = open_text(ctx, agent)
+			if agent.state == "waiting_input" then
+				table.insert(body, U.text("ar-card-note", "answer in its pane", "answer"))
+			end
+		elseif need == nil or need == "" then
+			if agent.text ~= nil and agent.text ~= "" then
+				table.insert(main_kids, U.text("ar-card-text", agent.text, "text"))
+			end
+		end
+	end
+	local out: { any } = { main_button(agent, "is-needs", main_kids) }
+	if #body > 0 then
+		table.insert(out, U.div("ar-card-body", body, "body"))
+	end
+	if open and Model.can_send(agent) then
+		local quick = quick_row(agent, ctx.settings.quick)
+		if quick ~= nil then
+			table.insert(out, quick)
+		end
+		table.insert(out, reply_area(ctx, agent))
+	end
+	if not compact and (open or dialog) then
+		local buttons: { any } = { jump_button(agent, dialog, hot) }
+		table.insert(buttons, U.button("dismiss", "dismiss", "dismiss=" .. agent.pane, { caps = if hot then Card.key("dismiss", "agents") else nil }))
+		table.insert(out, actions_row(buttons))
+	end
+	table.insert(out, U.div("ar-card-clock", { U.clock(agent.cache, ctx.now) }, "clock"))
+	return out
+end
+
+local function step_of(agent: C.Agent): string?
+	local progress = agent.progress
+	if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
+		return progress.current
+	end
+	if agent.tool ~= nil then
+		return tool_line(agent.tool)
+	end
+	return nil
+end
+
+local function progress_line(progress: C.Progress): string
+	if progress.unavailable then
+		return "progress unavailable"
+	end
+	local counts = string.format("%d/%d", progress.done, progress.total)
+	if progress.phase_i ~= nil and progress.phase_n ~= nil then
+		return string.format("phase %d of %d · %s", progress.phase_i, progress.phase_n, counts)
+	end
+	return counts
+end
+
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, hot: boolean): { any }
+	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
+	local main_kids: { any } = {
+		head_row(lamp, agent, draft_mark(ctx, agent)),
+		joined("ar-card-meta", "meta", U.reason(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
+	}
+	local step = step_of(agent)
+	if step ~= nil then
+		table.insert(main_kids, U.text("ar-card-step", step, "step"))
+	end
+	local loop = agent.loop
+	if loop ~= nil and loop.holds then
+		table.insert(main_kids, U.text("ar-card-loop", string.format("%s ⇄ %s · %d handoffs/h", agent.title, loop.partner_title, math.floor(loop.handoffs_hour)), "loop"))
+	end
+	local progress = agent.progress
+	if progress ~= nil and (progress.total > 0 or progress.unavailable == true) then
+		if progress.total > 0 and not progress.unavailable then
+			table.insert(main_kids, U.meter(progress.done, progress.total))
+		end
+		table.insert(main_kids, U.text("ar-card-progress", progress_line(progress), "progress"))
+	end
+	local context = U.context(agent.context)
+	if context ~= nil then
+		table.insert(main_kids, U.div("ar-card-chips", { context }, "chips"))
+	end
+	local out: { any } = { main_button(agent, "is-working", main_kids) }
+	if open and not compact then
+		local detail = ctx.detail
+		if detail ~= nil and detail.pane == agent.pane then
+			if detail.tasks ~= nil and #detail.tasks > 0 then
+				table.insert(out, todo_nodes(detail.tasks))
+			end
+			if detail.tools ~= nil and #detail.tools > 0 then
+				table.insert(out, tool_nodes(detail.tools))
+			end
+		end
+		local buttons: { any } = {}
+		if agent.state == "working" then
+			table.insert(buttons, U.button("interrupt", "interrupt", "sheet-interrupt=" .. agent.pane, { caps = Card.key("sheet-interrupt", "agents") }))
+		end
+		table.insert(buttons, close_button(agent, true))
+		table.insert(buttons, jump_button(agent, false, true))
+		table.insert(out, actions_row(buttons))
+	end
+	return out
+end
+
+local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean): { any }
+	local row: { any } = {
+		U.dot(Model.color(agent.project)),
+		title_node(agent),
+	}
+	local mark = draft_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(row, mark)
+	end
+	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+	local out: { any } = { main_button(agent, "is-row", row) }
+	if open and not compact then
+		local body: { any } = {
+			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
+		}
+		for _, node in open_text(ctx, agent) do
+			table.insert(body, node)
+		end
+		table.insert(out, U.div("ar-card-body", body, "body"))
+		if Model.can_send(agent) then
+			local quick = quick_row(agent, ctx.settings.quick)
+			if quick ~= nil then
+				table.insert(out, quick)
+			end
+			table.insert(out, reply_area(ctx, agent))
+		end
+		local buttons: { any } = {}
+		if agent.omp ~= nil and agent.omp.outdated then
+			table.insert(buttons, U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "agents") }))
+		end
+		table.insert(buttons, jump_button(agent, false, true))
+		table.insert(buttons, close_button(agent, true))
+		table.insert(out, actions_row(buttons))
+	end
+	return out
+end
+
+local function fleet_card(agent: C.Agent, hot: boolean): { any }
+	local parked = agent.state == "parked"
+	local row: { any } = { U.lamp(agent.state), title_node(agent) }
+	if parked then
+		local project = project_node(agent)
+		if project ~= nil then
+			table.insert(row, project)
+		end
+	else
+		table.insert(row, U.text("ar-card-time", "exited", "time"))
+	end
+	local button = if parked
+		then U.button("unpark", "bring back", "unpark=" .. agent.pane, { caps = if hot then Card.key("unpark", "agents") else nil })
+		else close_button(agent, hot)
+	return { main_button(agent, "is-row", row), actions_row({ button }) }
+end
+
+-- One card. `form` "compact" never opens, never shows a reply area or to-dos
+-- and clamps its text to 2 lines. Each lane remembers its own cursor card
+-- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
+-- (`is-cursor`); another lane's card is only `is-remembered`.
 function Card.render(ctx: C.ViewCtx, agent: C.Agent, form: Form): any
-	error("not built yet: Card.render (wave 2, Agents view slice)")
+	local compact = form == "compact"
+	local open = not compact and ctx.ui.open == agent.pane
+	local remembered = ctx.ui.cursor[agent.lane] == agent.pane
+	local cursor = remembered and ctx.ui.lane == agent.lane
+	local hot = open or cursor
+	local kids: { any }
+	if agent.lane == "needs" then
+		kids = needs_card(ctx, agent, compact, open, hot)
+	elseif agent.lane == "working" then
+		kids = working_card(ctx, agent, compact, open, hot)
+	elseif agent.lane == "idle" then
+		kids = idle_card(ctx, agent, compact, open)
+	else
+		kids = fleet_card(agent, hot)
+	end
+	local class = "ar-card is-" .. agent.lane
+	if agent.lane == "fleet" then
+		class ..= " is-" .. agent.state
+	end
+	if cursor then
+		class ..= " is-cursor"
+	elseif remembered then
+		class ..= " is-remembered"
+	end
+	if open then
+		class ..= " is-open"
+	end
+	if compact then
+		class ..= " is-compact"
+	end
+	if is_dialog(agent) then
+		class ..= " is-dialog"
+	end
+	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
+		class ..= " is-faded"
+	end
+	return U.el("div", { class = class, key = "a" .. agent.pane }, kids)
 end
 
 return Card

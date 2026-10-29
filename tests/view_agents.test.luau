@@ -1,0 +1,967 @@
+--!nonstrict
+-- Run with: luau tests/view_agents.test.luau
+-- View 1 (lib/v_top.luau, lib/v_lanes.luau, lib/v_card.luau) through the fake
+-- `tern.ui`: every agent once at its Contracts path, header counts, the open
+-- card's exact text, dialog cards, the reply area and its draft states, quick
+-- replies, reasons, zero counts, all clear, the banners, the act table and
+-- lowercase labels.
+local C = require("../lib/contracts")
+local Fake = require("./helpers/fake_ui")
+local Lanes = require("../lib/v_lanes")
+local Model = require("../lib/model")
+local Reply = require("../lib/reply")
+local Top = require("../lib/v_top")
+local U = require("../lib/ui")
+local sample = require("./samples/model")
+
+U.use(Fake.ui)
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local NOW = sample.now
+
+local function clone(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for key, item in value do
+		out[key] = clone(item)
+	end
+	return out
+end
+
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = C.QUICK }
+
+-- A context over a fresh copy of the sample list.
+local function ctx_of(over)
+	over = over or {}
+	local list = if over.list == false then nil else clone(over.list or sample.list)
+	local ui = {
+		view = over.view or "agents",
+		lane = over.lane or "needs",
+		cursor = over.cursor or { needs = 102 },
+		open = over.open,
+		editing = over.editing,
+		drafts = {},
+		gen = "g1",
+		counter = 1,
+	}
+	return {
+		list = list,
+		ui = ui,
+		settings = over.settings or SETTINGS,
+		now = NOW,
+		stale = over.stale or false,
+		detail = over.detail,
+	}
+end
+
+-- The tree roster.luau builds around the lanes, with the keys the paths use.
+local function app_of(ctx)
+	local kids = { Top.render(ctx) }
+	local note = Top.note(ctx)
+	if note ~= nil then
+		table.insert(kids, note)
+	end
+	local banner = Top.banner(ctx)
+	if banner ~= nil then
+		table.insert(kids, banner)
+	end
+	table.insert(kids, Top.tabs(ctx))
+	table.insert(kids, U.div("ar-body", { Lanes.render(ctx) }, "body"))
+	return U.div("", { U.div(C.root_class(ctx.ui, ctx.list, ctx.stale), kids, "app") }, "main")
+end
+
+local function card_of(root, agent)
+	return Fake.path(root, C.path_card(agent.lane, agent.pane))
+end
+
+local function text_of(node)
+	return Fake.text(node)
+end
+
+local function acts_under(node)
+	local out = {}
+	Fake.walk(node, function(n)
+		local act = Fake.act(n)
+		if act ~= nil then
+			table.insert(out, act)
+		end
+	end)
+	return out
+end
+
+local function has_act(node, act)
+	for _, found in acts_under(node) do
+		if found == act then
+			return true
+		end
+	end
+	return false
+end
+
+local function by_pane(list, pane)
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	error("no agent " .. pane)
+end
+
+local STACK = { needs = "a", working = "a", idle = "b", fleet = "b" }
+
+local LONG = "Which layout should the lanes use?\n\n- **A**: four lanes\n- **B**: two stacks\n\n```lua\nlocal x = 1\n```\n\nThe whole message, with <angle> brackets and a very long link https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+-- Every agent has exactly one node `a<pane>`, and Contracts.path_card finds it.
+do
+	local ctx = ctx_of()
+	local root = app_of(ctx)
+	local all_ok, detail = true, ""
+	for _, agent in ctx.list.agents do
+		local nodes = Fake.all(root, function(n)
+			return n.p.key == "a" .. agent.pane
+		end)
+		local at_path = card_of(root, agent)
+		if #nodes ~= 1 or at_path ~= nodes[1] then
+			all_ok, detail = false, detail .. " " .. agent.pane .. ":" .. #nodes .. (if at_path == nil then ":nopath" else "")
+		end
+	end
+	check("each agent has one node a<pane> at its Contracts path", all_ok, detail)
+	check("the roster shows no node of kind agent", #Fake.all(root, function(n)
+		return n.k == "agent"
+	end) == 0)
+	check("no other node is keyed like a card", #Fake.all(root, function(n)
+		return type(n.p.key) == "string" and string.match(n.p.key, "^a%d+$") ~= nil
+	end) == #ctx.list.agents)
+end
+
+-- The same holds with a card open, with a detail, and with drafts.
+do
+	local all_ok, detail = true, ""
+	for _, agent in sample.list.agents do
+		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, detail = { pane = agent.pane, text = LONG, cut = false, unavailable = false, pending = false, tasks = { { text = "Write it", status = "in_progress" } }, tools = { { name = "edit", target = "a.css" } } } })
+		local root = app_of(ctx)
+		local nodes = Fake.all(root, function(n)
+			return n.p.key == "a" .. agent.pane
+		end)
+		if #nodes ~= 1 or card_of(root, agent) ~= nodes[1] then
+			all_ok, detail = false, detail .. " " .. agent.pane
+		end
+	end
+	check("an open card keeps its one node and its path", all_ok, detail)
+end
+
+-- Cards come in Model.lane order.
+do
+	local ctx = ctx_of()
+	local root = app_of(ctx)
+	local all_ok, detail = true, ""
+	for lane, stack in STACK do
+		local body = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".body")
+		local got = {}
+		for _, child in body.c do
+			if type(child.p.key) == "string" and string.match(child.p.key, "^a%d+$") then
+				table.insert(got, child.p.key)
+			end
+		end
+		local want = {}
+		for _, agent in Model.lane(ctx.list, lane) do
+			table.insert(want, "a" .. agent.pane)
+		end
+		if table.concat(got, ",") ~= table.concat(want, ",") then
+			all_ok, detail = false, detail .. " " .. lane .. ": " .. table.concat(got, ",") .. " vs " .. table.concat(want, ",")
+		end
+	end
+	check("each lane lists its agents in Model.lane order", all_ok, detail)
+end
+
+-- Header counts equal the lane sizes; the tabs and the bar agree.
+do
+	local ctx = ctx_of()
+	local root = app_of(ctx)
+	local total, all_ok, detail = 0, true, ""
+	for lane, stack in STACK do
+		local size = #Model.lane(ctx.list, lane)
+		total += size
+		local head = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".head")
+		local count = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".head.n")
+		local tab = Fake.path(root, C.path_tab(lane))
+		local chip = Fake.by_key(Fake.by_key(root, "counts"), "c-" .. lane)
+		if head == nil or count == nil or count.p.text ~= tostring(size) then
+			all_ok, detail = false, detail .. " head " .. lane
+		end
+		if head ~= nil and Fake.act(head) ~= "lane=" .. lane then
+			all_ok, detail = false, detail .. " head act " .. lane
+		end
+		if tab == nil or Fake.by_key(tab, "n").p.text ~= tostring(size) or Fake.act(tab) ~= "lane=" .. lane then
+			all_ok, detail = false, detail .. " tab " .. lane
+		end
+		if chip == nil or Fake.by_key(chip, "n").p.text ~= tostring(size) then
+			all_ok, detail = false, detail .. " chip " .. lane
+		end
+	end
+	check("header, tab and bar counts equal the lane sizes", all_ok, detail)
+	check("the lane counts add up to the agents", total == #ctx.list.agents)
+	check("the needs header names the soonest cold cache", Fake.path(root, "main.app.body.lanes.a.needs.head.t.fact").p.text == "next cold in 1m")
+	check("the idle header names the oldest idle agent", Fake.path(root, "main.app.body.lanes.b.idle.head.t.fact").p.text == "oldest 2d")
+	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
+end
+
+-- The open card shows the whole text exactly, as Markdown.
+do
+	local ctx = ctx_of({ open = 101, cursor = { needs = 101 }, detail = { pane = 101, text = LONG, cut = false, unavailable = false, pending = false } })
+	local root = app_of(ctx)
+	local card = card_of(root, by_pane(ctx.list, 101))
+	local md = Fake.all(card, function(n)
+		return n.k == "md"
+	end)
+	check("an open card shows detail.text exactly as Markdown", #md == 1 and md[1].p.text == LONG)
+	check("an open card has the class is-open and is the cursor", Fake.has_class(card, "is-open") and Fake.has_class(card, "is-cursor"))
+	check("an open card names its need sentence", string.find(text_of(card), "Which do you want: migrate now", 1, true) ~= nil)
+	check("a closed card has no Markdown body", #Fake.all(card_of(app_of(ctx_of()), by_pane(ctx.list, 101)), function(n)
+		return n.k == "md"
+	end) == 0)
+
+	local cut = ctx_of({ open = 101, detail = { pane = 101, text = LONG, cut = true, unavailable = false, pending = false } })
+	local cut_card = card_of(app_of(cut), by_pane(cut.list, 101))
+	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "the rest is in the pane", 1, true) ~= nil and has_act(cut_card, "jump=101"))
+
+	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
+	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
+	check("an unavailable question says so and offers jump", string.find(text_of(gone_card), "question unavailable · open the pane", 1, true) ~= nil and has_act(gone_card, "jump=101"))
+
+	local wait = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = false, pending = true } })
+	check("a pending question says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "loading the question…", 1, true) ~= nil)
+
+	local other = ctx_of({ open = 101, detail = { pane = 999, text = "elsewhere", cut = false, unavailable = false, pending = false } })
+	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)
+end
+
+-- A dialog card: plain question and options, no editor, jump is the main action.
+do
+	for _, open in { false, true } do
+		local ctx = ctx_of({ open = if open then 102 else nil, cursor = { needs = 102 } })
+		local card = card_of(app_of(ctx), by_pane(ctx.list, 102))
+		local label = if open then "an open dialog card" else "a closed dialog card"
+		check(label .. " has no editor", #Fake.all(card, function(n)
+			return n.k == "editor"
+		end) == 0)
+		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
+		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
+		check(label .. " says to answer in its pane", string.find(text_of(card), "answer in its pane", 1, true) ~= nil)
+		local jump = Fake.by_key(card, "jump")
+		check(label .. " offers jump as the main action", jump ~= nil and Fake.act(jump) == "jump=102" and Fake.has_class(jump, "is-primary"))
+		check(label .. " has no md body", #Fake.all(card, function(n)
+			return n.k == "md"
+		end) == 0)
+	end
+end
+
+-- A sendable card: the editor at path_editor, the draft states and the send button.
+do
+	local ctx = ctx_of({ open = 101, cursor = { needs = 101 } })
+	local root = app_of(ctx)
+	local editor = Fake.path(root, C.path_editor("needs", 101))
+	check("a sendable open card's editor resolves at path_editor", editor ~= nil and editor.k == "editor")
+	check("the editor has the placeholder and an empty text", editor ~= nil and editor.p.placeholder == "reply to this agent…" and editor.p.text == "" and editor.p.cursor == 0)
+	check("the reply area names its target", string.find(text_of(Fake.path(root, C.path_card("needs", 101) .. ".reply")), "to Pick a migration path", 1, true) ~= nil)
+	check("the editor is not active until it has the focus", not Fake.has_class(editor, "is-active") and not Fake.has_class(Fake.path(root, C.path_card("needs", 101) .. ".reply"), "is-active"))
+	check("an empty draft offers no send button", not has_act(card_of(root, by_pane(ctx.list, 101)), "send=101"))
+	check("a closed card has no editor", Fake.path(app_of(ctx_of()), C.path_editor("needs", 101)) == nil)
+	check("a waiting card (not idle) has no editor", Fake.path(app_of(ctx_of({ open = 102 })), C.path_editor("needs", 102)) == nil)
+
+	local focused = ctx_of({ open = 101, editing = 101 })
+	local focused_editor = Fake.path(app_of(focused), C.path_editor("needs", 101))
+	check("the focused editor has the class is-active", Fake.has_class(focused_editor, "is-active"))
+
+	local typed = ctx_of({ open = 101 })
+	local draft = Reply.draft(typed.ui, by_pane(typed.list, 101), NOW)
+	Reply.quick(draft, "continue", SETTINGS.quick)
+	local card = card_of(app_of(typed), by_pane(typed.list, 101))
+	local sends = Fake.all(card, function(n)
+		return Fake.act(n) == "send=101"
+	end)
+	check("a draft with text offers the send button and the phone's review send", #sends == 2)
+	check("the review line shows the draft text", string.find(text_of(Fake.by_key(Fake.by_key(card, "reply"), "review")), "send: continue", 1, true) ~= nil)
+	check("the editor shows the draft text and cursor", Fake.path(app_of(typed), C.path_editor("needs", 101)).p.text == "continue" and Fake.path(app_of(typed), C.path_editor("needs", 101)).p.cursor == 8)
+	local send_caps = Fake.all(Fake.by_key(card, "reply"), function(n)
+		return n.k == "kbd"
+	end)
+	check("the send button shows the caps ⌘ and ⏎", #send_caps == 1 and send_caps[1].p.keys[1] == "⌘" and send_caps[1].p.keys[2] == "⏎")
+	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
+
+	local flows = {
+		{ "sending", nil, "sending…" },
+		{ "queued", nil, "queued" },
+		{ "confirming", nil, "confirming…" },
+		{ "sent", nil, "sent" },
+		{ "not_sent", "not sent: the agent changed", "not sent: the agent changed" },
+		{ "not_delivered", "not delivered: no pane", "not delivered: no pane" },
+		{ "unconfirmed", "delivery not confirmed", "delivery not confirmed" },
+	}
+	for _, flow in flows do
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		Reply.quick(d2, "continue", SETTINGS.quick)
+		d2.state, d2.detail = flow[1], flow[2]
+		local state = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
+		check("the draft state " .. flow[1] .. " shows " .. flow[3], state ~= nil and state.p.text == flow[3], state and state.p.text)
+	end
+	do
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		Reply.quick(d2, "continue", SETTINGS.quick)
+		d2.state = "sending"
+		local card2 = card_of(app_of(c2), by_pane(c2.list, 101))
+		check("a send in flight cannot be sent again from the card", not has_act(card2, "send=101"))
+		d2.state = "sent"
+		check("a sent state is green and a failed one red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-ok"))
+		d2.state, d2.detail = "not_sent", "not sent: the agent changed"
+		check("a failed send is red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-bad"))
+	end
+	do
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		Reply.quick(d2, "continue", SETTINGS.quick)
+		d2.last_sent = "continue"
+		local dup = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup")
+		check("the same text as the last send warns", dup ~= nil and dup.p.text == "you sent this text before")
+		d2.last_sent = "something else"
+		check("another text does not warn", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup") == nil)
+	end
+	do
+		local c2 = ctx_of()
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 104), NOW)
+		Reply.quick(d2, "explain more", SETTINGS.quick)
+		local closed = card_of(app_of(c2), by_pane(c2.list, 104))
+		local mark = Fake.by_key(closed, "draft")
+		check("a closed card with a draft shows the draft mark", mark ~= nil and mark.p.text == "✎")
+		check("a card without a draft shows no mark", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "draft") == nil)
+	end
+end
+
+-- Quick replies.
+do
+	local ctx = ctx_of({ open = 101 })
+	local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
+	local quick = Fake.by_key(card, "quick")
+	local acts, labels = {}, {}
+	for _, chip in quick.c do
+		table.insert(acts, Fake.act(chip))
+		table.insert(labels, Fake.find(chip, function(n)
+			return Fake.has_class(n, "ar-quick-l")
+		end).p.text)
+	end
+	check("quick chips use quick=<pane>:<n>", table.concat(acts, ",") == "quick=101:1,quick=101:2,quick=101:3,quick=101:4", table.concat(acts, ","))
+	check("quick chips show the settings texts", table.concat(labels, "|") == table.concat(C.QUICK, "|"))
+	local caps = Fake.all(quick, function(n)
+		return n.k == "kbd"
+	end)
+	check("each quick chip shows the caps ⌥ and its number", #caps == 4 and caps[3].p.keys[1] == "⌥" and caps[3].p.keys[2] == "3")
+
+	local two = ctx_of({ open = 101, settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = { "ok", "go" } } })
+	check("quick chips follow the settings", #Fake.by_key(card_of(app_of(two), by_pane(two.list, 101)), "quick").c == 2)
+	local none = ctx_of({ open = 101, settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = {} } })
+	check("no quick replies, no chip row", Fake.by_key(card_of(app_of(none), by_pane(none.list, 101)), "quick") == nil)
+end
+
+-- Every reason kind draws its glyph and label.
+do
+	local kinds = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "loop_stopped" }
+	local all_ok, detail = true, ""
+	for _, kind in kinds do
+		local ctx = ctx_of()
+		local agent = by_pane(ctx.list, 101)
+		agent.reason = { kind = kind, source = "judge", open_todos = if kind == "blocked" then 2 else nil }
+		local card = card_of(app_of(ctx), agent)
+		local reason = Fake.find(card, function(n)
+			return Fake.has_class(n, "ar-reason")
+		end)
+		local glyph = reason and Fake.find(reason, function(n)
+			return Fake.has_class(n, "ar-reason-i")
+		end)
+		local label = reason and Fake.find(reason, function(n)
+			return Fake.has_class(n, "ar-reason-l")
+		end)
+		if reason == nil or glyph.p.text ~= U.GLYPH[kind] or label.p.text ~= Model.reason_label(agent) then
+			all_ok, detail = false, detail .. " " .. kind
+		end
+		if (kind == "failed") ~= (reason ~= nil and Fake.has_class(reason, "is-failed")) then
+			all_ok, detail = false, detail .. " tone " .. kind
+		end
+	end
+	check("every reason kind shows its glyph and label", all_ok, detail)
+	local expected = { dialog = { "◇", "dialog" }, waiting = { "⏸", "waiting" }, failed = { "✕", "failed" }, blocked = { "◷", "blocked" }, asks = { "?", "asks" }, offers = { "→", "offers" }, done = { "✓", "done" } }
+	local plan_ok = true
+	for kind, want in expected do
+		local ctx = ctx_of()
+		local agent = by_pane(ctx.list, 101)
+		agent.reason = { kind = kind, source = "judge" }
+		local text = text_of(card_of(app_of(ctx), agent))
+		if string.find(text, want[1] .. " " .. want[2], 1, true) == nil then
+			plan_ok = false
+		end
+	end
+	check("the plan's glyph and label pairs appear on the card", plan_ok)
+	local ctx = ctx_of()
+	local blocked = card_of(app_of(ctx), by_pane(ctx.list, 104))
+	check("open to-dos show next to the label", string.find(text_of(blocked), "blocked · 2 to-dos open", 1, true) ~= nil)
+end
+
+-- The need sentence, the by-rules chip and the clock.
+do
+	local ctx = ctx_of()
+	local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
+	check("a needs card shows the need sentence", Fake.by_key(card, "need").p.text == "Which do you want: migrate now, or keep both readers for a week?")
+	check("a needs card without a need shows its text", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "text").p.text == "The index build failed: the disk is full.")
+	check("a judged card has no by-rules chip", Fake.by_key(card, "rules") == nil)
+	local agent = by_pane(ctx.list, 101)
+	agent.reason.source = "rules"
+	local rules = Fake.by_key(card_of(app_of(ctx), agent), "rules")
+	check("a rules card shows the by-rules chip", rules ~= nil and rules.p.text == "by rules")
+	check("a needs card shows the time in its state", string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting 9m", 1, true) ~= nil and string.find(text_of(card), "finished 3m", 1, true) ~= nil)
+	check("a needs card ends with the cache clock", #Fake.by_class(Fake.by_key(card, "clock"), "ar-clock") == 1)
+	check("the cold cache clock is marked cold and the seen one seen", Fake.has_class(Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 103)), "ar-clock")[1], "is-cold") and Fake.has_class(Fake.by_class(card, "ar-clock")[1], "is-seen"))
+	check("the expiring cache clock is marked expiring", Fake.has_class(Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 102)), "ar-clock")[1], "is-expiring"))
+	check("needs cards carry the needs class", Fake.has_class(card, "is-needs"))
+	check("only needs cards carry the needs class and the clock", not Fake.has_class(card_of(app_of(ctx), by_pane(ctx.list, 105)), "is-needs") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 105)), "clock") == nil)
+	local open = ctx_of({ open = 101, cursor = { needs = 101 } })
+	local buttons = Fake.by_key(card_of(app_of(open), by_pane(open.list, 101)), "actions")
+	check("an open needs card offers jump and dismiss", has_act(buttons, "jump=101") and has_act(buttons, "dismiss=101"))
+	local caps = Fake.all(buttons, function(n)
+		return n.k == "kbd"
+	end)
+	check("jump shows ⏎ and dismiss shows x", #caps == 2 and caps[1].p.keys[1] == "⏎" and caps[2].p.keys[1] == "x")
+end
+
+-- Working cards.
+do
+	local ctx = ctx_of({ lane = "working", cursor = { working = 105 } })
+	local root = app_of(ctx)
+	local card = card_of(root, by_pane(ctx.list, 105))
+	check("a working card shows its step", Fake.by_key(card, "step").p.text == "Edit lanes.css")
+	check("a working card shows the phase and the to-do counts", Fake.by_key(card, "progress").p.text == "phase 2 of 2 · 6/9")
+	check("a working card has a meter at 6 of 9", #Fake.by_class(card, "ar-meter") == 1 and #Fake.by_class(card, "ar-w-65") == 1)
+	check("a working card has the blue lamp", #Fake.by_class(card, "is-working") >= 1 and Fake.has_class(Fake.by_class(card, "ar-lamp")[1], "is-working"))
+	check("a working card shows the time in its state", string.find(text_of(card), "working 12m", 1, true) ~= nil)
+	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
+	check("a working card shows no context chip below the threshold", #Fake.by_class(card, "ar-chip") == 1 and text_of(Fake.by_key(card, "chips") or {}) == "")
+
+	local holder = card_of(root, by_pane(ctx.list, 106))
+	check("a working card shows a context chip from 70%", string.find(text_of(holder), "72% context", 1, true) ~= nil)
+	check("the loop holder shows the pair and the handoffs", Fake.by_key(holder, "loop").p.text == "Parse the export files ⇄ Review the handoffs · 6 handoffs/h", Fake.by_key(holder, "loop") and Fake.by_key(holder, "loop").p.text)
+	local waiter = card_of(root, by_pane(ctx.list, 107))
+	check("the loop waiter shows who it waits on", string.find(text_of(waiter), "waiting on Parse the export files", 1, true) ~= nil)
+	check("the loop waiter is not shown as working", Fake.by_key(waiter, "loop") == nil and not Fake.has_class(Fake.by_class(waiter, "ar-lamp")[1], "is-working"))
+	check("the holder comes before its waiter", (function()
+		local body = Fake.path(root, "main.app.body.lanes.a.working.body")
+		local order = {}
+		for _, child in body.c do
+			table.insert(order, child.p.key)
+		end
+		return table.concat(order, ",") == "a106,a107,a105"
+	end)())
+
+	local tasks = {
+		{ text = "Read the sheet", status = "completed" },
+		{ text = "Write the CSS", status = "in_progress" },
+		{ text = "Check the phone", status = "pending" },
+		{ text = "Wait for review", status = "blocked" },
+		{ text = "Old idea", status = "abandoned" },
+	}
+	local tools = {}
+	for i = 1, 7 do
+		table.insert(tools, { name = "read", target = "file" .. i .. ".luau" })
+	end
+	local open = ctx_of({ open = 105, cursor = { working = 105 }, detail = { pane = 105, cut = false, unavailable = false, pending = false, tasks = tasks, tools = tools } })
+	local open_card = card_of(app_of(open), by_pane(open.list, 105))
+	local todos = Fake.by_key(open_card, "todos")
+	local marks = {}
+	for _, row in Fake.by_key(todos, "list").c do
+		table.insert(marks, Fake.by_key(row, "m").p.text .. " " .. Fake.by_key(row, "t").p.text)
+	end
+	check("an open working card lists the whole to-do list with a mark each", table.concat(marks, "|") == "✓ Read the sheet|▸ Write the CSS|○ Check the phone|◷ Wait for review|– Old idea", table.concat(marks, "|"))
+	check("the to-do rows carry their status class", #Fake.by_class(todos, "is-completed") == 1 and #Fake.by_class(todos, "is-in_progress") == 1 and #Fake.by_class(todos, "is-blocked") == 1)
+	check("an open working card lists at most five tool calls", #Fake.by_key(Fake.by_key(open_card, "tools"), "list").c == C.LIMIT.tools)
+	check("a tool call shows its name and target", Fake.by_key(Fake.by_key(Fake.by_key(open_card, "tools"), "list"), "l1").p.text == "read file1.luau")
+	local interrupt = Fake.by_key(open_card, "interrupt")
+	local close = Fake.by_key(open_card, "close")
+	check("an open working card offers interrupt (i), close (X) and jump (⏎)", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and close ~= nil and Fake.act(close) == "sheet-close=105" and has_act(open_card, "jump=105"))
+	local cap_i = Fake.find(interrupt, function(n)
+		return n.k == "kbd"
+	end)
+	local cap_x = Fake.find(close, function(n)
+		return n.k == "kbd"
+	end)
+	check("interrupt shows i; close shows one capital X with role key-upper", cap_i.p.keys[1] == "i" and cap_i.p.role == nil and cap_x.p.keys[1] == "X" and cap_x.p.role == "key-upper")
+	check("an open working card has no editor", #Fake.all(open_card, function(n)
+		return n.k == "editor"
+	end) == 0 and Fake.by_key(open_card, "quick") == nil)
+	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
+	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
+	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
+	local plain = card_of(app_of(ctx), by_pane(ctx.list, 105))
+	check("a closed working card has no actions", Fake.by_key(plain, "actions") == nil and Fake.by_key(plain, "todos") == nil)
+
+	local unavailable = ctx_of()
+	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
+	check("a card whose progress is cut says progress unavailable", Fake.by_key(card_of(app_of(unavailable), by_pane(unavailable.list, 105)), "progress").p.text == "progress unavailable")
+	local tool_only = ctx_of()
+	by_pane(tool_only.list, 105).progress = nil
+	check("a working card falls back to the tool call for its step", Fake.by_key(card_of(app_of(tool_only), by_pane(tool_only.list, 105)), "step").p.text == "edit lanes.css")
+end
+
+-- Idle rows and fleet cards.
+do
+	local ctx = ctx_of()
+	local root = app_of(ctx)
+	local row = card_of(root, by_pane(ctx.list, 108))
+	local dot = Fake.by_class(row, "ar-dot")[1]
+	check("an idle row shows the project dot, the title and the age", dot ~= nil and Fake.has_class(dot, "is-c" .. Model.color("homebase")) and Fake.by_key(row, "title").p.text == "Plan the backup check" and Fake.by_key(row, "age").p.text == "40m")
+	check("a seen idle row is faded", Fake.has_class(row, "is-faded"))
+	local fresh = ctx_of()
+	by_pane(fresh.list, 108).seen = false
+	check("an unseen idle row is not faded", not Fake.has_class(card_of(app_of(fresh), by_pane(fresh.list, 108)), "is-faded"))
+	check("a closed idle row has no reply area", Fake.by_key(row, "reply") == nil and Fake.by_key(row, "actions") == nil)
+	check("an idle row is one line of project, title and age", #Fake.by_class(row, "ar-card-text") == 0)
+
+	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })
+	local open_card = card_of(app_of(open), by_pane(open.list, 108))
+	local open_body = Fake.by_key(open_card, "body")
+	local open_md = Fake.find(open_body, function(n)
+		return n.k == "md"
+	end)
+	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
+	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
+	check("an open idle card offers restart review when its omp is old", has_act(open_card, "sheet-restart") and has_act(open_card, "jump=108") and has_act(open_card, "sheet-close=108"))
+	local fine = ctx_of({ open = 109 })
+	check("an open idle card on the latest omp offers no restart", not has_act(card_of(app_of(fine), by_pane(fine.list, 109)), "sheet-restart"))
+
+	local parked = card_of(root, by_pane(ctx.list, 110))
+	check("a parked card shows the parked lamp and bring back", Fake.has_class(Fake.by_class(parked, "ar-lamp")[1], "is-parked") and Fake.act(Fake.by_key(parked, "unpark")) == "unpark=110")
+	local cap_b = Fake.find(Fake.by_key(parked, "unpark"), function(n)
+		return n.k == "kbd"
+	end)
+	check("bring back shows only the cap when the card is selected", cap_b == nil)
+	local picked = ctx_of({ lane = "fleet", cursor = { fleet = 110 } })
+	local cap_b2 = Fake.find(Fake.by_key(card_of(app_of(picked), by_pane(picked.list, 110)), "unpark"), function(n)
+		return n.k == "kbd"
+	end)
+	check("bring back shows the cap b on the selected card", cap_b2 ~= nil and cap_b2.p.keys[1] == "b")
+	local exited = card_of(root, by_pane(ctx.list, 111))
+	check("an exited card says exited and offers close", Fake.by_key(exited, "time").p.text == "exited" and Fake.act(Fake.by_key(exited, "close")) == "sheet-close=111" and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
+end
+
+-- Fleet care and the start card.
+do
+	local ctx = ctx_of()
+	local root = app_of(ctx)
+	local body = Fake.path(root, "main.app.body.lanes.b.fleet.body")
+	local order = {}
+	for _, child in body.c do
+		table.insert(order, child.p.key)
+	end
+	check("fleet lists care cards, then its agents, then the start card", table.concat(order, ",") == "care-omp,care-context,a110,a111,start,start-phone", table.concat(order, ","))
+	local omp = Fake.by_key(body, "care-omp")
+	check("the older omp card names the agents and what can restart", string.find(text_of(omp), "1 agent on 0.69.0 · 1 idle can restart now", 1, true) ~= nil)
+	local review = Fake.by_key(omp, "restart")
+	local cap_r = Fake.find(review, function(n)
+		return n.k == "kbd"
+	end)
+	check("the older omp card offers review restart with the cap r", Fake.act(review) == "sheet-restart" and cap_r ~= nil and cap_r.p.keys[1] == "r" and string.find(text_of(review), "review restart", 1, true) ~= nil)
+	local context = Fake.by_key(body, "care-context")
+	check("the context card counts agents at 85%+ and jumps to the first", string.find(text_of(context), "1 agent at 85%+ context", 1, true) ~= nil and Fake.act(Fake.by_key(context, "jump")) == "jump=109")
+	local start = Fake.by_key(body, "start")
+	local cap_n = Fake.find(start, function(n)
+		return n.k == "kbd"
+	end)
+	check("the start card offers start an agent with the cap n", Fake.act(start) == "sheet-new" and string.find(text_of(start), "start an agent", 1, true) ~= nil and cap_n.p.keys[1] == "n")
+	check("the phone line says start agents on the Mac", Fake.by_key(body, "start-phone").p.text == "start agents on the Mac")
+	check("care cards do not count", Fake.path(root, "main.app.body.lanes.b.fleet.head.n").p.text == "2")
+
+	local calm = ctx_of()
+	calm.list.facts.outdated = 0
+	by_pane(calm.list, 109).context = 0.5
+	local calm_body = Fake.path(app_of(calm), "main.app.body.lanes.b.fleet.body")
+	check("without older omp or hot context there are no care cards", Fake.by_key(calm_body, "care-omp") == nil and Fake.by_key(calm_body, "care-context") == nil)
+	local many = ctx_of()
+	many.list.facts.outdated = 3
+	by_pane(many.list, 108).omp = { version = "0.68.0", latest = "0.70.0", outdated = true }
+	by_pane(many.list, 108).context = 0.86
+	by_pane(many.list, 109).context = 0.9
+	local many_body = Fake.path(app_of(many), "main.app.body.lanes.b.fleet.body")
+	check("older omp on several versions says so", string.find(text_of(Fake.by_key(many_body, "care-omp")), "3 agents on 0.68.0 · 1 idle", 1, true) ~= nil or string.find(text_of(Fake.by_key(many_body, "care-omp")), "3 agents on older versions", 1, true) ~= nil)
+	check("context care counts every agent at 85%+", string.find(text_of(Fake.by_key(many_body, "care-context")), "2 agents at 85%+ context", 1, true) ~= nil)
+end
+
+-- The compact form.
+do
+	local ctx = ctx_of({ open = 101, cursor = { needs = 101 }, detail = { pane = 101, text = LONG, cut = false, unavailable = false, pending = false } })
+	local Card = require("../lib/v_card")
+	local compact = Card.render(ctx, by_pane(ctx.list, 101), "compact")
+	check("a compact card has its key and class", compact.p.key == "a101" and Fake.has_class(compact, "is-compact"))
+	check("a compact card never opens: no editor, no body, no quick replies", #Fake.all(compact, function(n)
+		return n.k == "editor" or n.k == "md"
+	end) == 0 and Fake.by_key(compact, "quick") == nil and Fake.by_key(compact, "reply") == nil and not Fake.has_class(compact, "is-open"))
+	check("a compact card has no action row but keeps the click area and the clock", Fake.by_key(compact, "actions") == nil and Fake.act(Fake.by_key(compact, "main")) == "card=101" and Fake.by_key(compact, "clock") ~= nil)
+	local work = Card.render(ctx_of({ open = 105 }), by_pane(ctx.list, 105), "compact")
+	check("a compact working card has no to-dos", Fake.by_key(work, "todos") == nil and Fake.by_key(work, "actions") == nil)
+	local full = Card.render(ctx, by_pane(ctx.list, 101), "full")
+	check("the full form of the same card is open", Fake.has_class(full, "is-open"))
+end
+
+-- Every card's main area acts on card=<pane>.
+do
+	local ctx = ctx_of()
+	local root = app_of(ctx)
+	local all_ok, detail = true, ""
+	for _, agent in ctx.list.agents do
+		local main = Fake.by_key(card_of(root, agent), "main")
+		if main == nil or Fake.act(main) ~= "card=" .. agent.pane then
+			all_ok, detail = false, detail .. " " .. agent.pane
+		end
+	end
+	check("every card's main area acts on card=<pane>", all_ok, detail)
+	local cursor = ctx_of({ lane = "working", cursor = { needs = 104, working = 106, idle = 109, fleet = 111 } })
+	local cursor_root = app_of(cursor)
+	local marked, remembered = {}, {}
+	for _, agent in cursor.list.agents do
+		local card = card_of(cursor_root, agent)
+		if Fake.has_class(card, "is-cursor") then
+			table.insert(marked, agent.pane)
+		end
+		if Fake.has_class(card, "is-remembered") then
+			table.insert(remembered, agent.pane)
+		end
+		if Fake.has_class(card, "is-cursor") and Fake.has_class(card, "is-remembered") then
+			table.insert(marked, -agent.pane)
+		end
+	end
+	table.sort(remembered)
+	check("only the active lane shows the cursor outline", table.concat(marked, ",") == "106", table.concat(marked, ","))
+	check("the other lanes' remembered cards are marked is-remembered only", table.concat(remembered, ",") == "104,109,111", table.concat(remembered, ","))
+	local moved = ctx_of({ lane = "idle", cursor = { needs = 104, working = 106, idle = 109, fleet = 111 } })
+	check("moving to another lane moves the outline", Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 109)), "is-cursor") and not Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 104)), "is-cursor"))
+	check("a fleet card outside the cursor lane shows no cursor caps", Fake.find(Fake.by_key(card_of(app_of(ctx_of({ lane = "needs", cursor = { fleet = 110 } })), by_pane(sample.list, 110)), "unpark"), function(n)
+		return n.k == "kbd"
+	end) == nil)
+end
+
+-- Zero counts are muted; amber is for needs you only.
+do
+	local calm = ctx_of()
+	local keep = {}
+	for _, agent in calm.list.agents do
+		if agent.lane ~= "needs" then
+			table.insert(keep, agent)
+		end
+	end
+	calm.list.agents = keep
+	calm.list.facts.counts = { needs = 0, working = 3, idle = 2, fleet = 2 }
+	local root = app_of(calm)
+	local chip = Fake.by_key(Fake.by_key(root, "counts"), "c-needs")
+	check("a zero count in the bar is muted and not amber", Fake.has_class(chip, "is-zero") and not Fake.has_class(chip, "is-hot"))
+	check("a zero count in a header is muted", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-zero") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-hot"))
+	check("a zero count in a tab is muted", Fake.has_class(Fake.path(root, C.path_tab("needs")), "is-zero") and not Fake.has_class(Fake.path(root, C.path_tab("needs")), "is-hot"))
+
+	local busy = app_of(ctx_of())
+	local counts = Fake.by_key(busy, "counts")
+	check("needs you above 0 is the one amber chip", Fake.has_class(Fake.by_key(counts, "c-needs"), "is-hot") and #Fake.by_class(counts, "is-hot") == 1)
+	check("the other chips are not muted when they have agents", #Fake.by_class(counts, "is-zero") == 0)
+	check("the needs tab is amber above 0 and only that tab", Fake.has_class(Fake.path(busy, C.path_tab("needs")), "is-hot") and #Fake.by_class(Fake.by_key(busy, "tabs"), "is-hot") == 1)
+
+	local all_clear = ctx_of({ list = calm.list })
+	local clear_root = app_of(all_clear)
+	check("with nobody waiting the root is all clear", string.find(Fake.by_key(clear_root, "app").p.class, "is-all-clear", 1, true) ~= nil)
+	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.clear")
+	check("the all-clear panel says nothing waits on you", clear ~= nil and string.find(text_of(clear), "all clear · nothing waits on you", 1, true) ~= nil)
+	check("the all-clear needs lane holds no card", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body").c == 1 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
+	check("a busy roster has no all-clear panel and is not all clear", Fake.by_key(busy, "clear") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
+end
+
+-- The bar.
+do
+	local ctx = ctx_of()
+	local top = Top.render(ctx)
+	check("the bar is keyed top", top.p.key == "top")
+	local brand = Fake.by_key(top, "brand")
+	local icons = {}
+	Fake.walk(top, function(n)
+		if n.k == "icon" then
+			table.insert(icons, n.p.name)
+		end
+	end)
+	check("the bar shows the brand icon and name", Fake.find(brand, function(n)
+		return n.k == "icon" and n.p.name == "app-omp"
+	end) ~= nil and Fake.by_key(brand, "t").p.text == "agent radar")
+	local agents, projects = Fake.by_key(top, "v-agents"), Fake.by_key(top, "v-projects")
+	check("the view tabs act view-agents and view-projects", Fake.act(agents) == "view-agents" and Fake.act(projects) == "view-projects")
+	check("the view tabs show the key caps 1 and 2 and their counts", Fake.find(agents, function(n)
+		return n.k == "kbd"
+	end).p.keys[1] == "1" and Fake.find(projects, function(n)
+		return n.k == "kbd"
+	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "11" and Fake.by_key(projects, "n").p.text == "6")
+	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
+	local other = Top.render(ctx_of({ view = "projects" }))
+	check("the active mark follows the view", Fake.has_class(Fake.by_key(other, "v-projects"), "is-on") and not Fake.has_class(Fake.by_key(other, "v-agents"), "is-on"))
+	local sync = Fake.by_key(top, "sync")
+	check("the sync status shows synced with a green dot", string.match(Fake.by_key(sync, "t").p.text, "^synced %d%d:%d%d$") ~= nil and Fake.by_key(sync, "d") ~= nil and not Fake.has_class(sync, "is-bad"))
+	local cfg, keys = Fake.by_key(top, "cfg"), Fake.by_key(top, "keys")
+	check("the settings and keys icon buttons sit at the far right", Fake.act(cfg) == "sheet-settings" and Fake.act(keys) == "sheet-keys" and Fake.find(cfg, function(n)
+		return n.k == "icon" and n.p.name == "sliders"
+	end) ~= nil and Fake.find(keys, function(n)
+		return n.k == "icon" and n.p.name == "keyboard"
+	end) ~= nil and top.c[#top.c].p.key == "tr" and Fake.by_key(top, "tr").c[3] == keys)
+	check("the icon buttons are named for screen readers", cfg.p.attrs["aria-label"] ~= nil and keys.p.attrs["aria-label"] ~= nil)
+
+	local loading = Top.render(ctx_of({ list = false }))
+	check("before the first list the bar says refreshing…", Fake.by_key(Fake.by_key(loading, "sync"), "t").p.text == "refreshing…" and #Fake.by_key(loading, "counts").c == 0)
+	local failed = ctx_of()
+	failed.list.facts.error = "gateway timed out"
+	local failed_sync = Fake.by_key(Top.render(failed), "sync")
+	check("a listing error shows refresh failed in red", Fake.by_key(failed_sync, "t").p.text == "refresh failed" and Fake.has_class(failed_sync, "is-bad"))
+	local stale = ctx_of({ stale = true })
+	check("a stale list keeps its time in red", Fake.has_class(Fake.by_key(Top.render(stale), "sync"), "is-bad"))
+end
+
+-- The note, the banner and the tabs.
+do
+	local ctx = ctx_of()
+	local note = Top.note(ctx)
+	check("another window shows one line in the note", note ~= nil and note.p.key == "note" and #note.c == 1 and note.c[1].p.text == "window 2: 1 needs you · open the roster there", note and text_of(note))
+	ctx.list.facts.others = { { window = "2", needs = 1, working = 0, idle = 0, bar = true }, { window = "3", needs = 3, working = 0, idle = 0, bar = false } }
+	local two = Top.note(ctx)
+	check("every other window gets a line and the bar follower says so", #two.c == 3 and two.c[2].p.text == "the bar follows window 2" and two.c[3].p.text == "window 3: 3 need you · open the roster there", text_of(two))
+	ctx.list.facts.others = {}
+	check("no other window, no note", Top.note(ctx) == nil)
+	check("no list, no note", Top.note(ctx_of({ list = false })) == nil)
+
+	check("a fresh list has no banner", Top.banner(ctx_of()) == nil)
+	local stale = ctx_of({ stale = true })
+	local banner = Top.banner(stale)
+	check("a stale list says not updating and that actions are off", banner ~= nil and banner.p.key == "banner" and string.find(text_of(banner), "not updating · actions are off", 1, true) ~= nil)
+	check("the loading state has no banner", Top.banner(ctx_of({ list = false, stale = true })) == nil)
+	local failed = ctx_of()
+	failed.list.facts.error = "gateway timed out"
+	local fail_banner = Top.banner(failed)
+	check("a listing error gives its cause and a retry button", string.find(text_of(fail_banner), "refresh failed: gateway timed out ·", 1, true) ~= nil and Fake.act(Fake.by_key(fail_banner, "retry")) == "refresh" and string.find(text_of(Fake.by_key(fail_banner, "retry")), "retry", 1, true) ~= nil)
+	local root = app_of(failed)
+	check("the error root class is set and the lanes stay", string.find(Fake.by_key(root, "app").p.class, "is-error", 1, true) ~= nil and Fake.path(root, C.path_card("needs", 101)) ~= nil)
+
+	local tabs = Top.tabs(ctx_of({ lane = "idle" }))
+	check("the tabs are keyed t-<lane> and act lane=<lane>", Fake.act(Fake.by_key(tabs, "t-needs")) == "lane=needs" and Fake.act(Fake.by_key(tabs, "t-fleet")) == "lane=fleet" and tabs.p.key == "tabs")
+	check("the active tab is ui.lane", Fake.has_class(Fake.by_key(tabs, "t-idle"), "is-on") and #Fake.by_class(tabs, "is-on") == 1)
+	check("the tab says the lane and its count", Fake.by_key(Fake.by_key(tabs, "t-needs"), "l").p.text == "needs you" and Fake.by_key(Fake.by_key(tabs, "t-idle"), "n").p.text == "2")
+	check("the root carries the lane class the CSS chooses by", string.find(Fake.by_key(app_of(ctx_of({ lane = "idle" })), "app").p.class, "is-lane-idle", 1, true) ~= nil)
+end
+
+-- Loading and no agents.
+do
+	local loading = Lanes.render(ctx_of({ list = false }))
+	check("before the first list the lanes say loading agents…", loading.p.key == "lanes" and string.find(text_of(loading), "loading agents…", 1, true) ~= nil)
+	local empty = ctx_of()
+	empty.list.agents = {}
+	empty.list.facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	local none = Lanes.render(empty)
+	check("with no agents the lanes say how to start one", string.find(text_of(none), "no agents run · start one with n", 1, true) ~= nil and has_act(none, "sheet-new") and Fake.by_key(none, "start-phone") ~= nil)
+	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
+end
+
+-- Every emitted act is in the wave 2 table, with the right kind of value.
+do
+	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-restart"] = true, ["sheet-new"] = true, refresh = true, ["close-card"] = true }
+	local PANE = { card = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
+	local seen, bad = {}, {}
+	local function judge(act)
+		local name, value = string.match(act, "^([%w%-]+)=(.*)$")
+		if name == nil then
+			name = act
+		end
+		seen[name] = true
+		local ok
+		if NO_VALUE[name] then
+			ok = value == nil
+		elseif PANE[name] then
+			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
+		elseif name == "lane" then
+			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"
+		elseif name == "quick" then
+			ok = value ~= nil and string.match(value, "^%d+:[1-4]$") ~= nil
+		else
+			ok = false
+		end
+		if not ok then
+			table.insert(bad, act)
+		end
+	end
+	local variants = {}
+	table.insert(variants, ctx_of())
+	table.insert(variants, ctx_of({ stale = true }))
+	local failed = ctx_of()
+	failed.list.facts.error = "gateway timed out"
+	table.insert(variants, failed)
+	table.insert(variants, ctx_of({ list = false }))
+	for _, agent in sample.list.agents do
+		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, detail = { pane = agent.pane, text = "text", cut = true, unavailable = false, pending = false, tasks = { { text = "a", status = "pending" } }, tools = { { name = "bash" } } } })
+		local draft = Reply.draft(ctx.ui, agent, NOW)
+		Reply.quick(draft, "continue", SETTINGS.quick)
+		table.insert(variants, ctx)
+	end
+	for _, ctx in variants do
+		for _, act in acts_under(app_of(ctx)) do
+			judge(act)
+		end
+	end
+	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
+	local wanted = { "card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart", "sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send", "refresh" }
+	local missing = {}
+	for _, name in wanted do
+		if not seen[name] then
+			table.insert(missing, name)
+		end
+	end
+	check("the views emit each act of the agents view", #missing == 0, table.concat(missing, ","))
+	local tern_names = { open = true, toggle = true, zoom = true, undo = true, action = true, select = true, activate = true, change = true, focus = true, edit = true }
+	local reserved = {}
+	for name in seen do
+		if tern_names[name] then
+			table.insert(reserved, name)
+		end
+	end
+	check("no act uses one of Tern's own event names", #reserved == 0, table.concat(reserved, ","))
+end
+
+-- Interface labels are lowercase; agent text keeps its case.
+do
+	local known = {}
+	local function know(value)
+		if type(value) == "string" and value ~= "" then
+			table.insert(known, value)
+		end
+	end
+	local detail_text = LONG
+	know(detail_text)
+	-- Proper names keep their capital (C9): the plan's copy says "the Mac".
+	know("Mac")
+	for _, agent in sample.list.agents do
+		know(agent.title)
+		know(agent.tag)
+		know(agent.project)
+		know(agent.cwd)
+		know(agent.text)
+		if agent.reason then
+			know(agent.reason.need)
+		end
+		if agent.dialog then
+			know(agent.dialog.question)
+			for _, option in agent.dialog.options do
+				know(option)
+			end
+		end
+		if agent.loop then
+			know(agent.loop.partner_title)
+		end
+		if agent.omp then
+			know(agent.omp.version)
+		end
+		if agent.progress then
+			know(agent.progress.current)
+		end
+		if agent.tool then
+			know(agent.tool.name)
+			know(agent.tool.target)
+		end
+	end
+	local quick = { "Continue", "Yes, go ahead" }
+	for _, text in quick do
+		know(text)
+	end
+	for _, text in { "Write the CSS", "Read the sheet", "Check the phone", "Draft reply" } do
+		know(text)
+	end
+	table.sort(known, function(a, b)
+		return #a > #b
+	end)
+	local function strip(text)
+		for _, value in known do
+			local at = string.find(text, value, 1, true)
+			while at ~= nil do
+				text = string.sub(text, 1, at - 1) .. string.sub(text, at + #value)
+				at = string.find(text, value, 1, true)
+			end
+		end
+		return text
+	end
+
+	local offenders = {}
+	local function scan(root)
+		Fake.walk(root, function(n)
+			local p = n.p
+			if n.k == "kbd" then
+				for _, key in p.keys do
+					if string.find(key, "%u") ~= nil and not (p.role == "key-upper" and key == "X") then
+						table.insert(offenders, "cap " .. key)
+					end
+				end
+				if p.role == "key-upper" and not (#p.keys == 1 and p.keys[1] == "X") then
+					table.insert(offenders, "role on " .. table.concat(p.keys, "+"))
+				end
+				return
+			end
+			if n.k == "md" then
+				return
+			end
+			for _, field in { p.text or false, p.title or false, p.placeholder or false, (p.attrs and p.attrs["aria-label"]) or false } do
+				if type(field) == "string" and string.find(strip(field), "%u") ~= nil then
+					table.insert(offenders, field)
+				end
+			end
+		end)
+	end
+
+	local variants = { ctx_of(), ctx_of({ stale = true }), ctx_of({ list = false }) }
+	local failed = ctx_of()
+	failed.list.facts.error = "gateway timed out"
+	table.insert(variants, failed)
+	local flows = { "sending", "queued", "confirming", "sent", "not_sent", "unconfirmed" }
+	for _, agent in sample.list.agents do
+		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, editing = agent.pane, detail = { pane = agent.pane, text = detail_text, cut = true, unavailable = false, pending = false, tasks = { { text = "Write the CSS", status = "in_progress" }, { text = "Read the sheet", status = "completed" } }, tools = { { name = "bash", target = "ls" } } } })
+		local draft = Reply.draft(ctx.ui, agent, NOW)
+		Reply.quick(draft, "Continue", quick)
+		draft.state = "sent"
+		draft.last_sent = "Continue"
+		table.insert(variants, ctx)
+	end
+	for _, state in flows do
+		local ctx = ctx_of({ open = 101 })
+		local draft = Reply.draft(ctx.ui, by_pane(ctx.list, 101), NOW)
+		Reply.quick(draft, "Continue", quick)
+		draft.state = state
+		draft.detail = if state == "not_sent" then "not sent: the agent changed" elseif state == "unconfirmed" then "delivery not confirmed" else nil
+		table.insert(variants, ctx)
+	end
+	local settings_quick = ctx_of({ open = 101, settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = quick } })
+	table.insert(variants, settings_quick)
+	local calm = ctx_of()
+	calm.list.agents = {}
+	table.insert(variants, calm)
+	for _, ctx in variants do
+		scan(app_of(ctx))
+	end
+	check("interface labels have no capitals outside agent text and the X cap", #offenders == 0, table.concat(offenders, " | "))
+end
+
+if failures > 0 then
+	error(failures .. " checks failed")
+end
+print("all checks passed")

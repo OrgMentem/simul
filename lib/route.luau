@@ -1,0 +1,497 @@
+--!strict
+-- Key routing for the roster block, pure (no `tern`): roster.luau, the dock and
+-- the keys sheet all ask it, so the KEYS table's `when` decides everything.
+--
+-- Input order (plan 3.9): the open sheet, then the focused editor, then the ⌥
+-- quick-reply chords, then the current view. `Route.key` returns the command
+-- the block runs, or nil when the key is not the block's: the block's `key`
+-- hook then returns false, so the chord goes back to Tern. A plain key that a
+-- sheet or an editor owns but does nothing with is `none` (consumed).
+
+local C = require("./contracts")
+local Keys = require("./keys")
+local Model = require("./model")
+
+local Route = {}
+
+-- `act` names a block action (a KEYS `act`, or one of the step and sheet acts
+-- below); `n` is a direction or a number, `key` the key an editor field gets.
+export type Command = { act: string, value: string?, n: number?, key: any? }
+
+-- The new-agent sheet's two text fields (lib/textedit.luau buffers).
+export type Form = { path: any, prompt: any }
+
+-- What a sheet holds beyond the frozen Contracts.Sheet. All optional; the
+-- block and lib/v_sheets.luau read and write them through `Route.extra`.
+--   field     the text field with the focus: "quick" (settings), "path" or
+--             "prompt" (new agent); nil: no field (the rows have the cursor)
+--   edit      the buffer of the quick reply being edited
+--   form      the new-agent sheet's fields
+--   identity  what the block saw of the agent a confirmation names
+--   title     that agent's title (a fallback when it has left the list)
+export type Extra = { field: string?, edit: any?, form: Form?, identity: C.Identity?, title: string? }
+
+-- What a confirmed sheet asks the window to do (the block adds id, gen, at).
+export type Outcome = { act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }? }
+
+-- The state routing needs, taken from the view context.
+export type State = {
+	view: C.View,
+	sheet: C.SheetKind?,
+	cancel: boolean, -- the open confirmation is on Cancel
+	field: string?,
+	editing: boolean,
+	card: boolean, -- an agent is selected
+	open: boolean, -- a card is open
+	needs: boolean,
+	can_send: boolean,
+	working: boolean,
+	parked: boolean,
+	outdated: boolean, -- some agent runs an older omp
+	draft: boolean, -- the draft of the agent in focus has text and is not on its way
+}
+
+local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true }
+
+-- Draft states in which a send is on its way (lib/reply.luau).
+local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+
+-- ⌥1..⌥4 type these characters on a Mac layout when Tern sends them as text
+-- (the same table as lib/reply.luau, which keeps its copy private).
+local OPTION_DIGIT: { [string]: number } = { ["¡"] = 1, ["™"] = 2, ["£"] = 3, ["¢"] = 4 }
+
+-- What the editor itself does with a chord (lib/textedit.luau): every other
+-- ⌘, ⌥ or ⌃ chord is not the editor's and goes back to Tern.
+local EDIT_CTRL: { [string]: boolean } = { b = true, f = true, a = true, e = true, p = true, n = true, h = true, d = true, w = true, u = true, k = true }
+local EDIT_META: { [string]: boolean } = {
+	enter = true, a = true, x = true, z = true, y = true,
+	left = true, right = true, up = true, down = true, backspace = true, delete = true,
+}
+local EDIT_ALT: { [string]: boolean } = {
+	left = true, right = true, up = true, down = true, b = true, f = true, backspace = true, delete = true,
+}
+
+-- Selection ------------------------------------------------------------------
+
+-- The pane in focus: the agents view's cursor in the cursor lane, or the
+-- projects view's own cursor.
+function Route.selected_pane(ui: C.Ui): number?
+	if ui.view == "projects" then
+		return ui.cursor.projects
+	end
+	return ui.cursor[ui.lane]
+end
+
+local function find(list: C.List?, pane: number?): C.Agent?
+	if list == nil or pane == nil then
+		return nil
+	end
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	return nil
+end
+
+function Route.selected(ctx: C.ViewCtx): C.Agent?
+	return find(ctx.list, Route.selected_pane(ctx.ui))
+end
+
+-- The agents a restart review lists: idle ones on an older omp.
+function Route.restartable(list: C.List?): { C.Agent }
+	local out: { C.Agent } = {}
+	if list == nil then
+		return out
+	end
+	for _, agent in list.agents do
+		if agent.omp ~= nil and agent.omp.outdated and Model.can_send(agent) then
+			table.insert(out, agent)
+		end
+	end
+	return out
+end
+
+local function blank(text: string): boolean
+	return string.find(text, "%S") == nil
+end
+
+-- A sheet's extra fields (see Extra).
+function Route.extra(sheet: C.Sheet): Extra
+	return sheet :: any
+end
+
+function Route.state(ctx: C.ViewCtx): State
+	local ui = ctx.ui
+	local sheet = ui.sheet
+	local agent = Route.selected(ctx)
+	-- While an editor has the focus, its draft is the one that counts.
+	local focus = find(ctx.list, ui.editing) or agent
+	local draft = if focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
+	return {
+		view = ui.view,
+		sheet = if sheet ~= nil then sheet.kind else nil,
+		cancel = sheet ~= nil and sheet.cancel,
+		field = if sheet ~= nil then Route.extra(sheet).field else nil,
+		editing = ui.editing ~= nil,
+		card = agent ~= nil,
+		open = ui.open ~= nil,
+		needs = agent ~= nil and agent.lane == "needs",
+		can_send = agent ~= nil and Model.can_send(agent),
+		working = agent ~= nil and agent.state == "working",
+		parked = agent ~= nil and agent.state == "parked",
+		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
+		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
+	}
+end
+
+-- Which KEYS rows apply ----------------------------------------------------------
+
+-- Whether a `when` of lib/keys.luau holds.
+function Route.holds(state: State, when: string?): boolean
+	if when == nil or when == "always" then
+		return true
+	elseif when == "card" then
+		return state.card
+	elseif when == "open" then
+		return state.open
+	elseif when == "needs" then
+		return state.needs
+	elseif when == "can-send" then
+		return state.can_send
+	elseif when == "draft" then
+		return state.draft
+	elseif when == "working" then
+		return state.working
+	elseif when == "parked" then
+		return state.parked
+	elseif when == "outdated" then
+		return state.outdated
+	end
+	local kind = string.match(when, "^sheet:(.+)$")
+	if kind == nil or state.sheet == nil then
+		return false
+	end
+	if kind == "confirm" then
+		return CONFIRM[state.sheet] == true
+	end
+	return kind == state.sheet
+end
+
+-- The rows valid in the focus, in the input order: the open sheet's keys, else
+-- the editor's, else both views' keys and the current view's. With `behind`,
+-- an open sheet is ignored (the keys sheet marks the rows of the view under
+-- it). `send` also shows while a draft has text and no editor has the focus.
+function Route.rows(state: State, behind: boolean?): { Keys.Key }
+	local out: { Keys.Key } = {}
+	local sheet = if behind == true then nil else state.sheet
+	for _, row in Keys do
+		local scope = row.scope
+		local include = false
+		if sheet ~= nil then
+			include = row.when ~= nil and string.sub(row.when, 1, 6) == "sheet:"
+		elseif state.editing then
+			include = scope == "editor"
+		else
+			include = scope == "views" or scope == state.view
+				or (scope == "editor" and row.act == "send" and state.can_send)
+		end
+		if include and Route.holds(state, row.when) then
+			table.insert(out, row)
+		end
+	end
+	return out
+end
+
+-- Whether a view act is valid in the focus: some row of both views' scopes or
+-- the current view's with that `act` has a `when` that holds.
+local function allowed(state: State, act: string): boolean
+	for _, row in Keys do
+		if row.act == act and (row.scope == "views" or row.scope == state.view) and Route.holds(state, row.when) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Keys ----------------------------------------------------------------------------
+
+local function plain(key: any): boolean
+	return key.ctrl ~= true and key.alt ~= true and key.meta ~= true
+end
+
+-- The key as one string: its text when it types any ("X" for shift+x), else
+-- its name.
+local function char(key: any): string?
+	local text = key.text
+	local k = if type(text) == "string" and text ~= "" then text else key.name
+	if type(k) ~= "string" then
+		return nil
+	end
+	if key.shift == true and #k == 1 then
+		k = string.upper(k)
+	end
+	return k
+end
+
+local function is_escape(key: any): boolean
+	return plain(key) and (key.name == "escape" or key.name == "esc")
+end
+
+-- The quick reply a key asks for (⌥1..⌥4), or nil.
+local function quick_number(key: any): number?
+	local text = key.text
+	if type(text) == "string" and OPTION_DIGIT[text] ~= nil then
+		return OPTION_DIGIT[text]
+	end
+	if key.alt == true and key.meta ~= true and key.ctrl ~= true then
+		local n = tonumber(key.name)
+		if n ~= nil and n >= 1 and n <= C.LIMIT.quick and n == math.floor(n) then
+			return n
+		end
+	end
+	return nil
+end
+
+-- Whether a text field takes the key (typing, moving, deleting, pasting, and
+-- the chords lib/textedit.luau and lib/reply.luau know). Any other chord is
+-- not the field's.
+local function editor_owns(key: any): boolean
+	local name = key.name
+	if name == "paste" then
+		return true
+	end
+	local ctrl, alt, meta = key.ctrl == true, key.alt == true, key.meta == true
+	if not (ctrl or alt or meta) then
+		return true
+	elseif ctrl and not alt and not meta then
+		return EDIT_CTRL[name] == true
+	elseif meta and not alt and not ctrl then
+		return EDIT_META[name] == true
+	elseif alt and not meta and not ctrl then
+		if quick_number(key) ~= nil or EDIT_ALT[name] == true then
+			return true
+		end
+		-- An Option character types its text.
+		return type(key.text) == "string" and key.text ~= "" and key.text ~= name
+	end
+	return false
+end
+
+local function none(): Command
+	return { act = "none" }
+end
+
+local function sheet_key(state: State, key: any): Command?
+	local kind: string = state.sheet or ""
+	local name = key.name
+	local k = char(key)
+	local is_plain = plain(key)
+	if is_escape(key) then
+		return { act = "sheet-cancel" }
+	end
+	if kind == "new" then
+		if key.meta == true and key.ctrl ~= true and key.alt ~= true and name == "enter" then
+			return { act = "sheet-confirm" }
+		end
+		if is_plain and name == "tab" then
+			return { act = "sheet-field", n = if key.shift == true then -1 else 1 }
+		end
+		if state.field ~= nil then
+			if editor_owns(key) then
+				return { act = "field-key", key = key }
+			end
+			return nil
+		end
+	elseif kind == "settings" then
+		if state.field ~= nil then
+			if editor_owns(key) then
+				return { act = "field-key", key = key }
+			end
+			return nil
+		end
+		if is_plain and k == "," then
+			return { act = "sheet-cancel" }
+		end
+	elseif kind == "keys" then
+		if is_plain and k == "?" then
+			return { act = "sheet-cancel" }
+		end
+		return if is_plain then none() else nil
+	else
+		-- A confirmation: ⇥ ← → switch between Cancel and the confirm button.
+		if not is_plain then
+			return nil
+		end
+		if name == "tab" or name == "left" or name == "right" then
+			return { act = "sheet-toggle" }
+		elseif name == "enter" then
+			return { act = "sheet-confirm" }
+		end
+		return none()
+	end
+	-- The settings rows and the new-agent sheet's project rows have a cursor.
+	if not is_plain then
+		return nil
+	end
+	if name == "down" or k == "j" then
+		return { act = "sheet-move", n = 1 }
+	elseif name == "up" or k == "k" then
+		return { act = "sheet-move", n = -1 }
+	elseif name == "enter" then
+		return { act = "sheet-change" }
+	end
+	return none()
+end
+
+local function editor_key(state: State, key: any): Command?
+	if is_escape(key) then
+		return { act = "leave-editor" }
+	end
+	if key.name == "enter" and key.meta == true and key.ctrl ~= true and key.alt ~= true then
+		-- Only ⌘⏎ sends, and only a draft with text that is not on its way.
+		return if state.draft then { act = "send" } else none()
+	end
+	if editor_owns(key) then
+		return { act = "edit", key = key }
+	end
+	return nil
+end
+
+local function view_key(state: State, key: any): Command?
+	if not plain(key) then
+		return nil
+	end
+	local name = key.name
+	local k = char(key)
+	local act: string = ""
+	if k == "1" then
+		act = "view-agents"
+	elseif k == "2" then
+		act = "view-projects"
+	elseif k == "," then
+		act = "sheet-settings"
+	elseif k == "?" then
+		act = "sheet-keys"
+	elseif k == "j" or name == "down" then
+		return { act = "step-card", n = 1 }
+	elseif k == "k" or name == "up" then
+		return { act = "step-card", n = -1 }
+	elseif name == "enter" then
+		act = "jump"
+	elseif k == "n" then
+		act = "sheet-new"
+	elseif state.view == "agents" then
+		if k == "h" or name == "left" then
+			return { act = "step-lane", n = -1 }
+		elseif k == "l" or name == "right" then
+			return { act = "step-lane", n = 1 }
+		elseif name == "tab" then
+			act = "reply"
+		elseif k == "x" then
+			act = "dismiss"
+		elseif k == "b" then
+			act = "unpark"
+		elseif k == "i" then
+			act = "sheet-interrupt"
+		elseif k == "X" then
+			act = "sheet-close"
+		elseif k == "r" then
+			act = "sheet-restart"
+		elseif name == "escape" or name == "esc" then
+			act = "close-card"
+		end
+	end
+	if act ~= "" and allowed(state, act) then
+		return { act = act }
+	end
+	return nil
+end
+
+-- The command for a key, or nil when the key is not the block's.
+function Route.key(state: State, key: any): Command?
+	if type(key.name) ~= "string" then
+		return nil
+	end
+	if state.sheet ~= nil then
+		return sheet_key(state, key)
+	end
+	if state.editing then
+		return editor_key(state, key)
+	end
+	local n = quick_number(key)
+	if n ~= nil then
+		if state.view == "agents" and Route.holds(state, "can-send") then
+			return { act = "quick", n = n }
+		end
+		return nil
+	end
+	return view_key(state, key)
+end
+
+-- Sheets ----------------------------------------------------------------------------
+
+-- A newly opened sheet. A confirmation starts on Cancel, always.
+function Route.sheet(kind: C.SheetKind, pane: number?): C.Sheet
+	return { kind = kind, pane = pane, sel = 1, cancel = true }
+end
+
+function Route.confirmation(kind: C.SheetKind): boolean
+	return CONFIRM[kind] == true
+end
+
+-- ⇥ ← → on a confirmation: Cancel or the confirm button.
+function Route.toggle(sheet: C.Sheet)
+	if CONFIRM[sheet.kind] then
+		sheet.cancel = not sheet.cancel
+	end
+end
+
+-- The row cursor, kept inside the rows.
+function Route.move(sheet: C.Sheet, step: number, rows: number)
+	sheet.sel = math.clamp(sheet.sel + step, 1, math.max(1, rows))
+end
+
+-- What the confirm button of a sheet asks for. nil: a confirmation on Cancel
+-- (nothing is asked), a sheet that has nothing to confirm, or a form that is
+-- not ready. A confirmed sheet asks for exactly one action.
+function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
+	local extra = Route.extra(sheet)
+	if CONFIRM[sheet.kind] and sheet.cancel then
+		return nil
+	end
+	if sheet.kind == "close" then
+		if sheet.pane == nil or extra.identity == nil then
+			return nil
+		end
+		return { act = "close", pane = sheet.pane, identity = extra.identity }
+	elseif sheet.kind == "interrupt" then
+		if sheet.pane == nil or extra.identity == nil then
+			return nil
+		end
+		return { act = "interrupt", pane = sheet.pane, identity = extra.identity }
+	elseif sheet.kind == "restart" then
+		local panes: { number } = {}
+		for _, agent in Route.restartable(list) do
+			table.insert(panes, agent.pane)
+		end
+		if #panes == 0 then
+			return nil
+		end
+		return { act = "restart", payload = { panes = panes } }
+	elseif sheet.kind == "new" then
+		local form = extra.form
+		if form == nil then
+			return nil
+		end
+		local cwd = string.match(form.path.text, "^%s*(.-)%s*$") :: string
+		local prompt = string.match(form.prompt.text, "^%s*(.-)%s*$") :: string
+		if cwd == "" or prompt == "" then
+			return nil
+		end
+		return { act = "start", payload = { cwd = cwd, prompt = prompt } }
+	end
+	return nil
+end
+
+return Route

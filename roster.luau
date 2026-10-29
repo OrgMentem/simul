@@ -1,388 +1,97 @@
 --!strict
--- Agent Radar's roster block, host side. The window half builds the roster
--- (only a window can list the agents) and stores it in `tern.kv` (`roster`);
--- this block draws it and hands its clicks back (`roster_action`). Tern calls
--- the block's `view` and the block re-renders through its own `cx`, so a
--- window never has to address this block.
+-- Agent Radar's roster block, host half (it shares the host VM, so it reads the
+-- transcript facts the host holds in memory). The window half lists the agents
+-- and acts; this block draws and owns the UI state: view, lane, cursor, the open
+-- card, drafts, the open sheet, pending receipts and the full-text request. The
+-- Mac and the phone views of one block share that state; two blocks are
+-- independent.
 --
--- `roster_blocks` lists the pane id of each open roster, so a window
--- publishes the roster only while one is open and can go to it in any session.
+-- Data comes through `tern.kv`, one writer per key (lib/contracts.luau):
+--   roster_v2:<pane>      the list (the roster's home window writes it)
+--   roster_out_v2:<pane>  the outbox of actions (this block writes it)
+--   roster_ack_v2:<pane>  the acks (the home window writes them)
+--   settings              the shared settings (the window writes them)
+--   roster_blocks         the open roster panes (this half writes it)
+--
+-- A 250 ms timer reads those keys and renders only when something visible
+-- changed: a new list revision, an ack, the settings, an expired notice, the
+-- list going stale, or the next minute (ages and cache clocks). Keys and clicks
+-- render themselves. Key routing is lib/route.luau (pure); the views are
+-- lib/v_*.luau, built only through lib/ui.luau.
 
-local ROSTER_KEY = "roster"
-local BLOCKS_KEY = "roster_blocks"
-local ACTION_KEY = "roster_action"
-local TITLE = "Agent Radar"
--- How often the block looks for a new roster from the window, in milliseconds.
+local C = require("./lib/contracts")
+local Dock = require("./lib/v_dock")
+local Lanes = require("./lib/v_lanes")
+local Model = require("./lib/model")
+local Projects = require("./lib/v_projects")
+local Reply = require("./lib/reply")
+local Route = require("./lib/route")
+local Sheets = require("./lib/v_sheets")
+local TextEdit = require("./lib/textedit")
+local Top = require("./lib/v_top")
+local Transcript = require("./lib/transcript")
+local U = require("./lib/ui")
+local fixture = require("./prototype/fixture")
+local radar = require("./radar")
+
+-- How often the block looks for news, in milliseconds.
 local LOOK_MS = 250
+-- A reveal or a focus goes out after the render that follows the handler.
+local FRAME_MS = 30
+-- How long a notice stays in the dock, in seconds.
+local NOTICE_S = 4
+-- How long a settings change shows before the window's value must agree.
+local PENDING_S = 10
+-- The pane list is read this often (every Nth tick).
+local PANES_EVERY = 8
+local SETTINGS_KEY = "settings"
+local SETTINGS_OPEN_KEY = "settings_open"
+local TITLE = "Agent Radar"
 
-type Roster = { cx: BlockCx, cursor: string?, modal: string?, ready: { any }, cancel: boolean, sel: number? }
+local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
+local LANE_SET: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
+
+-- Acks after which a record has nothing more to say (the window deletes its
+-- ack once the record leaves the outbox).
+local FINAL: { [string]: boolean } = {
+	done = true, refused = true, failed = true, sent = true, not_sent = true, not_delivered = true, unconfirmed = true,
+}
+
+-- Acts that keep a focused editor: a click on anything else leaves it first.
+local KEEPS_EDITOR: { [string]: boolean } = { send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true }
+
+type Frame = { reveals: { string }, focus: string? }
+
+type Roster = {
+	cx: BlockCx,
+	pane: number,
+	seq: number, -- creation order: the first LIMIT.roster_blocks are served
+	excess: boolean,
+	ui: C.Ui,
+	list: C.List?,
+	list_key: string?, -- "<gen>:<rev>" of the list last read
+	started: boolean, -- the first list was handled
+	order: { [string]: { number } }, -- lane -> panes in display order
+	settings: C.Settings,
+	settings_sig: string,
+	settings_open: string?,
+	pending: { [string]: { value: any, expires: number } },
+	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
+	outbox: { C.Action },
+	stale: boolean,
+	minute: number,
+	frame: Frame,
+	frame_timer: any,
+	armed: { [number]: string }, -- pane -> the text whose resend was warned about
+	failed_full: { pane: number, since: number }?,
+	full_since: number?,
+}
 
 local rosters: { [number]: Roster } = {}
--- The roster the windows stored last, and its stamp.
-local data: any = nil
-local data_at: number? = nil
+local next_seq = 0
 local blocks_published = ""
+local ticks = 0
 local warned: { [string]: boolean } = {}
-
--- One source for the dock hints, the keys sheet and the README keys table.
--- Each entry is { scope, keys, action, optional tap command }.
-local KEYS = {
-	{ "Global", "alt+cmd+j", "Next agent needing you", "next-attention" },
-	{ "Global", "ctrl+alt+cmd+j", "Agent needing you most", "attention-head" },
-	{ "Global", "ctrl+alt+cmd+k", "Previous agent in the queue", "prev-attention" },
-	{ "Global", "ctrl+alt+cmd+h", "Recently focused agent", "previous-agent" },
-	{ "Global", "ctrl+alt+cmd+m", "Show the roster", "open" },
-	{ "Global", "ctrl+alt+cmd+1", "Jump to marker 1", "marker-1" },
-	{ "Global", "ctrl+alt+cmd+2", "Jump to marker 2", "marker-2" },
-	{ "Global", "ctrl+alt+cmd+3", "Jump to marker 3", "marker-3" },
-	{ "Global", "ctrl+alt+cmd+4", "Jump to marker 4", "marker-4" },
-	{ "Global", "ctrl+alt+cmd+5", "Jump to marker 5", "marker-5" },
-	{ "Global", "ctrl+alt+cmd+n", "Dismiss the focused agent", "dismiss" },
-	{ "Global", "alt+cmd+shift+j", "Back to the pane before the jump", "back" },
-	{ "Roster", "↑↓ / j k", "Move to the next or previous agent" },
-	{ "Roster", "enter", "Open the selected agent" },
-	{ "Roster", "r", "Review idle agents to restart" },
-	{ "Roster", ",", "Settings" },
-	{ "Roster", "?", "Keys" },
-	{ "Settings sheet", "↑↓", "Choose a row" },
-	{ "Settings sheet", "enter", "Change the setting" },
-	{ "Settings sheet", "esc", "Close" },
-	{ "Restart sheet", "tab / ← / →", "Select Cancel or Restart (starts on Cancel)" },
-	{ "Restart sheet", "enter", "Restart the listed idle agents" },
-	{ "Restart sheet", "space", "Activate the selected button (starts on Cancel)" },
-	{ "Restart sheet", "esc", "Close without restarting" },
-	{ "Keys sheet", "esc", "Close" },
-}
-
--- The settings rows of the settings sheet: the shared values arrive in the
--- roster (`settings`), the labels and hints live here with the sheet.
-local SETTINGS_FIELDS = {
-	{ name = "toast_waiting", label = "Toast when an agent waits for input", hint = "Names the agent and its project. Never for the pane you are looking at.", default = true },
-	{ name = "toast_finished", label = "Toast when an agent finishes or fails a turn", hint = "Only when Tern did not announce the turn itself.", default = true },
-	{ name = "show_idle", label = "Show the idle count in the status line", hint = "Working and waiting counts always show while an agent is open.", default = true },
-	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays with each notice: Glass on macOS, pw-play or paplay on Linux. One window plays it.", default = false },
-	{ name = "export", label = "Write attention.json for the SketchyBar item and the hotkey", hint = "One window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it.", default = false },
-}
-
-local function send(act: string, value: string?)
-	local ok, prev = pcall(tern.kv.get, ACTION_KEY)
-	local n = if ok and type(prev) == "table" and type(prev.n) == "number" then prev.n + 1 else 1
-	tern.kv.set(ACTION_KEY, { n = n, act = act, value = value or "", at = os.time() })
-end
-
-local function items(): { any }
-	return if type(data) == "table" and type(data.items) == "table" then data.items else {}
-end
-
-local function ready(): { any }
-	return if type(data) == "table" and type(data.ready) == "table" then data.ready else {}
-end
-
-local function selected(roster: Roster): number
-	local rows = items()
-	if #rows == 0 then return 1 end
-	for i, item in rows do
-		if item.id == roster.cursor then return i end
-	end
-	roster.cursor = if rows[1] then rows[1].id else nil
-	return 1
-end
-
-local function open_restart(roster: Roster)
-	roster.ready = {}
-	for _, agent in ready() do table.insert(roster.ready, table.clone(agent)) end
-	roster.modal, roster.cancel = "restart", true
-end
-
-local function confirm(roster: Roster)
-	local ids = {}
-	for _, agent in roster.ready do table.insert(ids, agent.id) end
-	send("restart-confirm", tern.json.encode(ids))
-	roster.modal = nil
-end
-
--- Closes the open sheet. A settings sheet also clears the shared request that
--- opened it, so it stays closed.
-local function close_modal(roster: Roster)
-	if roster.modal == "settings" then send("mode", "agents") end
-	roster.modal, roster.sel = nil, nil
-end
-
-local function toggle_setting(roster: Roster)
-	local field = SETTINGS_FIELDS[roster.sel or 1]
-	if field then send("set", field.name) end
-end
-
--- Opens the selected roster row: the same action a click on it sends.
-local function open_selected(roster: Roster)
-	local item = items()[selected(roster)]
-	if item then
-		local act, value = string.match(item.action, "^([^=]+)=(.*)$")
-		if act then send(act, value or "") end
-	end
-end
-
-local function activate(roster: Roster, act: string, value: string?)
-	if act == "keys" then roster.modal, roster.cancel = "keys", true
-	elseif act == "close" then close_modal(roster)
-	elseif act == "sheet" then return
-	elseif act == "restart" or act == "restart=all" then open_restart(roster)
-	elseif act == "confirm" then confirm(roster)
-	elseif act == "restart-choice" then
-		if roster.modal == "restart" then roster.cancel = not roster.cancel end
-	elseif act == "space-btn" then
-		if roster.modal == "restart" then
-			if roster.cancel then close_modal(roster) else confirm(roster) end
-		end
-	elseif act == "row-open" then
-		if roster.modal == nil then open_selected(roster) end
-	elseif act == "set-up" then
-		if roster.modal == "settings" then roster.sel = math.max(1, (roster.sel or 1) - 1) end
-	elseif act == "set-down" then
-		if roster.modal == "settings" then roster.sel = math.min(#SETTINGS_FIELDS, (roster.sel or 1) + 1) end
-	elseif act == "set-toggle" then
-		if roster.modal == "settings" then toggle_setting(roster) end
-	elseif act == "settings" then send("mode", "settings")
-	elseif act == "command" then close_modal(roster); send(act, value)
-	elseif act == "set" then
-		for i, field in SETTINGS_FIELDS do
-			if field.name == value then roster.sel = i end
-		end
-		send(act, value or "")
-	elseif act == "refresh" or act == "mode" then send(act, value or "")
-	elseif roster.modal == nil then
-		for _, item in items() do
-			if item.action == act .. "=" .. (value or "") then roster.cursor = item.id end
-		end
-		send(act, value)
-	end
-end
-
-local function div(class: string, children: { Node }, props: any?): Node
-	local p = props or {}
-	p.class = class
-	return tern.ui.el("div", p, children)
-end
-
-local function span(class: string, text: string): Node
-	return tern.ui.el("span", { class = class, text = text })
-end
-
--- Keep shifted letters uppercase without a separate Shift cap.
-local function keycap(keys: { string }): Node
-	if #keys == 1 and string.find(keys[1], "+", 1, true) then
-		keys = string.split(keys[1], "+")
-	end
-	local shift = table.find(keys, "shift")
-	local letter: number? = nil
-	for i, key in keys do
-		if string.match(key, "^[a-zA-Z]$") then letter = i end
-	end
-	if shift and letter then
-		keys = table.clone(keys)
-		keys[letter] = string.upper(keys[letter])
-		table.remove(keys, shift)
-		return tern.ui.node("kbd", { keys = keys, role = "key-upper" })
-	end
-	return tern.ui.node("kbd", { keys = keys })
-end
-
-local function button(label: string, action: string, focus: boolean, primary: boolean): Node
-	return tern.ui.el("button", {
-		class = "ar-button" .. (if primary then " is-primary" else "") .. (if focus then " is-cursor" else ""),
-		actions = { click = action },
-	}, { tern.ui.text({ tern.ui.span(label) }), keycap({ if primary then "enter" else "esc" }) })
-end
-
-local function setting_row(roster: Roster, field: any, i: number, on: boolean): Node
-	local mark: Node = if on == field.default
-		then tern.ui.text({ tern.ui.span("(default)", "muted") })
-		else span("ar-set-pad", "")
-	return tern.ui.el("div", {
-		key = "s-" .. field.name,
-		class = "ar-set" .. (if (roster.sel or 1) == i then " is-cur" else ""),
-		role = "agent-radar.setting",
-		actions = { click = "set=" .. field.name },
-	}, {
-		div("ar-set-b", {
-			span("ar-set-l", field.label),
-			span("ar-set-h", field.hint),
-		}, { key = "b" }),
-		div("ar-set-r", {
-			tern.ui.badge(if on then "On" else "Off", if on then "accent" else "neutral"),
-			mark,
-		}, { key = "r" }),
-	})
-end
-
--- A single-key hint is one tappable verb; cursor-only hints hide on phones.
-local function hint(keys: { string }, label: string, act: string): Node
-	local cursor = #keys > 1 or act == "restart-choice" or act == "space-btn" or act == "set-up" or act == "set-down"
-	local extra = if act == "settings" or act == "keys" then " is-utility" else ""
-	return tern.ui.el("button", {
-		class = "ar-hint " .. (if cursor then "is-multi" else "is-tap") .. extra .. " ar-hint-" .. act,
-		key = "h-" .. act, actions = { click = act },
-	}, {
-		div("ar-hint-key", { keycap(keys) }, {}),
-		tern.ui.text({ tern.ui.span(label, "muted") }),
-	})
-end
-
--- The dock: one line of summary on the left, and the keys that work in the
--- current focus on the right. Every chip does what its key does.
-local function dock(roster: Roster): Node
-	-- An older window still publishes the dock tree itself; draw that.
-	if type(data) == "table" and type(data.summary) ~= "string" and type(data.dock) == "table" then
-		return tern.ui.col({ data.dock })
-	end
-	local left: Node
-	local err = if type(data) == "table" and type(data.err) == "string" and data.err ~= "" then data.err else nil
-	if err then
-		-- The rows above are from the last poll that worked.
-		left = div("ar-dock-summary", {
-			tern.ui.node("icon", { name = "warn", tone = "error" }),
-			tern.ui.text({ tern.ui.span("Not updating: " .. err, "error") }),
-		}, {})
-	else
-		local summary = if type(data) == "table" and type(data.summary) == "string" then data.summary else ""
-		local synced = if type(data) == "table" and type(data.synced) == "number" then " · synced " .. os.date("%H:%M", data.synced) else ""
-		local text = if #items() > 0 then summary .. synced else "No agents are running"
-		left = div("ar-dock-summary", { tern.ui.text({ tern.ui.span(text, "muted") }) }, {})
-	end
-	local hints: { Node } = {}
-	if err then table.insert(hints, hint({ "refresh" }, "retry", "refresh")) end
-	if roster.modal == "settings" then
-		table.insert(hints, hint({ "↑" }, "previous row", "set-up"))
-		table.insert(hints, hint({ "↓" }, "next row", "set-down"))
-		table.insert(hints, hint({ "enter" }, "change", "set-toggle"))
-		table.insert(hints, hint({ "esc" }, "close", "close"))
-	elseif roster.modal == "keys" then
-		table.insert(hints, hint({ "esc" }, "close", "close"))
-	elseif roster.modal == "restart" then
-		table.insert(hints, hint({ "tab" }, "choose", "restart-choice"))
-		table.insert(hints, hint({ "enter" }, "restart", "confirm"))
-		table.insert(hints, hint({ "space" }, "activate", "space-btn"))
-		table.insert(hints, hint({ "esc" }, "cancel", "close"))
-	else
-		if #items() > 0 then
-			table.insert(hints, hint({ "enter" }, "open", "row-open"))
-		end
-		if #ready() > 0 then
-			table.insert(hints, hint({ "r" }, "restart", "restart"))
-		end
-		table.insert(hints, hint({ "," }, "settings", "settings"))
-		table.insert(hints, hint({ "?" }, "actions", "keys"))
-	end
-	return div("ar-dock" .. (if err then " is-error" else ""), { left, div("ar-fill", {}, {}), div("ar-hints", hints, {}) }, {})
-end
-
-local function sheet_head(icon: string, title: string, sub: string): Node
-	return div("ar-sheet-h", {
-		tern.ui.node("icon", { name = icon }),
-		tern.ui.node("col", { gap = "none" }, {
-			tern.ui.text({ tern.ui.span(title, "strong") }),
-			tern.ui.text({ tern.ui.span(sub, "muted") }),
-		}),
-	}, {})
-end
-
-local function sheet_foot(buttons: { Node }, note: string?): Node
-	local kids = table.clone(buttons)
-	if note then table.insert(kids, tern.ui.text({ tern.ui.span(note, "muted") })) end
-	return div("ar-sheet-footer", kids, {})
-end
-
-local function keys_sheet(): Node
-	local groups: { string } = {}
-	local seen: { [string]: boolean } = {}
-	for _, entry in KEYS do
-		if not seen[entry[1]] then
-			seen[entry[1]] = true
-			table.insert(groups, entry[1])
-		end
-	end
-	local body: { Node } = {}
-	for _, scope in groups do
-		table.insert(body, tern.ui.node("rule", { key = "k-" .. scope, label = scope }))
-		for _, entry in KEYS do
-			if entry[1] == scope then
-				table.insert(body, div("ar-key-row" .. (if entry[4] then " is-action" else ""), {
-					keycap({ entry[2] }),
-					tern.ui.text({ tern.ui.span(entry[3]) }),
-				}, if entry[4] then { actions = { click = "command=" .. entry[4] } } else {}))
-			end
-		end
-	end
-	return tern.ui.col({ div("ar-scrim", {
-		div("ar-sheet", {
-			sheet_head("keyboard", "Keys and actions", "Tap a global action. It uses the desktop window's focus."),
-			div("ar-sheet-body", body, {}),
-			sheet_foot({ button("Close", "close", true, false) }, "Global chords shown for macOS; use Ctrl instead of Cmd on other systems."),
-		}, { actions = { click = "sheet" } }),
-	}, { actions = { click = "close" } }) })
-end
-
-local function settings_sheet(roster: Roster): Node
-	local values = if type(data) == "table" and type(data.settings) == "table" then data.settings else {}
-	local rows: { Node } = {}
-	for i, field in SETTINGS_FIELDS do
-		local raw = values[field.name]
-		local on = if type(raw) == "boolean" then raw else field.default
-		table.insert(rows, setting_row(roster, field, i, on))
-	end
-	return tern.ui.col({ div("ar-scrim", {
-		div("ar-sheet", {
-			sheet_head("sliders", "Settings", "Shared by every window. A change applies at the next poll."),
-			div("ar-sheet-body", rows, {}),
-			sheet_foot({ button("Close", "close", true, false) }, "↑↓ choose · enter changes the setting"),
-		}, { actions = { click = "sheet" } }),
-	}, { actions = { click = "close" } }) })
-end
-
-local function restart_sheet(roster: Roster): Node
-	local body: { Node } = {}
-	if #roster.ready == 0 then
-		table.insert(body, tern.ui.text({ tern.ui.span("No idle agents run an older omp right now.") }))
-	else
-		for _, agent in roster.ready do
-			table.insert(body, tern.ui.text({ tern.ui.span(agent.name), tern.ui.span(" · omp " .. agent.version .. " → " .. agent.latest, "muted") }))
-		end
-	end
-	local buttons = { button("Cancel", "close", roster.cancel, false) }
-	if #roster.ready > 0 then table.insert(buttons, button("Restart", "confirm", not roster.cancel, true)) end
-	return tern.ui.col({ div("ar-scrim", {
-		div("ar-sheet", {
-			sheet_head("app-omp", string.format("Restart %d idle agents?", #roster.ready), "Each agent resumes its session in its pane. Working and waiting agents stay unchanged."),
-			div("ar-sheet-body", body, {}),
-			sheet_foot(buttons, nil),
-		}, { actions = { click = "sheet" } }),
-	}, { actions = { click = "close" } }) })
-end
-
-local function sheet(roster: Roster): Node?
-	local content: Node?
-	if roster.modal == "keys" then content = keys_sheet()
-	elseif roster.modal == "settings" then content = settings_sheet(roster)
-	elseif roster.modal == "restart" then content = restart_sheet(roster)
-	end
-	if content == nil then return nil end
-	-- Tern routes modal input to the layer. Keep its dock in that region too.
-	return tern.ui.col({ content, div("ar-layer-dock", { dock(roster) }, {}) })
-end
-
--- Clone only the rendered node tree; shared snapshots never acquire pane-local state.
-local function cursor_tree(node: any, key: string?): any
-	local copy = table.clone(node)
-	if type(node.p) == "table" then
-		copy.p = table.clone(node.p)
-		if key ~= nil and node.p.key == key then copy.p.role = (node.p.role or "") .. " is-cursor" end
-	end
-	if type(node.c) == "table" then
-		copy.c = {}
-		for _, child in node.c do table.insert(copy.c, cursor_tree(child, key)) end
-	end
-	return copy
-end
 
 local function warn_once(key: string, ...: any)
 	if not warned[key] then
@@ -391,18 +100,800 @@ local function warn_once(key: string, ...: any)
 	end
 end
 
--- Stores the open rosters' ids when they changed; closed ones drop out.
+-- Small helpers ----------------------------------------------------------------------
+
+local function find_agent(list: C.List?, pane: number?): C.Agent?
+	if list == nil or pane == nil then
+		return nil
+	end
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	return nil
+end
+
+local function contains(panes: { number }, pane: number): boolean
+	return table.find(panes, pane) ~= nil
+end
+
+local function identity_of(agent: C.Agent): C.Identity
+	return { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+end
+
+local function blank(text: string): boolean
+	return string.find(text, "%S") == nil
+end
+
+local function trim(text: string): string
+	return string.match(text, "^%s*(.-)%s*$") :: string
+end
+
+-- Cuts `text` to `max` characters.
+local function clip(text: string, max: number): string
+	local count = utf8.len(text)
+	if count ~= nil and count > max then
+		return string.sub(text, 1, (utf8.offset(text, max + 1) or (#text + 1)) - 1)
+	end
+	return text
+end
+
+local function notice(roster: Roster, text: string)
+	roster.ui.notice = { text = text, expires = os.time() + NOTICE_S }
+end
+
+local function new_gen(): string
+	return string.format("%x%x", os.time(), math.floor(tern.now()) % 65536)
+end
+
+-- A cursor entry; nil clears it.
+local function set_cursor(ui: C.Ui, key: string, pane: number?)
+	if pane == nil then
+		ui.cursor[key] = nil
+	else
+		ui.cursor[key] = pane
+	end
+end
+
+-- State ------------------------------------------------------------------------------------
+
+local function restore(saved: any, ui: C.Ui)
+	if type(saved) ~= "table" then
+		return
+	end
+	if saved.view == "agents" or saved.view == "projects" then
+		ui.view = saved.view
+	end
+	if type(saved.lane) == "string" and LANE_SET[saved.lane] then
+		ui.lane = saved.lane
+	end
+	if type(saved.cursor) == "table" then
+		for _, lane in LANES do
+			local pane = saved.cursor[lane]
+			if type(pane) == "number" then
+				ui.cursor[lane] = pane
+			end
+		end
+		if type(saved.cursor.projects) == "number" then
+			ui.cursor.projects = saved.cursor.projects
+		end
+	end
+	if type(saved.counter) == "number" and saved.counter >= 1 then
+		ui.counter = math.floor(saved.counter)
+	end
+	if type(saved.drafts) == "table" then
+		for _, raw in saved.drafts do
+			local draft = Reply.restore(raw)
+			if draft ~= nil then
+				ui.drafts[tostring(draft.pane)] = draft
+			end
+		end
+	end
+end
+
+local function lane_orders(list: C.List?): { [string]: { number } }
+	local out: { [string]: { number } } = {}
+	for _, lane in LANES do
+		local panes: { number } = {}
+		if list ~= nil then
+			for _, agent in Model.lane(list, lane) do
+				table.insert(panes, agent.pane)
+			end
+		end
+		out[lane] = panes
+	end
+	return out
+end
+
+-- Settings ---------------------------------------------------------------------------------
+
+-- The settings value from `tern.kv`: the booleans through radar.settings, and
+-- the four quick replies from the raw value (each cut to LIMIT.quick_text; a
+-- blank or missing one falls back to its default).
+local function read_settings(raw: any): C.Settings
+	local base = radar.settings(raw)
+	local given: any = if type(raw) == "table" and type(raw.quick) == "table" then raw.quick else nil
+	local quick: { string } = {}
+	for i = 1, C.LIMIT.quick do
+		local value: any = if given ~= nil then given[i] else nil
+		if type(value) == "string" and not blank(value) then
+			quick[i] = clip(value, C.LIMIT.quick_text)
+		else
+			quick[i] = C.QUICK[i]
+		end
+	end
+	return {
+		toast_waiting = base.toast_waiting,
+		toast_finished = base.toast_finished,
+		show_idle = base.show_idle,
+		sound = base.sound,
+		export = base.export,
+		quick = quick,
+	}
+end
+
+local function settings_sig(s: C.Settings): string
+	return table.concat({
+		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export),
+		table.concat(s.quick, "\0"),
+	}, "|")
+end
+
+local function same_quick(a: { string }, b: any): boolean
+	if type(b) ~= "table" then
+		return false
+	end
+	for i = 1, C.LIMIT.quick do
+		if a[i] ~= b[i] then
+			return false
+		end
+	end
+	return true
+end
+
+-- Reads the shared settings; a change the user just made shows at once and
+-- stays until the window's value agrees (or PENDING_S passes).
+local function sync_settings(roster: Roster, now: number): boolean
+	local ok, raw = pcall(tern.kv.get, SETTINGS_KEY)
+	local effective = read_settings(if ok then raw else nil)
+	local values: any = effective
+	for name, pending in roster.pending do
+		if now >= pending.expires then
+			roster.pending[name] = nil
+		elseif name == "quick" then
+			if same_quick(effective.quick, pending.value) then
+				roster.pending[name] = nil
+			else
+				effective.quick = pending.value
+			end
+		elseif values[name] == pending.value then
+			roster.pending[name] = nil
+		else
+			values[name] = pending.value
+		end
+	end
+	local sig = settings_sig(effective)
+	if sig == roster.settings_sig then
+		return false
+	end
+	roster.settings, roster.settings_sig = effective, sig
+	return true
+end
+
+-- Frame ops: reveal and focus ---------------------------------------------------------------
+
+-- Sent after the render that follows the handler, so the node exists (the
+-- Desk lesson). Reveals use DOT paths of keyed nodes; a slash path does
+-- nothing and still succeeds.
+local function queue_frame(roster: Roster, reveals: { string }?, focus: string?)
+	if reveals ~= nil then
+		for _, path in reveals do
+			if not table.find(roster.frame.reveals, path) then
+				table.insert(roster.frame.reveals, path)
+			end
+		end
+	end
+	if focus ~= nil then
+		roster.frame.focus = focus
+	end
+	if roster.frame_timer ~= nil then
+		return
+	end
+	roster.frame_timer = tern.timer(FRAME_MS, function()
+		roster.frame_timer = nil
+		local ops: { any } = {}
+		for _, path in roster.frame.reveals do
+			table.insert(ops, { "reveal", path, "nearest" })
+		end
+		if roster.frame.focus ~= nil then
+			table.insert(ops, { "focus", roster.frame.focus })
+		end
+		roster.frame = { reveals = {}, focus = nil }
+		if #ops > 0 then
+			pcall(function()
+				roster.cx:frame(ops)
+			end)
+		end
+	end)
+end
+
+local function ctx_of(roster: Roster): C.ViewCtx
+	local now = os.time()
+	return {
+		list = roster.list,
+		ui = roster.ui,
+		settings = roster.settings,
+		now = now,
+		stale = roster.list ~= nil and Model.stale(roster.list, now),
+		detail = nil,
+	}
+end
+
+-- The paths that bring the selection into sight: its card (or its row in the
+-- projects view) and, for the phone, its lane's tab.
+local function reveal_paths(roster: Roster): { string }
+	local ui = roster.ui
+	local paths: { string } = {}
+	if ui.view == "projects" then
+		local pane = ui.cursor.projects
+		if pane ~= nil and roster.list ~= nil then
+			for _, entry in Projects.order(ctx_of(roster)) do
+				if entry.pane == pane then
+					table.insert(paths, entry.path)
+				end
+			end
+		end
+		return paths
+	end
+	local pane = ui.cursor[ui.lane]
+	local agent = find_agent(roster.list, pane)
+	if pane ~= nil and agent ~= nil then
+		table.insert(paths, C.path_card(agent.lane, pane))
+	end
+	table.insert(paths, C.path_tab(ui.lane))
+	return paths
+end
+
+local function leave_editor(roster: Roster)
+	if roster.ui.editing ~= nil then
+		roster.ui.editing = nil
+		-- Tern keeps its own focus on the editor node, so the next click would
+		-- send no focus event; moving its focus to the root frees it.
+		queue_frame(roster, nil, "main.app")
+	end
+end
+
+-- Selecting a card opens it (the keyboard cursor and a click are the same).
+local function select_pane(roster: Roster, pane: number)
+	local ui = roster.ui
+	if ui.view == "projects" then
+		ui.cursor.projects = pane
+	else
+		local agent = find_agent(roster.list, pane)
+		if agent == nil then
+			return
+		end
+		ui.lane = agent.lane
+		ui.cursor[agent.lane] = pane
+	end
+	ui.open = pane
+	if ui.editing ~= nil and ui.editing ~= pane then
+		leave_editor(roster)
+	end
+	queue_frame(roster, reveal_paths(roster), nil)
+end
+
+-- The pane under the cursor, in either view.
+local function selected(roster: Roster): C.Agent?
+	return find_agent(roster.list, Route.selected_pane(roster.ui))
+end
+
+-- The pane an act names: its value, else the selection.
+local function target_pane(roster: Roster, value: string?): number?
+	local pane = if value ~= nil then tonumber(value) else nil
+	if pane ~= nil then
+		return pane
+	end
+	local agent = selected(roster)
+	return if agent ~= nil then agent.pane else nil
+end
+
+-- The list changed ---------------------------------------------------------------------------
+
+-- The card nearest to `gone` among `current`, by the order `prev` had.
+local function nearest(prev: { number }, gone: number, current: { number }): number?
+	if #current == 0 then
+		return nil
+	end
+	local at = table.find(prev, gone)
+	if at == nil then
+		return current[1]
+	end
+	for step = 1, #prev do
+		local after = prev[at + step]
+		if after ~= nil and contains(current, after) then
+			return after
+		end
+		local before = prev[at - step]
+		if before ~= nil and contains(current, before) then
+			return before
+		end
+	end
+	return current[1]
+end
+
+-- The first list: the queue head is selected and open; a restored cursor that
+-- still points at an agent stays.
+local function first_select(roster: Roster)
+	local ui = roster.ui
+	local pane = ui.cursor[ui.lane]
+	if pane == nil or not contains(roster.order[ui.lane], pane) then
+		for _, lane in LANES do
+			if #roster.order[lane] > 0 then
+				ui.lane = lane
+				ui.cursor[lane] = roster.order[lane][1]
+				break
+			end
+		end
+	end
+	local chosen = ui.cursor[ui.lane]
+	if chosen ~= nil and contains(roster.order[ui.lane], chosen) then
+		ui.open = chosen
+	end
+end
+
+-- A later list: a selected agent that left (or moved to another lane) hands
+-- the cursor to its lane's nearest card, and the open card follows it.
+local function repair(roster: Roster, prev: { [string]: { number } })
+	local ui = roster.ui
+	for _, lane in LANES do
+		local order = roster.order[lane]
+		local pane = ui.cursor[lane]
+		if pane ~= nil and not contains(order, pane) then
+			local target = nearest(prev[lane] or {}, pane, order)
+			set_cursor(ui, lane, target)
+			if ui.open == pane then
+				ui.open = target
+			end
+		elseif pane == nil and lane == ui.lane and #order > 0 then
+			ui.cursor[lane] = order[1]
+		end
+	end
+	if ui.open ~= nil and find_agent(roster.list, ui.open) == nil then
+		ui.open = nil
+	end
+	if ui.editing ~= nil and find_agent(roster.list, ui.editing) == nil then
+		leave_editor(roster)
+	end
+end
+
+local function repair_projects(roster: Roster)
+	local ui = roster.ui
+	if ui.view ~= "projects" then
+		return
+	end
+	local order = Projects.order(ctx_of(roster))
+	local pane = ui.cursor.projects
+	for _, entry in order do
+		if entry.pane == pane then
+			return
+		end
+	end
+	set_cursor(ui, "projects", if order[1] ~= nil then order[1].pane else nil)
+end
+
+local function adopt(roster: Roster, list: C.List, now: number)
+	local ui = roster.ui
+	local prev = roster.order
+	roster.list = list
+	roster.order = lane_orders(list)
+	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
+	for key, draft in ui.drafts do
+		local agent = find_agent(list, draft.pane)
+		if agent ~= nil then
+			Reply.draft(ui, agent, now)
+		elseif blank(draft.buf.text) and (draft.state == "draft" or draft.state == "sent") then
+			ui.drafts[key] = nil
+		end
+	end
+	local before = ui.cursor[ui.lane]
+	if not roster.started then
+		roster.started = true
+		first_select(roster)
+	else
+		repair(roster, prev)
+	end
+	repair_projects(roster)
+	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
+		queue_frame(roster, reveal_paths(roster), nil)
+	end
+end
+
+-- The outbox -----------------------------------------------------------------------------------
+
+local function outbox_value(roster: Roster): C.Outbox
+	local records: { C.Action } = tern.json.array()
+	for _, record in roster.outbox do
+		table.insert(records, record)
+	end
+	return { schema = C.SCHEMA, block = roster.pane, gen = roster.ui.gen, records = records }
+end
+
+local function flush_outbox(roster: Roster)
+	local ok, err = pcall(tern.kv.set, C.out_key(roster.pane), outbox_value(roster))
+	if not ok then
+		warn_once("outbox", "cannot write the outbox", tostring(err))
+	end
+end
+
+local function record_of(roster: Roster, id: string): C.Action?
+	for _, record in roster.outbox do
+		if record.id == id then
+			return record
+		end
+	end
+	return nil
+end
+
+local function remove_record(roster: Roster, id: string)
+	for i, record in roster.outbox do
+		if record.id == id then
+			table.remove(roster.outbox, i)
+			flush_outbox(roster)
+			return
+		end
+	end
+end
+
+-- Whether the list is old enough that the window may not act on it.
+local function stale_now(roster: Roster): boolean
+	return roster.list == nil or Model.stale(roster.list, os.time())
+end
+
+-- Appends a record within LIMIT.out_records and out_bytes. A full outbox
+-- refuses (the notice says so); it never drops a record.
+local function append(roster: Roster, record: C.Action): boolean
+	if #roster.outbox >= C.LIMIT.out_records then
+		notice(roster, "busy, try again")
+		return false
+	end
+	table.insert(roster.outbox, record)
+	if #tern.json.encode(outbox_value(roster)) > C.LIMIT.out_bytes then
+		table.remove(roster.outbox)
+		notice(roster, if #roster.outbox == 0 then "too long to send" else "busy, try again")
+		return false
+	end
+	flush_outbox(roster)
+	return true
+end
+
+-- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
+-- while the list is stale, except a retry.
+local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?): C.Action?
+	if act ~= "refresh" and stale_now(roster) then
+		notice(roster, "not updating, try again later")
+		return nil
+	end
+	local ui = roster.ui
+	local record: C.Action = {
+		id = roster.pane .. "." .. ui.gen .. "." .. ui.counter,
+		gen = ui.gen,
+		act = act,
+		pane = pane,
+		identity = identity,
+		payload = payload,
+		at = os.time(),
+	}
+	if not append(roster, record) then
+		return nil
+	end
+	ui.counter += 1
+	return record
+end
+
+-- Acks -------------------------------------------------------------------------------------------
+
+local function local_text(pane: number): string?
+	if fixture.enabled then
+		return fixture.final_text(pane)
+	end
+	if Transcript.finished(pane) then
+		return Transcript.final_text(pane)
+	end
+	return nil
+end
+
+-- Applies one new or changed ack. Returns whether the view changes.
+local function absorb(roster: Roster, id: string, ack: any): boolean
+	local ui = roster.ui
+	local status: string = ack.status
+	local changed = false
+	for _, draft in ui.drafts do
+		if draft.id == id then
+			Reply.on_ack(draft, ack)
+			changed = true
+		end
+	end
+	local record = record_of(roster, id)
+	if record == nil then
+		return changed
+	end
+	local final = FINAL[status] == true
+	local detail = if type(ack.detail) == "string" then ack.detail else nil
+	if record.act == "text" then
+		local full = ui.full
+		if type(ack.text) == "string" then
+			if full ~= nil and full.id == id then
+				full.text = ack.text
+			end
+			remove_record(roster, id)
+			return true
+		elseif final then
+			if full ~= nil and full.id == id and record.pane ~= nil then
+				local agent = find_agent(roster.list, record.pane)
+				roster.failed_full = { pane = record.pane, since = if agent ~= nil then agent.since else 0 }
+			end
+			remove_record(roster, id)
+			return true
+		end
+		return changed
+	end
+	if final then
+		if record.act == "settings" and status ~= "done" then
+			local name = if record.payload ~= nil then record.payload.name else nil
+			if type(name) == "string" then
+				roster.pending[name] = nil
+			end
+		end
+		if record.act ~= "send" then
+			if status == "refused" or status == "failed" then
+				notice(roster, "not done: " .. (detail or status))
+			elseif record.act == "start" and status == "done" then
+				notice(roster, "agent started")
+			end
+		end
+		remove_record(roster, id)
+		changed = true
+	end
+	return changed
+end
+
+-- Reads the acks; applies the new ones. A record from an earlier block
+-- generation that the window never handled will never run (the window handles
+-- only the outbox's own generation), so its draft comes back after a while.
+local function sync_acks(roster: Roster, now: number): boolean
+	local ok, raw = pcall(tern.kv.get, C.ack_key(roster.pane))
+	local map: any = nil
+	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.acks) == "table" then
+		map = raw.acks
+	end
+	local changed = false
+	local present: { [string]: boolean } = {}
+	if map ~= nil then
+		for id, ack in map do
+			if type(id) == "string" and type(ack) == "table" and type(ack.status) == "string" then
+				present[id] = true
+				local stamp = ack.status .. "@" .. tostring(ack.at)
+				if roster.stamps[id] ~= stamp then
+					roster.stamps[id] = stamp
+					if absorb(roster, id, ack) then
+						changed = true
+					end
+				end
+			end
+		end
+	end
+	for id in roster.stamps do
+		if not present[id] then
+			roster.stamps[id] = nil
+		end
+	end
+	for _, record in table.clone(roster.outbox) do
+		if record.gen ~= roster.ui.gen and not present[record.id] and now - record.at > 2 * C.TIME.heartbeat_s then
+			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = now, detail = "not sent: the roster reloaded" }
+			for _, draft in roster.ui.drafts do
+				if draft.id == record.id then
+					Reply.on_ack(draft, ack)
+				end
+			end
+			remove_record(roster, record.id)
+			changed = true
+		end
+	end
+	return changed
+end
+
+-- The open card's detail -----------------------------------------------------------------------------
+
+-- At most LIMIT.full_text bytes, cut on a character boundary.
+local function cut_text(text: string): (string, boolean)
+	local limit = C.LIMIT.full_text
+	if #text < limit then
+		return text, false
+	end
+	local at = limit
+	while at > 0 do
+		local byte = string.byte(text, at + 1)
+		if byte == nil or byte < 0x80 or byte >= 0xC0 then
+			break
+		end
+		at -= 1
+	end
+	return string.sub(text, 1, at), true
+end
+
+local function text_request_pending(roster: Roster): boolean
+	for _, record in roster.outbox do
+		if record.act == "text" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Asks the home window for the open card's whole message when the host holds
+-- none (one `text` request at a time). Called after the list or the
+-- selection changes, never from a render.
+local function ensure_full(roster: Roster)
+	local ui = roster.ui
+	local agent = find_agent(roster.list, ui.open)
+	if agent == nil or agent.state ~= "idle" or fixture.enabled or local_text(agent.pane) ~= nil or stale_now(roster) then
+		return
+	end
+	local full = ui.full
+	if full ~= nil and full.pane == agent.pane and roster.full_since ~= agent.since then
+		-- A new idle spell: the answer is of an older turn.
+		ui.full, roster.failed_full = nil, nil
+		full = nil
+	end
+	if full ~= nil and full.pane == agent.pane and (full.text ~= nil or record_of(roster, full.id) ~= nil) then
+		return
+	end
+	local failed = roster.failed_full
+	if failed ~= nil and failed.pane == agent.pane and failed.since == agent.since then
+		return
+	end
+	if text_request_pending(roster) then
+		return
+	end
+	local record = make_action(roster, "text", agent.pane, nil, nil)
+	if record ~= nil then
+		ui.full = { pane = agent.pane, id = record.id, text = nil }
+		roster.full_since = agent.since
+	end
+end
+
+local function build_detail(roster: Roster): C.Detail?
+	local ui = roster.ui
+	local agent = find_agent(roster.list, ui.open)
+	if agent == nil then
+		return nil
+	end
+	local pane = agent.pane
+	local text: string? = nil
+	local pending, unavailable = false, false
+	if agent.state == "idle" then
+		text = local_text(pane)
+		if text == nil and not fixture.enabled then
+			local full = ui.full
+			if full ~= nil and full.pane == pane and full.text ~= nil then
+				text = full.text
+			elseif roster.failed_full ~= nil and roster.failed_full.pane == pane and roster.failed_full.since == agent.since then
+				unavailable = true
+			else
+				pending = true
+			end
+		elseif text == nil then
+			unavailable = true
+		end
+	end
+	local cut = false
+	if text ~= nil then
+		text, cut = cut_text(text)
+	end
+	local tools = Transcript.tools(pane)
+	if tools == nil and fixture.enabled and agent.tool ~= nil then
+		tools = { agent.tool }
+	end
+	return {
+		pane = pane,
+		text = text,
+		cut = cut,
+		unavailable = unavailable,
+		pending = pending,
+		tasks = if fixture.enabled then fixture.tasks(pane) else Transcript.tasks(pane),
+		tools = tools,
+	}
+end
+
+-- Reading ---------------------------------------------------------------------------------------------
+
+-- One look at the keys. Returns whether the view must render.
+local function look(roster: Roster): boolean
+	local now = os.time()
+	local due = false
+	local ok, raw = pcall(tern.kv.get, C.list_key(roster.pane))
+	if ok and type(raw) == "table" then
+		local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
+		if roster.list == nil or key ~= roster.list_key then
+			roster.list_key = key
+			local list = Model.read(raw)
+			if list ~= nil then
+				adopt(roster, list, now)
+				due = true
+			end
+		elseif roster.list ~= nil and type(raw.at) == "number" then
+			-- A heartbeat: only the list's age changes.
+			roster.list.at = raw.at
+		end
+	end
+	if sync_acks(roster, now) then
+		due = true
+	end
+	if due then
+		ensure_full(roster)
+	end
+	if sync_settings(roster, now) then
+		due = true
+	end
+	local ok_open, open = pcall(tern.kv.get, SETTINGS_OPEN_KEY)
+	local open_at = if ok_open and type(open) == "table" and open.at ~= nil then tostring(open.at) else nil
+	if open_at ~= roster.settings_open then
+		roster.settings_open = open_at
+		if open_at ~= nil and roster.ui.sheet == nil then
+			leave_editor(roster)
+			roster.ui.sheet = Route.sheet("settings")
+			due = true
+		end
+	end
+	local stale = roster.list ~= nil and Model.stale(roster.list, now)
+	if stale ~= roster.stale then
+		roster.stale = stale
+		due = true
+	end
+	local minute = now // 60
+	if minute ~= roster.minute then
+		roster.minute = minute
+		due = true
+	end
+	local shown = roster.ui.notice
+	if shown ~= nil and shown.expires <= now then
+		roster.ui.notice = nil
+		due = true
+	end
+	return due
+end
+
+-- Stores the open rosters' ids when they changed; closed ones drop out and
+-- blocks past the limit are marked (they show a line and stay empty).
 local function publish_blocks()
 	local live: { [number]: boolean } = {}
 	for _, info in tern.pane.list() do
 		live[info.pane] = true
 	end
-	local panes: { number } = {}
-	for pane in rosters do
+	local ordered: { Roster } = {}
+	for pane, roster in rosters do
 		if live[pane] then
-			table.insert(panes, pane)
+			table.insert(ordered, roster)
 		else
 			rosters[pane] = nil
+		end
+	end
+	table.sort(ordered, function(a: Roster, b: Roster): boolean
+		return a.seq < b.seq
+	end)
+	local panes: { number } = {}
+	for i, roster in ordered do
+		local excess = i > C.LIMIT.roster_blocks
+		if excess ~= roster.excess then
+			roster.excess = excess
+			pcall(function()
+				roster.cx:render()
+			end)
+		end
+		if not excess then
+			table.insert(panes, roster.pane)
 		end
 	end
 	table.sort(panes)
@@ -413,114 +904,802 @@ local function publish_blocks()
 		for _, pane in panes do
 			table.insert(list, pane)
 		end
-		tern.kv.set(BLOCKS_KEY, { panes = list })
+		tern.kv.set(C.BLOCKS_KEY, { panes = list })
 	end
-end
-
--- Re-reads the roster; re-renders every open roster when it changed.
-local function look()
-	local raw = tern.kv.get(ROSTER_KEY)
-	local at = if type(raw) == "table" and type(raw.at) == "number" then raw.at else nil
-	if at ~= data_at then
-		data, data_at = raw, at
-		for _, roster in rosters do
-			pcall(function()
-				roster.cx:render()
-			end)
-		end
-	end
-	publish_blocks()
 end
 
 local function tick()
 	-- Armed first, so an error below never stops the loop.
 	tern.timer(LOOK_MS, tick)
-	local ok, err = pcall(look)
-	if not ok then
-		warn_once("look", "cannot read the roster", tostring(err))
+	ticks += 1
+	if ticks % PANES_EVERY == 0 then
+		local ok, err = pcall(publish_blocks)
+		if not ok then
+			warn_once("publish", "cannot list the rosters", tostring(err))
+		end
 	end
+	for _, roster in rosters do
+		if not roster.excess then
+			local ok, due = pcall(look, roster)
+			if not ok then
+				warn_once("look", "cannot read the roster", tostring(due))
+			elseif due then
+				pcall(function()
+					roster.cx:render()
+				end)
+			end
+		end
+	end
+end
+
+-- Acts --------------------------------------------------------------------------------------------------------
+
+local function step_card(roster: Roster, step: number)
+	local ui = roster.ui
+	local panes: { number } = {}
+	local current: number?
+	if ui.view == "projects" then
+		for _, entry in Projects.order(ctx_of(roster)) do
+			table.insert(panes, entry.pane)
+		end
+		current = ui.cursor.projects
+	else
+		panes = roster.order[ui.lane] or {}
+		current = ui.cursor[ui.lane]
+	end
+	if #panes == 0 then
+		return
+	end
+	local at = if current ~= nil then table.find(panes, current) else nil
+	local to = if at == nil then (if step > 0 then 1 else #panes) else math.clamp(at + step, 1, #panes)
+	select_pane(roster, panes[to])
+end
+
+-- The next lane with agents in that direction.
+local function step_lane(roster: Roster, step: number)
+	local ui = roster.ui
+	local at = table.find(LANES, ui.lane) or 1
+	local to = at + step
+	while to >= 1 and to <= #LANES do
+		local lane = LANES[to]
+		local panes = roster.order[lane]
+		if #panes > 0 then
+			local pane = ui.cursor[lane]
+			if pane == nil or not contains(panes, pane) then
+				pane = panes[1]
+			end
+			ui.lane = lane
+			select_pane(roster, pane)
+			return
+		end
+		to += step
+	end
+end
+
+local function set_lane(roster: Roster, lane: string)
+	if not LANE_SET[lane] then
+		return
+	end
+	local ui = roster.ui
+	ui.lane = lane :: C.Lane
+	local panes = roster.order[lane]
+	local pane = ui.cursor[lane]
+	if pane == nil or not contains(panes, pane) then
+		pane = panes[1]
+		set_cursor(ui, lane, pane)
+	end
+	if pane ~= nil then
+		select_pane(roster, pane)
+	else
+		queue_frame(roster, { C.path_tab(ui.lane) }, nil)
+	end
+end
+
+local function set_view(roster: Roster, view: C.View)
+	local ui = roster.ui
+	if ui.view == view then
+		return
+	end
+	leave_editor(roster)
+	local pane = Route.selected_pane(ui)
+	ui.view = view
+	if view == "projects" then
+		local order = Projects.order(ctx_of(roster))
+		local found = false
+		for _, entry in order do
+			if entry.pane == pane then
+				found = true
+			end
+		end
+		set_cursor(ui, "projects", if found then pane else (if order[1] ~= nil then order[1].pane else nil))
+	else
+		local agent = find_agent(roster.list, ui.cursor.projects)
+		if agent ~= nil then
+			ui.lane = agent.lane
+			ui.cursor[agent.lane] = agent.pane
+		end
+	end
+	queue_frame(roster, reveal_paths(roster), nil)
+end
+
+local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
+	local agent = find_agent(roster.list, pane)
+	if agent == nil then
+		notice(roster, "that agent is gone")
+		return
+	end
+	if kind == "interrupt" and agent.state ~= "working" then
+		notice(roster, "nothing to interrupt: it is not working")
+		return
+	end
+	local sheet = Route.sheet(kind, agent.pane)
+	local extra = Route.extra(sheet)
+	extra.identity, extra.title = identity_of(agent), agent.title
+	roster.ui.sheet = sheet
+end
+
+-- The directory of the project the selection belongs to (the projects view's `n`).
+local function selection_cwd(roster: Roster): string?
+	local agent = selected(roster)
+	if agent == nil or roster.list == nil then
+		return nil
+	end
+	for _, project in Model.projects(roster.list, os.time()) do
+		for _, member in project.agents do
+			if member.pane == agent.pane then
+				return project.cwd
+			end
+		end
+	end
+	return nil
+end
+
+local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
+	local ui = roster.ui
+	leave_editor(roster)
+	if kind == "new" then
+		local cwd = value
+		if (cwd == nil or cwd == "") and ui.view == "projects" then
+			cwd = selection_cwd(roster)
+		end
+		local sheet = Sheets.new_sheet(roster.list, cwd)
+		ui.sheet = sheet
+		queue_frame(roster, nil, Sheets.field_path(sheet))
+	else
+		ui.sheet = Route.sheet(kind)
+	end
+end
+
+local function close_sheet(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet ~= nil and Route.extra(sheet).field ~= nil then
+		queue_frame(roster, nil, "main.app")
+	end
+	roster.ui.sheet = nil
+end
+
+-- A text field of a sheet gets the focus.
+local function focus_field(roster: Roster, sheet: C.Sheet, field: string?)
+	Route.extra(sheet).field = field
+	queue_frame(roster, nil, if field ~= nil then Sheets.field_path(sheet) else "main.app")
+end
+
+local function begin_quick(roster: Roster, n: number)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then
+		return
+	end
+	local text = roster.settings.quick[n] or C.QUICK[n]
+	local buf: any = { text = text, cursor = utf8.len(text) or #text }
+	sheet.sel = #Sheets.SETTINGS + n
+	Route.extra(sheet).edit = buf
+	focus_field(roster, sheet, "quick")
+end
+
+-- Saves the edited quick reply: a blank text restores the default.
+local function commit_quick(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet == nil then
+		return
+	end
+	local extra = Route.extra(sheet)
+	local n = sheet.sel - #Sheets.SETTINGS
+	local buf = extra.edit
+	extra.edit = nil
+	focus_field(roster, sheet, nil)
+	if buf == nil or n < 1 or n > C.LIMIT.quick then
+		return
+	end
+	local text = clip(trim(buf.text), C.LIMIT.quick_text)
+	if text == "" then
+		text = C.QUICK[n]
+	end
+	local quick = table.clone(roster.settings.quick)
+	if quick[n] == text then
+		return
+	end
+	quick[n] = text
+	if make_action(roster, "settings", nil, nil, { name = "quick", value = quick }) ~= nil then
+		roster.pending.quick = { value = quick, expires = os.time() + PENDING_S }
+		roster.settings.quick = quick
+		roster.settings_sig = settings_sig(roster.settings)
+	end
+end
+
+local function toggle_setting(roster: Roster, name: string)
+	local values: any = roster.settings
+	if type(values[name]) ~= "boolean" then
+		return
+	end
+	local value = not values[name]
+	if make_action(roster, "settings", nil, nil, { name = name, value = value }) ~= nil then
+		roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
+		values[name] = value
+		roster.settings_sig = settings_sig(roster.settings)
+	end
+end
+
+-- The directory row `n` of the new-agent sheet fills the path; the prompt is next.
+local function pick_dir(roster: Roster, n: number)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "new" then
+		return
+	end
+	local dir = Sheets.dirs(roster.list)[n]
+	local form = Route.extra(sheet).form
+	if dir == nil or form == nil then
+		return
+	end
+	TextEdit.set(form.path, dir.cwd)
+	sheet.sel = n
+	focus_field(roster, sheet, "prompt")
+end
+
+-- ⏎ on a settings row or a project row.
+local function sheet_change(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet == nil then
+		return
+	end
+	if sheet.kind == "settings" then
+		local field = Sheets.SETTINGS[sheet.sel]
+		if field ~= nil then
+			toggle_setting(roster, field.name)
+		else
+			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
+		end
+	elseif sheet.kind == "new" then
+		pick_dir(roster, sheet.sel)
+	end
+end
+
+-- ⇥ in the new-agent sheet: project rows, directory, prompt, round again.
+local function sheet_field(roster: Roster, step: number)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "new" then
+		return
+	end
+	local fields: { string } = {}
+	if #Sheets.dirs(roster.list) > 0 then
+		table.insert(fields, "rows")
+	end
+	table.insert(fields, "path")
+	table.insert(fields, "prompt")
+	local current = Route.extra(sheet).field or "rows"
+	local at = table.find(fields, current) or 1
+	local next_field = fields[(at - 1 + step) % #fields + 1]
+	focus_field(roster, sheet, if next_field == "rows" then nil else next_field)
+end
+
+-- A key for the sheet's active text field.
+local function field_key(roster: Roster, key: any)
+	local sheet = roster.ui.sheet
+	if sheet == nil then
+		return
+	end
+	local extra = Route.extra(sheet)
+	if extra.field == "quick" then
+		if extra.edit ~= nil and TextEdit.key(extra.edit, key, false) == "submit" then
+			commit_quick(roster)
+		end
+	elseif extra.field == "path" or extra.field == "prompt" then
+		local form = extra.form
+		if form == nil then
+			return
+		end
+		local buf = if extra.field == "path" then form.path else form.prompt
+		if TextEdit.key(buf, key, extra.field == "prompt") == "submit" then
+			focus_field(roster, sheet, "prompt")
+		end
+	end
+end
+
+-- Esc: a quick reply being edited stops (the sheet stays); anything else closes the sheet.
+local function sheet_cancel(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet == nil then
+		return
+	end
+	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
+		Route.extra(sheet).edit = nil
+		focus_field(roster, sheet, nil)
+		return
+	end
+	close_sheet(roster)
+end
+
+-- The confirm button (⏎ on a confirmation, ⌘⏎ in the new-agent sheet): a
+-- confirmation on Cancel closes with no action; a confirmed sheet asks the
+-- window for exactly one action and closes.
+local function sheet_confirm(roster: Roster)
+	local ui = roster.ui
+	local sheet = ui.sheet
+	if sheet == nil then
+		return
+	end
+	if Route.confirmation(sheet.kind) and sheet.cancel then
+		close_sheet(roster)
+		return
+	end
+	local outcome = Route.outcome(sheet, roster.list)
+	if outcome == nil then
+		if sheet.kind == "new" then
+			notice(roster, "a directory and a prompt are needed")
+		else
+			close_sheet(roster)
+		end
+		return
+	end
+	if make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload) == nil then
+		-- Busy or not updating: the sheet stays, so nothing is lost.
+		return
+	end
+	if outcome.act == "close" and outcome.pane ~= nil then
+		-- Closing an agent deletes its draft; the sheet said so.
+		ui.drafts[tostring(outcome.pane)] = nil
+		if ui.open == outcome.pane then
+			ui.open = nil
+		end
+	end
+	close_sheet(roster)
+end
+
+-- Sending a draft: only ⌘⏎ in the editor and the send button come here.
+local function do_send(roster: Roster, pane: number)
+	local ui = roster.ui
+	local agent = find_agent(roster.list, pane)
+	if agent == nil then
+		notice(roster, "that agent is gone")
+		return
+	end
+	local draft = ui.drafts[tostring(pane)]
+	if draft == nil or blank(draft.buf.text) then
+		return
+	end
+	if stale_now(roster) then
+		notice(roster, "not updating, try again later")
+		return
+	end
+	if not Model.can_send(agent) then
+		notice(roster, "cannot take a reply now")
+		return
+	end
+	draft = Reply.draft(ui, agent, os.time())
+	-- The same text again, or text that may already have arrived, asks once more.
+	local text = draft.buf.text
+	if (Reply.duplicate(draft) or draft.state == "unconfirmed") and roster.armed[pane] ~= text then
+		roster.armed[pane] = text
+		notice(roster, if draft.state == "unconfirmed" then "may have arrived: send again to confirm" else "same as the last send: send again to confirm")
+		return
+	end
+	roster.armed[pane] = nil
+	if #roster.outbox >= C.LIMIT.out_records then
+		notice(roster, "busy, try again")
+		return
+	end
+	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
+	local record = Reply.action(ui, draft, roster.pane, os.time())
+	if record == nil then
+		return
+	end
+	if not append(roster, record) then
+		-- Refused: the draft is as it was and the id is free again.
+		draft.state, draft.detail, draft.id, ui.counter = before.state, before.detail, before.id, before.counter
+		return
+	end
+	leave_editor(roster)
+end
+
+local function do_reply(roster: Roster, pane: number)
+	local agent = find_agent(roster.list, pane)
+	if agent == nil or not Model.can_send(agent) then
+		return
+	end
+	local ui = roster.ui
+	if ui.view ~= "agents" then
+		set_view(roster, "agents")
+	end
+	select_pane(roster, pane)
+	Reply.draft(ui, agent, os.time())
+	ui.editing = pane
+	-- Reveal the editor itself (a long open question pushes it below the fold),
+	-- then focus it, in one frame call.
+	local editor = C.path_editor(agent.lane, pane)
+	queue_frame(roster, { editor }, editor)
+end
+
+-- A quick reply fills the draft. A key (⌥n) also puts the focus in the editor;
+-- a tap only fills it (on the phone, the focus would open the keyboard).
+local function do_quick(roster: Roster, pane: number, n: number, focus: boolean)
+	local agent = find_agent(roster.list, pane)
+	local text = roster.settings.quick[n]
+	if agent == nil or text == nil or not Model.can_send(agent) then
+		return
+	end
+	Reply.quick(Reply.draft(roster.ui, agent, os.time()), text, roster.settings.quick)
+	if focus then
+		do_reply(roster, pane)
+	end
+end
+
+local function edit_key(roster: Roster, key: any)
+	local ui = roster.ui
+	local agent = find_agent(roster.list, ui.editing)
+	if agent == nil then
+		leave_editor(roster)
+		return
+	end
+	local result = Reply.key(Reply.draft(ui, agent, os.time()), key, roster.settings.quick)
+	if result == "send" then
+		do_send(roster, agent.pane)
+	elseif result == "leave" then
+		leave_editor(roster)
+	end
+end
+
+-- One act: a key's command, a click's act, or a dock tap. An act without a
+-- value works on the current selection.
+local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
+	local ui = roster.ui
+	if ui.editing ~= nil and not KEEPS_EDITOR[act] then
+		leave_editor(roster)
+	end
+	if act == "none" then
+		return
+	elseif act == "edit" then
+		edit_key(roster, key)
+	elseif act == "step-card" then
+		step_card(roster, n or 1)
+	elseif act == "step-lane" then
+		step_lane(roster, n or 1)
+	elseif act == "card" then
+		local pane = tonumber(value)
+		if pane ~= nil then
+			select_pane(roster, pane)
+		end
+	elseif act == "lane" then
+		if value ~= nil then
+			set_lane(roster, value)
+		end
+	elseif act == "close-card" then
+		ui.open = nil
+	elseif act == "view-agents" then
+		set_view(roster, "agents")
+	elseif act == "view-projects" then
+		set_view(roster, "projects")
+	elseif act == "unfold" then
+		if value ~= nil then
+			local folded = ui.unfolded or {}
+			folded[value] = not folded[value]
+			ui.unfolded = folded
+		end
+	elseif act == "sheet-settings" then
+		open_sheet(roster, "settings", nil)
+	elseif act == "sheet-keys" then
+		open_sheet(roster, "keys", nil)
+	elseif act == "sheet-restart" then
+		open_sheet(roster, "restart", nil)
+	elseif act == "sheet-new" then
+		open_sheet(roster, "new", value)
+	elseif act == "sheet-interrupt" or act == "sheet-close" then
+		local pane = target_pane(roster, value)
+		if pane ~= nil then
+			open_confirm(roster, if act == "sheet-interrupt" then "interrupt" else "close", pane)
+		end
+	elseif act == "sheet-cancel" then
+		sheet_cancel(roster)
+	elseif act == "sheet-confirm" then
+		sheet_confirm(roster)
+	elseif act == "sheet-do" then
+		-- A click on the confirm button confirms whatever the cursor chose.
+		if ui.sheet ~= nil then
+			ui.sheet.cancel = false
+		end
+		sheet_confirm(roster)
+	elseif act == "sheet-change" then
+		sheet_change(roster)
+	elseif act == "sheet-move" then
+		if ui.sheet ~= nil then
+			Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
+		end
+	elseif act == "sheet-toggle" then
+		if ui.sheet ~= nil then
+			Route.toggle(ui.sheet)
+		end
+	elseif act == "sheet-field" then
+		sheet_field(roster, n or 1)
+	elseif act == "field-key" then
+		field_key(roster, key)
+	elseif act == "pick" then
+		local at = tonumber(value)
+		if at ~= nil then
+			pick_dir(roster, at)
+		end
+	elseif act == "set" then
+		if value ~= nil then
+			local quick = string.match(value, "^quick:(%d+)$")
+			if quick ~= nil then
+				begin_quick(roster, tonumber(quick) :: number)
+			else
+				toggle_setting(roster, value)
+			end
+		end
+	elseif act == "jump" or act == "dismiss" or act == "unpark" then
+		local pane = target_pane(roster, value)
+		if pane ~= nil then
+			make_action(roster, act :: C.ActKind, pane, nil, nil)
+		end
+	elseif act == "refresh" then
+		make_action(roster, "refresh", nil, nil, nil)
+	elseif act == "reply" then
+		local pane = target_pane(roster, value)
+		if pane ~= nil then
+			do_reply(roster, pane)
+		end
+	elseif act == "leave-editor" then
+		leave_editor(roster)
+	elseif act == "send" then
+		local pane = tonumber(value) or ui.editing or Route.selected_pane(ui)
+		if pane ~= nil then
+			do_send(roster, pane)
+		end
+	elseif act == "quick" then
+		local pane_text, n_text = string.match(value or "", "^(%d+):(%d+)$")
+		if pane_text ~= nil then
+			do_quick(roster, tonumber(pane_text) :: number, tonumber(n_text) :: number, false)
+		else
+			local pane = Route.selected_pane(ui)
+			if pane ~= nil and n ~= nil then
+				do_quick(roster, pane, n, true)
+			end
+		end
+	end
+	ensure_full(roster)
+end
+
+-- A click on an editor arrives as a focus event: the editor is now active.
+local function on_focus(roster: Roster, id: string)
+	local ui = roster.ui
+	local sheet = ui.sheet
+	if sheet ~= nil then
+		local field, n = Sheets.parse_focus(id)
+		local extra = Route.extra(sheet)
+		if field == "quick" and sheet.kind == "settings" and n ~= nil then
+			if extra.field ~= "quick" or sheet.sel ~= #Sheets.SETTINGS + n then
+				begin_quick(roster, n)
+			end
+		elseif (field == "path" or field == "prompt") and sheet.kind == "new" and extra.field ~= field then
+			extra.field = field
+		end
+		return
+	end
+	local pane = tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
+	if pane == nil or ui.editing == pane then
+		return -- not an editor of ours, or Tern echoing the focus we sent
+	end
+	local agent = find_agent(roster.list, pane)
+	if agent == nil or not Model.can_send(agent) then
+		return
+	end
+	select_pane(roster, pane)
+	Reply.draft(ui, agent, os.time())
+	ui.editing = pane
+end
+
+-- The block ---------------------------------------------------------------------------------------------------
+
+local function dump(roster: Roster): any
+	local ui = roster.ui
+	local drafts = tern.json.array()
+	for _, draft in ui.drafts do
+		if not blank(draft.buf.text) or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" then
+			table.insert(drafts, Reply.dump(draft))
+		end
+	end
+	return {
+		view = ui.view,
+		lane = ui.lane,
+		cursor = table.clone(ui.cursor),
+		counter = ui.counter,
+		drafts = drafts,
+	}
+end
+
+-- Adopts the outbox a previous generation of this block left: only the
+-- records whose sends are still in flight stay (their acks are still coming);
+-- the new generation's records are never handled by older ones.
+local function adopt_outbox(roster: Roster)
+	local ok, raw = pcall(tern.kv.get, C.out_key(roster.pane))
+	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.records) == "table" then
+		for _, record in raw.records do
+			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
+				for _, draft in roster.ui.drafts do
+					if draft.id == record.id and #roster.outbox < C.LIMIT.out_records then
+						table.insert(roster.outbox, record :: C.Action)
+					end
+				end
+			end
+		end
+	end
+	flush_outbox(roster)
+	-- A restored send with neither a record nor an ack never ran.
+	local ack_ok, acks = pcall(tern.kv.get, C.ack_key(roster.pane))
+	local map: any = if ack_ok and type(acks) == "table" and type(acks.acks) == "table" then acks.acks else {}
+	for _, draft in roster.ui.drafts do
+		if draft.id ~= nil and (draft.state == "sending" or draft.state == "queued" or draft.state == "confirming") then
+			if record_of(roster, draft.id) == nil and map[draft.id] == nil then
+				Reply.on_ack(draft, { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: the roster reloaded" })
+			end
+		end
+	end
+end
+
+local function new_roster(cx: BlockCx, saved: any): Roster
+	next_seq += 1
+	local ui: C.Ui = {
+		view = "agents",
+		lane = "needs",
+		cursor = {},
+		open = nil,
+		editing = nil,
+		drafts = {},
+		sheet = nil,
+		full = nil,
+		unfolded = {},
+		notice = nil,
+		gen = new_gen(),
+		counter = 1,
+	}
+	restore(saved, ui)
+	local settings = read_settings(nil)
+	return {
+		cx = cx,
+		pane = cx.pane,
+		seq = next_seq,
+		excess = false,
+		ui = ui,
+		list = nil,
+		list_key = nil,
+		started = false,
+		order = lane_orders(nil),
+		settings = settings,
+		settings_sig = settings_sig(settings),
+		settings_open = nil,
+		pending = {},
+		stamps = {},
+		outbox = {},
+		stale = false,
+		minute = os.time() // 60,
+		frame = { reveals = {}, focus = nil },
+		frame_timer = nil,
+		armed = {},
+		failed_full = nil,
+		full_since = nil,
+	}
+end
+
+local function render_main(roster: Roster, ctx: C.ViewCtx): any
+	local ui = roster.ui
+	local children: { any } = { Top.render(ctx) }
+	local note = Top.note(ctx)
+	if note ~= nil then
+		table.insert(children, note)
+	end
+	local banner = Top.banner(ctx)
+	if banner ~= nil then
+		table.insert(children, banner)
+	end
+	table.insert(children, Top.tabs(ctx))
+	table.insert(children, U.div("ar-body", { if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx) }, "body"))
+	-- The region is the path's first segment ("main.app…"), as in the Desk
+	-- prototype: the wrapping col carries no key of its own.
+	return U.node("col", nil, { U.div(C.root_class(ui, ctx.list, ctx.stale), children, "app") })
 end
 
 tern.block.define("roster", {
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
-		local roster: Roster = { cx = cx, cursor = if type(saved) == "table" then saved.cursor else nil, modal = nil, ready = {}, cancel = true, sel = 1 }
+		local roster = new_roster(cx, saved)
 		rosters[cx.pane] = roster
 		local ok, err = pcall(publish_blocks)
 		if not ok then
 			warn_once("publish", "cannot list the rosters", tostring(err))
 		end
+		if not roster.excess then
+			pcall(function()
+				adopt_outbox(roster)
+				-- Whatever the settings-open key holds now is not a request.
+				local raw = tern.kv.get(SETTINGS_OPEN_KEY)
+				roster.settings_open = if type(raw) == "table" and raw.at ~= nil then tostring(raw.at) else nil
+				look(roster)
+			end)
+		end
 		return roster
 	end,
 
-	title = function(_roster: Roster): string?
-		return if type(data) == "table" and type(data.title) == "string" then data.title else TITLE
+	title = function(roster: Roster): string?
+		local list = roster.list
+		if roster.excess or list == nil or list.facts.counts.needs == 0 then
+			return TITLE
+		end
+		return string.format("%s (%d)", TITLE, list.facts.counts.needs)
 	end,
 
-	-- The window's view and dock, each inside a column: a region's root is not
-	-- drawn, only its children, so the stored roots keep their own layout.
-	view = function(roster: Roster, _cx: BlockCx): BlockView
-		if type(data) == "table" and type(data.main) == "table" then
-			-- The settings live in a sheet now. The shared `mode` is the open
-			-- request: the palette command and the icon set it, closing the
-			-- sheet clears it.
-			if data.mode == "settings" and roster.modal == nil then
-				roster.modal, roster.cancel, roster.sel = "settings", true, 1
-			elseif roster.modal == "settings" and data.mode ~= "settings" then
-				roster.modal, roster.sel = nil, nil
-			end
-			local item = items()[selected(roster)]
-			local main = cursor_tree(data.main, if item then item.key else nil)
-			main.p = main.p or {}
-			main.p.key = "roster"
+	view = function(roster: Roster, cx: BlockCx): BlockView
+		roster.cx = cx
+		if roster.excess then
 			return {
-				main = tern.ui.col({ main }),
-				dock = if roster.modal == nil then tern.ui.col({ dock(roster) }) else nil,
-				layer = sheet(roster),
+				main = U.node("col", nil, {
+					U.div("ar-app", { U.text("ar-muted", "one roster per window") }, "app"),
+				}),
 			}
 		end
-		return { main = tern.ui.col({ tern.ui.text({ tern.ui.span("Waiting for a desktop Tern window to list the agents…", "muted") }) }) }
+		local ctx = ctx_of(roster)
+		ctx.detail = build_detail(roster)
+		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,
 
 	save = function(roster: Roster): any
-		return { cursor = roster.cursor }
+		return dump(roster)
 	end,
 
-	key = function(roster: Roster, key: Key, cx: BlockCx): boolean?
-		if key.ctrl or key.alt or key.meta then return false end
-		local name = key.text or key.name
-		if roster.modal then
-			if key.name == "escape" then close_modal(roster)
-			elseif roster.modal == "restart" and (key.name == "tab" or key.name == "left" or key.name == "right") then roster.cancel = not roster.cancel
-			elseif roster.modal == "restart" and key.name == "enter" then confirm(roster)
-			elseif roster.modal == "restart" and key.name == "space" then
-				if roster.cancel then close_modal(roster) else confirm(roster) end
-			elseif roster.modal == "settings" and (key.name == "down" or name == "j") then roster.sel = math.min(#SETTINGS_FIELDS, (roster.sel or 1) + 1)
-			elseif roster.modal == "settings" and (key.name == "up" or name == "k") then roster.sel = math.max(1, (roster.sel or 1) - 1)
-			elseif roster.modal == "settings" and key.name == "enter" then toggle_setting(roster)
-			elseif roster.modal == "keys" and name == "?" then close_modal(roster)
-			end
-			return true
+	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
+		roster.cx = cx
+		if roster.excess then
+			return false
 		end
-		if name == "?" then roster.modal, roster.cancel = "keys", true; return true end
-		if name == "r" then open_restart(roster); return true end
-		if name == "," then send("mode", if type(data) == "table" and data.mode == "settings" then "agents" else "settings"); return true end
-		local rows = items()
-		if #rows == 0 then return false end
-		local index = selected(roster)
-		if name == "j" or key.name == "down" then index = math.min(#rows, index + 1)
-		elseif name == "k" or key.name == "up" then index = math.max(1, index - 1)
-		elseif key.name == "enter" then
-			open_selected(roster)
-			return true
-		else return false end
-		roster.cursor = rows[index].id
-		cx:render()
-		cx:frame({ { "reveal", "main/roster/" .. rows[index].key, "nearest" } })
+		local command = Route.key(Route.state(ctx_of(roster)), key)
+		if command == nil then
+			-- Not ours: the chord goes back to Tern.
+			return false
+		end
+		perform(roster, command.act, command.value, command.n, command.key)
 		return true
 	end,
 
-	event = function(roster: Roster, ev: UiEvent, _cx: BlockCx)
-		if ev.ev == "action" and type(ev.act) == "string" then activate(roster, ev.act, ev.value) end
+	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
+		roster.cx = cx
+		if roster.excess then
+			return
+		end
+		if ev.ev == "focus" and type(ev.id) == "string" then
+			on_focus(roster, ev.id)
+		elseif ev.ev == "action" and type(ev.act) == "string" then
+			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil
+			if value == nil then
+				-- Tern splits `name=value` itself; this covers an unsplit one.
+				local name, rest = string.match(act, "^([^=]+)=(.*)$")
+				if name ~= nil then
+					act, value = name, rest
+				end
+			end
+			perform(roster, act, value, nil, nil)
+		else
+			return
+		end
+		pcall(function()
+			cx:render()
+			cx:save()
+		end)
 	end,
 })
 

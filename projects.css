@@ -1,13 +1,234 @@
 /* Agent Radar 0.14: view 2: the needs-you strip and one box per project
    (lib/v_projects.luau).
    Owner: the Projects view slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes.
+   Boxes lay out with flex and percentage widths (no grid): three columns, then
+   two, then one. */
 
 /* ------------------------------------------------------------------ wide */
 
+.ar-projects {
+	display: flex;
+	flex-flow: row wrap;
+	align-items: flex-start;
+	align-content: flex-start;
+	gap: 10px;
+	flex: 1 1 0;
+	min-height: 0;
+	min-width: 0;
+	padding: 10px;
+	overflow-y: auto;
+	box-sizing: border-box;
+}
+
+/* The needs-you strip: a heading, then the compact cards, one per line. */
+.ar-pneeds {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	flex: 0 0 100%;
+	min-width: 0;
+}
+.ar-pnh {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--ar-fg2);
+}
+.ar-pnt {
+	color: var(--ar-warn-t);
+}
+
+.ar-pbox {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 calc(33.333% - 7px);
+	min-width: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line);
+	border-radius: 8px;
+	background: var(--ar-lane);
+	overflow: hidden;
+}
+
+/* Header: dot, name, deadline; the count chips on a row of their own. */
+.ar-phead {
+	display: flex;
+	flex-flow: row wrap;
+	align-items: center;
+	gap: 6px 8px;
+	width: 100%;
+	min-width: 0;
+	box-sizing: border-box;
+	padding: 8px 10px;
+}
+.ar-pname {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 600;
+}
+.ar-pbox.is-unknown .ar-pname {
+	color: var(--ar-fg2);
+	font-weight: 400;
+}
+.ar-pdl {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+	white-space: nowrap;
+}
+/* The fold arrow only means something on the phone. */
+.ar-pfold {
+	display: none;
+	flex: none;
+	color: var(--ar-fg3);
+}
+.ar-pcounts {
+	display: flex;
+	flex: 0 0 100%;
+	flex-wrap: wrap;
+	gap: 4px;
+	min-width: 0;
+}
+/* Zero counts are muted; amber (is-warn, from base.css) only above 0. */
+.ar-pc.is-zero {
+	color: var(--ar-fg3);
+	border-color: var(--ar-line);
+}
+
+/* One row per agent. */
+.ar-prow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	min-height: 28px;
+	box-sizing: border-box;
+	padding: 3px 10px;
+	border-top: 1px solid var(--ar-line);
+}
+.ar-prow:hover {
+	background: var(--ar-card);
+}
+.ar-prow.is-cursor {
+	background: var(--ar-sel);
+	box-shadow: inset 3px 0 0 var(--ar-cursor);
+}
+.ar-ptitle {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ar-pstate {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 55%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.ar-prow .ar-reason {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 55%;
+	overflow: hidden;
+}
+
+/* "no working agent" and the care notes. */
+.ar-pnote {
+	display: block;
+	padding: 5px 10px;
+	border-top: 1px solid var(--ar-line);
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
+.ar-pcare {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	padding: 5px 10px;
+	border-top: 1px solid var(--ar-line);
+}
+.ar-pcare-n {
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+
+.ar-pfoot {
+	display: flex;
+	padding: 6px 10px 8px;
+	border-top: 1px solid var(--ar-line);
+}
+
+/* No model yet, or no agent: one centred line, and the start button. */
+.ar-pempty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	flex: 1 1 100%;
+	padding: 40px 12px;
+	color: var(--ar-fg2);
+}
+
 /* ---------------------------------------------- narrow (max-width 1100px) */
+
+@media (max-width: 1100px) {
+	/* Two columns of boxes. */
+	.ar-pbox {
+		flex: 0 0 calc(50% - 5px);
+	}
+}
 
 /* ----------------------------------------------- narrow (max-width 640px) */
 
+@media (max-width: 640px) {
+	/* One column of boxes. */
+	.ar-pbox {
+		flex: 0 0 100%;
+	}
+}
+
 /* ------------------------------------------------ phone (max-width 520px) */
-/* One column of boxes. */
+
+@media (max-width: 520px) {
+	.ar-projects {
+		gap: 8px;
+		padding: 8px;
+	}
+	/* A box shows its header (counts and deadline) until it is unfolded. */
+	.ar-pbox:not(.is-open) .ar-pb {
+		display: none;
+	}
+	.ar-pfold {
+		display: inline;
+	}
+	.ar-phead {
+		min-height: 40px;
+		padding: 8px 10px;
+	}
+	.ar-prow {
+		min-height: 36px;
+	}
+	.ar-pfoot .ar-btn {
+		min-height: 34px;
+	}
+	/* Starting an agent needs the keyboard on the Mac; the phone shows only
+	   the line. */
+	.ar-pempty .ar-btn {
+		display: none;
+	}
+	.ar-pstate,
+	.ar-prow .ar-reason {
+		max-width: 50%;
+	}
+}

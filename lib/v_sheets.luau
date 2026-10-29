@@ -1,25 +1,450 @@
 --!strict
--- The layer (wave 2, Shell and sheets slice; CSS in sheets.css): one sheet at
--- a time over a scrim. Kinds (Contracts SheetKind): settings, keys (rows from
--- lib/keys.luau), restart, close, interrupt, new agent.
+-- The layer (CSS in sheets.css): one sheet at a time over a scrim. Kinds
+-- (Contracts SheetKind): settings, keys (rows from lib/keys.luau), restart,
+-- close, interrupt, new agent.
 --
 -- Node keys: `layer` > `scrim` > `sheet` > `head` | `body` | `foot`; the
 -- cursor rows are `body` > `row-<n>` (Contracts.path_sheet_row). Close,
--- interrupt and deleting a draft name the agent and start on Cancel. Clicks
+-- interrupt and restart name what they act on and start on Cancel. Clicks
 -- reach the sheet without pointer-events overrides (Tern 0.9.6 and later).
+--
+-- A text field inside a sheet is an `editor` node under a keyed wrapper:
+-- `body.row-<n>.r.editor` (a quick reply in settings), `body.path.editor` and
+-- `body.prompt.editor` (the new-agent sheet). `Sheets.field_path` names the
+-- node to focus and `Sheets.parse_focus` reads a focus event's id back.
 
 local C = require("./contracts")
+local Keys = require("./keys")
+local Dock = require("./v_dock")
+local Model = require("./model")
+local Route = require("./route")
+local TextEdit = require("./textedit")
+local U = require("./ui")
 
 local Sheets = {}
 
--- The layer node; nil when no sheet is open.
-function Sheets.render(ctx: C.ViewCtx): any?
-	error("not built yet: Sheets.render (wave 2, Shell and sheets slice)")
+export type Setting = { name: string, label: string, hint: string, default: boolean }
+
+-- The settings rows. The values live in `tern.kv` `settings` (the window
+-- writes them); the labels and hints live here with the sheet.
+Sheets.SETTINGS = {
+	{ name = "toast_waiting", label = "toast when an agent waits for input", hint = "names the agent and its project; never for the pane you are looking at", default = true },
+	{ name = "toast_finished", label = "toast when an agent finishes or fails a turn", hint = "only when Tern did not announce the turn itself", default = true },
+	{ name = "show_idle", label = "show the idle count in the status line", hint = "the needs you and working counts always show while an agent is open", default = true },
+	{ name = "sound", label = "sound when an agent needs you", hint = "plays with each notice: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
+	{ name = "export", label = "write attention.json for the SketchyBar item and the hotkey", hint = "one window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it", default = false },
+} :: { Setting }
+
+local SCOPE_NAMES: { [string]: string } = {
+	views = "both views",
+	agents = "agents view",
+	projects = "projects view",
+	editor = "reply editor",
+}
+
+-- Lookups ---------------------------------------------------------------------------
+
+local function find_agent(list: C.List?, pane: number?): C.Agent?
+	if list == nil or pane == nil then
+		return nil
+	end
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	return nil
+end
+
+local function basename(path: string): string
+	return string.match(path, "([^/]+)/*$") or path
+end
+
+local function row_for(act: string, when: string): Keys.Key?
+	for _, row in Keys do
+		if row.act == act and row.when == when then
+			return row
+		end
+	end
+	return nil
+end
+
+export type Dir = { cwd: string, project: string, count: number }
+
+-- The project directories of the list's agents, most agents first.
+function Sheets.dirs(list: C.List?): { Dir }
+	local out: { Dir } = {}
+	if list == nil then
+		return out
+	end
+	local by_cwd: { [string]: Dir } = {}
+	for _, agent in list.agents do
+		if agent.cwd ~= "" then
+			local entry = by_cwd[agent.cwd]
+			if entry == nil then
+				local created: Dir = { cwd = agent.cwd, project = if agent.project ~= "" then agent.project else basename(agent.cwd), count = 1 }
+				by_cwd[agent.cwd] = created
+				table.insert(out, created)
+			else
+				entry.count += 1
+			end
+		end
+	end
+	table.sort(out, function(a: Dir, b: Dir): boolean
+		if a.count ~= b.count then
+			return a.count > b.count
+		end
+		local la, lb = string.lower(a.project), string.lower(b.project)
+		if la ~= lb then
+			return la < lb
+		end
+		return a.cwd < b.cwd
+	end)
+	return out
+end
+
+-- The new-agent sheet. With a directory it starts on the prompt; else on the
+-- project rows, or on the directory field when the list has no project.
+function Sheets.new_sheet(list: C.List?, cwd: string?): C.Sheet
+	local sheet = Route.sheet("new")
+	local extra = Route.extra(sheet)
+	local path: any = { text = "", cursor = 0 }
+	local prompt: any = { text = "", cursor = 0 }
+	local dirs = Sheets.dirs(list)
+	if cwd ~= nil and cwd ~= "" then
+		TextEdit.set(path, cwd)
+		for i, dir in dirs do
+			if dir.cwd == cwd then
+				sheet.sel = i
+			end
+		end
+		extra.field = "prompt"
+	elseif #dirs == 0 then
+		extra.field = "path"
+	end
+	extra.form = { path = path, prompt = prompt }
+	return sheet
 end
 
 -- How many rows the open sheet's cursor moves over (0 when none is open).
 function Sheets.rows(ctx: C.ViewCtx): number
-	error("not built yet: Sheets.rows (wave 2, Shell and sheets slice)")
+	local sheet = ctx.ui.sheet
+	if sheet == nil then
+		return 0
+	elseif sheet.kind == "settings" then
+		return #Sheets.SETTINGS + C.LIMIT.quick
+	elseif sheet.kind == "new" then
+		return #Sheets.dirs(ctx.list)
+	end
+	return 0
+end
+
+-- The node to focus for the sheet's active text field, or nil.
+function Sheets.field_path(sheet: C.Sheet): string?
+	local field = Route.extra(sheet).field
+	if field == "quick" then
+		return C.path_sheet_row(sheet.sel) .. ".r.editor"
+	elseif field == "path" then
+		return "layer.scrim.sheet.body.path.editor"
+	elseif field == "prompt" then
+		return "layer.scrim.sheet.body.prompt.editor"
+	end
+	return nil
+end
+
+-- A focus event's node id: which sheet field it names ("quick" with its
+-- number, "path" or "prompt"), or nil for any other node.
+function Sheets.parse_focus(id: string): (string?, number?)
+	local row = string.match(id, "%.body%.row%-(%d+)%.r%.editor$")
+	if row ~= nil then
+		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
+		return if n >= 1 and n <= C.LIMIT.quick then "quick" else nil, n
+	elseif string.match(id, "%.body%.path%.editor$") ~= nil then
+		return "path", nil
+	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
+		return "prompt", nil
+	end
+	return nil, nil
+end
+
+-- Parts ---------------------------------------------------------------------------------
+
+local function head(icon: string, title: string, sub: string): any
+	return U.div("ar-sheet-h", {
+		U.icon(icon),
+		U.div("ar-sheet-t", { U.text("ar-sheet-title", title, "title"), U.text("ar-sheet-sub", sub, "sub") }, "t"),
+	}, "head")
+end
+
+local function foot(buttons: { any }, note: string?): any
+	local children = table.clone(buttons)
+	if note ~= nil then
+		table.insert(children, U.text("ar-sheet-note", note, "note"))
+	end
+	return U.div("ar-sheet-f", children, "foot")
+end
+
+local function sheet_node(kind: string, parts: { any }): any
+	return U.div("ar-sheet is-" .. kind, parts, "sheet")
+end
+
+local function agent_line(agent: C.Agent?, fallback: string): any
+	if agent == nil then
+		return U.div("ar-sheet-agent", { U.text("ar-sheet-agent-t", fallback, "t") }, "agent")
+	end
+	local children = { if agent.state == "idle" then U.dot(Model.color(agent.project)) else U.lamp(agent.state), U.text("ar-sheet-agent-t", agent.title) }
+	if agent.project ~= "" then
+		table.insert(children, U.text("ar-faint", agent.project))
+	end
+	return U.div("ar-sheet-agent", children, "agent")
+end
+
+local function chosen(sheet: C.Sheet): string
+	return if sheet.cancel then " is-cursor" else ""
+end
+
+-- Cancel first, then the confirm button; `cancel` (the sheet's) says which one
+-- has the cursor.
+local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
+	local buttons = {
+		U.button("cancel", "cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") }),
+	}
+	if can_confirm then
+		-- A tap confirms whatever the cursor chose (`sheet-do`; ⏎ is `sheet-confirm`).
+		table.insert(buttons, U.button("confirm", label, "sheet-do", {
+			class = (if danger then "is-danger" else "is-primary") .. (if sheet.cancel then "" else " is-cursor"),
+			caps = row_for("sheet-confirm", "sheet:confirm"),
+		}))
+	end
+	return foot(buttons, nil)
+end
+
+-- Settings ------------------------------------------------------------------------------
+
+local function default_marker(is_default: boolean): any?
+	return if is_default then U.text("ar-faint ar-set-d", "(default)") else nil
+end
+
+local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local extra = Route.extra(sheet)
+	local values: any = ctx.settings
+	local body: { any } = { U.text("ar-sheet-group", "settings", "g-toggles") }
+	for i, field in Sheets.SETTINGS do
+		local on = values[field.name] == true
+		local right: { any } = {
+			U.text("ar-chip ar-set-v" .. (if on then " is-on" else ""), if on then "on" else "off"),
+		}
+		local marker = default_marker(on == field.default)
+		if marker ~= nil then
+			table.insert(right, marker)
+		end
+		table.insert(body, U.el("div", {
+			key = "row-" .. i,
+			class = "ar-set" .. (if sheet.sel == i then " is-cur" else ""),
+			actions = { click = "set=" .. field.name },
+		}, {
+			U.div("ar-set-b", { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }, "b"),
+			U.div("ar-set-r", right, "r"),
+		}))
+	end
+	table.insert(body, U.text("ar-sheet-group", "quick replies", "g-quick"))
+	for n = 1, C.LIMIT.quick do
+		local i = #Sheets.SETTINGS + n
+		local text = ctx.settings.quick[n] or C.QUICK[n]
+		local editing = extra.field == "quick" and sheet.sel == i and extra.edit ~= nil
+		local right: { any }
+		if editing then
+			right = { U.node("editor", { key = "editor", text = extra.edit.text, cursor = extra.edit.cursor, placeholder = C.QUICK[n] }) }
+		else
+			right = { U.text("ar-set-q", text) }
+			local marker = default_marker(text == C.QUICK[n])
+			if marker ~= nil then
+				table.insert(right, marker)
+			end
+		end
+		table.insert(body, U.el("div", {
+			key = "row-" .. i,
+			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
+			actions = if editing then nil else { click = "set=quick:" .. n },
+		}, {
+			U.div("ar-set-b", {
+				U.text("ar-set-l", "quick reply " .. n),
+				U.text("ar-set-h", "⌥" .. n .. " puts it in the reply box; a blank text restores the default"),
+			}, "b"),
+			U.div("ar-set-r is-wide", right, "r"),
+		}))
+	end
+	return sheet_node("settings", {
+		head("sliders", "settings", "shared by every window; a change applies within a few seconds"),
+		U.div("ar-sheet-b", body, "body"),
+		foot({ U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }) }, "↑↓ choose · ⏎ changes · esc closes"),
+	})
+end
+
+-- Keys ----------------------------------------------------------------------------------
+
+local function keys_sheet(ctx: C.ViewCtx): any
+	local valid: { [Keys.Key]: boolean } = {}
+	for _, row in Dock.valid(ctx) do
+		valid[row] = true
+	end
+	local body: { any } = {}
+	local last: string? = nil
+	for index, row in Keys do
+		if row.scope ~= last then
+			last = row.scope
+			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or row.scope, "g-" .. index))
+		end
+		local now = valid[row] == true
+		local children = { U.keycap(row), U.text("ar-key-l", row.label) }
+		if now then
+			table.insert(children, U.text("ar-key-now", "now"))
+		end
+		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
+	end
+	return sheet_node("keys", {
+		head("keyboard", "keys", "the keys that work in your current focus are marked now"),
+		U.div("ar-sheet-b", body, "body"),
+		foot({ U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
+	})
+end
+
+-- Confirmations ----------------------------------------------------------------------------
+
+local function title_of(list: C.List?, sheet: C.Sheet): string
+	local agent = find_agent(list, sheet.pane)
+	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "this agent")
+end
+
+local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local agents = Route.restartable(ctx.list)
+	local body: { any } = {}
+	if #agents == 0 then
+		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
+	end
+	for i, agent in agents do
+		local omp = agent.omp
+		local versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp"
+		table.insert(body, U.div("ar-sheet-agent", {
+			U.dot(Model.color(agent.project)),
+			U.text("ar-sheet-agent-t", agent.title),
+			U.text("ar-faint", versions),
+		}, "row-" .. i))
+	end
+	local title = if #agents == 0 then "restart idle agents" else string.format("restart %d idle agent%s?", #agents, if #agents == 1 then "" else "s")
+	return sheet_node("restart", {
+		head("app-omp", title, "each agent resumes its session in its pane; working and waiting agents stay unchanged"),
+		U.div("ar-sheet-b", body, "body"),
+		confirm_foot(sheet, "restart", false, #agents > 0),
+	})
+end
+
+local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local agent = find_agent(ctx.list, sheet.pane)
+	local title = title_of(ctx.list, sheet)
+	local body: { any } = { agent_line(agent, title) }
+	if agent ~= nil and agent.state == "working" then
+		table.insert(body, U.text("ar-sheet-p", "it is working now; its turn stops with it", "working"))
+	end
+	local draft = if sheet.pane ~= nil then ctx.ui.drafts[tostring(sheet.pane)] else nil
+	if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
+		table.insert(body, U.text("ar-sheet-p", string.format("its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))
+	end
+	return sheet_node("close", {
+		head("x", "close " .. title .. "?", "this ends its program."),
+		U.div("ar-sheet-b", body, "body"),
+		confirm_foot(sheet, "close agent", true, true),
+	})
+end
+
+local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local title = title_of(ctx.list, sheet)
+	return sheet_node("interrupt", {
+		head("warning", "interrupt " .. title .. "?", "this sends ctrl-c to its turn."),
+		U.div("ar-sheet-b", {
+			agent_line(find_agent(ctx.list, sheet.pane), title),
+			U.text("ar-sheet-p", "the agent keeps its partial output and waits for your next prompt", "keeps"),
+		}, "body"),
+		confirm_foot(sheet, "interrupt", true, true),
+	})
+end
+
+-- New agent --------------------------------------------------------------------------------
+
+local function field_node(key: string, label: string, buf: any, placeholder: string, active: boolean): any
+	return U.div("ar-field ar-new-form is-" .. key .. (if active then " is-active" else ""), {
+		U.text("ar-field-l", label),
+		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, placeholder = placeholder }),
+	}, key)
+end
+
+local function new_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local extra = Route.extra(sheet)
+	local form: Route.Form = extra.form or { path = { text = "", cursor = 0 }, prompt = { text = "", cursor = 0 } }
+	local dirs = Sheets.dirs(ctx.list)
+	local body: { any } = { U.text("ar-new-note", "start agents on the Mac", "note") }
+	table.insert(body, U.text("ar-sheet-group ar-new-form", "project", "g-project"))
+	if #dirs == 0 then
+		table.insert(body, U.text("ar-sheet-p ar-new-form", "no agent runs in a project directory yet; type one below", "no-dirs"))
+	end
+	for i, dir in dirs do
+		local class = "ar-pick ar-new-form" .. (if extra.field == nil and sheet.sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
+		table.insert(body, U.el("div", { key = "row-" .. i, class = class, actions = { click = "pick=" .. i } }, {
+			U.dot(Model.color(dir.project)),
+			U.text("ar-pick-n", dir.project),
+			U.text("ar-pick-p", dir.cwd),
+		}))
+	end
+	table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
+	table.insert(body, field_node("prompt", "prompt", form.prompt, "what should it do?", extra.field == "prompt"))
+	local ready = Route.outcome(sheet, ctx.list) ~= nil
+	return sheet_node("new", {
+		head("plus", "new agent", "pick a project or type a directory, then say what it should do"),
+		U.div("ar-sheet-b", body, "body"),
+		foot({
+			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:new") }),
+			U.button("confirm", "start", if ready then "sheet-do" else nil, {
+				class = if ready then "is-primary" else "is-primary is-off",
+				caps = row_for("sheet-confirm", "sheet:new"),
+			}),
+		}, "⇥ next field"),
+	})
+end
+
+-- The layer ---------------------------------------------------------------------------------
+
+-- The layer node; nil when no sheet is open.
+function Sheets.render(ctx: C.ViewCtx): any?
+	local sheet = ctx.ui.sheet
+	if sheet == nil then
+		return nil
+	end
+	local content: any
+	if sheet.kind == "settings" then
+		content = settings_sheet(ctx, sheet)
+	elseif sheet.kind == "keys" then
+		content = keys_sheet(ctx)
+	elseif sheet.kind == "restart" then
+		content = restart_sheet(ctx, sheet)
+	elseif sheet.kind == "close" then
+		content = close_sheet(ctx, sheet)
+	elseif sheet.kind == "interrupt" then
+		content = interrupt_sheet(ctx, sheet)
+	else
+		content = new_sheet(ctx, sheet)
+	end
+	-- A click on the scrim closes the sheet, except a new-agent sheet that
+	-- holds typed text: a stray click must not throw a prompt away.
+	local form = Route.extra(sheet).form
+	local typed = sheet.kind == "new" and form ~= nil and (string.find(form.path.text .. form.prompt.text, "%S") ~= nil)
+	local backdrop = U.el("button", {
+		key = "backdrop",
+		class = "ar-backdrop",
+		attrs = { ["aria-label"] = "close" },
+		actions = if typed then nil else { click = "sheet-cancel" },
+	})
+	-- "layer" is the region's name in the path; the col carries no key.
+	return U.node("col", nil, { U.div("ar-scrim is-" .. sheet.kind, { backdrop, content }, "scrim") })
 end
 
 return Sheets

@@ -1,0 +1,13 @@
+/* Agent Radar 0.14: the cards of every lane, open and compact, the quick
+   replies and the reply editor (lib/v_card.luau).
+   Owner: the Agents view slice (wave 2). Tokens and shared parts come from
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+
+/* ------------------------------------------------------------------ wide */
+
+/* ---------------------------------------------- narrow (max-width 1100px) */
+
+/* ----------------------------------------------- narrow (max-width 640px) */
+
+/* ------------------------------------------------ phone (max-width 520px) */
+/* Tap targets at least 34 px high; no text node wider than its card. */

@@ -1,0 +1,13 @@
+/* Agent Radar 0.14: view 2: the needs-you strip and one box per project
+   (lib/v_projects.luau).
+   Owner: the Projects view slice (wave 2). Tokens and shared parts come from
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+
+/* ------------------------------------------------------------------ wide */
+
+/* ---------------------------------------------- narrow (max-width 1100px) */
+
+/* ----------------------------------------------- narrow (max-width 640px) */
+
+/* ------------------------------------------------ phone (max-width 520px) */
+/* One column of boxes. */

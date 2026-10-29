@@ -1,0 +1,306 @@
+/* Agent Radar 0.14 base (frozen in wave 0): tokens, the root layout and the
+   parts every view shares. View files add their own rules and end with their
+   own narrow (max-width 1100px / 640px) and phone (max-width 520px) blocks. */
+
+/* Key caps in lowercase; a shift+letter key keeps one capital cap (C9). */
+[data-surface^='plugin.agent-radar.'] .kbd,
+[data-surface^='plugin.agent-radar.'] .sf-t-key {
+	text-transform: lowercase;
+}
+[data-surface^='plugin.agent-radar.'] [data-role='key-upper'] .kbd {
+	text-transform: none;
+}
+
+/* Agent text is untrusted: no one-click Run on its code blocks (Copy stays). */
+[data-surface^='plugin.agent-radar.'] .sf-md .code-run {
+	display: none;
+}
+
+/* ---------------------------------------------------------------- tokens */
+
+.sf-region[data-surface='plugin.agent-radar.roster'] {
+	--ar-ok: light-dark(#17803d, #4ade80);
+	--ar-ok-t: light-dark(#0f6a2f, #4ade80);
+	--ar-warn: light-dark(#b45309, #f5a524); /* amber: needs you, and only that */
+	--ar-warn-t: light-dark(#8a3f06, #f5a524);
+	--ar-bad: light-dark(#c42b3f, #ff6b7f);
+	--ar-bad-t: light-dark(#a3182d, #ff6b7f);
+	--ar-info: light-dark(#2461d6, #7cb0ff); /* working */
+	--ar-info-t: light-dark(#1c4fb3, #7cb0ff);
+	--ar-bg: light-dark(#ffffff, #202229);
+	--ar-fg: var(--t1);
+	--ar-fg2: var(--t2);
+	--ar-fg3: light-dark(#5b6068, #a7abb3);
+	--ar-line: var(--l1);
+	--ar-line2: var(--l2);
+	--ar-card: light-dark(rgba(20, 24, 36, 0.045), rgba(255, 255, 255, 0.055));
+	--ar-card2: light-dark(rgba(20, 24, 36, 0.08), rgba(255, 255, 255, 0.10));
+	--ar-lane: light-dark(rgba(20, 24, 36, 0.03), rgba(255, 255, 255, 0.035));
+	--ar-accent: var(--accent);
+	--ar-cursor: light-dark(#3565b5, #8fb8ff);
+	--ar-sel: light-dark(rgba(53, 101, 181, 0.10), rgba(143, 184, 255, 0.12));
+	/* Project colours: no amber, red or green, which carry states. */
+	--ar-c1: light-dark(#2f6fd6, #6ea8ff);
+	--ar-c2: light-dark(#0f8f86, #3cc9bd);
+	--ar-c3: light-dark(#7357d6, #a993ff);
+	--ar-c4: light-dark(#c2407f, #f07ab6);
+	--ar-c5: light-dark(#0b84a8, #4cc3e8);
+	--ar-c6: light-dark(#4d58c9, #8f98ff);
+	--ar-c7: light-dark(#5c6878, #9aa6b6);
+	--ar-c8: light-dark(#93608f, #c896c3);
+	/* Tern's dark theme draws `warning` teal; make it amber. */
+	--warn: var(--ar-warn);
+	--sf-warn: var(--ar-warn);
+	--sf-c-warning: var(--ar-warn);
+}
+
+.sf-main[data-surface='plugin.agent-radar.roster'] {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	padding: 0;
+	font-family: var(--sans);
+	font-size: 13px;
+	color: var(--ar-fg);
+	font-variant-numeric: tabular-nums;
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] button {
+	border: 0;
+	background: none;
+	margin: 0;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+	text-align: left;
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] .sf-icon,
+.sf-region[data-surface='plugin.agent-radar.roster'] svg.ico {
+	width: 14px;
+	height: 14px;
+	flex: none;
+}
+
+/* ------------------------------------------------------------------ root */
+
+/* Classes: is-view-agents | is-view-projects, is-lane-<lane>, is-all-clear,
+   is-stale, is-error (Contracts.root_class). */
+.ar-app {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.ar-body {
+	display: flex;
+	flex: 1 1 0;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+}
+
+.ar-muted {
+	color: var(--ar-fg2);
+}
+
+.ar-faint {
+	color: var(--ar-fg3);
+}
+
+/* ---------------------------------------------------------- shared parts */
+
+.ar-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: 10px;
+	border: 1px solid var(--ar-line2);
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+	white-space: nowrap;
+}
+.ar-chip.is-warn {
+	border-color: var(--ar-warn);
+	color: var(--ar-warn-t);
+}
+.ar-chip.is-bad {
+	border-color: var(--ar-bad);
+	color: var(--ar-bad-t);
+}
+.ar-chip.is-ok {
+	border-color: var(--ar-ok);
+	color: var(--ar-ok-t);
+}
+
+.ar-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	flex: none;
+	min-height: 28px;
+	padding: 0 10px;
+	border-radius: 6px;
+	border: 1px solid var(--ar-line2);
+	background: var(--ar-card);
+	white-space: nowrap;
+}
+.ar-btn.is-primary {
+	background: color-mix(in srgb, var(--ar-accent) 62%, transparent);
+	border-color: transparent;
+	color: #ffffff;
+}
+.ar-btn.is-danger {
+	border-color: var(--ar-bad);
+	color: var(--ar-bad-t);
+}
+.ar-btn.is-off {
+	opacity: 0.45;
+}
+
+.ar-ibtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border-radius: 6px;
+	color: var(--ar-fg2);
+}
+
+/* A state lamp: working is blue; idle agents show their project dot instead. */
+.ar-lamp {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--ar-fg3);
+}
+.ar-lamp.is-working {
+	background: var(--ar-info);
+}
+.ar-lamp.is-parked {
+	background: none;
+	border: 1px dashed var(--ar-fg3);
+	box-sizing: border-box;
+}
+.ar-lamp.is-exited {
+	background: none;
+	border: 1px solid var(--ar-fg3);
+	box-sizing: border-box;
+}
+
+/* Why an agent needs the user: an icon and a lowercase label. */
+.ar-reason {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+	white-space: nowrap;
+}
+.ar-reason-i {
+	color: var(--ar-warn-t);
+}
+.ar-reason.is-failed,
+.ar-reason.is-failed .ar-reason-i {
+	color: var(--ar-bad-t);
+}
+.ar-reason.is-unsure .ar-reason-i {
+	color: var(--ar-fg3);
+}
+
+/* The cache clock, with the bar's rule: amber while warm or unknown, red in the
+   last quarter, grey when cold, faded once seen. */
+.ar-clock {
+	position: relative;
+	height: 4px;
+	border-radius: 2px;
+	overflow: hidden;
+	background: var(--ar-line);
+}
+.ar-clock-fill {
+	height: 100%;
+	background: var(--ar-warn);
+}
+.ar-clock.is-expiring .ar-clock-fill {
+	background: var(--ar-bad);
+}
+.ar-clock.is-cold .ar-clock-fill {
+	background: var(--ar-fg3);
+}
+.ar-clock.is-seen {
+	opacity: 0.35;
+}
+
+/* Progress: a thin accent bar. */
+.ar-meter {
+	height: 6px;
+	border-radius: 3px;
+	overflow: hidden;
+	background: var(--ar-line);
+}
+.ar-meter-fill {
+	height: 100%;
+	background: var(--ar-info);
+}
+
+/* Fill widths in 5 % steps (Tern's el takes no inline style). */
+.ar-w-0 { width: 0%; }
+.ar-w-5 { width: 5%; }
+.ar-w-10 { width: 10%; }
+.ar-w-15 { width: 15%; }
+.ar-w-20 { width: 20%; }
+.ar-w-25 { width: 25%; }
+.ar-w-30 { width: 30%; }
+.ar-w-35 { width: 35%; }
+.ar-w-40 { width: 40%; }
+.ar-w-45 { width: 45%; }
+.ar-w-50 { width: 50%; }
+.ar-w-55 { width: 55%; }
+.ar-w-60 { width: 60%; }
+.ar-w-65 { width: 65%; }
+.ar-w-70 { width: 70%; }
+.ar-w-75 { width: 75%; }
+.ar-w-80 { width: 80%; }
+.ar-w-85 { width: 85%; }
+.ar-w-90 { width: 90%; }
+.ar-w-95 { width: 95%; }
+.ar-w-100 { width: 100%; }
+
+/* A project's colour dot. */
+.ar-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--ar-fg3);
+}
+.ar-dot.is-c1 { background: var(--ar-c1); }
+.ar-dot.is-c2 { background: var(--ar-c2); }
+.ar-dot.is-c3 { background: var(--ar-c3); }
+.ar-dot.is-c4 { background: var(--ar-c4); }
+.ar-dot.is-c5 { background: var(--ar-c5); }
+.ar-dot.is-c6 { background: var(--ar-c6); }
+.ar-dot.is-c7 { background: var(--ar-c7); }
+.ar-dot.is-c8 { background: var(--ar-c8); }
+
+/* ----------------------------------------------------------------- phone */
+
+@media (max-width: 520px) {
+	.ar-ibtn {
+		width: 40px;
+		height: 36px;
+	}
+	.ar-btn {
+		min-height: 34px;
+	}
+}

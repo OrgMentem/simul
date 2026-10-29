@@ -1,0 +1,14 @@
+/* Agent Radar 0.14: the top bar, the other-window note, the stale or error banner and
+   the phone's lane tabs (lib/v_top.luau). Both views show them.
+   Owner: the Agents view slice (wave 2). Tokens and shared parts come from
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+
+/* ------------------------------------------------------------------ wide */
+
+/* ---------------------------------------------- narrow (max-width 1100px) */
+
+/* ----------------------------------------------- narrow (max-width 640px) */
+/* The lane tabs show only here: one lane at a time under a sticky
+   row (flex: none, nowrap, overflow-x: auto). */
+
+/* ------------------------------------------------ phone (max-width 520px) */

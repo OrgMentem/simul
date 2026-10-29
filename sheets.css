@@ -1,0 +1,13 @@
+/* Agent Radar 0.14: the layer, its scrim and every sheet (lib/v_sheets.luau),
+   and the dock (lib/v_dock.luau).
+   Owner: the Shell and sheets slice (wave 2). Tokens and shared parts come from
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+
+/* ------------------------------------------------------------------ wide */
+
+/* ---------------------------------------------- narrow (max-width 1100px) */
+
+/* ----------------------------------------------- narrow (max-width 640px) */
+
+/* ------------------------------------------------ phone (max-width 520px) */
+/* Sheets fill the width; the dock shows tap targets, no key caps. */

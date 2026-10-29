@@ -1,0 +1,83 @@
+--!strict
+-- The one key table (frozen in wave 0). The dock, the keys sheet and the README
+-- keys table all come from it.
+--
+-- Input order in the block: the open sheet, then the focused editor, then the
+-- ⌥ quick-reply chords, then the current view; a modifier chord nobody owns
+-- goes back to Tern.
+--
+-- `keys` are shown one cap each (Tern's kbd node); `upper` marks a
+-- shift+letter key, shown as one capital cap (C9). `act` is the block's action
+-- name for a click or a tap (never a name Tern uses for its own events: open,
+-- toggle, zoom, undo, action, select, activate, change, focus, edit). `when`
+-- says where the dock shows the hint:
+--   always · card (a card is selected) · open (a card is open) · needs (a
+--   needs-you card) · can-send (the selected agent takes a reply: not working,
+--   not waiting_input, not exited) · draft (the draft has text) · working ·
+--   parked · outdated (an agent runs an older omp) · sheet:<kind>
+
+export type Key = {
+	scope: string,
+	keys: { string },
+	label: string,
+	act: string?,
+	when: string?,
+	upper: boolean?,
+}
+
+local KEYS: { Key } = {
+	-- Global chords: Tern keybindings and the Hammerspoon hotkey (unchanged from 0.13).
+	{ scope = "global", keys = { "⌥", "⌘", "j" }, label = "next agent that needs you", act = "next-attention" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "j" }, label = "agent that needs you most", act = "attention-head" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "k" }, label = "previous agent in the queue", act = "prev-attention" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "h" }, label = "recently focused agent", act = "previous-agent" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "m" }, label = "show the roster", act = "open-roster" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "1–5" }, label = "jump to marker 1 to 5" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "n" }, label = "dismiss the focused agent", act = "dismiss-focused" },
+	{ scope = "global", keys = { "⌥", "⌘", "J" }, label = "back to the pane before the jump", act = "back", upper = true },
+
+	-- Both views.
+	{ scope = "views", keys = { "1" }, label = "agents", act = "view-agents", when = "always" },
+	{ scope = "views", keys = { "2" }, label = "projects", act = "view-projects", when = "always" },
+	{ scope = "views", keys = { "," }, label = "settings", act = "sheet-settings", when = "always" },
+	{ scope = "views", keys = { "?" }, label = "keys", act = "sheet-keys", when = "always" },
+
+	-- Agents view.
+	{ scope = "agents", keys = { "h", "l" }, label = "lane (also ← →)", when = "always" },
+	{ scope = "agents", keys = { "j", "k" }, label = "card (also ↑ ↓)", when = "always" },
+	{ scope = "agents", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
+	{ scope = "agents", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
+	{ scope = "agents", keys = { "⌥", "1–4" }, label = "quick reply into the editor", when = "can-send" },
+	{ scope = "agents", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
+	{ scope = "agents", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
+	{ scope = "agents", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
+	{ scope = "agents", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },
+	{ scope = "agents", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
+	{ scope = "agents", keys = { "n" }, label = "new agent", act = "sheet-new", when = "always" },
+	{ scope = "agents", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
+
+	-- Projects view.
+	{ scope = "projects", keys = { "j", "k" }, label = "agent (also ↑ ↓)", when = "always" },
+	{ scope = "projects", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
+	{ scope = "projects", keys = { "n" }, label = "new agent in this project", act = "sheet-new", when = "always" },
+
+	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
+	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
+	{ scope = "editor", keys = { "⌥", "1–4" }, label = "quick reply", when = "always" },
+	{ scope = "editor", keys = { "⇥" }, label = "next quick reply (⇧⇥ back)", when = "always" },
+	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "always" },
+
+	-- Sheets.
+	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "⏎" }, label = "change it", act = "sheet-change", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:settings" },
+	{ scope = "keys sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:keys" },
+	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "cancel or confirm (starts on cancel)", when = "sheet:confirm" },
+	{ scope = "confirm sheets", keys = { "⏎" }, label = "do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },
+	{ scope = "confirm sheets", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:confirm" },
+	{ scope = "new agent sheet", keys = { "⇥" }, label = "next field", when = "sheet:new" },
+	{ scope = "new agent sheet", keys = { "⌘", "⏎" }, label = "start the agent", act = "sheet-confirm", when = "sheet:new" },
+	{ scope = "new agent sheet", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:new" },
+}
+
+return KEYS

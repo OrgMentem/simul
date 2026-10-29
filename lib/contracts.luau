@@ -1,0 +1,416 @@
+--!strict
+-- Agent Radar 0.14 contracts, frozen in wave 0 (2026-10-29). Every module takes
+-- its shapes, kv keys, limits, thresholds and node paths from here; a change
+-- goes through the orchestrator.
+--
+-- Halves: the window half lists agents, publishes them and acts (50 ms per
+-- call); the block half (roster) renders and owns the roster's UI state (2 s per
+-- call); the host half reads transcripts and runs the judge.
+--
+-- kv rules: `tern.kv` has only `get` and `set`, so every key below has ONE
+-- writer and is named after an id both sides already know (a roster pane, a
+-- window key). Every value carries `schema`; a reader ignores any other value.
+-- The 0.13 keys (`roster`, `roster_action`, `roster_handled`) stay untouched for
+-- a reload or a rollback; the new code never reads or writes them.
+
+local Contracts = {}
+
+Contracts.SCHEMA = 2
+
+-- kv keys --------------------------------------------------------------------
+
+-- The window's name in keys and notes: "main" for the empty main-window key.
+function Contracts.window_name(key: string?): string
+	if key == nil or key == "" then
+		return "main"
+	end
+	return key
+end
+
+-- The agent list a roster block shows. Writer: the roster's home window (the
+-- window whose sessions hold the roster pane).
+function Contracts.list_key(roster_pane: number): string
+	return "roster_v2:" .. tostring(roster_pane)
+end
+
+-- A roster block's outbox of actions. Writer: that block.
+function Contracts.out_key(roster_pane: number): string
+	return "roster_out_v2:" .. tostring(roster_pane)
+end
+
+-- The home window's answers to that outbox: acks, dispatch records, receipts,
+-- full texts. Writer: the roster's home window.
+function Contracts.ack_key(roster_pane: number): string
+	return "roster_ack_v2:" .. tostring(roster_pane)
+end
+
+-- A window's summary for the other-window note. Writer: that window.
+function Contracts.win_key(window_key: string?): string
+	return "roster_win_v2:" .. Contracts.window_name(window_key)
+end
+
+-- The window keys a home window probes for summaries (no key listing exists).
+Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
+
+-- Transcript facts per pane. Writer: the host half.
+Contracts.TURNS_KEY = "turns_v2"
+
+-- The open roster panes (kept from 0.13). Writer: the block (host VM).
+Contracts.BLOCKS_KEY = "roster_blocks"
+
+-- Limits ---------------------------------------------------------------------
+
+-- Characters unless the name says bytes or records.
+Contracts.LIMIT = {
+	title = 120,
+	tag = 16,
+	project = 40,
+	text = 600, -- a card's last message
+	need = 160, -- the judge's sentence on a card
+	step = 120, -- the current to-do task
+	tool = 120, -- a tool call's target
+	todo_items = 30, -- the to-do list of the open card only
+	todo_text = 120,
+	tools = 5, -- last tool calls of the open card only
+	question = 600, -- a dialog's question
+	options = 6,
+	option = 80,
+	full_text = 65536, -- the open card's whole message
+	list_bytes = 49152, -- one roster list, encoded
+	out_records = 20,
+	out_bytes = 8192,
+	ack_records = 40,
+	ack_bytes = 32768, -- plus one full text while it waits to be consumed
+	turns_bytes = 24576,
+	judge_text = 6000, -- the end of the final message the judge sees
+	judge_sentences = 60,
+	quick = 4, -- quick replies
+	quick_text = 200,
+	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
+}
+
+-- Times ----------------------------------------------------------------------
+
+Contracts.TIME = {
+	heartbeat_s = 5, -- the list and the summary are rewritten at least this often
+	list_stale_s = 15, -- an older list shows `not updating` and turns actions off
+	summary_stale_s = 60, -- an older summary drops out of the other-window note
+	write_min_ms = 1000, -- at most one list write per second
+	action_expiry_s = 600,
+	receipt_poll_ms = 500,
+	receipt_timeout_s = 60, -- then `delivery not confirmed`
+	receipt_last = 12, -- transcript messages read per receipt check
+	loop_stall_s = 300, -- both members idle with no handoff: `loop stopped`
+	judge_path_s = 5, -- each judge path (omp, then direct)
+	judge_total_s = 15, -- the host's call to tools/judge.sh
+	progress_first_bytes = 4194304, -- first read of a transcript
+	progress_line_bytes = 65536,
+	progress_out_bytes = 262144,
+	progress_process_s = 2,
+}
+
+-- Thresholds -----------------------------------------------------------------
+
+Contracts.THRESHOLD = {
+	kind = 0.35, -- a judged kind below this shows as `unsure` (wave 0: wrong 0.23, lowest right 0.40)
+	sentence = 0.5, -- a judged sentence below this is left off the card
+	context_warn = 0.70, -- muted chip
+	context_bad = 0.85, -- red chip; omp auto-compacts here
+}
+
+-- The judge ------------------------------------------------------------------
+
+-- Measured in wave 0 on 57 synthetic final messages (kind 56/57, sentences
+-- 41/42). The texts below are the measured ones; change them only with a new
+-- measurement.
+Contracts.JUDGE = {
+	omp_model = "typesafe/jev-latest", -- path 1: `omp auth-gateway stdio`, always provider-qualified
+	direct_model = "jev-latest", -- path 2: the TypeSafe API with the keychain key
+	direct_url = "https://api.typesafe.ai/v1/systemone",
+	keychain_service = "typesafe-api-key", -- account: the user; both overridable
+	kind = {
+		instructions = "A coding agent's turn has ended. Its final message is in `final_message`. What does that message leave for the user, the person who runs the agent?",
+		criteria = {
+			asks = "It asks the user a question or a choice that he must answer before the agent can go on.",
+			offers = "It proposes a next step and waits for the user's go-ahead, without asking a direct question.",
+			blocked = "It cannot go on until something outside the agent happens (a login, a build, another person), and says so.",
+			done = "It reports finished work and asks the user for nothing.",
+		},
+	},
+	need = {
+		instructions = "Which sentence in `final_message` states what the user must decide or do next? Choose none if no sentence asks him for anything.",
+		none = "No sentence asks the user for anything.",
+	},
+	waits_for = {
+		instructions = "Which sentence in `final_message` says what outside event (a review, a build, a key, another person) the agent waits for before it can go on? Choose none if it waits for nothing outside itself.",
+		none = "The agent waits for nothing outside itself.",
+	},
+}
+
+-- Shapes ---------------------------------------------------------------------
+
+export type Lane = "needs" | "working" | "idle" | "fleet"
+export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
+export type ReasonKind = "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "loop_stopped"
+export type ReasonSource = "signal" | "judge" | "rules"
+export type Tone = "warm" | "expiring" | "cold" | "unknown"
+
+-- Why a needs-you agent needs the user. `need` is a sentence copied from the
+-- message (never generated); `open_todos` shows next to any finished label.
+export type Reason = {
+	kind: ReasonKind,
+	source: ReasonSource,
+	need: string?,
+	confidence: number?,
+	open_todos: number?,
+}
+
+-- An open omp question dialog, read-only on the card (sends are refused).
+export type Dialog = { question: string, options: { string } }
+
+-- The prompt cache clock, with the bar's colour rule; `seen` fades it.
+export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean }
+
+-- Normalized to-do progress (never raw `details`).
+export type Progress = {
+	phase: string?,
+	phase_i: number?,
+	phase_n: number?,
+	done: number,
+	total: number,
+	current: string?,
+	tasks: { { text: string, status: string } }?, -- the open card only
+	unavailable: boolean?, -- a cap stopped the extractor
+}
+
+export type Tool = { name: string, target: string? }
+
+-- Two agents that hand work to each other. `holds`: this agent holds the
+-- turn and the partner waits on it; false: this agent waits on the partner.
+export type Loop = { partner: number, partner_title: string, holds: boolean, handoffs_hour: number }
+
+export type Omp = { version: string?, latest: string?, outdated: boolean }
+
+-- What the block saw; the window checks it again right before an action.
+export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
+
+export type Agent = {
+	pane: number,
+	lane: Lane,
+	state: State,
+	since: number, -- epoch s the state began
+	title: string, -- the session title without its icon and tag
+	icon: string?, -- the title's icon glyph
+	tag: string?, -- lowercase ("LEDGER:" becomes "ledger")
+	project: string, -- "" when unknown
+	cwd: string,
+	session: number?,
+	model: string?,
+	text: string?, -- the last message, at most LIMIT.text
+	reason: Reason?, -- set for needs-you agents
+	dialog: Dialog?,
+	cache: Cache?,
+	context: number?, -- fraction 0..1
+	progress: Progress?,
+	tool: Tool?,
+	loop: Loop?,
+	omp: Omp?,
+	queue: number?, -- 1-based place in radar.attention; nil when not queued
+	seen: boolean,
+	dismissed: boolean,
+	alert: boolean,
+}
+
+-- Another window's counts, for the note.
+export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean }
+
+export type Facts = {
+	counts: { needs: number, working: number, idle: number, fleet: number }, -- add up to #agents
+	next_cold_s: number?, -- until the queue head's cache goes cold
+	context_warm: number, -- agents from context_warn to context_bad
+	context_hot: number, -- agents at or above context_bad
+	oldest_idle_s: number?,
+	outdated: number, -- agents on an older omp
+	restartable: number, -- idle ones among them
+	latest: string?,
+	parked: number,
+	exited: number,
+	projects: number,
+	others: { Other },
+	synced: number?, -- epoch s of the last good list
+	error: string?, -- the last listing error (banner over the last good lanes)
+}
+
+-- The list a roster shows. `gen`: the window half's OWNER token (the same token
+-- the export lease stores); `rev` grows on each semantic change; `at` beats.
+export type List = {
+	schema: number,
+	window: string,
+	gen: string,
+	rev: number,
+	at: number,
+	agents: { Agent },
+	facts: Facts,
+}
+
+export type Summary = { schema: number, window: string, gen: string, at: number, needs: number, working: number, idle: number }
+
+export type ActKind =
+	"jump"
+	| "dismiss"
+	| "send"
+	| "interrupt"
+	| "close"
+	| "start"
+	| "unpark"
+	| "restart"
+	| "text" -- ask for the open card's full text
+	| "consumed" -- the block has read an ack's full text
+	| "settings"
+	| "refresh"
+
+-- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
+-- in the block's save result, so a reused pane never repeats an id).
+export type Action = {
+	id: string,
+	gen: string, -- the block generation
+	act: ActKind,
+	pane: number?,
+	identity: Identity?, -- required for send, interrupt, close
+	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; settings: { name, value }
+	at: number,
+}
+
+export type Outbox = { schema: number, block: number, gen: string, records: { Action } }
+
+export type Status =
+	"done"
+	| "refused" -- the identity or the state no longer allows it
+	| "failed"
+	| "sending"
+	| "queued"
+	| "confirming"
+	| "sent" -- the transcript shows the text
+	| "not_sent" -- refused before `ask` (the agent changed, or waits for input)
+	| "not_delivered" -- an explicit `delivery_error`
+	| "unconfirmed" -- the receipt timed out; never retried
+
+-- Written BEFORE `ask` and complete on its own, so a reload adopts it read-only:
+-- the new window generation resumes the receipt and never calls `ask` again.
+-- Kept until the block has consumed its final state.
+export type Dispatch = {
+	draft: string,
+	pane: number,
+	identity: Identity,
+	text_fp: string,
+	baseline: { string }?, -- fingerprints of the user messages before the send; nil when that read failed
+	deadline: number,
+	gen: string, -- the window generation that sent it
+	state: Status,
+}
+
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string? }
+
+export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
+
+-- Host facts per pane from the bounded transcript reader and the judge.
+export type TurnFacts = {
+	at: number,
+	turn: string?, -- id of the last finished turn (its last assistant message)
+	progress: Progress?,
+	tool: Tool?,
+	handoff: { to: number, at: number }?, -- the last `tern run|send <pane>` of the current turn
+	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
+	dialog: Dialog?,
+	reason: Reason?, -- the judged (or rules) reason of `turn`
+}
+
+export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts } }
+
+-- Block-side UI state, one per roster block (the Mac and the phone share it).
+export type View = "agents" | "projects"
+export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new"
+export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boolean }
+export type DraftState = "draft" | Status
+export type Draft = {
+	pane: number,
+	identity: Identity,
+	buf: any, -- lib/textedit.luau buffer
+	id: string?, -- the send action's id once sent
+	state: DraftState,
+	detail: string?,
+	at: number,
+}
+export type Ui = {
+	view: View,
+	lane: Lane, -- the phone's active lane and the Mac's cursor lane
+	cursor: { [string]: number }, -- lane -> selected pane
+	open: number?, -- the pane whose card is open
+	editing: number?, -- the pane whose editor has the focus
+	drafts: { [string]: Draft }, -- by pane
+	sheet: Sheet?,
+	full: { pane: number, id: string, text: string? }?,
+	gen: string, -- this block generation
+	counter: number, -- next action number (saved)
+}
+
+export type Settings = {
+	toast_waiting: boolean,
+	toast_finished: boolean,
+	show_idle: boolean,
+	sound: boolean,
+	export: boolean,
+	quick: { string }, -- defaults: QUICK
+}
+
+Contracts.QUICK = { "continue", "yes, go ahead", "explain more", "stop here" }
+
+-- The context every view module receives.
+export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, stale: boolean }
+
+-- Node paths ------------------------------------------------------------------
+
+-- `cx:frame({ { "reveal", path, "nearest" } })` needs DOT paths of keyed
+-- nodes; slash paths do nothing and still return success (wave 0). The keys:
+-- main > app (class ar-app) > top | tabs | body > lanes > a | b > <lane> > body
+-- > a<pane>; the projects view: main > app > body > projects > p<i> > a<pane>.
+local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
+
+function Contracts.path_card(lane: Lane, pane: number): string
+	return string.format("main.app.body.lanes.%s.%s.body.a%d", STACK[lane], lane, pane)
+end
+
+function Contracts.path_editor(lane: Lane, pane: number): string
+	return Contracts.path_card(lane, pane) .. ".reply.editor"
+end
+
+function Contracts.path_project_agent(index: number, pane: number): string
+	return string.format("main.app.body.projects.p%d.a%d", index, pane)
+end
+
+function Contracts.path_tab(lane: Lane): string
+	return "main.app.tabs.t-" .. lane
+end
+
+function Contracts.path_sheet_row(n: number): string
+	return "layer.scrim.sheet.body.row-" .. tostring(n)
+end
+
+-- Root classes on `ar-app` (CSS decides the layout; the phone shares the state):
+-- `is-view-agents` | `is-view-projects`, `is-lane-<lane>`, `is-all-clear`,
+-- `is-stale`, `is-error`.
+function Contracts.root_class(ui: Ui, list: List?, stale: boolean): string
+	local parts = { "ar-app", "is-view-" .. ui.view, "is-lane-" .. ui.lane }
+	if list ~= nil and list.facts.counts.needs == 0 then
+		table.insert(parts, "is-all-clear")
+	end
+	if stale then
+		table.insert(parts, "is-stale")
+	end
+	if list ~= nil and list.facts.error ~= nil then
+		table.insert(parts, "is-error")
+	end
+	return table.concat(parts, " ")
+end
+
+return Contracts

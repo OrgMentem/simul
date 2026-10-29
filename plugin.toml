@@ -6,7 +6,9 @@ description = "Tells you which agent needs you: counts working, waiting and idle
 icon = "app-omp"
 host = "host.luau"
 window = "window.luau"
-styles = ["radar.css"]
+# Order is part of the 0.14 contracts: base first; each view file ends with its
+# own narrow and phone rules. radar.css (0.13) leaves with the old view code.
+styles = ["base.css", "top.css", "lanes.css", "cards.css", "projects.css", "sheets.css"]
 
 # The roster. "Show Agent Radar" opens it or goes to the open one; a palette
 # row that adds another roster would only duplicate it.

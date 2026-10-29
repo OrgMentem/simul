@@ -1,0 +1,13 @@
+/* Agent Radar 0.14: view 1: the two stacks, the four lanes, their headers and
+   scrolling bodies, and the all-clear panel (lib/v_lanes.luau).
+   Owner: the Agents view slice (wave 2). Tokens and shared parts come from
+   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+
+/* ------------------------------------------------------------------ wide */
+
+/* ---------------------------------------------- narrow (max-width 1100px) */
+
+/* ----------------------------------------------- narrow (max-width 640px) */
+/* One lane at a time; the root class is-lane-<lane> picks it. */
+
+/* ------------------------------------------------ phone (max-width 520px) */

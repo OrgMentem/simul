@@ -444,24 +444,29 @@ do
 	check("next idle then goes to the older one", older ~= nil and older.pane == 1)
 end
 
--- The export lease: one window writes at a time, the one with the longest queue.
+-- The export lease: one window writes at a time, the one with the longest queue,
+-- and never a window that lists no agents of its own.
 do
 	local lease = { owner = "A", at = 100, dir = "/state", n = 0 }
-	check("no lease is taken", radar.lease_step(nil, "A", 100, 0) == "take")
-	check("a fresh lease of this window is kept", radar.lease_step(lease, "A", 101, 0) == "keep")
-	check("a lease of this window is renewed when due", radar.lease_step(lease, "A", 103, 0) == "renew")
-	check("a fresh lease of another window is yielded to", radar.lease_step(lease, "B", 101, 0) == "yield" and radar.lease_step(lease, "B", 109, 0) == "yield")
-	check("a stale lease is taken by any window", radar.lease_step(lease, "B", 110, 0) == "take" and radar.lease_step(lease, "A", 110, 0) == "take")
+	check("no lease is taken", radar.lease_step(nil, "A", 100, 0, 1) == "take")
+	check("a fresh lease of this window is kept", radar.lease_step(lease, "A", 101, 0, 1) == "keep")
+	check("a lease of this window is renewed when due", radar.lease_step(lease, "A", 103, 0, 1) == "renew")
+	check("a fresh lease of another window is yielded to", radar.lease_step(lease, "B", 101, 0, 1) == "yield" and radar.lease_step(lease, "B", 109, 0, 1) == "yield")
+	check("a stale lease is taken by any window that lists agents", radar.lease_step(lease, "B", 110, 0, 1) == "take" and radar.lease_step(lease, "A", 110, 0, 1) == "take")
 	check("stale means more than the limit since the last renewal", not radar.lease_stale(lease, 109) and radar.lease_stale(lease, 110) and radar.lease_stale(nil, 0))
+	check("a window that lists no agents never takes a free or stale lease, so an empty window cannot blank the bar while the main window is away",
+		radar.lease_step(nil, "B", 100, 0, 0) == "yield" and radar.lease_step(lease, "B", 110, 0, 0) == "yield" and radar.lease_step(lease, "A", 110, 0, 0) == "yield")
+	check("a holder that lost its agents keeps its fresh lease, so it writes the empty queue",
+		radar.lease_step(lease, "A", 101, 0, 0) == "keep" and radar.lease_step(lease, "A", 103, 0, 0) == "renew")
 	local empty = { owner = "B", at = 100, dir = "/state", n = 0 }
 	check("a window with agents that need the user takes a fresh lease from a window with none (an empty second window left the bar blank)",
-		radar.lease_step(empty, "A", 101, 4) == "take")
+		radar.lease_step(empty, "A", 101, 4, 6) == "take")
 	local four = { owner = "A", at = 100, dir = "/state", n = 4 }
-	check("a window with as many or fewer yields to the holder", radar.lease_step(four, "B", 101, 4) == "yield" and radar.lease_step(four, "B", 101, 0) == "yield")
+	check("a window with as many or fewer yields to the holder", radar.lease_step(four, "B", 101, 4, 9) == "yield" and radar.lease_step(four, "B", 101, 0, 0) == "yield")
 	check("a lease without a count, from an older version, counts as empty",
-		radar.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 1) == "take" and radar.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 0) == "yield")
+		radar.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 1, 1) == "take" and radar.lease_step({ owner = "B", at = 100, dir = "/state" }, "A", 101, 0, 1) == "yield")
 	check("the holder renews at once when its count changes, so other windows compare with the current count",
-		radar.lease_step(four, "A", 101, 3) == "renew" and radar.lease_step(four, "A", 101, 4) == "keep")
+		radar.lease_step(four, "A", 101, 3, 5) == "renew" and radar.lease_step(four, "A", 101, 4, 5) == "keep")
 	local read = radar.lease({ owner = "A", at = 5, dir = "/s", n = 2 })
 	check("lease reads a complete entry and its count", read ~= nil and read.owner == "A" and read.dir == "/s" and read.n == 2 and radar.lease({ owner = "A", at = 5, dir = "/s", n = "2" }).n == nil)
 	check("lease drops an incomplete entry", radar.lease({ owner = "A", at = 5 }) == nil and radar.lease("x") == nil and radar.lease(nil) == nil)

@@ -531,14 +531,18 @@ lease (`export_lease` in `tern.kv`, renewed every 3 seconds, stale after 9).
 A window lists only the agents of its own sessions, so the lease also records
 how many agents need you in its holder's view, and a window with more of them
 takes it at once; an empty second window that held it once wrote an empty
-queue and left the bar blank while agents needed you. The others stay quiet
-and take over when it goes stale. The write is a temporary
-file moved into place plus `sketchybar --trigger`, started without waiting, so
-the hook stays far under Tern's 50 ms limit. Every renewal compares the file with
-what the window meant to write and puts it right. When the lease is stale and
-`tern inspect` shows no window, the host half marks the file stale. A window that
-is only asleep still counts as a window: Tern runs a hidden window's timers only
-when something wakes it, and an agent's output wakes it.
+queue and left the bar blank while agents needed you. A window that lists no
+agents of its own never takes the lease, not even a stale one, so an empty
+window cannot blank the bar while the window with the agents reloads or
+sleeps; a holder that loses its agents keeps the lease and writes the empty
+queue. The others stay quiet and take over when it goes stale. The write is a
+temporary file moved into place plus `sketchybar --trigger`, started without
+waiting, so the hook stays far under Tern's 50 ms limit. Every renewal compares
+the file with what the window meant to write and puts it right. When the lease
+is stale and `tern inspect` shows no window, the host half marks the file
+stale. A window that is only asleep still counts as a window: Tern runs a
+hidden window's timers only when something wakes it, and an agent's output
+wakes it.
 
 **The roster.** The roster is a plugin block (`roster.luau`, in the host
 half), not a canvas: only a window can list the agents, and the block draws

@@ -157,6 +157,10 @@ local ROW_STATUS: { [string]: string } = {
 
 -- The last poll's agents, in roster order.
 local agents: { Agent } = {}
+-- How many agents the last poll listed in this window's own sessions (a parked
+-- pane the host half reports is not one). A window that lists none never takes
+-- the export lease (`radar.lease_step`).
+local listed = 0
 local counts: radar.Counts = { working = 0, waiting = 0, idle = 0 }
 -- The settings as of the last poll (or the last change in this window).
 local settings: radar.Settings = radar.settings(nil)
@@ -991,7 +995,7 @@ local function export_step(now: number, focused: number?)
 	end
 	local dir = publish.dir()
 	local queue = radar.queue_entries(agents, now)
-	local step = radar.lease_step(held, OWNER, now, #queue)
+	local step = radar.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then
 		exporting, exported_key = false, nil
 		return
@@ -1057,6 +1061,7 @@ local function poll(cx: WindowCx)
 	if fixture.enabled then
 		load_shared()
 		agents = if tern.kv.get("fixture_empty") == true then {} else fixture.agents()
+		listed = #agents
 		radar.sort(agents)
 		counts = radar.count(agents)
 		refresh_segments()
@@ -1076,6 +1081,7 @@ local function poll(cx: WindowCx)
 	phase_start()
 	load_shared()
 	local rows = agent_rows(cx)
+	listed = #rows
 	phase_end()
 	local now = os.time()
 	local states: { { pane: number, state: string, focused: boolean } } = {}

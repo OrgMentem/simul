@@ -1164,16 +1164,20 @@ function radar.lease_stale(lease: Lease?, now: number): boolean
 end
 
 -- What `owner` does with the lease at `now`, with `queued` agents that need the
--- user in its own view: "keep" (it holds it and it is fresh), "renew" (it holds
--- it and it is due, or its count changed), "take" (nobody holds it, or another
--- window holds it with fewer agents in its queue) or "yield" (another window
--- holds it with as many or more). A window lists only the agents of its own
--- sessions: an empty second window that held the lease wrote an empty queue,
--- and the bar stayed blank while agents needed the user. A lease without a
--- count, written by an older version, counts as empty.
-function radar.lease_step(held: Lease?, owner: string, now: number, queued: number): string
+-- user in its own view and `listed` agents in its own sessions: "keep" (it
+-- holds it and it is fresh), "renew" (it holds it and it is due, or its count
+-- changed), "take" (nobody holds it, or another window holds it with fewer
+-- agents in its queue) or "yield" (another window holds it with as many or
+-- more). A window lists only the agents of its own sessions: an empty second
+-- window that held the lease wrote an empty queue, and the bar stayed blank
+-- while agents needed the user. So a window that lists no agents never takes
+-- the lease, not even a stale one: the window with the agents takes it back
+-- when it polls again. A holder that loses its agents keeps the lease and
+-- writes the empty queue. A lease without a count, written by an older
+-- version, counts as empty.
+function radar.lease_step(held: Lease?, owner: string, now: number, queued: number, listed: number): string
 	if radar.lease_stale(held, now) then
-		return "take"
+		return if listed > 0 then "take" else "yield"
 	end
 	local lease = held :: Lease
 	local count = lease.n or 0

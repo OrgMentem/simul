@@ -1055,6 +1055,276 @@ do
 	check("a driver with no beats does not hold the turn", radar.may_poll({ [2] = run(0, 130000, 1000) }, 2, 130000, T))
 end
 
+-- finish and track: the result of a finished turn stays on the spell.
+do
+	local working = radar.track({}, { { pane = 1, state = "working" } }, 100)
+	local done = radar.finish(working, 1, "failed", 110)
+	check("finish records the result on the pane's entry", done["1"].result == "failed" and done["1"].at == 100)
+	check("finish leaves the old map alone", working["1"].result == nil)
+	local idle = radar.track(done, { { pane = 1, state = "idle" } }, 111)
+	check("the result follows the pane into idle", idle["1"].result == "failed" and idle["1"].state == "idle" and idle["1"].from == "working")
+	local renewed = radar.track(idle, { { pane = 1, state = "idle" } }, 200)
+	check("a renewed idle entry keeps the result", renewed["1"].result == "failed" and renewed["1"].seen == 200)
+	local focused = radar.track(idle, { { pane = 1, state = "idle", focused = true } }, 112)
+	check("a focused idle entry keeps the result", focused["1"].result == "failed" and focused["1"].looked == true)
+	check("the next turn clears the result", radar.track(idle, { { pane = 1, state = "working" } }, 210)["1"].result == nil)
+	check("a question clears the result", radar.track(idle, { { pane = 1, state = "waiting_input" } }, 210)["1"].result == nil)
+	check("an exit keeps the result", radar.track(idle, { { pane = 1, state = "exited" } }, 210)["1"].result == "failed")
+	check("an unlisted pane keeps its result for a while", radar.track(idle, {}, 150)["1"].result == "failed")
+	local exited = radar.finish(idle, 1, "exited", 220)
+	check("a later result replaces the earlier one", exited["1"].result == "exited")
+	local unknown = radar.finish({}, 7, "done", 300)
+	check("a result for a pane no window listed yet is kept", unknown["7"] ~= nil and unknown["7"].result == "done" and unknown["7"].at == 300)
+	local closed = radar.finish({}, 8, "closed", 300)
+	check("a closed pane's result is an exited entry", closed["8"].state == "exited")
+	local still = radar.track(unknown, { { pane = 7, state = "working" } }, 301)
+	check("a result guessed for an unlisted pane goes when the pane works", still["7"].result == nil)
+	local read = radar.since({ ["1"] = { state = "idle", at = 5, result = "done" }, ["2"] = { state = "idle", at = 5, result = 3 } })
+	check("since reads a string result back", read["1"].result == "done")
+	check("since ignores a result of another type", read["2"].result == nil)
+	local settled = radar.settle_restarts(idle, { ["1"] = { began = 120 } }, 130, 60, 5)
+	check("a restart keeps the result", settled["1"].result == "failed")
+	check("dismissing keeps the result", radar.dismiss(idle, 1)["1"].result == "failed")
+end
+
+-- title_parts: icon, tag and the rest of an omp session title.
+do
+	local Contracts = require("../lib/contracts")
+	local function parts(title: string): string
+		local icon, tag, rest = radar.title_parts(title)
+		return string.format("[%s|%s|%s]", icon or "-", tag or "-", rest)
+	end
+	check("title_parts splits an icon, a tag and the rest", parts("\u{f0453} RELOAD: Improve Agent Radar") == "[\u{f0453}|RELOAD|Improve Agent Radar]", parts("\u{f0453} RELOAD: Improve Agent Radar"))
+	check("title_parts finds a tag with no icon", parts("LEDGER: Review inbox") == "[-|LEDGER|Review inbox]", parts("LEDGER: Review inbox"))
+	check("title_parts finds an icon with no tag", parts("\u{2605} Fix the build") == "[\u{2605}|-|Fix the build]", parts("\u{2605} Fix the build"))
+	check("title_parts leaves a plain title", parts("Fix the build") == "[-|-|Fix the build]")
+	check("title_parts leaves an empty title", parts("") == "[-|-|]")
+	check("a lowercase word before a colon is no tag", parts("note: text") == "[-|-|note: text]", parts("note: text"))
+	check("a mixed-case word before a colon is no tag", parts("Plan: text") == "[-|-|Plan: text]")
+	check("a tag of one character is no tag", parts("A: text") == "[-|-|A: text]")
+	check("a tag of two characters is a tag", parts("QA: text") == "[-|QA|text]")
+	local longest = string.rep("A", Contracts.LIMIT.tag)
+	check("a tag of the limit's length is a tag", parts(longest .. ": x") == "[-|" .. longest .. "|x]")
+	check("a tag past the limit is no tag", parts(longest .. "B: x") == "[-|-|" .. longest .. "B: x]")
+	check("a tag takes digits, hyphens and underscores", parts("PILOT-2_B: go") == "[-|PILOT-2_B|go]")
+	check("a tag needs a space after its colon", parts("PILOT:go") == "[-|-|PILOT:go]")
+	check("an icon needs a space after it", parts("\u{2605}Fix") == "[-|-|\u{2605}Fix]")
+	check("an icon alone is no icon", parts("\u{f0453}") == "[-|-|\u{f0453}]")
+	check("a letter of another script is no icon", parts("\u{DC}ber alles") == "[-|-|\u{DC}ber alles]")
+	check("an emoji with its selector is one icon", parts("\u{1F680}\u{FE0F} SHIP: now") == "[\u{1F680}\u{FE0F}|SHIP|now]")
+	check("a title past the icon keeps its own colons", parts("\u{2713} PILOT: a: b") == "[\u{2713}|PILOT|a: b]")
+	check("invalid UTF-8 is left whole", parts("\u{2605}\255 x") == "[-|-|\u{2605}\255 x]")
+end
+
+-- pairs: who waits on whom, from the handoffs.
+do
+	local Contracts = require("../lib/contracts")
+	local NOW = 100000
+	local STALL = Contracts.TIME.loop_stall_s
+	-- A finished turn: idle, and working before.
+	local function idle(pane: number, since: number, extra: { [string]: any }?): radar.Agent
+		local fields: { [string]: any } = { from = "working" }
+		for key, value in extra or {} do
+			fields[key] = value
+		end
+		return agent(pane, "idle", since, fields)
+	end
+	local function panes(list: { radar.Agent }): string
+		local out = {}
+		for _, a in list do
+			table.insert(out, tostring(a.pane))
+		end
+		return table.concat(out, ",")
+	end
+
+	-- Rule 1: the partner works or waits for input.
+	do
+		local a = idle(1, NOW - 100, { handoff = { to = 2, at = NOW - 90 } })
+		local b = agent(2, "working", NOW - 80)
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("an agent waits on a partner that works", a.waiting_on == 2 and a.loop_stopped == nil)
+		check("the working partner waits on nobody", b.waiting_on == nil and b.loop_stopped == nil)
+		check("a member that waits is not in needs_you", not radar.needs_you(a))
+		check("a member that waits is not in the queue", #radar.attention(list, NOW) == 0, panes(radar.attention(list, NOW)))
+	end
+	do
+		local a = idle(1, NOW - 100, { handoff = { to = 2, at = NOW - 90 } })
+		local b = agent(2, "waiting_input", NOW - 80)
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("an agent waits on a partner that waits for input", a.waiting_on == 2)
+		check("only the partner that waits for input is in the queue", panes(radar.attention(list, NOW)) == "2", panes(radar.attention(list, NOW)))
+	end
+	do
+		local a = idle(1, NOW - STALL * 20, { handoff = { to = 2, at = NOW - STALL * 19 } })
+		local b = agent(2, "working", NOW - STALL * 19)
+		radar.pairs({ a, b }, NOW)
+		check("a working partner holds the wait however old the handoff is", a.waiting_on == 2 and a.loop_stopped == nil)
+	end
+
+	-- Rule 1: both idle, crossed handoffs.
+	do
+		local a = idle(1, NOW - 300, { handoff = { to = 2, at = NOW - 60 } })
+		local b = idle(2, NOW - 200, { handoff = { to = 1, at = NOW - 30 } })
+		radar.pairs({ a, b }, NOW)
+		check("crossed handoffs wait on each other before the stall", a.waiting_on == 2 and b.waiting_on == 1 and a.loop_stopped == nil and b.loop_stopped == nil)
+	end
+	do
+		-- The newest handoff is one second short of the stall.
+		local a = idle(1, NOW - 9000, { handoff = { to = 2, at = NOW - STALL * 5 } })
+		local b = idle(2, NOW - 9000, { handoff = { to = 1, at = NOW - STALL + 1 } })
+		radar.pairs({ a, b }, NOW)
+		check("one old and one young crossed handoff still wait", a.waiting_on == 2 and b.waiting_on == 1)
+	end
+	do
+		local a = idle(1, NOW - 9000, { handoff = { to = 2, at = NOW - STALL * 5 } })
+		local b = idle(2, NOW - 9000, { handoff = { to = 1, at = NOW - STALL } })
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("crossed handoffs stop at the stall", a.loop_stopped == true and b.loop_stopped == true)
+		check("a stopped pair waits on nobody", a.waiting_on == nil and b.waiting_on == nil)
+		check("a stopped pair is in the queue", panes(radar.attention(list, NOW)) == "1,2", panes(radar.attention(list, NOW)))
+		check("a loop_stopped agent needs the user", radar.needs_you(a) and radar.needs_you(b))
+	end
+
+	-- Rule 1: both idle, the partner never took the work.
+	do
+		local a = idle(1, NOW - 500, { handoff = { to = 2, at = NOW - 10 } })
+		local b = idle(2, NOW - 1000)
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("an agent waits on an idle partner that has not taken the work", a.waiting_on == 2 and a.loop_stopped == nil)
+		check("the partner that never took the work waits on nobody", b.waiting_on == nil and b.loop_stopped == nil)
+		check("the partner that never took the work is in the queue", panes(radar.attention(list, NOW)) == "2", panes(radar.attention(list, NOW)))
+	end
+	do
+		local a = idle(1, NOW - 9000, { handoff = { to = 2, at = NOW - STALL + 1 } })
+		local b = idle(2, NOW - 9500)
+		radar.pairs({ a, b }, NOW)
+		check("a handoff one second short of the stall still waits", a.waiting_on == 2 and a.loop_stopped == nil)
+	end
+	do
+		local a = idle(1, NOW - 9000, { handoff = { to = 2, at = NOW - STALL } })
+		local b = idle(2, NOW - 9500)
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("a handoff the partner never took stops at the stall", a.loop_stopped == true and a.waiting_on == nil)
+		check("the stopped agent is in the queue with its partner", panes(radar.attention(list, NOW)) == "2,1" or panes(radar.attention(list, NOW)) == "1,2")
+	end
+
+	-- Rule 1: the partner finished after the handoff and handed nothing back.
+	do
+		local a = idle(1, NOW - STALL * 20, { handoff = { to = 2, at = NOW - STALL * 19 } })
+		local b = idle(2, NOW - 50)
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("a partner that finished and handed nothing back holds the turn", a.waiting_on == 2 and a.loop_stopped == nil)
+		check("only the partner that holds the turn is queued", panes(radar.attention(list, NOW)) == "2", panes(radar.attention(list, NOW)))
+	end
+
+	-- Rule 2: a driver handed work to the agent.
+	do
+		local x = idle(3, NOW - 100, { prompt_from = "pilot" })
+		local d = agent(4, "working", NOW - 500, { name = "\u{f0453} PILOT: drive the tests" })
+		radar.pairs({ x, d }, NOW)
+		check("a driver found by the prompt's NAME holds the agent", x.waiting_on == 4, tostring(x.waiting_on))
+		d.state = "idle"
+		radar.pairs({ x, d }, NOW)
+		check("an idle driver does not hold the agent", x.waiting_on == nil)
+		d.state = "waiting_input"
+		radar.pairs({ x, d }, NOW)
+		check("a driver that waits for input holds the agent", x.waiting_on == 4)
+		d.state = "exited"
+		radar.pairs({ x, d }, NOW)
+		check("an exited driver does not hold the agent", x.waiting_on == nil)
+		d.state = "working"
+		d.parked = true
+		radar.pairs({ x, d }, NOW)
+		check("a parked driver does not hold the agent", x.waiting_on == nil)
+	end
+	do
+		local x = idle(3, NOW - 100, { prompt_from = "PILOT" })
+		local one = agent(4, "working", NOW - 500, { name = "PILOT: one" })
+		local two = agent(5, "working", NOW - 500, { name = "PILOT: two" })
+		radar.pairs({ x, one, two }, NOW)
+		check("two agents with the prompt's tag name no driver", x.waiting_on == nil)
+		local other = agent(6, "working", NOW - 500, { name = "VAULT: one" })
+		radar.pairs({ x, other }, NOW)
+		check("another tag names no driver", x.waiting_on == nil)
+		local own = idle(7, NOW - 100, { prompt_from = "pilot", name = "PILOT: me" })
+		radar.pairs({ own }, NOW)
+		check("an agent is never its own driver", own.waiting_on == nil)
+	end
+	do
+		local x = idle(3, NOW - 100)
+		local d = agent(4, "working", NOW - 500, { handoff = { to = 3, at = NOW - 300 } })
+		radar.pairs({ x, d }, NOW)
+		check("a driver found by its handoff holds the agent", x.waiting_on == 4)
+		local older = agent(5, "working", NOW - 500, { handoff = { to = 3, at = NOW - 400 } })
+		local newer = idle(6, NOW - 100, { handoff = { to = 3, at = NOW - 200 } })
+		local y = idle(3, NOW - 50)
+		radar.pairs({ y, older, newer }, NOW)
+		check("the newest driver decides", y.waiting_on == nil, tostring(y.waiting_on))
+		local named = idle(8, NOW - 100, { prompt_from = "pilot" })
+		local tagged = agent(9, "working", NOW - 500, { name = "PILOT: x" })
+		local real = agent(10, "idle", NOW - 500, { handoff = { to = 8, at = NOW - 300 } })
+		radar.pairs({ named, tagged, real }, NOW)
+		check("a driver's handoff wins over the prompt's NAME", named.waiting_on == nil, tostring(named.waiting_on))
+	end
+
+	-- A handoff to a pane that cannot hold the turn counts for nothing.
+	do
+		local a = idle(1, NOW - 100, { handoff = { to = 99, at = NOW - 50 } })
+		radar.pairs({ a }, NOW)
+		check("a handoff to an unlisted pane counts for nothing", a.waiting_on == nil and a.loop_stopped == nil)
+		local exited = agent(2, "exited", NOW - 100)
+		local b = idle(3, NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		radar.pairs({ b, exited }, NOW)
+		check("a handoff to an exited pane counts for nothing", b.waiting_on == nil and b.loop_stopped == nil)
+		local parked = agent(4, "parked", NOW - 100, { parked = true })
+		local c = idle(5, NOW - 100, { handoff = { to = 4, at = NOW - 50 } })
+		radar.pairs({ c, parked }, NOW)
+		check("a handoff to a parked pane counts for nothing", c.waiting_on == nil and c.loop_stopped == nil)
+		local d = idle(6, NOW - 100, { handoff = { to = 6, at = NOW - 50 } })
+		radar.pairs({ d }, NOW)
+		check("a handoff to itself counts for nothing", d.waiting_on == nil and d.loop_stopped == nil)
+		check("these agents stay in the queue", #radar.attention({ a, b, c, d }, NOW) == 4)
+	end
+
+	-- Who can wait, and a clean slate each poll.
+	do
+		local working = agent(1, "working", NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		local partner = agent(2, "working", NOW - 100)
+		local asking = agent(3, "waiting_input", NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		local dismissed = idle(4, NOW - 100, { dismissed = true, handoff = { to = 2, at = NOW - 50 } })
+		radar.pairs({ working, partner, asking, dismissed }, NOW)
+		check("only an idle agent that is not dismissed waits", working.waiting_on == nil and asking.waiting_on == nil and dismissed.waiting_on == nil)
+		local stale = idle(5, NOW - 100, { waiting_on = 2, loop_stopped = true })
+		radar.pairs({ stale, partner }, NOW)
+		check("pairs clears what the last poll set", stale.waiting_on == nil and stale.loop_stopped == nil)
+		local x = idle(6, NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		radar.pairs({ x, partner }, NOW)
+		partner.state = "idle"
+		partner.since = NOW - 20
+		radar.pairs({ x, partner }, NOW)
+		check("a partner that finishes after the handoff still holds the wait", x.waiting_on == 2)
+		partner.state = "exited"
+		radar.pairs({ x, partner }, NOW)
+		check("a partner that exits releases the wait", x.waiting_on == nil)
+	end
+
+	-- The queue holds no waiting member, even one that waits for input.
+	do
+		local a = agent(1, "waiting_input", NOW - 100, { waiting_on = 2 })
+		local b = idle(2, NOW - 100)
+		check("needs_you never holds a waiting member", not radar.needs_you(a))
+		check("attention never holds a waiting member", panes(radar.attention({ a, b }, NOW)) == "2")
+		local c = idle(3, NOW - 100, { loop_stopped = true })
+		check("attention holds a loop_stopped agent", panes(radar.attention({ c }, NOW)) == "3")
+	end
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

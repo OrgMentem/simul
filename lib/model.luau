@@ -21,67 +21,684 @@ export type Project = {
 	parked: number,
 }
 
+-- Reading ----------------------------------------------------------------------
+
+-- A kv value comes from JSON, where null is `tern.json.null`: a truthy value
+-- that is not nil. So every reader checks the type and treats any other value
+-- as absent.
+local function num(v: any): number?
+	if type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge then
+		return v
+	end
+	return nil
+end
+
+local function str(v: any): string?
+	if type(v) == "string" then
+		return v
+	end
+	return nil
+end
+
+local function bool(v: any): boolean?
+	if type(v) == "boolean" then
+		return v
+	end
+	return nil
+end
+
+local function tbl(v: any): { [any]: any }?
+	if type(v) == "table" then
+		return v
+	end
+	return nil
+end
+
+local LANES: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
+local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
+local KINDS: { [string]: boolean } = {
+	dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
+	done = true, unsure = true, finished = true, loop_stopped = true,
+}
+local SOURCES: { [string]: boolean } = { signal = true, judge = true, rules = true }
+local TONES: { [string]: boolean } = { warm = true, expiring = true, cold = true, unknown = true }
+
+local function read_reason(v: any): C.Reason?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local kind, source = str(t.kind), str(t.source)
+	if kind == nil or source == nil or not KINDS[kind] or not SOURCES[source] then
+		return nil
+	end
+	return {
+		kind = kind :: C.ReasonKind,
+		source = source :: C.ReasonSource,
+		need = str(t.need),
+		confidence = num(t.confidence),
+		open_todos = num(t.open_todos),
+	}
+end
+
+local function read_dialog(v: any): C.Dialog?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local question = str(t.question)
+	local list = tbl(t.options)
+	if question == nil or list == nil then
+		return nil
+	end
+	local options: { string } = {}
+	for i = 1, #list do
+		local option = str(list[i])
+		if option ~= nil then
+			table.insert(options, option)
+		end
+	end
+	return { question = question, options = options }
+end
+
+local function read_cache(v: any): C.Cache?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local tone = str(t.tone)
+	if tone == nil or not TONES[tone] then
+		return nil
+	end
+	return {
+		tone = tone :: C.Tone,
+		left_s = num(t.left_s),
+		deadline = num(t.deadline),
+		ttl = num(t.ttl),
+		seen = bool(t.seen) == true,
+	}
+end
+
+local function read_progress(v: any): C.Progress?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local done, total = num(t.done), num(t.total)
+	if done == nil or total == nil then
+		return nil
+	end
+	local tasks: { { text: string, status: string } }? = nil
+	local raw_tasks = tbl(t.tasks)
+	if raw_tasks ~= nil then
+		tasks = {}
+		for i = 1, #raw_tasks do
+			local item = tbl(raw_tasks[i])
+			local text = if item ~= nil then str(item.text) else nil
+			local status = if item ~= nil then str(item.status) else nil
+			if text ~= nil and status ~= nil then
+				table.insert(tasks :: { { text: string, status: string } }, { text = text, status = status })
+			end
+		end
+	end
+	return {
+		phase = str(t.phase),
+		phase_i = num(t.phase_i),
+		phase_n = num(t.phase_n),
+		done = done,
+		total = total,
+		current = str(t.current),
+		tasks = tasks,
+		unavailable = bool(t.unavailable),
+	}
+end
+
+local function read_tool(v: any): C.Tool?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local name = str(t.name)
+	if name == nil then
+		return nil
+	end
+	return { name = name, target = str(t.target) }
+end
+
+local function read_loop(v: any): C.Loop?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local partner, title, holds = num(t.partner), str(t.partner_title), bool(t.holds)
+	if partner == nil or title == nil or holds == nil then
+		return nil
+	end
+	return { partner = partner, partner_title = title, holds = holds, handoffs_hour = num(t.handoffs_hour) or 0 }
+end
+
+local function read_omp(v: any): C.Omp?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local outdated = bool(t.outdated)
+	if outdated == nil then
+		return nil
+	end
+	return { version = str(t.version), latest = str(t.latest), outdated = outdated }
+end
+
+local function read_agent(v: any): C.Agent?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local pane, lane, state, since = num(t.pane), str(t.lane), str(t.state), num(t.since)
+	local title, project, cwd = str(t.title), str(t.project), str(t.cwd)
+	if pane == nil or lane == nil or state == nil or since == nil or title == nil or project == nil or cwd == nil then
+		return nil
+	end
+	if not LANES[lane] or not STATES[state] then
+		return nil
+	end
+	return {
+		pane = pane,
+		lane = lane :: C.Lane,
+		state = state :: C.State,
+		since = since,
+		title = title,
+		icon = str(t.icon),
+		tag = str(t.tag),
+		project = project,
+		cwd = cwd,
+		session = num(t.session),
+		model = str(t.model),
+		text = str(t.text),
+		reason = read_reason(t.reason),
+		dialog = read_dialog(t.dialog),
+		cache = read_cache(t.cache),
+		context = num(t.context),
+		progress = read_progress(t.progress),
+		tool = read_tool(t.tool),
+		loop = read_loop(t.loop),
+		omp = read_omp(t.omp),
+		queue = num(t.queue),
+		seen = bool(t.seen) == true,
+		dismissed = bool(t.dismissed) == true,
+		alert = bool(t.alert) == true,
+	}
+end
+
+local function read_others(v: any): { C.Other }
+	local out: { C.Other } = {}
+	local list = tbl(v)
+	if list == nil then
+		return out
+	end
+	for i = 1, #list do
+		local t = tbl(list[i])
+		local window = if t ~= nil then str(t.window) else nil
+		if t ~= nil and window ~= nil then
+			table.insert(out, {
+				window = window,
+				needs = num(t.needs) or 0,
+				working = num(t.working) or 0,
+				idle = num(t.idle) or 0,
+				bar = bool(t.bar) == true,
+			})
+		end
+	end
+	return out
+end
+
 -- Reads a kv value as a List; nil when absent, malformed or another schema.
+-- An agent that fails its required fields is dropped, and the lane counts are
+-- counted again from the agents that stay, so they still add up.
 function Model.read(raw: any): C.List?
-	error("not built yet: Model.read (wave 1, Model slice)")
+	local t = tbl(raw)
+	if t == nil or t.schema ~= C.SCHEMA then
+		return nil
+	end
+	local window, gen, rev, at = str(t.window), str(t.gen), num(t.rev), num(t.at)
+	local raw_agents, raw_facts = tbl(t.agents), tbl(t.facts)
+	if window == nil or gen == nil or rev == nil or at == nil or raw_agents == nil or raw_facts == nil then
+		return nil
+	end
+	local agents: { C.Agent } = {}
+	local by_lane: { [string]: number } = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	for i = 1, #raw_agents do
+		local agent = read_agent(raw_agents[i])
+		if agent ~= nil then
+			table.insert(agents, agent)
+			by_lane[agent.lane] += 1
+		end
+	end
+	local f = raw_facts
+	local counts = { needs = by_lane.needs, working = by_lane.working, idle = by_lane.idle, fleet = by_lane.fleet }
+	return {
+		schema = C.SCHEMA,
+		window = window,
+		gen = gen,
+		rev = rev,
+		at = at,
+		agents = agents,
+		facts = {
+			counts = counts,
+			next_cold_s = num(f.next_cold_s),
+			context_warm = num(f.context_warm) or 0,
+			context_hot = num(f.context_hot) or 0,
+			oldest_idle_s = num(f.oldest_idle_s),
+			outdated = num(f.outdated) or 0,
+			restartable = num(f.restartable) or 0,
+			latest = str(f.latest),
+			parked = num(f.parked) or 0,
+			exited = num(f.exited) or 0,
+			projects = num(f.projects) or 0,
+			others = read_others(f.others),
+			synced = num(f.synced),
+			error = str(f.error),
+		},
+	}
 end
 
 -- Whether a list is too old to act on (Contracts.TIME.list_stale_s).
 function Model.stale(list: C.List?, now: number): boolean
-	error("not built yet: Model.stale (wave 1, Model slice)")
+	return list == nil or now - list.at > C.TIME.list_stale_s
+end
+
+-- Lanes ------------------------------------------------------------------------
+
+-- A stable sort: table.sort is not, so ties keep the order of `items`.
+local function sort_stable(items: { C.Agent }, before: (C.Agent, C.Agent) -> boolean): { C.Agent }
+	local place: { [C.Agent]: number } = {}
+	for i, agent in items do
+		place[agent] = i
+	end
+	local out = table.clone(items)
+	table.sort(out, function(a: C.Agent, b: C.Agent): boolean
+		if before(a, b) then
+			return true
+		end
+		if before(b, a) then
+			return false
+		end
+		return place[a] < place[b]
+	end)
+	return out
+end
+
+local function since_asc(a: C.Agent, b: C.Agent): boolean
+	return a.since < b.since
+end
+
+local function since_desc(a: C.Agent, b: C.Agent): boolean
+	return a.since > b.since
+end
+
+local function in_lane(list: C.List, lane: C.Lane): { C.Agent }
+	local out: { C.Agent } = {}
+	for _, agent in list.agents do
+		if agent.lane == lane then
+			table.insert(out, agent)
+		end
+	end
+	return out
+end
+
+-- The working lane: longest working first, but a member that waits on a loop
+-- partner who holds the turn sits right after that partner.
+local function working_order(members: { C.Agent }): { C.Agent }
+	local by_pane: { [number]: C.Agent } = {}
+	for _, agent in members do
+		by_pane[agent.pane] = agent
+	end
+	local waiters: { [number]: { C.Agent } } = {}
+	local attached: { [C.Agent]: boolean } = {}
+	local rest: { C.Agent } = {}
+	for _, agent in members do
+		local holder = if agent.loop ~= nil and not agent.loop.holds then by_pane[agent.loop.partner] else nil
+		if holder ~= nil and holder.loop ~= nil and holder.loop.holds then
+			attached[agent] = true
+			local group = waiters[holder.pane] or {}
+			table.insert(group, agent)
+			waiters[holder.pane] = group
+		else
+			table.insert(rest, agent)
+		end
+	end
+	local out: { C.Agent } = {}
+	for _, agent in sort_stable(rest, since_asc) do
+		table.insert(out, agent)
+		for _, waiter in sort_stable(waiters[agent.pane] or {}, since_asc) do
+			table.insert(out, waiter)
+		end
+	end
+	return out
+end
+
+local function fleet_rank(agent: C.Agent): number
+	if agent.state == "parked" then
+		return 0
+	elseif agent.state == "exited" then
+		return 1
+	end
+	return 2
 end
 
 -- One lane's agents in display order: needs in queue order; working with each
 -- loop holder right before the partner that waits on it; idle most recent
 -- first; fleet parked before exited.
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
-	error("not built yet: Model.lane (wave 1, Model slice)")
+	local members = in_lane(list, lane)
+	if lane == "needs" then
+		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
+			return (a.queue or math.huge) < (b.queue or math.huge)
+		end)
+	elseif lane == "working" then
+		return working_order(members)
+	elseif lane == "idle" then
+		return sort_stable(members, since_desc)
+	end
+	return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
+		local ra, rb = fleet_rank(a), fleet_rank(b)
+		if ra ~= rb then
+			return ra < rb
+		end
+		return a.since > b.since
+	end)
 end
 
--- The lane header's one fact ("next cold in 1m", "1 at 70% context",
--- "oldest 2d", "2 parked"); nil when there is none.
-function Model.fact(list: C.List, lane: C.Lane, now: number): string?
-	error("not built yet: Model.fact (wave 1, Model slice)")
-end
+-- Facts and ages ---------------------------------------------------------------
 
 -- "now", "3m", "2h", "2d": never seconds.
 function Model.age(seconds: number): string
-	error("not built yet: Model.age (wave 1, Model slice)")
+	if seconds < 60 then
+		return "now"
+	elseif seconds < 3600 then
+		return string.format("%dm", math.floor(seconds / 60))
+	elseif seconds < 86400 then
+		return string.format("%dh", math.floor(seconds / 3600))
+	end
+	return string.format("%dd", math.floor(seconds / 86400))
 end
 
+-- A time left: whole minutes rounded up, as the bar shows them, so a cache
+-- never reads "0m" while it is still warm.
+local function left_label(seconds: number): string
+	if seconds < 3600 then
+		return string.format("%dm", math.min(59, math.ceil(seconds / 60)))
+	end
+	return string.format("%dh", math.floor(seconds / 3600))
+end
+
+-- The lane header's one fact ("next cold in 1m", "1 at 70% context",
+-- "oldest 2d", "2 parked"); nil when there is none. It is computed from the
+-- agents and `now`: the list's own facts are snapshots from the last write.
+function Model.fact(list: C.List, lane: C.Lane, now: number): string?
+	local members = in_lane(list, lane)
+	if lane == "needs" then
+		local soonest: number? = nil
+		for _, agent in members do
+			local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+			if deadline ~= nil and deadline - now > 0 and (soonest == nil or deadline - now < soonest) then
+				soonest = deadline - now
+			end
+		end
+		if soonest == nil then
+			return nil
+		end
+		return "next cold in " .. left_label(soonest)
+	elseif lane == "working" then
+		local warn = C.THRESHOLD.context_warn
+		local count, only = 0, 0
+		for _, agent in members do
+			if agent.context ~= nil and agent.context >= warn then
+				count += 1
+				only = agent.context
+			end
+		end
+		if count == 0 then
+			return nil
+		elseif count == 1 then
+			return string.format("1 at %d%% context", math.floor(only * 100 + 0.5))
+		end
+		return string.format("%d above %d%% context", count, math.floor(warn * 100 + 0.5))
+	elseif lane == "idle" then
+		local oldest: number? = nil
+		for _, agent in members do
+			if oldest == nil or agent.since < oldest then
+				oldest = agent.since
+			end
+		end
+		if oldest == nil then
+			return nil
+		end
+		return "oldest " .. Model.age(now - oldest)
+	end
+	local parked, exited = 0, 0
+	for _, agent in members do
+		if agent.state == "parked" then
+			parked += 1
+		elseif agent.state == "exited" then
+			exited += 1
+		end
+	end
+	if parked > 0 and exited > 0 then
+		return string.format("%d parked · %d exited", parked, exited)
+	elseif parked > 0 then
+		return string.format("%d parked", parked)
+	elseif exited > 0 then
+		return string.format("%d exited", exited)
+	end
+	return nil
+end
+
+-- The cache clock ----------------------------------------------------------------
+
 -- The cache clock at `now`: its fill (0..1, rounded to 5 %) and its tone, by
--- the bar's rule (amber while warm or unknown, red in the last quarter, cold).
+-- the bar's rule (sketchybar/plugins/agent_radar.sh; tests/samples/tones.json
+-- runs through both). The list's `left_s` is a snapshot, so the time left comes
+-- from `deadline`. No deadline: cold when the cache said so, else unknown with
+-- a full line. A deadline: cold at 0 s or less; red in the last quarter of the
+-- lifetime (needs a lifetime); warm otherwise. Without a lifetime the line
+-- stays full.
 function Model.clock(cache: C.Cache?, now: number): (number, C.Tone)
-	error("not built yet: Model.clock (wave 1, Model slice)")
+	local deadline = if cache ~= nil then cache.deadline else nil
+	if cache == nil or deadline == nil then
+		if cache ~= nil and cache.tone == "cold" then
+			return 0, "cold"
+		end
+		return 1, "unknown"
+	end
+	local left = deadline - now
+	if left <= 0 then
+		return 0, "cold"
+	end
+	local ttl = cache.ttl
+	if ttl == nil or ttl <= 0 then
+		return 1, "warm"
+	end
+	local fraction = math.clamp(left / ttl, 0, 1)
+	local tone: C.Tone = if left <= ttl / 4 then "expiring" else "warm"
+	return math.floor(fraction * 20 + 0.5) / 20, tone
 end
 
 -- The base.css width class for a fill 0..1 ("ar-w-0" .. "ar-w-100").
 function Model.width_class(fill: number): string
-	error("not built yet: Model.width_class (wave 1, Model slice)")
+	if not (fill > 0) then
+		return "ar-w-0"
+	end
+	return "ar-w-" .. tostring(math.floor(math.min(fill, 1) * 20 + 0.5) * 5)
 end
 
--- View 2's projects: needs-you projects first by their earliest deadline, then
--- by agent count, then by name; the unknown project last.
-function Model.projects(list: C.List, now: number): { Project }
-	error("not built yet: Model.projects (wave 1, Model slice)")
-end
+-- Projects ----------------------------------------------------------------------
+
+-- The colours of base.css `--ar-c1`..`--ar-c8`; 7 is slate and belongs to the
+-- unknown project alone.
+local PALETTE = { 1, 2, 3, 4, 5, 6, 8 }
+local UNKNOWN_COLOR = 7
 
 -- A stable colour index 1..8 for a project name ("" gets 7, slate).
 function Model.color(project: string): number
-	error("not built yet: Model.color (wave 1, Model slice)")
+	if project == "" then
+		return UNKNOWN_COLOR
+	end
+	local lowered = string.lower(project)
+	local hash = 5381
+	for i = 1, #project do
+		hash = (hash * 33 + (string.byte(lowered, i))) % 4294967296
+	end
+	return PALETTE[hash % #PALETTE + 1]
 end
+
+-- The directory most of a project's agents run in; the first one met wins a tie.
+local function common_cwd(agents: { C.Agent }): string?
+	local counts: { [string]: number } = {}
+	local best: string? = nil
+	for _, agent in agents do
+		if agent.cwd ~= "" then
+			local n = (counts[agent.cwd] or 0) + 1
+			counts[agent.cwd] = n
+			if best == nil or n > counts[best] then
+				best = agent.cwd
+			end
+		end
+	end
+	return best
+end
+
+local function make_project(name: string, agents: { C.Agent }): Project
+	local project: Project = {
+		name = name,
+		color = Model.color(name),
+		cwd = if name == "" then nil else common_cwd(agents),
+		agents = agents,
+		needs = 0,
+		working = 0,
+		idle = 0,
+		care = 0,
+		deadline = nil,
+		outdated = 0,
+		parked = 0,
+	}
+	for _, agent in agents do
+		if agent.lane == "needs" then
+			project.needs += 1
+			local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+			if deadline ~= nil and (project.deadline == nil or deadline < project.deadline) then
+				project.deadline = deadline
+			end
+		elseif agent.lane == "working" then
+			project.working += 1
+		elseif agent.lane == "idle" then
+			project.idle += 1
+		end
+		local outdated = agent.omp ~= nil and agent.omp.outdated
+		if outdated then
+			project.outdated += 1
+		end
+		if agent.state == "parked" then
+			project.parked += 1
+		end
+		if outdated or agent.state == "parked" or agent.state == "exited" then
+			project.care += 1
+		end
+	end
+	return project
+end
+
+-- View 2's projects: needs-you projects first by their earliest deadline, then
+-- by agent count, then by name; the unknown project last. The deadline is the
+-- cache's own, so the order does not depend on `now`.
+function Model.projects(list: C.List, now: number): { Project }
+	local groups: { [string]: { C.Agent } } = {}
+	local names: { string } = {}
+	for _, agent in list.agents do
+		local group = groups[agent.project]
+		if group == nil then
+			group = {}
+			groups[agent.project] = group
+			table.insert(names, agent.project)
+		end
+		table.insert(group, agent)
+	end
+	local out: { Project } = {}
+	for _, name in names do
+		table.insert(out, make_project(name, groups[name]))
+	end
+	table.sort(out, function(a: Project, b: Project): boolean
+		if (a.name == "") ~= (b.name == "") then
+			return b.name == ""
+		end
+		if (a.needs > 0) ~= (b.needs > 0) then
+			return a.needs > 0
+		end
+		if a.needs > 0 and a.deadline ~= b.deadline then
+			if a.deadline == nil or b.deadline == nil then
+				return a.deadline ~= nil
+			end
+			return a.deadline < b.deadline
+		end
+		if #a.agents ~= #b.agents then
+			return #a.agents > #b.agents
+		end
+		local la, lb = string.lower(a.name), string.lower(b.name)
+		if la ~= lb then
+			return la < lb
+		end
+		return a.name < b.name
+	end)
+	return out
+end
+
+-- Cards ---------------------------------------------------------------------------
+
+local LABELS: { [string]: string } = {
+	dialog = "dialog",
+	waiting = "waiting",
+	failed = "failed",
+	blocked = "blocked",
+	asks = "asks",
+	offers = "offers",
+	done = "done",
+	unsure = "unsure",
+	finished = "finished",
+	loop_stopped = "loop stopped",
+}
 
 -- The card's reason text: "asks", "offers", "blocked", "done", "unsure",
--- "dialog", "waiting", "failed", "loop stopped", "waiting on <title>"; with
--- open to-dos appended ("asks · 4 of 6 to-dos open" uses progress when known).
+-- "dialog", "waiting", "failed", "finished", "loop stopped", and for a loop
+-- member that waits on its partner "waiting on <title>". Open to-dos follow
+-- the label: "asks · 4 of 6 to-dos open" when the progress is known, else
+-- "asks · 2 to-dos open". Nil for an agent with neither a reason nor a loop to
+-- wait in.
 function Model.reason_label(agent: C.Agent): string?
-	error("not built yet: Model.reason_label (wave 1, Model slice)")
+	local loop = agent.loop
+	if agent.lane == "working" and loop ~= nil and not loop.holds then
+		return "waiting on " .. loop.partner_title
+	end
+	local reason = agent.reason
+	if reason == nil then
+		return nil
+	end
+	local label = LABELS[reason.kind]
+	local open = if reason.open_todos ~= nil then math.floor(reason.open_todos) else 0
+	if open <= 0 then
+		return label
+	end
+	local progress = agent.progress
+	if progress ~= nil and progress.total >= open then
+		return string.format("%s · %d of %d to-dos open", label, open, math.floor(progress.total))
+	end
+	return string.format("%s · %d to-do%s open", label, open, if open == 1 then "" else "s")
 end
 
--- Whether the roster may send text to this agent: idle (finished or not) and
--- not waiting for input, not working, not exited, not parked.
+-- Whether the roster may send text to this agent: only an idle one. A parked or
+-- exited agent has no pane to take it, a working one would get it mid-turn, and
+-- one that waits for input has a dialog open.
 function Model.can_send(agent: C.Agent): boolean
-	error("not built yet: Model.can_send (wave 1, Model slice)")
+	return agent.state == "idle"
 end
 
 return Model

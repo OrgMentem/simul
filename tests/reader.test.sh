@@ -1,0 +1,160 @@
+#!/bin/bash
+# Runs the transcript reader's shell script (lib/transcript.luau) on real files
+# in a temporary folder: the candidate filter, the byte offset that never passes
+# the last newline, a restart after a shrink or a new file identity, the first
+# read cap, the line cap and the output cap (small caps, so the files stay
+# small), and, with the contract's caps, a 5 MiB file in under 2 seconds.
+# Exits non-zero when a check fails. Synthetic lines only.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmp"' EXIT
+script=$(luau tests/helpers/reader_script.luau) || { echo "FAIL cannot print the reader script"; exit 1; }
+[ -n "$script" ] || { echo "FAIL the reader script is empty"; exit 1; }
+
+failures=0
+# check NAME CONDITION: the condition is shell text, evaluated here.
+check() {
+	if eval "$2"; then
+		echo "ok   $1"
+	else
+		echo "FAIL $1"
+		failures=$((failures + 1))
+	fi
+}
+
+# reader PATH OFFSET ID FIRST LINE_CAP OUT_CAP: sets size, id, next, restart
+# and gap from the header, and leaves the candidate lines in $tmp/body.
+reader() {
+	sh -c "$script" sh "$@" > "$tmp/out"
+	set -- $(head -n 1 "$tmp/out")
+	size=${2:-} id=${3:-} next=${4:-} restart=${5:-} gap=${6:-}
+	tail -n +2 "$tmp/out" > "$tmp/body"
+}
+
+A='{"type":"message","id":"a1","message":{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}}'
+U='{"type":"message","id":"u1","message":{"role":"user","content":"hello","attribution":"user"}}'
+T='{"type":"message","id":"t1","message":{"role":"toolResult","toolCallId":"c","toolName":"todo","details":{"phases":[]}}}'
+K='{"type":"message","id":"k1","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[]}}'
+R='{"type":"message","id":"r1","message":{"role":"toolResult","toolCallId":"c","toolName":"read","content":[]}}'
+S='{"type":"session","id":"s1"}'
+
+f="$tmp/session.jsonl"
+big=1000000
+bytes() { wc -c < "$1" | tr -d ' '; }
+body_is() { printf '%s\n' "$@" | cmp -s - "$tmp/body"; }
+body_empty() { [ ! -s "$tmp/body" ]; }
+numbered() { # COUNT: assistant lines n1..nCOUNT
+	for i in $(seq 1 "$1"); do
+		printf '{"type":"message","id":"n%s","message":{"role":"assistant","content":[],"stopReason":"stop"}}\n' "$i"
+	done
+}
+
+# First sight of a small file: the candidates only, in order.
+printf '%s\n' "$S" "$U" "$R" "$T" "$A" "$K" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "first read: user, todo result, assistant and ask result only" 'body_is "$U" "$T" "$A" "$K"'
+check "first read: size, restart and no gap" '[ "$size" = "$(bytes "$f")" ] && [ "$restart" = 1 ] && [ "$gap" = 0 ]'
+check "first read: the offset is the end of the last line" '[ "$next" = "$(bytes "$f")" ]'
+check "first read: the identity is reported" '[ -n "$id" ]'
+old_id=$id
+old_next=$next
+
+# A continuing read: only the new bytes.
+printf '%s\n' "$U" "$R" >> "$f"
+reader "$f" "$old_next" "$old_id" $big 65536 262144
+check "continuing read: only the new candidate" 'body_is "$U"'
+check "continuing read: no restart, no gap, offset at the end" '[ "$restart" = 0 ] && [ "$gap" = 0 ] && [ "$next" = "$(bytes "$f")" ]'
+old_next=$next
+
+# Nothing new.
+reader "$f" "$old_next" "$old_id" $big 65536 262144
+check "no new bytes: empty body, the same offset" 'body_empty && [ "$next" = "$old_next" ]'
+
+# A partial last line is not read, and is read whole next time.
+head_part=${A:0:40}
+tail_part=${A:40}
+printf '%s\n%s' "$U" "$head_part" >> "$f"
+reader "$f" "$old_next" "$old_id" $big 65536 262144
+check "partial last line: the complete line only" 'body_is "$U"'
+check "partial last line: the offset stops at the last newline" '[ "$next" -lt "$(bytes "$f")" ] && [ "$next" = $((old_next + ${#U} + 1)) ]'
+partial_next=$next
+printf '%s\n' "$tail_part" >> "$f"
+reader "$f" "$partial_next" "$old_id" $big 65536 262144
+check "partial last line: read whole once the newline is there" 'body_is "$A"'
+check "partial last line: then the offset is the end" '[ "$next" = "$(bytes "$f")" ]'
+
+# The file shrank (truncated in place).
+printf '%s\n' "$U" > "$f"
+reader "$f" "$next" "$old_id" $big 65536 262144
+check "shrink: a restart that reads the file again" '[ "$restart" = 1 ] && body_is "$U" && [ "$next" = "$(bytes "$f")" ]'
+
+# A new file at the path (a new identity), larger than the old offset.
+shrunk_id=$id
+printf '%s\n' "$U" "$A" "$U" "$A" > "$tmp/new.jsonl"
+mv "$tmp/new.jsonl" "$f"
+reader "$f" 10 "$shrunk_id" $big 65536 262144
+check "new identity: a restart that reads the new file" '[ "$restart" = 1 ] && [ "$id" != "$shrunk_id" ] && body_is "$U" "$A" "$U" "$A"'
+
+# A file that is not there.
+reader "$tmp/missing.jsonl" 0 - $big 65536 262144
+check "missing file: the header says gone" '[ "$(head -n 1 "$tmp/out")" = "@@ gone" ]'
+
+# First read over the cap: the last bytes from a line start, flagged as a gap.
+numbered 60 > "$f"
+reader "$f" -1 - 1000 65536 262144
+whole_lines=true
+while IFS= read -r line; do
+	grep -qxF -- "$line" "$f" || whole_lines=false
+done < "$tmp/body"
+check "first read over the cap: restart and gap" '[ "$restart" = 1 ] && [ "$gap" = 1 ]'
+check "first read over the cap: only whole lines, the newest" '[ "$whole_lines" = true ] && [ -s "$tmp/body" ] && [ "$(tail -n 1 "$tmp/body")" = "$(tail -n 1 "$f")" ] && [ "$(wc -l < "$tmp/body" | tr -d " ")" -lt 20 ]'
+check "first read over the cap: the offset is the end" '[ "$next" = "$(bytes "$f")" ]'
+reader "$f" 0 "$id" 1000 65536 262144
+check "an old offset far behind the end is clamped: a gap, no restart" '[ "$restart" = 0 ] && [ "$gap" = 1 ] && [ -s "$tmp/body" ]'
+
+# One candidate over the line cap is cut to cap + 1 bytes.
+printf '%s\n' "$U" > "$f"
+printf '{"type":"message","id":"big","message":{"role":"assistant","content":"%s"}}\n' "$(head -c 600 /dev/zero | tr '\0' y)" >> "$f"
+printf '%s\n' "$A" >> "$f"
+reader "$f" -1 - $big 200 262144
+check "line cap: a long line comes back cut to cap + 1 bytes" '[ "$(sed -n 2p "$tmp/body" | wc -c | tr -d " ")" = 202 ] && [ "$(wc -l < "$tmp/body" | tr -d " ")" = 3 ]'
+check "line cap: the lines around it are whole" '[ "$(sed -n 1p "$tmp/body")" = "$U" ] && [ "$(sed -n 3p "$tmp/body")" = "$A" ]'
+
+# Over the output cap: the newest candidates, and the last todo result in front.
+{ printf '%s\n' "$T"; numbered 60; } > "$f"
+reader "$f" -1 - $big 65536 1000
+check "output cap: a gap" '[ "$gap" = 1 ]'
+check "output cap: the body is about the cap" '[ "$(bytes "$tmp/body")" -le $((1000 + ${#T} + 1)) ]'
+check "output cap: the last todo result stays in front" '[ "$(head -n 1 "$tmp/body")" = "$T" ]'
+check "output cap: the newest line is the last" '[ "$(tail -n 1 "$tmp/body")" = "$(tail -n 1 "$f")" ]'
+check "output cap: the oldest assistant lines are left out" '! grep -q "\"id\":\"n1\"" "$tmp/body"'
+
+# A jump into the middle of a file with no newline in the window.
+printf '%s\n' "$U" > "$f"
+printf '{"type":"message","id":"long","message":{"role":"assistant","content":"%s' "$(head -c 5000 /dev/zero | tr '\0' z)" >> "$f"
+reader "$f" -1 - 1000 65536 262144
+check "no line boundary in a jumped read: nothing printed, offset -1" 'body_empty && [ "$next" = -1 ] && [ "$restart" = 1 ]'
+
+# The contract's caps on a 5 MiB file: the todo result at its start is out of reach.
+filler='{"type":"message","id":"f","timestamp":"2026-10-29T10:05:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"echo '$(head -c 900 /dev/zero | tr '\0' x)'"}}],"stopReason":"toolUse"}}'
+{ printf '%s\n' "$T"; yes "$filler" | head -n 5000; } > "$f"
+check "5 MiB file: the file is over the first-read cap" '[ "$(bytes "$f")" -gt 4194304 ]'
+started=$SECONDS
+reader "$f" -1 - 4194304 65536 262144
+elapsed=$((SECONDS - started))
+check "5 MiB file: done within the 2 s the host allows" '[ "$elapsed" -lt 2 ]'
+check "5 MiB file: the to-do result before the window is not printed" '! grep -q "\"toolName\":\"todo\"" "$tmp/body"'
+check "5 MiB file: a gap and a restart, output within the output cap" '[ "$gap" = 1 ] && [ "$restart" = 1 ] && [ "$(bytes "$tmp/body")" -le 262144 ]'
+
+# The to-do result inside the window but older than the newest 256 KiB is kept.
+{ yes "$filler" | head -n 2000; printf '%s\n' "$T"; yes "$filler" | head -n 2000; } > "$f"
+started=$SECONDS
+reader "$f" -1 - 4194304 65536 262144
+elapsed=$((SECONDS - started))
+check "cut read: the last to-do result is kept in front of the newest lines" '[ "$(head -n 1 "$tmp/body")" = "$T" ] && [ "$gap" = 1 ] && [ "$elapsed" -lt 2 ]'
+check "cut read: the rest is within the output cap" '[ "$(bytes "$tmp/body")" -le $((262144 + ${#T} + 1)) ]'
+
+[ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
+echo "all checks passed"

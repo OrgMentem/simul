@@ -10,13 +10,35 @@ local C = require("./contracts")
 
 local Actions = {}
 
+-- The calls that reach agents and panes. The window builds them from the
+-- callback's fresh `cx` (cx.agents:ask, transcript, interrupt, stop, start;
+-- cx.layout:move_to_new_tab; the listed agent's `delivery_error`), or from
+-- fixture.verbs in the fixture. A call that raises returns false and the error.
+export type Verbs = {
+	ask: (cx: any, pane: number, text: string) -> (boolean, string?),
+	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
+	interrupt: (cx: any, pane: number) -> (boolean, string?),
+	stop: (cx: any, pane: number) -> (boolean, string?),
+	start: (cx: any, prompt: string, cwd: string) -> (number?, string?),
+	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
+	delivery_error: (cx: any, pane: number) -> string?,
+}
+
 export type Ctx = {
 	window: string,
 	gen: string, -- this window half's OWNER token
 	now: number,
 	roster_pane: number,
-	agents: { any }, -- this poll's radar.Agent rows
+	agents: { any }, -- this poll's radar.Agent rows (after radar.pairs)
 	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents
+	verbs: Verbs,
+	-- The window's own 0.13 verbs, which the matching acts call:
+	jump: (cx: any, pane: number, session: number?) -> (),
+	dismiss: (cx: any, pane: number) -> (),
+	restart: (cx: any, panes: { number }) -> (),
+	unpark: (cx: any, pane: number) -> boolean,
+	settings: (cx: any, name: string, value: any) -> (),
+	refresh: (cx: any) -> (),
 }
 
 -- Handles the outbox's new records; returns the acks to write. A record runs at

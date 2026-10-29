@@ -14,6 +14,12 @@
 --    build's executable by its version. With the newest omp's own
 --    `omp --version`, that goes to `tern.kv` (`versions`): the roster shows an
 --    agent that runs an older omp, and a window restarts it from there.
+-- 4. Turn facts. One bounded reader process per changed transcript
+--    (`lib/transcript.luau`) gives its new candidate lines; the facts folded
+--    from them (to-do progress, the last tool, handoffs between agents, an open
+--    question, the finished turn) go to `tern.kv` (`turns_v2`). A finished turn
+--    gets its reason from `tools/judge.sh`, else from phrase rules
+--    (`lib/reasons.luau`).
 --
 -- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
@@ -31,16 +37,24 @@
 -- ones that changed, and one `sh` every fifteen seconds that runs
 -- `omp --version` and `tern process` per omp pane (about 40 ms each). Nothing
 -- here runs in a window.
+--
+-- Turn facts add one `sh` per changed transcript (2 s at most), one at a time,
+-- and one judge call per finished turn.
 
 -- The roster block draws what a window lists, on every platform.
 require("./roster")
--- The isolated prototype never starts transcript readers or real backends.
-if require("./prototype/fixture").enabled then return end
+-- The isolated prototype starts no real backend: no inspect, no real panes, no
+-- judge unless asked. Its performance scenario (`fixture.files()`) runs only
+-- the turn extractor, over synthetic transcripts (end of this file).
+local fixture = require("./prototype/fixture")
 
-if tern.runtime.os == "windows" then
+if tern.runtime.os == "windows" and not fixture.enabled then
 	return
 end
 
+local Contracts = require("./lib/contracts")
+local Reasons = require("./lib/reasons")
+local Transcript = require("./lib/transcript")
 local cache = require("./cache")
 local publish = require("./publish")
 local radar = require("./radar")
@@ -114,6 +128,12 @@ type Link = {
 	version: string?,
 	-- Epoch seconds when the transcript's newest turn was written.
 	written: number?,
+	-- The turn-facts reader: where it stopped, the size and mtime it last
+	-- handled ("size/mtime"), when, and the facts it built.
+	read: Transcript.ReadState?,
+	xseen: string?,
+	xat: number?,
+	facts: Contracts.TurnFacts?,
 }
 
 local links: { [number]: Link } = {}
@@ -141,6 +161,9 @@ local versions_request = 0
 local versions_published = ""
 -- What `parked` in `tern.kv` holds, encoded: the omp panes in no tab.
 local parked_published = ""
+
+-- Set below, where the turn extractor is: the tail read starts it.
+local kick_extract: () -> ()
 
 local function warn_once(key: string, ...: any)
 	if not warned[key] then
@@ -207,7 +230,7 @@ local function omp_panes(): { { pane: number, cwd: string } }
 			end
 		end
 	end
-	table.sort(out, function(a, b)
+	table.sort(out, function(a: { pane: number, cwd: string }, b: { pane: number, cwd: string }): boolean
 		return a.pane < b.pane
 	end)
 	return out
@@ -447,12 +470,509 @@ local function run_tails(now: number)
 					link.obs, link.checked, link.size, link.mtime = nil, now, nil, nil
 				end
 			end
+			kick_extract()
 		end)
 	end)
 	if not started then
 		tail_busy = false
 		warn_once("tail-spawn", "cannot run /bin/sh", tostring(err))
 	end
+end
+
+-- Turn facts ---------------------------------------------------------------------
+--
+-- For each linked transcript whose size or mtime changed (the tail read above
+-- stats them; the prototype's performance scenario stats its own files), one
+-- bounded reader process (lib/transcript.luau) gives the new candidate lines.
+-- They are decoded, folded into `TurnFacts` and published as `turns_v2`. A
+-- finished turn then gets its reason: a blocked to-do, else the judge
+-- (tools/judge.sh), else phrase rules.
+
+local FIXTURE = fixture.enabled
+-- The prototype runs the judge only when asked; a real session always does.
+local JUDGE = not FIXTURE or tern.getenv("AGENT_RADAR_JUDGE") == "1"
+
+-- The prototype's synthetic transcripts, by pane.
+local fx_links: { [number]: Link } = {}
+local fx_active = false
+local fx_stat_busy = false
+
+local function sources(): { [number]: Link }
+	return if FIXTURE then fx_links else links
+end
+
+local extracting = false
+local turns_dirty = false
+local turns_at = -math.huge
+local turns_published = ""
+
+-- Reasons by pane: the finished turn each was set for. `attempted` is the
+-- newest turn the reasons were started for, so no turn is judged twice;
+-- `pending` holds the turns waiting for the judge process.
+local settled: { [number]: { turn: string, reason: Contracts.Reason } } = {}
+local attempted: { [number]: string } = {}
+local pending: { [number]: { turn: string, at: number } } = {}
+local judge_busy = false
+
+local kick_judge: () -> ()
+
+-- One pane's facts as stored. `level` drops the least useful parts for the
+-- size limit (see `publish_turns`); an empty option list is tagged as an array.
+local function exported(facts: Contracts.TurnFacts, level: number): Contracts.TurnFacts
+	local out = table.clone(facts)
+	if level >= 1 then
+		out.handoffs = nil
+	end
+	if level >= 2 then
+		out.tool = nil
+	end
+	if level >= 3 and out.progress ~= nil then
+		out.progress = { done = out.progress.done, total = out.progress.total, unavailable = out.progress.unavailable }
+	end
+	if out.dialog ~= nil and (level >= 4 or #out.dialog.options == 0) then
+		out.dialog = { question = out.dialog.question, options = tern.json.array({}) }
+	end
+	if level >= 5 and out.reason ~= nil then
+		local reason = table.clone(out.reason)
+		reason.need = nil
+		out.reason = reason
+	end
+	if level >= 6 then
+		out.prompt_from = nil
+	end
+	if level >= 7 then
+		out.progress = nil
+	end
+	return out
+end
+
+local TRIM_LEVELS = 7
+
+-- Stores `turns_v2` when the facts changed, at most every TICK_MS, under
+-- LIMIT.turns_bytes. When the encoded value is over it, the least useful facts
+-- go first, one level at a time over the panes whose transcript changed longest
+-- ago: the handoff times, the last tool, the to-do detail (the counts stay), the
+-- dialog's options, the reason's sentence, the prompt prefix, the progress.
+-- The turn, its time, the handoff, the dialog's question and the reason's kind
+-- stay. A value still over then loses whole panes, oldest first.
+local function publish_turns()
+	if not turns_dirty or tern.now() - turns_at < TICK_MS then
+		return
+	end
+	turns_dirty = false
+	local order: { number } = {}
+	for pane, link in sources() do
+		if link.facts ~= nil then
+			table.insert(order, pane)
+		end
+	end
+	local function age(pane: number): number
+		return (sources()[pane] :: Link).xat or 0
+	end
+	table.sort(order, function(a: number, b: number): boolean
+		if age(a) ~= age(b) then
+			return age(a) < age(b)
+		end
+		return a < b
+	end)
+	local levels: { [number]: number } = {}
+	local dropped: { [number]: boolean } = {}
+	for _, pane in order do
+		levels[pane] = 0
+	end
+	local function build(): { [string]: Contracts.TurnFacts }
+		local panes: { [string]: Contracts.TurnFacts } = {}
+		for _, pane in order do
+			if not dropped[pane] then
+				panes[tostring(pane)] = exported((sources()[pane] :: Link).facts :: Contracts.TurnFacts, levels[pane])
+			end
+		end
+		return panes
+	end
+	local now = os.time()
+	local function fits(panes: { [string]: Contracts.TurnFacts }): boolean
+		return #tern.json.encode({ schema = Contracts.SCHEMA, at = now, panes = panes }) <= Contracts.LIMIT.turns_bytes
+	end
+	local panes = build()
+	for level = 1, TRIM_LEVELS do
+		if fits(panes) then
+			break
+		end
+		for _, pane in order do
+			levels[pane] = level
+			panes = build()
+			if fits(panes) then
+				break
+			end
+		end
+	end
+	for _, pane in order do
+		if fits(panes) then
+			break
+		end
+		dropped[pane] = true
+		panes = build()
+	end
+	local signature = tern.json.encode(panes)
+	if signature ~= turns_published then
+		turns_published = signature
+		turns_at = tern.now()
+		tern.kv.set(Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = now, panes = panes })
+	end
+end
+
+-- Open to-dos of a finished turn, from its progress; nil when unknown.
+local function open_todos(facts: Contracts.TurnFacts): number?
+	local progress = facts.progress
+	if progress == nil or progress.unavailable == true then
+		return nil
+	end
+	return math.max(progress.total - progress.done, 0)
+end
+
+-- Keeps `reason` as the reason of `turn` and puts it on the pane's facts.
+local function record(pane: number, turn: string, reason: Contracts.Reason, facts: Contracts.TurnFacts)
+	if reason.open_todos == nil then
+		reason.open_todos = open_todos(facts)
+	end
+	settled[pane] = { turn = turn, reason = reason }
+	local link = sources()[pane]
+	if link ~= nil and link.facts ~= nil and link.facts.turn == turn then
+		link.facts.reason = reason
+		turns_dirty = true
+	end
+end
+
+-- The last non-empty line of the judge's output: it prints one JSON line.
+local function last_line(text: string): string?
+	local found: string? = nil
+	for line in string.gmatch(text, "[^\n]+") do
+		found = line
+	end
+	return found
+end
+
+-- Starts the judge for one finished turn. Returns whether a process runs; when
+-- it could not start, the phrase rules have answered already. The final text
+-- goes to the script on stdin (nothing is written to disk) and never to a log.
+local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts, text: string): boolean
+	local reasons_facts: Reasons.Facts = {
+		open_todos = open_todos(facts),
+		blocked = tern.json.array(table.clone(Transcript.blocked(pane))),
+	}
+	local body, sentences = Reasons.request(text, reasons_facts)
+	local function answer(reason: Contracts.Reason?, via: string)
+		-- No answer from the judge (nil): the phrase rules decide.
+		local final: Contracts.Reason = reason or Reasons.rules(text, reasons_facts)
+		if reason == nil then
+			via = "rules"
+		end
+		warn_once("judge-" .. via, "reasons answered via", via)
+		record(pane, turn, final, facts)
+		publish_turns()
+	end
+	judge_busy = true
+	local started, err = pcall(function()
+		tern.process.run(
+			{ "/bin/bash", tern.plugin.dir .. "/tools/judge.sh" },
+			{ stdin = tern.json.encode(body), timeout_ms = Contracts.TIME.judge_total_s * 1000 },
+			function(result: ProcessResult, _cx: any)
+				judge_busy = false
+				local reason: Contracts.Reason? = nil
+				local via = "rules"
+				local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
+				if line == nil then
+					warn_once("judge-run", "judge script gave no answer", result.status, result.timed_out)
+				else
+					local ok, out = pcall(tern.json.decode, line)
+					if not ok or type(out) ~= "table" then
+						warn_once("judge-json", "judge script gave no JSON")
+					elseif type(out.error) == "string" then
+						warn_once("judge-error", "judge failed:", string.sub(out.error, 1, 120))
+					else
+						local parsed_ok, parsed = pcall(Reasons.parse, out, sentences)
+						if parsed_ok and parsed ~= nil then
+							reason = parsed
+							via = if type(out.via) == "string" then out.via else "judge"
+						end
+					end
+				end
+				local applied, failure = pcall(answer, reason, via)
+				if not applied then
+					warn_once("judge-apply", "cannot apply a judged reason", tostring(failure))
+				end
+				kick_judge()
+			end
+		)
+	end)
+	if not started then
+		judge_busy = false
+		warn_once("judge-spawn", "cannot run the judge", tostring(err))
+		answer(nil, "rules")
+		return false
+	end
+	return true
+end
+
+-- Runs the judge for the newest waiting turn, one process at a time. A turn
+-- that is no longer its pane's last finished one is dropped.
+kick_judge = function()
+	if judge_busy then
+		return
+	end
+	while true do
+		local best_pane = 0
+		local best: { turn: string, at: number }? = nil
+		for pane, job in pending do
+			if best == nil or job.at > best.at or (job.at == best.at and pane < best_pane) then
+				best_pane, best = pane, job
+			end
+		end
+		if best == nil then
+			return
+		end
+		pending[best_pane] = nil
+		local link = sources()[best_pane]
+		local facts = if link ~= nil then link.facts else nil
+		local text = Transcript.final_text(best_pane)
+		if facts ~= nil and facts.turn == best.turn and text ~= nil and run_judge(best_pane, best.turn, facts, text) then
+			return
+		end
+	end
+end
+
+-- Decides how a pane's finished turn gets its reason, once per turn. Nothing
+-- is judged for a turn that ended in a handoff (the partner holds the turn), in
+-- an open question, in an error or an abort, or that a newer prompt already
+-- replaced. A to-do blocked with a reason is a signal and needs no judge (omp's
+-- todo statuses include `blocked`, with a `blocker` text).
+local function settle(pane: number, facts: Contracts.TurnFacts)
+	local turn = facts.turn
+	if turn == nil then
+		return
+	end
+	local known = settled[pane]
+	if known ~= nil and known.turn == turn then
+		facts.reason = known.reason
+		return
+	end
+	facts.reason = nil
+	local stop = Transcript.stop(pane)
+	if
+		attempted[pane] == turn
+		or not Transcript.finished(pane)
+		or facts.handoff ~= nil
+		or facts.dialog ~= nil
+		or (stop ~= "stop" and stop ~= "length")
+	then
+		return
+	end
+	local blocked = Transcript.blocked(pane)
+	if #blocked > 0 then
+		attempted[pane] = turn
+		record(pane, turn, { kind = "blocked", source = "signal", need = blocked[1] }, facts)
+		return
+	end
+	local text = Transcript.final_text(pane)
+	if text == nil then
+		return
+	end
+	attempted[pane] = turn
+	if JUDGE then
+		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
+		kick_judge()
+	else
+		record(pane, turn, Reasons.rules(text, { open_todos = open_todos(facts), blocked = {} }), facts)
+	end
+end
+
+local function stat_key(link: Link): string?
+	if link.size == nil or link.mtime == nil then
+		return nil
+	end
+	return link.size .. "/" .. link.mtime
+end
+
+-- Applies one reader answer to its link. A reader that failed or timed out
+-- leaves the facts as they were; the file is read again when it next changes.
+local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, result: ProcessResult)
+	local now = os.time()
+	link.xseen = key
+	link.xat = now
+	if sources()[pane] ~= link then
+		return
+	end
+	if result.status ~= 0 or result.timed_out then
+		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
+		return
+	end
+	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
+	link.read = after
+	local entries: { any } = {}
+	for _, line in lines do
+		local ok, value = pcall(tern.json.decode, line)
+		if ok and type(value) == "table" then
+			table.insert(entries, value)
+		end
+	end
+	local facts = Transcript.parse(pane, entries, if restart then nil else link.facts, now)
+	link.facts = facts
+	settle(pane, facts)
+	turns_dirty = true
+end
+
+-- The link whose transcript changed since its last read, the one read longest
+-- ago first.
+local function next_extract(): (number?, Link?, string?)
+	local best_pane: number? = nil
+	local best: Link? = nil
+	local best_key: string? = nil
+	for pane, link in sources() do
+		local key = stat_key(link)
+		if link.path ~= nil and link.via ~= "ambiguous" and key ~= nil and key ~= link.xseen then
+			if best == nil or best_pane == nil or (link.xat or 0) < (best.xat or 0) or ((link.xat or 0) == (best.xat or 0) and pane < best_pane) then
+				best_pane, best, best_key = pane, link, key
+			end
+		end
+	end
+	return best_pane, best, best_key
+end
+
+-- Reads the next changed transcript, one process at a time; the callback starts
+-- the next one, so a burst of changes drains without waiting for the tick.
+kick_extract = function()
+	if extracting then
+		return
+	end
+	local found_pane, found_link, found_key = next_extract()
+	if found_pane == nil or found_link == nil or found_key == nil or found_link.path == nil then
+		return
+	end
+	local pane, link, key = found_pane, found_link, found_key
+	local state = link.read or Transcript.start(found_link.path)
+	extracting = true
+	local started, err = pcall(function()
+		tern.process.run(Transcript.reader(state), { timeout_ms = Contracts.TIME.progress_process_s * 1000 }, function(result: ProcessResult, _cx: any)
+			extracting = false
+			local ok, failure = pcall(finish_extract, pane, link, state, key, result)
+			if not ok then
+				warn_once("extract-apply", "cannot apply a transcript read", tostring(failure))
+			end
+			pcall(publish_turns)
+			kick_extract()
+		end)
+	end)
+	if not started then
+		extracting = false
+		link.xseen = key
+		warn_once("extract-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Forgets what is kept for a pane that has no transcript link any more.
+local function drop_pane(pane: number)
+	Transcript.forget(pane)
+	settled[pane] = nil
+	attempted[pane] = nil
+	pending[pane] = nil
+	turns_dirty = true
+end
+
+-- Once per tick: forget gone panes, read what changed, publish.
+local function step_turns()
+	local current = sources()
+	for pane in attempted do
+		if current[pane] == nil then
+			drop_pane(pane)
+		end
+	end
+	kick_extract()
+	turns_dirty = true
+	publish_turns()
+end
+
+-- The prototype's stat look: "<pane> <size> <mtime>" or "<pane> gone" per file.
+local STAT_SCRIPT = [==[
+PATH=/usr/bin:/bin
+os=$(uname)
+while [ $# -ge 2 ]; do
+  pane=$1; path=$2; shift 2
+  if [ "$os" = Darwin ]; then st=$(stat -f '%z %m' -- "$path" 2>/dev/null); else st=$(stat -c '%s %Y' -- "$path" 2>/dev/null); fi
+  printf '%s %s\n' "$pane" "${st:-gone}"
+done
+]==]
+
+local function run_fixture_stats()
+	if fx_stat_busy then
+		return
+	end
+	local panes: { number } = {}
+	for pane in fx_links do
+		table.insert(panes, pane)
+	end
+	if #panes == 0 then
+		return
+	end
+	table.sort(panes)
+	local args: { string } = { "/bin/sh", "-c", STAT_SCRIPT, "sh" }
+	for _, pane in panes do
+		table.insert(args, tostring(pane))
+		table.insert(args, fx_links[pane].path :: string)
+	end
+	fx_stat_busy = true
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			fx_stat_busy = false
+			if result.status ~= 0 then
+				warn_once("fixture-stat", "stat of the synthetic transcripts failed", result.status, result.stderr)
+				return
+			end
+			for line in string.gmatch(result.stdout, "[^\n]+") do
+				local pane, size, mtime = string.match(line, "^(%d+) (%d+) (%d+)$")
+				local link = if pane ~= nil then fx_links[tonumber(pane) :: number] else nil
+				if link ~= nil then
+					link.size, link.mtime = size, mtime
+				end
+			end
+			kick_extract()
+		end)
+	end)
+	if not started then
+		fx_stat_busy = false
+		warn_once("fixture-stat-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- The prototype's tick: only the extractor, over the files its performance
+-- scenario names (pane ids from the map); no inspect, no real panes.
+local function fixture_step()
+	local files = fixture.files()
+	if files == nil then
+		if fx_active then
+			fx_active = false
+			for pane in fx_links do
+				fx_links[pane] = nil
+				drop_pane(pane)
+			end
+			publish_turns()
+		end
+		return
+	end
+	fx_active = true
+	for pane, path in files do
+		local old = fx_links[pane]
+		if old == nil or old.path ~= path then
+			fx_links[pane] = { via = "fixture", path = path, level = 1 }
+		end
+	end
+	for pane in fx_links do
+		if files[pane] == nil then
+			fx_links[pane] = nil
+			drop_pane(pane)
+		end
+	end
+	run_fixture_stats()
+	step_turns()
 end
 
 -- Stores what the windows read: per pane the match, the last request, the
@@ -639,9 +1159,11 @@ local function check_versions()
 	local panes = version_panes()
 	local asked = tern.json.encode(panes)
 	local request = tern.kv.get(VERSIONS_REQUEST_KEY)
-	local requested = type(request) == "number" and request > versions_request
+	-- A number from a window; anything else (including nil) asks for nothing.
+	local stamp = tonumber(request)
+	local requested = stamp ~= nil and stamp > versions_request
 	if requested then
-		versions_request = request :: number
+		versions_request = stamp :: number
 	end
 	if asked ~= versions_asked or requested or tern.now() - versions_at >= VERSIONS_MS then
 		versions_asked = asked
@@ -733,6 +1255,7 @@ local function step()
 	for pane in links do
 		if not seen[pane] then
 			links[pane] = nil
+			drop_pane(pane)
 		end
 	end
 	if not inspect_busy and (fresh or tern.now() - inspect_at >= INSPECT_MS) then
@@ -743,6 +1266,7 @@ local function step()
 	end
 	publish_cli()
 	publish_cache(now)
+	step_turns()
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)
@@ -759,4 +1283,16 @@ local function tick()
 	end
 end
 
-tern.timer(0, tick)
+if fixture.enabled then
+	-- Armed first, so an error below never stops the loop.
+	local function fixture_tick()
+		tern.timer(TICK_MS, fixture_tick)
+		local ok, err = pcall(fixture_step)
+		if not ok then
+			warn_once("fixture-step", "tick failed", tostring(err))
+		end
+	end
+	tern.timer(0, fixture_tick)
+else
+	tern.timer(0, tick)
+end

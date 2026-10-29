@@ -1,0 +1,597 @@
+-- Run with: luau tests/transcript.test.luau
+-- Synthetic omp-shaped samples only (tests/samples/transcripts). The host decodes
+-- each candidate line with `pcall(tern.json.decode, line)`; this test does the
+-- same with tests/helpers/json.luau. The reader's shell script is checked by
+-- tests/reader.test.sh.
+local C = require("../lib/contracts")
+local Transcript = require("../lib/transcript")
+local json = require("./helpers/json")
+
+local todo_basic = require("./samples/transcripts/todo_basic")
+local malformed = require("./samples/transcripts/malformed")
+local handoffs = require("./samples/transcripts/handoffs")
+local prompts = require("./samples/transcripts/prompts")
+local ask_open = require("./samples/transcripts/ask_open")
+local ask_answered = require("./samples/transcripts/ask_answered")
+local turns = require("./samples/transcripts/turns")
+local blocked_todo = require("./samples/transcripts/blocked_todo")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function show(value: any): string
+	if type(value) == "table" then
+		local parts = {}
+		for key, item in value do
+			table.insert(parts, tostring(key) .. "=" .. show(item))
+		end
+		table.sort(parts)
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	return tostring(value)
+end
+
+-- 2026-10-29T00:00:00Z
+local BASE = 1793232000
+local function at(h: number, m: number, s: number): number
+	return BASE + h * 3600 + m * 60 + s
+end
+
+local function lines_of(text: string): { string }
+	local out = {}
+	for line in string.gmatch(text, "[^\n]+") do
+		table.insert(out, line)
+	end
+	return out
+end
+
+-- What the host does with the reader's lines: decode, keep tables only.
+local function decode(lines: { string }, from: number?, to: number?): ({ any }, number)
+	local out: { any } = {}
+	local skipped = 0
+	for i = from or 1, to or #lines do
+		local ok, value = pcall(json.decode, lines[i])
+		if ok and type(value) == "table" then
+			table.insert(out, value)
+		else
+			skipped += 1
+		end
+	end
+	return out, skipped
+end
+
+-- handoff and prefix ----------------------------------------------------------
+
+do
+	local cases: { { command: string, want: number? } } = {
+		{ command = "tern run 42 '[PLAN session] hi'", want = 42 },
+		{ command = "tern send 7 hello", want = 7 },
+		{ command = "cd x && tern run 12 'y'", want = 12 },
+		{ command = "/Applications/Tern.app/Contents/MacOS/tern run 45 'z'", want = 45 },
+		{ command = "tern run \"12\" 'x'", want = 12 },
+		{ command = "tern   run\t9 x", want = 9 },
+		{ command = "tern run 1 a; tern send 2 b", want = 2 },
+		{ command = "tern ls" },
+		{ command = "tern run abc" },
+		{ command = "echo intern run 5" },
+		{ command = "pattern run 3" },
+		{ command = "git status" },
+		{ command = "" },
+		{ command = "tern run 42 '[PLAN session] Build the CSV writer for the invoice export. Reply with tern run 41 when done.'", want = 42 },
+		{ command = "tern send \"43\" 'see tern run 9'", want = 43 },
+		{ command = "echo \"tern run 7\"" },
+		{ command = "echo 'tern send 8' && git status" },
+		{ command = "cd x && tern run 44 'a' ; tern send 45 'b'", want = 45 },
+		{ command = "/opt/homebrew/bin/tern run 46 x", want = 46 },
+		{ command = "X=1 tern run 47 y", want = 47 },
+		{ command = "out=$(tern send 48 z)", want = 48 },
+		{ command = "tern run 49 'x' 2>&1", want = 49 },
+		{ command = "# tern run 50\ngit status" },
+		{ command = "tern run '50' 'it'\\''s tern run 9'", want = 50 },
+	}
+	for _, case in cases do
+		check("handoff(" .. string.format("%q", case.command) .. ")", Transcript.handoff(case.command) == case.want, tostring(Transcript.handoff(case.command)))
+	end
+	check("prefix: NAME", Transcript.prefix("[PLAN session] do it") == "PLAN")
+	check("prefix: leading spaces", Transcript.prefix("  [OPS session] x") == "OPS")
+	check("prefix: nothing after the bracket", Transcript.prefix("[PLAN session]") == "PLAN")
+	check("prefix: not at the start", Transcript.prefix("hello [PLAN session]") == nil)
+	check("prefix: not a session tag", Transcript.prefix("[PLAN] hi") == nil)
+	check("prefix: a name that is too long", Transcript.prefix("[" .. string.rep("N", 41) .. " session] x") == nil)
+	check("prefix: empty text", Transcript.prefix("") == nil)
+end
+
+-- reader and advance ----------------------------------------------------------
+
+do
+	local fresh = Transcript.start("/tmp/session.jsonl")
+	local argv = Transcript.reader(fresh)
+	check("reader: sh -c with the script", argv[1] == "/bin/sh" and argv[2] == "-c" and #argv[3] > 100 and argv[4] == "sh")
+	check("reader: a file not read yet starts from nothing", argv[5] == "/tmp/session.jsonl" and argv[6] == "-1" and argv[7] == "-")
+	check(
+		"reader: the caps come from the contract",
+		argv[8] == tostring(C.TIME.progress_first_bytes) and argv[9] == tostring(C.TIME.progress_line_bytes) and argv[10] == tostring(C.TIME.progress_out_bytes),
+		show(argv)
+	)
+	local far = Transcript.reader({ path = "/a b/s.jsonl", offset = 123456789012, id = "16777221:99", size = 0 })
+	check("reader: a large offset prints in full, the identity and a path with a space pass through", far[5] == "/a b/s.jsonl" and far[6] == "123456789012" and far[7] == "16777221:99", show(far))
+end
+
+do
+	local state: Transcript.ReadState = { path = "/tmp/s.jsonl", offset = 1000, id = "1:2", size = 1000 }
+	local good1 = '{"type":"message","id":"a","message":{"role":"user","content":"one"}}'
+	local good2 = '{"type":"message","id":"b","message":{"role":"assistant","content":[{"type":"text","text":"two"}],"stopReason":"stop"}}'
+
+	-- A partial last line is not a line: only complete ones come back.
+	local lines, after, restart = Transcript.advance("@@ 1500 1:2 1400 0 0\n" .. good1 .. "\n" .. good2 .. "\n" .. '{"type":"mess', 1500, state)
+	check("advance: complete lines only, a partial tail is dropped", #lines == 2 and lines[1] == good1 and lines[2] == good2, show(lines))
+	check("advance: the next offset is the reader's, past the last newline", after.offset == 1400 and after.id == "1:2" and after.size == 1500 and after.path == "/tmp/s.jsonl", show(after))
+	check("advance: a continuing read is not a restart", restart == false)
+
+	-- Nothing new: the offset stays.
+	local none, same = Transcript.advance("@@ 1000 1:2 1000 0 0\n", 1000, state)
+	check("advance: no new lines keeps the offset", #none == 0 and same.offset == 1000)
+
+	-- The file shrank: the reader started again from the end region and says so.
+	local shrunk_lines, shrunk, shrunk_restart = Transcript.advance("@@ 400 1:2 400 1 0\n" .. good1 .. "\n", 400, state)
+	check("advance: a shrink restarts below the old offset", shrunk_restart == true and shrunk.offset == 400 and #shrunk_lines == 1, show(shrunk))
+
+	-- The identity changed (a new file at the path).
+	local _, moved, moved_restart = Transcript.advance("@@ 300 9:9 300 1 0\n" .. good1 .. "\n", 300, state)
+	check("advance: a new identity restarts and is remembered", moved_restart == true and moved.id == "9:9" and moved.offset == 300, show(moved))
+
+	-- A read that left bytes or lines out starts with a gap entry.
+	local gapped, gapped_state, gapped_restart = Transcript.advance("@@ 9000000 1:2 9000000 1 1\n" .. good2 .. "\n", 9000000, Transcript.start("/tmp/s.jsonl"))
+	check("advance: a gap in the read becomes a first gap entry", #gapped == 2 and gapped[1] == '{"gap":"read"}' and gapped[2] == good2 and gapped_restart == true, show(gapped))
+	check("advance: after a first read the state holds the identity and the offset", gapped_state.id == "1:2" and gapped_state.offset == 9000000)
+
+	-- A file that cannot be read.
+	local _, gone = Transcript.advance("@@ gone\n", 0, state)
+	check("advance: a missing file starts over next time", gone.offset == -1 and gone.id == nil)
+
+	-- Output without a usable header leaves the state alone (size aside).
+	for name, text in { empty = "", garbled = "oops\nmore", short_header = "@@ 10 1:2\n" .. good1 .. "\n", no_newline = "@@ 10 1:2 5 0 0" } do
+		local out, kept, kept_restart = Transcript.advance(text, 777, state)
+		check("advance: no usable header (" .. name .. ")", #out == 0 and kept.offset == 1000 and kept.id == "1:2" and kept.size == 777 and kept_restart == false, show(kept))
+	end
+end
+
+-- Oversized lines: the reader cuts a candidate at cap + 1 bytes; advance turns
+-- it into a stub that says what was lost.
+do
+	local cap = C.TIME.progress_line_bytes
+	local prompt = '{"type":"message","id":"u9","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"user","content":"' .. string.rep("a", cap)
+	local todo = '{"type":"message","id":"t9","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"toolResult","toolCallId":"c","toolName":"todo","details":' .. string.rep("x", cap)
+	local reply = '{"type":"message","id":"s9","timestamp":"2026-10-29T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"' .. string.rep("b", cap)
+	local exact = string.sub(prompt .. string.rep("c", 10), 1, cap)
+	local fits = '{"type":"message","id":"k","message":{"role":"user","content":"' .. string.rep("d", cap - 70) .. '"}}'
+	local state = Transcript.start("/tmp/s.jsonl")
+	local out = Transcript.advance(
+		"@@ 5000000 1:2 5000000 0 0\n" .. string.sub(prompt, 1, cap + 1) .. "\n" .. string.sub(todo, 1, cap + 1) .. "\n" .. string.sub(reply, 1, cap + 1) .. "\n" .. fits .. "\n",
+		5000000,
+		state
+	)
+	check("oversized: three capped lines become stubs, a line under the cap stays", #out == 4 and #fits <= cap and out[4] == fits, show(#out))
+	check("oversized: a capped prompt, todo result and reply are told apart", out[1] == '{"gap":"user"}' and out[2] == '{"gap":"todo"}' and out[3] == '{"gap":"line"}', show({ out[1], out[2], out[3] }))
+	local total = 0
+	for _, line in out do
+		total += #line
+	end
+	check("oversized: no line over the cap reaches the host", total <= cap + 100, show(total))
+	check("oversized: a line at the cap is kept whole", #exact == cap and #Transcript.advance("@@ 1 1:2 1 0 0\n" .. exact .. "\n", 1, state) == 1)
+
+	-- What parse does with the stubs.
+	local entries = decode(out)
+	local prev: any = {
+		at = 1,
+		progress = { done = 3, total = 4, current = "stale" },
+		handoff = { to = 5, at = 2 },
+		prompt_from = "OLD",
+	}
+	local facts = Transcript.parse(1, entries, prev, 10)
+	check("oversized: a lost todo result makes progress unavailable, never the stale one", facts.progress ~= nil and facts.progress.unavailable == true and facts.progress.current == nil, show(facts.progress))
+	check("oversized: a lost prompt ends the turn's handoff and prefix", facts.handoff == nil and facts.prompt_from == nil)
+	local only_reply = Transcript.parse(1, decode({ '{"gap":"line"}' }), prev, 10)
+	check("oversized: a lost reply changes nothing else", only_reply.progress ~= nil and only_reply.progress.current == "stale" and only_reply.handoff ~= nil)
+end
+
+-- parse: to-do progress and ordinary tools -------------------------------------
+
+do
+	local lines = lines_of(todo_basic)
+	local entries = decode(lines)
+	local pane = 11
+	local facts = Transcript.parse(pane, entries, nil, at(10, 5, 0))
+	local progress = facts.progress
+	check(
+		"todo: the last todo result sets progress",
+		progress ~= nil and progress.done == 2 and progress.total == 4 and progress.phase == "Fix" and progress.phase_i == 2 and progress.phase_n == 2 and progress.current == "Change the rounding mode",
+		show(progress)
+	)
+	check("todo: progress in the facts has no task list", progress ~= nil and progress.tasks == nil and progress.unavailable == nil)
+	local tasks = Transcript.tasks(pane)
+	check(
+		"todo: tasks() holds the whole list",
+		tasks ~= nil and #tasks == 4 and tasks[1].text == "Reproduce the rounding bug" and tasks[1].status == "completed" and tasks[3].status == "in_progress" and tasks[4].status == "pending",
+		show(tasks)
+	)
+	check("todo: the last tool is the bash call, its target the command's first line", facts.tool ~= nil and facts.tool.name == "bash" and facts.tool.target == "npm test -- totals", show(facts.tool))
+	check("turn: the last assistant message that ended a turn", facts.turn == "a012" and facts.turn_at == at(10, 0, 40), show({ facts.turn, facts.turn_at }))
+	check("final_text: that message's text", Transcript.final_text(pane) == "The totals now round half up and the totals suite passes.")
+	check("stop: how it ended", Transcript.stop(pane) == "stop" and Transcript.finished(pane) == true)
+	check("facts carry the time of the fold", facts.at == at(10, 5, 0))
+	check("no handoff, dialog or prefix in an ordinary turn", facts.handoff == nil and facts.handoffs == nil and facts.dialog == nil and facts.prompt_from == nil)
+	check("no blocked reasons without a blocked task", #Transcript.blocked(pane) == 0)
+	check("another pane keeps nothing of this one", Transcript.tasks(12) == nil and Transcript.final_text(12) == nil and Transcript.finished(12) == false)
+
+	-- The same lines read in two steps give the same facts.
+	local first = Transcript.parse(21, decode(lines, 1, 4), nil, at(10, 0, 10))
+	check("todo: after the first result progress is 0 of 4 in phase 1", first.progress ~= nil and first.progress.done == 0 and first.progress.phase == "Investigate" and first.progress.phase_i == 1 and first.turn == nil, show(first))
+	check("todo: a turn that has not ended has no turn id and is not finished", Transcript.finished(21) == false and Transcript.final_text(21) == nil)
+	local rest = Transcript.parse(21, decode(lines, 5, #lines), first, at(10, 5, 0))
+	check("todo: reading in two steps gives the one-shot facts", show(rest.progress) == show(progress) and rest.turn == facts.turn and show(rest.tool) == show(facts.tool), show(rest))
+	check("todo: the list survives the second step", #(Transcript.tasks(21) or {}) == 4)
+end
+
+-- parse: damage ----------------------------------------------------------------
+
+do
+	local lines = lines_of(malformed)
+	local entries, skipped = decode(lines)
+	check("malformed: undecodable lines are skipped before parse", skipped == 3 and #entries == 6, show({ skipped, #entries }))
+	local facts = Transcript.parse(31, entries, nil, at(11, 1, 0))
+	check("malformed: parse folds the good entries", facts.turn == "m6" and facts.tool ~= nil and facts.tool.name == "read" and facts.tool.target == "src/report/sort.ts", show(facts))
+	check("malformed: a todo result with broken details leaves progress alone", facts.progress == nil and Transcript.tasks(31) == nil)
+	check("malformed: the final message still reads", Transcript.final_text(31) == "The report sorts by posting date. Nothing to change.")
+
+	-- Entries of every wrong shape do no harm.
+	local odd: { any } = {
+		{},
+		{ type = "message" },
+		{ type = "message", message = {} },
+		{ type = "message", message = { role = 5 } },
+		{ type = "message", message = { role = "user" } },
+		{ type = "message", message = { role = "assistant", content = 7 } },
+		{ type = "message", message = { role = "assistant", content = { { type = "toolCall" }, { type = "toolCall", name = 3 }, "x" } } },
+		{ type = "message", message = { role = "assistant", content = { { type = "toolCall", name = "ask", arguments = "no" } }, stopReason = "toolUse" } },
+		{ type = "message", message = { role = "assistant", content = { { type = "toolCall", name = "bash", arguments = { command = 5 } } }, stopReason = "toolUse" } },
+		{ type = "message", message = { role = "toolResult", toolName = "todo" } },
+		{ type = "message", message = { role = "toolResult", toolName = "ask", toolCallId = 4 } },
+		{ gap = 5 },
+		{ type = "message", timestamp = "yesterday", message = { role = "assistant", content = "plain text", stopReason = "stop" } },
+	}
+	local ok, result = pcall(Transcript.parse, 32, odd, nil, 100)
+	check("malformed: entries of the wrong shape do not raise", ok, tostring(result))
+	check("malformed: the last odd entry still ended a turn, its time is the fold's", ok and (result :: any).turn ~= nil and (result :: any).turn_at == 100, show(result))
+	check("malformed: a message that is a plain string reads as text", Transcript.final_text(32) == "plain text")
+end
+
+-- parse: a to-do result followed by more than 4 MiB of other output ----------
+
+do
+	local todo_line = lines_of(todo_basic)[4]
+	local update_line = lines_of(todo_basic)[10]
+	local filler = '{"type":"message","id":"f1","timestamp":"2026-10-29T10:05:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"fc","name":"bash","arguments":{"command":"echo '
+		.. string.rep("x", 900)
+		.. '"}}],"stopReason":"toolUse"}}'
+	local first = C.TIME.progress_first_bytes
+	local blob = todo_line .. "\n" .. string.rep(filler .. "\n", math.floor(first / (#filler + 1)) + 50)
+	check("4 MiB: the generated file is over the first-read cap", #blob > first, tostring(#blob))
+
+	-- The window the reader prints for it: the last `first` bytes from a line
+	-- start, and no more than the output cap of candidates.
+	local window = string.sub(blob, #blob - first + 1)
+	window = string.sub(window, (string.find(window, "\n", 1, true) :: number) + 1)
+	check("4 MiB: the window holds none of the to-do result", string.find(window, '"toolName":"todo"', 1, true) == nil)
+	local printed = string.sub(window, #window - C.TIME.progress_out_bytes + 1)
+	printed = string.sub(printed, (string.find(printed, "\n", 1, true) :: number) + 1)
+
+	local header = string.format("@@ %d 1:2 %d 1 1\n", #blob, #blob)
+	local read_lines, state, restart = Transcript.advance(header .. printed, #blob, Transcript.start("/tmp/big.jsonl"))
+	check("4 MiB: the first read has a gap entry first and is a restart", read_lines[1] == '{"gap":"read"}' and restart == true and state.offset == #blob, show(state))
+	local entries = decode(read_lines)
+	local facts = Transcript.parse(41, entries, nil, 1000)
+	check("4 MiB: no todo result in the window: progress is unavailable", facts.progress ~= nil and facts.progress.unavailable == true and facts.progress.total == 0, show(facts.progress))
+	check("4 MiB: the list is gone too", Transcript.tasks(41) == nil)
+
+	-- A read that jumped ahead on a known file (restart false) must not keep the
+	-- progress from before the gap.
+	local before = Transcript.parse(42, decode(lines_of(todo_basic), 1, 10), nil, 500)
+	check("4 MiB: setup, progress known before the gap", before.progress ~= nil and before.progress.done == 2)
+	local clamped_lines, _, clamped_restart = Transcript.advance(string.format("@@ %d 1:2 %d 0 1\n", #blob, #blob) .. printed, #blob, { path = "/tmp/big.jsonl", offset = 100, id = "1:2", size = 100 })
+	check("4 MiB: a clamped read is not a restart", clamped_restart == false)
+	local after = Transcript.parse(42, decode(clamped_lines), before, 1000)
+	check("4 MiB: progress is unavailable, not the stale 2 of 4", after.progress ~= nil and after.progress.unavailable == true and after.progress.done == 0 and after.progress.current == nil, show(after.progress))
+
+	-- A todo result after the gap is real again.
+	local mended = Transcript.parse(42, decode({ '{"gap":"read"}', update_line, filler }), before, 1001)
+	check("4 MiB: a to-do result after the gap gives progress again", mended.progress ~= nil and mended.progress.unavailable == nil and mended.progress.done == 2 and mended.progress.total == 4, show(mended.progress))
+
+	-- The reader keeps the last to-do result of a cut read in front: the gap
+	-- comes first, so the kept result still counts.
+	local kept = Transcript.parse(43, decode({ '{"gap":"read"}', todo_line, filler }), nil, 1002)
+	check("4 MiB: a todo result kept in front of a cut read counts", kept.progress ~= nil and kept.progress.unavailable == nil and kept.progress.total == 4, show(kept.progress))
+end
+
+-- parse: handoffs ---------------------------------------------------------------
+
+do
+	local lines = lines_of(handoffs)
+	local pane = 51
+	local f1 = Transcript.parse(pane, decode(lines, 1, 8), nil, at(12, 1, 0))
+	check(
+		"handoff: the last tern run or send of the turn (the last of two in one command)",
+		f1.handoff ~= nil and f1.handoff.to == 44 and f1.handoff.at == at(12, 0, 30),
+		show(f1.handoff)
+	)
+	check("handoffs: one time per tool call, newest last", f1.handoffs ~= nil and #f1.handoffs == 2 and f1.handoffs[1] == at(12, 0, 20) and f1.handoffs[2] == at(12, 0, 30), show(f1.handoffs))
+	check("handoff: the turn ended, and it ended with a handoff", f1.turn == "h008" and Transcript.finished(pane) == true)
+	check("handoff: the tool is the last call", f1.tool ~= nil and f1.tool.name == "bash")
+
+	local f2 = Transcript.parse(pane, decode(lines, 9, 9), f1, at(12, 10, 0))
+	check("handoff: a new prompt resets the turn's handoff and sets the prefix", f2.handoff == nil and f2.prompt_from == "BUILD", show(f2))
+	check("handoffs: the hour's list keeps the earlier times", f2.handoffs ~= nil and #f2.handoffs == 2)
+	check("handoff: a prompt after the turn means it is not finished", Transcript.finished(pane) == false and f2.turn == "h008")
+
+	local f3 = Transcript.parse(pane, decode(lines, 10, 11), f2, at(12, 10, 15))
+	check("handoff: a command that only looks like one adds none", f3.handoff == nil and #(f3.handoffs or {}) == 2)
+
+	local f4 = Transcript.parse(pane, decode(lines, 12, 14), f3, at(12, 11, 0))
+	check("handoff: a handoff through the CLI's full path in the next turn", f4.handoff ~= nil and f4.handoff.to == 45 and f4.handoff.at == at(12, 10, 20) and f4.turn == "h014", show(f4.handoff))
+	check(
+		"handoffs: three times in order",
+		f4.handoffs ~= nil and #f4.handoffs == 3 and f4.handoffs[1] == at(12, 0, 20) and f4.handoffs[2] == at(12, 0, 30) and f4.handoffs[3] == at(12, 10, 20),
+		show(f4.handoffs)
+	)
+
+	local f5 = Transcript.parse(pane, {}, f4, at(13, 10, 10))
+	check("handoffs: only the last hour, the others drop", f5.handoffs ~= nil and #f5.handoffs == 1 and f5.handoffs[1] == at(12, 10, 20), show(f5.handoffs))
+	local f6 = Transcript.parse(pane, {}, f5, at(14, 0, 0))
+	check("handoffs: none in the last hour leaves the field out; the turn's handoff stays", f6.handoffs == nil and f6.handoff ~= nil and f6.handoff.to == 45)
+
+	-- Reading the same entries again does not count them twice.
+	local again = Transcript.parse(pane, decode(lines, 12, 14), f4, at(12, 11, 30))
+	check("handoffs: the same entries read twice count once", again.handoffs ~= nil and #again.handoffs == 3, show(again.handoffs))
+
+	-- At most 60, newest last.
+	local many: { any } = {}
+	for i = 1, 70 do
+		table.insert(many, {
+			type = "message",
+			id = "x" .. i,
+			message = {
+				role = "assistant",
+				content = { { type = "toolCall", id = "c" .. i, name = "bash", arguments = { command = "tern send 8 'ping " .. i .. "'" } } },
+				stopReason = "toolUse",
+				timestamp = (at(15, 0, 0) + i) * 1000,
+			},
+		})
+	end
+	local capped = Transcript.parse(52, many, nil, at(15, 5, 0))
+	check(
+		"handoffs: at most 60, the oldest dropped, newest last",
+		capped.handoffs ~= nil and #capped.handoffs == 60 and capped.handoffs[1] == at(15, 0, 11) and capped.handoffs[60] == at(15, 0, 70),
+		show(capped.handoffs and { #capped.handoffs, capped.handoffs[1], capped.handoffs[60] })
+	)
+	check("handoff: a message time in milliseconds is read when the entry has no ISO time", capped.handoff ~= nil and capped.handoff.at == at(15, 0, 70) and capped.handoff.to == 8)
+end
+
+-- parse: prompt_from -------------------------------------------------------------
+
+do
+	local entries = decode(lines_of(prompts))
+	local pane = 61
+	local facts: any = nil
+	local seen: { any } = {}
+	for i, entry in entries do
+		facts = Transcript.parse(pane, { entry }, facts, at(12, 30, i))
+		seen[i] = facts.prompt_from
+	end
+	check("prompt_from: a prefixed prompt", seen[1] == "PILOT")
+	check("prompt_from: the turn ending keeps it", seen[2] == "PILOT")
+	check("prompt_from: a synthetic message is no prompt", seen[3] == "PILOT")
+	check("prompt_from: a message attributed to an agent is no prompt", seen[4] == "PILOT")
+	check("prompt_from: a plain prompt clears it", seen[5] == nil)
+	check("prompt_from: leading spaces and a text block", seen[6] == "OPS")
+	check("prompt_from: a synthetic message does not start a turn", (function(): boolean
+		local one = Transcript.parse(62, { entries[1], entries[2] }, nil, 1)
+		local two = Transcript.parse(62, { entries[3] }, one, 2)
+		return Transcript.finished(62) == true and two.turn == one.turn
+	end)())
+end
+
+-- parse: dialogs ------------------------------------------------------------------
+
+do
+	local open = Transcript.parse(71, decode(lines_of(ask_open)), nil, at(13, 0, 30))
+	check(
+		"dialog: an ask call with no result is open, with its question and options",
+		open.dialog ~= nil and open.dialog.question == "Which database should the export cache use?" and #open.dialog.options == 3 and open.dialog.options[1] == "SQLite" and open.dialog.options[3] == "In memory",
+		show(open.dialog)
+	)
+	check("dialog: an open ask is not a finished turn", open.turn == nil and Transcript.finished(71) == false)
+
+	local lines = lines_of(ask_answered)
+	local pending = Transcript.parse(72, decode(lines, 1, 2), nil, at(13, 10, 30))
+	check("dialog: open before the result arrives", pending.dialog ~= nil and #pending.dialog.options == 2)
+	local answered = Transcript.parse(72, decode(lines, 3, 3), pending, at(13, 11, 5))
+	check("dialog: the tool result closes it", answered.dialog == nil)
+	local done = Transcript.parse(72, decode(lines, 4, 4), answered, at(13, 11, 15))
+	check("dialog: the turn that follows is finished and has no dialog", done.dialog == nil and done.turn == "r004" and Transcript.final_text(72) == "Using SQLite for the export cache.")
+	local whole = Transcript.parse(73, decode(lines), nil, at(13, 12, 0))
+	check("dialog: an answered ask read in one go leaves none", whole.dialog == nil and whole.turn == "r004")
+
+	-- A result for another call does not close it; a new prompt does.
+	local held = Transcript.parse(78, decode(lines, 1, 2), nil, at(13, 10, 30))
+	local other = Transcript.parse(78, decode({
+		'{"type":"message","id":"o1","message":{"role":"toolResult","toolCallId":"zzz","toolName":"ask","content":[]}}',
+	}), held, 1)
+	check("dialog: a result for another call leaves it open", other.dialog ~= nil)
+	local typed = Transcript.parse(78, decode({
+		'{"type":"message","id":"o2","message":{"role":"user","content":"never mind","attribution":"user"}}',
+	}), other, 2)
+	check("dialog: a prompt typed instead ends it", typed.dialog == nil)
+
+	-- Limits.
+	local options: { any } = {}
+	for i = 1, 9 do
+		table.insert(options, { label = if i == 1 then string.rep("o", 100) else "option " .. i })
+	end
+	local long = Transcript.parse(76, {
+		{
+			type = "message",
+			id = "q",
+			message = { role = "assistant", content = { { type = "toolCall", id = "k", name = "ask", arguments = { questions = { { question = string.rep("q", 700), options = options } } } } }, stopReason = "toolUse" },
+		},
+	}, nil, 1)
+	check(
+		"dialog: the question and the options are cut to the limits",
+		long.dialog ~= nil and utf8.len(long.dialog.question) == C.LIMIT.question and #long.dialog.options == C.LIMIT.options and utf8.len(long.dialog.options[1]) == C.LIMIT.option,
+		show(long.dialog and { utf8.len(long.dialog.question), #long.dialog.options })
+	)
+	local bare = Transcript.parse(77, {
+		{
+			type = "message",
+			id = "q",
+			message = { role = "assistant", content = { { type = "toolCall", id = "k", name = "ask", arguments = { questions = { { question = "Ready?" } } } } }, stopReason = "toolUse" },
+		},
+	}, nil, 1)
+	check("dialog: a question without options is open with none", bare.dialog ~= nil and bare.dialog.question == "Ready?" and #bare.dialog.options == 0)
+end
+
+-- parse: turn, turn_at, stop, reason ----------------------------------------------
+
+do
+	local lines = lines_of(turns)
+	local pane = 81
+	local f1 = Transcript.parse(pane, decode(lines, 1, 4), nil, at(14, 2, 0))
+	check("turn: the message that ended it, and when it was written", f1.turn == "t004" and f1.turn_at == at(14, 1, 0), show({ f1.turn, f1.turn_at }))
+	check("turn: a tool call ending in toolUse is not a turn end", f1.turn ~= "t002")
+	f1.reason = { kind = "done", source = "rules" }
+
+	local f2 = Transcript.parse(pane, decode(lines, 5, 6), f1, at(14, 5, 30))
+	check("turn: unchanged while the next turn runs; the reason carries over", f2.turn == "t004" and f2.turn_at == at(14, 1, 0) and f2.reason ~= nil and f2.reason.kind == "done", show(f2))
+	check("turn: a prompt means the old turn is no longer the current state", Transcript.finished(pane) == false and f2.tool ~= nil and f2.tool.target == "make check")
+
+	local f3 = Transcript.parse(pane, decode(lines, 7, 7), f2, at(14, 6, 5))
+	check("turn: an aborted message ends the next turn; the old reason goes", f3.turn == "t007" and f3.turn_at == at(14, 6, 0) and f3.reason == nil, show(f3))
+	check("stop: aborted, no final text", Transcript.stop(pane) == "aborted" and Transcript.final_text(pane) == nil and Transcript.finished(pane) == true)
+
+	local fraction = Transcript.parse(82, {
+		{ type = "message", id = "z1", timestamp = "2026-10-29T10:00:00.500Z", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop" } },
+	}, nil, 1)
+	check("time: an ISO time with milliseconds", fraction.turn_at == at(10, 0, 0) + 0.5, show(fraction.turn_at))
+	local ms_only = Transcript.parse(83, {
+		{ type = "message", id = "z2", message = { role = "assistant", content = { { type = "text", text = "hi" } }, stopReason = "stop", timestamp = (at(10, 0, 0) + 0.25) * 1000 } },
+	}, nil, 1)
+	check("time: the message's milliseconds when the entry has no ISO time", ms_only.turn_at == at(10, 0, 0) + 0.25, show(ms_only.turn_at))
+	local length = Transcript.parse(84, {
+		{ type = "message", id = "z3", message = { role = "assistant", content = { { type = "text", text = "cut off" } }, stopReason = "length" } },
+	}, nil, 1)
+	check("turn: a length stop ends a turn too", length.turn == "z3" and Transcript.stop(84) == "length")
+
+	-- The final text cap.
+	local huge = Transcript.parse(85, {
+		{ type = "message", id = "z4", message = { role = "assistant", content = { { type = "text", text = string.rep("w", C.LIMIT.full_text + 500) } }, stopReason = "stop" } },
+	}, nil, 1)
+	local text = Transcript.final_text(85)
+	check("final_text: at most LIMIT.full_text characters", huge.turn == "z4" and text ~= nil and utf8.len(text) == C.LIMIT.full_text)
+
+	-- Forgetting a pane.
+	Transcript.forget(pane)
+	check("forget: the memory of a pane goes", Transcript.final_text(pane) == nil and Transcript.stop(pane) == nil and Transcript.finished(pane) == false)
+end
+
+-- parse: blocked to-do, restart, tool targets -----------------------------------------
+
+do
+	local facts = Transcript.parse(91, decode(lines_of(blocked_todo)), nil, at(15, 1, 0))
+	local reasons = Transcript.blocked(91)
+	check("blocked: the reason of a blocked task", #reasons == 1 and reasons[1] == "Waiting for the registry login to be renewed", show(reasons))
+	check("blocked: progress counts it as open and current", facts.progress ~= nil and facts.progress.done == 1 and facts.progress.total == 3 and facts.progress.current == "Push to staging", show(facts.progress))
+	check("blocked: the turn is finished", facts.turn == "b004" and Transcript.finished(91) == true)
+
+	-- A read that begins again (prev nil) forgets the pane's memory.
+	Transcript.parse(91, decode({ '{"type":"message","id":"n1","message":{"role":"user","content":"hello","attribution":"user"}}' }), nil, 2)
+	check("restart: parse without prev starts the pane's memory over", #Transcript.blocked(91) == 0 and Transcript.tasks(91) == nil and Transcript.finished(91) == false)
+end
+
+do
+	local function call(name: string, args: any): any
+		return { type = "message", id = "c", message = { role = "assistant", content = { { type = "toolCall", id = "k", name = name, arguments = args } }, stopReason = "toolUse" } }
+	end
+	local function tool_of(name: string, args: any): any
+		return Transcript.parse(95, { call(name, args) }, nil, 1).tool
+	end
+	local bash = tool_of("bash", { command = "\n\n   " .. string.rep("a", 300) .. "\nsecond line" })
+	check("tool: a bash target is the first non-blank line, cut to LIMIT.tool", bash ~= nil and bash.name == "bash" and bash.target ~= nil and utf8.len(bash.target) == C.LIMIT.tool, show(bash))
+	check("tool: a read path", show(tool_of("read", { path = "src/a.ts" })) == "{name=read,target=src/a.ts}")
+	check("tool: an edit path", show(tool_of("edit", { path = "src/b.ts", edits = {} })) == "{name=edit,target=src/b.ts}")
+	check("tool: an edit whose input names the file in its header", show(tool_of("edit", { input = "[src/c.ts#AB12]\nPUT 1:\n+x" })) == "{name=edit,target=src/c.ts}")
+	check("tool: a patch whose input names the file", show(tool_of("edit", { input = "*** Begin Patch\n*** Update File: src/d.ts\n@@" })) == "{name=edit,target=src/d.ts}")
+	check("tool: a search pattern", show(tool_of("grep", { pattern = "sortBy" })) == "{name=grep,target=sortBy}")
+	local plain = tool_of("todo", { ops = {} })
+	check("tool: a call with no obvious target has the name only", plain ~= nil and plain.name == "todo" and plain.target == nil, show(plain))
+end
+
+-- tools(): the last LIMIT.tools calls of the current turn ------------------------
+
+do
+	local pane = 96
+	local function call(i: number): any
+		return {
+			type = "message",
+			id = "tc" .. i,
+			message = { role = "assistant", content = { { type = "toolCall", id = "k" .. i, name = "read", arguments = { path = "src/f" .. i .. ".ts" } } }, stopReason = "toolUse" },
+		}
+	end
+	local prompt: any = { type = "message", id = "tp", message = { role = "user", content = "next task", attribution = "user" } }
+
+	check("tools: none before any call", Transcript.tools(pane) == nil)
+	local entries: { any } = {}
+	for i = 1, 6 do
+		table.insert(entries, call(i))
+	end
+	local facts = Transcript.parse(pane, entries, nil, 1)
+	local tools = Transcript.tools(pane)
+	check("tools: six calls keep the last five, oldest first", tools ~= nil and #tools == C.LIMIT.tools and tools[1].target == "src/f2.ts" and tools[C.LIMIT.tools].target == "src/f6.ts" and tools[1].name == "read", show(tools))
+	check("tools: the last one is facts.tool", tools ~= nil and facts.tool ~= nil and show(tools[#tools]) == show(facts.tool))
+
+	-- The list carries across reads.
+	local more = Transcript.parse(pane, { call(7) }, facts, 2)
+	local after = Transcript.tools(pane)
+	check("tools: a later read appends and drops the oldest", after ~= nil and #after == C.LIMIT.tools and after[1].target == "src/f3.ts" and after[#after].target == "src/f7.ts" and more.tool ~= nil, show(after))
+
+	-- A change to the returned list does not reach the memory.
+	if after ~= nil then
+		table.remove(after, 1)
+	end
+	check("tools: the caller gets a copy", #(Transcript.tools(pane) or {}) == C.LIMIT.tools)
+
+	local reset = Transcript.parse(pane, { prompt }, more, 3)
+	check("tools: a new prompt resets them, facts.tool stays", Transcript.tools(pane) == nil and reset.tool ~= nil)
+	local again = Transcript.parse(pane, { call(8) }, reset, 4)
+	local fresh = Transcript.tools(pane)
+	check("tools: the new turn starts its own list", fresh ~= nil and #fresh == 1 and fresh[1].target == "src/f8.ts" and again.tool ~= nil)
+
+	-- A lost prompt (stub) resets too; so does a read that begins again.
+	Transcript.parse(pane, { { gap = "user" } }, again, 5)
+	check("tools: a lost prompt resets them", Transcript.tools(pane) == nil)
+	Transcript.parse(pane, { call(9) }, nil, 6)
+	check("tools: a read without prev starts over", #(Transcript.tools(pane) or {}) == 1)
+
+	Transcript.forget(pane)
+	check("tools: forget clears them", Transcript.tools(pane) == nil)
+end
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

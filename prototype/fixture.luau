@@ -1,26 +1,1177 @@
 --!strict
--- Synthetic agents only. No process, transcript, provider or user data is read.
+-- Synthetic agents only. No process, transcript, provider or user data is read,
+-- and nothing here reaches a real pane: every verb is a stub that records what
+-- it was asked and changes the fixture's own state in kv.
+--
+-- Active only with AGENT_RADAR_FIXTURE=1 and a sandbox TERN_CONFIG_DIR. The
+-- window half lists `fixture.agents(now)` instead of `cx.agents:list()` and
+-- reads `fixture.turns(now)` instead of the host's `turns_v2`; the block's
+-- full-text and to-do reads go to `fixture.final_text` and `fixture.tasks`.
+--
+-- kv keys the fixture owns (a scenario switch touches only these):
+--   fixture_scenario   the scenario name
+--   fixture_t0         epoch s the scenario began; ages and cache clocks count from it
+--   fixture_mut        what the verbs changed: states, restarts, started agents, sessions
+--   fixture_calls      { verb, pane, at } of every verb call, newest last
+--   fixture_send       the outcome the next `ask` follows (SENDS)
+--   fixture_delivered  { pane, text, at } of every text `ask` took
+
+local C = require("../lib/contracts")
+local cache = require("../cache")
+local radar = require("../radar")
+
 local config = tern.getenv("TERN_CONFIG_DIR") or ""
 local enabled = tern.getenv("AGENT_RADAR_FIXTURE") == "1"
 	and string.sub(config, 1, #"/tmp/tern-sandbox/agent-radar/") == "/tmp/tern-sandbox/agent-radar/"
-local fixture = { enabled = enabled }
+local fixture = {}
+fixture.enabled = enabled
 
-function fixture.agents(): { any }
-	local list = {}
-	local states = { "waiting_input", "working", "idle", "idle", "working" }
-	local names = { "Review agent", "Build agent", "Docs agent", "Test agent", "Search agent" }
-	for i, state in states do
-		local cwd = "/tmp/agent-radar-fixture/project-" .. tostring(i)
-		table.insert(list, {
-			pane = 9000 + i, state = state, name = names[i], project = "fixture-" .. tostring(i), cwd = cwd,
-			model = "stub · no model", since = os.time() - 90 * i, focused = false, alert = false,
-			from = if state == "idle" then "working" else nil,
-			last_message = if state == "waiting_input" then "Choose the next fixture task." else "Synthetic agent state; no real omp runs.",
-			context = { value = i * 0.18 }, program = "omp", latest = "0.70.0",
-			launch = { pid = 9000 + i, version = "0.69.0", argv = { "stub-agent" }, cwd = cwd, file = cwd .. "/session.jsonl" },
-		})
-	end
-	return list
+export type Call = { verb: string, pane: number, at: number }
+
+-- A transcript message as `Verbs.transcript` (lib/actions.luau) returns it.
+type Message = { role: string, text: string }
+
+fixture.SCENARIOS = {
+	"baseline",
+	"empty",
+	"calm",
+	"busy3",
+	"busy6",
+	"error",
+	"noquestion",
+	"otherwindow",
+	"huge",
+	"perf",
+} :: { string }
+
+-- The outcomes of `ask`, set by `fixture.set_send`:
+--   sent          the text shows in the transcript 1.5 s later
+--   not_delivered `ask` takes it, but the agent reports a delivery error and the text never shows
+--   unconfirmed   `ask` takes it and the text never shows, with no error
+--   changed       `ask` finds the agent changed (it works now) and refuses
+--   unreadable    the transcript cannot be read until after the send; then `sent`
+fixture.SENDS = { "sent", "not_delivered", "unconfirmed", "changed", "unreadable" } :: { string }
+
+local LATEST = "0.70.0"
+local OLD = "0.69.0"
+local DEFAULT_DIR = "/tmp/agent-radar-fixture"
+local DELIVER_AFTER_S = 1.5
+local MAX_CALLS = 100
+local MAX_DELIVERED = 40
+local MAX_STARTED = 20
+-- Panes the verbs hand out for `start`; the scenarios use 9001 to 9299.
+local FIRST_STARTED_PANE = 9301
+local WINDOW_2_GEN = "fixture-window-2-gen"
+local FIXTURE_ERROR = "the agent list did not answer"
+
+local K = {
+	scenario = "fixture_scenario",
+	t0 = "fixture_t0",
+	mut = "fixture_mut",
+	calls = "fixture_calls",
+	send = "fixture_send",
+	delivered = "fixture_delivered",
+}
+
+-- kv access ---------------------------------------------------------------------
+
+-- A kv read or write can raise (a bad store file); the fixture then behaves as
+-- if the key were empty.
+local function get(key: string): any
+	local ok, value = pcall(tern.kv.get, key)
+	return if ok then value else nil
 end
+
+local function put(key: string, value: any)
+	pcall(tern.kv.set, key, value)
+end
+
+local function listed(name: string, names: { string }): boolean
+	return table.find(names, name) ~= nil
+end
+
+function fixture.scenario(): string
+	local name = get(K.scenario)
+	if type(name) == "string" and listed(name, fixture.SCENARIOS) then
+		return name
+	end
+	local first = tern.getenv("AGENT_RADAR_FIXTURE_SCENARIO")
+	if first ~= nil and listed(first, fixture.SCENARIOS) then
+		return first
+	end
+	return "baseline"
+end
+
+-- What the verbs changed since the scenario began. Keys are `tostring(pane)` so
+-- the maps encode as JSON objects.
+type Started = { pane: number, cwd: string, prompt: string, at: number }
+type Mut = {
+	states: { [string]: { state: string, at: number, from: string?, result: string? } },
+	restarted: { [string]: { at: number, turn: boolean } },
+	dismissed: { [string]: boolean },
+	sessions: { [string]: number },
+	started: { Started },
+	next_pane: number,
+}
+
+local function fresh_mut(): Mut
+	return { states = {}, restarted = {}, dismissed = {}, sessions = {}, started = {}, next_pane = FIRST_STARTED_PANE }
+end
+
+local function mutations(): Mut
+	local raw = get(K.mut)
+	if type(raw) ~= "table" then
+		return fresh_mut()
+	end
+	local out = fresh_mut()
+	for _, name in { "states", "restarted", "dismissed", "sessions", "started" } do
+		if type(raw[name]) == "table" then
+			(out :: any)[name] = raw[name]
+		end
+	end
+	if type(raw.next_pane) == "number" then
+		out.next_pane = raw.next_pane
+	end
+	return out
+end
+
+-- The epoch second the scenario began. A scenario that nobody switched to
+-- begins at its first read.
+local function epoch(now: number): number
+	local t0 = get(K.t0)
+	if type(t0) == "number" then
+		return t0
+	end
+	put(K.t0, now)
+	return now
+end
+
+-- Switches the scenario and forgets what the verbs changed. Nothing else is
+-- touched: the `ask` outcome stays, so a test sets it once.
+function fixture.set(name: string): boolean
+	if not enabled or not listed(name, fixture.SCENARIOS) then
+		return false
+	end
+	put(K.scenario, name)
+	put(K.t0, os.time())
+	put(K.mut, fresh_mut())
+	put(K.calls, {})
+	put(K.delivered, {})
+	return true
+end
+
+function fixture.send_outcome(): string
+	local outcome = get(K.send)
+	if type(outcome) == "string" and listed(outcome, fixture.SENDS) then
+		return outcome
+	end
+	return "sent"
+end
+
+function fixture.set_send(outcome: string): boolean
+	if not enabled or not listed(outcome, fixture.SENDS) then
+		return false
+	end
+	put(K.send, outcome)
+	return true
+end
+
+function fixture.calls(): { Call }
+	local raw = get(K.calls)
+	local out: { Call } = {}
+	if type(raw) == "table" then
+		for _, item in raw do
+			if type(item) == "table" and type(item.verb) == "string" and type(item.pane) == "number" and type(item.at) == "number" then
+				table.insert(out, { verb = item.verb, pane = item.pane, at = item.at })
+			end
+		end
+	end
+	return out
+end
+
+local function record(verb: string, pane: number)
+	local calls = fixture.calls()
+	table.insert(calls, { verb = verb, pane = pane, at = os.time() })
+	while #calls > MAX_CALLS do
+		table.remove(calls, 1)
+	end
+	put(K.calls, calls)
+end
+
+-- Text -------------------------------------------------------------------------
+
+-- `seed` repeated and cut to exactly `n` characters (ASCII), for the perf
+-- scenario's field-limit strings.
+local function pad(seed: string, n: number): string
+	local out = seed
+	while #out < n do
+		out ..= " " .. seed
+	end
+	return string.sub(out, 1, n)
+end
+
+-- The baseline head's final message: Markdown with a list, a fenced code block,
+-- a long URL and a question at the end, over 2,000 characters.
+local LONG_QUESTION = [=[
+I found 412 rows in the old ledger schema (`ledger_rows_v1`) while I checked the nightly export, and I can migrate them now. The choice changes how long both readers stay alive, so I need your decision before I touch the database.
+
+## What I checked
+
+- The export job reads only the old table; the report job reads both tables.
+- No row is written twice: the `entry_id` column is unique in both schemas.
+- A dry run on the staging copy took 1 minute 52 seconds and changed 412 rows with no error.
+- The two readers disagree on one thing only: the old one rounds amounts, the new one keeps four decimals.
+
+Two risks remain. The nightly export locks the old table for about 40 seconds, so a migration that starts during it waits. And the report job caches its schema at start-up, so it needs a restart after the cut-over; I can do that for you, but I will not do it without your go-ahead. I have not changed anything outside the staging copy.
+
+## Options
+
+1. **Migrate now.** About 2 minutes of read-only mode; the old reader goes away in this release.
+2. **Keep both readers for a week.** No downtime, but every new row is written twice until the cut-over on Monday.
+3. **Migrate tonight.** The same as option 1, started by the scheduler at 02:00, with a rollback ready until 06:00.
+
+The migration itself is short:
+
+```sql
+BEGIN;
+ALTER TABLE ledger_rows ADD COLUMN amount_exact NUMERIC(18, 4);
+UPDATE ledger_rows SET amount_exact = amount_cents / 100.0 WHERE amount_exact IS NULL;
+CREATE UNIQUE INDEX ledger_rows_entry_idx ON ledger_rows (entry_id);
+COMMIT;
+```
+
+The rollback drops the new column and the index. It needs no data from a backup, and I tested it on the staging copy twice. The full plan, with the timing of each step and the rollback script, is at https://example.com/ledger-app/docs/migrations/2026/10/ledger-schema-v3-rollout-plan-with-timings-and-rollback-steps?utm_source=agent-report&utm_medium=card&utm_campaign=ledger-migration&ref=0123456789abcdef0123456789abcdef
+
+Sam Lee reviewed the staging run and has no objection. Which do you want: migrate now, keep both readers for a week, or migrate tonight?]=]
+
+local LONG_NEED = "Which do you want: migrate now, keep both readers for a week, or migrate tonight?"
+
+-- A final message over 64 KiB: the section repeated until it is long enough,
+-- with the question at the very end. The real reader cuts at
+-- Contracts.LIMIT.full_text; this one does not, so the roster's own cut is seen.
+local huge_text: string? = nil
+
+local function huge_message(): string
+	if huge_text == nil then
+		local section = "## Audit of the ledger tables\n\nThe table `ledger_rows` has 412 rows in the old schema and 9,804 in the new one. "
+			.. "Every row was compared field by field against the staging copy, and the differences are listed below.\n\n"
+			.. "- `entry_id` is unique in both tables.\n- `amount_cents` rounds half up in the old reader and half even in the new one.\n"
+			.. "- `posted_at` is stored in local time in the old table and in UTC in the new one.\n\n"
+			.. "```sql\nSELECT entry_id, amount_cents FROM ledger_rows_v1 WHERE amount_cents % 5 = 0 ORDER BY entry_id;\n```\n\n"
+		local parts = {}
+		local size = 0
+		local n = 0
+		while size <= C.LIMIT.full_text + 4096 do
+			n += 1
+			local part = section .. "Report part " .. tostring(n) .. " ends here.\n\n"
+			table.insert(parts, part)
+			size += #part
+		end
+		huge_text = table.concat(parts) .. LONG_NEED
+	end
+	return huge_text :: string
+end
+
+-- The to-do task texts of the working agents.
+local TASKS = {
+	"Read the lane styles",
+	"Draft the card layout",
+	"Write the lane header",
+	"Add the cache clock",
+	"Wire the reason labels",
+	"Edit lanes.css",
+	"Check the narrow layout",
+	"Run the view tests",
+	"Review the diff",
+	"Write the changelog entry",
+	"Update the README",
+	"Tag the release",
+}
+
+-- Specs -------------------------------------------------------------------------
+
+type CacheSpec = { age: number, ttl: number, reset: string? }
+
+-- One synthetic agent and the host facts that go with it. `age` is the seconds
+-- its state had lasted when the scenario began.
+type Spec = {
+	pane: number,
+	state: string,
+	title: string, -- as Tern shows it: "<icon> <TAG>: <title>"
+	project: string, -- "" for an agent without a directory
+	age: number,
+	model: string?,
+	from: string?,
+	looked: boolean?,
+	dismissed: boolean?,
+	alert: boolean?,
+	text: string?, -- the last message
+	context: number?,
+	version: string?, -- the omp it runs
+	cache: CacheSpec?,
+	nocache: boolean?,
+	nolaunch: boolean?,
+	session: number?,
+	result: string?,
+	head: boolean?, -- the baseline's queue head: the `noquestion` scenario cannot read its message
+	progress: C.Progress?,
+	blocked: number?, -- the index of the blocked to-do task
+	tool: C.Tool?,
+	reason: C.Reason?,
+	dialog: C.Dialog?,
+	handoff: { to: number, ago: number }?,
+	handoffs_ago: { number }?,
+	prompt_from: string?,
+}
+
+local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
+	return { pane = pane, state = "idle", title = title, project = project, age = age, text = text, model = "Sonnet 5.5", session = 1 }
+end
+
+-- The baseline's 20 agents, by pane. Lanes: needs you 9001 and 9002; working
+-- 9003, 9005 and 9004 (the idle VAULT, which waits on PILOT); idle 9006 to
+-- 9017; fleet 9018 to 9020.
+local function baseline(): { Spec }
+	local specs: { Spec } = {}
+
+	-- The queue head: a finished turn that asks, with a long question. Its cache is
+	-- warm with a deadline before the dialog's, so it leads the queue.
+	table.insert(specs, {
+		pane = 9001, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 180,
+		model = "Opus 5.5", from = "working", alert = true, session = 3, head = true, result = "done",
+		text = LONG_QUESTION, context = 0.24, version = LATEST,
+		cache = { age = 1200, ttl = 3600 },
+		progress = { phase = "migrate", phase_i = 1, phase_n = 2, done = 2, total = 6, current = "Wait for the migration choice" },
+		reason = { kind = "asks" :: C.ReasonKind, source = "judge" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97, open_todos = 4 },
+	})
+	table.insert(specs, {
+		pane = 9002, state = "waiting_input", title = "SHIP: Publish the release", project = "papyrus", age = 540,
+		model = "Opus 5.5", alert = true, session = 2,
+		text = "Push tag v2.4.0 to origin?", context = 0.41, version = OLD,
+		cache = { age = 60, ttl = 3600 },
+		dialog = { question = "Push tag v2.4.0 to origin?", options = { "yes", "no" } },
+	})
+
+	-- The loop pair: PILOT drives VAULT with `tern run`; VAULT finished its turn
+	-- and waits on PILOT, so it leaves the queue.
+	table.insert(specs, {
+		pane = 9003, state = "working", title = "PILOT: Rotate the signing keys", project = "mailroom", age = 840,
+		model = "Opus 5.5", session = 4, version = OLD, context = 0.33,
+		progress = { phase = "rotate", phase_i = 1, phase_n = 2, done = 3, total = 7, current = "Check the vault key" },
+		tool = { name = "bash", target = "tern run 9004 '[PILOT session] check the vault key'" },
+		handoff = { to = 9004, ago = 90 },
+		handoffs_ago = { 3300, 2400, 1500, 600, 90 },
+	})
+	table.insert(specs, {
+		pane = 9005, state = "working", title = "Redesign the roster", project = "radar-kit", age = 720,
+		model = "Opus 5.5", session = 5, version = OLD, context = 0.72,
+		progress = { phase = "build", phase_i = 2, phase_n = 3, done = 6, total = 9, current = "Edit lanes.css" },
+		tool = { name = "edit", target = "lanes.css" },
+	})
+	table.insert(specs, {
+		pane = 9004, state = "idle", title = "VAULT: Vault migration", project = "mailroom", age = 120,
+		model = "Sonnet 5.5", from = "working", alert = true, session = 4, result = "done", version = LATEST,
+		text = "Step 4 of the vault migration is done. I will wait for the next key check.",
+		context = 0.29, prompt_from = "PILOT",
+	})
+
+	-- Idle lane, 12 agents.
+	local idle = idle_agent(9006, "Tidy the theme tokens", "radar-kit", 3600, "The tokens are tidy and the tests pass.")
+	idle.version = OLD
+	idle.context = 0.18
+	table.insert(specs, idle)
+	table.insert(specs, idle_agent(9007, "Plan the backup check", "mailroom", 2400, "The plan is in docs/backup.md; nothing is running."))
+	idle = idle_agent(9008, "ATLAS: Review the docs build, the link checker and the search index for every language we ship", "atlas-docs", 5400, "The docs build is clean in every language.")
+	idle.context = 0.88
+	idle.version = LATEST
+	table.insert(specs, idle)
+	idle = idle_agent(9009, "Fix a flaky test", "harbor-ci", 7200, "The test passes ten times in a row now.")
+	idle.version = OLD
+	table.insert(specs, idle)
+	table.insert(specs, idle_agent(9010, "Port the notes", "quill-notes", 86400, "The notes are ported; the old folder is untouched."))
+	table.insert(specs, idle_agent(9011, "Update the deps", "pixel-forge", 10800, "All dependencies are on their newest minor version."))
+	table.insert(specs, idle_agent(9012, "Draft the release post", "papyrus", 14400, "The draft is in docs/release-post.md."))
+	table.insert(specs, idle_agent(9013, "Check the mail rules", "ledger-app", 18000, "No rule matches both inboxes."))
+	idle = idle_agent(9014, "Scratch session", "", 21600, "Nothing to report.")
+	idle.nolaunch = true
+	table.insert(specs, idle)
+	-- A finished turn that the user dismissed: idle lane, not in the queue.
+	idle = idle_agent(9015, "Rename the module", "radar-kit", 28800, "The module is renamed and the imports are fixed.")
+	idle.from = "working"
+	idle.dismissed = true
+	idle.result = "done"
+	table.insert(specs, idle)
+	table.insert(specs, idle_agent(9016, "Audit the keys", "atlas-docs", 32400, "Every key in the table has a test."))
+	table.insert(specs, idle_agent(9017, "Prune the logs", "mailroom", 172800, "The logs are pruned to the last 30 days."))
+
+	-- Fleet: two parked and one exited.
+	table.insert(specs, {
+		pane = 9018, state = "parked", title = "Sort the old branches", project = "quill-notes", age = 50400,
+		model = "Sonnet 5.5", nolaunch = true, text = "Parked while the review waits.",
+	})
+	table.insert(specs, {
+		pane = 9019, state = "parked", title = "Check the invoices", project = "ledger-app", age = 90000,
+		model = "Sonnet 5.5", nolaunch = true, text = "Parked until the new quarter starts.",
+	})
+	table.insert(specs, {
+		pane = 9020, state = "exited", title = "Clean the cache dir", project = "pixel-forge", age = 1800, result = "exited",
+		model = "Sonnet 5.5", nolaunch = true, nocache = true, text = "The cache dir is clean.",
+	})
+	return specs
+end
+
+local function by_pane(specs: { Spec }): { [number]: Spec }
+	local out: { [number]: Spec } = {}
+	for _, spec in specs do
+		out[spec.pane] = spec
+	end
+	return out
+end
+
+-- The agents of the busy scenarios that are not needs-you: they give the lanes
+-- something to hold next to the queue.
+local function filler(): { Spec }
+	local all = by_pane(baseline())
+	return { all[9005], all[9006], all[9010], all[9012], all[9018] }
+end
+
+-- Three needs-you agents with reasons the baseline lacks: a failed turn, a
+-- label the judge was unsure of, and a finished turn with no reason yet.
+local function busy3(): { Spec }
+	local specs: { Spec } = {
+		{
+			pane = 9211, state = "idle", title = "Rebuild the search index", project = "ledger-app", age = 3600,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "failed", nocache = true,
+			text = "The index build failed: the disk is full.", context = 0.52, version = LATEST,
+		},
+		{
+			pane = 9212, state = "idle", title = "Review the inbox rules", project = "ledger-app", age = 420,
+			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done",
+			text = "I made the change. Let me know how it looks.", context = 0.37, version = LATEST,
+			cache = { age = 235, ttl = 300 },
+			reason = { kind = "unsure", source = "judge", confidence = 0.22 },
+		},
+		{
+			pane = 9213, state = "idle", title = "Update the changelog", project = "papyrus", age = 1500,
+			model = "Sonnet 5.5", from = "working", looked = true, session = 2, result = "done",
+			text = "Turn complete.", context = 0.15, version = LATEST,
+			cache = { age = 900, ttl = 3600, reset = "compaction" },
+		},
+	}
+	for _, spec in filler() do
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
+-- Six needs-you agents with six reasons, the four cache tones, seen and unseen
+-- ones. The loop-stopped agent's partner is idle and dismissed, so only one of
+-- the pair is in the queue.
+local function busy6(): { Spec }
+	local specs: { Spec } = {
+		{
+			pane = 9201, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 180,
+			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done",
+			text = "The ledger has 412 rows in the old schema. I can migrate them now (about 2 minutes), or keep both readers for a week and migrate later. Which do you want?",
+			context = 0.24, version = LATEST,
+			cache = { age = 900, ttl = 3600 },
+			progress = { phase = "migrate", phase_i = 1, phase_n = 2, done = 2, total = 6, current = "Wait for the migration choice" },
+			reason = { kind = "asks", source = "judge", need = "Which do you want?", confidence = 0.97, open_todos = 4 },
+		},
+		{
+			pane = 9202, state = "idle", title = "ATLAS: Clean up the old docs", project = "atlas-docs", age = 420,
+			model = "Opus 5.5", from = "working", looked = true, session = 6, result = "done",
+			text = "The docs build passes. I can remove the 14 unused pages now; say go-ahead and I will.",
+			context = 0.31, version = LATEST,
+			cache = { age = 235, ttl = 300 },
+			reason = { kind = "offers", source = "judge", need = "I can remove the 14 unused pages now; say go-ahead and I will.", confidence = 0.81 },
+		},
+		{
+			pane = 9203, state = "idle", title = "Test the phone layout", project = "radar-kit", age = 1500,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 5, result = "done", nocache = true,
+			text = "The store review is still pending, so I cannot test the phone layout yet. Alex Kim has to approve the build first.",
+			context = 0.33, version = LATEST,
+			progress = { phase = "verify", phase_i = 2, phase_n = 2, done = 3, total = 7, current = "Test the phone layout" },
+			blocked = 4,
+			reason = { kind = "blocked", source = "judge", need = "The store review is still pending, so I cannot test the phone layout yet.", confidence = 0.88, open_todos = 4 },
+		},
+		{
+			pane = 9204, state = "idle", title = "Update the changelog", project = "papyrus", age = 3000,
+			model = "Sonnet 5.5", from = "working", looked = true, session = 2, result = "done",
+			text = "All 14 tests pass and the changelog is updated.", context = 0.15, version = LATEST,
+			cache = { age = 4000, ttl = 3600 },
+			reason = { kind = "done", source = "rules" },
+		},
+		{
+			pane = 9205, state = "waiting_input", title = "SHIP: Choose the release channel", project = "papyrus", age = 600,
+			model = "Opus 5.5", alert = true, session = 2,
+			text = "Choose the next task: lint, docs or release.", context = 0.45, version = LATEST,
+			cache = { age = 300, ttl = 3600 },
+		},
+		{
+			pane = 9206, state = "idle", title = "PILOT: Rotate the signing keys", project = "mailroom", age = 1200,
+			model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done",
+			text = "I handed the key check to VAULT and wait for its answer.", context = 0.35, version = LATEST,
+			cache = { age = 5000, ttl = 3600 },
+			handoff = { to = 9207, ago = 900 },
+			handoffs_ago = { 1500, 900 },
+		},
+		{
+			pane = 9207, state = "idle", title = "VAULT: Vault migration", project = "mailroom", age = 1300,
+			model = "Sonnet 5.5", from = "working", dismissed = true, session = 4, result = "done",
+			text = "The vault key is checked. PILOT can go on.", context = 0.29, version = LATEST,
+			handoff = { to = 9206, ago = 1200 },
+			handoffs_ago = { 1200 },
+		},
+	}
+	for _, spec in filler() do
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
+-- All clear: the baseline without its two needs-you agents. VAULT still waits
+-- on PILOT.
+local function calm(): { Spec }
+	local specs: { Spec } = {}
+	for _, spec in baseline() do
+		if spec.pane ~= 9001 and spec.pane ~= 9002 then
+			table.insert(specs, spec)
+		end
+	end
+	return specs
+end
+
+-- 20 agents at the field limits of lib/contracts.luau: 6 needs-you (finished
+-- turns that ask, offer, are blocked and are done, a dialog and a waiting one),
+-- 8 working and 6 idle. The working agents' progress and last tool come from
+-- the transcript files the feeder grows; the rest is what the fixture says.
+local PERF_PROJECTS = { "ledger-app", "radar-kit", "papyrus", "mailroom", "atlas-docs", "harbor-ci", "quill-notes", "pixel-forge" }
+local PERF_TAGS = { "LEDGER", "RADAR", "SHIP", "MAIL", "ATLAS", "HARBOR", "QUILL", "PIXEL" }
+local PERF_KINDS: { C.ReasonKind } = { "asks", "offers", "blocked", "done" }
+
+local function perf(): { Spec }
+	local specs: { Spec } = {}
+	for i = 1, 20 do
+		local slot = (i - 1) % #PERF_PROJECTS + 1
+		local state = if i <= 4 or i >= 15 then "idle" elseif i == 5 or i == 6 then "waiting_input" else "working"
+		local spec: Spec = {
+			pane = 9000 + i,
+			state = state,
+			title = PERF_TAGS[slot] .. ": " .. pad("Review the account export and the schema checks", C.LIMIT.title),
+			project = PERF_PROJECTS[slot],
+			age = 200 + i * 173,
+			model = if i % 2 == 0 then "Opus 5.5" else "Sonnet 5.5",
+			session = slot,
+			version = if i % 4 == 0 then OLD else LATEST,
+			context = 0.2 + (i % 8) * 0.1,
+			text = pad("The report is written and every check passes.", C.LIMIT.text),
+			progress = {
+				phase = "build",
+				phase_i = 2,
+				phase_n = 3,
+				done = (i * 3) % 30,
+				total = C.LIMIT.todo_items,
+				current = pad("Edit the lane styles", C.LIMIT.step),
+			},
+		}
+		if state == "working" then
+			spec.tool = { name = "edit", target = pad("src/lib/very/long/path/to/a/file.luau", C.LIMIT.tool) }
+		elseif i <= 4 then
+			spec.from = "working"
+			spec.alert = i % 2 == 1
+			spec.looked = i % 2 == 0
+			spec.result = "done"
+			spec.cache = { age = 100 * i, ttl = 3600 }
+			local kind = PERF_KINDS[i]
+			spec.reason = {
+				kind = kind,
+				source = "judge",
+				need = pad("Which do you want: migrate now, or keep both readers?", C.LIMIT.need),
+				confidence = 0.9,
+				open_todos = if kind == "blocked" then 6 else nil,
+			}
+		elseif i == 5 then
+			spec.alert = true
+			local options: { string } = {}
+			for n = 1, C.LIMIT.options do
+				table.insert(options, pad("Option " .. tostring(n) .. " of the dialog", C.LIMIT.option))
+			end
+			spec.dialog = { question = pad("Push the tag to origin and publish the release?", C.LIMIT.question), options = options }
+		elseif i == 6 then
+			spec.alert = true
+		end
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
+local memo: { [string]: { Spec } } = {}
+
+local function specs_of(name: string): { Spec }
+	local found = memo[name]
+	if found ~= nil then
+		return found
+	end
+	local built: { Spec }
+	if name == "empty" then
+		built = {}
+	elseif name == "calm" then
+		built = calm()
+	elseif name == "busy3" then
+		built = busy3()
+	elseif name == "busy6" then
+		built = busy6()
+	elseif name == "perf" then
+		built = perf()
+	else
+		built = baseline()
+	end
+	memo[name] = built
+	return built
+end
+
+-- Views -------------------------------------------------------------------------
+
+-- A spec as it stands now: what the verbs changed laid over its static state.
+type View = {
+	spec: Spec,
+	state: string,
+	since: number,
+	from: string?,
+	result: string?,
+	restarted: boolean,
+	turn: boolean,
+	version: string?,
+	dismissed: boolean,
+	session: number?,
+	started: boolean,
+}
+
+local function basename(path: string): string
+	return string.match(path, "([^/]+)/*$") or ""
+end
+
+local function views(now: number): { View }
+	local t0 = epoch(now)
+	local m = mutations()
+	local out: { View } = {}
+	local function add(spec: Spec)
+		local key = tostring(spec.pane)
+		local view: View = {
+			spec = spec,
+			state = spec.state,
+			since = t0 - spec.age,
+			from = spec.from,
+			result = spec.result,
+			restarted = false,
+			turn = false,
+			version = spec.version,
+			dismissed = spec.dismissed == true or m.dismissed[key] == true,
+			session = m.sessions[key] or spec.session,
+			started = false,
+		}
+		local over = m.states[key]
+		if over ~= nil then
+			view.state = over.state
+			view.since = over.at
+			view.from = over.from
+			view.result = over.result
+		end
+		local again = m.restarted[key]
+		if again ~= nil then
+			view.version = LATEST
+			view.restarted = true
+			view.since = again.at
+			view.turn = again.turn
+		end
+		table.insert(out, view)
+	end
+	for _, spec in specs_of(fixture.scenario()) do
+		add(spec)
+	end
+	for _, started in m.started do
+		add({
+			pane = started.pane,
+			state = "working",
+			title = radar.clip(started.prompt, C.LIMIT.title),
+			project = basename(started.cwd),
+			age = t0 - started.at,
+			model = "Opus 5.5",
+			version = LATEST,
+			text = nil,
+		})
+		out[#out].started = true
+	end
+	return out
+end
+
+local function find(pane: number, now: number): View?
+	for _, view in views(now) do
+		if view.spec.pane == pane then
+			return view
+		end
+	end
+	return nil
+end
+
+-- The path of an agent's session file: the perf scenario's feeder files, else
+-- a path nothing opens.
+local function file_of(pane: number): string
+	local dir = tern.getenv("AGENT_RADAR_FIXTURE_DIR") or DEFAULT_DIR
+	return dir .. "/agent-" .. tostring(pane) .. ".jsonl"
+end
+
+local function cache_of(view: View, t0: number): cache.Facts?
+	local spec = view.spec
+	local c = spec.cache
+	if c == nil then
+		if spec.nocache == true or (view.state ~= "idle" and view.state ~= "working" and view.state ~= "waiting_input") then
+			return nil
+		end
+		-- An idle agent's clock began when its turn ended; a working agent keeps
+		-- renewing it.
+		return { last = if view.state == "working" then t0 - 20 else view.since, ttl = 3600, source = "measured" }
+	end
+	return { last = t0 - c.age, ttl = c.ttl, reset = c.reset, source = "measured" }
+end
+
+local function agent_of(view: View, t0: number): radar.Agent
+	local spec = view.spec
+	local cwd = if spec.project == "" then "" else "/work/" .. spec.project
+	local live = view.state == "idle" or view.state == "working" or view.state == "waiting_input"
+	local launch: radar.Launch? = nil
+	if live and not spec.nolaunch then
+		local built: radar.Launch = {
+			pid = 41000 + spec.pane,
+			version = view.version,
+			via = "process",
+			argv = { "omp" },
+			cwd = cwd,
+			shell = 40000 + spec.pane,
+			shell_cwd = cwd,
+			file = file_of(spec.pane),
+		}
+		launch = built
+	end
+	local same = view.state == spec.state
+	local handoff: { to: number, at: number }? = nil
+	if same and spec.handoff ~= nil then
+		handoff = { to = spec.handoff.to, at = t0 - spec.handoff.ago }
+	end
+	local handoffs: { number }? = nil
+	if same and spec.handoffs_ago ~= nil then
+		handoffs = {}
+		for _, ago in spec.handoffs_ago do
+			table.insert(handoffs :: { number }, t0 - ago)
+		end
+	end
+	local alert = spec.alert == true and same and view.from == spec.from
+	return {
+		pane = spec.pane,
+		state = view.state,
+		name = spec.title,
+		project = spec.project,
+		cwd = cwd,
+		model = spec.model,
+		session = view.session,
+		since = view.since,
+		from = view.from,
+		looked = spec.looked,
+		dismissed = view.dismissed,
+		restarted = if view.restarted then true else nil,
+		turn = if view.restarted then view.turn else nil,
+		last_message = if spec.pane == 9001 and fixture.scenario() == "huge" then string.sub(huge_message(), 1, 4000) else spec.text,
+		focused = false,
+		alert = alert,
+		context = if spec.context ~= nil then { value = spec.context } else nil,
+		program = "omp",
+		cache = cache_of(view, t0),
+		launch = launch,
+		latest = if live and not spec.nolaunch then LATEST else nil,
+		parked = if view.state == "parked" then true else nil,
+		result = view.result,
+		handoff = handoff,
+		handoffs = handoffs,
+		prompt_from = spec.prompt_from,
+	}
+end
+
+-- The scenario's agents with every field the window would fill. The verbs'
+-- changes show: a stopped agent is exited, an interrupted one idle, a started
+-- one is added.
+function fixture.agents(now: number): { radar.Agent }
+	local out: { radar.Agent } = {}
+	if not enabled then
+		return out
+	end
+	local t0 = epoch(now)
+	for _, view in views(now) do
+		table.insert(out, agent_of(view, t0))
+	end
+	return out
+end
+
+-- The transcript facts that match `fixture.agents`. In the perf scenario the
+-- host's extractor reads the session files, so the window should take
+-- `progress` and `tool` from kv `turns_v2` for those panes and the rest from
+-- here: the judge never runs in the fixture.
+function fixture.turns(now: number): C.Turns
+	local out: C.Turns = { schema = C.SCHEMA, at = now, panes = {} }
+	if not enabled then
+		return out
+	end
+	local t0 = epoch(now)
+	local perf_scenario = fixture.scenario() == "perf"
+	for _, view in views(now) do
+		local spec = view.spec
+		local same = view.state == spec.state
+		local facts: C.TurnFacts = { at = now }
+		if same then
+			facts.progress = if perf_scenario and view.state == "working" then nil else spec.progress
+			facts.tool = if perf_scenario and view.state == "working" then nil else spec.tool
+		end
+		if view.state == "idle" and spec.text ~= nil and view.from == "working" then
+			facts.turn = "turn-" .. tostring(spec.pane)
+			facts.turn_at = view.since
+		end
+		if same then
+			facts.reason = spec.reason
+			if spec.handoff ~= nil then
+				facts.handoff = { to = spec.handoff.to, at = t0 - spec.handoff.ago }
+			end
+			if spec.handoffs_ago ~= nil then
+				local handoffs: { number } = {}
+				for _, ago in spec.handoffs_ago do
+					table.insert(handoffs, t0 - ago)
+				end
+				facts.handoffs = handoffs
+			end
+		end
+		facts.prompt_from = spec.prompt_from
+		if view.state == "waiting_input" then
+			facts.dialog = spec.dialog
+		end
+		out.panes[tostring(spec.pane)] = facts
+	end
+	return out
+end
+
+-- Reads -------------------------------------------------------------------------
+
+local function spec_of(pane: number): Spec?
+	for _, spec in specs_of(fixture.scenario()) do
+		if spec.pane == pane then
+			return spec
+		end
+	end
+	return nil
+end
+
+-- What `Transcript.tasks` gives: the whole to-do list of an agent that has
+-- progress, `total` tasks with the first `done` completed.
+function fixture.tasks(pane: number): { { text: string, status: string } }?
+	local spec = spec_of(pane)
+	local progress = if spec ~= nil then spec.progress else nil
+	if not enabled or spec == nil or progress == nil then
+		return nil
+	end
+	local tasks: { { text: string, status: string } } = {}
+	local at_limits = fixture.scenario() == "perf"
+	for i = 1, math.min(progress.total, C.LIMIT.todo_items) do
+		local text = TASKS[(i - 1) % #TASKS + 1]
+		if i > #TASKS then
+			text ..= " (part " .. tostring((i - 1) // #TASKS + 1) .. ")"
+		end
+		if i == progress.done + 1 and progress.current ~= nil and spec.blocked == nil then
+			text = progress.current
+		end
+		if at_limits then
+			text = pad(text, C.LIMIT.todo_text)
+		end
+		local status = "pending"
+		if i <= progress.done then
+			status = "completed"
+		elseif i == spec.blocked then
+			status = "blocked"
+		elseif i == progress.done + 1 and spec.state == "working" then
+			status = "in_progress"
+		end
+		table.insert(tasks, { text = text, status = status })
+	end
+	return tasks
+end
+
+-- What `Transcript.final_text` gives: the whole final message of an agent's
+-- last finished turn. The `noquestion` scenario's head has none; the `huge`
+-- scenario's head has one over 64 KiB.
+function fixture.final_text(pane: number): string?
+	local spec = spec_of(pane)
+	local text = if spec ~= nil then spec.text else nil
+	if not enabled or spec == nil or text == nil then
+		return nil
+	end
+	local scenario = fixture.scenario()
+	if scenario == "noquestion" and spec.head == true then
+		return nil
+	elseif scenario == "huge" and spec.pane == 9001 then
+		return huge_message()
+	elseif scenario == "perf" then
+		return pad(text, 1800)
+	end
+	return text
+end
+
+-- Another window's summary for the note: fresh, with one needs-you agent. It
+-- holds the export lease, so the bar follows it.
+function fixture.others(now: number): { C.Other }
+	if enabled and fixture.scenario() == "otherwindow" then
+		return { { window = "2", needs = 1, working = 2, idle = 4, bar = true } }
+	end
+	return {}
+end
+
+-- The gen that holds the export lease: window 2's in `otherwindow`.
+function fixture.lease_gen(): string?
+	if enabled and fixture.scenario() == "otherwindow" then
+		return WINDOW_2_GEN
+	end
+	return nil
+end
+
+-- The listing error of the `error` scenario; the agents stay.
+function fixture.error(): string?
+	if enabled and fixture.scenario() == "error" then
+		return FIXTURE_ERROR
+	end
+	return nil
+end
+
+-- The perf scenario's synthetic transcripts by pane: the files the feeder
+-- (`prototype/feed`) grows and the host's extractor reads.
+function fixture.files(): { [number]: string }?
+	if not enabled or fixture.scenario() ~= "perf" then
+		return nil
+	end
+	local out: { [number]: string } = {}
+	for _, spec in specs_of("perf") do
+		out[spec.pane] = file_of(spec.pane)
+	end
+	return out
+end
+
+-- The explicit `delivery_error` of an agent block after `ask`: set in the
+-- `not_delivered` outcome for a pane that took a text.
+function fixture.delivery_error(pane: number): string?
+	if not enabled or fixture.send_outcome() ~= "not_delivered" then
+		return nil
+	end
+	local raw = get(K.delivered)
+	if type(raw) == "table" then
+		for _, item in raw do
+			if type(item) == "table" and item.pane == pane then
+				return "omp needs updating"
+			end
+		end
+	end
+	return nil
+end
+
+-- Dismisses an agent for the rest of the scenario, as the window's dismiss does.
+function fixture.dismiss(pane: number)
+	if not enabled then
+		return
+	end
+	local m = mutations()
+	m.dismissed[tostring(pane)] = true
+	put(K.mut, m)
+end
+
+-- Verbs ---------------------------------------------------------------------------
+
+local function change(pane: number, state: string, from: string?, result: string?, now: number)
+	local m = mutations()
+	m.states[tostring(pane)] = { state = state, at = now, from = from, result = result }
+	put(K.mut, m)
+end
+
+local function delivered(): { { pane: number, text: string, at: number } }
+	local out: { { pane: number, text: string, at: number } } = {}
+	local raw = get(K.delivered)
+	if type(raw) == "table" then
+		for _, item in raw do
+			if type(item) == "table" and type(item.pane) == "number" and type(item.text) == "string" and type(item.at) == "number" then
+				table.insert(out, { pane = item.pane, text = item.text, at = item.at })
+			end
+		end
+	end
+	return out
+end
+
+local verbs = {}
+
+-- `cx.agents:ask`: the outcome comes from `fixture.send_outcome()`. An agent
+-- that waits for input, or is not running, refuses as the roster would.
+function verbs.ask(pane: number, text: string): (boolean, string?)
+	local now = os.time()
+	record("ask", pane)
+	if not enabled then
+		return false, "the fixture is off"
+	end
+	local view = find(pane, now)
+	if view == nil then
+		return false, "no such agent"
+	elseif view.state == "waiting_input" then
+		return false, "waiting for input"
+	elseif view.state ~= "idle" and view.state ~= "working" then
+		return false, "the agent is not running"
+	elseif string.match(text, "^%s*$") ~= nil then
+		return false, "empty prompt"
+	end
+	local outcome = fixture.send_outcome()
+	if outcome == "changed" then
+		change(pane, "working", view.state, nil, now)
+		return false, "the agent changed"
+	end
+	local items = delivered()
+	table.insert(items, { pane = pane, text = text, at = now })
+	while #items > MAX_DELIVERED do
+		table.remove(items, 1)
+	end
+	put(K.delivered, items)
+	return true, nil
+end
+
+-- `cx.agents:transcript`: the user messages (and the last reply) of the pane,
+-- the sent texts after 1.5 s. Nil when the read fails: always in `noquestion`,
+-- and before the first `ask` in the `unreadable` outcome.
+function verbs.transcript(pane: number, opts: { last: number? }?): { Message }?
+	local now = os.time()
+	if not enabled then
+		return nil
+	end
+	local scenario = fixture.scenario()
+	local outcome = fixture.send_outcome()
+	local items = delivered()
+	if scenario == "noquestion" or (outcome == "unreadable" and #items == 0) then
+		return nil
+	end
+	local view = find(pane, now)
+	if view == nil then
+		return {}
+	end
+	local spec = view.spec
+	local messages: { Message } = {}
+	table.insert(messages, { role = "user", text = "Work on: " .. spec.title })
+	if spec.prompt_from ~= nil then
+		table.insert(messages, { role = "user", text = "[" .. spec.prompt_from .. " session] Check the vault key." })
+	end
+	if spec.text ~= nil then
+		table.insert(messages, { role = "assistant", text = spec.text })
+	end
+	if outcome == "sent" or outcome == "unreadable" then
+		for _, item in items do
+			if item.pane == pane and os.time() - item.at >= DELIVER_AFTER_S then
+				table.insert(messages, { role = "user", text = item.text })
+			end
+		end
+	end
+	local last = if opts ~= nil and opts.last ~= nil then opts.last else 50
+	local first = math.max(1, #messages - last + 1)
+	local out: { Message } = {}
+	for i = first, #messages do
+		table.insert(out, messages[i])
+	end
+	return out
+end
+
+-- `cx.agents:interrupt`: a working agent becomes idle, with a turn that ended.
+function verbs.interrupt(pane: number)
+	local now = os.time()
+	record("interrupt", pane)
+	local view = find(pane, now)
+	if enabled and view ~= nil and view.state == "working" then
+		change(pane, "idle", "working", nil, now)
+	end
+end
+
+-- `cx.agents:stop`: the agent is exited.
+function verbs.stop(pane: number)
+	local now = os.time()
+	record("stop", pane)
+	local view = find(pane, now)
+	if enabled and view ~= nil and view.state ~= "exited" then
+		change(pane, "exited", view.state, "closed", now)
+	end
+end
+
+-- `cx.agents:start`: a new working agent in `opts.cwd`, in a new pane.
+function verbs.start(opts: { prompt: string, cwd: string, command: string?, how: string? }): number?
+	if not enabled then
+		return nil
+	end
+	local m = mutations()
+	if #m.started >= MAX_STARTED then
+		return nil
+	end
+	local pane = m.next_pane
+	m.next_pane = pane + 1
+	table.insert(m.started, { pane = pane, cwd = opts.cwd, prompt = opts.prompt, at = os.time() })
+	put(K.mut, m)
+	record("start", pane)
+	return pane
+end
+
+-- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.
+function verbs.move_to_new_tab(pane: number, session: number?, reveal: any?): (number?, string?)
+	record("move_to_new_tab", pane)
+	if not enabled then
+		return nil, "the fixture is off"
+	end
+	if session ~= nil then
+		local m = mutations()
+		m.sessions[tostring(pane)] = session
+		put(K.mut, m)
+	end
+	return 5000 + pane, nil
+end
+
+-- `cx.layout:unpark`: a parked agent becomes idle.
+function verbs.unpark(pane: number, reveal: any?): (boolean, string?)
+	local now = os.time()
+	record("unpark", pane)
+	local view = find(pane, now)
+	if not enabled or view == nil then
+		return false, "no such agent"
+	elseif view.state ~= "parked" then
+		return false, "the agent is not parked"
+	end
+	change(pane, "idle", "parked", nil, now)
+	return true, nil
+end
+
+-- A restart of idle agents on an older omp: each one becomes a fresh idle spell
+-- on the newest omp that counts as the finished turn it carried, as the real
+-- restart does. Returns the panes it restarted.
+function verbs.restart(panes: { number }): { number }
+	local now = os.time()
+	local done: { number } = {}
+	if not enabled then
+		return done
+	end
+	local m = mutations()
+	for _, pane in panes do
+		record("restart", pane)
+		local view = find(pane, now)
+		if view ~= nil and view.state == "idle" and view.version ~= LATEST and view.spec.nolaunch ~= true then
+			m.restarted[tostring(pane)] = { at = now, turn = view.from == "working" and not view.dismissed }
+			table.insert(done, pane)
+		end
+	end
+	put(K.mut, m)
+	return done
+end
+
+fixture.verbs = verbs
 
 return fixture

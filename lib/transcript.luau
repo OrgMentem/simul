@@ -1,43 +1,642 @@
 --!strict
--- Host-side transcript facts (wave 1, Transcript slice). host.luau runs a
--- bounded reader process per changed omp session file; this module builds its
--- argv, keeps complete lines only, and parses them into `TurnFacts`
+-- Host-side transcript facts. host.luau runs one bounded reader process per
+-- changed omp session file; this module builds the reader's argv, keeps the
+-- complete lines of its answer, and folds the decoded entries into `TurnFacts`
 -- (lib/contracts.luau): progress (lib/progress.luau), the last tool call, a
 -- handoff (`tern run|send <pane>` in a bash tool call), the "[NAME session]"
 -- prompt prefix, an open omp `ask` dialog, and the turn id the judge keys on.
+-- Pure: no `tern` call at load time or anywhere else, so the plain `luau` CLI
+-- runs its tests.
+--
+-- omp's session file (packages/coding-agent/src/session): one JSON object per
+-- line. A message line is
+--   { type = "message", id, parentId, timestamp = "<ISO>", message = {...} }
+-- where `message.role` is:
+--   user        content: string | { { type = "text", text } }; `synthetic` and
+--               `attribution = "agent"` mark messages omp or another agent
+--               injected; a prompt typed by the user or sent by `tern run` has
+--               neither.
+--   assistant   content: { { type = "text", text } | { type = "toolCall", id,
+--               name, arguments } | thinking ... }; `stopReason` is "stop",
+--               "length", "toolUse", "error" or "aborted".
+--   toolResult  toolCallId, toolName, details (for `todo`: { op, phases }).
+-- The `ask` tool's arguments are `{ questions = { { question, options = {
+-- { label } } } } }`; the question is open until its toolResult arrives.
 
 local C = require("./contracts")
+local Progress = require("./progress")
 
 local Transcript = {}
 
--- Where the reader stopped in one file. `partial` is a bounded trailing line
--- that had no newline yet; `id` is the file's identity (size shrink or a new id
--- restarts from the last Contracts.TIME.progress_first_bytes).
-export type ReadState = { path: string, offset: number, partial: string, id: string? }
+-- Where the reader stopped in one file. `offset` is the byte just past the last
+-- complete line read (-1: unknown, read the end of the file); `id` is the
+-- file's identity as `stat` reports it ("device:inode"; nil before the first
+-- read); `size` is the size the reader last reported. A shrink or a new id
+-- restarts from the last Contracts.TIME.progress_first_bytes. The reader never
+-- moves `offset` past a newline, so a partial last line is read again with the
+-- next bytes; the state holds no partial line.
+export type ReadState = { path: string, offset: number, id: string?, size: number }
 
--- The reader's argv for the next read (sh with tail, a byte cap and a line cap).
+-- The reader. Positional arguments: path, offset, the identity last seen ("-"
+-- when none), the bytes to read on first sight, the line cap and the output cap.
+-- It prints one header line, then candidate lines:
+--   @@ <size> <id> <next offset> <restart> <gap>
+--   @@ gone                           (the file cannot be read)
+-- `restart` is 1 when the read began again (first sight, a shrink or a new
+-- identity); `gap` is 1 when bytes of the file or candidate lines were left
+-- out; `next offset` is -1 when no line boundary was seen in a read that began
+-- mid-file. Candidates are the lines the facts need: todo and ask results,
+-- assistant entries (tool calls and final text) and user prompts. A candidate
+-- longer than the line cap is cut to cap + 1 bytes (`advance` stubs it); when
+-- the candidates exceed the output cap the oldest are left out, except the last
+-- todo result, which is kept whenever the read holds one.
+local READER = [==[
+PATH=/usr/bin:/bin
+LC_ALL=C
+export LC_ALL
+path=$1; offset=$2; seen=$3; first=$4; line_cap=$5; out_cap=$6
+if [ "$(uname)" = Darwin ]; then
+  st=$(stat -f '%z %d:%i' -- "$path" 2>/dev/null)
+else
+  st=$(stat -c '%s %d:%i' -- "$path" 2>/dev/null)
+fi
+if [ -z "$st" ]; then printf '@@ gone\n'; exit 0; fi
+size=${st%% *}
+id=${st#* }
+dir=$(mktemp -d) || exit 1
+trap 'rm -rf "$dir"' EXIT
+restart=0; gap=0; skip=0
+start=$offset
+if [ "$id" != "$seen" ] || [ "$offset" -lt 0 ] || [ "$offset" -gt "$size" ]; then
+  restart=1
+  start=$((size - first))
+  if [ "$start" -lt 0 ]; then start=0; fi
+  if [ "$start" -gt 0 ]; then skip=1; gap=1; fi
+elif [ $((size - start)) -gt "$first" ]; then
+  start=$((size - first)); skip=1; gap=1
+fi
+from=$start
+if [ "$skip" = 1 ]; then from=$((start - 1)); fi
+tail -c +$((from + 1)) -- "$path" 2>/dev/null | head -c $((size - from)) > "$dir/raw"
+n=$(wc -l < "$dir/raw" | tr -d ' ')
+if [ "$n" -gt 0 ]; then
+  next=$((from + $(head -n "$n" "$dir/raw" | wc -c | tr -d ' ')))
+elif [ "$skip" = 1 ]; then
+  next=-1
+else
+  next=$from
+fi
+first_line=1
+if [ "$skip" = 1 ]; then first_line=2; fi
+head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
+index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
+(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\""))) {
+  if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+}' > "$dir/cand"
+cp "$dir/cand" "$dir/out"
+if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
+  gap=1
+  tail -c $((out_cap + 1)) "$dir/cand" | tail -n +2 > "$dir/kept"
+  hidden=$(( $(wc -l < "$dir/cand" | tr -d ' ') - $(wc -l < "$dir/kept" | tr -d ' ') ))
+  last=$(grep -nF '"toolName":"todo"' "$dir/cand" | tail -n 1 | cut -d: -f1)
+  if [ -n "$last" ] && [ "$last" -le "$hidden" ]; then
+    { sed -n "${last}p" "$dir/cand"; cat "$dir/kept"; } > "$dir/out"
+  else
+    cp "$dir/kept" "$dir/out"
+  fi
+fi
+printf '@@ %s %s %s %s %s\n' "$size" "$id" "$next" "$restart" "$gap"
+cat "$dir/out"
+]==]
+
+-- Byte counts and offsets as integers: `tostring` would switch to an exponent
+-- for a very large file.
+local function whole(n: number): string
+	return string.format("%d", n)
+end
+
+-- A state for a file not read yet.
+function Transcript.start(path: string): ReadState
+	return { path = path, offset = -1, id = nil, size = 0 }
+end
+
+-- The reader's argv for the next read: `sh -c` with a byte cap on the read, a
+-- line cap and an output cap (Contracts.TIME), so one call is bounded whatever
+-- the file holds.
 function Transcript.reader(state: ReadState): { string }
-	error("not built yet: Transcript.reader (wave 1, Transcript slice)")
+	return {
+		"/bin/sh",
+		"-c",
+		READER,
+		"sh",
+		state.path,
+		whole(state.offset),
+		state.id or "-",
+		whole(C.TIME.progress_first_bytes),
+		whole(C.TIME.progress_line_bytes),
+		whole(C.TIME.progress_out_bytes),
+	}
 end
 
--- Splits the reader's output into complete lines and the next state.
-function Transcript.advance(stdout: string, size: number, state: ReadState): ({ string }, ReadState)
-	error("not built yet: Transcript.advance (wave 1, Transcript slice)")
+-- The stub that replaces a candidate line the reader cut at the line cap. What
+-- it was decides what the stub tells `parse`: a lost todo result (progress is
+-- unavailable), a lost prompt (a new turn began), or a line of no consequence.
+local function stub(prefix: string): string
+	if string.find(prefix, '"role":"toolResult"', 1, true) and string.find(prefix, '"toolName":"todo"', 1, true) then
+		return '{"gap":"todo"}'
+	elseif string.find(prefix, '"role":"user"', 1, true) then
+		return '{"gap":"user"}'
+	end
+	return '{"gap":"line"}'
 end
 
--- Folds new complete JSONL lines into the pane's facts.
-function Transcript.parse(lines: { string }, prev: C.TurnFacts?, now: number): C.TurnFacts
-	error("not built yet: Transcript.parse (wave 1, Transcript slice)")
+-- Splits the reader's output into complete candidate lines and the next state,
+-- and says whether the read began again (the caller then drops the facts it
+-- had: they belong to another file or an older read). A line over the line cap
+-- becomes a stub, and a read that left something out starts with a
+-- `{"gap":"read"}` entry, so `parse` never keeps a todo list it cannot vouch
+-- for. Text after the last newline is not a line and is dropped. An answer
+-- without a usable header (a killed process, garbled output) leaves the state
+-- as it was except `size`, the file size the caller saw.
+function Transcript.advance(stdout: string, size: number, state: ReadState): ({ string }, ReadState, boolean)
+	local unchanged: ReadState = { path = state.path, offset = state.offset, id = state.id, size = size }
+	local eol = string.find(stdout, "\n", 1, true)
+	if eol == nil or string.sub(stdout, 1, 3) ~= "@@ " then
+		return {}, unchanged, false
+	end
+	local header = string.sub(stdout, 4, eol - 1)
+	if header == "gone" then
+		return {}, { path = state.path, offset = -1, id = nil, size = 0 }, false
+	end
+	local fields = string.split(header, " ")
+	local reported = tonumber(fields[1])
+	local id = fields[2]
+	local next_offset = tonumber(fields[3])
+	if #fields ~= 5 or reported == nil or id == nil or next_offset == nil then
+		return {}, unchanged, false
+	end
+	local lines: { string } = {}
+	if fields[5] == "1" then
+		table.insert(lines, '{"gap":"read"}')
+	end
+	local at = eol + 1
+	local limit = C.TIME.progress_line_bytes
+	while true do
+		local newline = string.find(stdout, "\n", at, true)
+		if newline == nil then
+			break
+		end
+		local line = string.sub(stdout, at, newline - 1)
+		at = newline + 1
+		if #line > limit then
+			table.insert(lines, stub(string.sub(line, 1, 512)))
+		elseif line ~= "" then
+			table.insert(lines, line)
+		end
+	end
+	return lines, { path = state.path, offset = next_offset, id = id, size = reported }, fields[4] == "1"
 end
 
--- The target pane of a `tern run <pane> …` or `tern send <pane> …` command.
+-- Time -----------------------------------------------------------------------
+
+-- Days from 1970-01-01 to a civil date (proleptic Gregorian, UTC).
+local function days_from_civil(year: number, month: number, day: number): number
+	local y = if month <= 2 then year - 1 else year
+	local era = y // 400
+	local yoe = y - era * 400
+	local doy = (153 * ((month + 9) % 12) + 2) // 5 + day - 1
+	local doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+	return era * 146097 + doe - 719468
+end
+
+-- Epoch seconds of an entry: its ISO `timestamp` (UTC, what omp writes when it
+-- appends the entry), else the message's millisecond `timestamp`.
+local function entry_time(entry: any, message: any): number?
+	local iso = entry.timestamp
+	if type(iso) == "string" then
+		local y, mo, d, h, mi, s, frac = string.match(iso, "^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)%.?(%d*)Z$")
+		if y ~= nil then
+			local seconds = days_from_civil(tonumber(y) :: number, tonumber(mo) :: number, tonumber(d) :: number) * 86400
+				+ (tonumber(h) :: number) * 3600
+				+ (tonumber(mi) :: number) * 60
+				+ (tonumber(s) :: number)
+			if frac ~= nil and frac ~= "" then
+				seconds += (tonumber(frac) :: number) / 10 ^ #frac
+			end
+			return seconds
+		end
+	end
+	local ms = message.timestamp
+	if type(ms) == "number" then
+		return ms / 1000
+	end
+	return nil
+end
+
+-- Text ------------------------------------------------------------------------
+
+-- Words that may come before a command in a shell line and are not it.
+local SHELL_KEYWORDS: { [string]: boolean } = {
+	["if"] = true,
+	["then"] = true,
+	["else"] = true,
+	["elif"] = true,
+	["do"] = true,
+	["while"] = true,
+	["until"] = true,
+	["!"] = true,
+	["time"] = true,
+}
+
+-- The target pane of the last `tern run <pane> …` or `tern send <pane> …` in a
+-- shell command. Only a command counts: the line is split into words with the
+-- shell's quoting (single quotes, double quotes, backslash escapes), a command
+-- starts after `;`, `&`, `|`, a newline, a parenthesis or a backtick (so also
+-- after `&&`, `||` and `$(`), and its first word (after `VAR=value` words and
+-- `if`, `then`, `time` and the like) must be `tern` or a path ending in
+-- `/tern`. A `tern run 9` inside a quoted argument or after `echo` is text. The
+-- pane is the word after `run` or `send`; it may be quoted. With several
+-- handoffs in one line, the last wins.
 function Transcript.handoff(command: string): number?
-	error("not built yet: Transcript.handoff (wave 1, Transcript slice)")
+	local found: number? = nil
+	local words: { string } = {}
+	local word: string? = nil
+
+	local function end_word()
+		if word ~= nil then
+			table.insert(words, word)
+			word = nil
+		end
+	end
+
+	local function end_command()
+		end_word()
+		local i = 1
+		while words[i] ~= nil and (string.match(words[i], "^[%a_][%w_]*=") ~= nil or SHELL_KEYWORDS[words[i]]) do
+			i += 1
+		end
+		local name, verb, pane = words[i], words[i + 1], words[i + 2]
+		if name ~= nil and (name == "tern" or string.sub(name, -5) == "/tern") and (verb == "run" or verb == "send") and pane ~= nil and string.match(pane, "^%d+$") then
+			found = tonumber(pane)
+		end
+		words = {}
+	end
+
+	local n = #command
+	local i = 1
+	while i <= n do
+		local c = string.sub(command, i, i)
+		if c == "\\" then
+			local escaped = string.sub(command, i + 1, i + 1)
+			-- A backslash before a newline joins the lines.
+			if escaped ~= "\n" then
+				word = (word or "") .. escaped
+			end
+			i += 2
+		elseif c == "'" then
+			local close = string.find(command, "'", i + 1, true) or (n + 1)
+			word = (word or "") .. string.sub(command, i + 1, close - 1)
+			i = close + 1
+		elseif c == '"' then
+			local parts: { string } = {}
+			local j = i + 1
+			while j <= n and string.sub(command, j, j) ~= '"' do
+				local ch = string.sub(command, j, j)
+				local after = string.sub(command, j + 1, j + 1)
+				if ch == "\\" and (after == '"' or after == "\\" or after == "$" or after == "`") then
+					table.insert(parts, after)
+					j += 2
+				else
+					table.insert(parts, ch)
+					j += 1
+				end
+			end
+			word = (word or "") .. table.concat(parts)
+			i = j + 1
+		elseif c == " " or c == "\t" or c == "\r" then
+			end_word()
+			i += 1
+		elseif c == "\n" or c == ";" or c == "&" or c == "|" or c == "(" or c == ")" or c == "`" then
+			end_command()
+			i += 1
+		elseif c == "#" and word == nil then
+			i = (string.find(command, "\n", i, true) or (n + 1))
+		elseif c == "$" and string.sub(command, i + 1, i + 1) == "(" then
+			i += 1
+		else
+			word = (word or "") .. c
+			i += 1
+		end
+	end
+	end_command()
+	return found
 end
 
 -- NAME from a prompt that starts with "[NAME session]".
 function Transcript.prefix(text: string): string?
-	error("not built yet: Transcript.prefix (wave 1, Transcript slice)")
+	local name = string.match(text, "^%s*%[([^%]\n]+) session%]")
+	if name ~= nil and #name <= 40 then
+		return name
+	end
+	return nil
+end
+
+-- The text of a user or assistant message's content: a string, or the `text`
+-- blocks of a list joined by newlines.
+local function text_of(content: any): string
+	if type(content) == "string" then
+		return content
+	end
+	local parts: { string } = {}
+	if type(content) == "table" then
+		for _, part in content do
+			if type(part) == "table" and part.type == "text" and type(part.text) == "string" then
+				table.insert(parts, part.text)
+			end
+		end
+	end
+	return table.concat(parts, "\n")
+end
+
+-- What a tool call shows as its target: a bash command's first line, else a
+-- path (an edit's `input` names its files in its headers), a pattern, a query
+-- or a URL.
+local function target_of(args: any): string?
+	if type(args) ~= "table" then
+		return nil
+	end
+	local found: string? = nil
+	if type(args.command) == "string" then
+		for line in string.gmatch(args.command, "[^\n]+") do
+			if string.match(line, "%S") then
+				found = line
+				break
+			end
+		end
+	end
+	for _, key in { "path", "file_path", "pattern", "query", "url" } do
+		if found == nil and type(args[key]) == "string" then
+			found = args[key]
+		end
+	end
+	if found == nil and type(args.input) == "string" then
+		found = string.match(args.input, "%[([^%]\n]-)#%x+%]") or string.match(args.input, "%*%*%* %a+ File: ([^\n]+)")
+	end
+	if found == nil or found == "" then
+		return nil
+	end
+	return Progress.line(found, C.LIMIT.tool)
+end
+
+-- The open question of an `ask` tool call: the first question and its option
+-- labels, cut to the limits.
+local function dialog_of(args: any): C.Dialog?
+	if type(args) ~= "table" or type(args.questions) ~= "table" then
+		return nil
+	end
+	local first = args.questions[1]
+	if type(first) ~= "table" or type(first.question) ~= "string" then
+		return nil
+	end
+	local options: { string } = {}
+	if type(first.options) == "table" then
+		for _, option in first.options do
+			local label = if type(option) == "table" then option.label else option
+			if type(label) == "string" and #options < C.LIMIT.options then
+				table.insert(options, Progress.line(label, C.LIMIT.option))
+			end
+		end
+	end
+	return { question = Progress.clip(first.question, C.LIMIT.question), options = options }
+end
+
+-- State kept in memory per pane for the open card and the judge --------------
+
+type Memo = {
+	tasks: { { text: string, status: string } }?,
+	blocked: { string },
+	final: string?,
+	stop: string?,
+	ask: string?, -- the id of the open `ask` tool call
+	working: boolean, -- a prompt came after the last finished turn, or none finished yet
+	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
+}
+
+local memos: { [number]: Memo } = {}
+
+local function fresh(): Memo
+	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true, tools = {} }
+end
+
+-- The whole to-do list of `pane` (at most Contracts.LIMIT.todo_items of
+-- LIMIT.todo_text), kept in memory by the host half. roster.luau runs in the
+-- same VM (host.luau requires it), so the open card reads it here; kv's
+-- turns_v2 carries progress without tasks.
+function Transcript.tasks(pane: number): { { text: string, status: string } }?
+	local memo = memos[pane]
+	return if memo ~= nil then memo.tasks else nil
+end
+
+-- The final message of `pane`'s last finished turn (at most
+-- Contracts.LIMIT.full_text), kept in memory for the judge and for the open
+-- card's full text; nil when the turn wrote no text, it was not read, or its
+-- line was over the line cap.
+function Transcript.final_text(pane: number): string?
+	local memo = memos[pane]
+	return if memo ~= nil then memo.final else nil
+end
+
+-- How the last finished turn ended: omp's `stopReason` of its last message
+-- ("stop", "length", "error" or "aborted"); nil before one was read.
+function Transcript.stop(pane: number): string?
+	local memo = memos[pane]
+	return if memo ~= nil then memo.stop else nil
+end
+
+-- The reasons of the blocked tasks in `pane`'s last todo result (normalized,
+-- capped); empty when there are none.
+function Transcript.blocked(pane: number): { string }
+	local memo = memos[pane]
+	return if memo ~= nil then memo.blocked else {}
+end
+
+-- Whether `pane`'s last read ended a turn and no prompt has come since: the
+-- finished turn that `turn`, `final_text` and `stop` describe is the current
+-- one.
+function Transcript.finished(pane: number): boolean
+	local memo = memos[pane]
+	return memo ~= nil and not memo.working
+end
+
+-- The last Contracts.LIMIT.tools tool calls of `pane`'s current turn (it began
+-- at the last user prompt), oldest first, each built like `facts.tool`. Kept
+-- in memory only, for the open card; nil when there are none.
+function Transcript.tools(pane: number): { C.Tool }?
+	local memo = memos[pane]
+	if memo == nil or #memo.tools == 0 then
+		return nil
+	end
+	return table.clone(memo.tools)
+end
+
+-- Frees what the memory holds for a pane that is gone.
+function Transcript.forget(pane: number)
+	memos[pane] = nil
+end
+
+-- Fold ------------------------------------------------------------------------
+
+-- The handoff times of the last hour: `old` and `added` merged, each time once,
+-- oldest first, at most 60.
+local HOUR = 3600
+local MAX_HANDOFFS = 60
+
+local function recent(old: { number }?, added: { number }, now: number): { number }?
+	local seen: { [number]: boolean } = {}
+	local out: { number } = {}
+	for _, list in { old or {}, added } do
+		for _, at in list do
+			if at > now - HOUR and not seen[at] then
+				seen[at] = true
+				table.insert(out, at)
+			end
+		end
+	end
+	if #out == 0 then
+		return nil
+	end
+	table.sort(out)
+	while #out > MAX_HANDOFFS do
+		table.remove(out, 1)
+	end
+	return out
+end
+
+-- Folds decoded entries of `pane`'s transcript (oldest first; the host decodes
+-- each line the reader gave with `pcall(tern.json.decode, line)` and drops the
+-- ones that did not decode) into its facts. `prev` is the facts after the
+-- previous read, or nil when the read began again. Unknown or malformed
+-- entries are skipped. `reason` carries over from `prev` only while `turn` is
+-- unchanged. It also keeps the pane's whole to-do list, final text and open
+-- question in memory for `tasks`, `final_text` and `stop`.
+function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, now: number): C.TurnFacts
+	local facts: C.TurnFacts = { at = now }
+	local memo = fresh()
+	if prev ~= nil then
+		facts.turn = prev.turn
+		facts.turn_at = prev.turn_at
+		facts.progress = prev.progress
+		facts.tool = prev.tool
+		facts.handoff = prev.handoff
+		facts.prompt_from = prev.prompt_from
+		facts.dialog = prev.dialog
+		memo = memos[pane] or memo
+	end
+	local added: { number } = {}
+
+	-- A new prompt starts a turn: what the last turn handed over and asked ends.
+	local function prompted(text: string?)
+		facts.handoff = nil
+		facts.dialog = nil
+		memo.ask = nil
+		memo.working = true
+		memo.tools = {}
+		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
+	end
+
+	for _, entry in entries do
+		if type(entry) ~= "table" then
+			continue
+		end
+		local gap = entry.gap
+		if type(gap) == "string" then
+			-- A cap left something out: a todo result may be gone.
+			if gap == "todo" or gap == "read" then
+				facts.progress = { done = 0, total = 0, unavailable = true }
+				memo.tasks = nil
+				memo.blocked = {}
+			elseif gap == "user" then
+				prompted(nil)
+			end
+			continue
+		end
+		local message = entry.message
+		if entry.type ~= "message" or type(message) ~= "table" then
+			continue
+		end
+		local role = message.role
+		local at = entry_time(entry, message) or now
+		if role == "user" then
+			if message.synthetic ~= true and message.attribution ~= "agent" then
+				prompted(text_of(message.content))
+			end
+		elseif role == "assistant" then
+			-- Any assistant message after an `ask` call means it was answered.
+			facts.dialog = nil
+			memo.ask = nil
+			local calls = 0
+			if type(message.content) == "table" then
+				for _, part in message.content do
+					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
+						calls += 1
+						local name = part.name :: string
+						local tool: C.Tool = { name = Progress.line(name, C.LIMIT.tool), target = target_of(part.arguments) }
+						facts.tool = tool
+						table.insert(memo.tools, tool)
+						if #memo.tools > C.LIMIT.tools then
+							table.remove(memo.tools, 1)
+						end
+						if name == "bash" and type(part.arguments) == "table" and type(part.arguments.command) == "string" then
+							local to = Transcript.handoff(part.arguments.command)
+							if to ~= nil then
+								facts.handoff = { to = to, at = at }
+								table.insert(added, at)
+							end
+						elseif name == "ask" then
+							local dialog = dialog_of(part.arguments)
+							if dialog ~= nil then
+								facts.dialog = dialog
+								memo.ask = if type(part.id) == "string" then part.id else ""
+							end
+						end
+					end
+				end
+			end
+			local stop = message.stopReason
+			local ended = stop ~= "toolUse" and (type(stop) == "string" or calls == 0)
+			if ended then
+				local id = entry.id
+				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
+				facts.turn_at = at
+				local text = text_of(message.content)
+				memo.final = if text ~= "" then Progress.clip(text, C.LIMIT.full_text) else nil
+				memo.stop = if type(stop) == "string" then stop else "stop"
+				memo.working = false
+			end
+		elseif role == "toolResult" then
+			if message.toolName == "todo" then
+				local full = Progress.from_details(message.details, true)
+				if full ~= nil then
+					memo.tasks = full.tasks
+					memo.blocked = Progress.blocked(message.details)
+					full.tasks = nil
+					facts.progress = full
+				end
+			elseif message.toolName == "ask" and memo.ask ~= nil then
+				if type(message.toolCallId) ~= "string" or message.toolCallId == memo.ask or memo.ask == "" then
+					facts.dialog = nil
+					memo.ask = nil
+				end
+			end
+		end
+	end
+
+	facts.handoffs = recent(if prev ~= nil then prev.handoffs else nil, added, now)
+	if prev ~= nil and facts.turn == prev.turn then
+		facts.reason = prev.reason
+	end
+	memos[pane] = memo
+	return facts
 end
 
 return Transcript

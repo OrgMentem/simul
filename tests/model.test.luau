@@ -1,0 +1,515 @@
+--!strict
+-- Run with: luau tests/model.test.luau
+local C = require("../lib/contracts")
+local Model = require("../lib/model")
+local sample = require("./samples/model")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local NOW: number = sample.now
+-- What a kv value holds for JSON null: a truthy value that is not nil.
+local NULL: any = newproxy(false)
+
+local function clone(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out: { [any]: any } = {}
+	for k, v in value do
+		out[k] = clone(v)
+	end
+	return out
+end
+
+local function agent(pane: number, lane: C.Lane, state: C.State, since: number, extra: { [string]: any }?): C.Agent
+	local a: C.Agent = {
+		pane = pane, lane = lane, state = state, since = since, title = "agent " .. pane, project = "p", cwd = "/w",
+		seen = false, dismissed = false, alert = false,
+	}
+	for key, value in extra or {} do
+		(a :: any)[key] = value
+	end
+	return a
+end
+
+local function list_of(agents: { C.Agent }): C.List
+	local copy: C.List = clone(sample.list)
+	copy.agents = agents
+	return copy
+end
+
+local function panes(agents: { C.Agent }): string
+	local out = {}
+	for _, a in agents do
+		table.insert(out, tostring(a.pane))
+	end
+	return table.concat(out, ",")
+end
+
+-- read ---------------------------------------------------------------------------
+
+do
+	local list = Model.read(clone(sample.list))
+	check("read: the sample list is valid", list ~= nil)
+	if list ~= nil then
+		check("read: every sample agent stays", #list.agents == #sample.list.agents, tostring(#list.agents))
+		check("read: the counts add up to the agents", list.facts.counts.needs + list.facts.counts.working + list.facts.counts.idle + list.facts.counts.fleet == #list.agents)
+		local first = list.agents[2]
+		check(
+			"read: reason, cache and ids survive",
+			first.pane == 101 and first.reason ~= nil and first.reason.need == "Which do you want: migrate now, or keep both readers for a week?"
+				and first.cache ~= nil and first.cache.deadline == NOW + 240 and first.cache.seen == true and first.queue == 2
+		)
+		local dialog = list.agents[1].dialog
+		check("read: a dialog keeps its options", dialog ~= nil and #dialog.options == 2)
+		local holder, outdated = list.agents[6].loop, list.agents[8].omp
+		check("read: a loop and an omp version survive", holder ~= nil and holder.holds == true and outdated ~= nil and outdated.outdated == true)
+		check("read: facts keep their numbers and others", list.facts.context_warm == 1 and list.facts.latest == "0.70.0" and #list.facts.others == 1 and list.facts.others[1].window == "2")
+		check("read: window, gen, rev and at survive", list.window == "main" and list.gen == "6ae2c000.0.1a2b3c" and list.rev == 42 and list.at == NOW)
+	end
+end
+
+do
+	local raw: any = clone(sample.list)
+	for _, a in raw.agents do
+		a.icon = NULL
+		a.text = NULL
+		a.reason = NULL
+		a.dialog = NULL
+		a.cache = NULL
+		a.context = NULL
+		a.progress = NULL
+		a.tool = NULL
+		a.loop = NULL
+		a.omp = NULL
+		a.queue = NULL
+		a.session = NULL
+		a.model = NULL
+		a.tag = NULL
+		a.seen = NULL
+	end
+	raw.facts.error = NULL
+	raw.facts.synced = NULL
+	raw.facts.latest = NULL
+	raw.facts.next_cold_s = NULL
+	raw.facts.others = NULL
+	local list = Model.read(raw)
+	check("read: null optional values read as absent", list ~= nil and #list.agents == #sample.list.agents)
+	if list ~= nil then
+		local a = list.agents[1]
+		check(
+			"read: absent fields are nil and seen falls back to false",
+			a.text == nil and a.reason == nil and a.cache == nil and a.context == nil and a.queue == nil and a.seen == false
+				and list.facts.error == nil and list.facts.synced == nil and #list.facts.others == 0
+		)
+	end
+end
+
+do
+	local required = { "window", "gen", "rev", "at", "agents", "facts", "schema" }
+	for _, key in required do
+		local missing: any = clone(sample.list)
+		missing[key] = nil
+		local nulled: any = clone(sample.list)
+		nulled[key] = NULL
+		check("read: a list without " .. key .. " is refused", Model.read(missing) == nil)
+		check("read: a list with null " .. key .. " is refused", Model.read(nulled) == nil)
+	end
+	local wrong: any = clone(sample.list)
+	wrong.schema = 1
+	check("read: schema 1 is refused", Model.read(wrong) == nil)
+	wrong.schema = C.SCHEMA + 1
+	check("read: a newer schema is refused", Model.read(wrong) == nil)
+	wrong.schema = tostring(C.SCHEMA)
+	check("read: a schema written as text is refused", Model.read(wrong) == nil)
+	local bad_facts: any = clone(sample.list)
+	bad_facts.facts = "nope"
+	check("read: facts that are not a table are refused", Model.read(bad_facts) == nil)
+	bad_facts = clone(sample.list)
+	bad_facts.agents = { pane = 1 }
+	local kept = Model.read(bad_facts)
+	check("read: agents that are not a list leave an empty roster", kept ~= nil and #kept.agents == 0)
+end
+
+do
+	local junk: { any } = { NULL, "", "text", 0, 7, true, false, {}, { schema = C.SCHEMA }, { schema = NULL }, { 1, 2, 3 } }
+	local ok = true
+	local nothing = true
+	for _, value in junk do
+		local pass, result = pcall(Model.read, value)
+		ok = ok and pass
+		nothing = nothing and result == nil
+	end
+	check("read: junk never errors and never reads as a list", ok and nothing)
+	check("read: nil reads as nil", Model.read(nil) == nil)
+end
+
+do
+	local raw: any = clone(sample.list)
+	local good = clone(raw.agents[1])
+	raw.agents = {
+		good,
+		"agent",
+		NULL,
+		{},
+		{ pane = "7", lane = "idle", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w" },
+		{ pane = 8, lane = "bogus", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w" },
+		{ pane = 9, lane = "idle", state = "weird", since = NOW, title = "t", project = "p", cwd = "/w" },
+		{ pane = 10, lane = "idle", state = "idle", since = "now", title = "t", project = "p", cwd = "/w" },
+		{ pane = 11, lane = "idle", state = "idle", since = NOW, title = NULL, project = "p", cwd = "/w" },
+		{ pane = 12, lane = "idle", state = "idle", since = NOW, title = "t", project = 5, cwd = "/w" },
+		{ pane = 13, lane = "idle", state = "idle", since = NOW, title = "t", project = "p", cwd = NULL },
+		{ pane = 0 / 0, lane = "idle", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w" },
+		{ pane = 14, lane = "idle", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w" },
+	}
+	local list = Model.read(raw)
+	check("read: agents with an invalid required field are dropped", list ~= nil and panes(list.agents) == "102,14", if list then panes(list.agents) else "nil")
+	check("read: the counts follow the agents that stay", list ~= nil and list.facts.counts.needs == 1 and list.facts.counts.idle == 1 and list.facts.counts.working == 0)
+end
+
+do
+	local raw: any = clone(sample.list)
+	local bad = {
+		pane = 20, lane = "needs", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w",
+		reason = { kind = "gossip", source = "judge" },
+		dialog = { question = "q", options = { "yes", 3, NULL, "no" } },
+		cache = { tone = "lukewarm", deadline = NOW },
+		context = "0.5",
+		progress = { done = 1 },
+		tool = { target = "x" },
+		loop = { partner = 1, partner_title = "t" },
+		omp = { version = "1" },
+		queue = NULL,
+		icon = 5,
+		tag = false,
+		seen = "yes",
+	}
+	raw.agents = { bad }
+	local list = Model.read(raw)
+	local a = if list ~= nil then list.agents[1] else nil
+	check("read: an agent with only bad optional fields stays", a ~= nil and a.pane == 20)
+	if a ~= nil then
+		check(
+			"read: invalid optional fields are dropped",
+			a.reason == nil and a.cache == nil and a.context == nil and a.progress == nil and a.tool == nil and a.loop == nil
+				and a.omp == nil and a.queue == nil and a.icon == nil and a.tag == nil and a.seen == false
+		)
+		check("read: a dialog keeps only its string options", a.dialog ~= nil and #a.dialog.options == 2 and a.dialog.options[2] == "no")
+	end
+	local valid: any = clone(sample.list)
+	valid.agents = {
+		{
+			pane = 21, lane = "needs", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w",
+			reason = { kind = "asks", source = "judge", need = 5, confidence = "high", open_todos = 2 },
+			cache = { tone = "warm", left_s = NULL, deadline = NOW + 5, ttl = NULL, seen = NULL },
+			progress = { done = 2, total = 4, tasks = { { text = "a", status = "done" }, { text = 5, status = "x" }, "b" } },
+		},
+	}
+	local second = Model.read(valid)
+	local b = if second ~= nil then second.agents[1] else nil
+	local reason = if b ~= nil then b.reason else nil
+	local cache = if b ~= nil then b.cache else nil
+	local progress = if b ~= nil then b.progress else nil
+	local tasks = if progress ~= nil then progress.tasks else nil
+	check(
+		"read: a valid reason, cache and progress keep their valid parts",
+		reason ~= nil and reason.need == nil and reason.confidence == nil and reason.open_todos == 2
+			and cache ~= nil and cache.left_s == nil and cache.ttl == nil and cache.seen == false
+			and tasks ~= nil and #tasks == 1
+	)
+end
+
+-- stale ----------------------------------------------------------------------------
+
+do
+	local list = sample.list
+	check("stale: no list is stale", Model.stale(nil, NOW))
+	check("stale: a fresh list is not", not Model.stale(list, NOW))
+	check("stale: at the limit it is not", not Model.stale(list, list.at + C.TIME.list_stale_s))
+	check("stale: one second later it is", Model.stale(list, list.at + C.TIME.list_stale_s + 1))
+end
+
+-- lane -----------------------------------------------------------------------------
+
+do
+	check("lane: needs follow the queue", panes(Model.lane(sample.list, "needs")) == "102,101,104,103", panes(Model.lane(sample.list, "needs")))
+	local list = list_of({
+		agent(1, "needs", "idle", NOW, {}),
+		agent(2, "needs", "idle", NOW, { queue = 3 }),
+		agent(3, "needs", "idle", NOW, { queue = 1 }),
+		agent(4, "needs", "idle", NOW, {}),
+		agent(5, "needs", "idle", NOW, { queue = 2 }),
+		agent(6, "idle", "idle", NOW, { queue = 1 }),
+	})
+	check("lane: a needs agent without a queue place goes last, ties keep pane order", panes(Model.lane(list, "needs")) == "3,5,2,1,4", panes(Model.lane(list, "needs")))
+	check("lane: other lanes' agents stay out", Model.lane(list, "working")[1] == nil and #Model.lane(list, "fleet") == 0)
+end
+
+do
+	check("lane: a loop holder comes right before its waiter", panes(Model.lane(sample.list, "working")) == "106,107,105", panes(Model.lane(sample.list, "working")))
+	local loop = function(partner: number, holds: boolean): C.Loop
+		return { partner = partner, partner_title = "t" .. partner, holds = holds, handoffs_hour = 3 }
+	end
+	local list = list_of({
+		agent(1, "working", "working", NOW - 100, {}),
+		agent(2, "working", "idle", NOW - 5000, { loop = loop(3, false) }), -- waits on 3, the oldest
+		agent(3, "working", "working", NOW - 50, { loop = loop(2, true) }),
+		agent(4, "working", "working", NOW - 300, {}),
+		agent(5, "working", "idle", NOW - 20, { loop = loop(3, false) }), -- a second waiter on 3
+		agent(6, "working", "idle", NOW - 900, { loop = loop(99, false) }), -- its holder is not here
+		agent(7, "working", "working", NOW - 100, {}), -- ties with 1
+	})
+	check(
+		"lane: working agents go longest first, each waiter right after its holder, ties in pane order",
+		panes(Model.lane(list, "working")) == "6,4,1,7,3,2,5",
+		panes(Model.lane(list, "working"))
+	)
+end
+
+do
+	check("lane: idle agents go most recent first", panes(Model.lane(sample.list, "idle")) == "108,109")
+	local list = list_of({
+		agent(1, "idle", "idle", NOW - 500, {}),
+		agent(2, "idle", "idle", NOW - 100, {}),
+		agent(3, "idle", "idle", NOW - 500, {}),
+		agent(4, "idle", "idle", NOW - 100, {}),
+	})
+	check("lane: idle ties keep pane order", panes(Model.lane(list, "idle")) == "2,4,1,3", panes(Model.lane(list, "idle")))
+end
+
+do
+	check("lane: parked comes before exited", panes(Model.lane(sample.list, "fleet")) == "110,111")
+	local list = list_of({
+		agent(1, "fleet", "exited", NOW - 10, {}),
+		agent(2, "fleet", "parked", NOW - 900, {}),
+		agent(3, "fleet", "exited", NOW - 600, {}),
+		agent(4, "fleet", "parked", NOW - 100, {}),
+		agent(5, "fleet", "parked", NOW - 100, {}),
+	})
+	check("lane: fleet is parked then exited, each most recent first", panes(Model.lane(list, "fleet")) == "4,5,2,1,3", panes(Model.lane(list, "fleet")))
+end
+
+-- age and fact -----------------------------------------------------------------------
+
+do
+	local cases: { { number | string } } = {
+		{ -5, "now" }, { 0, "now" }, { 59, "now" }, { 60, "1m" }, { 119, "1m" }, { 120, "2m" }, { 3599, "59m" },
+		{ 3600, "1h" }, { 7199, "1h" }, { 86399, "23h" }, { 86400, "1d" }, { 172800, "2d" }, { 950400, "11d" },
+	}
+	for _, case in cases do
+		local got = Model.age(case[1] :: number)
+		check("age: " .. tostring(case[1]) .. " s is " .. tostring(case[2]), got == case[2], got)
+	end
+end
+
+do
+	local list = sample.list
+	check("fact: needs names the time to the next cold cache", Model.fact(list, "needs", NOW) == "next cold in 1m", tostring(Model.fact(list, "needs", NOW)))
+	check("fact: seconds count as a whole minute", Model.fact(list, "needs", NOW + 30) == "next cold in 1m")
+	check("fact: the next cache moves up once one is cold", Model.fact(list, "needs", NOW + 60) == "next cold in 3m", tostring(Model.fact(list, "needs", NOW + 60)))
+	check("fact: nothing positive left gives none", Model.fact(list, "needs", NOW + 240) == nil)
+	local far = list_of({ agent(1, "needs", "idle", NOW, { cache = { tone = "warm", deadline = NOW + 3599, ttl = 3600, seen = false } }) })
+	check("fact: an hour away stays in minutes below it", Model.fact(far, "needs", NOW) == "next cold in 59m", tostring(Model.fact(far, "needs", NOW)))
+	check("fact: an hour away reads in hours", Model.fact(far, "needs", NOW - 3601) == "next cold in 2h", tostring(Model.fact(far, "needs", NOW - 3601)))
+	check("fact: an hour is the first hour", Model.fact(far, "needs", NOW - 1) == "next cold in 1h", tostring(Model.fact(far, "needs", NOW - 1)))
+	check("fact: needs agents without a deadline give none", Model.fact(list_of({ agent(1, "needs", "idle", NOW, {}) }), "needs", NOW) == nil)
+	check("fact: the list's own snapshot does not count", Model.fact(list_of({}), "needs", NOW) == nil)
+
+	check("fact: one working agent over the warning", Model.fact(list, "working", NOW) == "1 at 72% context", tostring(Model.fact(list, "working", NOW)))
+	local two = list_of({
+		agent(1, "working", "working", NOW, { context = 0.70 }),
+		agent(2, "working", "working", NOW, { context = 0.9 }),
+		agent(3, "working", "working", NOW, { context = 0.69 }),
+		agent(4, "idle", "idle", NOW, { context = 0.99 }),
+	})
+	check("fact: two or more say how many are above", Model.fact(two, "working", NOW) == "2 above 70% context", tostring(Model.fact(two, "working", NOW)))
+	local edge = list_of({ agent(1, "working", "working", NOW, { context = 0.70 }), agent(2, "working", "working", NOW, { context = 0.699 }) })
+	check("fact: the warning starts at 70%", Model.fact(edge, "working", NOW) == "1 at 70% context", tostring(Model.fact(edge, "working", NOW)))
+	check("fact: no working agent over the warning gives none", Model.fact(list_of({ agent(1, "working", "working", NOW, { context = 0.3 }), agent(2, "working", "working", NOW, {}) }), "working", NOW) == nil)
+
+	check("fact: idle names its oldest", Model.fact(list, "idle", NOW) == "oldest 2d", tostring(Model.fact(list, "idle", NOW)))
+	check("fact: the idle age follows now", Model.fact(list, "idle", NOW - 172800 + 59) == "oldest now")
+	check("fact: no idle agent gives none", Model.fact(list_of({}), "idle", NOW) == nil)
+
+	check("fact: fleet counts parked and exited", Model.fact(list, "fleet", NOW) == "1 parked · 1 exited", tostring(Model.fact(list, "fleet", NOW)))
+	local parked = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}) })
+	check("fact: only parked", Model.fact(parked, "fleet", NOW) == "2 parked")
+	local exited = list_of({ agent(1, "fleet", "exited", NOW, {}) })
+	check("fact: only exited", Model.fact(exited, "fleet", NOW) == "1 exited")
+	local mixed = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}), agent(3, "fleet", "exited", NOW, {}) })
+	check("fact: two parked and one exited", Model.fact(mixed, "fleet", NOW) == "2 parked · 1 exited")
+	check("fact: an empty fleet gives none", Model.fact(list_of({}), "fleet", NOW) == nil)
+end
+
+-- width classes ----------------------------------------------------------------------
+
+do
+	check("width_class: empty and full", Model.width_class(0) == "ar-w-0" and Model.width_class(1) == "ar-w-100")
+	check("width_class: halves and quarters", Model.width_class(0.5) == "ar-w-50" and Model.width_class(0.25) == "ar-w-25" and Model.width_class(0.75) == "ar-w-75")
+	check("width_class: rounds to 5 %", Model.width_class(0.24) == "ar-w-25" and Model.width_class(0.26) == "ar-w-25" and Model.width_class(0.28) == "ar-w-30")
+	check("width_class: out of range and NaN clamp", Model.width_class(-1) == "ar-w-0" and Model.width_class(7) == "ar-w-100" and Model.width_class(0 / 0) == "ar-w-0")
+	local allowed: { [string]: boolean } = {}
+	for step = 0, 100, 5 do
+		allowed["ar-w-" .. step] = true
+	end
+	local all = true
+	for i = 0, 1000 do
+		all = all and allowed[Model.width_class(i / 1000)] == true
+	end
+	check("width_class: only the 21 base.css classes", all)
+end
+
+-- projects and colours -----------------------------------------------------------------
+
+local function names(projects: { Model.Project }): string
+	local out = {}
+	for _, p in projects do
+		table.insert(out, if p.name == "" then "(unknown)" else p.name)
+	end
+	return table.concat(out, ",")
+end
+
+do
+	local projects = Model.projects(sample.list, NOW)
+	check("projects: needs first by earliest deadline, then count, then name, unknown last", names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase,(unknown)", names(projects))
+	local by: { [string]: Model.Project } = {}
+	for _, p in projects do
+		by[p.name] = p
+	end
+	check("projects: the earliest needs deadline", by["ledger-app"].deadline == NOW - 600 and by["papyrus"].deadline == NOW + 60 and by["radar-kit"].deadline == nil and by["browser-kit"].deadline == nil)
+	local papyrus, radar_kit, browser_kit, homebase, ledger, unknown = by["papyrus"], by["radar-kit"], by["browser-kit"], by["homebase"], by["ledger-app"], by[""]
+	check("projects: lane counts", papyrus.needs == 1 and radar_kit.needs == 1 and radar_kit.working == 1 and browser_kit.working == 2 and homebase.idle == 2)
+	check("projects: care counts parked, exited and outdated agents", papyrus.care == 1 and papyrus.parked == 1 and homebase.care == 1 and homebase.outdated == 1 and unknown.care == 1 and ledger.care == 0)
+	check("projects: the unknown project has no directory and slate", by[""].cwd == nil and by[""].color == 7)
+	check("projects: a named project has a directory", by["ledger-app"].cwd == "/work/ledger-app")
+end
+
+do
+	local list = list_of({
+		agent(1, "idle", "idle", NOW, { project = "alpha" }),
+		agent(2, "idle", "idle", NOW, { project = "alpha" }),
+		agent(3, "idle", "idle", NOW, { project = "delta" }),
+		agent(4, "idle", "idle", NOW, { project = "delta" }),
+		agent(5, "idle", "idle", NOW, { project = "delta" }),
+		agent(6, "needs", "idle", NOW, { project = "beta", cache = { tone = "warm", deadline = NOW + 500, ttl = 600, seen = false } }),
+		agent(7, "needs", "idle", NOW, { project = "gamma", cache = { tone = "warm", deadline = NOW + 100, ttl = 600, seen = false } }),
+		agent(8, "needs", "idle", NOW, { project = "omega" }),
+		agent(9, "idle", "idle", NOW, { project = "" }),
+		agent(10, "idle", "idle", NOW, { project = "" }),
+		agent(11, "idle", "idle", NOW, { project = "" }),
+		agent(12, "needs", "idle", NOW, { project = "" }),
+		agent(13, "idle", "idle", NOW, { project = "zeta" }),
+		agent(14, "idle", "idle", NOW, { project = "Epsilon" }),
+		agent(15, "working", "working", NOW, { project = "gamma", cache = { tone = "warm", deadline = NOW + 5, ttl = 600, seen = false } }),
+	})
+	check("projects: deadline order, no deadline after those with one, counts, names, the unknown last whatever it holds", names(Model.projects(list, NOW)) == "gamma,beta,omega,delta,alpha,Epsilon,zeta,(unknown)", names(Model.projects(list, NOW)))
+	local gamma = Model.projects(list, NOW)[1]
+	check("projects: only a needs-you agent sets the deadline", gamma.name == "gamma" and gamma.deadline == NOW + 100)
+end
+
+do
+	local list = list_of({
+		agent(1, "idle", "idle", NOW, { project = "a", cwd = "/x" }),
+		agent(2, "idle", "idle", NOW, { project = "a", cwd = "/y" }),
+		agent(3, "idle", "idle", NOW, { project = "a", cwd = "/y" }),
+		agent(4, "idle", "idle", NOW, { project = "b", cwd = "/p" }),
+		agent(5, "idle", "idle", NOW, { project = "b", cwd = "/q" }),
+		agent(6, "idle", "idle", NOW, { project = "c", cwd = "" }),
+		agent(7, "fleet", "parked", NOW, { project = "d", cwd = "/d", omp = { outdated = true } }),
+		agent(8, "fleet", "exited", NOW, { project = "d", cwd = "/d" }),
+		agent(9, "idle", "idle", NOW, { project = "d", cwd = "/d", omp = { outdated = true } }),
+		agent(10, "idle", "idle", NOW, { project = "d", cwd = "/d" }),
+	})
+	local by: { [string]: Model.Project } = {}
+	for _, p in Model.projects(list, NOW) do
+		by[p.name] = p
+	end
+	check("projects: the most common directory wins", by["a"].cwd == "/y")
+	check("projects: a tie takes the first directory seen", by["b"].cwd == "/p")
+	check("projects: agents without a directory leave none", by["c"].cwd == nil)
+	check("projects: an agent counts once for care", by["d"].care == 3 and by["d"].outdated == 2 and by["d"].parked == 1, string.format("%d %d %d", by["d"].care, by["d"].outdated, by["d"].parked))
+end
+
+do
+	local stable, in_range, never_slate, seen = true, true, true, {}
+	local count = 0
+	for i = 1, 500 do
+		local name = "project-" .. i
+		local color = Model.color(name)
+		stable = stable and color == Model.color(name)
+		in_range = in_range and color >= 1 and color <= 8 and color == math.floor(color)
+		never_slate = never_slate and color ~= 7
+		if not seen[color] then
+			seen[color] = true
+			count += 1
+		end
+	end
+	check("color: stable for a name", stable)
+	check("color: always 1 to 8", in_range)
+	check("color: 7 is only for the unknown project", never_slate and Model.color("") == 7)
+	check("color: names spread over the seven colours", count == 7, tostring(count))
+	check("color: case does not change it", Model.color("Ledger-App") == Model.color("ledger-app"))
+end
+
+-- reason labels and can_send ------------------------------------------------------------
+
+do
+	local kinds: { { string } } = {
+		{ "dialog", "dialog" }, { "waiting", "waiting" }, { "failed", "failed" }, { "blocked", "blocked" }, { "asks", "asks" },
+		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "loop_stopped", "loop stopped" },
+	}
+	for _, pair in kinds do
+		local a = agent(1, "needs", "idle", NOW, { reason = { kind = pair[1], source = "rules" } })
+		check("reason_label: " .. pair[1], Model.reason_label(a) == pair[2], tostring(Model.reason_label(a)))
+	end
+	local plain = agent(1, "idle", "idle", NOW, {})
+	check("reason_label: no reason and no loop gives nil", Model.reason_label(plain) == nil)
+	local waiter = agent(2, "working", "idle", NOW, { loop = { partner = 3, partner_title = "Review the handoffs", holds = false, handoffs_hour = 4 } })
+	check("reason_label: a loop member that waits names its partner", Model.reason_label(waiter) == "waiting on Review the handoffs", tostring(Model.reason_label(waiter)))
+	local holder = agent(3, "working", "working", NOW, { loop = { partner = 2, partner_title = "x", holds = true, handoffs_hour = 4 } })
+	check("reason_label: a loop holder has no label", Model.reason_label(holder) == nil)
+	local stopped = agent(4, "needs", "idle", NOW, {
+		reason = { kind = "loop_stopped", source = "signal" },
+		loop = { partner = 5, partner_title = "x", holds = false, handoffs_hour = 4 },
+	})
+	check("reason_label: a stopped loop in the queue shows its reason", Model.reason_label(stopped) == "loop stopped")
+
+	local with_progress = agent(5, "needs", "idle", NOW, {
+		reason = { kind = "asks", source = "judge", open_todos = 4 },
+		progress = { done = 2, total = 6 },
+	})
+	check("reason_label: open to-dos with known progress", Model.reason_label(with_progress) == "asks · 4 of 6 to-dos open", tostring(Model.reason_label(with_progress)))
+	local no_progress = agent(6, "needs", "idle", NOW, { reason = { kind = "offers", source = "judge", open_todos = 2 } })
+	check("reason_label: open to-dos without progress", Model.reason_label(no_progress) == "offers · 2 to-dos open", tostring(Model.reason_label(no_progress)))
+	local one = agent(7, "needs", "idle", NOW, { reason = { kind = "done", source = "judge", open_todos = 1 } })
+	check("reason_label: one open to-do", Model.reason_label(one) == "done · 1 to-do open", tostring(Model.reason_label(one)))
+	local none = agent(8, "needs", "idle", NOW, { reason = { kind = "done", source = "judge", open_todos = 0 }, progress = { done = 3, total = 3 } })
+	check("reason_label: no open to-dos adds nothing", Model.reason_label(none) == "done")
+	local stale_progress = agent(9, "needs", "idle", NOW, { reason = { kind = "blocked", source = "judge", open_todos = 5 }, progress = { done = 0, total = 3 } })
+	check("reason_label: progress smaller than the open count is not used", Model.reason_label(stale_progress) == "blocked · 5 to-dos open", tostring(Model.reason_label(stale_progress)))
+end
+
+do
+	local states: { { any } } = {
+		{ "idle", true }, { "working", false }, { "waiting_input", false }, { "parked", false }, { "exited", false },
+	}
+	for _, case in states do
+		local a = agent(1, "idle", case[1] :: C.State, NOW, {})
+		check("can_send: " .. tostring(case[1]), Model.can_send(a) == case[2])
+	end
+	local queued = agent(2, "needs", "idle", NOW, { reason = { kind = "asks", source = "judge" } })
+	check("can_send: a finished turn in the queue takes a reply", Model.can_send(queued))
+end
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

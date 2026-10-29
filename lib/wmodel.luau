@@ -1,10 +1,17 @@
 --!strict
--- Window-side list builder (wave 1, Model slice). Turns one poll's agents and
--- facts into the schema-2 `List` and the window `Summary`
--- (lib/contracts.luau). Pure apart from its inputs, so tests/model.test.luau
--- covers it with plain `luau`; window.luau publishes the result.
+-- Window-side list builder. Turns one poll's agents and facts into the
+-- schema-2 `List` and the window `Summary` (lib/contracts.luau). Pure apart
+-- from its own per-pane memo, so tests/wmodel.test.luau covers it with plain
+-- `luau`; window.luau publishes the result.
+--
+-- It runs inside the window's 50 ms poll. Everything that costs string work
+-- (the title split, the plain last message, the cut progress, tool and dialog)
+-- is memoized per pane on the exact inputs, so an agent that did not change
+-- costs table reads only.
 
 local C = require("./contracts")
+local cache = require("../cache")
+local radar = require("../radar")
 
 local WModel = {}
 
@@ -12,37 +19,514 @@ export type Input = {
 	window: string, -- Contracts.window_name(cx:window_key())
 	gen: string, -- the window half's OWNER token
 	now: number,
-	agents: { any }, -- this window's radar.Agent rows (window.luau make_agent)
-	queue: { any }, -- radar.attention(agents, now)
+	-- This window's agents after `radar.pairs`, in roster order. Each carries
+	-- its cache facts, launch, latest and parked flag.
+	agents: { radar.Agent },
+	queue: { radar.Agent }, -- radar.attention(agents, now)
 	turns: C.Turns?, -- kv turns_v2 (host facts)
-	cache: { [number]: any }, -- cache.state(...) per pane
-	versions: { [number]: any }?, -- omp version per pane
 	latest: string?, -- the newest omp
-	parked: { any }?, -- the host's parked panes (radar.parked_panes)
 	others: { C.Other },
 	error: string?,
 	synced: number?,
 }
 
--- The list (rev and at are set by the publisher in window.luau).
-function WModel.build(input: Input): C.List
-	error("not built yet: WModel.build (wave 1, Model slice)")
-end
+local LIMIT = C.LIMIT
+local HOUR = 3600
+-- A judged reason belongs to the idle spell it began: its turn was written at
+-- most this many seconds before the spell began.
+local TURN_SLACK = 60
 
--- The semantic change key: no ages, no `at`, no `rev`; a new key means a write.
-function WModel.key(list: C.List): string
-	error("not built yet: WModel.key (wave 1, Model slice)")
-end
+-- What one pane's strings come to, valid while its inputs stay the same.
+type Derived = {
+	name: string,
+	project: string,
+	message: string?,
+	facts: C.TurnFacts?,
+	stamp: number, -- the build that last used it
+	title: string,
+	icon: string?,
+	tag: string?,
+	project_cut: string,
+	text: string?,
+	need: string?,
+	progress: C.Progress?,
+	tool: C.Tool?,
+	dialog: C.Dialog?,
+}
 
--- This window's summary for other windows' notes.
-function WModel.summary(list: C.List): C.Summary
-	error("not built yet: WModel.summary (wave 1, Model slice)")
-end
+local memo: { [number]: Derived } = {}
+local builds = 0
 
 -- Splits an omp session title into its icon glyph, its lowercase tag and the
 -- rest: "<icon> LEDGER: Review inbox" -> icon, "ledger", "Review inbox".
 function WModel.split_title(title: string): (string?, string?, string)
-	error("not built yet: WModel.split_title (wave 1, Model slice)")
+	local icon, tag, rest = radar.title_parts(title)
+	return icon, if tag ~= nil then string.lower(tag) else nil, rest
+end
+
+local function clip_opt(text: string?, max: number): string?
+	if text == nil then
+		return nil
+	end
+	return radar.clip(text, max)
+end
+
+local function cut_progress(progress: C.Progress): C.Progress
+	return {
+		phase = clip_opt(progress.phase, LIMIT.step),
+		phase_i = progress.phase_i,
+		phase_n = progress.phase_n,
+		done = progress.done,
+		total = progress.total,
+		current = clip_opt(progress.current, LIMIT.step),
+		unavailable = progress.unavailable,
+	}
+end
+
+local function cut_dialog(dialog: C.Dialog): C.Dialog
+	local options: { string } = {}
+	for i, option in dialog.options do
+		if i > LIMIT.options then
+			break
+		end
+		options[i] = radar.clip(option, LIMIT.option)
+	end
+	return { question = radar.clip(dialog.question, LIMIT.question), options = options }
+end
+
+local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
+	local icon, tag, title = WModel.split_title(agent.name)
+	local text: string? = nil
+	local message = agent.last_message
+	if message ~= nil and message ~= "" then
+		local plain = radar.clip(radar.plain(message), LIMIT.text)
+		if plain ~= "" then
+			text = plain
+		end
+	end
+	local need: string? = nil
+	local progress: C.Progress? = nil
+	local tool: C.Tool? = nil
+	local dialog: C.Dialog? = nil
+	if facts ~= nil then
+		if facts.reason ~= nil then
+			need = clip_opt(facts.reason.need, LIMIT.need)
+		end
+		if facts.progress ~= nil then
+			progress = cut_progress(facts.progress)
+		end
+		if facts.tool ~= nil then
+			tool = { name = radar.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+		end
+		if facts.dialog ~= nil then
+			dialog = cut_dialog(facts.dialog)
+		end
+	end
+	return {
+		name = agent.name,
+		project = agent.project,
+		message = message,
+		facts = facts,
+		stamp = builds,
+		title = radar.clip(title, LIMIT.title),
+		icon = icon,
+		tag = tag,
+		project_cut = radar.clip(agent.project, LIMIT.project),
+		text = text,
+		need = need,
+		progress = progress,
+		tool = tool,
+		dialog = dialog,
+	}
+end
+
+local function lane_of(agent: radar.Agent): C.Lane
+	if radar.needs_you(agent) then
+		return "needs"
+	elseif agent.state == "working" or agent.waiting_on ~= nil then
+		return "working"
+	elseif agent.parked == true or agent.state == "parked" or agent.state == "exited" then
+		return "fleet"
+	end
+	return "idle"
+end
+
+-- The contract's state; a state newer than this build knows counts as idle.
+local function state_of(state: string): C.State
+	if state == "working" then
+		return "working"
+	elseif state == "waiting_input" then
+		return "waiting_input"
+	elseif state == "exited" then
+		return "exited"
+	elseif state == "parked" then
+		return "parked"
+	end
+	return "idle"
+end
+
+-- The to-dos still open in the last progress, when any.
+local function open_todos(facts: C.TurnFacts?): number?
+	if facts == nil or facts.progress == nil then
+		return nil
+	end
+	local open = facts.progress.total - facts.progress.done
+	return if open > 0 then open else nil
+end
+
+-- Why a needs-you agent needs the user. The first that applies: it waits for
+-- input (a dialog when the transcript shows an open question), its turn
+-- failed, it handed work to a partner that never took it, the judged reason of
+-- this idle spell's turn, else a plain finished turn. A turn written long
+-- before the spell began is an older turn's, and its reason does not apply.
+local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, derived: Derived): C.Reason
+	if agent.state == "waiting_input" then
+		local asked = facts ~= nil and facts.dialog ~= nil
+		return { kind = if asked then "dialog" else "waiting", source = "signal" }
+	end
+	local open = open_todos(facts)
+	if agent.result == "failed" then
+		return { kind = "failed", source = "signal", open_todos = open }
+	elseif agent.loop_stopped then
+		return { kind = "loop_stopped", source = "signal", open_todos = open }
+	end
+	if facts ~= nil then
+		local judged = facts.reason
+		local written = facts.turn_at
+		if judged ~= nil and written ~= nil and written >= agent.since - TURN_SLACK then
+			return {
+				kind = judged.kind,
+				source = judged.source,
+				need = derived.need,
+				confidence = judged.confidence,
+				open_todos = open,
+			}
+		end
+	end
+	return { kind = "finished", source = "signal", open_todos = open }
+end
+
+local function cache_of(agent: radar.Agent, now: number, seen: boolean): C.Cache
+	local state = cache.state(agent.cache, now)
+	local tone: C.Tone = "unknown"
+	if state.state == "warm" then
+		tone = "warm"
+	elseif state.state == "expiring" then
+		tone = "expiring"
+	elseif state.state == "cold" then
+		tone = "cold"
+	end
+	local left: number? = state.left
+	if left ~= nil then
+		left = if tone == "cold" then 0 else math.max(0, left)
+	end
+	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, seen = seen }
+end
+
+-- How often an agent handed work to another pane in the last hour.
+local function handoffs_hour(agent: radar.Agent, now: number): number
+	local count = 0
+	local times = agent.handoffs
+	if times ~= nil then
+		for _, at in times do
+			if now - at <= HOUR then
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
+-- The loop an agent is in: the partner it waits on, the partner whose handoff
+-- stopped, or the newest waiter of an agent that holds the turn.
+local function loop_of(
+	agent: radar.Agent,
+	by_pane: { [number]: radar.Agent },
+	memos: { [number]: Derived },
+	waiter: { [number]: radar.Agent },
+	now: number
+): C.Loop?
+	local partner: number? = nil
+	local holds = false
+	if agent.waiting_on ~= nil then
+		partner = agent.waiting_on
+	elseif agent.loop_stopped == true and agent.handoff ~= nil then
+		partner = agent.handoff.to
+	elseif waiter[agent.pane] ~= nil then
+		partner = waiter[agent.pane].pane
+		holds = true
+	end
+	if partner == nil then
+		return nil
+	end
+	local other = by_pane[partner]
+	if other == nil then
+		return nil
+	end
+	return {
+		partner = partner,
+		partner_title = memos[partner].title,
+		holds = holds,
+		handoffs_hour = handoffs_hour(agent, now) + handoffs_hour(other, now),
+	}
+end
+
+-- The list (rev is set by the publisher in window.luau).
+function WModel.build(input: Input): C.List
+	local now = input.now
+	builds += 1
+	local panes = if input.turns ~= nil then input.turns.panes else nil
+
+	local queue_index: { [number]: number } = {}
+	for i, agent in input.queue do
+		queue_index[agent.pane] = i
+	end
+
+	local by_pane: { [number]: radar.Agent } = {}
+	local memos: { [number]: Derived } = {}
+	local waiter: { [number]: radar.Agent } = {}
+	for _, agent in input.agents do
+		by_pane[agent.pane] = agent
+		local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
+		local d = memo[agent.pane]
+		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message or d.facts ~= facts then
+			d = derive(agent, facts)
+			memo[agent.pane] = d
+		end
+		d.stamp = builds
+		memos[agent.pane] = d
+		local target = agent.waiting_on
+		if target ~= nil then
+			local best = waiter[target]
+			if best == nil or agent.since > best.since or (agent.since == best.since and agent.pane < best.pane) then
+				waiter[target] = agent
+			end
+		end
+	end
+	for pane, d in memo do
+		if d.stamp ~= builds then
+			memo[pane] = nil
+		end
+	end
+
+	local counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	local context_warm, context_hot = 0, 0
+	local outdated, restartable, parked, exited = 0, 0, 0, 0
+	local oldest_idle: number? = nil
+	local named: { [string]: boolean } = {}
+	local projects = 0
+	local agents: { C.Agent } = {}
+	for _, agent in input.agents do
+		local d = memos[agent.pane]
+		local facts = d.facts
+		local lane = lane_of(agent)
+		if lane == "needs" then
+			counts.needs += 1
+		elseif lane == "working" then
+			counts.working += 1
+		elseif lane == "fleet" then
+			counts.fleet += 1
+		else
+			counts.idle += 1
+		end
+		local seen = radar.seen(agent)
+		local row: C.Agent = {
+			pane = agent.pane,
+			lane = lane,
+			state = state_of(agent.state),
+			since = agent.since,
+			title = d.title,
+			icon = d.icon,
+			tag = d.tag,
+			project = d.project_cut,
+			cwd = agent.cwd,
+			session = agent.session,
+			model = agent.model,
+			text = d.text,
+			cache = cache_of(agent, now, seen),
+			progress = d.progress,
+			tool = d.tool,
+			queue = queue_index[agent.pane],
+			seen = seen,
+			dismissed = agent.dismissed == true,
+			alert = agent.alert,
+		}
+		if lane == "needs" then
+			row.reason = reason_of(agent, facts, d)
+		end
+		if agent.state == "waiting_input" then
+			row.dialog = d.dialog
+		end
+		local context = agent.context
+		if context ~= nil then
+			row.context = math.clamp(context.value, 0, 1)
+			if context.value >= C.THRESHOLD.context_bad then
+				context_hot += 1
+			elseif context.value >= C.THRESHOLD.context_warn then
+				context_warm += 1
+			end
+		end
+		local launch = agent.launch
+		local is_outdated = radar.outdated(agent)
+		if launch ~= nil then
+			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated }
+		end
+		if is_outdated then
+			outdated += 1
+			if row.state == "idle" and radar.restart_blocker(agent) == nil then
+				restartable += 1
+			end
+		end
+		row.loop = loop_of(agent, by_pane, memos, waiter, now)
+		if agent.parked == true or agent.state == "parked" then
+			parked += 1
+		end
+		if agent.state == "exited" then
+			exited += 1
+		end
+		if lane == "idle" then
+			local age = math.max(0, now - agent.since)
+			if oldest_idle == nil or age > oldest_idle then
+				oldest_idle = age
+			end
+		end
+		if not named[d.project_cut] then
+			named[d.project_cut] = true
+			projects += 1
+		end
+		table.insert(agents, row)
+	end
+
+	local next_cold: number? = nil
+	local head = input.queue[1]
+	if head ~= nil then
+		local state = cache.state(head.cache, now)
+		if (state.state == "warm" or state.state == "expiring") and state.left ~= nil and state.left > 0 then
+			next_cold = state.left
+		end
+	end
+
+	return {
+		schema = C.SCHEMA,
+		window = input.window,
+		gen = input.gen,
+		rev = 0,
+		at = now,
+		agents = agents,
+		facts = {
+			counts = counts,
+			next_cold_s = next_cold,
+			context_warm = context_warm,
+			context_hot = context_hot,
+			oldest_idle_s = oldest_idle,
+			outdated = outdated,
+			restartable = restartable,
+			latest = input.latest,
+			parked = parked,
+			exited = exited,
+			projects = projects,
+			others = input.others,
+			synced = input.synced,
+			error = input.error,
+		},
+	}
+end
+
+local function field(value: any): string
+	return if value == nil then "" else tostring(value)
+end
+
+-- The semantic change key: no ages, no `at`, no `rev`, nothing that moves with
+-- the clock alone (`left_s`, `next_cold_s`, `oldest_idle_s`, `synced`); a new
+-- key means a write.
+function WModel.key(list: C.List): string
+	local lines: { string } = {}
+	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
+	for _, agent in list.agents do
+		local parts: { string } = {
+			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title, field(agent.icon), field(agent.tag),
+			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert),
+			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
+		}
+		local reason = agent.reason
+		if reason ~= nil then
+			table.insert(parts, reason.kind)
+			table.insert(parts, reason.source)
+			table.insert(parts, field(reason.need))
+			table.insert(parts, field(reason.confidence))
+			table.insert(parts, field(reason.open_todos))
+		else
+			table.insert(parts, "\1")
+		end
+		local dialog = agent.dialog
+		if dialog ~= nil then
+			table.insert(parts, dialog.question .. "\1" .. table.concat(dialog.options, "\1"))
+		else
+			table.insert(parts, "")
+		end
+		local cached = agent.cache
+		if cached ~= nil then
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.seen) }, "\1"))
+		else
+			table.insert(parts, "")
+		end
+		local progress = agent.progress
+		if progress ~= nil then
+			table.insert(
+				parts,
+				table.concat({
+					field(progress.phase), field(progress.phase_i), field(progress.phase_n), field(progress.done),
+					field(progress.total), field(progress.current), field(progress.unavailable),
+				}, "\1")
+			)
+		else
+			table.insert(parts, "")
+		end
+		local tool = agent.tool
+		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
+		local loop = agent.loop
+		if loop ~= nil then
+			table.insert(parts, table.concat({ field(loop.partner), field(loop.holds), field(loop.handoffs_hour) }, "\1"))
+		else
+			table.insert(parts, "")
+		end
+		local omp = agent.omp
+		if omp ~= nil then
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated) }, "\1"))
+		else
+			table.insert(parts, "")
+		end
+		table.insert(lines, table.concat(parts, "\t"))
+	end
+	local facts = list.facts
+	local others: { string } = {}
+	for _, other in facts.others do
+		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
+	end
+	table.insert(
+		lines,
+		table.concat({
+			field(facts.counts.needs), field(facts.counts.working), field(facts.counts.idle), field(facts.counts.fleet),
+			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable),
+			field(facts.latest), field(facts.parked), field(facts.exited), field(facts.projects),
+			table.concat(others, ";"), field(facts.error),
+		}, "\t")
+	)
+	return table.concat(lines, "\n")
+end
+
+-- This window's summary for other windows' notes.
+function WModel.summary(list: C.List): C.Summary
+	return {
+		schema = list.schema,
+		window = list.window,
+		gen = list.gen,
+		at = list.at,
+		needs = list.facts.counts.needs,
+		working = list.facts.counts.working,
+		idle = list.facts.counts.idle,
+	}
 end
 
 return WModel

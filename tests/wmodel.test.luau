@@ -1,0 +1,457 @@
+--!strict
+-- Run with: luau tests/wmodel.test.luau
+local C = require("../lib/contracts")
+local WModel = require("../lib/wmodel")
+local radar = require("../radar")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local NOW = 200000
+
+local function mk(pane: number, state: string, since: number, extra: { [string]: any }?): radar.Agent
+	local a: radar.Agent = {
+		pane = pane, state = state, name = "Agent " .. pane, project = "", cwd = "/work/p" .. pane, since = since,
+		focused = false, alert = false,
+	}
+	for key, value in extra or {} do
+		(a :: any)[key] = value
+	end
+	return a
+end
+
+-- A finished turn: idle, and working before.
+local function finished(pane: number, since: number, extra: { [string]: any }?): radar.Agent
+	local fields: { [string]: any } = { from = "working" }
+	for key, value in extra or {} do
+		fields[key] = value
+	end
+	return mk(pane, "idle", since, fields)
+end
+
+local function tf(extra: { [string]: any }?): C.TurnFacts
+	local out: C.TurnFacts = { at = NOW }
+	for key, value in extra or {} do
+		(out :: any)[key] = value
+	end
+	return out
+end
+
+-- One poll: pairs, the queue, then the list.
+local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?, extra: { [string]: any }?, at: number?): C.List
+	local now = at or NOW
+	radar.pairs(agents, now)
+	local panes: { [string]: C.TurnFacts } = {}
+	for pane, f in facts or {} do
+		panes[tostring(pane)] = f
+	end
+	local input: WModel.Input = {
+		window = "main",
+		gen = "g1",
+		now = now,
+		agents = agents,
+		queue = radar.attention(agents, now),
+		turns = if facts ~= nil then { schema = C.SCHEMA, at = now, panes = panes } else nil,
+		latest = nil,
+		others = {},
+		error = nil,
+		synced = nil,
+	}
+	for key, value in extra or {} do
+		(input :: any)[key] = value
+	end
+	return WModel.build(input)
+end
+
+local function find(list: C.List, pane: number): C.Agent
+	for _, a in list.agents do
+		if a.pane == pane then
+			return a
+		end
+	end
+	error("no agent " .. pane)
+end
+
+local function length(text: string?): number
+	return if text == nil then 0 else (utf8.len(text) or #text)
+end
+
+local function reason_of(list: C.List, pane: number): C.Reason
+	return find(list, pane).reason :: C.Reason
+end
+
+-- Lanes are exclusive: every agent is in one, and the counts add up.
+do
+	local agents = {
+		finished(1, NOW - 100),
+		mk(2, "waiting_input", NOW - 100),
+		mk(3, "working", NOW - 100),
+		mk(4, "idle", NOW - 100),
+		finished(5, NOW - 100, { dismissed = true }),
+		mk(6, "parked", NOW - 100, { parked = true }),
+		mk(7, "exited", NOW - 100),
+		mk(8, "unknown", NOW - 100),
+		finished(9, NOW - 100, { handoff = { to = 3, at = NOW - 50 } }),
+		mk(10, "waiting_input", NOW - 100, { dismissed = true }),
+		mk(11, "waiting_input", NOW - 100, { parked = true }),
+	}
+	local list = build(agents)
+	local want = { [1] = "needs", [2] = "needs", [3] = "working", [4] = "idle", [5] = "idle", [6] = "fleet", [7] = "fleet", [8] = "idle", [9] = "working", [10] = "idle", [11] = "needs" }
+	local wrong: { string } = {}
+	for pane, lane in want do
+		local got = find(list, pane).lane
+		if got ~= lane then
+			table.insert(wrong, string.format("%d: %s, want %s", pane, got, lane))
+		end
+	end
+	check("each agent is in its lane", #wrong == 0, table.concat(wrong, "; "))
+	local counts = list.facts.counts
+	check("the lane counts add up to the agents", counts.needs + counts.working + counts.idle + counts.fleet == #agents and #list.agents == #agents)
+	check("the lane counts match the lanes", counts.needs == 3 and counts.working == 2 and counts.idle == 4 and counts.fleet == 2, string.format("%d %d %d %d", counts.needs, counts.working, counts.idle, counts.fleet))
+	check("an unknown state is idle", find(list, 8).state == "idle")
+	check("a member that waits keeps its own state", find(list, 9).state == "idle" and find(list, 9).queue == nil)
+	check("the list keeps the roster order", list.agents[1].pane == 1 and list.agents[11].pane == 11)
+	check("a built list has rev 0 and the poll's time", list.rev == 0 and list.at == NOW and list.schema == C.SCHEMA and list.window == "main" and list.gen == "g1")
+end
+
+-- A finished turn stays in needs whatever its reason (plan acceptance 16).
+do
+	local kinds: { C.ReasonKind } = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "loop_stopped" }
+	for _, kind in kinds do
+		local agents: { radar.Agent }
+		local facts: { [number]: C.TurnFacts } = {}
+		if kind == "dialog" then
+			agents = { mk(1, "waiting_input", NOW - 100) }
+			facts[1] = tf({ dialog = { question = "Push the tag?", options = { "yes", "no" } } })
+		elseif kind == "waiting" then
+			agents = { mk(1, "waiting_input", NOW - 100) }
+		elseif kind == "failed" then
+			agents = { finished(1, NOW - 100, { result = "failed" }) }
+		elseif kind == "loop_stopped" then
+			agents = {
+				finished(1, NOW - 9000, { handoff = { to = 2, at = NOW - 4000 } }),
+				finished(2, NOW - 9000, { handoff = { to = 1, at = NOW - 3000 } }),
+			}
+		elseif kind == "finished" then
+			agents = { finished(1, NOW - 100) }
+		else
+			agents = { finished(1, NOW - 100) }
+			facts[1] = tf({ turn_at = NOW - 100, reason = { kind = kind, source = "judge", need = "Which one?", confidence = 0.9 } })
+		end
+		local list = build(agents, facts)
+		local row = find(list, 1)
+		check(
+			"a " .. kind .. " agent is in needs and keeps its place in the queue",
+			row.lane == "needs" and row.queue ~= nil and row.reason ~= nil and row.reason.kind == kind,
+			string.format("lane %s, reason %s", row.lane, if row.reason then row.reason.kind else "none")
+		)
+	end
+	local list = build({ finished(1, NOW - 100) }, { [1] = tf({ turn_at = NOW - 100, reason = { kind = "asks", source = "judge", need = "Which one?", confidence = 0.9 } }) })
+	local reason = find(list, 1).reason :: C.Reason
+	check("a judged reason keeps its source, need and confidence", reason.source == "judge" and reason.need == "Which one?" and reason.confidence == 0.9)
+	check("only a needs agent has a reason", build({ mk(1, "working", NOW - 5), mk(2, "idle", NOW - 5) }).agents[1].reason == nil)
+end
+
+-- Reason precedence.
+do
+	local judged = { turn_at = NOW - 100, reason = { kind = "asks", source = "judge", need = "Which one?" } }
+	local asked = build({ mk(1, "waiting_input", NOW - 100, { result = "failed" }) }, { [1] = tf({ turn_at = NOW - 100, reason = judged.reason, dialog = { question = "Q?", options = {} } }) })
+	local row = find(asked, 1)
+	check("a dialog beats every other reason", row.reason ~= nil and row.reason.kind == "dialog" and row.reason.source == "signal")
+	check("a dialog carries its question", row.dialog ~= nil and row.dialog.question == "Q?")
+	local waiting = build({ mk(1, "waiting_input", NOW - 100, { result = "failed" }) }, { [1] = tf(judged) })
+	check("waiting for input beats a failed turn", reason_of(waiting, 1).kind == "waiting")
+
+	local crossed = {
+		finished(1, NOW - 9000, { handoff = { to = 2, at = NOW - 4000 }, result = "failed" }),
+		finished(2, NOW - 9000, { handoff = { to = 1, at = NOW - 3000 } }),
+	}
+	local list = build(crossed, { [1] = tf(judged), [2] = tf(judged) })
+	check("a failed turn beats loop_stopped", reason_of(list, 1).kind == "failed" and reason_of(list, 1).source == "signal")
+	check("loop_stopped beats a judged reason", reason_of(list, 2).kind == "loop_stopped" and reason_of(list, 2).source == "signal")
+	local plain = build({ finished(1, NOW - 100) }, { [1] = tf(judged) })
+	check("a judged reason beats finished", reason_of(plain, 1).kind == "asks")
+	check("a finished turn with no facts is finished", reason_of(build({ finished(1, NOW - 100) }, {}), 1).kind == "finished")
+	check("a finished turn with no turns at all is finished", reason_of(build({ finished(1, NOW - 100) }), 1).kind == "finished")
+end
+
+-- A reason belongs to the idle spell its turn began.
+do
+	local since = NOW - 1000
+	local function kind_at(turn_at: number?): string
+		local reason = { kind = "asks" :: C.ReasonKind, source = "judge" :: C.ReasonSource, need = "Which one?" }
+		local list = build({ finished(1, since) }, { [1] = tf({ turn_at = turn_at, reason = reason }) })
+		return reason_of(list, 1).kind
+	end
+	check("a reason from the spell's own turn applies", kind_at(since) == "asks")
+	check("a turn written a minute before the spell still applies", kind_at(since - 60) == "asks")
+	check("a reason from an older turn gives finished", kind_at(since - 61) == "finished", kind_at(since - 61))
+	check("a reason with no turn time gives finished", kind_at(nil) == "finished")
+	local list = build({ finished(1, since) }, { [1] = tf({ turn_at = since - 500, reason = { kind = "asks", source = "judge", need = "Which one?" } }) })
+	check("an older turn's need is not shown", reason_of(list, 1).need == nil)
+end
+
+-- Open to-dos.
+do
+	local function open(done: number, total: number, state: string?, extra: { [string]: any }?): number?
+		local row = if state == "waiting_input" then mk(1, "waiting_input", NOW - 100) else finished(1, NOW - 100, extra)
+		local list = build({ row }, { [1] = tf({ progress = { done = done, total = total } }) })
+		return reason_of(list, 1).open_todos
+	end
+	check("open to-dos are the total minus the done ones", open(2, 6) == 4)
+	check("no open to-dos gives none", open(6, 6) == nil and open(0, 0) == nil)
+	check("a failed turn shows its open to-dos", open(1, 3, nil, { result = "failed" }) == 2)
+	check("a question shows no open to-dos", open(1, 3, "waiting_input") == nil)
+end
+
+-- Limits.
+do
+	local long = string.rep("word ", 400)
+	local agents = {
+		finished(1, NOW - 100, {
+			name = "\u{f0453} LEDGER: " .. string.rep("x", 300),
+			project = string.rep("p", 100),
+			last_message = "## Heading\n**bold** `code` and [link](http://example.com)\n" .. long,
+		}),
+		finished(2, NOW - 100, { name = string.rep("A", 20) .. ": " .. long }),
+		mk(3, "waiting_input", NOW - 100, { name = "ASK: question" }),
+		finished(4, NOW - 100, { last_message = "" }),
+	}
+	local facts: { [number]: C.TurnFacts } = {
+		[1] = tf({
+			turn_at = NOW - 100,
+			reason = { kind = "asks", source = "judge", need = string.rep("need ", 100) },
+			progress = {
+				phase = string.rep("p", 300), phase_i = 1, phase_n = 2, done = 1, total = 3, current = string.rep("c", 300),
+				tasks = { { text = "a task", status = "pending" } },
+			},
+			tool = { name = string.rep("n", 300), target = string.rep("t", 300) },
+		}),
+		[3] = tf({ dialog = { question = string.rep("question ", 200), options = { "1", "2", "3", "4", "5", "6", "7", "8", string.rep("o", 200) } } }),
+	}
+	local list = build(agents, facts)
+	local one, two, three = find(list, 1), find(list, 2), find(list, 3)
+	check("a long title is cut", length(one.title) <= C.LIMIT.title and length(one.title) > C.LIMIT.title - 5, tostring(length(one.title)))
+	check("the title loses its icon and tag", one.icon == "\u{f0453}" and one.tag == "ledger" and string.sub(one.title, 1, 3) == "xxx")
+	check("a tag past the limit is no tag", two.tag == nil and length(two.title) <= C.LIMIT.title)
+	check("a long project is cut", length(one.project) <= C.LIMIT.project and length(one.project) > 0)
+	check("the last message is plain text cut to the limit", one.text ~= nil and length(one.text) == C.LIMIT.text and string.sub(one.text, 1, 31) == "Heading bold code and link word")
+	check("an empty message is no text", find(list, 4).text == nil)
+	check("a need sentence is cut", one.reason ~= nil and one.reason.need ~= nil and length(one.reason.need) <= C.LIMIT.need)
+	local progress = one.progress :: C.Progress
+	check("progress is cut and drops its tasks", length(progress.phase) <= C.LIMIT.step and length(progress.current) <= C.LIMIT.step and progress.tasks == nil and progress.done == 1 and progress.total == 3)
+	local tool = one.tool :: C.Tool
+	check("a tool is cut", length(tool.name) <= C.LIMIT.tool and length(tool.target) <= C.LIMIT.tool)
+	local dialog = three.dialog :: C.Dialog
+	check("a question is cut", length(dialog.question) <= C.LIMIT.question)
+	check("the options are cut in number and length", #dialog.options == C.LIMIT.options and length(dialog.options[1]) == 1)
+	local plain = build({ finished(1, NOW - 100) })
+	check("a short string is not changed", find(plain, 1).title == "Agent 1" and find(plain, 1).text == nil)
+	local many = { "1", "2", "3", "4", "5", "6", "7", "8" }
+	local capped = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Q", options = many } }) })
+	check("the options stop at the limit", #(find(capped, 1).dialog :: C.Dialog).options == C.LIMIT.options and (find(capped, 1).dialog :: C.Dialog).options[C.LIMIT.options] == "6")
+end
+
+-- Memo: a changed message shows at once; an unchanged one gives the same text.
+do
+	local a = finished(1, NOW - 100, { last_message = "First **message**" })
+	local first = build({ a })
+	check("the plain last message", find(first, 1).text == "First message")
+	local again = build({ a })
+	check("an unchanged message gives the same text", find(again, 1).text == "First message")
+	a.last_message = "Second message"
+	check("a new message gives new text", find(build({ a }), 1).text == "Second message")
+	a.name = "SHIP: Ship it"
+	local renamed = find(build({ a }), 1)
+	check("a new title splits again", renamed.tag == "ship" and renamed.title == "Ship it")
+	local gone = build({ mk(2, "idle", NOW) })
+	local back = build({ finished(1, NOW - 100, { last_message = "Third" }) })
+	check("a pane that left the list comes back fresh", gone.agents[1].pane == 2 and find(back, 1).text == "Third" and find(back, 1).tag == nil)
+	local facts_a = build({ finished(1, NOW - 100) }, { [1] = tf({ tool = { name = "bash", target = "ls" } }) })
+	local facts_b = build({ finished(1, NOW - 100) }, { [1] = tf({ tool = { name = "edit", target = "x" } }) })
+	check("new facts replace the old ones", (find(facts_a, 1).tool :: C.Tool).name == "bash" and (find(facts_b, 1).tool :: C.Tool).name == "edit")
+end
+
+-- The title split.
+do
+	local icon, tag, rest = WModel.split_title("\u{f0453} RELOAD: Improve Agent Radar")
+	check("split_title gives the icon, the lowercase tag and the rest", icon == "\u{f0453}" and tag == "reload" and rest == "Improve Agent Radar")
+	local i2, t2, r2 = WModel.split_title("note: text")
+	check("split_title leaves a lowercase prefix", i2 == nil and t2 == nil and r2 == "note: text")
+end
+
+-- Cache, context, omp, seen, queue.
+do
+	local function facts(last: number, ttl: number): any
+		return { last = last, ttl = ttl, source = "rule" }
+	end
+	local agents = {
+		finished(1, NOW - 100, { cache = facts(NOW - 100, 300), context = { value = 0.5 } }),
+		finished(2, NOW - 100, { cache = facts(NOW - 270, 300), focused = true, looked = true }),
+		finished(3, NOW - 100, { cache = facts(NOW - 1000, 300), alert = true }),
+		finished(4, NOW - 100),
+		mk(5, "working", NOW - 100, { context = { value = 1.4 }, launch = { pid = 5, version = "18.1.0", argv = {}, cwd = "/w", file = "/s/5.jsonl" }, latest = "18.2.0" }),
+	}
+	local list = build(agents)
+	local warm, expiring, cold, unknown = find(list, 1), find(list, 2), find(list, 3), find(list, 4)
+	local c1 = warm.cache :: C.Cache
+	check("a warm cache", c1.tone == "warm" and c1.left_s == 200 and c1.deadline == NOW + 200 and c1.ttl == 300 and c1.seen == false)
+	local c2 = expiring.cache :: C.Cache
+	check("an expiring cache", c2.tone == "expiring" and c2.left_s == 30 and c2.deadline == NOW + 30)
+	local c3 = cold.cache :: C.Cache
+	check("a cold cache has nothing left", c3.tone == "cold" and c3.left_s == 0 and c3.deadline == NOW - 700)
+	local c4 = unknown.cache :: C.Cache
+	check("an unknown cache has no clock", c4.tone == "unknown" and c4.left_s == nil and c4.deadline == nil and c4.ttl == nil)
+	check("seen follows the agent and its cache", expiring.seen == true and c2.seen == true and warm.seen == false and cold.seen == false)
+	check("the alert is copied", cold.alert == true and warm.alert == false and warm.dismissed == false)
+	check("context is a fraction from 0 to 1", warm.context == 0.5 and find(list, 5).context == 1 and unknown.context == nil)
+	local omp = find(list, 5).omp :: C.Omp
+	check("omp version, newest and outdated", omp.version == "18.1.0" and omp.latest == "18.2.0" and omp.outdated == true)
+	check("an agent with no launch has no omp", warm.omp == nil)
+	check("the queue is the place in radar.attention", expiring.queue == 1 and warm.queue == 2 and unknown.queue ~= nil and find(list, 5).queue == nil)
+end
+
+-- Loops.
+do
+	local function titled(title: string, extra: { [string]: any }?): { [string]: any }
+		local fields: { [string]: any } = { name = title }
+		for key, value in extra or {} do
+			fields[key] = value
+		end
+		return fields
+	end
+	local waiter = finished(1, NOW - 500, titled("\u{f0453} PILOT: Drive the tests", { handoff = { to = 2, at = NOW - 30 }, handoffs = { NOW - 5000, NOW - 30 } }))
+	local holder = mk(2, "working", NOW - 600, titled("Review the handoffs", { handoffs = { NOW - 100 } }))
+	local alone = mk(3, "working", NOW - 600)
+	local list = build({ waiter, holder, alone })
+	local w, h = find(list, 1), find(list, 2)
+	check("an agent that waits is in the working lane under its partner", w.lane == "working" and w.queue == nil)
+	local wl = w.loop :: C.Loop
+	check("the waiting member names its partner", wl.partner == 2 and wl.partner_title == "Review the handoffs" and wl.holds == false)
+	local hl = h.loop :: C.Loop
+	check("the member that holds the turn names the waiter", hl.partner == 1 and hl.partner_title == "Drive the tests" and hl.holds == true)
+	check("handoffs in the last hour count both members", wl.handoffs_hour == 2 and hl.handoffs_hour == 2, tostring(wl.handoffs_hour))
+	check("an agent in no loop has none", find(list, 3).loop == nil)
+
+	local first = finished(1, NOW - 500, { handoff = { to = 3, at = NOW - 400 } })
+	local second = finished(2, NOW - 100, { handoff = { to = 3, at = NOW - 60 } })
+	local target = mk(3, "working", NOW - 600)
+	local two = build({ first, second, target })
+	check("the holder names its newest waiter", (find(two, 3).loop :: C.Loop).partner == 2 and (find(two, 3).loop :: C.Loop).holds == true)
+	check("both waiters name the holder", (find(two, 1).loop :: C.Loop).partner == 3 and (find(two, 2).loop :: C.Loop).partner == 3)
+
+	local mutual = build({
+		finished(1, NOW - 500, { handoff = { to = 2, at = NOW - 60 } }),
+		finished(2, NOW - 500, { handoff = { to = 1, at = NOW - 30 } }),
+	})
+	check("two members that wait on each other both wait", (find(mutual, 1).loop :: C.Loop).holds == false and (find(mutual, 2).loop :: C.Loop).holds == false and find(mutual, 1).lane == "working" and find(mutual, 2).lane == "working")
+
+	local stopped = build({
+		finished(1, NOW - 9000, { name = "First one", handoff = { to = 2, at = NOW - 4000 }, handoffs = { NOW - 100, NOW - 200, NOW - 4000 } }),
+		finished(2, NOW - 9000, { name = "Second one", handoff = { to = 1, at = NOW - 3000 }, handoffs = { NOW - 50 } }),
+	})
+	local s1 = stopped.agents[1]
+	local sl = s1.loop :: C.Loop
+	check("a loop_stopped agent is in needs with its handoff's partner", s1.lane == "needs" and sl.partner == 2 and sl.partner_title == "Second one" and sl.holds == false)
+	check("a loop_stopped agent counts both members' handoffs", sl.handoffs_hour == 3, tostring(sl.handoffs_hour))
+	check("a loop_stopped agent has the loop_stopped reason", (s1.reason :: C.Reason).kind == "loop_stopped")
+	check("the waiting lane has no loop_stopped agent", stopped.facts.counts.needs == 2 and stopped.facts.counts.working == 0)
+	local far = build({ finished(1, NOW - 100, { handoff = { to = 2, at = NOW - 50 } }) })
+	check("a handoff to a pane outside the list is no loop", find(far, 1).loop == nil and find(far, 1).lane == "needs")
+end
+
+-- Facts.
+do
+	local function launch(version: string): radar.Launch
+		return { pid = 1, version = version, argv = {}, cwd = "/w", file = "/s/1.jsonl" }
+	end
+	local agents = {
+		finished(1, NOW - 100, { project = "ledger", context = { value = 0.72 }, launch = launch("18.1.0"), latest = "18.2.0", cache = { last = NOW - 100, ttl = 300, source = "rule" } }),
+		mk(2, "working", NOW - 100, { project = "ledger", context = { value = 0.9 }, launch = launch("18.1.0"), latest = "18.2.0" }),
+		mk(3, "idle", NOW - 5000, { project = "", context = { value = 0.5 } }),
+		mk(4, "parked", NOW - 100, { project = "", parked = true }),
+		mk(5, "exited", NOW - 100, { project = "radar" }),
+		mk(6, "idle", NOW - 700, { project = "radar", launch = launch("18.2.0"), latest = "18.2.0" }),
+	}
+	local others: { C.Other } = { { window = "2", needs = 1, working = 0, idle = 2, bar = false } }
+	local list = build(agents, nil, { latest = "18.2.0", others = others, synced = NOW - 3, error = "listing failed" })
+	local facts = list.facts
+	check("the counts per lane", facts.counts.needs == 1 and facts.counts.working == 1 and facts.counts.idle == 2 and facts.counts.fleet == 2)
+	check("next_cold_s is the queue head's time left", facts.next_cold_s == 200, tostring(facts.next_cold_s))
+	check("context agents by threshold", facts.context_warm == 1 and facts.context_hot == 1)
+	check("the oldest idle agent's age", facts.oldest_idle_s == 5000, tostring(facts.oldest_idle_s))
+	check("older omp and restartable", facts.outdated == 2 and facts.restartable == 1, string.format("%d %d", facts.outdated, facts.restartable))
+	check("the newest omp", facts.latest == "18.2.0")
+	check("parked and exited", facts.parked == 1 and facts.exited == 1)
+	check("distinct projects count the unknown project once", facts.projects == 3, tostring(facts.projects))
+	check("the other window, the sync time and the error pass through", facts.others == others and facts.synced == NOW - 3 and facts.error == "listing failed")
+
+	local cold = build({ finished(1, NOW - 100, { cache = { last = NOW - 1000, ttl = 300, source = "rule" } }) })
+	check("a cold queue head has no next_cold_s", cold.facts.next_cold_s == nil)
+	local none = build({ mk(1, "working", NOW - 5) })
+	check("no queue has no next_cold_s and no idle age", none.facts.next_cold_s == nil and none.facts.oldest_idle_s == nil and none.facts.projects == 1)
+	local empty = build({})
+	check("an empty list is a valid list", #empty.agents == 0 and empty.facts.counts.needs == 0 and empty.facts.projects == 0)
+end
+
+-- The key: semantic changes only.
+do
+	local function scene(shift: number, change: string?): C.List
+		local at = NOW + shift
+		local cached = { last = NOW - 100, ttl = 300, source = "rule" }
+		local reason: C.Reason = { kind = if change == "reason" then "offers" else "asks", source = "judge", need = "Which one?" }
+		local agents = {
+			finished(1, if change == "since" then NOW - 90 else NOW - 100, {
+				cache = cached,
+				focused = change == "seen",
+				looked = change == "seen",
+				context = { value = if change == "context" then 0.8 else 0.5 },
+			}),
+			mk(2, "working", NOW - 50, { cache = cached }),
+			mk(3, "idle", NOW - 5000),
+		}
+		return build(agents, { [1] = tf({ turn_at = NOW - 100, reason = reason, progress = { done = if change == "progress" then 3 else 2, total = 6 } }) }, { synced = at - shift }, at)
+	end
+	local base = WModel.key(scene(0))
+	local later = scene(30)
+	check("the key ignores the clock", WModel.key(later) == base)
+	check("the clock does move the list's own fields", later.at == NOW + 30 and (later.agents[1].cache :: C.Cache).left_s == 170 and later.facts.next_cold_s == 170 and later.facts.oldest_idle_s == 5030)
+	check("the key ignores the sync time", WModel.key(build({ mk(1, "idle", NOW) }, nil, { synced = NOW })) == WModel.key(build({ mk(1, "idle", NOW) }, nil, { synced = NOW + 20 })))
+	check("the key changes on a tone change", WModel.key(scene(150)) ~= base)
+	check("the key is steady inside a tone", WModel.key(scene(100)) == base)
+	check("the key changes on a new reason", WModel.key(scene(0, "reason")) ~= base)
+	check("the key changes on a new spell", WModel.key(scene(0, "since")) ~= base)
+	check("the key changes when the agent is seen", WModel.key(scene(0, "seen")) ~= base)
+	check("the key changes on new progress", WModel.key(scene(0, "progress")) ~= base)
+	check("the key changes on a new context percentage", WModel.key(scene(0, "context")) ~= base)
+	local queued = build({ finished(1, NOW - 100) })
+	local with_text = build({ finished(1, NOW - 100, { last_message = "changed" }) })
+	check("the key changes on a new message", WModel.key(queued) ~= WModel.key(with_text))
+	local dialog_a = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Q?", options = { "a" } } }) })
+	local dialog_b = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Q?", options = { "b" } } }) })
+	check("the key changes on a new dialog", WModel.key(dialog_a) ~= WModel.key(dialog_b))
+	local loop_a = build({ finished(1, NOW - 100, { handoff = { to = 2, at = NOW - 30 } }), mk(2, "working", NOW - 100) })
+	local loop_b = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100) })
+	check("the key changes when a loop forms", WModel.key(loop_a) ~= WModel.key(loop_b))
+	local err_a = build({ finished(1, NOW - 100) }, nil, { error = "x" })
+	check("the key changes on an error", WModel.key(err_a) ~= WModel.key(queued))
+end
+
+-- The summary.
+do
+	local list = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100), mk(3, "working", NOW - 100), mk(4, "idle", NOW - 100), mk(5, "exited", NOW - 100) })
+	local summary = WModel.summary(list)
+	check("the summary has the window's counts", summary.schema == C.SCHEMA and summary.window == "main" and summary.gen == "g1" and summary.at == NOW and summary.needs == 1 and summary.working == 2 and summary.idle == 1)
+end
+
+if failures > 0 then
+	error(string.format("%d check(s) failed", failures))
+end
+print("all checks passed")

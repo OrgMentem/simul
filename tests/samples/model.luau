@@ -60,18 +60,18 @@ local list: C.List = {
 		},
 		{
 			pane = 106, lane = "working", state = "working", since = now - 1500,
-			title = "Support page URLs", icon = nil, tag = "passwd", project = "browser-kit", cwd = "/work/browser-kit",
+			title = "Parse the export files", icon = nil, tag = "vault", project = "browser-kit", cwd = "/work/browser-kit",
 			session = 9, model = "Opus 5.5",
 			progress = { phase = "tests", phase_i = 1, phase_n = 1, done = 3, total = 5, current = "Run the test suite" },
-			tool = { name = "bash", target = "pytest tests/test_urls.py" },
+			tool = { name = "bash", target = "pytest tests/test_export.py" },
 			loop = { partner = 107, partner_title = "Review the handoffs", holds = true, handoffs_hour = 6 },
 			context = 0.72, seen = false, dismissed = false, alert = false,
 		},
 		{
 			pane = 107, lane = "working", state = "idle", since = now - 90,
-			title = "Review the handoffs", icon = nil, tag = "touch", project = "browser-kit", cwd = "/work/browser-kit",
-			session = 9, model = "Opus 5.5", text = "Round 7 is ready for your review.",
-			loop = { partner = 106, partner_title = "Support page URLs", holds = false, handoffs_hour = 6 },
+			title = "Review the handoffs", icon = nil, tag = "pilot", project = "browser-kit", cwd = "/work/browser-kit",
+			session = 9, model = "Opus 5.5", text = "The second pass is ready for your review.",
+			loop = { partner = 106, partner_title = "Parse the export files", holds = false, handoffs_hour = 6 },
 			context = 0.31, seen = false, dismissed = false, alert = false,
 		},
 		{

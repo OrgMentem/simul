@@ -1,0 +1,133 @@
+--!strict
+-- A fake of `tern.ui` for view tests. Builders return the TSP wire shape
+-- `{ k = kind, p = props, c = children }` (`el` puts its tag in `p.tag`), and
+-- the finders below search the tree. Install it with
+-- `require("../lib/ui").use(Fake.ui)` before a view renders.
+
+local Fake = {}
+
+export type Node = { k: string, p: { [string]: any }, c: { Node }? }
+
+local function make(kind: string, props: { [string]: any }?, children: { any }?): Node
+	return { k = kind, p = props or {}, c = children }
+end
+
+Fake.ui = {
+	el = function(tag: string, props: { [string]: any }?, children: { any }?): Node
+		local p = table.clone(props or {})
+		p.tag = tag
+		return make("el", p, children)
+	end,
+	node = function(kind: string, props: { [string]: any }?, children: { any }?): Node
+		return make(kind, props, children)
+	end,
+	md = function(text: string): Node
+		return make("md", { text = text })
+	end,
+}
+
+-- Calls `fn(node, parents)` for every node, depth first.
+function Fake.walk(root: any, fn: (Node, { Node }) -> ())
+	local function go(node: any, parents: { Node })
+		if type(node) ~= "table" or type(node.k) ~= "string" then
+			return
+		end
+		fn(node, parents)
+		local below = table.clone(parents)
+		table.insert(below, node)
+		for _, child in node.c or {} do
+			go(child, below)
+		end
+	end
+	go(root, {})
+end
+
+function Fake.all(root: any, pred: (Node) -> boolean): { Node }
+	local out = {}
+	Fake.walk(root, function(node)
+		if pred(node) then
+			table.insert(out, node)
+		end
+	end)
+	return out
+end
+
+function Fake.find(root: any, pred: (Node) -> boolean): Node?
+	return Fake.all(root, pred)[1]
+end
+
+-- Whether a node's class list holds `class` as a whole word.
+function Fake.has_class(node: Node, class: string): boolean
+	local list = node.p.class
+	if type(list) ~= "string" then
+		return false
+	end
+	for word in string.gmatch(list, "%S+") do
+		if word == class then
+			return true
+		end
+	end
+	return false
+end
+
+function Fake.by_class(root: any, class: string): { Node }
+	return Fake.all(root, function(node)
+		return Fake.has_class(node, class)
+	end)
+end
+
+function Fake.by_key(root: any, key: string): Node?
+	return Fake.find(root, function(node)
+		return node.p.key == key
+	end)
+end
+
+-- The node at a dotted key path such as "main.app.body.lanes.a.needs.body.a101"
+-- (the same form `cx:frame` reveal takes; the first segment is the root's key).
+function Fake.path(root: any, dotted: string): Node?
+	local node: any = root
+	local first = true
+	for segment in string.gmatch(dotted, "[^%.]+") do
+		if first then
+			first = false
+			if node.p.key ~= segment then
+				return nil
+			end
+		else
+			local found = nil
+			for _, child in node.c or {} do
+				if type(child) == "table" and child.p and child.p.key == segment then
+					found = child
+					break
+				end
+			end
+			if found == nil then
+				return nil
+			end
+			node = found
+		end
+	end
+	return node
+end
+
+-- Every text the node and its children show, in order, joined by spaces.
+function Fake.text(root: any): string
+	local parts = {}
+	Fake.walk(root, function(node)
+		local p = node.p
+		if type(p.text) == "string" and p.text ~= "" and node.k ~= "md" then
+			table.insert(parts, p.text)
+		elseif node.k == "md" and type(p.text) == "string" then
+			table.insert(parts, p.text)
+		end
+	end)
+	return table.concat(parts, " ")
+end
+
+-- The click act of a node, if any.
+function Fake.act(node: Node): string?
+	local actions = node.p.actions
+	return if type(actions) == "table" then actions.click else nil
+end
+
+return Fake

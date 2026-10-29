@@ -151,7 +151,9 @@ Contracts.JUDGE = {
 
 export type Lane = "needs" | "working" | "idle" | "fleet"
 export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
-export type ReasonKind = "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "loop_stopped"
+-- `finished`: a finished turn whose reason is not known yet (no judge or rules
+-- answer for this turn so far); the card shows the plain label.
+export type ReasonKind = "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "loop_stopped"
 export type ReasonSource = "signal" | "judge" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
@@ -317,9 +319,11 @@ export type Acks = { schema: number, window: string, gen: string, acks: { [strin
 export type TurnFacts = {
 	at: number,
 	turn: string?, -- id of the last finished turn (its last assistant message)
+	turn_at: number?, -- epoch s that message was written; a reason applies to the idle spell it began
 	progress: Progress?,
 	tool: Tool?,
 	handoff: { to: number, at: number }?, -- the last `tern run|send <pane>` of the current turn
+	handoffs: { number }?, -- epoch s of this pane's handoffs in the last hour, newest last, at most 60
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
 	dialog: Dialog?,
 	reason: Reason?, -- the judged (or rules) reason of `turn`
@@ -334,12 +338,14 @@ export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boole
 export type DraftState = "draft" | Status
 export type Draft = {
 	pane: number,
-	identity: Identity,
+	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
 	id: string?, -- the send action's id once sent
 	state: DraftState,
 	detail: string?,
 	at: number,
+	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
+	quick_i: number?, -- the quick reply that ⇥ last put in the draft
 }
 export type Ui = {
 	view: View,
@@ -349,7 +355,9 @@ export type Ui = {
 	editing: number?, -- the pane whose editor has the focus
 	drafts: { [string]: Draft }, -- by pane
 	sheet: Sheet?,
-	full: { pane: number, id: string, text: string? }?,
+	full: { pane: number, id: string, text: string? }?, -- a pending or answered full-text request
+	unfolded: { [string]: boolean }?, -- project boxes opened on the phone (CSS folds the rest there)
+	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)
 }
@@ -365,8 +373,21 @@ export type Settings = {
 
 Contracts.QUICK = { "continue", "yes, go ahead", "explain more", "stop here" }
 
+-- What the open card shows beyond the list (the block fills it for `ui.open`):
+-- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
+-- and the last tool calls. `unavailable`: the text could not be read.
+export type Detail = {
+	pane: number,
+	text: string?,
+	cut: boolean,
+	unavailable: boolean,
+	pending: boolean, -- a full-text request is on its way to the home window
+	tasks: { { text: string, status: string } }?,
+	tools: { Tool }?,
+}
+
 -- The context every view module receives.
-export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, stale: boolean }
+export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, stale: boolean, detail: Detail? }
 
 -- Node paths ------------------------------------------------------------------
 

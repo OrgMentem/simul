@@ -1,19 +1,104 @@
 #!/bin/bash
-# Isolated Agent Radar with synthetic agents; no omp, transcript or service calls.
+# Isolated Agent Radar with synthetic agents; no omp, transcript, network or
+# keychain call. The fixture (prototype/fixture.luau) lists the agents.
+#
+#   start             open the sandbox `radar-play` in the baseline scenario; Enter closes it
+#   scenario NAME     switch the open sandbox to a scenario
+#   perf              start in the perf scenario with transcripts that grow (below)
+#   sync              load the current files into the open sandbox
+#   stop              close the sandbox
+#
+# Scenarios: baseline (20 agents), empty, calm (all clear), busy3, busy6 (3 and 6
+# agents that need you), error (a listing error), noquestion (the question
+# cannot be read), otherwindow (a second window holds the bar), huge (a final
+# message over 64 KiB) and perf.
+#
+# perf copies the synthetic transcripts of prototype/transcripts/ to a temporary
+# folder (AGENT_RADAR_FIXTURE_DIR, default a new folder under /tmp), appends a
+# to-do result or tool call to one of them every 0.5 s (prototype/feed), and stops
+# the feeder when it ends.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 NAME=radar-play
 export AGENT_RADAR_FIXTURE=1
+# The scenario names of fixture.SCENARIOS; each is the palette command `fixture-<name>`.
+SCENARIOS="baseline empty calm busy3 busy6 error noquestion otherwindow huge perf"
+# The panes of the fixture's perf scenario (fixture.files()), and the working agent whose
+# transcript the feeder grows.
+FIRST_PANE=9001
+LAST_PANE=9020
+FEED_PANE=9007
 t() { "$SB" --plugin "$here" "$NAME" "$@"; }
+usage() {
+  echo 'Usage: prototype/run [start|sync|stop|scenario NAME|perf]' >&2
+  echo "Scenarios: $SCENARIOS" >&2
+  exit 2
+}
+scenario() {
+  t ctl plugins run "plugin.agent-radar.fixture-$1"
+}
+
 case ${1:-start} in
   stop) t stop; exit ;;
   sync) t sync; exit ;;
+  scenario)
+    [ $# -eq 2 ] || usage
+    case " $SCENARIOS " in
+      *" $2 "*) ;;
+      *) usage ;;
+    esac
+    scenario "$2"
+    exit ;;
+  perf) ;;
   start) ;;
-  *) echo 'Usage: prototype/run [start|sync|stop]' >&2; exit 2 ;;
+  *) usage ;;
 esac
-trap 't stop >/dev/null 2>&1 || true' EXIT
+
+feeder=""
+dir=""
+made=0
+cleanup() {
+  [ -z "$feeder" ] || kill "$feeder" 2>/dev/null || true
+  t stop >/dev/null 2>&1 || true
+  if [ "$made" -eq 1 ]; then
+    rm -rf "$dir"
+  elif [ -n "$dir" ]; then
+    rm -f "$dir"/agent-*.jsonl
+  fi
+}
+trap cleanup EXIT
 trap 'exit 130' INT TERM
-t start
-echo 'Synthetic roster only. Press Enter to close the sandbox.'
+
+if [ "${1:-start}" = perf ]; then
+  dir=${AGENT_RADAR_FIXTURE_DIR:-}
+  if [ -z "$dir" ]; then
+    dir=$(mktemp -d /tmp/agent-radar-perf.XXXXXX)
+    made=1
+  else
+    case $dir in
+      /tmp/*..* | /tmp/..*) echo "AGENT_RADAR_FIXTURE_DIR must be a plain folder under /tmp" >&2; dir=""; exit 2 ;;
+      /tmp/?*) mkdir -p "$dir" ;;
+      *) echo "AGENT_RADAR_FIXTURE_DIR must be a folder under /tmp" >&2; dir=""; exit 2 ;;
+    esac
+  fi
+  templates=("$here"/prototype/transcripts/*.jsonl)
+  i=0
+  for pane in $(seq "$FIRST_PANE" "$LAST_PANE"); do
+    cp "${templates[i % ${#templates[@]}]}" "$dir/agent-$pane.jsonl"
+    i=$((i + 1))
+  done
+  "$here/prototype/feed" "$dir" "$FEED_PANE" &
+  feeder=$!
+  export AGENT_RADAR_FIXTURE_DIR=$dir
+  export AGENT_RADAR_FIXTURE_SCENARIO=perf
+  t start
+  # A window that was already open keeps the scenario in its kv.
+  scenario perf || true
+  echo "Perf scenario: 20 synthetic agents; transcripts in $dir; the feeder grows agent-$FEED_PANE.jsonl."
+else
+  t start
+fi
+echo "Synthetic roster only. Scenarios: prototype/run scenario NAME, one of: $SCENARIOS"
+echo 'Press Enter to close the sandbox.'
 read -r _

@@ -4,6 +4,7 @@
 -- reports and acts on the answers.
 
 local cache = require("./cache")
+local Contracts = require("./lib/contracts")
 
 local radar = {}
 
@@ -49,6 +50,26 @@ export type Agent = {
 	latest: string?,
 	-- True for a parked agent's pane: its row brings the pane back to a tab.
 	parked: boolean?,
+	-- The `agent_finished` result of its last finished turn ("done", "failed",
+	-- "exited" or "closed"). The window records it on the state spell
+	-- (`radar.finish`); it stays while the agent is idle or exited and is gone
+	-- once the agent works or waits for input again.
+	result: string?,
+	-- The last `tern run|send <pane>` of this agent's current turn, from the
+	-- host's transcript facts (`turns_v2`): the pane it handed work to and when.
+	handoff: { to: number, at: number }?,
+	-- When this agent handed work to any pane in the last hour (epoch s, newest
+	-- last), from the same facts.
+	handoffs: { number }?,
+	-- NAME of the "[NAME session]" prefix of its last prompt: the title tag of
+	-- the agent that drove it, for a driver whose own transcript shows no handoff.
+	prompt_from: string?,
+	-- Set by `radar.pairs` on every poll: the pane of a live agent that holds
+	-- the turn while this one waits for it. A waiting agent is not in the queue.
+	waiting_on: number?,
+	-- Set by `radar.pairs`: this agent handed work to a partner that never took
+	-- it, or both stopped handing work back; a finished turn in the queue.
+	loop_stopped: boolean?,
 }
 
 -- How an omp agent runs, from `tern process` on its pane: what the host half
@@ -87,8 +108,19 @@ export type Context = { value: number, label: string?, title: string? }
 -- the pane focused during this spell; `dismissed` once the user dismissed it;
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
 -- when that restart came during a finished turn (see `radar.settle_restarts`).
+-- `result` is how the last finished turn ended (`radar.finish`).
 export type Since = {
-	[string]: { state: string, at: number, seen: number, from: string?, looked: boolean?, dismissed: boolean?, restarted: boolean?, turn: boolean? },
+	[string]: {
+		state: string,
+		at: number,
+		seen: number,
+		from: string?,
+		looked: boolean?,
+		dismissed: boolean?,
+		restarted: boolean?,
+		turn: boolean?,
+		result: string?,
+	},
 }
 
 -- How often a listed pane's `seen` is renewed, and how long an unlisted entry
@@ -156,6 +188,7 @@ function radar.since(raw: any): Since
 				dismissed = if entry.dismissed == true then true else nil,
 				restarted = if entry.restarted == true then true else nil,
 				turn = if entry.turn == true then true else nil,
+				result = if type(entry.result) == "string" then entry.result else nil,
 			}
 		end
 	end
@@ -167,7 +200,8 @@ end
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
 -- may still list a pane this one does not). Returns the new map and whether it
--- changed.
+-- changed. The `result` of a finished turn stays while the pane is idle or
+-- exited and goes when it works or waits for input.
 function radar.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean? } },
@@ -190,6 +224,7 @@ function radar.track(
 					dismissed = entry.dismissed,
 					restarted = entry.restarted,
 					turn = entry.turn,
+					result = entry.result,
 				}
 				changed = true
 			else
@@ -202,6 +237,7 @@ function radar.track(
 				seen = now,
 				from = if entry then entry.state else nil,
 				looked = if row.focused == true then true else nil,
+				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
 			}
 			changed = true
 		end
@@ -237,6 +273,27 @@ function radar.dismiss(since: Since, pane: number): Since
 	local marked = table.clone(entry)
 	marked.dismissed = true
 	out[key] = marked
+	return out
+end
+
+-- `since` with how the pane's last turn ended (`agent_finished`'s result):
+-- "done", "failed", "exited" or "closed". `radar.track` keeps it while the pane
+-- is idle or exited and drops it when the pane works or waits for input. A
+-- pane no window has listed yet gets an entry at `now`, so the result is not
+-- lost before the first poll; it counts as exited for "exited" and "closed",
+-- else idle (a wrong guess is replaced by the next poll's state).
+function radar.finish(since: Since, pane: number, result: string, now: number): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	local out = table.clone(since)
+	if entry == nil then
+		local state = if result == "exited" or result == "closed" then "exited" else "idle"
+		out[key] = { state = state, at = now, seen = now, result = result }
+	else
+		local marked = table.clone(entry)
+		marked.result = result
+		out[key] = marked
+	end
 	return out
 end
 
@@ -509,11 +566,168 @@ function radar.finished(agent: Agent): boolean
 end
 
 -- Whether an agent needs the user: it waits for input, or it finished a turn
--- and was not prompted again, and the user did not dismiss it. Looking at an
--- agent does not take it out of the queue, so the marker of the agent in front
--- of the user stays on the bar.
+-- and was not prompted again, and the user did not dismiss it. An agent that
+-- waits on a partner that holds the turn (`waiting_on`, set by `radar.pairs`)
+-- does not: the partner is the one in the queue. Looking at an agent does not
+-- take it out of the queue, so the marker of the agent in front of the user
+-- stays on the bar.
 function radar.needs_you(agent: Agent): boolean
-	return agent.dismissed ~= true and (agent.state == "waiting_input" or radar.finished(agent))
+	return agent.dismissed ~= true and agent.waiting_on == nil and (agent.state == "waiting_input" or radar.finished(agent))
+end
+
+-- Whether a codepoint is a symbol or an icon glyph, not a letter: arrows,
+-- technical and shape symbols, dingbats (U+2190 to U+2BFF), private use
+-- (Nerd Font icons) and emoji. Letters of other scripts are not, so a title
+-- that starts with "Über" has no icon.
+local function is_glyph(cp: number): boolean
+	return (cp >= 0x2190 and cp <= 0x2BFF)
+		or (cp >= 0xE000 and cp <= 0xF8FF)
+		or (cp >= 0x1F000 and cp <= 0x1FAFF)
+		or cp >= 0xF0000
+end
+
+-- An omp session title in three parts: the icon glyph it starts with (one
+-- symbol or private-use character, with an emoji selector if any, then a
+-- space), the tag (2 to `LIMIT.tag` capitals, digits, `-` or `_`, then `: `)
+-- and the rest. "<icon> RELOAD: Improve Agent Radar" gives the icon, "RELOAD"
+-- and "Improve Agent Radar". The tag keeps its case; lowercase words before a
+-- colon ("note: text") are no tag.
+function radar.title_parts(title: string): (string?, string?, string)
+	local icon: string? = nil
+	local rest = title
+	if #title > 0 and utf8.len(title) ~= nil then
+		local first = utf8.codepoint(title, 1)
+		if first >= 0x80 and is_glyph(first) then
+			local stop = utf8.offset(title, 2) or (#title + 1)
+			if string.sub(title, stop, stop + 2) == "\u{FE0F}" then
+				stop += 3
+			end
+			if string.sub(title, stop, stop) == " " then
+				icon = string.sub(title, 1, stop - 1)
+				rest = string.match(string.sub(title, stop + 1), "^%s*(.*)$") or ""
+			end
+		end
+	end
+	local name, after = string.match(rest, "^([A-Z0-9_%-]+): (.*)$")
+	if name ~= nil and #name >= 2 and #name <= Contracts.LIMIT.tag then
+		return icon, name, string.match(after :: string, "^%s*(.*)$") or ""
+	end
+	return icon, nil, rest
+end
+
+-- A live agent: listed, and neither exited nor parked.
+local function live(agent: Agent): boolean
+	return agent.state ~= "exited" and agent.state ~= "parked" and agent.parked ~= true
+end
+
+local function busy(agent: Agent): boolean
+	return agent.state == "working" or agent.state == "waiting_input"
+end
+
+-- Sets `waiting_on` and `loop_stopped` on every agent from what the agents
+-- handed to each other, so a poll can run it each time (it clears both first).
+-- Only an idle agent that is not dismissed can wait.
+--
+-- 1. X handed work to a live pane P (not X itself): X waits on P while P works
+--    or waits for input. When P is idle too: with crossed handoffs (P handed
+--    work back to X) X waits on P until the newer handoff is `loop_stall_s`
+--    old, then X is `loop_stopped`; when P's idle spell began before the
+--    handoff (it never took the work) the same, counted from X's handoff;
+--    when P finished after the handoff and handed nothing back, P holds the
+--    turn and is in the queue on its own, so X waits on it.
+-- 2. Otherwise a driver D handed work to X: the newest agent whose handoff
+--    went to X, else the one other agent whose title tag is X's `prompt_from`
+--    (case ignored). X waits on D while D is live and working or waiting for
+--    input.
+function radar.pairs(agents: { Agent }, now: number)
+	local by_pane: { [number]: Agent } = {}
+	-- The newest handoff to each pane, and the agent that made it.
+	local drivers: { [number]: { agent: Agent, at: number } } = {}
+	for _, agent in agents do
+		agent.waiting_on = nil
+		agent.loop_stopped = nil
+		by_pane[agent.pane] = agent
+	end
+	for _, agent in agents do
+		local handoff = agent.handoff
+		if handoff ~= nil and handoff.to ~= agent.pane then
+			local best = drivers[handoff.to]
+			if best == nil or handoff.at > best.at or (handoff.at == best.at and agent.pane < best.agent.pane) then
+				drivers[handoff.to] = { agent = agent, at = handoff.at }
+			end
+		end
+	end
+
+	-- The agents by lowercase title tag, built when the first agent needs it.
+	local tagged: { [string]: { Agent } } = {}
+	local indexed = false
+	local function by_tag(name: string, except: Agent): Agent?
+		if not indexed then
+			indexed = true
+			for _, agent in agents do
+				local _, tag = radar.title_parts(agent.name)
+				if tag ~= nil then
+					local key = string.lower(tag)
+					local group = tagged[key] or {}
+					table.insert(group, agent)
+					tagged[key] = group
+				end
+			end
+		end
+		local found: Agent? = nil
+		for _, agent in tagged[string.lower(name)] or {} do
+			if agent ~= except then
+				if found ~= nil then
+					return nil
+				end
+				found = agent
+			end
+		end
+		return found
+	end
+
+	-- X waits on P until a handoff at `at` is `loop_stall_s` old, then X is
+	-- `loop_stopped`.
+	local function stall(agent: Agent, partner: Agent, at: number)
+		if now - at < Contracts.TIME.loop_stall_s then
+			agent.waiting_on = partner.pane
+		else
+			agent.loop_stopped = true
+		end
+	end
+
+	for _, agent in agents do
+		if agent.state == "idle" and agent.dismissed ~= true then
+			local handoff = agent.handoff
+			local partner = if handoff ~= nil then by_pane[handoff.to] else nil
+			if handoff ~= nil and partner ~= nil and partner ~= agent and live(partner) and (busy(partner) or partner.state == "idle") then
+				if busy(partner) then
+					agent.waiting_on = partner.pane
+				else
+					local back = partner.handoff
+					if back ~= nil and back.to == agent.pane then
+						stall(agent, partner, math.max(handoff.at, back.at))
+					elseif partner.since < handoff.at then
+						stall(agent, partner, handoff.at)
+					else
+						agent.waiting_on = partner.pane
+					end
+				end
+			else
+				local driver = drivers[agent.pane]
+				local named = agent.prompt_from
+				local from: Agent? = nil
+				if driver ~= nil then
+					from = driver.agent
+				elseif named ~= nil then
+					from = by_tag(named, agent)
+				end
+				if from ~= nil and live(from) and busy(from) then
+					agent.waiting_on = from.pane
+				end
+			end
+		end
+	end
 end
 
 -- The agents that need the user, in queue order at `now`. The roster keeps its

@@ -471,6 +471,20 @@ function radar.unseen(agent: Agent): boolean
 	return agent.alert or (agent.from == "working" and agent.looked ~= true)
 end
 
+-- Whether the user has seen an agent that needs them, for the bar, which dims
+-- its marker: a window has its pane focused, or had it focused during this
+-- spell (`looked`), and Tern's own alert for it is gone. Tern raises that alert
+-- when a turn ends where the user cannot see it, also in the focused pane of a
+-- window behind another app (proven in a 0.9.7 sandbox), and keeps it until
+-- the user sees the pane, so the focus alone is not enough. After a restart,
+-- Tern's alert for the old omp's exit is not one: the turn it carries counts.
+function radar.seen(agent: Agent): boolean
+	if agent.restarted then
+		return agent.focused or agent.looked == true
+	end
+	return not agent.alert and (agent.focused or agent.looked == true)
+end
+
 type Keyed = { agent: Agent, rank: number, deadline: number, blocked: boolean }
 
 -- Queue order of the agents that need the user: what waiting costs them now.
@@ -994,10 +1008,11 @@ end
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
 -- hotkey read. Schema 2: `{ schema, live, at, queue, active }`; `queue` is every
 -- agent that needs the user, in the order of `radar.attention` (its first entry
--- is the head the hotkey jumps to), and empty when none does; `active` is the
--- pane of the queued agent in front of the user, nil when the focused pane is
--- not in the queue; `live` is false, with neither, once no Tern window exports
--- any more.
+-- is the head the hotkey jumps to), and empty when none does; each entry says
+-- whether the user has seen it (`seen`, which an older file lacks: unseen);
+-- `active` is the pane of the queued agent in front of the user, nil when the
+-- focused pane is not in the queue; `live` is false, with neither, once no Tern
+-- window exports any more.
 radar.EXPORT_SCHEMA = 2
 
 export type Entry = {
@@ -1014,6 +1029,9 @@ export type Entry = {
 	ttl: number?,
 	-- Epoch seconds when the agent began to wait (or finished its turn).
 	since: number,
+	-- The user has seen it since it began to wait or finished its turn
+	-- (`radar.seen`): the bar dims its marker.
+	seen: boolean,
 }
 
 export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number? }
@@ -1044,6 +1062,7 @@ function radar.queue_entries(agents: { Agent }, now: number): { Entry }
 			deadline = if state.deadline ~= nil then math.floor(state.deadline + 0.5) else nil,
 			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
 			since = agent.since,
+			seen = radar.seen(agent),
 		})
 	end
 	return out
@@ -1051,14 +1070,15 @@ end
 
 local function entry_key(entry: Entry): string
 	return string.format(
-		"%d|%s|%s|%s|%s|%s|%d",
+		"%d|%s|%s|%s|%s|%s|%d|%s",
 		entry.pane,
 		entry.project,
 		entry.title or "",
 		entry.state,
 		if entry.deadline ~= nil then string.format("%d", entry.deadline) else "",
 		if entry.ttl ~= nil then string.format("%d", entry.ttl) else "",
-		entry.since
+		entry.since,
+		if entry.seen then "seen" else ""
 	)
 end
 
@@ -1099,6 +1119,7 @@ function radar.file_key(raw: any): string?
 			deadline = if type(entry.deadline) == "number" then entry.deadline else nil,
 			ttl = if type(entry.ttl) == "number" then entry.ttl else nil,
 			since = entry.since,
+			seen = entry.seen == true,
 		})
 	end
 	return radar.queue_key(out, active)

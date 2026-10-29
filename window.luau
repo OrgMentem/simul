@@ -957,6 +957,7 @@ local function write_export(dir: string, queue: { radar.Entry }, live: boolean, 
 				deadline = if entry.deadline ~= nil then entry.deadline else tern.json.null,
 				ttl = if entry.ttl ~= nil then entry.ttl else tern.json.null,
 				since = entry.since,
+				seen = entry.seen,
 			})
 		end
 		out.queue = items
@@ -966,13 +967,13 @@ end
 
 -- One step of the export, from a poll or a focus change. Only the window that
 -- holds the lease (a record in `tern.kv` that it renews every few seconds)
--- writes `attention.json`, and only when the queue, a state, a deadline or the
--- active agent changed: the bar computes colors from the deadlines as time
--- passes. `focused` is the pane this window shows, which the caller reads from
--- Tern rather than from the last poll's list (a second old after a jump); the
--- queue is the last poll's. Every renewal also compares the file with what
--- this window meant to write, which puts right a stale mark that the host half
--- wrote in the moment between two windows.
+-- writes `attention.json`, and only when the queue, a state, a deadline, what
+-- the user has seen or the active agent changed: the bar computes colors from
+-- the deadlines as time passes. `focused` is the pane this window shows, which
+-- the caller reads from Tern rather than from the last poll's list (a second
+-- old after a jump); the queue is the last poll's. Every renewal also compares
+-- the file with what this window meant to write, which puts right a stale mark
+-- that the host half wrote in the moment between two windows.
 local function export_step(now: number, focused: number?)
 	local held = radar.lease(tern.kv.get(LEASE_KEY))
 	if not settings.export then

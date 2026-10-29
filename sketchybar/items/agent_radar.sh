@@ -4,8 +4,9 @@
 # hard against the notch (position q). The name is the agent you are on while
 # Tern is the front app (its line has the outline), else the agent that needs
 # you next. Each line drains with its agent's prompt cache; a cold agent is a
-# grey dot. Hidden only when nothing needs you; it stays while Tern is the
-# front app. Click = the Agent Radar hotkey (Hammerspoon).
+# grey dot; a marker you have seen is dimmed. Hidden only when nothing needs
+# you; it stays while Tern is the front app. Click = the Agent Radar hotkey
+# (Hammerspoon).
 # Sourced from sketchybarrc; uses FONT, BAR_COLOR, PILL_HEIGHT, PILL_RADIUS
 # and PLUGIN_DIR when the rc defines them.
 #

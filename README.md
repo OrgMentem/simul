@@ -48,9 +48,9 @@ one SketchyBar item.
   those that finished a turn and were not prompted again. A finished agent
   stays in the queue while you look at it and after, and through a restart on
   a newer omp; it leaves when it works again, exits or its pane closes. A
-  failed command is not one of them. The
-  queue is ordered by what waiting costs you now, and the first agent is its
-  head:
+  failed command is not one of them. On the bar, the marker of an agent you
+  have seen is dimmed. The queue is ordered by what waiting costs you now, and
+  the first agent is its head:
 
   | Order | Agent | Colour |
   | --- | --- | --- |
@@ -263,24 +263,29 @@ overrides it), schema 2:
 
 ```json
 {"schema":2,"live":true,"at":1760500000,
- "queue":[{"pane":123,"project":"agent-radar","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900},
-          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000}],
+ "queue":[{"pane":123,"project":"agent-radar","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900,"seen":false},
+          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000,"seen":true}],
  "active":124}
 ```
 
 `queue` lists every agent that needs you, in queue order; the first entry is
 the head. It is empty when nothing needs you. `title` is the session title, null
 when the agent's name only repeats its project or program. `deadline` and `ttl`
-are null while the lifetime is unknown. `active` is the pane of the queued agent
-you are on (the focused pane of the window that writes the file), null when
-that pane is not in the queue. The file is replaced atomically, followed by
+are null while the lifetime is unknown. `seen` is true once you have seen the
+agent since it began to wait or finished its turn: a window has its pane
+focused, or had it focused since then, and Tern's own alert for it is gone.
+Tern keeps that alert on a turn that ended behind another app, even in the
+focused pane, until you look; a file without `seen` reads as not seen.
+`active` is the pane of the queued agent you are on (the focused pane of the
+window that writes the file), null when that pane is not in the queue. The
+file is replaced atomically, followed by
 `sketchybar --trigger agent_radar_changed`, when an agent joins or leaves the
-queue, its title, state or deadline changes, or `active` changes, and at least
-once a minute as a heartbeat: readers compute colours from `deadline`, and
-treat a file whose `at` is over 3 minutes old as stale (its window stopped
-polling). A change of `active` is written the moment the focus moves (a jump,
-or Tern's `focus` event), not at the next poll. When no window is left the host
-half writes `"live":false` so the bar hides.
+queue, its title, state or deadline changes, you see it, or `active` changes,
+and at least once a minute as a heartbeat: readers compute colours from
+`deadline`, and treat a file whose `at` is over 3 minutes old as stale (its
+window stopped polling). A change of `active` is written the moment the focus
+moves (a jump, or Tern's `focus` event), not at the next poll. When no window
+is left the host half writes `"live":false` so the bar hides.
 
 - **SketchyBar item** (`sketchybar/items/agent_radar.sh` and
   `sketchybar/plugins/agent_radar.sh`): one pill left of the notch
@@ -290,7 +295,9 @@ half writes `"live":false` so the bar hides.
   agents left out, then a name. A marker is a vertical line that
   **drains** with the remaining fraction of its agent's lifetime: amber while
   the cache is warm or unknown, red in the last quarter. A cold agent is a grey
-  dot. At most 6 lines and 3 dots show; the gaps between markers are equal.
+  dot. A marker you have seen is dimmed (the line at 35 % opacity, the dot at
+  50 %), so the agents you have not seen yet stand out; it keeps its place in
+  the queue. At most 6 lines and 3 dots show; the gaps between markers are equal.
   The marker of the agent you are on has a 1-point white outline.
   The name follows the outline while Tern is the front app: it names the agent
   you are on, so moving between agents renames the pill at once. In another app,

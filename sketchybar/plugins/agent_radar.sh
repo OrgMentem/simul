@@ -23,6 +23,9 @@
 #                 its name
 #          grey   cache cold (now >= deadline): a dot; a cold named agent
 #                 dims the name
+#          dimmed you have seen it (`seen` in the file): the same colour at
+#                 35 % opacity for a line, 50 % for a dot; the name keeps
+#                 its colour
 # Line:    full height while the deadline is unknown, otherwise it drains with
 #          the remaining fraction (deadline - now) / ttl, never below a stub
 #          while warm. Heights are whole points, so most ticks change nothing
@@ -54,6 +57,11 @@ AMBER=0xfff5a524
 RED=0xfff3727f
 GREY=0xff7b8496
 DOT=0xff4a4f5a
+# A marker you have seen: the same colours, faded (alpha 0x59 for a line,
+# 0x80 for a cold dot).
+AMBER_SEEN=0x59f5a524
+RED_SEEN=0x59f3727f
+DOT_SEEN=0x804a4f5a
 LINE_MAX=18      # line height at a full cache, in points
 LINE_MIN=3       # stub kept while the cache is still warm; also the dot
 STALE_AFTER=180  # seconds; the plugin rewrites the file every 60 s
@@ -127,7 +135,8 @@ def until_drop($left; $ttl):
           red: ($left != null and $ttl != null and $left > 0 and $left <= $ttl / 4),
           left: $left,
           ttl: $ttl,
-          frac: (if $left == null or $ttl == null then 1 else ($left / $ttl | clamp01) end)
+          frac: (if $left == null or $ttl == null then 1 else ($left / $ttl | clamp01) end),
+          seen: (.seen == true)
         }
     ] as $all
     | if ($all | length) == 0 then "off"
@@ -163,8 +172,8 @@ def until_drop($left; $ttl):
                | if $m == null then "drawing=off"
                  else "drawing=on",
                    "label.background.border_width=\(if $active != null and $m.pane == $active then 1 else 0 end)",
-                   (if $m.cold then "label.background.color=\($dot)", "label.background.height=\($line_min)"
-                    else "label.background.color=\(if $m.red then $red else $amber end)",
+                   (if $m.cold then "label.background.color=\(if $m.seen then $dot_seen else $dot end)", "label.background.height=\($line_min)"
+                    else "label.background.color=\(if $m.red then (if $m.seen then $red_seen else $red end) elif $m.seen then $amber_seen else $amber end)",
                       "label.background.height=\(($line_min + ($line_max - $line_min) * $m.frac) | round)"
                     end)
                  end)),
@@ -179,6 +188,7 @@ if [[ -r "$FILE" ]]; then
     tern_front=false
     [[ "$(front_app)" == "$TERN_APP" ]] && tern_front=true
     out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
+        --arg amber_seen "$AMBER_SEEN" --arg red_seen "$RED_SEEN" --arg dot_seen "$DOT_SEEN" \
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \

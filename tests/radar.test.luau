@@ -213,6 +213,16 @@ do
 	check("a looked-at finish is not unseen", not radar.unseen(agent(6, "idle", 80, { from = "working", looked = true })))
 	check("an alert on an idle agent is unseen", radar.unseen(agent(10, "idle", 40, { alert = true })))
 	check("a working agent is not unseen", not radar.unseen(agent(1, "working", 0, { from = "idle" })))
+	check("an agent the user is on is seen", radar.seen(agent(9, "idle", 95, { from = "working", focused = true })))
+	check("a finish looked at during its spell is seen", radar.seen(agent(6, "idle", 80, { from = "working", looked = true })))
+	check("a finish nobody has looked at is not seen", not radar.seen(agent(5, "idle", 90, { from = "working" })))
+	check("a turn that ended in the focused pane of a window behind another app is not seen while Tern's alert stands",
+		not radar.seen(agent(9, "idle", 95, { from = "working", focused = true, looked = true, alert = true })))
+	check("a waiting agent looked at during its wait is seen; one not looked at is not",
+		radar.seen(agent(2, "waiting_input", 50, { looked = true })) and not radar.seen(agent(2, "waiting_input", 50)))
+	check("after a restart, a seen turn stays seen despite Tern's alert for the old omp's exit; an unseen one stays unseen",
+		radar.seen(agent(1, "idle", 90, { restarted = true, turn = true, looked = true, alert = true }))
+			and not radar.seen(agent(1, "idle", 90, { restarted = true, turn = true, alert = true })))
 
 	local function walk(focused: number?, steps: number): string
 		local visited = {}
@@ -343,6 +353,12 @@ do
 	local fewer = table.clone(list)
 	table.remove(fewer, 7)
 	check("the queue key changes when an agent at the tail leaves", radar.queue_key(queue) ~= radar.queue_key(radar.queue_entries(fewer, now)))
+	local finished = agent(1, "idle", 70, { from = "working" })
+	local unseen_queue = radar.queue_entries({ finished }, now)
+	finished.looked = true
+	local seen_queue = radar.queue_entries({ finished }, now)
+	check("an entry says whether the user has seen its agent", unseen_queue[1].seen == false and seen_queue[1].seen == true)
+	check("the queue key changes when the user sees an agent, so the bar dims it at once", radar.queue_key(unseen_queue) ~= radar.queue_key(seen_queue))
 	local file = radar.attention_file(queue, true, now)
 	check("the file carries schema, live, time and queue", file.schema == 2 and file.live and file.at == now and file.queue == queue)
 	local stale = radar.attention_file(queue, false, now)
@@ -622,6 +638,9 @@ do
 	check("the active agent is the focused pane only when it is queued", radar.active({ entry, cold }, 8) == 8 and radar.active({ entry, cold }, 99) == nil and radar.active({ entry }, nil) == nil)
 	check("the key changes with the active agent", radar.queue_key({ entry, cold }, 7) ~= radar.queue_key({ entry, cold }, 8) and radar.queue_key({ entry, cold }, 7) ~= radar.queue_key({ entry, cold }))
 	check("file_key reads the active agent", radar.file_key({ schema = 2, live = true, queue = { entry, cold }, active = 8 }) == radar.queue_key({ entry, cold }, 8))
+	local seen_entry = { pane = 9, project = "web", state = "warm", deadline = 900, ttl = 300, since = 700, seen = true }
+	check("file_key reads seen, so a written file matches what the window meant to write", radar.file_key({ schema = 2, live = true, queue = { entry, seen_entry } }) == radar.queue_key({ entry, seen_entry }))
+	check("an older file without seen reads as unseen", radar.file_key({ schema = 2, live = true, queue = { entry } }) == radar.queue_key({ { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600, seen = false } }))
 	local stale_active = radar.attention_file({ entry }, false, 5, 7)
 	check("a stale file has no active agent", stale_active.active == nil and radar.attention_file({ entry }, true, 5, 7).active == 7)
 end

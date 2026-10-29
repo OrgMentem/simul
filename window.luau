@@ -969,11 +969,13 @@ end
 -- holds the lease (a record in `tern.kv` that it renews every few seconds)
 -- writes `attention.json`, and only when the queue, a state, a deadline, what
 -- the user has seen or the active agent changed: the bar computes colors from
--- the deadlines as time passes. `focused` is the pane this window shows, which
--- the caller reads from Tern rather than from the last poll's list (a second
--- old after a jump); the queue is the last poll's. Every renewal also compares
--- the file with what this window meant to write, which puts right a stale mark
--- that the host half wrote in the moment between two windows.
+-- the deadlines as time passes. A window lists only the agents of its own
+-- sessions, so the window with the longest queue takes the lease
+-- (`radar.lease_step`). `focused` is the pane this window shows, which the
+-- caller reads from Tern rather than from the last poll's list (a second old
+-- after a jump); the queue is the last poll's. Every renewal also compares the
+-- file with what this window meant to write, which puts right a stale mark that
+-- the host half wrote in the moment between two windows.
 local function export_step(now: number, focused: number?)
 	local held = radar.lease(tern.kv.get(LEASE_KEY))
 	if not settings.export then
@@ -988,13 +990,14 @@ local function export_step(now: number, focused: number?)
 		return
 	end
 	local dir = publish.dir()
-	local step = radar.lease_step(held, OWNER, now)
+	local queue = radar.queue_entries(agents, now)
+	local step = radar.lease_step(held, OWNER, now, #queue)
 	if step == "yield" then
 		exporting, exported_key = false, nil
 		return
 	end
 	if step ~= "keep" then
-		tern.kv.set(LEASE_KEY, { owner = OWNER, at = now, dir = dir })
+		tern.kv.set(LEASE_KEY, { owner = OWNER, at = now, dir = dir, n = #queue })
 		if step == "take" then
 			-- Read it back: another window may have taken it in the same moment.
 			local again = radar.lease(tern.kv.get(LEASE_KEY))
@@ -1006,7 +1009,6 @@ local function export_step(now: number, focused: number?)
 		end
 	end
 	exporting = true
-	local queue = radar.queue_entries(agents, now)
 	local active = radar.active(queue, focused)
 	local key = radar.queue_key(queue, active)
 	if dir ~= exported_dir then

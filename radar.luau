@@ -1141,8 +1141,9 @@ end
 -- it renews the lease while it lives. A window that stops (closed, or hung) lets
 -- the lease go stale, so another window takes over, and the host half marks the
 -- file stale when none does. `dir` is where the holder writes, so the host
--- marks the same file.
-export type Lease = { owner: string, at: number, dir: string }
+-- marks the same file. `n` is how many agents need the user in the holder's
+-- own view (`radar.lease_step`).
+export type Lease = { owner: string, at: number, dir: string, n: number? }
 
 -- A lease renews this often, and is stale this long after its last renewal,
 -- in seconds.
@@ -1152,7 +1153,7 @@ radar.LEASE_STALE = 9
 -- The lease from what `tern.kv` holds: a complete entry, else nothing.
 function radar.lease(raw: any): Lease?
 	if type(raw) == "table" and type(raw.owner) == "string" and type(raw.at) == "number" and type(raw.dir) == "string" then
-		return { owner = raw.owner, at = raw.at, dir = raw.dir }
+		return { owner = raw.owner, at = raw.at, dir = raw.dir, n = if type(raw.n) == "number" then raw.n else nil }
 	end
 	return nil
 end
@@ -1162,18 +1163,24 @@ function radar.lease_stale(lease: Lease?, now: number): boolean
 	return lease == nil or now - lease.at > radar.LEASE_STALE
 end
 
--- What `owner` does with the lease at `now`: "keep" (it holds it and it is
--- fresh), "renew" (it holds it and it is due), "take" (nobody holds it) or
--- "yield" (another window holds it).
-function radar.lease_step(held: Lease?, owner: string, now: number): string
+-- What `owner` does with the lease at `now`, with `queued` agents that need the
+-- user in its own view: "keep" (it holds it and it is fresh), "renew" (it holds
+-- it and it is due, or its count changed), "take" (nobody holds it, or another
+-- window holds it with fewer agents in its queue) or "yield" (another window
+-- holds it with as many or more). A window lists only the agents of its own
+-- sessions: an empty second window that held the lease wrote an empty queue,
+-- and the bar stayed blank while agents needed the user. A lease without a
+-- count, written by an older version, counts as empty.
+function radar.lease_step(held: Lease?, owner: string, now: number, queued: number): string
 	if radar.lease_stale(held, now) then
 		return "take"
 	end
 	local lease = held :: Lease
+	local count = lease.n or 0
 	if lease.owner ~= owner then
-		return "yield"
+		return if queued > count then "take" else "yield"
 	end
-	return if now - lease.at >= radar.LEASE_RENEW then "renew" else "keep"
+	return if count ~= queued or now - lease.at >= radar.LEASE_RENEW then "renew" else "keep"
 end
 
 -- Poll drivers

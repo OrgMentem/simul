@@ -1,7 +1,7 @@
 schema = 1
 id = "agent-radar"
 name = "Agent Radar"
-version = "0.13.0"
+version = "0.13.1"
 description = "Tells you which agent needs you: counts working, waiting and idle agents, reads each agent's prompt cache, orders the agents that need you by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey. Lists parked omp agents and brings them back, and restarts idle agents on the newest omp."
 icon = "app-omp"
 host = "host.luau"

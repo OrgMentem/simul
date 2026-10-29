@@ -526,9 +526,13 @@ the new pane's id and the mark moves to that pane.
 current session with `cx.layout:move_to_new_tab`, as a new tab at the end, then
 focuses the pane. The roster itself comes back the same way when it is parked.
 
-**The export.** Whichever window first writes the lease (`export_lease` in
-`tern.kv`, renewed every 3 seconds, stale after 9) writes `attention.json`;
-others stay quiet and take over when it goes stale. The write is a temporary
+**The export.** One window writes `attention.json`: the one that holds the
+lease (`export_lease` in `tern.kv`, renewed every 3 seconds, stale after 9).
+A window lists only the agents of its own sessions, so the lease also records
+how many agents need you in its holder's view, and a window with more of them
+takes it at once; an empty second window that held it once wrote an empty
+queue and left the bar blank while agents needed you. The others stay quiet
+and take over when it goes stale. The write is a temporary
 file moved into place plus `sketchybar --trigger`, started without waiting, so
 the hook stays far under Tern's 50 ms limit. Every renewal compares the file with
 what the window meant to write and puts it right. When the lease is stale and
@@ -574,6 +578,9 @@ status line segments.
 
 - A click on the roster acts within about 150 ms, but only while the window
   runs its timers: a hidden window acts once something wakes it.
+- Each window lists only the agents of its own sessions, and one window writes
+  the bar's file: with agents in two windows, the bar shows only the queue of
+  the window where more of them need you.
 - Agent Radar tells an agent from a script only by what Tern reports. An agent
   block with no model and no reply yet, whose program is not omp, `claude`,
   `codex` or `copilot`, does not count until it replies: for example, an agent

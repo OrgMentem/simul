@@ -93,6 +93,24 @@ local function is_dialog(agent: C.Agent): boolean
 	return agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog")
 end
 
+-- The reason chip. A loop's ⇄ is not amber (amber is for needs-you reasons):
+-- the loop kinds get their own chip, which CSS draws muted.
+local function reason_node(agent: C.Agent): any?
+	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
+	local kind = if waiting then "loop" elseif agent.reason ~= nil then agent.reason.kind else "loop"
+	if kind ~= "loop" and kind ~= "loop_stopped" then
+		return U.reason(agent)
+	end
+	local label = Model.reason_label(agent)
+	if label == nil then
+		return nil
+	end
+	return U.el("span", { class = "ar-reason is-loop" }, {
+		U.text("ar-reason-i", U.GLYPH[kind] or "⇄"),
+		U.text("ar-reason-l", label),
+	})
+end
+
 -- The ✎ mark of a draft that holds text.
 local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	if not has_text(draft_text(ctx, agent.pane)) then
@@ -340,7 +358,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 		joined(
 			"ar-card-meta",
 			"meta",
-			U.reason(agent),
+			reason_node(agent),
 			project_node(agent),
 			U.text("ar-card-time", in_state(ctx, agent), "time"),
 			if reason ~= nil and reason.source == "rules" then U.chip("by rules", nil, "rules") else nil
@@ -367,10 +385,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 			end
 		end
 	end
+	-- Open order: header, need sentence, the answer area, then the whole message
+	-- (a long one pushes nothing below the fold). Only the child order matters
+	-- to the paths: every node keeps its key.
 	local out: { any } = { main_button(agent, "is-needs", main_kids) }
-	if #body > 0 then
-		table.insert(out, U.div("ar-card-body", body, "body"))
-	end
 	if open and Model.can_send(agent) then
 		local quick = quick_row(agent, ctx.settings.quick)
 		if quick ~= nil then
@@ -382,6 +400,9 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 		local buttons: { any } = { jump_button(agent, dialog, hot) }
 		table.insert(buttons, U.button("dismiss", "dismiss", "dismiss=" .. agent.pane, { caps = if hot then Card.key("dismiss", "agents") else nil }))
 		table.insert(out, actions_row(buttons))
+	end
+	if #body > 0 then
+		table.insert(out, U.div("ar-card-body", body, "body"))
 	end
 	table.insert(out, U.div("ar-card-clock", { U.clock(agent.cache, ctx.now) }, "clock"))
 	return out
@@ -409,12 +430,24 @@ local function progress_line(progress: C.Progress): string
 	return counts
 end
 
-local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, hot: boolean): { any }
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, hot: boolean, role: string?): { any }
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
+	-- The tail of a loop pair: its state and that it waits on the holder above.
+	local tail = role == "tail"
 	local main_kids: { any } = {
 		head_row(lamp, agent, draft_mark(ctx, agent)),
-		joined("ar-card-meta", "meta", U.reason(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
+		if tail
+			then joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits"))
+			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
 	}
+	if tail then
+		local out: { any } = { main_button(agent, "is-working", main_kids) }
+		if open and not compact then
+			local buttons: { any } = { close_button(agent, true), jump_button(agent, false, true) }
+			table.insert(out, actions_row(buttons))
+		end
+		return out
+	end
 	local step = step_of(agent)
 	if step ~= nil then
 		table.insert(main_kids, U.text("ar-card-step", step, "step"))
@@ -513,22 +546,41 @@ end
 -- One card. `form` "compact" never opens, never shows a reply area or to-dos
 -- and clamps its text to 2 lines. Each lane remembers its own cursor card
 -- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
--- (`is-cursor`); another lane's card is only `is-remembered`.
-function Card.render(ctx: C.ViewCtx, agent: C.Agent, form: Form): any
+-- (`is-cursor`); another lane's card is only `is-remembered`. In the projects
+-- view the compact strip takes its cursor from `ui.cursor.projects`.
+-- `role` is "head" or "tail" for the two cards of a loop pair (v_lanes.luau puts
+-- them side by side and CSS joins them): the tail shows only its title, its
+-- state and `waits on it`. Both keep their own `a<pane>` key.
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?): any
 	local compact = form == "compact"
 	local open = not compact and ctx.ui.open == agent.pane
-	local remembered = ctx.ui.cursor[agent.lane] == agent.pane
-	local cursor = remembered and ctx.ui.lane == agent.lane
+	local remembered: boolean, cursor: boolean
+	if compact and ctx.ui.view == "projects" then
+		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
+	else
+		remembered = ctx.ui.cursor[agent.lane] == agent.pane
+		cursor = remembered and ctx.ui.lane == agent.lane
+	end
 	local hot = open or cursor
 	local kids: { any }
 	if agent.lane == "needs" then
 		kids = needs_card(ctx, agent, compact, open, hot)
 	elseif agent.lane == "working" then
-		kids = working_card(ctx, agent, compact, open, hot)
+		kids = working_card(ctx, agent, compact, open, hot, role)
 	elseif agent.lane == "idle" then
 		kids = idle_card(ctx, agent, compact, open)
 	else
 		kids = fleet_card(agent, hot)
+	end
+	-- The last state of a send stays on its card after the agent moved lanes and
+	-- the card has no reply area to show it.
+	local replying = open and Model.can_send(agent) and (agent.lane == "needs" or agent.lane == "idle")
+	local draft = ctx.ui.drafts[tostring(agent.pane)]
+	if not compact and not replying and draft ~= nil then
+		local state = state_node(draft)
+		if state ~= nil then
+			table.insert(kids, 2, U.div("ar-card-state", { state }, "drafted"))
+		end
 	end
 	local class = "ar-card is-" .. agent.lane
 	if agent.lane == "fleet" then
@@ -548,10 +600,17 @@ function Card.render(ctx: C.ViewCtx, agent: C.Agent, form: Form): any
 	if is_dialog(agent) then
 		class ..= " is-dialog"
 	end
+	if role ~= nil then
+		class ..= " is-pair-" .. role
+	end
 	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
 	end
 	return U.el("div", { class = class, key = "a" .. agent.pane }, kids)
+end
+
+function Card.render(ctx: C.ViewCtx, agent: C.Agent, form: Form): any
+	return Card.member(ctx, agent, form, nil)
 end
 
 return Card

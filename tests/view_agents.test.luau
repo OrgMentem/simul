@@ -228,6 +228,21 @@ do
 	check("an open card shows detail.text exactly as Markdown", #md == 1 and md[1].p.text == LONG)
 	check("an open card has the class is-open and is the cursor", Fake.has_class(card, "is-open") and Fake.has_class(card, "is-cursor"))
 	check("an open card names its need sentence", string.find(text_of(card), "Which do you want: migrate now", 1, true) ~= nil)
+	local order = {}
+	for _, child in card.c do
+		table.insert(order, child.p.key)
+	end
+	check("an open card orders its parts: header, answer area, then the message", table.concat(order, ",") == "main,quick,reply,actions,body,clock", table.concat(order, ","))
+	local reply_at, body_at
+	for i, child in card.c do
+		if child.p.key == "reply" then
+			reply_at = i
+		elseif child.p.key == "body" then
+			body_at = i
+		end
+	end
+	check("in the open card the reply node comes before the message node", reply_at ~= nil and body_at ~= nil and reply_at < body_at)
+	check("the full message still sits in the card's body at its path", Fake.path(app_of(ctx), C.path_card("needs", 101) .. ".body.text") ~= nil and Fake.path(app_of(ctx), C.path_editor("needs", 101)) ~= nil)
 	check("a closed card has no Markdown body", #Fake.all(card_of(app_of(ctx_of()), by_pane(ctx.list, 101)), function(n)
 		return n.k == "md"
 	end) == 0)
@@ -461,8 +476,12 @@ do
 	check("a working card shows a context chip from 70%", string.find(text_of(holder), "72% context", 1, true) ~= nil)
 	check("the loop holder shows the pair and the handoffs", Fake.by_key(holder, "loop").p.text == "Parse the export files ⇄ Review the handoffs · 6 handoffs/h", Fake.by_key(holder, "loop") and Fake.by_key(holder, "loop").p.text)
 	local waiter = card_of(root, by_pane(ctx.list, 107))
-	check("the loop waiter shows who it waits on", string.find(text_of(waiter), "waiting on Parse the export files", 1, true) ~= nil)
+	check("the loop waiter says it waits on the holder", string.find(text_of(waiter), "waits on it", 1, true) ~= nil and string.find(text_of(waiter), "idle 1m", 1, true) ~= nil and string.find(text_of(waiter), "handoffs/h", 1, true) == nil)
 	check("the loop waiter is not shown as working", Fake.by_key(waiter, "loop") == nil and not Fake.has_class(Fake.by_class(waiter, "ar-lamp")[1], "is-working"))
+	check("a loop pair is one unit: holder is the head, waiter the tail, handoffs once", Fake.has_class(holder, "is-pair-head") and Fake.has_class(waiter, "is-pair-tail") and not Fake.has_class(card, "is-pair-head") and #Fake.all(Fake.path(root, "main.app.body.lanes.a.working.body"), function(n)
+		return n.p.text ~= nil and string.find(n.p.text, "handoffs/h", 1, true) ~= nil
+	end) == 1)
+	check("both loop panes keep their own paths in the lane", Fake.path(root, C.path_card("working", 106)) == holder and Fake.path(root, C.path_card("working", 107)) == waiter)
 	check("the holder comes before its waiter", (function()
 		local body = Fake.path(root, "main.app.body.lanes.a.working.body")
 		local order = {}
@@ -580,7 +599,7 @@ do
 	end)
 	check("the older omp card offers review restart with the cap r", Fake.act(review) == "sheet-restart" and cap_r ~= nil and cap_r.p.keys[1] == "r" and string.find(text_of(review), "review restart", 1, true) ~= nil)
 	local context = Fake.by_key(body, "care-context")
-	check("the context card counts agents at 85%+ and jumps to the first", string.find(text_of(context), "1 agent at 85%+ context", 1, true) ~= nil and Fake.act(Fake.by_key(context, "jump")) == "jump=109")
+	check("the context card counts agents at 85%+ and names each with its own jump", string.find(text_of(context), "1 agent at 85%+ context", 1, true) ~= nil and Fake.act(Fake.by_key(Fake.by_key(context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(context, "r109"), "p").p.text == "88%")
 	local start = Fake.by_key(body, "start")
 	local cap_n = Fake.find(start, function(n)
 		return n.k == "kbd"
@@ -602,6 +621,8 @@ do
 	local many_body = Fake.path(app_of(many), "main.app.body.lanes.b.fleet.body")
 	check("older omp on several versions says so", string.find(text_of(Fake.by_key(many_body, "care-omp")), "3 agents on 0.68.0 · 1 idle", 1, true) ~= nil or string.find(text_of(Fake.by_key(many_body, "care-omp")), "3 agents on older versions", 1, true) ~= nil)
 	check("context care counts every agent at 85%+", string.find(text_of(Fake.by_key(many_body, "care-context")), "2 agents at 85%+ context", 1, true) ~= nil)
+	local many_context = Fake.by_key(many_body, "care-context")
+	check("context care names each agent with its percentage and its own jump", Fake.by_key(Fake.by_key(many_context, "r108"), "t").p.text == "Plan the backup check" and Fake.by_key(Fake.by_key(many_context, "r108"), "p").p.text == "86%" and Fake.act(Fake.by_key(Fake.by_key(many_context, "r108"), "jump")) == "jump=108" and Fake.act(Fake.by_key(Fake.by_key(many_context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(many_context, "r109"), "p").p.text == "90%")
 end
 
 -- The compact form.
@@ -754,7 +775,8 @@ do
 	local failed = ctx_of()
 	failed.list.facts.error = "gateway timed out"
 	local fail_banner = Top.banner(failed)
-	check("a listing error gives its cause and a retry button", string.find(text_of(fail_banner), "refresh failed: gateway timed out ·", 1, true) ~= nil and Fake.act(Fake.by_key(fail_banner, "retry")) == "refresh" and string.find(text_of(Fake.by_key(fail_banner, "retry")), "retry", 1, true) ~= nil)
+	check("a listing error gives its cause, says it retries every second, and has a retry button", string.find(text_of(fail_banner), "refresh failed: gateway timed out", 1, true) ~= nil and Fake.by_key(fail_banner, "r").p.text == "retrying every second" and Fake.act(Fake.by_key(fail_banner, "retry")) == "refresh" and string.find(text_of(Fake.by_key(fail_banner, "retry")), "retry", 1, true) ~= nil)
+	check("the error banner has no stray separator", string.find(text_of(fail_banner), "·", 1, true) == nil)
 	local root = app_of(failed)
 	check("the error root class is set and the lanes stay", string.find(Fake.by_key(root, "app").p.class, "is-error", 1, true) ~= nil and Fake.path(root, C.path_card("needs", 101)) ~= nil)
 
@@ -959,6 +981,58 @@ do
 		scan(app_of(ctx))
 	end
 	check("interface labels have no capitals outside agent text and the X cap", #offenders == 0, table.concat(offenders, " | "))
+end
+
+-- A loop's glyph is not amber; the last send state stays on a card with no
+-- reply area; the projects strip takes its cursor from ui.cursor.projects.
+do
+	local Card = require("../lib/v_card")
+	local ctx = ctx_of()
+	local waiter = card_of(app_of(ctx), by_pane(ctx.list, 107))
+	check("a loop waiter in a pair says it waits on its holder, with no amber glyph", string.find(text_of(waiter), "waits on it", 1, true) ~= nil and #Fake.by_class(waiter, "ar-reason-i") == 0)
+	-- Without its holder in the lane, the waiter keeps the loop chip.
+	local alone = ctx_of()
+	for i, a in alone.list.agents do
+		if a.pane == 106 then
+			table.remove(alone.list.agents, i)
+			break
+		end
+	end
+	local chip = Fake.by_class(card_of(app_of(alone), by_pane(alone.list, 107)), "is-loop")
+	check("a loop waiter without its holder shows the loop chip with its own glyph", #chip == 1 and Fake.find(chip[1], function(n)
+		return Fake.has_class(n, "ar-reason-i") and n.p.text == "⇄"
+	end) ~= nil)
+	local stopped = ctx_of()
+	by_pane(stopped.list, 101).reason = { kind = "loop_stopped", source = "signal" }
+	local stopped_chip = Fake.by_class(card_of(app_of(stopped), by_pane(stopped.list, 101)), "is-loop")
+	check("a loop-stopped reason is the loop chip too and says loop stopped", #stopped_chip == 1 and string.find(text_of(stopped_chip[1]), "loop stopped", 1, true) ~= nil)
+	check("other reasons are not loop chips", #Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 101)), "is-loop") == 0)
+
+	local sent = ctx_of()
+	local draft = Reply.draft(sent.ui, by_pane(sent.list, 105), NOW)
+	check("a plain draft shows no state line on a working card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state") == nil)
+	draft.state = "sent"
+	local working = card_of(app_of(sent), by_pane(sent.list, 105))
+	check("the sent state shows on the card of an agent that now works", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "sent" and Fake.has_class(Fake.by_key(working, "state"), "is-ok"))
+	draft.state, draft.detail = "not_sent", "not sent: the agent changed"
+	check("a failed send shows its reason on that card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state").p.text == "not sent: the agent changed")
+	draft.state, draft.detail = "confirming", nil
+	check("a send in flight shows on the card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state").p.text == "confirming…")
+	local closed = ctx_of()
+	Reply.draft(closed.ui, by_pane(closed.list, 101), NOW).state = "sent"
+	check("the state shows on a closed needs card", Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state").p.text == "sent")
+	local open = ctx_of({ open = 101 })
+	Reply.draft(open.ui, by_pane(open.list, 101), NOW).state = "sent"
+	local open_card = card_of(app_of(open), by_pane(open.list, 101))
+	check("an open card with a reply area shows the state once", #Fake.all(open_card, function(n)
+		return n.p.key == "state"
+	end) == 1 and Fake.by_key(Fake.by_key(open_card, "reply"), "state") ~= nil)
+
+	local strip = ctx_of({ view = "projects", lane = "working", cursor = { projects = 101, needs = 102 } })
+	local on = Card.render(strip, by_pane(strip.list, 101), "compact")
+	local off = Card.render(strip, by_pane(strip.list, 102), "compact")
+	check("the projects strip card takes the cursor from ui.cursor.projects", Fake.has_class(on, "is-cursor") and not Fake.has_class(on, "is-remembered"))
+	check("another strip card is not the cursor, whatever the lane cursor says", not Fake.has_class(off, "is-cursor") and not Fake.has_class(off, "is-remembered"))
 end
 
 if failures > 0 then

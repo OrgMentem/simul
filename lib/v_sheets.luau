@@ -317,25 +317,24 @@ local function title_of(list: C.List?, sheet: C.Sheet): string
 end
 
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
-	local agents = Route.restartable(ctx.list)
+	local extra = Route.extra(sheet)
+	local targets = extra.targets or {}
 	local body: { any } = {}
-	if #agents == 0 then
+	if #targets == 0 then
 		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
 	end
-	for i, agent in agents do
-		local omp = agent.omp
-		local versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp"
+	for i, target in targets do
 		table.insert(body, U.div("ar-sheet-agent", {
-			U.dot(Model.color(agent.project)),
-			U.text("ar-sheet-agent-t", agent.title),
-			U.text("ar-faint", versions),
+			U.dot(Model.color(target.project)),
+			U.text("ar-sheet-agent-t", target.title),
+			U.text("ar-faint", target.versions),
 		}, "row-" .. i))
 	end
-	local title = if #agents == 0 then "restart idle agents" else string.format("restart %d idle agent%s?", #agents, if #agents == 1 then "" else "s")
+	local title = if #targets == 0 then "restart idle agents" else string.format("restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
 	return sheet_node("restart", {
 		head("app-omp", title, "each agent resumes its session in its pane; working and waiting agents stay unchanged"),
 		U.div("ar-sheet-b", body, "body"),
-		confirm_foot(sheet, "restart", false, #agents > 0),
+		confirm_foot(sheet, "restart", false, #targets > 0),
 	})
 end
 
@@ -397,13 +396,17 @@ local function new_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
 	table.insert(body, field_node("prompt", "prompt", form.prompt, "what should it do?", extra.field == "prompt"))
+	if extra.error ~= nil then
+		table.insert(body, U.text("ar-sheet-err ar-new-form", "could not start: " .. extra.error, "error"))
+	end
 	local ready = Route.outcome(sheet, ctx.list) ~= nil
+	local starting = extra.pending ~= nil
 	return sheet_node("new", {
 		head("plus", "new agent", "pick a project or type a directory, then say what it should do"),
 		U.div("ar-sheet-b", body, "body"),
 		foot({
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:new") }),
-			U.button("confirm", "start", if ready then "sheet-do" else nil, {
+			U.button("confirm", if starting then "starting…" else "start", if ready then "sheet-do" else nil, {
 				class = if ready then "is-primary" else "is-primary is-off",
 				caps = row_for("sheet-confirm", "sheet:new"),
 			}),

@@ -195,6 +195,10 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
+.ar-banner-r {
+	flex: none;
+	color: var(--ar-fg2);
+}
 
 /* The lane tabs show only at 640 px or less. */
 .ar-tabs {

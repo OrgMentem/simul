@@ -226,6 +226,9 @@ do
 	for _, kind in { "close", "interrupt", "restart" } do
 		local sheet = Route.sheet(kind, 105)
 		sheet.identity = { pane = 105, cwd = "/work/radar-kit", session = 5, state = "working", since = 1 }
+		if kind == "restart" then
+			Route.extra(sheet).targets = Route.targets(sample.list)
+		end
 		check(kind .. " starts on Cancel", sheet.cancel == true)
 		check(kind .. " on Cancel makes no action", Route.outcome(sheet, sample.list) == nil)
 		local ctx = make({ sheet = sheet })
@@ -250,13 +253,15 @@ do
 	check("a confirmed close names the pane and the identity the block saw", outcome ~= nil and outcome.pane == 105 and outcome.identity.state == "working")
 
 	local restart = Route.sheet("restart")
+	Route.extra(restart).targets = Route.targets(sample.list)
 	restart.cancel = false
 	local restarted = Route.outcome(restart, sample.list)
-	check("a confirmed restart lists the idle agents on an older omp", restarted ~= nil and #restarted.payload.panes == 1 and restarted.payload.panes[1] == 108)
+	check("a confirmed restart lists the idle agents on an older omp", restarted ~= nil and #restarted.payload.targets == 1 and restarted.payload.targets[1].pane == 108)
 
-	local none = table.clone(sample.list)
-	none.agents = {}
-	check("a restart with nothing to restart makes no action", Route.outcome(restart, none) == nil)
+	local empty_restart = Route.sheet("restart")
+	Route.extra(empty_restart).targets = Route.targets({ agents = {} })
+	empty_restart.cancel = false
+	check("a restart with nothing to restart makes no action", Route.outcome(empty_restart, sample.list) == nil)
 	local settings = Route.sheet("settings")
 	check("a settings sheet never confirms an action", Route.outcome(settings, sample.list) == nil)
 	check("a settings sheet has no Cancel to start on", Route.confirmation("settings") == false and Route.confirmation("close") == true)
@@ -304,7 +309,7 @@ do
 	local typed = make({ drafts = { ["101"] = draft(101, "hello") } })
 	check("send shows while the draft has text", has(Route.rows(Route.state(typed)), "send"))
 	check("send does not show for a draft being sent", not has(Route.rows(Route.state(make({ drafts = { ["101"] = draft(101, "hello", "queued") } }))), "send"))
-	local editing = Route.rows(Route.state(make({ editing = 101, drafts = { ["101"] = draft(101, "hello") } })))
+	local editing = Route.rows(Route.state(make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "hello") } })))
 	check("the editor's keys replace the view's while it has the focus", has(editing, "send") and has(editing, "leave-editor") and not has(editing, "dismiss"))
 	local sheet_rows = Route.rows(Route.state(make({ sheet = Route.sheet("close", 105) })))
 	check("an open confirmation shows only its own keys", has(sheet_rows, "sheet-confirm") and has(sheet_rows, "sheet-cancel") and not has(sheet_rows, "view-agents"))
@@ -336,6 +341,76 @@ do
 		end
 	end
 	check("every `when` of the KEYS table is understood", #unknown == 0, table.concat(unknown, "; "))
+end
+
+-- An editor takes keys only while it is rendered (S1) --------------------------------------------
+do
+	local function editing_of(pane: number, lane: string, over)
+		local options = over or {}
+		return make({
+			editing = pane, lane = lane, cursor = { [lane] = pane }, open = options.open or pane, view = options.view,
+			drafts = { [tostring(pane)] = draft(pane, "typing") },
+		})
+	end
+	check("an idle agent in the needs lane takes the editor", Route.state(editing_of(101, "needs")).editing == true)
+	check("a waiting agent's editor takes no keys", Route.state(editing_of(102, "needs")).editing == false)
+	check("a working agent's editor takes no keys", Route.state(editing_of(105, "working")).editing == false)
+	-- An idle loop member (idle state, working lane) waits on its partner: its card has no editor.
+	check("an idle loop member's editor takes no keys", Route.state(editing_of(107, "working")).editing == false)
+	check("a closed card's editor takes no keys", Route.state(editing_of(101, "needs", { open = 103 })).editing == false)
+	check("the projects view shows no editor", Route.state(editing_of(101, "needs", { view = "projects" })).editing == false)
+	local stale = editing_of(107, "working")
+	check("keys of a stale editor go to the view, not into the draft", act_of(route(stale, { name = "j", text = "j" })) == "step-card")
+	check("⇥ on an idle loop member starts no edit", route(make({ lane = "working", cursor = { working = 107 } }), { name = "tab" }) == nil)
+end
+
+-- A reload never loses typed text (S2) -------------------------------------------------------------
+do
+	check("a send with neither record nor ack is lost on reload", Route.lost("sending", false, false) == true)
+	check("a send in flight keeps its record's answer coming", Route.lost("confirming", true, false) == false)
+	check("a send with an ack is not lost", Route.lost("queued", false, true) == false)
+	check("a plain draft is never lost", Route.lost("draft", false, false) == false)
+	check("a sent draft is never lost", Route.lost("sent", false, false) == false)
+end
+
+-- The restart review is frozen when it opens (S4) --------------------------------------------------
+do
+	local sheet = Route.sheet("restart")
+	Route.extra(sheet).targets = Route.targets(sample.list)
+	sheet.cancel = false
+	local later = table.clone(sample.list)
+	later.agents = {}
+	for _, agent in sample.list.agents do
+		local copy = table.clone(agent)
+		if copy.pane == 108 then
+			copy.state = "working"
+		elseif copy.pane == 109 then
+			copy.omp = { version = "0.69.0", latest = "0.70.0", outdated = true }
+		end
+		table.insert(later.agents, copy)
+	end
+	local outcome = Route.outcome(sheet, later)
+	check("a confirm sends the targets of the opening, not of now", outcome ~= nil and #outcome.payload.targets == 1 and outcome.payload.targets[1].pane == 108)
+	check("a target carries the identity the sheet showed", outcome.payload.targets[1].identity.state == "idle" and outcome.payload.targets[1].identity.since ~= nil)
+	check("a target carries nothing but its pane and identity", outcome.payload.targets[1].title == nil)
+	check("the targets are the idle agents on an older omp", #Route.targets(sample.list) == 1 and Route.targets(sample.list)[1].pane == 108)
+	check("an idle loop member counts as idle for a restart", (function()
+		local list = table.clone(sample.list)
+		list.agents = { { pane = 107, lane = "working", state = "idle", since = 1, omp = { outdated = true } } }
+		return #Route.restartable(list) == 1
+	end)())
+end
+
+-- A start in flight is asked once (S6) ------------------------------------------------------------------
+do
+	local sheet = Route.sheet("new")
+	local extra = Route.extra(sheet)
+	extra.form = { path = { text = "/work/ledger-app", cursor = 0 }, prompt = { text = "review", cursor = 0 } }
+	check("a ready form asks for a start", Route.outcome(sheet, sample.list) ~= nil)
+	extra.pending = "5.g.1"
+	check("a start in flight makes no second action", Route.outcome(sheet, sample.list) == nil)
+	extra.pending, extra.error = nil, "no such directory"
+	check("after a failed start both fields still make a start", Route.outcome(sheet, sample.list) ~= nil)
 end
 
 if failures > 0 then

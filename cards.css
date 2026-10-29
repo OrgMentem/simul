@@ -114,13 +114,23 @@
 	-webkit-line-clamp: 2;
 }
 
-/* The open card's text: the whole message, no inner scroller. */
+/* The open card's text: the whole message. */
 .ar-card-body {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	min-width: 0;
 	padding: 0 12px 10px;
+}
+/* On an open needs-you card the message follows the answer area: a rule
+   between them. Its height is clamped and it scrolls on its own (user,
+   2026-10-29), so a long report never pushes the other waiting agents below
+   the fold. The phone block below removes the clamp: one scroller per lane. */
+.ar-card.is-needs .ar-card-body {
+	padding-top: 10px;
+	border-top: 1px solid var(--ar-line);
+	max-height: 260px;
+	overflow-y: auto;
 }
 .ar-md {
 	min-width: 0;
@@ -278,6 +288,7 @@
 }
 .ar-quick-l {
 	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .ar-reply {
@@ -369,6 +380,39 @@
 .ar-card-clock .ar-clock {
 	border-radius: 0;
 }
+/* A positive time left always shows at least a small marker, amber or red. */
+.ar-card-clock .ar-clock .ar-clock-fill {
+	min-width: 6px;
+}
+/* A cold cache is a grey dot, not a zero-width line; seen fades the line to 35 %
+   (base.css) and the dot to 50 %. */
+.ar-card-clock .ar-clock.is-cold {
+	height: 8px;
+	background: none;
+}
+.ar-card-clock .ar-clock.is-cold .ar-clock-fill {
+	width: 6px;
+	height: 6px;
+	margin: 1px 0 1px 12px;
+	border-radius: 3px;
+	background: var(--ar-fg3);
+}
+.ar-card-clock .ar-clock.is-cold.is-seen {
+	opacity: 0.5;
+}
+
+/* A loop's ⇄ is muted, not amber (amber is for needs you). */
+.ar-reason.is-loop .ar-reason-i {
+	color: var(--ar-fg2);
+}
+.ar-card-wait {
+	color: var(--ar-fg2);
+}
+
+/* The last state of a send, on a card with no reply area. */
+.ar-card-state {
+	padding: 0 12px 8px;
+}
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
@@ -403,6 +447,10 @@
 	.ar-card-main {
 		min-height: 34px;
 	}
+	.ar-card.is-needs .ar-card-body {
+		max-height: none;
+		overflow-y: visible;
+	}
 	.ar-card .kbds,
 	.ar-quick .kbds {
 		display: none;
@@ -410,10 +458,15 @@
 	.ar-quicks {
 		gap: 8px;
 	}
+	/* Quick replies wrap instead of overflowing, and keep 40 px of height. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
 		flex: 1 1 44%;
 		justify-content: center;
+		min-width: 0;
 		min-height: 40px;
+		padding-top: 6px;
+		padding-bottom: 6px;
+		white-space: normal;
 		border-radius: 8px;
 	}
 	.ar-card-actions {

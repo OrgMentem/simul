@@ -345,6 +345,7 @@ export type Draft = {
 	detail: string?,
 	at: number,
 	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
+	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
 	quick_i: number?, -- the quick reply that ⇥ last put in the draft
 }
 export type Ui = {

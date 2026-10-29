@@ -1325,6 +1325,161 @@ do
 	end
 end
 
+-- pairs: a dismissed partner holds nothing; a partner pane that now runs
+-- another omp is not the agent the handoff reached.
+do
+	local Contracts = require("../lib/contracts")
+	local NOW = 100000
+	local STALL = Contracts.TIME.loop_stall_s
+	local function idle(pane: number, since: number, extra: { [string]: any }?): radar.Agent
+		local fields: { [string]: any } = { from = "working" }
+		for key, value in extra or {} do
+			fields[key] = value
+		end
+		return agent(pane, "idle", since, fields)
+	end
+	local function launch(pid: number, file: string): radar.Launch
+		return { pid = pid, argv = {}, cwd = "/w", file = file }
+	end
+	local function queued(list: { radar.Agent }): string
+		local out = {}
+		for _, a in radar.attention(list, NOW) do
+			table.insert(out, tostring(a.pane))
+		end
+		return table.concat(out, ",")
+	end
+
+	-- A dismissed idle partner does not hold the turn.
+	do
+		local a = idle(1, NOW - STALL * 20, { handoff = { to = 2, at = NOW - STALL * 19 } })
+		local b = idle(2, NOW - 50)
+		radar.pairs({ a, b }, NOW)
+		check("an undismissed partner that finished holds the turn", a.waiting_on == 2)
+		b.dismissed = true
+		local list = { a, b }
+		radar.pairs(list, NOW)
+		check("a dismissed partner that finished does not hold the turn", a.waiting_on == nil and a.loop_stopped == nil)
+		check("the waiter is back in the queue as a finished turn", radar.needs_you(a) and queued(list) == "1", queued(list))
+	end
+	do
+		local a = idle(1, NOW - 9000, { handoff = { to = 2, at = NOW - 10 } })
+		local b = idle(2, NOW - 9500, { dismissed = true })
+		radar.pairs({ a, b }, NOW)
+		check("a dismissed partner that never took the work does not hold the turn", a.waiting_on == nil and a.loop_stopped == nil)
+		local c = idle(3, NOW - 500, { handoff = { to = 4, at = NOW - 60 } })
+		local d = idle(4, NOW - 500, { handoff = { to = 3, at = NOW - 30 }, dismissed = true })
+		radar.pairs({ c, d }, NOW)
+		check("a dismissed partner in crossed handoffs does not hold the turn", c.waiting_on == nil and c.loop_stopped == nil and d.waiting_on == nil)
+	end
+
+	-- bind records the partner's omp; pairs drops a handoff to another one.
+	do
+		local x = idle(1, NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		local p = agent(2, "working", NOW - 80, { launch = launch(200, "/s/a.jsonl") })
+		local tracked = radar.track({}, { { pane = 1, state = "idle" }, { pane = 2, state = "working" } }, NOW - 60)
+		local bound, changed = radar.bind(tracked, { x, p })
+		local record = bound["1"].bound
+		check("bind records the partner's omp at the handoff", changed and record ~= nil and record.to == 2 and record.at == NOW - 50 and record.file == "/s/a.jsonl" and record.pid == 200)
+		check("bind leaves the old map and an agent with no handoff alone", tracked["1"].bound == nil and bound["2"].bound == nil)
+		local _, again = radar.bind(bound, { x, p })
+		check("bind reports no change when nothing moved", not again)
+		radar.pairs({ x, p }, NOW, bound)
+		check("the same omp keeps the wait", x.waiting_on == 2)
+		p.launch = launch(200, "/s/b.jsonl")
+		radar.pairs({ x, p }, NOW, bound)
+		check("another session file drops the wait", x.waiting_on == nil and x.loop_stopped == nil)
+		check("the agent is back in the queue", queued({ x, p }) == "1")
+		p.launch = launch(201, "/s/a.jsonl")
+		radar.pairs({ x, p }, NOW, bound)
+		check("another process drops the wait", x.waiting_on == nil)
+		radar.pairs({ x, p }, NOW)
+		check("without the map nothing is dropped", x.waiting_on == 2)
+		p.launch = nil
+		radar.pairs({ x, p }, NOW, bound)
+		check("a partner with no known launch keeps the wait", x.waiting_on == 2)
+
+		-- A new handoff gets a new record, so the wait follows the new partner.
+		x.handoff = { to = 2, at = NOW - 10 }
+		p.launch = launch(201, "/s/b.jsonl")
+		radar.pairs({ x, p }, NOW, bound)
+		check("a record of an older handoff is not used", x.waiting_on == 2)
+		local rebound = radar.bind(bound, { x, p })
+		local fresh = rebound["1"].bound
+		check("bind replaces the record of an older handoff", fresh ~= nil and fresh.at == NOW - 10 and fresh.pid == 201)
+		radar.pairs({ x, p }, NOW, rebound)
+		check("the new record keeps the wait", x.waiting_on == 2)
+		x.handoff = nil
+		local cleared, cleared_changed = radar.bind(rebound, { x, p })
+		check("bind drops the record when the handoff is gone", cleared_changed and cleared["1"].bound == nil)
+	end
+	do
+		local x = idle(1, NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		local p = agent(2, "working", NOW - 80)
+		local tracked = radar.track({}, { { pane = 1, state = "idle" }, { pane = 2, state = "working" } }, NOW - 60)
+		local first = radar.bind(tracked, { x, p })
+		local early = first["1"].bound
+		check("a record made before the launch was known has none", early ~= nil and early.file == nil and early.pid == nil)
+		p.launch = launch(200, "/s/a.jsonl")
+		local second = radar.bind(first, { x, p })
+		local filled = second["1"].bound
+		check("bind fills the launch in once it is known", filled ~= nil and filled.file == "/s/a.jsonl" and filled.pid == 200)
+		local third = radar.bind(second, { x, p })
+		p.launch = launch(300, "/s/z.jsonl")
+		local kept = third["1"].bound
+		check("a filled record is not replaced by a later launch", kept ~= nil and kept.pid == 200)
+		radar.pairs({ x, p }, NOW, third)
+		check("the filled record then drops the new omp", x.waiting_on == nil)
+	end
+
+	-- A partner that exited and came back after the handoff is a new omp.
+	do
+		local x = idle(1, NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		local back = agent(2, "working", NOW - 20, { from = "exited" })
+		radar.pairs({ x, back }, NOW)
+		check("a partner that came back from exited after the handoff drops the wait", x.waiting_on == nil)
+		local earlier = agent(2, "working", NOW - 60, { from = "exited" })
+		radar.pairs({ x, earlier }, NOW)
+		check("a partner that came back before the handoff keeps the wait", x.waiting_on == 2)
+		local normal = agent(2, "working", NOW - 20, { from = "idle" })
+		radar.pairs({ x, normal }, NOW)
+		check("a partner that began a new turn keeps the wait", x.waiting_on == 2)
+	end
+
+	-- A driver's handoff is bound the same way.
+	do
+		local x = idle(3, NOW - 100, { launch = launch(300, "/s/x.jsonl") })
+		local d = agent(4, "working", NOW - 500, { handoff = { to = 3, at = NOW - 300 } })
+		local tracked = radar.track({}, { { pane = 3, state = "idle" }, { pane = 4, state = "working" } }, NOW - 400)
+		local bound = radar.bind(tracked, { x, d })
+		radar.pairs({ x, d }, NOW, bound)
+		check("a driver that reached the agent holds it", x.waiting_on == 4)
+		x.launch = launch(301, "/s/y.jsonl")
+		radar.pairs({ x, d }, NOW, bound)
+		check("a driver's handoff to another omp holds nothing", x.waiting_on == nil)
+	end
+
+	-- The record lives on the entry and goes through tern.kv.
+	do
+		local x = idle(1, NOW - 100, { handoff = { to = 2, at = NOW - 50 } })
+		local p = agent(2, "working", NOW - 80, { launch = launch(200, "/s/a.jsonl") })
+		local tracked = radar.track({}, { { pane = 1, state = "idle" }, { pane = 2, state = "working" } }, NOW - 60)
+		local bound = radar.bind(tracked, { x, p })
+		local renewed = radar.track(bound, { { pane = 1, state = "idle" } }, NOW + 100)
+		local renewed_record = renewed["1"].bound
+		check("track keeps the record when it renews an entry", renewed_record ~= nil and renewed_record.pid == 200)
+		local working = radar.track(bound, { { pane = 1, state = "working" } }, NOW)
+		local carried = working["1"].bound
+		check("track keeps the record across a state change", carried ~= nil and carried.file == "/s/a.jsonl")
+		local read = radar.since(bound)
+		local reread = read["1"].bound
+		check("since reads a record back", reread ~= nil and reread.to == 2 and reread.at == NOW - 50 and reread.file == "/s/a.jsonl")
+		local junk = radar.since({ ["1"] = { state = "idle", at = 5, bound = { to = "x", at = 1 } }, ["2"] = { state = "idle", at = 5, bound = { to = 2, at = 1, file = 7, pid = "9" } } })
+		local partial = junk["2"].bound
+		check("since ignores a malformed record", junk["1"].bound == nil and partial ~= nil and partial.file == nil and partial.pid == nil)
+		check("dismissing keeps the record", radar.dismiss(bound, 1)["1"].bound ~= nil)
+	end
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

@@ -46,6 +46,7 @@ local PENDING_S = 10
 local PANES_EVERY = 8
 local SETTINGS_KEY = "settings"
 local SETTINGS_OPEN_KEY = "settings_open"
+local SETTINGS_SEEN_KEY = "settings_open_seen"
 local TITLE = "Agent Radar"
 
 local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
@@ -74,10 +75,11 @@ type Roster = {
 	order: { [string]: { number } }, -- lane -> panes in display order
 	settings: C.Settings,
 	settings_sig: string,
-	settings_open: string?,
 	pending: { [string]: { value: any, expires: number } },
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
+	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
+	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
 	stale: boolean,
 	minute: number,
 	frame: Frame,
@@ -141,6 +143,22 @@ end
 
 local function notice(roster: Roster, text: string)
 	roster.ui.notice = { text = text, expires = os.time() + NOTICE_S }
+end
+
+-- Saves the block state now (drafts included), instead of at the end of the hook.
+local function save_now(roster: Roster)
+	pcall(function()
+		roster.cx:save()
+	end)
+end
+
+-- Text cut in an editor goes to the clipboard (⌘X).
+local function copy_text(roster: Roster, text: any)
+	if type(text) == "string" and text ~= "" then
+		pcall(function()
+			roster.cx:copy(text)
+		end)
+	end
 end
 
 local function new_gen(): string
@@ -364,11 +382,42 @@ local function leave_editor(roster: Roster)
 	end
 end
 
--- Selecting a card opens it (the keyboard cursor and a click are the same).
+-- An editor takes keys only while it is rendered: the agent still takes a
+-- reply (Model.can_send), its card is open and the agents view shows it.
+-- Otherwise the editor is left at once (and Tern's focus moves to the root), so
+-- no key goes into a draft nobody can see.
+local function check_editing(roster: Roster)
+	local ui = roster.ui
+	local pane = ui.editing
+	if pane == nil then
+		return
+	end
+	local agent = find_agent(roster.list, pane)
+	if agent == nil or not Model.can_send(agent) or ui.open ~= pane or ui.view ~= "agents" then
+		leave_editor(roster)
+	end
+end
+
+-- Selecting a card opens it (the keyboard cursor and a click are the same). In
+-- the projects view a row in a folded box unfolds that box (the phone folds boxes).
 local function select_pane(roster: Roster, pane: number)
 	local ui = roster.ui
+	local reveals: { string } = {}
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
+		if roster.list ~= nil then
+			for _, entry in Projects.order(ctx_of(roster)) do
+				if entry.pane == pane then
+					table.insert(reveals, entry.path)
+					if entry.box ~= nil then
+						local unfolded = ui.unfolded or {}
+						unfolded[tostring(entry.box)] = true
+						ui.unfolded = unfolded
+					end
+					break
+				end
+			end
+		end
 	else
 		local agent = find_agent(roster.list, pane)
 		if agent == nil then
@@ -376,12 +425,13 @@ local function select_pane(roster: Roster, pane: number)
 		end
 		ui.lane = agent.lane
 		ui.cursor[agent.lane] = pane
+		reveals = reveal_paths(roster)
 	end
 	ui.open = pane
 	if ui.editing ~= nil and ui.editing ~= pane then
 		leave_editor(roster)
 	end
-	queue_frame(roster, reveal_paths(roster), nil)
+	queue_frame(roster, reveals, nil)
 end
 
 -- The pane under the cursor, in either view.
@@ -505,6 +555,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		repair(roster, prev)
 	end
 	repair_projects(roster)
+	check_editing(roster)
 	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
 		queue_frame(roster, reveal_paths(roster), nil)
 	end
@@ -520,11 +571,19 @@ local function outbox_value(roster: Roster): C.Outbox
 	return { schema = C.SCHEMA, block = roster.pane, gen = roster.ui.gen, records = records }
 end
 
-local function flush_outbox(roster: Roster)
+-- One attempt to write the outbox.
+local function write_outbox(roster: Roster): boolean
 	local ok, err = pcall(tern.kv.set, C.out_key(roster.pane), outbox_value(roster))
 	if not ok then
 		warn_once("outbox", "cannot write the outbox", tostring(err))
 	end
+	return ok
+end
+
+-- Writes the outbox; a failed write leaves `out_dirty` set, and the block timer
+-- writes the same records again until it works.
+local function flush_outbox(roster: Roster)
+	roster.out_dirty = not write_outbox(roster)
 end
 
 local function record_of(roster: Roster, id: string): C.Action?
@@ -564,7 +623,14 @@ local function append(roster: Roster, record: C.Action): boolean
 		notice(roster, if #roster.outbox == 0 then "too long to send" else "busy, try again")
 		return false
 	end
-	flush_outbox(roster)
+	if not write_outbox(roster) then
+		-- Not on disk: the record leaves memory too, so the draft does not sit
+		-- in `sending` for an action no window will ever see.
+		table.remove(roster.outbox)
+		notice(roster, "could not store the action, try again")
+		return false
+	end
+	roster.out_dirty = false
 	return true
 end
 
@@ -609,11 +675,18 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	local ui = roster.ui
 	local status: string = ack.status
 	local changed = false
+	local touched = false
 	for _, draft in ui.drafts do
 		if draft.id == id then
 			Reply.on_ack(draft, ack)
-			changed = true
+			touched, changed = true, true
 		end
+	end
+	if touched then
+		-- The result is saved before its outbox record goes: a reload after
+		-- this point restores the draft as it is now (cleared with `last_sent`
+		-- on `sent`), not as it was when the send began.
+		save_now(roster)
 	end
 	local record = record_of(roster, id)
 	if record == nil then
@@ -651,6 +724,30 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				notice(roster, "not done: " .. (detail or status))
 			elseif record.act == "start" and status == "done" then
 				notice(roster, "agent started")
+			end
+		end
+		if record.act == "close" then
+			local pane = roster.closing[id]
+			roster.closing[id] = nil
+			if status == "done" and pane ~= nil then
+				-- The agent is closed: its draft goes with it. On any other
+				-- answer the draft stays and the notice says why.
+				ui.drafts[tostring(pane)] = nil
+				if ui.open == pane then
+					ui.open = nil
+				end
+			end
+		elseif record.act == "start" then
+			local sheet = ui.sheet
+			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+			if extra ~= nil and extra.pending == id then
+				if status == "done" then
+					queue_frame(roster, nil, "main.app")
+					ui.sheet = nil
+				else
+					-- Both fields stay; the sheet shows why nothing started.
+					extra.pending, extra.error = nil, detail or status
+				end
 			end
 		end
 		remove_record(roster, id)
@@ -697,6 +794,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 					Reply.on_ack(draft, ack)
 				end
 			end
+			save_now(roster)
 			remove_record(roster, record.id)
 			changed = true
 		end
@@ -837,15 +935,8 @@ local function look(roster: Roster): boolean
 	if sync_settings(roster, now) then
 		due = true
 	end
-	local ok_open, open = pcall(tern.kv.get, SETTINGS_OPEN_KEY)
-	local open_at = if ok_open and type(open) == "table" and open.at ~= nil then tostring(open.at) else nil
-	if open_at ~= roster.settings_open then
-		roster.settings_open = open_at
-		if open_at ~= nil and roster.ui.sheet == nil then
-			leave_editor(roster)
-			roster.ui.sheet = Route.sheet("settings")
-			due = true
-		end
+	if roster.out_dirty then
+		flush_outbox(roster)
 	end
 	local stale = roster.list ~= nil and Model.stale(roster.list, now)
 	if stale ~= roster.stale then
@@ -908,6 +999,52 @@ local function publish_blocks()
 	end
 end
 
+-- The palette's "Agent Radar settings" writes kv `settings_open` (the window is
+-- its one writer) and shows the roster. The first roster there is consumes the
+-- request, whether it existed before the command or was opened by it; a request
+-- no roster has consumed stays. The host half remembers what it consumed in
+-- `settings_open_seen` (its own key). A request older than a minute is stale.
+local open_seen: string? = nil
+local open_loaded = false
+
+local function consume_settings_open()
+	local ok, raw = pcall(tern.kv.get, SETTINGS_OPEN_KEY)
+	if not ok or type(raw) ~= "table" or raw.at == nil then
+		return
+	end
+	if not open_loaded then
+		open_loaded = true
+		local ok_seen, seen = pcall(tern.kv.get, SETTINGS_SEEN_KEY)
+		open_seen = if ok_seen and type(seen) == "string" then seen else nil
+	end
+	local at = tostring(raw.at)
+	if at == open_seen then
+		return
+	end
+	local target: Roster? = nil
+	for _, roster in rosters do
+		if not roster.excess and (target == nil or roster.seq < target.seq) then
+			target = roster
+		end
+	end
+	if target == nil then
+		return
+	end
+	open_seen = at
+	pcall(tern.kv.set, SETTINGS_SEEN_KEY, at)
+	if type(raw.time) == "number" and os.time() - raw.time > 60 then
+		return
+	end
+	local chosen: Roster = target
+	if chosen.ui.sheet == nil then
+		leave_editor(chosen)
+		chosen.ui.sheet = Route.sheet("settings")
+		pcall(function()
+			chosen.cx:render()
+		end)
+	end
+end
+
 local function tick()
 	-- Armed first, so an error below never stops the loop.
 	tern.timer(LOOK_MS, tick)
@@ -917,6 +1054,10 @@ local function tick()
 		if not ok then
 			warn_once("publish", "cannot list the rosters", tostring(err))
 		end
+	end
+	local ok_open, err_open = pcall(consume_settings_open)
+	if not ok_open then
+		warn_once("settings_open", "cannot read the settings request", tostring(err_open))
 	end
 	for _, roster in rosters do
 		if not roster.excess then
@@ -1065,6 +1206,12 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 		local sheet = Sheets.new_sheet(roster.list, cwd)
 		ui.sheet = sheet
 		queue_frame(roster, nil, Sheets.field_path(sheet))
+	elseif kind == "restart" then
+		-- The review lists and sends the targets of this moment, however the
+		-- list changes while the sheet is open.
+		local sheet = Route.sheet("restart")
+		Route.extra(sheet).targets = Route.targets(roster.list)
+		ui.sheet = sheet
 	else
 		ui.sheet = Route.sheet(kind)
 	end
@@ -1081,7 +1228,9 @@ end
 -- A text field of a sheet gets the focus.
 local function focus_field(roster: Roster, sheet: C.Sheet, field: string?)
 	Route.extra(sheet).field = field
-	queue_frame(roster, nil, if field ~= nil then Sheets.field_path(sheet) else "main.app")
+	local path = if field ~= nil then Sheets.field_path(sheet) else nil
+	-- The field is revealed inside the sheet's scroller, then focused.
+	queue_frame(roster, if path ~= nil then { path } else nil, path or "main.app")
 end
 
 local function begin_quick(roster: Roster, n: number)
@@ -1162,6 +1311,11 @@ local function sheet_change(roster: Roster)
 		return
 	end
 	if sheet.kind == "settings" then
+		-- "save" in the dock: a quick reply being edited is committed (as ⏎ does).
+		if Route.extra(sheet).field == "quick" then
+			commit_quick(roster)
+			return
+		end
 		local field = Sheets.SETTINGS[sheet.sel]
 		if field ~= nil then
 			toggle_setting(roster, field.name)
@@ -1199,8 +1353,14 @@ local function field_key(roster: Roster, key: any)
 	end
 	local extra = Route.extra(sheet)
 	if extra.field == "quick" then
-		if extra.edit ~= nil and TextEdit.key(extra.edit, key, false) == "submit" then
+		local result, payload
+		if extra.edit ~= nil then
+			result, payload = TextEdit.key(extra.edit, key, false)
+		end
+		if result == "submit" then
 			commit_quick(roster)
+		elseif result == "cut" then
+			copy_text(roster, payload)
 		end
 	elseif extra.field == "path" or extra.field == "prompt" then
 		local form = extra.form
@@ -1208,8 +1368,12 @@ local function field_key(roster: Roster, key: any)
 			return
 		end
 		local buf = if extra.field == "path" then form.path else form.prompt
-		if TextEdit.key(buf, key, extra.field == "prompt") == "submit" then
+		-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
+		local result, payload = (TextEdit.key :: any)(buf, key, extra.field == "prompt")
+		if result == "submit" then
 			focus_field(roster, sheet, "prompt")
+		elseif result == "cut" then
+			copy_text(roster, payload)
 		end
 	end
 end
@@ -1234,7 +1398,7 @@ end
 local function sheet_confirm(roster: Roster)
 	local ui = roster.ui
 	local sheet = ui.sheet
-	if sheet == nil then
+	if sheet == nil or (sheet.kind == "new" and Route.extra(sheet).pending ~= nil) then
 		return
 	end
 	if Route.confirmation(sheet.kind) and sheet.cancel then
@@ -1250,16 +1414,20 @@ local function sheet_confirm(roster: Roster)
 		end
 		return
 	end
-	if make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload) == nil then
+	local record = make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
+	if record == nil then
 		-- Busy or not updating: the sheet stays, so nothing is lost.
 		return
 	end
 	if outcome.act == "close" and outcome.pane ~= nil then
-		-- Closing an agent deletes its draft; the sheet said so.
-		ui.drafts[tostring(outcome.pane)] = nil
-		if ui.open == outcome.pane then
-			ui.open = nil
-		end
+		-- The draft goes only when the window says the agent is closed.
+		roster.closing[record.id] = outcome.pane
+	elseif outcome.act == "start" then
+		-- The sheet stays open until the window answers: `done` closes it, a
+		-- failure shows its reason and keeps both fields.
+		local extra = Route.extra(sheet)
+		extra.pending, extra.error = record.id, nil
+		return
 	end
 	close_sheet(roster)
 end
@@ -1302,9 +1470,13 @@ local function do_send(roster: Roster, pane: number)
 	if record == nil then
 		return
 	end
+	-- The draft (text, id, `sending`) is saved before the record is written:
+	-- a reload in between brings the text back with a notice, never loses it.
+	save_now(roster)
 	if not append(roster, record) then
 		-- Refused: the draft is as it was and the id is free again.
 		draft.state, draft.detail, draft.id, ui.counter = before.state, before.detail, before.id, before.counter
+		save_now(roster)
 		return
 	end
 	leave_editor(roster)
@@ -1349,11 +1521,13 @@ local function edit_key(roster: Roster, key: any)
 		leave_editor(roster)
 		return
 	end
-	local result = Reply.key(Reply.draft(ui, agent, os.time()), key, roster.settings.quick)
+	local result, payload = Reply.key(Reply.draft(ui, agent, os.time()), key, roster.settings.quick)
 	if result == "send" then
 		do_send(roster, agent.pane)
 	elseif result == "leave" then
 		leave_editor(roster)
+	elseif result == "cut" then
+		copy_text(roster, payload)
 	end
 end
 
@@ -1421,6 +1595,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "sheet-move" then
 		if ui.sheet ~= nil then
 			Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
+			-- The cursor row stays in sight inside the sheet's own scroller.
+			queue_frame(roster, { C.path_sheet_row(ui.sheet.sel) }, nil)
 		end
 	elseif act == "sheet-toggle" then
 		if ui.sheet ~= nil then
@@ -1542,14 +1718,15 @@ local function adopt_outbox(roster: Roster)
 		end
 	end
 	flush_outbox(roster)
-	-- A restored send with neither a record nor an ack never ran.
+	-- A restored send with neither a record nor an ack never ran: the draft
+	-- comes back with its text and says so (a send whose ack shows `sent` is
+	-- cleared by the first look, with `last_sent`).
 	local ack_ok, acks = pcall(tern.kv.get, C.ack_key(roster.pane))
 	local map: any = if ack_ok and type(acks) == "table" and type(acks.acks) == "table" then acks.acks else {}
 	for _, draft in roster.ui.drafts do
-		if draft.id ~= nil and (draft.state == "sending" or draft.state == "queued" or draft.state == "confirming") then
-			if record_of(roster, draft.id) == nil and map[draft.id] == nil then
-				Reply.on_ack(draft, { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: the roster reloaded" })
-			end
+		if ack_ok and draft.id ~= nil and Route.lost(draft.state, record_of(roster, draft.id) ~= nil, map[draft.id] ~= nil) then
+			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: the roster reloaded" }
+			Reply.on_ack(draft, ack)
 		end
 	end
 end
@@ -1584,10 +1761,11 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		order = lane_orders(nil),
 		settings = settings,
 		settings_sig = settings_sig(settings),
-		settings_open = nil,
 		pending = {},
 		stamps = {},
 		outbox = {},
+		out_dirty = false,
+		closing = {},
 		stale = false,
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
@@ -1627,9 +1805,6 @@ tern.block.define("roster", {
 		if not roster.excess then
 			pcall(function()
 				adopt_outbox(roster)
-				-- Whatever the settings-open key holds now is not a request.
-				local raw = tern.kv.get(SETTINGS_OPEN_KEY)
-				roster.settings_open = if type(raw) == "table" and raw.at ~= nil then tostring(raw.at) else nil
 				look(roster)
 			end)
 		end
@@ -1667,6 +1842,7 @@ tern.block.define("roster", {
 		if roster.excess then
 			return false
 		end
+		check_editing(roster)
 		local command = Route.key(Route.state(ctx_of(roster)), key)
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.

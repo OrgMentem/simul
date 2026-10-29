@@ -27,6 +27,9 @@ export type Verbs = {
 	start: (cx: any, prompt: string, cwd: string) -> (number?, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
+	-- A fresh read of one agent (nil and an error when the read fails). Actions
+	-- calls it right before `ask`, `interrupt`, `stop` and each restart target.
+	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number? }?, string?),
 }
 
 export type Ctx = {
@@ -40,7 +43,8 @@ export type Ctx = {
 	-- The window's own 0.13 verbs, which the matching acts call:
 	jump: (cx: any, pane: number, session: number?) -> (),
 	dismiss: (cx: any, pane: number) -> (),
-	restart: (cx: any, panes: { number }) -> (),
+	-- Each target is a { pane, identity } the restart sheet froze when it opened.
+	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
 	refresh: (cx: any) -> (),
@@ -67,6 +71,8 @@ local ACK_RESERVE = 1536
 
 -- Dispatches this half has called `ask` for (by draft id).
 local asked: { [string]: boolean } = {}
+-- Drafts this half has built a dispatch for: a draft never gets a second one.
+local dispatched: { [string]: boolean } = {}
 -- The text of a send between its `sending` ack and its `ask`; the dispatch
 -- record holds only a fingerprint.
 local pending_text: { [string]: string } = {}
@@ -76,7 +82,7 @@ local memo: { [string]: C.Ack } = {}
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, pending_text, memo = {}, {}, {}
+	asked, dispatched, pending_text, memo = {}, {}, {}, {}
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -234,11 +240,20 @@ local function working(acks: C.Acks?, ctx: Ctx): C.Acks
 	return out
 end
 
+-- Bytes a string takes in JSON: quotes, backslashes and control characters are
+-- escaped (a control character with no short form takes six).
+local function escaped(text: string): number
+	local quotes = select(2, string.gsub(text, '["\\]', ""))
+	local controls = select(2, string.gsub(text, "%c", ""))
+	local short = select(2, string.gsub(text, "[\n\r\t]", ""))
+	return #text + quotes + short + 5 * (controls - short)
+end
+
 -- Approximate encoded size: enough to keep the key inside its budget.
 local function size(value: any): number
 	local kind = type(value)
 	if kind == "string" then
-		return #value + 2
+		return escaped(value) + 2
 	elseif kind == "table" then
 		local total = 2
 		for key, item in value do
@@ -262,7 +277,7 @@ local function ack_sizes(ack: C.Ack): (number, number)
 	if text == nil then
 		return total, 0
 	end
-	return total - (size("text") + size(text) + 2), #text
+	return total - (size("text") + size(text) + 2), escaped(text)
 end
 
 -- Counts and bytes the ack key uses. The ack key's budget has room for one full
@@ -288,20 +303,57 @@ local function last_assistant(messages: { Message }): (string?, boolean)
 		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" then
 			local text = message.text
 			local limit = C.LIMIT.full_text
-			local chars = utf8.len(text)
-			if chars == nil then
-				if #text <= limit then
-					return text, false
-				end
-				return string.sub(text, 1, limit), true
-			end
-			if chars <= limit then
+			if #text <= limit then
 				return text, false
 			end
-			return string.sub(text, 1, utf8.offset(text, limit + 1) - 1), true
+			-- By bytes, on a UTF-8 boundary: back off while the byte after the
+			-- cut continues a character.
+			local at = limit
+			while at > 0 and bit32.band(string.byte(text, at + 1) or 0, 0xC0) == 0x80 do
+				at -= 1
+			end
+			return string.sub(text, 1, at), true
 		end
 	end
 	return nil, false
+end
+
+-- A fresh read of one agent against what the block saw. A send needs the agent
+-- at its prompt; the other verbs need the state the identity names. The fresh
+-- read has no state start, so the listing's `since` check stays with
+-- `identity_ok`.
+local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean): (boolean, string?)
+	local now, err = ctx.verbs.agent(cx, pane)
+	if now == nil then
+		return false, err or "the agent could not be read"
+	end
+	if to_idle then
+		local blocked = NOT_IDLE[now.state]
+		if blocked ~= nil then
+			return false, blocked
+		end
+		if now.state ~= "idle" then
+			return false, "its state changed"
+		end
+	elseif now.state ~= identity.state then
+		return false, "its state changed"
+	end
+	if now.cwd ~= identity.cwd then
+		return false, "its directory changed"
+	end
+	if now.session ~= identity.session then
+		return false, "its session changed"
+	end
+	return true, nil
+end
+
+-- Drops what the outbox no longer holds from a memory table.
+local function prune(memory: { [string]: any }, keep: { [string]: boolean })
+	for key in memory do
+		if not keep[key] then
+			memory[key] = nil
+		end
+	end
 end
 
 -- Acts -------------------------------------------------------------------------
@@ -349,9 +401,13 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "not_sent", "the agent changed")
 	end
 
+	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
+	-- A draft this half has dispatched never gets a second dispatch.
+	if dispatched[draft] then
+		return make_ack(ctx, "unconfirmed", "already dispatched")
+	end
 	-- A failed read is nil, never an empty list: nil can prove nothing later.
 	local before = ctx.verbs.transcript(cx, record.pane, C.TIME.receipt_last)
-	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
 	local dispatch: C.Dispatch = {
 		draft = draft,
 		pane = record.pane,
@@ -363,6 +419,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		state = "sending",
 	}
 	pending_text[draft] = text
+	dispatched[draft] = true
 	local ack = make_ack(ctx, "sending", nil)
 	ack.dispatch = dispatch
 	return ack
@@ -415,8 +472,45 @@ local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, numb
 	if not ok then
 		return make_ack(ctx, "refused", reason)
 	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, false)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
 	local worked, err = verb(cx, record.pane)
 	return verb_ack(ctx, worked, err)
+end
+
+-- Restart: only the targets the sheet froze that still match, by the window's
+-- list and by a fresh read each, go to the window's callback (which checks each
+-- once more right before it restarts it).
+local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local targets = if record.payload ~= nil then record.payload.targets else nil
+	if type(targets) ~= "table" or #targets == 0 then
+		return make_ack(ctx, "failed", "no agents named")
+	end
+	local ready: { { pane: number, identity: C.Identity } } = {}
+	for _, target in targets do
+		local identity = if type(target) == "table" then target.identity else nil
+		if type(identity) == "table" and type(target.pane) == "number" and identity.pane == target.pane then
+			local ok = Actions.identity_ok(find_agent(ctx, target.pane), identity)
+			if ok then
+				ok = fresh_ok(cx, ctx, target.pane, identity, false)
+			end
+			if ok then
+				table.insert(ready, { pane = target.pane, identity = identity })
+			end
+		end
+	end
+	if #ready == 0 then
+		return make_ack(ctx, "refused", "the agents changed")
+	end
+	local ack = call(ctx, function()
+		ctx.restart(cx, ready)
+	end)
+	if ack.status == "done" and #ready < #targets then
+		ack.detail = string.format("skipped %d", #targets - #ready)
+	end
+	return ack
 end
 
 local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
@@ -447,13 +541,7 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 			ctx.settings(cx, name, value)
 		end)
 	elseif kind == "restart" then
-		local panes = if payload ~= nil then payload.panes else nil
-		if type(panes) ~= "table" then
-			return make_ack(ctx, "failed", "no panes named")
-		end
-		return call(ctx, function()
-			ctx.restart(cx, panes)
-		end)
+		return act_restart(cx, record, ctx)
 	elseif pane == nil then
 		return make_ack(ctx, "failed", "no pane named")
 	elseif kind == "jump" then
@@ -498,23 +586,25 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			changed = true
 		end
 	end
+	-- What the module remembers follows the outbox: a record the block still
+	-- holds may come back (a failed read or write), one it dropped cannot. The
+	-- map of acks is no guide: an empty map must not make a dispatched draft new.
+	local live_drafts: { [string]: boolean } = {}
+	for _, record in records do
+		live_drafts[record.id] = true
+		local draft = if record.payload ~= nil then record.payload.draft else nil
+		if type(draft) == "string" then
+			live_drafts[draft] = true
+		end
+	end
 	for id in memo do
 		if not live[id] then
 			memo[id] = nil
 		end
 	end
-	local drafts: { [string]: boolean } = {}
-	for _, ack in map do
-		if ack.dispatch ~= nil then
-			drafts[ack.dispatch.draft] = true
-		end
-	end
-	for draft in asked do
-		if not drafts[draft] then
-			asked[draft] = nil
-		end
-	end
-
+	prune(asked, live_drafts)
+	prune(dispatched, live_drafts)
+	prune(pending_text, live_drafts)
 	local count, bytes, texts = usage(map)
 	for _, record in records do
 		if record.gen ~= box_gen or map[record.id] ~= nil then
@@ -555,8 +645,10 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 end
 
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
--- (run it after the window wrote handle's acks), and moves it to `queued`, or to
--- `failed` with the error. A dispatch from another generation is never asked.
+-- (run it after the window wrote handle's acks), after a fresh read of its agent,
+-- and moves it to `queued`; to `not_sent` when the read fails or the agent no
+-- longer is at its prompt in the same place; to `failed` with the error when
+-- `ask` fails. A dispatch from another generation is never asked.
 function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local out = working(acks, ctx)
 	local changed = stale_header(acks, ctx)
@@ -575,16 +667,31 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		asked[d.draft] = true
 		local text = pending_text[d.draft]
 		pending_text[d.draft] = nil
-		local ok: boolean, err: string?
+		local state: C.Status, detail: string?
 		if text == nil then
-			ok, err = false, "the text is gone"
+			state, detail = "failed", "the text is gone"
 		else
-			ok, err = ctx.verbs.ask(cx, d.pane, text)
+			-- A fresh read of the agent right before the call: it may have moved
+			-- on since the block saw it or since `handle` wrote the dispatch.
+			local fresh, why = fresh_ok(cx, ctx, d.pane, d.identity, true)
+			if not fresh then
+				state, detail = "not_sent", why
+			else
+				local ok, err = ctx.verbs.ask(cx, d.pane, text)
+				if ok then
+					state = "queued"
+				else
+					state, detail = "failed", err or "failed"
+				end
+			end
 		end
-		d.state = if ok then "queued" else "failed"
-		local replaced: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = if ok then nil else (err or "failed"), dispatch = d }
+		d.state = state
+		local replaced: C.Ack = { status = state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
 		out.acks[id] = replaced
-		memo[id] = nil
+		-- A write that is lost brings back this ack, not the `sending` one.
+		if memo[id] ~= nil then
+			memo[id] = replaced
+		end
 		changed = true
 	end
 	return out, changed
@@ -636,7 +743,11 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 			d.state = "confirming"
 		end
 	end
-	out.acks[pick] = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
+	local updated: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
+	out.acks[pick] = updated
+	if memo[pick] ~= nil then
+		memo[pick] = updated
+	end
 	return out, true
 end
 

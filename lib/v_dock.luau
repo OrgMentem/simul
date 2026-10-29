@@ -63,9 +63,15 @@ local function summary(ctx: C.ViewCtx, agent: C.Agent?): any
 	if text ~= nil then
 		table.insert(parts, U.text("ar-faint ar-dock-sep", "·"))
 		local class = "ar-dock-cache"
-		if tone == "expiring" then
-			class ..= " is-expiring"
-		elseif tone == "cold" then
+		-- The shared rule (amber, red in the last quarter) is for a needs-you
+		-- agent only; any other lane shows the muted text.
+		if agent.lane == "needs" then
+			class ..= " is-needs"
+			if tone == "expiring" then
+				class ..= " is-expiring"
+			end
+		end
+		if tone == "cold" then
 			class ..= " is-cold"
 		end
 		table.insert(parts, U.text(class, text))
@@ -94,10 +100,20 @@ local PHONE: { [string]: string } = {
 	["sheet-confirm"] = "ok", ["sheet-cancel"] = "cancel", ["sheet-change"] = "change",
 }
 
-local function hint(row: Keys.Key, index: number): any
+-- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works
+-- in the editor). `save`: a quick reply is being edited, so "change it" saves it.
+local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean): any
 	local label = short(row.label)
 	local phone = if row.act ~= nil and PHONE[row.act] ~= nil then PHONE[row.act] else (string.match(label, "^%S+") or label)
-	local children = { U.keycap(row), U.text("ar-hint-t", label), U.text("ar-hint-s", phone) }
+	if save then
+		label, phone = "save", "save"
+	end
+	local children: { any } = {}
+	if caps then
+		table.insert(children, U.keycap(row))
+	end
+	table.insert(children, U.text("ar-hint-t", label))
+	table.insert(children, U.text("ar-hint-s", phone))
 	local low = if row.act ~= nil and HIGH[row.act] then "" else " is-low"
 	if row.act ~= nil then
 		return U.el("button", { class = "ar-hint is-tap" .. low, key = "h" .. index, actions = { click = row.act } }, children)
@@ -107,10 +123,13 @@ end
 
 -- The dock node.
 function Dock.render(ctx: C.ViewCtx): any
+	local state = Route.state(ctx)
 	local hints: { any } = {}
-	for index, row in Route.rows(Route.state(ctx)) do
+	for index, row in Route.rows(state) do
 		if row.act == nil or not IN_TOP_BAR[row.act] then
-			table.insert(hints, hint(row, index))
+			local caps = not (row.act == "send" and not state.editing)
+			local save = row.act == "sheet-change" and state.field == "quick"
+			table.insert(hints, hint(row, index, caps, save))
 		end
 	end
 	local bar = U.div("ar-dock", {

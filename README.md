@@ -13,9 +13,10 @@ the agents that need you in one queue, and shows the head of that queue where yo
 can always see it: in the roster, with a hotkey that works from any app, and in
 one SketchyBar item.
 
-- **Status line:** `2 working · 1 waiting · 1 idle`, as three segments. The
-  waiting count turns amber while any agent waits; a click on it jumps to the
-  waiting agent, a click on the other two opens the roster. The segments hide
+- **Status line:** `2 needs you · 1 working · 1 idle`, as three segments. The
+  needs you count turns amber while any agent needs you; a click on it jumps to
+  the agent that needs you most, a click on the other two opens the roster.
+  The segments hide
   when no agent is open. The idle count can be turned off in the settings.
   The counts come from each agent's state alone, so every kind of agent
   counts, not only omp.
@@ -60,9 +61,10 @@ one SketchyBar item.
   | 4 | Cache already **cold**, longest wait first | grey |
 
   An unknown lifetime is never red: Agent Radar does not warn about a clock it
-  cannot read. Grey means there is nothing to hurry for any more. The roster keeps
-  its own order (waiting, working, idle); only the hotkey, the jump and the bar
-  follow the queue.
+  cannot read. Grey means there is nothing to hurry for any more. The roster's
+  needs you
+  lane follows the queue order; working, idle and fleet have their own order
+  (fleet: parked and exited). The hotkey, the jump and the bar follow the queue.
 - **Cache state:** see [The prompt cache](#the-prompt-cache).
 - **Keyboard flow:**
 
@@ -90,105 +92,254 @@ one SketchyBar item.
   agents, longest wait first, then finished ones, newest first). **The reminder
   toast and its setting are gone.** If your `settings.json` binds a key to
   `plugin.agent-radar.next-waiting`, it still does what it did.
-- **Roster:** a tab with one row per agent, drawn with Tern's own agent rows
-  and grouped under labeled rules ("Waiting for input · 2", "Working · 1",
-  "Idle · 3"): a pulse while working, an amber ring and a **waiting for
-  input** badge while waiting, a grey ring when idle, and a green **finished**
-  badge on an idle agent whose last turn you have not looked at yet. An agent
-  that needs you also carries a cache mark: a red **cache 4m** badge in the last
-  quarter of its cache's lifetime (the minutes left), a grey **cache cold** badge
-  once it is cold; hover either for the lifetime and where it came from. A warm or
-  unknown cache adds nothing. Each row shows the name, the project, the agent's
-  last message (as plain text: markdown marks such as `**`, `#` and backticks
-  are left out) and model when it reports them, and the time in the current
-  state. For an omp agent that Agent Radar first saw already idle or waiting
-  (after Tern or the plugin started), that time comes from its transcript: the
-  moment its last turn was written, not the moment Agent Radar first listed it.
-  For an omp agent a small bar with the context use as a percentage follows the
-  model: grey below 50%, amber from 50%, red from 85% (where omp compacts on its
-  own); hover it for omp's own tooltip with the token counts. Nothing shows for
-  an agent that reports no context. An omp agent of this machine that runs an
-  older omp than the newest installed shows an amber **omp 18.12.5** badge;
-  hover it for the newest version, whether it can restart now, and the command
-  it was started with. An agent on the newest omp shows no version badge.
-  Waiting agents come first (longest waiting first), then working ones, then
-  idle ones (most recently finished first), then **Parked** ones: omp agents of
-  this machine in no tab, still running (⌃⇧↓ parks a pane; closing a tab or a
-  session can also leave its agents so). Tern's own agent list leaves most of
-  them out, so without this group they are easy to forget. Click a row to open
-  session; hover it for its directory. The tab title shows the
-  waiting count. The fixed top bar shows the brand, `2 working`, `1 waiting`
-  and `2 idle` buttons, the sync state, and the settings and keys icons.
-  Tap a count to jump to an agent in that state. In a narrow pane the name
-  is cut with "…" before the badges and the time; in a
-  window 760 px wide or less, the last message, the model and the context
-  percentage are hidden and the bar stays (Tern's `@media` measures the
-  window, not the pane).
-- **Settings:** the sliders icon in the top bar (`,`), or the `settings` command,
-  opens a sheet. Click a row, or use `↑↓` and Enter, to change it. Escape or
-  a click outside closes it. Settings are shared by every window and survive
-  reloads (`tern.kv`).
+- **Roster:** one tab with two views. Press `1` or `2`, or click the two tabs
+  at the top, to switch; the tabs show the agent count and the project count.
+  The fixed top bar holds the brand, the view tabs, one count chip per lane
+  (the needs you chip turns amber above zero, a zero count is muted), the sync
+  state (`synced`, with a dot on the phone, or the refresh failure), and the
+  settings and keys icons. Under it come a note when another Tern window has
+  agents (`window 2: 1 needs you · open the roster there`, and `the bar follows
+  window 2` when that window holds the export), and a banner with the cause and
+  the next try when listing fails (the last good lanes stay under it). The dock
+  at the bottom names the selected agent and its cache deadline, and shows only
+  the keys that work right now; every chip does what its key does.
 
-  | Setting | Default |
+  **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
+  lane counts add up to the number of agents. Each lane header shows the count,
+  the name and one fact; a click moves the cursor to the lane.
+
+  | Lane | Holds | Header fact |
+  | --- | --- | --- |
+  | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | next cold in 1m |
+  | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | `1 at 70% context`, or `N above 70% context` |
+  | idle | One-line rows: project colour dot, title, age. | `oldest 2d` |
+  | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked`, `1 exited` |
+
+  With nothing in needs you, the lane shrinks to a small `all clear · nothing
+  waits on you` panel and working and idle take its width. With no agent at all
+  the view says `no agents run · start one with n`.
+
+  **What a card shows.** Amber means needs you, and only that.
+  - *The reason:* a glyph and a label, set by the first signal that applies (see
+    [Why an agent needs you](#why-an-agent-needs-you)).
+  - *The need sentence:* the sentence the judge picked from the final message
+    (for example `asks: Which layout: C or A?`), copied, never written by the
+    model. Open to-dos show next to a finished label (`asks · 4 of 6 to-dos
+    open`). Without a sentence the card shows the label only. For a dialog it
+    shows the question and the options as plain text.
+  - *The cache clock* along the bottom edge: amber while the cache is warm or
+    unknown, red in the last quarter of its lifetime with the minutes left, a
+    grey dot when cold, faded once you have seen it. It follows the same rule
+    as the bar markers (see [The prompt cache](#the-prompt-cache)).
+  - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
+    to-do count (`6/9`) with a bar, and the current step (the in-progress
+    task, else the last tool call). `progress unavailable` when a cap stopped
+    the reader.
+  - *Last tools:* an open working card lists the whole to-do list and the last
+    five tool calls.
+  - *The context chip:* hidden below 70 %, muted from 70 %, red from 85 %
+    (omp compacts on its own there). It exists for omp only.
+  - Session titles split into a lowercase tag and the title: `LEDGER: Review
+    inbox` shows as the chip `ledger` and the title `Review inbox`. Ages show
+    minutes, hours or days, never seconds.
+
+  Only the open card shows the whole message, as Markdown, below its answer
+  area (up to 64 KiB, then `the rest is in the pane`). On the Mac the message
+  box is at most 260 px high and scrolls on its own, so a long report never
+  pushes the other waiting agents out of view; on the phone it stays whole in
+  the lane's one scroller. Other needs you cards show three lines. A message
+  that cannot be read shows `question
+  unavailable · open the pane`. Code blocks in agent text have no **Run**
+  button: agent text must not run commands with one click.
+
+  **View 2, projects.** A needs you strip on top (the same cards, compact, in
+  queue order), then one box per project. A box header shows the state counts
+  and the earliest cache deadline; the body lists the agents (lamp, title,
+  state or progress) and care notes (older omp, parked); `+ new` opens the new
+  agent sheet with that project's directory filled in. Projects that have a
+  needs you agent come first, by their earliest deadline; then by agent count;
+  ties by name. An `unknown project` box holds agents without a directory, and
+  its `+ new` is off. The project is the name of the nearest folder at or above
+  the agent's directory that holds `.git`, else the directory's own name.
+
+  **The loop rule.** When a turn ends with `tern run` or `tern send` to another
+  live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
+  the glyph ⇄): it leaves the queue and shows in the working lane while the
+  partner works or holds the turn. The two members share one card, `PILOT ⇄
+  VAULT`, with the number of handoffs in the last hour. The agent comes back to
+  needs you when its partner needs you itself (then only the partner is in the
+  queue and the waiting member shows under it), or when both members are idle
+  and no handoff came for 5 minutes, as `loop stopped`. A turn that ends with no
+  handoff is an ordinary finished turn.
+
+  ### Why an agent needs you
+
+  A needs you agent is not dismissed, and either Tern reports `waiting_input`
+  or its turn finished and it does not wait on a working partner. The reason
+  changes its label and never its place in the queue. The first of these that
+  applies sets the label:
+
+  | Order | Signal | Glyph and label |
+  | --- | --- | --- |
+  | 1 | Tern reports `waiting_input`; an open omp question dialog in the transcript | ◇ `dialog`, else ⏸ `waiting` |
+  | 2 | The turn failed (Tern's `agent_finished` result `failed`) | red ✕ `failed` |
+  | 3 | The turn ended with a handoff to a live agent | ⇄ `waiting on <partner>` (out of the queue) |
+  | 4 | The last prompt starts with `[<NAME> session]` | backs up 3 when the sender's transcript cannot be read |
+  | 5 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
+  | 6 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, ✓ `done` |
+
+  The judge is TypeSafe `jev-latest` through `tools/judge.sh`: omp's gateway
+  first, then the TypeSafe API with the key from the macOS keychain. It reads
+  the end of the final message (at most 6,000 characters) once per finished
+  turn. A `kind` below confidence 0.35 shows as `unsure`; a sentence below 0.5
+  is left off the card. When both paths fail, phrase rules (a question mark,
+  "do you want", "should I", "which", "let me know", …) set the label and the
+  card says `by rules`. See [Limits](#limits) for what was measured.
+- **Replying.** An agent that is not working, not in `waiting_input` and not
+  exited takes a reply from its card. Press `⇥` (or click the editor) to type;
+  `⌥1` to `⌥4` put a quick reply (`continue`, `yes, go ahead`, `explain more`,
+  `stop here`; editable in the settings sheet) into the editor, and `⇥` in the
+  editor cycles them. Only `⌘⏎` or the **send** button sends; no single key
+  sends. There is one draft per agent, kept while you move between agents; an
+  agent with a draft shows a draft mark. On the phone a quick reply shows as
+  review text and **send** submits it. Before each send the window checks the
+  agent's identity (see [How it works](#how-it-works)). The receipt states:
+
+  | State | Means |
   | --- | --- |
-  | Toast when an agent waits for input | On |
-  | Toast when an agent finishes or fails a turn | On |
-  | Show the idle count in the status line | On |
-  | Sound when an agent needs you | Off |
-  | Write `attention.json` for the SketchyBar item and the hotkey | Off |
+  | `sending` | the window took the send |
+  | `queued` | `ask` took the text |
+  | `confirming` | the window waits for the text to show in the transcript |
+  | `sent` | the transcript shows the text; the editor clears |
+  | `not sent: the agent changed` | the identity check failed; nothing was sent |
+  | `not delivered: …` | Tern reported a `delivery_error` |
+  | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
 
+  The roster never sends to an agent in `waiting_input`. Its dialog card says
+  `answer in its pane` and offers jump. Sending the same text again shows
+  `you sent this text before`.
+- **Sheets:** each opens over the roster; `esc` or a click outside closes it.
+  - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
+    The rows, saved for every window (`tern.kv`), and the four quick replies:
+
+    | Setting | Default |
+    | --- | --- |
+    | toast when an agent waits for input | on |
+    | toast when an agent finishes or fails a turn | on |
+    | show the idle count in the status line | on |
+    | sound when an agent needs you | off |
+    | write `attention.json` for the SketchyBar item and the hotkey | off |
+
+  - *keys* (`?` or the keyboard icon): the table below.
+  - *restart* (`r`, or the older omp care card): see **omp versions and
+    restart**. Cancel starts selected.
+  - *close* (`X`): ends the agent's program (`cx.agents:stop`, with no question
+    from Tern), so it always goes through a sheet that names the agent and
+    starts on cancel.
+  - *interrupt* (`i` on a working card): sends Ctrl-C (`cx.agents:interrupt`)
+    after its own confirmation. Close and interrupt check the agent's identity
+    and state right before the call.
+  - *new agent* (`n`; `+ new` in a project box): a project (a folder of a known
+    agent, or a typed path) and a prompt. `cx.agents:start` opens a tab in your
+    current session, then the window moves it into the project's session (the
+    one with most agents in that directory) without switching your view; with
+    none, it stays in the current session. On the phone the sheet says `start
+    agents on the Mac`.
+- **Responsive** (CSS `max-width` only; Tern measures the window, not the pane):
+  - above 1100 px: four lanes; the needs you lane is 1.5 times wider (3 : 2 : 2
+    : 2), except when all clear.
+  - 641 to 1100 px: two stacks, needs you above working and idle above fleet,
+    each lane scrolling on its own.
+  - 640 px or less: one lane at a time under a sticky row of state tabs.
+  - 520 px or less (the phone): see [Phone](#phone). The projects boxes go from
+    three columns to two at 1100 px and to one at 640 px.
+
+  The page never scrolls; each lane body is its lane's only vertical scroller,
+  and the cursor and `⇥` scroll their target into view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
-  omp than the newest installed, a row over the roster says how many. Click
-  it, or press `r`, to review the idle agents and their current and target omp
-  versions in a confirmation sheet. Cancel starts selected. Escape or a click
-  outside closes the sheet; Enter activates Restart. Tab or the arrow keys
-  select a button, and Space activates that button. The confirmation keeps
-  the listed identities: newly idle agents never join it. Before restarting,
-  the window checks the roster again and skips agents that are no longer
-  eligible. A failed refresh blocks confirmation. Each agent's omp stops, and the
-  same shell starts the newest omp with the same flags, resuming the same
-  session; the toast says how it went. Agents that work or wait for input are
-  left alone, so no turn or question is lost; the row says so while none is
-  idle. The two palette commands above do the same without the row. The
-  newest omp is Tern's managed omp (`omp/bin/omp` in Tern's configuration
-  folder), else the first `omp` in `~/.local/bin`, `~/.bun/bin`,
-  `/opt/homebrew/bin`, `/usr/local/bin` or `/usr/bin` (kv `omp_bin`
-  overrides it). See [Limits](#limits) for what a restart does not keep.
+  omp than the newest installed, the fleet lane shows an older omp card with
+  the number of agents and the **review restart** button (`r`); an older agent
+  also shows an amber omp version chip, and hover shows the newest version,
+  whether it can restart now, and the command it was started with. The review
+  sheet lists the idle agents and their current and target omp versions. Cancel
+  starts selected. Escape or a click outside closes the sheet; Enter activates
+  the chosen button. Tab or the arrow keys select a button. The confirmation
+  keeps the listed identities: newly idle agents never join it. Before
+  restarting, the window checks the roster again and skips agents that are no
+  longer eligible. A failed refresh blocks confirmation. Each agent's omp
+  stops, and the same shell starts the newest omp with the same flags, resuming
+  the same session; the toast says how it went. Agents that work or wait for
+  input are left alone, so no turn or question is lost. The two palette
+  commands above do the same without the card. The newest omp is Tern's
+  managed omp (`omp/bin/omp` in Tern's configuration folder), else the first
+  `omp` in `~/.local/bin`, `~/.bun/bin`, `/opt/homebrew/bin`, `/usr/local/bin`
+  or `/usr/bin` (kv `omp_bin` overrides it). See [Limits](#limits) for what a
+  restart does not keep.
+- **Parked agents:** omp agents of this machine in no tab, still running (⌃⇧↓
+  parks a pane; closing a tab or a session can also leave its agents so). They
+  show in the fleet lane with a dashed ring; `b` or **bring back** moves one into the current
+  session as a new tab and focuses it.
 - **SketchyBar item and global hotkey:** see
-  [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the last
-  setting on.
-- **Errors:** if reading the agents fails, one toast says so, and the roster's
-  dock reads "Not updating: …" until a read works again while the top bar
-  reads "Refresh failed".
-
-The project is the name of the nearest folder at or above the agent's
-directory that holds `.git`, else the directory's own name.
+  [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
+  export setting on.
+- **Errors:** if reading the agents fails, one toast says so, and the roster
+  shows a banner `refresh failed: <cause>` with `retrying every second` and a
+  **retry** button over the last good lanes until a read works again. A list
+  that stops updating shows `not updating · actions are off`.
 
 ### Roster keys
 
-Press `?` or click `?` in the top bar for the sheet built from `KEYS` in
-`roster.luau`. It includes the global chords above and these block keys,
-grouped by scope. The cursor follows the same agent across roster updates;
-Enter uses the same action as a click, including bringing a parked agent back.
-The dock repeats the keys that work right now; every chip does what its key
-does.
+Press `?` or click the keyboard icon for the sheet built from `KEYS` in
+`lib/keys.luau`; the dock and this table come from the same list. Input goes
+first to the open sheet, then to the focused editor, then to the `⌥1` to `⌥4`
+quick-reply chords, then to the current view; a modifier chord nobody owns goes
+back to Tern. The cursor follows the same agent across updates; Enter does
+what a click does. An uppercase letter means Shift plus that letter.
 
-| Scope | Key | Action |
+| Scope | Keys | Does |
 | --- | --- | --- |
-| Roster | `↑↓` / `j k` | Move to the next or previous agent |
-| Roster | `enter` | Open the selected agent |
-| Roster | `r` | Review idle agents to restart |
-| Roster | `,` | Settings |
-| Roster | `?` | Keys |
-| Settings sheet | `↑↓` | Choose a row |
-| Settings sheet | `enter` | Change the setting |
-| Settings sheet | `esc` | Close |
-| Restart sheet | `enter` | Restart the listed idle agents |
-| Restart sheet | `tab` / `←` / `→` | Select Cancel or Restart (starts on Cancel) |
-| Restart sheet | `space` | Activate the selected button (starts on Cancel) |
-| Restart sheet | `esc` | Close without restarting |
-| Keys sheet | `esc` | Close |
+| global | `⌥⌘j` | next agent that needs you |
+| global | `⌃⌥⌘j` | agent that needs you most |
+| global | `⌃⌥⌘k` | previous agent in the queue |
+| global | `⌃⌥⌘h` | recently focused agent |
+| global | `⌃⌥⌘m` | show the roster |
+| global | `⌃⌥⌘1–5` | jump to marker 1 to 5 |
+| global | `⌃⌥⌘n` | dismiss the focused agent |
+| global | `⌥⌘J` | back to the pane before the jump |
+| views | `1` | agents |
+| views | `2` | projects |
+| views | `,` | settings |
+| views | `?` | keys |
+| agents | `h` `l` | lane (also ← →) |
+| agents | `j` `k` | card (also ↑ ↓) |
+| agents | `⏎` | jump to the agent |
+| agents | `⇥` | reply |
+| agents | `⌥1–4` | quick reply into the editor |
+| agents | `x` | dismiss |
+| agents | `b` | bring back |
+| agents | `i` | interrupt |
+| agents | `X` | close the agent |
+| agents | `r` | restart review |
+| agents | `n` | new agent |
+| agents | `esc` | close the card |
+| projects | `j` `k` | agent (also ↑ ↓) |
+| projects | `⏎` | jump to the agent |
+| projects | `n` | new agent in this project |
+| editor | `⌘⏎` | send |
+| editor | `⌥1–4` | quick reply |
+| editor | `⇥` | next quick reply (⇧⇥ back) |
+| editor | `esc` | leave the editor; the draft stays |
+| settings sheet | `↑` `↓` | choose a row |
+| settings sheet | `⏎` | change it |
+| settings sheet | `esc` | close |
+| keys sheet | `esc` | close |
+| confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on cancel) |
+| confirm sheets | `⏎` | do the chosen button |
+| confirm sheets | `esc` | cancel |
+| new agent sheet | `⇥` | next field |
+| new agent sheet | `⌘⏎` | start the agent |
+| new agent sheet | `esc` | cancel |
 
 ## The prompt cache
 
@@ -349,12 +500,15 @@ is left the host half writes `"live":false` so the bar hides.
 
 ## Install
 
-Needs Tern 0.9.6 or later on macOS or Linux; the
-window half also runs on Windows (without the cache state). The omp versions
-and the restart use `tern process`, `tern wait --until idle=MS` and
-`tern send`, tried with Tern 0.9.6 on macOS. The plugin has a
-window half and, since 0.5.0, a host half that runs in the session daemon. It
-needs no network access.
+Needs Tern 0.9.7 or later on macOS or Linux (the judge passes its request on
+the `stdin` option of `tern.process.run`, added in 0.9.7);
+the window half also runs on Windows (without the cache state). The omp
+versions and the restart use `tern process`, `tern wait --until idle=MS` and
+`tern send`, tried with Tern 0.9.6 on macOS. The plugin has a window half and,
+since 0.5.0, a host half that runs in the session daemon. Its only network
+use is the reason judge: with it, the end of a finished turn's last message
+goes to TypeSafe (see [Limits](#limits)); without a judge path, phrase rules
+run locally.
 
 1. Add the plugin. Either link this folder, so edits here load on the next
    reload:
@@ -372,7 +526,7 @@ needs no network access.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.5.0 Agent Radar … ready`.
+   `agent-radar 0.14.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -491,7 +645,7 @@ scripts.
 
 Each `tern inspect` also says which panes no tab holds. The host half stores
 the omp ones among them (`parked`: the pane's id, title, directory and session
-file), for the roster's Parked group. Tails are applied for at most 20 ms per
+file), for the roster's fleet lane. Tails are applied for at most 20 ms per
 read: right after a load every tail is new, and the host half's own Lua gets
 only 2 s per call before Tern pauses the hook.
 
@@ -544,39 +698,96 @@ stale. A window that is only asleep still counts as a window: Tern runs a
 hidden window's timers only when something wakes it, and an agent's output
 wakes it.
 
-**The roster.** The roster is a plugin block (`roster.luau`, in the host
-half), not a canvas: only a window can list the agents, and the block draws
-what a window stores, so no window has to address it. A poll stores the
-roster's view, dock
-and title in `tern.kv` (`roster`) while a roster is open, but only when it
-changed: each store rewrites the plugin's whole `kv.json`. A working or waiting
-row's age counts on its own in the block and is not a change; an idle row's
-time moves in steps of ten seconds (a minute past an hour), and the sync time
-by the minute. The block looks for a
-new one every 250 ms and re-renders through its own `cx`. A click on the block
-goes back the same way: the block stores it (`roster_action`, numbered), and a
-window acts on it within 150 ms; with several windows, the first to record it
-in `roster_handled` acts. The block lists the id of each open roster
-(`roster_blocks`), so **Show Agent Radar** goes to the open roster in any
-session instead of opening another. A parked roster comes back as the last tab
-of the current session (see **Bringing a parked pane back**). A roster canvas left by an
-earlier version is closed when the window loads, and a roster block opens in
-its place.
+**The roster, in three parts.** Each part has one job, and each `tern.kv` key
+has one writer (`tern.kv` has only `get` and `set`, and cannot swap a value
+only if it is unchanged).
+
+- **The window half lists, publishes and acts** (`window.luau`,
+  `lib/wmodel.luau`, `lib/actions.luau`; 50 ms per hook call). The window that
+  holds the roster's pane (its home window) builds the list of agents and
+  writes `roster_v2:<roster pane>` (`schema` 2, the window's `gen`, a `rev`
+  that grows on each semantic change, an `at` heartbeat every 5 s, the agents
+  and the facts). It writes only on a change or the heartbeat, at most once a
+  second. A list older than 15 s shows as not updating and turns actions off.
+  Each window also writes a small summary, `roster_win_v2:<window key>` (`main`
+  for the main window), with its counts; a home window reads the keys `main`
+  and `2` to `9` for the note about another window, and never acts on another
+  window's agents.
+- **The block half renders** (`roster.luau`, `lib/model.luau`, the `lib/v_*`
+  files; 2 s per call). It draws only from `roster_v2:<pane>` plus its own
+  state (view, lane, cursor, open card, drafts, sheet), so no window has to
+  address it. A new `rev`, or the next visible minute, renders again; its
+  250 ms tick does nothing else. The state is saved with the block, so the Mac
+  and the phone views of one block share it. The block lists the id of each
+  open roster (`roster_blocks`), so **Show Agent Radar** goes to the open
+  roster in any session instead of opening another; a parked roster comes back
+  as the last tab of the current session.
+- **The host half reads transcripts and runs the judge** (`lib/progress.luau`,
+  `lib/transcript.luau`, `lib/reasons.luau`, `tools/judge.sh`). It stores
+  `turns_v2` per pane: the progress, the last tool, the last handoff, the
+  sender prefix of the last prompt, an open question dialog and the reason of
+  the last finished turn.
+
+**Actions.** A click or key in the block writes a record to its outbox,
+`roster_out_v2:<roster pane>` (`id`, the block's `gen`, the action, the pane,
+the identity it saw, a payload, `at`). The home window handles only records of
+the block generation it has seen, and writes its answer to
+`roster_ack_v2:<roster pane>`. Action ids are
+`<roster pane>.<block gen>.<counter>`; the block keeps the counter in its saved
+state, so a reused pane never repeats an id. Records expire after 10 minutes.
+A full outbox (20 records, 8 KiB) refuses a new action with `busy, try again`;
+nothing drops a pending send.
+
+**Sends.** Before it calls `ask`, the home window re-lists the agents and
+compares pane, directory, session and the start of the state the block saw; it
+refuses (`not sent: the agent changed`) when the agent now works, has exited,
+waits for input or no longer matches. It then writes a dispatch record to the
+ack key and only then calls `ask`. After a window reload the new generation
+adopts the dispatch records read-only: it resumes the receipt checks and never
+calls `ask` for a draft that has a record. A receipt check reads the last 12
+messages of the transcript, aligns the user messages with the baseline
+fingerprints, and runs once per 500 ms timer callback; with no match after 60 s
+the state is `delivery not confirmed`. Whole texts for an open card (up to
+64 KiB) go through the same keys and are deleted once the block has read them.
+
+**Budgets.** The list is at most 48 KiB, the acks 32 KiB plus one full text,
+`turns_v2` 24 KiB. Field limits cut the title (120 characters), the card text
+(600), the judge's sentence (160) and the rest (`contracts.luau`, `LIMIT`).
+
+**Old keys.** `roster`, `roster_action` and `roster_handled` of 0.13 stay in
+`tern.kv` and neither half reads or writes them, so a rollback to 0.13 finds
+its data. A roster canvas left by an earlier version is closed when the window
+loads, and a roster block opens in its place.
+
+**Reasons.** The host half reads each transcript for the signals. For a
+finished turn it runs `tools/judge.sh` once per turn (keyed by the last
+assistant message, so not on each poll) with the request on stdin. The script
+asks omp's gateway first (`typesafe/jev-latest`), and when omp answers with an
+error it asks the TypeSafe API directly with the key from the macOS keychain.
+The key goes from `security` into curl's header input inside the script; it
+never reaches Lua, an argument list, the environment, `tern.kv` or a log. Each
+path has 5 s, the host's call 15 s. The judge answers three questions in one
+request: the `kind` (`asks`, `offers`, `blocked`, `done`), the sentence that
+states the need and the sentence that states what the agent waits for; code
+copies the chosen sentence (at most 160 characters), the model writes no text.
+When both paths fail, phrase rules label the case and the card says
+`by rules`.
 
 For omp, the context meter comes from the agent's composer
 (`cx.session:surface`, the dock region): the node with the role
 `omp.composer.context` carries the fraction used. It is read at most every three
 seconds per pane and within a few milliseconds per poll, because Tern disables a
 hook for a while after one call runs over 50 ms. When a pane has
-no such node, the row shows no meter.
+no such node, the card shows no chip.
 
 `radar.luau` and `cache.luau` hold the pure logic (transitions, claims, the queue,
 the export file and lease, names, settings, toast text, context levels, project
 names, cache rules, states and transcript parsing) and have no `tern` calls.
-`publish.luau` writes `attention.json`. `radar.css` (the manifest `styles`) makes
-roster and settings rows read as buttons, colors the waiting ring and the context
-meter, keeps badges and times whole in narrow panes, and puts the `·` between the
-status line segments.
+`lib/model.luau`, `lib/reasons.luau`, `lib/progress.luau`, `lib/reply.luau` and
+`lib/textedit.luau` are pure as well. `publish.luau` writes `attention.json`.
+The CSS files of the manifest `styles` (`base.css`, `top.css`, `lanes.css`,
+`cards.css`, `projects.css`, `sheets.css`) draw the roster; the plugin draws
+every card itself, not with Tern's `agent` widget.
 
 ## Limits
 
@@ -661,14 +872,60 @@ status line segments.
   pane you are not looking at: one Tern notice per restarted agent.
 - A restart does not keep what lives only in the old process: background jobs,
   an unsent draft in the composer, and Tern's scrollback of the old omp.
+- **Not proven in 0.14:**
+  - Real iPhone touch and text entry. The phone layout was checked only as the
+    desktop renderer at phone width, with fixture clicks.
+  - The two-window merge is not built. Each roster shows the agents of its home
+    window; another window appears as a note that expires after 60 s without
+    its heartbeat. The bar and the hotkey keep one queue per window. No action
+    crosses windows.
+  - The omp gateway path of the judge. On 2026-10-29 omp's gateway answered 404
+    "No available model matches" for `typesafe/jev-latest`, because omp holds
+    no TypeSafe credential, so every judge call takes the keychain fallback
+    until omp gets one. If the keychain item is missing or locked, phrase
+    rules label the reasons and the card says `by rules`.
+- **Sends.** The roster never sends to an agent in `waiting_input`: probed on
+  2026-10-29, `ask` into an omp question dialog leaves the dialog open and the
+  text arrives as a new prompt after you answer in its pane. Tern gives no
+  receipt, so `sent` is confirmed only from the transcript. A timed-out
+  receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
+  from it, and a resend is a new send of the same text with a duplicate
+  warning. The probe sent to a sandbox haiku omp (the text showed as a new
+  user message 513 ms after the send). The receipt and dispatch logic is
+  tested with a fake agents API; it was not run against your own agents.
+- **Reasons are labels, not filters.** A finished turn stays in "needs you"
+  whatever its reason; the label changes, never the place in the queue. A
+  kind below 0.35 shows as `unsure`.
+- **The judge sends data out.** The end of the final message (at most 6,000
+  characters) goes to TypeSafe, through omp or directly. Measured on 2026-10-29
+  on 57 synthetic messages by the direct path: `kind` right in 56 (98 %; the
+  one miss had confidence 0.23, the lowest right one 0.40), the sentence right
+  in 41 of 42, median 0.27 s, a median 933 input and 202 output tokens per
+  request. The thresholds, 0.35 and 0.5, come from that set. A wrong `kind` on
+  real messages is possible and was not measured.
+- **A loop is only a handoff to a live agent pane** (`tern run` or `tern send`
+  in the turn's own `bash` calls). A handoff to a shell pane does not count.
+- **Progress is bounded.** The reader takes at most the last 4 MiB of a
+  transcript on first sight and caps its output; past a cap the card says
+  `progress unavailable`. It lags the agent by one host cycle plus one poll
+  (about 3 s).
+- **Only one roster per window is served.** A third roster block shows
+  `one roster per window`.
 
 ## Tests
 
 ```sh
 brew install luau
-luau tests/radar.test.luau
-luau-analyze --mode=strict radar.luau cache.luau
+bash tests/run.sh
 ```
+
+`tests/run.sh` runs 17 suites: every `tests/*.test.luau` with `luau` and every
+`tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
+the progress and transcript readers, the judge's parser and `tools/judge.sh`
+(with stubbed `omp`, `security` and `curl`), the editor and the reply states,
+the window half's actions (with a fake agents API), both views (with a fake
+`tern.ui` that records nodes), the queue logic in `radar.luau`, and the cache
+tones through Luau and through the bar script's `jq`.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -681,72 +938,103 @@ Enter in its terminal to close it. `prototype/run sync` reloads edits, and
 
 The scripts use `~/@dev/tern-plugins/tools/tern-sandbox`. Its configuration,
 daemon and plugin copy live under `/tmp/tern-sandbox/agent-radar/`. The fixture
-requires both `AGENT_RADAR_FIXTURE=1` and that isolated configuration path.
-It supplies synthetic waiting, working and idle agents to the normal renderer.
-The host does not read transcripts or run backends; opening or restarting a
-stub agent only shows a toast. It never launches real omp or writes the export.
+(`prototype/fixture.luau`) requires both `AGENT_RADAR_FIXTURE=1` and that
+isolated configuration path. It supplies synthetic agents to the normal
+renderer and stubs every verb: a reply, interrupt, close, start or restart
+only changes the fixture, never a real agent. It never launches real omp or
+writes the export.
 
-Run `tools/shots.sh` to generate the screenshots below. The script uses one
-sandbox, switches themes and sizes, opens all three sheets, and injects a
-fixture poll error. It stops the sandbox on exit. Screenshot generation is a
-separate verification step; these files do not appear until that script runs.
+`prototype/run scenario NAME` switches the open sandbox to a scenario
+(each is also the palette command `fixture-NAME`):
+
+| Scenario | Shows |
+| --- | --- |
+| `baseline` | 20 agents: 2 need you, 3 working, 12 idle, 2 parked and 1 exited in the fleet lane. The loop pair PILOT and VAULT is among them. The default. |
+| `empty` | no agent at all |
+| `calm` | agents, none needs you (all clear) |
+| `busy3`, `busy6` | 3 and 6 agents that need you |
+| `error` | a listing error over the last good lanes |
+| `noquestion` | the head's message cannot be read |
+| `otherwindow` | a second window's summary, and the bar follows that window |
+| `huge` | a final message over 64 KiB |
+| `perf` | 20 agents at the field limits, with transcripts that grow |
+
+The palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
+`fixture-send-unconfirmed`, `fixture-send-changed` and
+`fixture-send-unreadable` choose what the stubbed `ask` does, so each receipt
+state can be seen. `fixture-stall` makes the next poll run past the hook budget.
+
+`prototype/run perf` starts the perf scenario. It copies the synthetic
+transcripts of `prototype/transcripts/` to a folder under /tmp
+(`AGENT_RADAR_FIXTURE_DIR`) and appends a to-do result or tool call to one of
+them every 0.5 s, so the production transcript reader and progress extractor
+run on a growing file. It removes the files when it ends.
+
+Run `tools/shots.sh` to generate the screenshots below in one sandbox. It
+captures 1728 × 1050 in dark and light, then dark at 1000 × 800, 760 × 900 and
+390 × 844, switches scenarios, and opens the sheets. It stops the sandbox on
+exit. Screenshot generation is a separate verification step; these files do not
+appear until that script runs.
 
 | View | Screenshot |
 | --- | --- |
-| Wide, dark | ![Roster, dark](docs/roster-wide-dark.png) |
-| Wide, light | ![Roster, light](docs/roster-wide-light.png) |
-| Narrow, 760 × 900 | ![Narrow roster](docs/roster-narrow.png) |
+| Agents, 1728 × 1050, dark | ![Agents, dark](docs/agents-wide-dark.png) |
+| Agents, 1728 × 1050, light | ![Agents, light](docs/agents-wide-light.png) |
+| Projects, 1728 × 1050, dark | ![Projects, dark](docs/projects-wide-dark.png) |
+| Projects, 1728 × 1050, light | ![Projects, light](docs/projects-wide-light.png) |
+| Reply draft | ![Reply draft](docs/reply-draft.png) |
+| Long question | ![Long question](docs/long-question.png) |
+| Three need you | ![Three](docs/busy-3.png) |
+| Six need you | ![Six](docs/busy-6.png) |
+| All clear | ![All clear](docs/all-clear.png) |
+| No agents | ![No agents](docs/empty.png) |
+| Refresh failed | ![Error](docs/error.png) |
+| Question unavailable | ![No question](docs/no-question.png) |
+| Another window | ![Other window](docs/other-window.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
 | Settings sheet | ![Settings](docs/settings-sheet.png) |
-| Restart confirmation | ![Restart](docs/restart-sheet.png) |
-| Last good roster with error dock | ![Error](docs/error-dock.png) |
+| Restart review | ![Restart](docs/restart-sheet.png) |
+| Close sheet | ![Close](docs/close-sheet.png) |
+| Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
+| New agent sheet | ![New agent](docs/new-agent-sheet.png) |
+| Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
+| Projects, 1000 × 800 | ![Projects, 1000](docs/projects-1000.png) |
+| Agents, 760 × 900 (one lane, tabs) | ![Agents, 760](docs/agents-760.png) |
+| Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
+| Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
+| Phone, working | ![Phone, working](docs/phone-working.png) |
+| Phone, projects | ![Phone, projects](docs/phone-projects.png) |
+| Phone, settings | ![Phone, settings](docs/phone-settings.png) |
+| Phone, refresh failed | ![Phone, error](docs/phone-error.png) |
 
 ## Phone
 
-At widths up to 520 px, the working, waiting and idle chips stay on one row.
+At 520 px or less the roster is one lane at a time under the row of state
+tabs (needs you, working, idle, fleet). Every tap target is at least 34 px
+high and the top bar's controls are 40 px high (CSS `min-height`).
 
-**Tap:** Tap an agent row, its project chip, or its state badge to open that agent, exactly like Enter.
-Tap a state count to jump to an agent in that state. Settings rows toggle their values.
-Restart opens a review sheet with separate Cancel and Restart buttons.
-The dock's **actions** button opens the Keys and actions sheet; its global rows perform the listed commands.
-Marker buttons cover all five markers. Global actions use the desktop window's focus, just like their keys.
-Dismiss needs a focused agent; recent/back need navigation history. No action needs typed text.
-The error dock keeps its cause visible on phone and provides **retry**.
-These paths use fixture-only desktop clicks at phone dimensions; actual iPhone touch remains untested.
+- **No keyboard needed to answer.** A tap on a quick reply shows it as review
+  text (`send: continue`); **send** submits it, and **jump** is the way to a
+  custom answer. With a hardware keyboard the editor works as on the Mac.
+- **Starting an agent needs typed text**, so at 520 px or less the start card
+  and the `new` verbs are hidden. The fleet lane and the new agent sheet say
+  `start agents on the Mac`.
+- **Projects:** the boxes start folded to their header (counts and deadline
+  stay visible); a tap unfolds one.
+- **Dock:** tappable verbs without key caps. Settings stay in the top bar.
+- **Dialog cards** show the question and options as plain text and say
+  `answer in its pane`; **jump** is the main action.
 
-The brand text and Keys icon hide; the sync control shows a dot unless a refresh fails.
-The dock contains tappable verbs without key caps or cursor controls.
-The settings icon stays in the top bar.
+On iOS, `window.luau` registers only the command that opens the roster, then
+returns. It does not poll agents, start timers, export files or run processes.
+A desktop Tern window serves the roster through the shared host; without a
+stored roster the phone shows `loading agents…`. A desktop window also handles
+every reply, interrupt, close and refresh the phone asks for.
 
-Agent names and states take priority over the shortened project labels.
-Models use a separate, truncated line; time, context meters and secondary badges hide.
-Settings and restart sheets fill the available width.
-Cancel stays first and selected when the restart sheet opens.
-There is no search field, filter row, detail view or timeline in this plugin.
-
-On iOS, `window.luau` registers only the command that opens the roster, then returns.
-It does not read the phone's environment, poll agents, start timers, export files or run processes.
-A desktop Tern window supplies the roster through the shared host.
-Without a stored roster, the phone shows `Waiting for a desktop Tern window to list the agents…`.
-A desktop window also handles refresh, settings changes and agent actions.
-The phone does not provide its own process watcher or restart runner.
-
-`tools/shots.sh` uses the `phone` sandbox with `AGENT_RADAR_FIXTURE=1`.
-It captures 390 × 844 layouts and clicks Settings, Close, Restart, Cancel and Actions, including empty and error states.
-The restart click opens the confirmation; the script never confirms a real restart.
-The screenshots check desktop rendering at phone dimensions, not an iPhone.
-Touch itself, iOS rendering and remote-host action delivery were not tested.
-
-An isolated Luau check loaded the iOS branch with only command registration and block-opening stubs.
-It confirmed that the branch never accesses a process runner, environment getter, poll or timer.
-
-| View | Screenshot |
-| --- | --- |
-| Phone roster | ![Phone roster](docs/phone-roster.png) |
-| Phone settings | ![Phone settings](docs/phone-settings.png) |
-| Phone restart confirmation | ![Phone restart](docs/phone-restart.png) |
-| After Cancel | ![Phone after Cancel](docs/phone-cancelled.png) |
-| Refresh failure | ![Phone refresh failure](docs/phone-error.png) |
+Not proven: real iPhone touch, iOS rendering and iOS text entry. The phone
+layouts were only checked as the desktop renderer at 390 × 844 (and at 1101,
+1100, 641, 640, 521 and 520 px in wave 0), with fixture clicks.
+`tools/shots.sh` never confirms a real restart or send.
 
 ## Credits
 

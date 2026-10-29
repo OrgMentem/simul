@@ -551,6 +551,21 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		local gap = entry.gap
 		if type(gap) == "string" then
 			-- A cap left something out: a todo result may be gone.
+			if gap == "read" then
+				-- Bytes before this point are unseen: the turn, its handoff, prefix,
+				-- question and tool calls may be from before the gap. Entries after
+				-- the gap rebuild them.
+				facts.turn = nil
+				facts.turn_at = nil
+				facts.handoff = nil
+				facts.prompt_from = nil
+				facts.dialog = nil
+				memo.ask = nil
+				memo.tools = {}
+				memo.final = nil
+				memo.stop = nil
+				memo.working = true
+			end
 			if gap == "todo" or gap == "read" then
 				facts.progress = { done = 0, total = 0, unavailable = true }
 				memo.tasks = nil

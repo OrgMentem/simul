@@ -237,6 +237,8 @@ do
 	local unknown_new = Fake.path(many_root, string.format("main.app.body.projects.p%d.foot.new", unknown_i))
 	check("unknown project: `+ new` is there and has no act", unknown_new ~= nil and Fake.act(unknown_new) == nil)
 	check("unknown project: `+ new` looks off", unknown_new ~= nil and Fake.has_class(unknown_new, "is-off"))
+	local mac = Fake.path(many_root, string.format("main.app.body.projects.p%d.foot.mac", unknown_i))
+	check("foot: the phone's line, for CSS to show in place of `+ new`", mac ~= nil and mac.p.text == "start agents on the Mac")
 	local first_new = Fake.path(many_root, "main.app.body.projects.p1.foot.new")
 	check(
 		"project: `+ new` opens the sheet with its directory",
@@ -335,6 +337,29 @@ do
 	says(110, "papyrus", "parked 2h")
 	says(111, "unknown project", "exited 5m")
 
+	-- A loop's ⇄ is not amber: the waiter and a stopped loop get the muted
+	-- chip; a real reason keeps the plain (amber) one.
+	local waiter = row_at(sample_root, i_of("browser-kit"), 107)
+	local waiter_chips = if waiter then Fake.by_class(waiter, "ar-reason") else {}
+	check("row: a loop waiter has the muted loop chip only", #waiter_chips == 1 and Fake.has_class(waiter_chips[1], "is-loop"))
+	local stopped_list = list_of({
+		agent(1, "needs", "alpha", {
+			queue = 1,
+			reason = { kind = "loop_stopped", source = "signal" },
+			cache = { tone = "warm", left_s = 100, deadline = NOW + 100, ttl = 300, seen = false },
+		}),
+	})
+	local stopped_root = tree(ctx_of(stopped_list))
+	local stopped = row_at(stopped_root, 1, 1)
+	local stopped_chips = if stopped then Fake.by_class(stopped, "ar-reason") else {}
+	check(
+		"row: a stopped loop has the muted loop chip",
+		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-loop") and state_of(stopped :: Fake.Node) == "loop stopped"
+	)
+	local asking = row_at(sample_root, i_of("ledger-app"), 101)
+	local asking_chips = if asking then Fake.by_class(asking, "ar-reason") else {}
+	check("row: a real reason is not a loop chip", #asking_chips == 1 and not Fake.has_class(asking_chips[1], "is-loop"))
+
 	local row = row_at(sample_root, i_of("ledger-app"), 101)
 	check("row: act opens the card", row ~= nil and Fake.act(row) == "card=101")
 	local working = row_at(sample_root, i_of("radar-kit"), 105)
@@ -375,37 +400,70 @@ do
 	check("no working agent: not shown when one works", not has_none_note(sample_root, "browser-kit"))
 end
 
--- Projects.order.
+-- Projects.order: each pane once; the strip first; box rows carry their box.
 do
 	local order = Projects.order(sample_ctx)
 	local needs_n = 0
-	local rows_n = 0
 	for _, a in sample.list.agents do
-		rows_n += 1
 		if a.lane == "needs" then
 			needs_n += 1
 		end
 	end
 	local bad: { string } = {}
+	local once: { [number]: boolean } = {}
+	local last_box = 0
 	for k, entry in order do
 		local node = Fake.path(sample_root, entry.path)
 		if node == nil or node.p.key ~= "a" .. entry.pane then
 			table.insert(bad, string.format("%d: %s", entry.pane, entry.path))
 		end
+		if once[entry.pane] then
+			table.insert(bad, string.format("%d is listed twice", entry.pane))
+		end
+		once[entry.pane] = true
 		local in_strip = string.find(entry.path, ".projects.needs.", 1, true) ~= nil
 		if in_strip ~= (k <= needs_n) then
 			table.insert(bad, string.format("%d is out of reading order", entry.pane))
 		end
+		if in_strip then
+			if entry.box ~= nil then
+				table.insert(bad, string.format("%d: a strip entry has a box", entry.pane))
+			end
+		else
+			local box = entry.box
+			if box == nil or string.find(entry.path, string.format(".projects.p%d.a", box), 1, true) == nil then
+				table.insert(bad, string.format("%d: box %s does not match %s", entry.pane, tostring(box), entry.path))
+			elseif box < last_box then
+				table.insert(bad, string.format("%d: boxes out of order", entry.pane))
+			else
+				last_box = box
+			end
+		end
 	end
-	check("order: every path resolves, the strip first", #bad == 0, table.concat(bad, "; "))
-	check("order: the strip, then every box row", #order == needs_n + rows_n, tostring(#order))
-	local first_row = order[needs_n + 1]
-	check(
-		"order: the first box row is in the first box",
-		first_row ~= nil and string.find(first_row.path, ".projects.p1.a", 1, true) ~= nil,
-		first_row and first_row.path
-	)
+	check("order: every path resolves, the strip first, boxes in order", #bad == 0, table.concat(bad, "; "))
+	check("order: every agent exactly once", #order == #sample.list.agents, tostring(#order))
+	local needs_in_boxes = 0
+	for _, entry in order do
+		local a: C.Agent? = nil
+		for _, candidate in sample.list.agents do
+			if candidate.pane == entry.pane then
+				a = candidate
+			end
+		end
+		if a ~= nil and a.lane == "needs" and entry.box ~= nil then
+			needs_in_boxes += 1
+		end
+	end
+	check("order: a needs-you agent only in the strip", needs_in_boxes == 0, tostring(needs_in_boxes))
 	check("order: nothing without a list", #Projects.order(ctx_of(nil)) == 0)
+
+	-- The cursor on a needs-you agent belongs to its strip card, not its box row.
+	local on_needs = tree(ctx_of(sample.list, nil, 101))
+	local in_boxes = 0
+	for i = 1, box_count(on_needs) do
+		in_boxes += #Fake.by_class(Fake.path(on_needs, "main.app.body.projects.p" .. i), "is-cursor")
+	end
+	check("order: the cursor on a needs-you agent marks no box row", in_boxes == 0, tostring(in_boxes))
 end
 
 -- The plan 3.8 states keep the `projects` key.

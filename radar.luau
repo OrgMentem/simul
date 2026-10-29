@@ -108,7 +108,10 @@ export type Context = { value: number, label: string?, title: string? }
 -- the pane focused during this spell; `dismissed` once the user dismissed it;
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
 -- when that restart came during a finished turn (see `radar.settle_restarts`).
--- `result` is how the last finished turn ended (`radar.finish`).
+-- `result` is how the last finished turn ended (`radar.finish`). `bound` is
+-- the omp the partner pane of the pane's handoff ran when the handoff was
+-- first seen (`radar.bind`).
+export type Bound = { to: number, at: number, file: string?, pid: number? }
 export type Since = {
 	[string]: {
 		state: string,
@@ -120,6 +123,7 @@ export type Since = {
 		restarted: boolean?,
 		turn: boolean?,
 		result: string?,
+		bound: Bound?,
 	},
 }
 
@@ -189,6 +193,14 @@ function radar.since(raw: any): Since
 				restarted = if entry.restarted == true then true else nil,
 				turn = if entry.turn == true then true else nil,
 				result = if type(entry.result) == "string" then entry.result else nil,
+				bound = if type(entry.bound) == "table" and type(entry.bound.to) == "number" and type(entry.bound.at) == "number"
+					then {
+						to = entry.bound.to,
+						at = entry.bound.at,
+						file = if type(entry.bound.file) == "string" then entry.bound.file else nil,
+						pid = if type(entry.bound.pid) == "number" then entry.bound.pid else nil,
+					}
+					else nil,
 			}
 		end
 	end
@@ -225,6 +237,7 @@ function radar.track(
 					restarted = entry.restarted,
 					turn = entry.turn,
 					result = entry.result,
+					bound = entry.bound,
 				}
 				changed = true
 			else
@@ -238,6 +251,7 @@ function radar.track(
 				from = if entry then entry.state else nil,
 				looked = if row.focused == true then true else nil,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
+				bound = if entry ~= nil then entry.bound else nil,
 			}
 			changed = true
 		end
@@ -624,22 +638,100 @@ local function busy(agent: Agent): boolean
 	return agent.state == "working" or agent.state == "waiting_input"
 end
 
+-- Whether `agent`'s handoff still reaches the agent it was meant for. It does
+-- not when the partner's pane now runs another omp: its `launch.file` or
+-- `launch.pid` differs from the one `radar.bind` saw when the handoff was
+-- first seen, or its current spell came from "exited" after the handoff (a
+-- new omp started in the same pane). A partner whose launch is unknown, or a
+-- handoff `radar.bind` has not seen yet, counts as the same agent.
+local function reaches(agent: Agent, partner: Agent, since: Since?): boolean
+	local handoff = agent.handoff
+	if handoff == nil then
+		return false
+	end
+	if partner.from == "exited" and partner.since >= handoff.at then
+		return false
+	end
+	local entry = if since ~= nil then since[tostring(agent.pane)] else nil
+	local bound = if entry ~= nil then entry.bound else nil
+	local launch = partner.launch
+	if bound == nil or bound.to ~= handoff.to or bound.at ~= handoff.at or launch == nil then
+		return true
+	end
+	if bound.file ~= nil and launch.file ~= nil and launch.file ~= bound.file then
+		return false
+	end
+	return bound.pid == nil or launch.pid == bound.pid
+end
+
+-- Saves, for each listed agent that has a handoff, which omp its partner pane
+-- ran when the handoff was first seen (`bound` on the agent's entry), so
+-- `radar.pairs` can tell a partner that was replaced. A new handoff gets a new
+-- record; a record made before the partner's launch was known takes it once
+-- it is; an agent with no handoff has no record. Returns the new map and
+-- whether it changed.
+function radar.bind(since: Since, agents: { Agent }): (Since, boolean)
+	local by_pane: { [number]: Agent } = {}
+	for _, agent in agents do
+		by_pane[agent.pane] = agent
+	end
+	local out = since
+	local changed = false
+	for _, agent in agents do
+		local key = tostring(agent.pane)
+		local entry = out[key]
+		if entry ~= nil then
+			local handoff = agent.handoff
+			local bound = entry.bound
+			local next_bound: Bound? = bound
+			if handoff == nil then
+				next_bound = nil
+			else
+				local launch = if by_pane[handoff.to] ~= nil then by_pane[handoff.to].launch else nil
+				if bound == nil or bound.to ~= handoff.to or bound.at ~= handoff.at then
+					next_bound = {
+						to = handoff.to,
+						at = handoff.at,
+						file = if launch ~= nil then launch.file else nil,
+						pid = if launch ~= nil then launch.pid else nil,
+					}
+				elseif bound.file == nil and bound.pid == nil and launch ~= nil then
+					next_bound = { to = bound.to, at = bound.at, file = launch.file, pid = launch.pid }
+				end
+			end
+			if next_bound ~= bound then
+				if out == since then
+					out = table.clone(since)
+				end
+				local marked = table.clone(entry)
+				marked.bound = next_bound :: Bound?
+				out[key] = marked
+				changed = true
+			end
+		end
+	end
+	return out, changed
+end
+
 -- Sets `waiting_on` and `loop_stopped` on every agent from what the agents
 -- handed to each other, so a poll can run it each time (it clears both first).
--- Only an idle agent that is not dismissed can wait.
+-- Only an idle agent that is not dismissed can wait. `since` (after
+-- `radar.bind`) lets it drop a handoff whose partner pane now runs another omp.
 --
--- 1. X handed work to a live pane P (not X itself): X waits on P while P works
---    or waits for input. When P is idle too: with crossed handoffs (P handed
---    work back to X) X waits on P until the newer handoff is `loop_stall_s`
---    old, then X is `loop_stopped`; when P's idle spell began before the
---    handoff (it never took the work) the same, counted from X's handoff;
---    when P finished after the handoff and handed nothing back, P holds the
---    turn and is in the queue on its own, so X waits on it.
+-- 1. X handed work to a live pane P (not X itself) that still is the agent it
+--    reached: X waits on P while P works or waits for input. When P is idle
+--    too and not dismissed (a dismissed P does not hold the turn): with
+--    crossed handoffs (P handed work back to X) X waits on P until the newer
+--    handoff is `loop_stall_s` old, then X is `loop_stopped`; when P's idle
+--    spell began before the handoff (it never took the work) the same,
+--    counted from X's handoff; when P finished after the handoff and handed
+--    nothing back, P holds the turn and is in the queue on its own, so X
+--    waits on it.
 -- 2. Otherwise a driver D handed work to X: the newest agent whose handoff
 --    went to X, else the one other agent whose title tag is X's `prompt_from`
 --    (case ignored). X waits on D while D is live and working or waiting for
 --    input.
-function radar.pairs(agents: { Agent }, now: number)
+function radar.pairs(agents: { Agent }, now: number, since: Since?)
 	local by_pane: { [number]: Agent } = {}
 	-- The newest handoff to each pane, and the agent that made it.
 	local drivers: { [number]: { agent: Agent, at: number } } = {}
@@ -651,8 +743,12 @@ function radar.pairs(agents: { Agent }, now: number)
 	for _, agent in agents do
 		local handoff = agent.handoff
 		if handoff ~= nil and handoff.to ~= agent.pane then
+			local target = by_pane[handoff.to]
 			local best = drivers[handoff.to]
-			if best == nil or handoff.at > best.at or (handoff.at == best.at and agent.pane < best.agent.pane) then
+			if
+				(target == nil or reaches(agent, target, since))
+				and (best == nil or handoff.at > best.at or (handoff.at == best.at and agent.pane < best.agent.pane))
+			then
 				drivers[handoff.to] = { agent = agent, at = handoff.at }
 			end
 		end
@@ -700,12 +796,19 @@ function radar.pairs(agents: { Agent }, now: number)
 		if agent.state == "idle" and agent.dismissed ~= true then
 			local handoff = agent.handoff
 			local partner = if handoff ~= nil then by_pane[handoff.to] else nil
-			if handoff ~= nil and partner ~= nil and partner ~= agent and live(partner) and (busy(partner) or partner.state == "idle") then
+			if
+				handoff ~= nil
+				and partner ~= nil
+				and partner ~= agent
+				and live(partner)
+				and (busy(partner) or (partner.state == "idle" and partner.dismissed ~= true))
+				and reaches(agent, partner, since)
+			then
 				if busy(partner) then
 					agent.waiting_on = partner.pane
 				else
 					local back = partner.handoff
-					if back ~= nil and back.to == agent.pane then
+					if back ~= nil and back.to == agent.pane and reaches(partner, agent, since) then
 						stall(agent, partner, math.max(handoff.at, back.at))
 					elseif partner.since < handoff.at then
 						stall(agent, partner, handoff.at)

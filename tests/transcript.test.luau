@@ -591,6 +591,43 @@ do
 	check("tools: forget clears them", Transcript.tools(pane) == nil)
 end
 
+-- A read gap invalidates the current turn's facts ---------------------------------
+
+do
+	local pane = 97
+	local lines = lines_of(handoffs)
+	-- The first turn of the handoffs sample ends with a handoff; then a prompt and
+	-- a tool call in the next turn, a question open, a prefix set.
+	local before = Transcript.parse(pane, decode(lines, 1, 9), nil, at(12, 10, 5))
+	before = Transcript.parse(pane, {
+		{ type = "message", id = "g1", timestamp = "2026-10-29T12:10:30.000Z", message = { role = "assistant", content = { { type = "toolCall", id = "ak", name = "ask", arguments = { questions = { { question = "Which one?", options = { { label = "A" } } } } } } }, stopReason = "toolUse" } },
+	}, before, at(12, 10, 31))
+	check(
+		"gap: setup, the facts before the gap are all set",
+		before.turn == "h008" and before.turn_at ~= nil and before.prompt_from == "BUILD" and before.dialog ~= nil and Transcript.tools(pane) ~= nil and before.handoffs ~= nil,
+		show(before)
+	)
+	local gapped = Transcript.parse(pane, { { gap = "read" } }, before, at(12, 11, 0))
+	check("gap: the turn, its time, the handoff, prefix and question are dropped", gapped.turn == nil and gapped.turn_at == nil and gapped.handoff == nil and gapped.prompt_from == nil and gapped.dialog == nil, show(gapped))
+	check("gap: the tool calls and the final text are dropped, the turn is not finished", Transcript.tools(pane) == nil and Transcript.final_text(pane) == nil and Transcript.stop(pane) == nil and Transcript.finished(pane) == false)
+	check("gap: a stale reason does not carry over", gapped.reason == nil)
+	check("gap: progress becomes unavailable", gapped.progress ~= nil and gapped.progress.unavailable == true)
+	check("gap: the handoff times of the hour stay", gapped.handoffs ~= nil and #gapped.handoffs == 2)
+
+	-- Entries after the gap rebuild them.
+	local rebuilt = Transcript.parse(pane, decode({
+		'{"gap":"read"}',
+		'{"type":"message","id":"g2","timestamp":"2026-10-29T12:12:00.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"bash","arguments":{"command":"tern run 55 \'x\'"}}],"stopReason":"toolUse"}}',
+		'{"type":"message","id":"g3","timestamp":"2026-10-29T12:12:10.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Sent."}],"stopReason":"stop"}}',
+	}), before, at(12, 13, 0))
+	check(
+		"gap: entries after the gap rebuild the turn, the handoff and the tools",
+		rebuilt.turn == "g3" and rebuilt.turn_at == at(12, 12, 10) and rebuilt.handoff ~= nil and rebuilt.handoff.to == 55 and rebuilt.dialog == nil and #(Transcript.tools(pane) or {}) == 1 and Transcript.finished(pane) == true,
+		show(rebuilt)
+	)
+	check("gap: a prefix from before the gap is not rebuilt", rebuilt.prompt_from == nil)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

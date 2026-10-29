@@ -162,7 +162,8 @@ function Top.banner(ctx: C.ViewCtx): any?
 	end
 	return U.div("ar-banner is-error", {
 		U.icon("warning"),
-		U.text("ar-banner-t", "refresh failed: " .. err .. " ·", "t"),
+		U.text("ar-banner-t", "refresh failed: " .. err, "t"),
+		U.text("ar-banner-r", "retrying every second", "r"),
 		U.button("retry", "retry", "refresh"),
 	}, "banner")
 end

@@ -1,5 +1,9 @@
 #!/bin/bash
-# Capture only the synthetic roster in one disposable /tmp sandbox.
+# Captures the 0.14 roster from the synthetic fixture in one disposable /tmp
+# sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900 and 390 x 844
+# (dark). The names are the ones README.md references under docs/.
+# Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
+# is the palette command plugin.agent-radar.fixture-<name>.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -7,59 +11,110 @@ NAME=phone
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 t() { "$SB" --plugin "$here" "$NAME" "$@"; }
-# Shared actions cross the window poll (1 s) and the roster timer (250 ms).
+# Shared actions cross the window poll (1 s) and the block's 250 ms tick.
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
+scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
 mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
 t start
-t size 1280 860
-t theme dark
 sleep 2
-shot roster-wide-dark
-t theme light
-shot roster-wide-light
+
+# --- 1728 x 1050, dark and light: both views of the baseline -------------------
+t size 1728 1050
 t theme dark
-t size 760 900
-shot roster-narrow
-t size 1280 860
-t type '?'
+scenario baseline
+t key 1
+shot agents-wide-dark
+t key 2
+shot projects-wide-dark
+t theme light
+shot projects-wide-light
+t key 1
+shot agents-wide-light
+t theme dark
+
+# --- Sheets (baseline, dark) ----------------------------------------------------
+t key '?'
 shot keys-sheet
 t key escape
-t type ','
+t key ,
 shot settings-sheet
 t key escape
 sleep 1.5
-t type r
+t key r
 shot restart-sheet
 t key escape
-sleep 1
-t ctl plugins run plugin.agent-radar.fixture-error
-sleep 2
-shot error-dock
-t ctl plugins run plugin.agent-radar.fixture-error
-sleep 1.5
+t key shift+x
+shot close-sheet
+t key escape
+t key l
+t key i
+shot interrupt-sheet
+t key escape
+t key h
+t key n
+shot new-agent-sheet
+t key escape
+
+# --- States (1728 x 1050, dark) -------------------------------------------------
+scenario huge
+shot long-question
+scenario busy3
+shot busy-3
+scenario busy6
+shot busy-6
+scenario calm
+shot all-clear
+scenario empty
+shot empty
+scenario error
+shot error
+scenario noquestion
+shot no-question
+scenario otherwindow
+shot other-window
+
+# --- 1000 x 800: two stacks ------------------------------------------------------
+scenario baseline
+t size 1000 800
+t key 1
+shot agents-1000
+t key 2
+shot projects-1000
+
+# --- 760 x 900: one lane with tabs ----------------------------------------------
+t size 760 900
+t key 1
+shot agents-760
+t key 2
+shot projects-760
+
+# --- 390 x 844: the phone layout (desktop renderer; real touch is untested) -----
 t size 390 844
-shot phone-roster
-t click '.ar-ibtn:not(.is-keys)'
+t key 1
+shot phone-needs
+t click '.ar-tab.is-working'
+shot phone-working
+t key 2
+shot phone-projects
+t key 1
+t key ,
 shot phone-settings
-t click '.ar-sheet-footer .ar-button'
-sleep 1.5
-t click '.ar-hint-restart'
-shot phone-restart
-t click '.ar-sheet-footer .ar-button:not(.is-primary)'
-shot phone-cancelled
-t click '.ar-hint-keys'
-shot phone-actions
-t click '.ar-sheet-footer .ar-button'
-sleep 1.5
-t ctl plugins run plugin.agent-radar.fixture-empty
-shot phone-empty
-t ctl plugins run plugin.agent-radar.fixture-empty
-sleep 1.5
-t ctl plugins run plugin.agent-radar.fixture-error
-sleep 1.5
+t key escape
+scenario error
 shot phone-error
-t ctl plugins run plugin.agent-radar.fixture-error
+scenario baseline
+
+# --- A reply draft (last: the draft stays in the block) -------------------------
+t size 1728 1050
+t key 1
+# The phone step left the cursor in the working lane; the editor is on a needs card.
+t key h
+t key h
+t key h
+t key tab
+t type 'yes, go ahead with the first path'
+shot reply-draft
 printf 'Screenshots: %s/*.png\n' "$OUT"

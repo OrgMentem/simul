@@ -136,6 +136,9 @@
 	font-size: 11.5px;
 	color: var(--ar-fg2);
 }
+.ar-prow .ar-reason.is-loop .ar-reason-i {
+	color: var(--ar-fg2);
+}
 .ar-prow .ar-reason {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -167,6 +170,9 @@
 	display: flex;
 	padding: 6px 10px 8px;
 	border-top: 1px solid var(--ar-line);
+}
+.ar-pmac {
+	display: none;
 }
 
 /* No model yet, or no agent: one centred line, and the start button. */
@@ -219,12 +225,18 @@
 	.ar-prow {
 		min-height: 36px;
 	}
-	.ar-pfoot .ar-btn {
-		min-height: 34px;
+	/* Starting an agent is for the Mac: the foot says so instead of `+ new`. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pfoot .ar-btn {
+		display: none;
+	}
+	.ar-pmac {
+		display: inline;
+		font-size: 11.5px;
+		color: var(--ar-fg3);
 	}
 	/* Starting an agent needs the keyboard on the Mac; the phone shows only
 	   the line. */
-	.ar-pempty .ar-btn {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pempty .ar-btn {
 		display: none;
 	}
 	.ar-pstate,

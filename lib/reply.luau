@@ -123,37 +123,40 @@ local function quick_number(key: any): number?
 end
 
 -- An editor key. Returns "send", "leave", "quick:<n>" (⌥1..⌥4), "cycle:+1",
--- "cycle:-1", or nil when the editor handled the key itself.
-function Reply.key(draft: C.Draft, key: any, quick_texts: { string }?): string?
+-- "cycle:-1", "cut" (⌘X; the second value is the cut text, for the clipboard),
+-- or nil when the editor handled the key itself.
+function Reply.key(draft: C.Draft, key: any, quick_texts: { string }?): (string?, string?)
 	local texts = texts_of(quick_texts)
 	local name = key.name
 	if name == "enter" and key.meta then
-		return if blank(draft.buf.text) then nil else "send"
+		return (if blank(draft.buf.text) then nil else "send"), nil
 	end
-	if name == "escape" or name == "esc" then return "leave" end
+	if name == "escape" or name == "esc" then return "leave", nil end
 
 	local n = quick_number(key)
 	if n then
 		local text = texts[n]
-		if text == nil then return nil end
+		if text == nil then return nil, nil end
 		Reply.quick(draft, text, texts)
-		return "quick:" .. n
+		return "quick:" .. n, nil
 	end
 
 	if name == "tab" and not key.meta and not key.alt and not key.ctrl then
-		return cycle(draft, if key.shift then -1 else 1, texts)
+		return cycle(draft, if key.shift then -1 else 1, texts), nil
 	end
 
 	if name == "enter" and not key.ctrl and not key.alt then
 		TextEdit.insert(draft.buf, "\n")
 		touched(draft)
-		return nil
+		return nil, nil
 	end
 
 	local before = draft.buf.text
-	TextEdit.key(draft.buf, key, true)
+	-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
+	local result, payload = (TextEdit.key :: any)(draft.buf, key, true)
 	if draft.buf.text ~= before then touched(draft) end
-	return nil
+	if result == "cut" then return "cut", payload end
+	return nil, nil
 end
 
 -- The draft's text.
@@ -168,7 +171,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	if blank(text) or IN_FLIGHT[draft.state] then return nil end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
-	draft.id, draft.state, draft.detail = id, "sending", nil
+	draft.id, draft.state, draft.detail, draft.sent_text = id, "sending", nil, text
 	return {
 		id = id,
 		gen = ui.gen,
@@ -190,7 +193,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	if IN_FLIGHT[status] then
 		draft.state, draft.detail = status, nil
 	elseif status == "sent" or status == "done" then
-		local sent = ack.text or draft.buf.text
+		local sent = draft.sent_text or ack.text or draft.buf.text
 		-- Text typed while the send was in flight stays.
 		if draft.buf.text == sent then TextEdit.set(draft.buf, "") end
 		draft.last_sent, draft.state, draft.detail, draft.quick_i = sent, "sent", nil, nil
@@ -220,6 +223,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		state = draft.state,
 		detail = draft.detail,
 		last_sent = draft.last_sent,
+		sent_text = draft.sent_text,
 		at = draft.at,
 	}
 end
@@ -246,6 +250,7 @@ function Reply.restore(raw: any): C.Draft?
 		detail = if type(raw.detail) == "string" then raw.detail else nil,
 		at = if type(raw.at) == "number" then raw.at else 0,
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
+		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
 	} :: any
 	return restored
 end

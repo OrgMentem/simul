@@ -120,6 +120,25 @@
 .ar-lane.is-idle .ar-lane-body {
 	gap: 2px;
 }
+/* A loop pair is one card: holder above, waiter joined beneath it. The cards
+   sit directly in the lane body (their paths stay), so the working lane spaces
+   them with margins and a pair drops the gap between its two cards. */
+.ar-lane.is-working .ar-lane-body {
+	gap: 0;
+}
+.ar-lane.is-working .ar-card {
+	margin-top: 8px;
+}
+.ar-lane.is-working .ar-card.is-pair-head {
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+.ar-lane.is-working .ar-card.is-pair-tail {
+	margin-top: 0;
+	border-top-width: 0;
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
 .ar-lane.is-empty .ar-lane-body {
 	flex: 0 0 auto;
 	overflow-y: visible;
@@ -164,6 +183,23 @@
 	border-color: var(--ar-bad);
 }
 .ar-care.is-context .ar-care-d {
+	color: var(--ar-bad-t);
+}
+/* One row per agent over the context threshold: name, percentage, own jump. */
+.ar-care-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	align-self: stretch;
+	min-width: 0;
+}
+.ar-care-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.ar-care-pct {
+	flex: none;
 	color: var(--ar-bad-t);
 }
 

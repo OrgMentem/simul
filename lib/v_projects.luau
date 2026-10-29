@@ -147,10 +147,22 @@ local function age_of(agent: C.Agent, now: number): string
 end
 
 -- What the row says about the agent: why it needs the user (or whom it waits
--- on), the progress, or how long it has been idle, parked or exited.
+-- on), the progress, or how long it has been idle, parked or exited. A loop's
+-- ⇄ is not amber (amber is for needs-you reasons): a loop waiter or a stopped
+-- loop gets the chip CSS draws muted, as on the cards.
 local function state_node(agent: C.Agent, now: number): any
 	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
 	if agent.lane == "needs" or waiting then
+		local kind = if waiting then "loop" elseif agent.reason ~= nil then agent.reason.kind else nil
+		if kind == "loop" or kind == "loop_stopped" then
+			local label = Model.reason_label(agent)
+			if label ~= nil then
+				return U.el("span", { class = "ar-reason is-loop" }, {
+					U.text("ar-reason-i", U.GLYPH[kind] or "⇄"),
+					U.text("ar-reason-l", label),
+				})
+			end
+		end
 		local reason = U.reason(agent)
 		if reason ~= nil then
 			return reason
@@ -166,7 +178,8 @@ end
 
 local function row(agent: C.Agent, project: Model.Project, ctx: C.ViewCtx): any
 	local class = "ar-prow ar-pb"
-	if ctx.ui.cursor.projects == agent.pane then
+	-- A needs-you agent's cursor is on its strip card, not on this row.
+	if agent.lane ~= "needs" and ctx.ui.cursor.projects == agent.pane then
 		class ..= " is-cursor"
 	end
 	local marker = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.dot(project.color)
@@ -226,13 +239,14 @@ end
 local SECTIONS: { Section } = { agents_section, care_section }
 
 -- `+ new` starts an agent in the project's directory; the unknown project has
--- none, so the button stays and does nothing.
+-- none, so the button stays and does nothing. The phone hides the button and
+-- shows `start agents on the Mac` instead (CSS).
 local function foot(box: Box): any
 	local cwd = box.project.cwd
 	local button = if cwd ~= nil
 		then U.button("new", "+ new", "sheet-new=" .. cwd)
 		else U.button("new", "+ new", nil, { class = "is-off", title = "no directory known" })
-	return U.div("ar-pfoot ar-pb", { button }, "foot")
+	return U.div("ar-pfoot ar-pb", { button, U.text("ar-pmac", "start agents on the Mac", "mac") }, "foot")
 end
 
 local function box_node(box: Box, ctx: C.ViewCtx): any
@@ -301,17 +315,21 @@ function Projects.render(ctx: C.ViewCtx): any
 end
 
 -- The panes in reading order (the strip, then each box) for j/k, with the
--- node path of each, so roster.luau can reveal the cursor. A needs-you agent
--- appears twice: in the strip and in its project's box.
-function Projects.order(ctx: C.ViewCtx): { { pane: number, path: string } }
+-- node path of each, so roster.luau can reveal the cursor. Each pane is listed
+-- once: a needs-you agent only in the strip (its box row still shows, but the
+-- cursor lives on the card). `box` is the box index, nil for the strip, so the
+-- phone can unfold the box of a selected row.
+function Projects.order(ctx: C.ViewCtx): { { pane: number, path: string, box: number? } }
 	local lay = layout(ctx)
-	local out: { { pane: number, path: string } } = {}
+	local out: { { pane: number, path: string, box: number? } } = {}
 	for _, agent in lay.strip do
-		table.insert(out, { pane = agent.pane, path = "main.app.body.projects.needs.a" .. tostring(agent.pane) })
+		table.insert(out, { pane = agent.pane, path = "main.app.body.projects.needs.a" .. tostring(agent.pane), box = nil })
 	end
 	for _, box in lay.boxes do
 		for _, agent in box.rows do
-			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.index, agent.pane) })
+			if agent.lane ~= "needs" then
+				table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.index, agent.pane), box = box.index })
+			end
 		end
 	end
 	return out

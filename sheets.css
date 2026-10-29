@@ -41,10 +41,15 @@
 .ar-dock-title {
 	color: var(--ar-fg);
 }
+/* Amber means needs you, and only that: the cache text is muted for every
+   other lane, amber for a needs-you agent, red in its last quarter. */
 .ar-dock-cache {
+	color: var(--ar-fg2);
+}
+.ar-dock-cache.is-needs {
 	color: var(--ar-warn-t);
 }
-.ar-dock-cache.is-expiring {
+.ar-dock-cache.is-needs.is-expiring {
 	color: var(--ar-bad-t);
 }
 .ar-dock-cache.is-cold {
@@ -182,6 +187,11 @@
 .ar-sheet-p {
 	font: 13px/1.45 var(--sans);
 	color: var(--ar-fg);
+}
+.ar-sheet-err {
+	font: 13px/1.45 var(--sans);
+	color: var(--ar-bad-t);
+	overflow-wrap: anywhere;
 }
 .ar-sheet-agent {
 	display: flex;

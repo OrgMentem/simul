@@ -59,6 +59,17 @@ do
 	check("a blank draft has no send action", Reply.action(ui, empty, 1, 1000) == nil and ui.counter == 1)
 end
 
+-- cmd+x gives the cut text for the clipboard.
+do
+	local draft = Reply.draft(new_ui(), agent(5), 1000)
+	typed(draft, "héllo")
+	Reply.key(draft, { name = "a", meta = true })
+	local result, text = Reply.key(draft, { name = "x", meta = true })
+	check("cmd+x gives cut and the cut text", result == "cut" and text == "héllo" and Reply.text(draft) == "", tostring(result) .. " " .. tostring(text))
+	local none, nothing = Reply.key(draft, { name = "x", meta = true })
+	check("cmd+x with no selection gives nothing", none == nil and nothing == nil)
+end
+
 -- Escape, enter, the option chords and tab.
 do
 	local ui = new_ui()
@@ -247,6 +258,16 @@ do
 	typed(busy, " more")
 	Reply.on_ack(busy, { status = "sent", gen = "g1", at = 9, text = "go on" })
 	check("text typed during the send stays", Reply.text(busy) == "go on more" and busy.last_sent == "go on" and busy.state == "sent")
+
+	-- The sent text comes from the draft, not from the ack.
+	local own = sending()
+	check("the action stores the sent text", own.sent_text == "go on")
+	typed(own, " more")
+	Reply.on_ack(own, { status = "sent", gen = "g1", at = 9 })
+	check("an ack without text keeps text typed during the send", Reply.text(own) == "go on more" and own.last_sent == "go on")
+	local same = sending()
+	Reply.on_ack(same, { status = "sent", gen = "g1", at = 9, text = "something else" })
+	check("last_sent is the draft's sent text, and the editor clears", same.last_sent == "go on" and Reply.text(same) == "")
 end
 
 -- Duplicate warning.
@@ -303,6 +324,21 @@ do
 		check(status .. " restores unchanged with its id", restored ~= nil and restored.state == status and restored.id == flight.id and Reply.text(restored) == "go", tostring(restored and restored.state))
 		check(status .. " restored still blocks a second send", restored ~= nil and Reply.action(new_ui(), restored, 3, 2) == nil)
 	end
+
+	local flying = Reply.draft(new_ui(), agent(8), 1000)
+	typed(flying, "go")
+	Reply.action(new_ui(), flying, 3, 1)
+	typed(flying, " more")
+	flying.last_sent = "earlier"
+	local flown = Reply.restore(Reply.dump(flying))
+	check("dump and restore keep sent_text and last_sent", flown ~= nil and flown.sent_text == "go" and flown.last_sent == "earlier" and Reply.text(flown) == "go more")
+	Reply.on_ack(flown, { status = "sent", gen = "g1", at = 2 })
+	check("a restored draft in flight keeps typed text on sent", flown.last_sent == "go" and Reply.text(flown) == "go more")
+
+	local cleared = Reply.draft(new_ui(), agent(9), 1000)
+	cleared.last_sent, cleared.sent_text = "gone", "gone"
+	local back2 = Reply.restore(Reply.dump(cleared))
+	check("an empty draft keeps sent_text and last_sent", back2 ~= nil and back2.sent_text == "gone" and back2.last_sent == "gone" and Reply.text(back2) == "")
 
 	local failed = Reply.draft(new_ui(), agent(7), 1000)
 	typed(failed, "go")

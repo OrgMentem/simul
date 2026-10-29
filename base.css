@@ -39,6 +39,9 @@
 	--ar-accent: var(--accent);
 	--ar-cursor: light-dark(#3565b5, #8fb8ff);
 	--ar-sel: light-dark(rgba(53, 101, 181, 0.10), rgba(143, 184, 255, 0.12));
+	/* Primary buttons: opaque, so white text keeps 6.5:1 (light) and 5.8:1 (dark). */
+	--ar-primary: light-dark(#2457c5, #2b5fcf);
+	--ar-primary-fg: #ffffff;
 	/* Project colours: no amber, red or green, which carry states. */
 	--ar-c1: light-dark(#2f6fd6, #6ea8ff);
 	--ar-c2: light-dark(#0f8f86, #3cc9bd);
@@ -155,9 +158,9 @@
 	white-space: nowrap;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-primary {
-	background: color-mix(in srgb, var(--ar-accent) 62%, transparent);
+	background: var(--ar-primary);
 	border-color: transparent;
-	color: #ffffff;
+	color: var(--ar-primary-fg);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-danger {
 	border-color: var(--ar-bad);

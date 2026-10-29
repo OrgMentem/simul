@@ -13,6 +13,10 @@
 # cannot be read), otherwindow (a second window holds the bar), huge (a final
 # message over 64 KiB) and perf.
 #
+# The stubbed `ask` outcome (sent, not_delivered, unconfirmed, changed, unreadable) is the
+# palette command `plugin.agent-radar.fixture-send-<outcome>`; `fixture-stall` stalls the
+# next poll. Run them with: tern-sandbox radar-play ctl plugins run <command>.
+#
 # perf copies the synthetic transcripts of prototype/transcripts/ to a temporary
 # folder (AGENT_RADAR_FIXTURE_DIR, default a new folder under /tmp), appends a
 # to-do result or tool call to one of them every 0.5 s (prototype/feed), and stops

@@ -29,7 +29,20 @@ export type Form = { path: any, prompt: any }
 --   form      the new-agent sheet's fields
 --   identity  what the block saw of the agent a confirmation names
 --   title     that agent's title (a fallback when it has left the list)
-export type Extra = { field: string?, edit: any?, form: Form?, identity: C.Identity?, title: string? }
+--   targets   the restart review's frozen targets
+--   pending   the id of the start action in flight (the sheet stays open)
+--   error     why the last start failed (the fields stay)
+export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string }
+export type Extra = {
+	field: string?,
+	edit: any?,
+	form: Form?,
+	identity: C.Identity?,
+	title: string?,
+	targets: { Target }?,
+	pending: string?,
+	error: string?,
+}
 
 -- What a confirmed sheet asks the window to do (the block adds id, gen, at).
 export type Outcome = { act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }? }
@@ -98,16 +111,39 @@ function Route.selected(ctx: C.ViewCtx): C.Agent?
 	return find(ctx.list, Route.selected_pane(ctx.ui))
 end
 
--- The agents a restart review lists: idle ones on an older omp.
+-- What the block saw of an agent; the window checks it again right before it acts.
+function Route.identity(agent: C.Agent): C.Identity
+	return { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+end
+
+-- The agents a restart review lists: idle ones on an older omp (an idle loop
+-- member counts: its program is idle, it only waits on its partner).
 function Route.restartable(list: C.List?): { C.Agent }
 	local out: { C.Agent } = {}
 	if list == nil then
 		return out
 	end
 	for _, agent in list.agents do
-		if agent.omp ~= nil and agent.omp.outdated and Model.can_send(agent) then
+		if agent.omp ~= nil and agent.omp.outdated and agent.state == "idle" then
 			table.insert(out, agent)
 		end
+	end
+	return out
+end
+
+-- The restart review's targets, frozen when the sheet opens: the sheet shows
+-- exactly these and a confirm sends exactly these.
+function Route.targets(list: C.List?): { Target }
+	local out: { Target } = {}
+	for _, agent in Route.restartable(list) do
+		local omp = agent.omp
+		table.insert(out, {
+			pane = agent.pane,
+			identity = Route.identity(agent),
+			title = agent.title,
+			project = agent.project,
+			versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp",
+		})
 	end
 	return out
 end
@@ -125,15 +161,19 @@ function Route.state(ctx: C.ViewCtx): State
 	local ui = ctx.ui
 	local sheet = ui.sheet
 	local agent = Route.selected(ctx)
+	-- An editor takes keys only while it is rendered: its agent takes a reply,
+	-- its card is open, and the agents view shows it.
+	local edited = find(ctx.list, ui.editing)
+	local editing = ui.editing ~= nil and edited ~= nil and Model.can_send(edited) and ui.open == ui.editing and ui.view == "agents"
 	-- While an editor has the focus, its draft is the one that counts.
-	local focus = find(ctx.list, ui.editing) or agent
+	local focus = if editing then edited else agent
 	local draft = if focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
 	return {
 		view = ui.view,
 		sheet = if sheet ~= nil then sheet.kind else nil,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
-		editing = ui.editing ~= nil,
+		editing = editing,
 		card = agent ~= nil,
 		open = ui.open ~= nil,
 		needs = agent ~= nil and agent.lane == "needs",
@@ -471,17 +511,19 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		end
 		return { act = "interrupt", pane = sheet.pane, identity = extra.identity }
 	elseif sheet.kind == "restart" then
-		local panes: { number } = {}
-		for _, agent in Route.restartable(list) do
-			table.insert(panes, agent.pane)
+		-- The targets frozen when the sheet opened, not the list as it is now.
+		local targets: { { pane: number, identity: C.Identity } } = {}
+		for _, target in extra.targets or {} do
+			table.insert(targets, { pane = target.pane, identity = target.identity })
 		end
-		if #panes == 0 then
+		if #targets == 0 then
 			return nil
 		end
-		return { act = "restart", payload = { panes = panes } }
+		return { act = "restart", payload = { targets = targets } }
 	elseif sheet.kind == "new" then
 		local form = extra.form
-		if form == nil then
+		-- A start in flight is not asked for twice.
+		if form == nil or extra.pending ~= nil then
 			return nil
 		end
 		local cwd = string.match(form.path.text, "^%s*(.-)%s*$") :: string
@@ -492,6 +534,14 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		return { act = "start", payload = { cwd = cwd, prompt = prompt } }
 	end
 	return nil
+end
+
+-- A draft restored in flight after a reload: whether its send is lost. A send
+-- with neither an outbox record nor an ack never ran (the window handles only
+-- the outbox of the block generation it has seen), so its draft comes back with
+-- its text and a notice; one with an ack or a record still has its answer coming.
+function Route.lost(state: string, has_record: boolean, has_ack: boolean): boolean
+	return IN_FLIGHT[state] == true and not has_record and not has_ack
 end
 
 return Route

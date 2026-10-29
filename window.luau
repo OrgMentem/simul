@@ -179,6 +179,10 @@ local list_written: { [number]: { key: string, rev: number, ms: number, s: numbe
 local summary_written: { key: string, ms: number, s: number } = { key = "", ms = -math.huge, s = -math.huge }
 -- Whether an action changed the agents, so the rosters are stored again at once.
 local dirty = false
+-- The shared times with each handoff bound to the partner it reached, as the
+-- last poll left them (`radar.bind`); `radar.pairs` reads it again after a
+-- dismissal.
+local bound_since: radar.Since? = nil
 -- The status line segments, built by `poll` so the 4 ms formatter only returns
 -- them, and their encoding, to refresh the status line only on a change.
 local segments: { StatusSegment }? = nil
@@ -1010,7 +1014,12 @@ local function poll_fixture(cx: WindowCx)
 	local list = fixture.agents(now)
 	listed = #list
 	turns_view = fixture_turns(now)
-	radar.pairs(list, now)
+	local bound, bound_changed = radar.bind(load_since(), list)
+	if bound_changed then
+		tern.kv.set(SINCE_KEY, bound)
+	end
+	bound_since = bound
+	radar.pairs(list, now, bound)
 	radar.sort(list)
 	agents = list
 	project_sessions = sessions_by_project(list)
@@ -1091,8 +1100,14 @@ local function poll(cx: WindowCx)
 	attach_cache(list, locals)
 	attach_versions(list, locals)
 	turns_view = attach_turns(list, locals, read_turns())
-	-- Who waits on whom, before anything sorts or counts the queue.
-	radar.pairs(list, now)
+	-- Who waits on whom, before anything sorts or counts the queue. Each
+	-- handoff is first bound to the omp its partner pane runs.
+	local bound, bound_changed = radar.bind(times, list)
+	if bound_changed then
+		tern.kv.set(SINCE_KEY, bound)
+	end
+	bound_since = bound
+	radar.pairs(list, now, bound)
 	-- The transcript may have moved a start back (`radar.state_began`).
 	radar.sort(list)
 	report_omp(list, locals)
@@ -1561,7 +1576,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent)
 		tern.kv.set(SINCE_KEY, radar.dismiss(load_since(), agent.pane))
 	end
 	agent.dismissed = true
-	radar.pairs(agents, os.time())
+	radar.pairs(agents, os.time(), bound_since)
 	export(os.time(), cx.session:focused())
 end
 
@@ -2102,6 +2117,59 @@ local real_verbs: Actions.Verbs = {
 		end
 		return nil
 	end,
+	-- A fresh read of one agent before an unsafe verb: `cx.agents:get` raises
+	-- when the pane runs no agent, and the listing gives its state and
+	-- directory. A pane in no tab counts as parked unless it waits for input,
+	-- as in the poll. Nil and the reason when any read fails.
+	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
+		local got, failure = pcall(function()
+			cx.agents:get(pane)
+		end)
+		if not got then
+			return nil, plain_error(failure)
+		end
+		local listed_ok, items = pcall(function()
+			return cx.agents:list()
+		end)
+		if not listed_ok or type(items) ~= "table" then
+			return nil, plain_error(items)
+		end
+		for _, item in items do
+			if item.pane == pane then
+				local state = str(item.state) or "unknown"
+				local session: number? = if type(item.session) == "number" then item.session else nil
+				local seen_ok, info = pcall(function()
+					return cx.session:pane(pane)
+				end)
+				if not seen_ok then
+					return nil, plain_error(info)
+				end
+				if session == nil then
+					local sessions_ok, found = pcall(function()
+						local tab = cx.session:tab_of(pane)
+						if tab ~= nil then
+							for _, one in cx.session:sessions() do
+								if table.find(one.tabs, tab) then
+									return one.id
+								end
+							end
+						end
+						return nil
+					end)
+					if sessions_ok and type(found) == "number" then
+						session = found
+					end
+				end
+				local known = find(pane)
+				local parked = (info ~= nil and info.parked == true) or (known ~= nil and known.parked == true)
+				if parked and state ~= "waiting_input" then
+					state = "parked"
+				end
+				return { state = state, cwd = str(item.cwd) or "", session = session }, nil
+			end
+		end
+		return nil, "the agent is gone"
+	end,
 }
 
 -- The same calls over the fixture's stubs, which touch no real pane.
@@ -2134,7 +2202,17 @@ local fixture_verbs: Actions.Verbs = {
 	delivery_error = function(_cx: any, pane: number): string?
 		return fixture.delivery_error(pane)
 	end,
+	agent = function(_cx: any, pane: number): ({ state: string, cwd: string, session: number? }?, string?)
+		for _, agent in fixture.agents(os.time()) do
+			if agent.pane == pane then
+				return { state = agent.state, cwd = agent.cwd, session = agent.session }, nil
+			end
+		end
+		return nil, "the agent is gone"
+	end,
 }
+
+local active_verbs: Actions.Verbs = if fixture.enabled then fixture_verbs else real_verbs
 
 -- What the matching acts of `lib/actions.luau` call. A callback that raises
 -- gives the action the status `failed` with its message.
@@ -2153,25 +2231,53 @@ local function dismiss_agent(cx: WindowCx, pane: number)
 	dirty = true
 end
 
--- Restarts the listed agents that can restart now on the newest omp: asked
--- from the restart sheet, which names the agents it previewed. The list may be
--- a second old, so one more poll runs first, and an agent that changed since
--- the sheet opened is left out (`radar.restart_blocker`).
-local function restart_agents(cx: WindowCx, panes: { number })
+-- Restarts the targets the restart sheet froze when it opened (each with the
+-- identity the block saw). The list may be a second old, so one more poll runs
+-- first; then each target is read fresh and left out when its state, directory
+-- or session changed, or when it can no longer restart
+-- (`radar.restart_blocker`) or runs the newest omp already.
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } })
 	safe_poll(cx)
 	if last_error ~= nil then
 		error("cannot restart from a stale roster: " .. last_error, 0)
 	end
-	local targets: { Agent } = {}
-	for _, agent in agents do
-		if table.find(panes, agent.pane) and radar.restart_blocker(agent) == nil and radar.outdated(agent) then
-			table.insert(targets, agent)
+	local ready: { Agent } = {}
+	local left_out = 0
+	local first_reason: string? = nil
+	for _, target in targets do
+		local fresh, failure = active_verbs.agent(cx, target.pane)
+		local agent = find(target.pane)
+		local reason: string? = nil
+		if fresh == nil then
+			reason = failure or "the agent is gone"
+		elseif fresh.state ~= target.identity.state then
+			reason = "its state changed"
+		elseif fresh.cwd ~= target.identity.cwd then
+			reason = "its directory changed"
+		elseif fresh.session ~= target.identity.session then
+			reason = "its session changed"
+		elseif agent == nil then
+			reason = "the agent is gone"
+		else
+			reason = radar.restart_blocker(agent)
+			if reason == nil and not radar.outdated(agent) then
+				reason = "it runs the newest omp"
+			end
+		end
+		if reason == nil and agent ~= nil then
+			table.insert(ready, agent)
+		else
+			left_out += 1
+			first_reason = first_reason or reason
 		end
 	end
-	if #targets == 0 then
-		error("none of these agents can restart now", 0)
+	if #ready == 0 then
+		error("none of these agents can restart now" .. (if first_reason ~= nil then ": " .. first_reason else ""), 0)
 	end
-	restart(cx, targets)
+	if left_out > 0 then
+		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason)
+	end
+	restart(cx, ready)
 	dirty = true
 end
 
@@ -2242,7 +2348,7 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 		roster_pane = pane,
 		agents = agents,
 		project_sessions = project_sessions,
-		verbs = if fixture.enabled then fixture_verbs else real_verbs,
+		verbs = active_verbs,
 		jump = jump_agent,
 		dismiss = dismiss_agent,
 		restart = restart_agents,
@@ -2252,35 +2358,59 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 	}
 end
 
--- The outbox a block stored and the acks this window stored for it, each only
--- as the current schema.
-local function read_outbox(pane: number): Contracts.Outbox?
+-- The outbox a block stored and the acks this window stored for it: whether
+-- the read worked, and the value only as the current schema. A pass that could
+-- not read either one does nothing, so an unread outbox or ack map is never
+-- taken for an empty one.
+local function read_outbox(pane: number): (boolean, Contracts.Outbox?)
 	local ok, raw = pcall(tern.kv.get, Contracts.out_key(pane))
-	if ok and type(raw) == "table" and raw.schema == Contracts.SCHEMA and type(raw.records) == "table" then
-		return raw :: any
+	if not ok then
+		return false, nil
 	end
-	return nil
+	if type(raw) == "table" and raw.schema == Contracts.SCHEMA and type(raw.records) == "table" then
+		return true, raw :: any
+	end
+	return true, nil
 end
 
-local function read_acks(pane: number): Contracts.Acks?
+local function read_acks(pane: number): (boolean, Contracts.Acks?)
 	local ok, raw = pcall(tern.kv.get, Contracts.ack_key(pane))
-	if ok and type(raw) == "table" and raw.schema == Contracts.SCHEMA and type(raw.acks) == "table" then
-		return raw :: any
+	if not ok then
+		return false, nil
 	end
-	return nil
+	if type(raw) == "table" and raw.schema == Contracts.SCHEMA and type(raw.acks) == "table" then
+		return true, raw :: any
+	end
+	return true, nil
 end
 
 -- When (`tern.now()`) each roster's receipts were last checked.
 local receipt_at: { [number]: number } = {}
 
+-- Checks one pending send of a roster against its transcript when the receipt
+-- timer is due, and stores the acks when they changed.
+local function tick_receipts(cx: WindowCx, pane: number, acks: Contracts.Acks, ctx: Actions.Ctx)
+	local ms = tern.now()
+	if ms - (receipt_at[pane] or -math.huge) >= TIME.receipt_poll_ms then
+		receipt_at[pane] = ms
+		local ticked, changed = Actions.tick(cx, acks, ctx)
+		if changed then
+			tern.kv.set(Contracts.ack_key(pane), ticked)
+		end
+	end
+end
+
 -- One look at a roster's outbox: handles its new records and stores the acks,
 -- sends what the acks say is to be sent (the dispatch record is stored before
 -- `ask` runs), and on the receipt timer checks one pending send. Acks are
 -- stored only when they changed. Nothing runs while the outbox and the acks
--- are both empty.
+-- are both empty, nor when either could not be read.
 local function act_for(cx: WindowCx, pane: number)
-	local outbox = read_outbox(pane)
-	local held = read_acks(pane)
+	local read_out, outbox = read_outbox(pane)
+	local read_ack, held = read_acks(pane)
+	if not read_out or not read_ack then
+		error(string.format("cannot read the actions of roster %d", pane), 0)
+	end
 	local records = outbox ~= nil and #outbox.records > 0
 	if not records and (held == nil or next(held.acks) == nil) then
 		return
@@ -2295,21 +2425,57 @@ local function act_for(cx: WindowCx, pane: number)
 	if changed then
 		tern.kv.set(key, acks)
 	end
-	local ms = tern.now()
-	if ms - (receipt_at[pane] or -math.huge) >= TIME.receipt_poll_ms then
-		receipt_at[pane] = ms
-		acks, changed = Actions.tick(cx, acks, ctx)
-		if changed then
-			tern.kv.set(key, acks)
+	tick_receipts(cx, pane, acks, ctx)
+end
+
+-- The statuses of a send that has no final answer yet.
+local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+
+local function has_pending(acks: Contracts.Acks): boolean
+	for _, ack in acks.acks do
+		if PENDING[ack.status] == true or (ack.dispatch ~= nil and PENDING[ack.dispatch.state] == true) then
+			return true
 		end
 	end
+	return false
+end
+
+-- The roster panes this window served and that left the registry (or the
+-- window), and when (`tern.now()`) each was first missed.
+local serving: { [number]: boolean } = {}
+local gone_at: { [number]: number } = {}
+
+-- A roster that is gone still has its pending receipts checked, so a send the
+-- block made right before it closed still ends in a final state. Once none is
+-- pending, and `TIME.list_stale_s` have passed since the pane was first
+-- missed (a block that only re-registers must not lose its keys), the outbox
+-- and the acks go: their writers, the block and this window's service of it,
+-- are done.
+local function wind_down(cx: WindowCx, pane: number)
+	local read_ack, held = read_acks(pane)
+	if not read_ack then
+		error(string.format("cannot read the actions of roster %d", pane), 0)
+	end
+	if held ~= nil and has_pending(held) then
+		tick_receipts(cx, pane, held, make_ctx(cx, pane))
+		return
+	end
+	if tern.now() - (gone_at[pane] or tern.now()) < TIME.list_stale_s * 1000 then
+		return
+	end
+	tern.kv.set(Contracts.out_key(pane), nil)
+	tern.kv.set(Contracts.ack_key(pane), nil)
+	serving[pane] = nil
+	gone_at[pane] = nil
+	receipt_at[pane] = nil
 end
 
 local action_warned = ""
 
 -- Every ACTION_MS, in the window that holds a roster: acts on what its block
--- stored. Another window finds no such pane, so it never acts on it. A failure
--- is logged once per message and never stops the next look.
+-- stored, and winds down the rosters that are gone. Another window finds no
+-- such pane, so it never acts on it. A failure is logged once per message and
+-- never stops the next look.
 local function action_loop(cx: WindowCx?)
 	tern.timer(ACTION_MS, action_loop)
 	if cx == nil then
@@ -2317,10 +2483,24 @@ local function action_loop(cx: WindowCx?)
 	end
 	local ok, err = pcall(function()
 		local failure: string? = nil
-		for _, pane in home_rosters(cx) do
+		local home = home_rosters(cx)
+		for _, pane in home do
+			serving[pane] = true
+			gone_at[pane] = nil
 			local acted, why = pcall(act_for, cx, pane)
 			if not acted then
 				failure = tostring(why)
+			end
+		end
+		for pane in serving do
+			if not table.find(home, pane) then
+				if gone_at[pane] == nil then
+					gone_at[pane] = tern.now()
+				end
+				local wound, why = pcall(wind_down, cx, pane)
+				if not wound then
+					failure = tostring(why)
+				end
 			end
 		end
 		if dirty then

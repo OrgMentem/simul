@@ -694,11 +694,13 @@ function Model.reason_label(agent: C.Agent): string?
 	return string.format("%s · %d to-do%s open", label, open, if open == 1 then "" else "s")
 end
 
--- Whether the roster may send text to this agent: only an idle one. A parked or
--- exited agent has no pane to take it, a working one would get it mid-turn, and
--- one that waits for input has a dialog open.
+-- Whether the roster may send text to this agent: only an idle one whose card
+-- has an editor. A parked or exited agent has no pane to take it, a working one
+-- would get it mid-turn, and one that waits for input has a dialog open. An
+-- idle loop member sits in the working lane, waits on its partner and has no
+-- editor: its card offers jump.
 function Model.can_send(agent: C.Agent): boolean
-	return agent.state == "idle"
+	return agent.state == "idle" and agent.lane ~= "working"
 end
 
 return Model

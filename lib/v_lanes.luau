@@ -94,23 +94,29 @@ local function care_nodes(list: C.List): { any }
 			U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "agents") }),
 		}, "care-omp"))
 	end
-	local hot = 0
-	local first: C.Agent? = nil
+	local hot: { C.Agent } = {}
 	for _, lane in Top.LANES do
 		for _, agent in Model.lane(list, lane) do
 			if agent.context ~= nil and agent.context >= C.THRESHOLD.context_bad then
-				hot += 1
-				first = first or agent
+				table.insert(hot, agent)
 			end
 		end
 	end
-	if first ~= nil then
+	if #hot > 0 then
 		local percent = math.floor(C.THRESHOLD.context_bad * 100 + 0.5)
-		table.insert(out, U.div("ar-care is-context", {
+		local kids: { any } = {
 			U.text("ar-care-t", "context", "t"),
-			U.text("ar-care-d", string.format("%d %s at %d%%+ context", hot, plural(hot, "agent", "agents"), percent), "d"),
-			U.button("jump", "jump", "jump=" .. first.pane),
-		}, "care-context"))
+			U.text("ar-care-d", string.format("%d %s at %d%%+ context", #hot, plural(#hot, "agent", "agents"), percent), "d"),
+		}
+		-- Each agent over the threshold, with its own jump.
+		for _, agent in hot do
+			table.insert(kids, U.div("ar-care-row", {
+				U.text("ar-care-name", agent.title, "t"),
+				U.text("ar-care-pct", string.format("%d%%", math.floor((agent.context or 0) * 100 + 0.5)), "p"),
+				U.button("jump", "jump", "jump=" .. agent.pane),
+			}, "r" .. agent.pane))
+		end
+		table.insert(out, U.div("ar-care is-context", kids, "care-context"))
 	end
 	return out
 end
@@ -134,8 +140,25 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 			table.insert(kids, U.text("ar-lane-empty", EMPTY_TEXT[lane], "empty"))
 		end
 	end
+	-- A loop pair is one card: the holder, and right beneath it the member that
+	-- waits on it. Model.lane already puts a waiter right after its holder.
+	local roles: { [number]: string } = {}
+	if lane == "working" then
+		local by_pane: { [number]: C.Agent } = {}
+		for _, agent in agents do
+			by_pane[agent.pane] = agent
+		end
+		for _, agent in agents do
+			local loop = agent.loop
+			local holder = if loop ~= nil and not loop.holds then by_pane[loop.partner] else nil
+			if holder ~= nil and holder.loop ~= nil and holder.loop.holds then
+				roles[agent.pane] = "tail"
+				roles[holder.pane] = "head"
+			end
+		end
+	end
 	for _, agent in agents do
-		table.insert(kids, Card.render(ctx, agent, "full"))
+		table.insert(kids, Card.member(ctx, agent, "full", roles[agent.pane]))
 	end
 	if lane == "fleet" then
 		for _, node in start_nodes() do

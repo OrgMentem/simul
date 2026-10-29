@@ -514,6 +514,22 @@ local attempted: { [number]: string } = {}
 local pending: { [number]: { turn: string, at: number } } = {}
 local judge_busy = false
 
+-- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
+-- reason whose turn is still the pane's finished turn, so no turn is judged
+-- twice across reloads. Each is used on the pane's first fold or never.
+local stored: { [number]: { turn: string, reason: Contracts.Reason } } = {}
+do
+	local ok, value = pcall(tern.kv.get, Contracts.TURNS_KEY)
+	if ok and type(value) == "table" and value.schema == Contracts.SCHEMA and type(value.panes) == "table" then
+		for key, facts in value.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and type(facts) == "table" and type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and type(facts.reason.source) == "string" then
+				stored[pane] = { turn = facts.turn, reason = facts.reason :: Contracts.Reason }
+			end
+		end
+	end
+end
+
 local kick_judge: () -> ()
 
 -- One pane's facts as stored. `level` drops the least useful parts for the
@@ -615,9 +631,16 @@ local function publish_turns()
 	end
 	local signature = tern.json.encode(panes)
 	if signature ~= turns_published then
-		turns_published = signature
-		turns_at = tern.now()
-		tern.kv.set(Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = now, panes = panes })
+		-- The signature and the time count only once the store took the value;
+		-- a failed write is tried again on the next tick.
+		local stored_ok, failure = pcall(tern.kv.set, Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = now, panes = panes })
+		if stored_ok then
+			turns_published = signature
+			turns_at = tern.now()
+		else
+			turns_dirty = true
+			warn_once("turns-store", "cannot store turns_v2", tostring(failure))
+		end
 	end
 end
 
@@ -750,6 +773,16 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 	local turn = facts.turn
 	if turn == nil then
 		return
+	end
+	-- After a reload: the reason stored for this very turn is reused, so the
+	-- turn is not judged again. Checked once per pane, on its first fold.
+	local seed = stored[pane]
+	if seed ~= nil then
+		stored[pane] = nil
+		if seed.turn == turn and settled[pane] == nil then
+			settled[pane] = seed
+			attempted[pane] = turn
+		end
 	end
 	local known = settled[pane]
 	if known ~= nil and known.turn == turn then

@@ -7,9 +7,10 @@
 -- are keyed `main` (the one click area, act `card=<pane>`), `body` (the open
 -- text), `quick`, `reply` > `editor`, `actions` and `clock`; the form follows
 -- `agent.lane`:
---   needs   the reason (U.reason, the amber glyph), title, tag
---           and project, the time in the state, the need sentence or the last
---           message, the cache clock along the bottom edge. A dialog shows its
+--   needs   the reason (U.reason, the amber glyph), title, tag and project,
+--           the age, the need sentence or the last message (with neither, the
+--           current to-do), the cache clock along the bottom edge while the
+--           cache is not cold. A dialog shows its
 --           question and options as plain text, `answer in its pane`, and jump
 --           as the main action: the roster never sends to it. Open (full form,
 --           `ctx.ui.open == agent.pane`): the whole message as Markdown from
@@ -55,12 +56,10 @@ local STATE_WORD: { [string]: string } = {
 	exited = "exited",
 }
 
--- "waiting 3m", "finished 3m", "working 12m": the time in the state.
+-- "waiting 3m", "working 12m": the time in the state. A needs-you card shows
+-- the age alone: its reason label already names the state.
 local function in_state(ctx: C.ViewCtx, agent: C.Agent): string
 	local word = STATE_WORD[agent.state] or agent.state
-	if agent.state == "idle" and agent.lane == "needs" then
-		word = if agent.reason ~= nil and agent.reason.kind == "failed" then "ended" else "finished"
-	end
 	return word .. " " .. Model.age(math.max(0, ctx.now - agent.since))
 end
 
@@ -285,8 +284,8 @@ local function quick_row(agent: C.Agent, quick: { string }): any?
 	return U.div("ar-quicks", chips, "quick")
 end
 
--- The reply area: who it goes to, the editor (Mac), the review line (phone;
--- CSS shows one of them), the state, the duplicate warning and the send button.
+-- The reply area: the editor, the state, the duplicate warning and the send
+-- button. The phone shows the editor too: a tap on it opens the keyboard.
 local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local text = Reply.text(draft)
@@ -296,7 +295,6 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-primary is-off" else "is-primary"
 	local kids: { any } = {
-		U.text("ar-reply-to", "to " .. agent.title, "to"),
 		U.node("editor", {
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",
@@ -306,12 +304,6 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 			placeholder = "reply to this agent…",
 		}),
 	}
-	if filled then
-		table.insert(kids, U.div("ar-review", {
-			U.text("ar-review-t", "send: " .. text, "t"),
-			U.button("send", "send", send_act, { class = send_class }),
-		}, "review"))
-	end
 	local state = state_node(draft)
 	if state ~= nil then
 		table.insert(kids, state)
@@ -360,7 +352,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 			"meta",
 			reason_node(agent),
 			project_node(agent),
-			U.text("ar-card-time", in_state(ctx, agent), "time"),
+			U.text("ar-card-time", Model.age(math.max(0, ctx.now - agent.since)), "time"),
 			if reason ~= nil and reason.source == "rules" then U.chip("by rules", nil, "rules") else nil
 		),
 	}
@@ -370,19 +362,25 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 			table.insert(main_kids, node)
 		end
 	else
-		local need = if reason ~= nil then reason.need else nil
-		if need ~= nil and need ~= "" then
+		-- An empty string counts as none, so the checks below narrow the types.
+		local need = if reason ~= nil and reason.need ~= "" then reason.need else nil
+		local said = if agent.text ~= "" then agent.text else nil
+		if need ~= nil then
 			table.insert(main_kids, U.text("ar-card-need", need, "need"))
+		end
+		-- A turn that ended with no text (one you stopped) still says where the
+		-- agent was: its current to-do.
+		local current = if agent.progress ~= nil then agent.progress.current else nil
+		if need == nil and said == nil and current ~= nil and current ~= "" then
+			table.insert(main_kids, U.text("ar-card-todo", "to-do: " .. current, "todo"))
 		end
 		if open then
 			body = open_text(ctx, agent)
 			if agent.state == "waiting_input" then
 				table.insert(body, U.text("ar-card-note", "answer in its pane", "answer"))
 			end
-		elseif need == nil or need == "" then
-			if agent.text ~= nil and agent.text ~= "" then
-				table.insert(main_kids, U.text("ar-card-text", agent.text, "text"))
-			end
+		elseif need == nil and said ~= nil then
+			table.insert(main_kids, U.text("ar-card-text", said, "text"))
 		end
 	end
 	-- Open order: header, need sentence, the answer area, then the whole message
@@ -404,7 +402,11 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 	if #body > 0 then
 		table.insert(out, U.div("ar-card-body", body, "body"))
 	end
-	table.insert(out, U.div("ar-card-clock", { U.clock(agent.cache, ctx.now) }, "clock"))
+	-- A cold cache has nothing left to save: the card has no clock then.
+	local clock = U.clock(agent.cache, ctx.now)
+	if clock ~= nil then
+		table.insert(out, U.div("ar-card-clock", { clock }, "clock"))
+	end
 	return out
 end
 

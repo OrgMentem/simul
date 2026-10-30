@@ -87,7 +87,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	return draft
 end
 
--- Fills the draft with a quick reply (Mac: the editor; phone: the review line).
+-- Fills the draft with a quick reply; the editor shows it (Mac and phone).
 function Reply.quick(draft: C.Draft, text: string, quick_texts: { string }?)
 	local texts = texts_of(quick_texts)
 	if replaceable(draft, texts) then

@@ -37,6 +37,7 @@ fixture.SCENARIOS = {
 	"calm",
 	"busy3",
 	"busy6",
+	"stale",
 	"error",
 	"noquestion",
 	"otherwindow",
@@ -305,7 +306,8 @@ type Spec = {
 	looked: boolean?,
 	dismissed: boolean?,
 	alert: boolean?,
-	text: string?, -- the last message
+	text: string?, -- the last message, as Tern reports it
+	turn_text: string?, -- the turn's text in the transcript, when Tern's last message is another (omp's resume notice)
 	context: number?,
 	version: string?, -- the omp it runs
 	cache: CacheSpec?,
@@ -456,6 +458,45 @@ local function busy3(): { Spec }
 			model = "Sonnet 5.5", from = "working", looked = true, session = 2, result = "done",
 			text = "Turn complete.", context = 0.15, version = LATEST,
 			cache = { age = 900, ttl = 3600, reset = "compaction" },
+		},
+	}
+	for _, spec in filler() do
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
+-- Agents that waited for hours, as after a night: every cache cold, a session
+-- omp resumed (Tern's last message is its notice; the transcript keeps the
+-- turn's text), a turn you stopped (no text, an open to-do) and a question.
+local function stale(): { Spec }
+	local specs: { Spec } = {
+		{
+			pane = 9216, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 3 * 3600,
+			model = "Opus 5.5", from = "working", looked = true, session = 3, result = "done",
+			text = "The ledger has 412 rows in the old schema. I can migrate them now, or keep both readers for a week. Which do you want?",
+			context = 0.24, version = LATEST,
+			cache = { age = 3 * 3600, ttl = 3600 },
+			reason = { kind = "asks", source = "judge", need = "Which do you want?", confidence = 0.97 },
+		},
+		-- A turn you stopped: no text, an open to-do.
+		{
+			pane = 9214, state = "idle", title = "Close the quarter's books", project = "ledger-app", age = 5400,
+			model = "Opus 5.5", from = "working", looked = true, session = 3, result = "done",
+			context = 0.41, version = LATEST,
+			cache = { age = 5400, ttl = 3600 },
+			progress = { phase = "reconcile", phase_i = 2, phase_n = 2, done = 2, total = 6, current = "Open the bank site and hand off the sign-in" },
+		},
+		-- omp resumed the session: Tern's last message is its notice, the
+		-- transcript keeps the turn's own text.
+		{
+			pane = 9215, state = "idle", title = "Tidy the release notes", project = "papyrus", age = 7200,
+			model = "Opus 5.5", from = "working", looked = true, session = 2, result = "done",
+			text = "Previous OMP process exited before completing the turn.",
+			turn_text = "I moved the old entries to the archive and tidied the release notes. The build passes.",
+			context = 0.22, version = LATEST,
+			cache = { age = 7200, ttl = 3600 },
+			reason = { kind = "done", source = "judge", confidence = 0.9 },
 		},
 	}
 	for _, spec in filler() do
@@ -622,6 +663,8 @@ local function specs_of(name: string): { Spec }
 		built = busy3()
 	elseif name == "busy6" then
 		built = busy6()
+	elseif name == "stale" then
+		built = stale()
 	elseif name == "perf" then
 		built = perf()
 	else
@@ -831,9 +874,10 @@ function fixture.turns(now: number): C.Turns
 			facts.progress = if perf_scenario and view.state == "working" then nil else spec.progress
 			facts.tool = if perf_scenario and view.state == "working" then nil else spec.tool
 		end
-		if view.state == "idle" and spec.text ~= nil and view.from == "working" then
+		if view.state == "idle" and (spec.text ~= nil or spec.turn_text ~= nil) and view.from == "working" then
 			facts.turn = "turn-" .. tostring(spec.pane)
 			facts.turn_at = view.since
+			facts.text = spec.turn_text or spec.text
 		end
 		if same then
 			facts.reason = spec.reason
@@ -907,7 +951,7 @@ end
 -- scenario's head has one over 64 KiB.
 function fixture.final_text(pane: number): string?
 	local spec = spec_of(pane)
-	local text = if spec ~= nil then spec.text else nil
+	local text = if spec ~= nil then spec.turn_text or spec.text else nil
 	if not enabled or spec == nil or text == nil then
 		return nil
 	end
@@ -1066,8 +1110,8 @@ function verbs.transcript(pane: number, opts: { last: number? }?): { Message }?
 	if spec.prompt_from ~= nil then
 		table.insert(messages, { role = "user", text = "[" .. spec.prompt_from .. " session] Check the vault key." })
 	end
-	if spec.text ~= nil then
-		table.insert(messages, { role = "assistant", text = spec.text })
+	if spec.turn_text ~= nil or spec.text ~= nil then
+		table.insert(messages, { role = "assistant", text = spec.turn_text or spec.text :: string })
 	end
 	if outcome == "sent" or outcome == "unreadable" then
 		for _, item in items do

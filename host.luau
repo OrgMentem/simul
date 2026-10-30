@@ -538,6 +538,7 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 	local out = table.clone(facts)
 	if level >= 1 then
 		out.handoffs = nil
+		out.text = nil
 	end
 	if level >= 2 then
 		out.tool = nil
@@ -567,10 +568,11 @@ local TRIM_LEVELS = 7
 -- Stores `turns_v2` when the facts changed, at most every TICK_MS, under
 -- LIMIT.turns_bytes. When the encoded value is over it, the least useful facts
 -- go first, one level at a time over the panes whose transcript changed longest
--- ago: the handoff times, the last tool, the to-do detail (the counts stay), the
--- dialog's options, the reason's sentence, the prompt prefix, the progress.
--- The turn, its time, the handoff, the dialog's question and the reason's kind
--- stay. A value still over then loses whole panes, oldest first.
+-- ago: the handoff times and the turn's text (cards then show Tern's last
+-- message), the last tool, the to-do detail (the counts stay), the dialog's
+-- options, the reason's sentence, the prompt prefix, the progress. The turn,
+-- its time, the handoff, the dialog's question and the reason's kind stay. A
+-- value still over then loses whole panes, oldest first.
 local function publish_turns()
 	if not turns_dirty or tern.now() - turns_at < TICK_MS then
 		return

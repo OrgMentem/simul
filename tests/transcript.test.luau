@@ -509,6 +509,82 @@ do
 	check("forget: the memory of a pane goes", Transcript.final_text(pane) == nil and Transcript.stop(pane) == nil and Transcript.finished(pane) == false)
 end
 
+-- parse: omp's notice when it resumes a session -----------------------------------------
+
+do
+	-- As in the user's sessions on 2026-10-30: a turn ends, omp compacts the idle
+	-- session and adds a reminder, every omp exits, and on resume omp writes an
+	-- empty aborted message with the notice in `errorMessage`.
+	local ended = {
+		{ type = "message", id = "r1", timestamp = "2026-10-29T03:45:00.000Z", message = { role = "user", content = "Review the three branches.", attribution = "user" } },
+		{
+			type = "message",
+			id = "r2",
+			timestamp = "2026-10-29T03:45:40.000Z",
+			message = { role = "assistant", content = { { type = "thinking", thinking = "..." }, { type = "text", text = "I reviewed the three branches. Merge the first?" } }, stopReason = "stop" },
+		},
+		{ type = "compaction", id = "r3", timestamp = "2026-10-29T04:38:07.000Z" },
+		{ type = "message", id = "r4", timestamp = "2026-10-29T04:38:07.100Z", message = { role = "custom", content = "<system-reminder>eval state</system-reminder>" } },
+		{ type = "custom", id = "r5", customType = "session_exit", timestamp = "2026-10-30T06:25:45.000Z" },
+	}
+	local notice = {
+		type = "message",
+		id = "r6",
+		timestamp = "2026-10-30T06:25:47.000Z",
+		message = { role = "assistant", content = {}, stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn." },
+	}
+	local after = { type = "custom_message", id = "r7", customType = "eval-state-context", timestamp = "2026-10-30T06:25:49.000Z" }
+
+	local pane = 86
+	local f1 = Transcript.parse(pane, ended, nil, at(5, 0, 0))
+	check("text: the facts carry the turn's text", f1.turn == "r2" and f1.text == "I reviewed the three branches. Merge the first?", show(f1))
+	f1.reason = { kind = "asks", source = "judge", need = "Merge the first?" }
+	local f2 = Transcript.parse(pane, { notice, after }, f1, at(30, 26, 0))
+	check("resume: the notice after an ended turn is not a turn; the reason stays", f2.turn == "r2" and f2.turn_at == at(3, 45, 40) and f2.reason ~= nil and f2.reason.kind == "asks", show(f2))
+	check(
+		"resume: the turn keeps its text, its stop and its end",
+		f2.text == "I reviewed the three branches. Merge the first?" and Transcript.final_text(pane) == f2.text and Transcript.stop(pane) == "stop" and Transcript.finished(pane) == true
+	)
+	local all = table.clone(ended)
+	table.insert(all, notice)
+	table.insert(all, after)
+	check("resume: read in one go, the same turn", Transcript.parse(87, all, nil, at(30, 26, 0)).turn == "r2")
+
+	-- omp went on by itself (a tool call with no prompt) and the exit cut that
+	-- turn: the notice ends it.
+	local going = table.clone(ended)
+	table.insert(going, {
+		type = "message",
+		id = "r8",
+		timestamp = "2026-10-29T04:38:10.000Z",
+		message = { role = "assistant", content = { { type = "toolCall", id = "k", name = "bash", arguments = { command = "make check" } } }, stopReason = "toolUse" },
+	})
+	table.insert(going, notice)
+	local cut = Transcript.parse(88, going, nil, at(30, 26, 0))
+	check("resume: after a tool call with no prompt, the notice ends the cut turn", cut.turn == "r6" and cut.text == nil and Transcript.stop(88) == "aborted" and Transcript.finished(88) == true, show(cut))
+
+	-- After a resume omp runs a pending `ask` again; you cancel it, and omp
+	-- writes an empty abort. That abort is a real turn end.
+	local rerun = Transcript.parse(90, {
+		{ type = "message", id = "s1", message = { role = "user", content = "Fill in the form.", attribution = "user" } },
+		{ type = "message", id = "s2", message = { role = "assistant", content = { { type = "toolCall", id = "q", name = "ask", arguments = { questions = { { question = "Sign in now?" } } } } }, stopReason = "toolUse" } },
+		{ type = "message", id = "s3", message = { role = "assistant", content = {}, stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn." } },
+		{ type = "message", id = "s4", message = { role = "toolResult", toolCallId = "q", toolName = "ask", content = { { type = "text", text = "Ask tool was cancelled by the user" } } } },
+		{ type = "message", id = "s5", message = { role = "assistant", content = {}, stopReason = "aborted", errorMessage = "Request was aborted" } },
+	}, nil, at(30, 26, 0))
+	check("resume: an abort after a re-run tool's result ends a turn", rerun.turn == "s5" and Transcript.stop(90) == "aborted", show(rerun))
+
+	-- A gap drops the text with the turn.
+	local gapped = Transcript.parse(pane, { { gap = "read" } }, f2, at(30, 27, 0))
+	check("text: a gap drops it with the turn", gapped.turn == nil and gapped.text == nil)
+
+	-- The text is cut at LIMIT.text.
+	local long = Transcript.parse(89, {
+		{ type = "message", id = "z5", message = { role = "assistant", content = { { type = "text", text = string.rep("w", C.LIMIT.text + 50) } }, stopReason = "stop" } },
+	}, nil, 1)
+	check("text: at most LIMIT.text characters", long.text ~= nil and utf8.len(long.text) == C.LIMIT.text)
+end
+
 -- parse: blocked to-do, restart, tool targets -----------------------------------------
 
 do

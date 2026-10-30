@@ -32,8 +32,8 @@ export type Input = {
 
 local LIMIT = C.LIMIT
 local HOUR = 3600
--- A judged reason belongs to the idle spell it began: its turn was written at
--- most this many seconds before the spell began.
+-- A judged reason and a turn's text belong to the idle spell the turn began:
+-- the turn was written at most this many seconds before the spell began.
 local TURN_SLACK = 60
 
 -- What one pane's strings come to, valid while its inputs stay the same.
@@ -41,6 +41,7 @@ type Derived = {
 	name: string,
 	project: string,
 	message: string?,
+	since: number, -- the spell `text` was chosen for (see of_spell)
 	facts: C.TurnFacts?,
 	stamp: number, -- the build that last used it
 	title: string,
@@ -94,12 +95,26 @@ local function cut_dialog(dialog: C.Dialog): C.Dialog
 	return { question = radar.clip(dialog.question, LIMIT.question), options = options }
 end
 
+-- Whether `facts` belong to the agent's idle spell: their turn was written at
+-- most TURN_SLACK seconds before the spell began. An older turn's reason and
+-- text do not apply.
+local function of_spell(agent: radar.Agent, facts: C.TurnFacts?): boolean
+	local written = if facts ~= nil then facts.turn_at else nil
+	return type(written) == "number" and written >= agent.since - TURN_SLACK
+end
+
 local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 	local icon, tag, title = WModel.split_title(agent.name)
 	local text: string? = nil
 	local message = agent.last_message
-	if message ~= nil and message ~= "" then
-		local plain = radar.clip(radar.plain(message), LIMIT.text)
+	-- The turn's own text from the transcript comes first: Tern's last message
+	-- can be a notice omp wrote when it resumed the session.
+	local source = message
+	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
+		source = facts.text
+	end
+	if source ~= nil and source ~= "" then
+		local plain = radar.clip(radar.plain(source), LIMIT.text)
 		if plain ~= "" then
 			text = plain
 		end
@@ -126,6 +141,7 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		name = agent.name,
 		project = agent.project,
 		message = message,
+		since = agent.since,
 		facts = facts,
 		stamp = builds,
 		title = radar.clip(title, LIMIT.title),
@@ -192,8 +208,7 @@ local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, derived: Deriv
 	end
 	if facts ~= nil then
 		local judged = facts.reason
-		local written = facts.turn_at
-		if judged ~= nil and written ~= nil and written >= agent.since - TURN_SLACK then
+		if judged ~= nil and of_spell(agent, facts) then
 			return {
 				kind = judged.kind,
 				source = judged.source,
@@ -289,7 +304,7 @@ function WModel.build(input: Input): C.List
 		by_pane[agent.pane] = agent
 		local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
 		local d = memo[agent.pane]
-		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message or d.facts ~= facts then
+		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message or d.since ~= agent.since or d.facts ~= facts then
 			d = derive(agent, facts)
 			memo[agent.pane] = d
 		end

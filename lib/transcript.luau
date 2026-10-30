@@ -358,6 +358,26 @@ local function text_of(content: any): string
 	return table.concat(parts, "\n")
 end
 
+-- Whether an assistant message's content holds nothing: no text and no tool
+-- call (a thinking block alone counts as nothing).
+local function empty(content: any): boolean
+	if type(content) == "string" then
+		return string.find(content, "%S") == nil
+	end
+	if type(content) == "table" then
+		for _, part in content do
+			if type(part) == "table" then
+				if part.type == "toolCall" then
+					return false
+				elseif part.type == "text" and type(part.text) == "string" and string.find(part.text, "%S") ~= nil then
+					return false
+				end
+			end
+		end
+	end
+	return true
+end
+
 -- What a tool call shows as its target: a bash command's first line, else a
 -- path (an edit's `input` names its files in its headers), a pattern, a query
 -- or a URL.
@@ -418,7 +438,7 @@ type Memo = {
 	final: string?,
 	stop: string?,
 	ask: string?, -- the id of the open `ask` tool call
-	working: boolean, -- a prompt came after the last finished turn, or none finished yet
+	working: boolean, -- a prompt or a tool call came after the last finished turn, or none finished yet
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
 }
 
@@ -530,6 +550,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.handoff = prev.handoff
 		facts.prompt_from = prev.prompt_from
 		facts.dialog = prev.dialog
+		facts.text = prev.text
 		memo = memos[pane] or memo
 	end
 	local added: { number } = {}
@@ -552,11 +573,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		if type(gap) == "string" then
 			-- A cap left something out: a todo result may be gone.
 			if gap == "read" then
-				-- Bytes before this point are unseen: the turn, its handoff, prefix,
-				-- question and tool calls may be from before the gap. Entries after
-				-- the gap rebuild them.
+				-- Bytes before this point are unseen: the turn, its text, handoff,
+				-- prefix, question and tool calls may be from before the gap. Entries
+				-- after the gap rebuild them.
 				facts.turn = nil
 				facts.turn_at = nil
+				facts.text = nil
 				facts.handoff = nil
 				facts.prompt_from = nil
 				facts.dialog = nil
@@ -586,6 +608,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				prompted(text_of(message.content))
 			end
 		elseif role == "assistant" then
+			local stop = message.stopReason
+			-- omp writes an empty aborted message when it resumes a session whose
+			-- process exited ("Previous OMP process exited before completing the
+			-- turn."), also when the last turn had ended and only a compaction or
+			-- a notice came after it. With no prompt and no tool call since that
+			-- turn, nothing was cut: the entry is not a turn, and the turn before
+			-- keeps its text and its reason.
+			if stop == "aborted" and not memo.working and empty(message.content) then
+				continue
+			end
 			-- Any assistant message after an `ask` call means it was answered.
 			facts.dialog = nil
 			memo.ask = nil
@@ -617,7 +649,6 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					end
 				end
 			end
-			local stop = message.stopReason
 			local ended = stop ~= "toolUse" and (type(stop) == "string" or calls == 0)
 			if ended then
 				local id = entry.id
@@ -625,10 +656,19 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn_at = at
 				local text = text_of(message.content)
 				memo.final = if text ~= "" then Progress.clip(text, C.LIMIT.full_text) else nil
+				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = if type(stop) == "string" then stop else "stop"
 				memo.working = false
+			else
+				-- A tool call with no prompt before it (omp goes on by itself after
+				-- a compaction or another agent's message) is a turn in progress too.
+				memo.working = true
 			end
 		elseif role == "toolResult" then
+			-- A tool result is a turn at work: in a normal turn one never follows
+			-- the turn's end, but omp runs a pending call again when it resumes
+			-- a session, so an abort after that result is a real turn end.
+			memo.working = true
 			if message.toolName == "todo" then
 				local full = Progress.from_details(message.details, true)
 				if full ~= nil then

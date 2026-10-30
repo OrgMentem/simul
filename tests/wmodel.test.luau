@@ -198,6 +198,25 @@ do
 	check("an older turn's need is not shown", reason_of(list, 1).need == nil)
 end
 
+-- The turn's own text beats Tern's last message (omp's resume notice), for the
+-- same idle spell only.
+do
+	local since = NOW - 1000
+	local notice = "Previous OMP process exited before completing the turn."
+	local function text_at(turn_at: number?, text: string?): string?
+		local list = build({ finished(1, since, { last_message = notice }) }, { [1] = tf({ turn_at = turn_at, text = text }) })
+		return find(list, 1).text
+	end
+	check("the spell's turn text replaces Tern's last message", text_at(since, "I reviewed the **three** branches.") == "I reviewed the three branches.")
+	check("an older turn's text does not apply", text_at(since - 61, "An old turn.") == notice)
+	check("no turn text keeps Tern's last message", text_at(since, nil) == notice)
+	local a = finished(1, since, { last_message = notice })
+	local facts = { [1] = tf({ turn_at = since, text = "Done." }) }
+	check("the memo follows the spell", find(build({ a }, facts), 1).text == "Done.")
+	a.since = since + 500
+	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == notice)
+end
+
 -- Open to-dos.
 do
 	local function open(done: number, total: number, state: string?, extra: { [string]: any }?): number?

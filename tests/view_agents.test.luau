@@ -289,7 +289,6 @@ do
 	local editor = Fake.path(root, C.path_editor("needs", 101))
 	check("a sendable open card's editor resolves at path_editor", editor ~= nil and editor.k == "editor")
 	check("the editor has the placeholder and an empty text", editor ~= nil and editor.p.placeholder == "reply to this agent…" and editor.p.text == "" and editor.p.cursor == 0)
-	check("the reply area names its target", string.find(text_of(Fake.path(root, C.path_card("needs", 101) .. ".reply")), "to Pick a migration path", 1, true) ~= nil)
 	check("the editor is not active until it has the focus", not Fake.has_class(editor, "is-active") and not Fake.has_class(Fake.path(root, C.path_card("needs", 101) .. ".reply"), "is-active"))
 	check("an empty draft offers no send button", not has_act(card_of(root, by_pane(ctx.list, 101)), "send=101"))
 	check("a closed card has no editor", Fake.path(app_of(ctx_of()), C.path_editor("needs", 101)) == nil)
@@ -306,8 +305,7 @@ do
 	local sends = Fake.all(card, function(n)
 		return Fake.act(n) == "send=101"
 	end)
-	check("a draft with text offers the send button and the phone's review send", #sends == 2)
-	check("the review line shows the draft text", string.find(text_of(Fake.by_key(Fake.by_key(card, "reply"), "review")), "send: continue", 1, true) ~= nil)
+	check("a draft with text offers one send button", #sends == 1)
 	check("the editor shows the draft text and cursor", Fake.path(app_of(typed), C.path_editor("needs", 101)).p.text == "continue" and Fake.path(app_of(typed), C.path_editor("needs", 101)).p.cursor == 8)
 	local send_caps = Fake.all(Fake.by_key(card, "reply"), function(n)
 		return n.k == "kbd"
@@ -444,9 +442,14 @@ do
 	agent.reason.source = "rules"
 	local rules = Fake.by_key(card_of(app_of(ctx), agent), "rules")
 	check("a rules card shows the by-rules chip", rules ~= nil and rules.p.text == "by rules")
-	check("a needs card shows the time in its state", string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting 9m", 1, true) ~= nil and string.find(text_of(card), "finished 3m", 1, true) ~= nil)
+	check(
+		"a needs card shows its age after the reason, not the state word again",
+		string.find(text_of(card), "3m", 1, true) ~= nil
+			and string.find(text_of(card), "finished", 1, true) == nil
+			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting", 1, true) == nil
+	)
 	check("a needs card ends with the cache clock", #Fake.by_class(Fake.by_key(card, "clock"), "ar-clock") == 1)
-	check("the cold cache clock is marked cold and the seen one seen", Fake.has_class(Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 103)), "ar-clock")[1], "is-cold") and Fake.has_class(Fake.by_class(card, "ar-clock")[1], "is-seen"))
+	check("a cold cache has no clock, and a seen one is faded", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "clock") == nil and Fake.has_class(Fake.by_class(card, "ar-clock")[1], "is-seen"))
 	check("the expiring cache clock is marked expiring", Fake.has_class(Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 102)), "ar-clock")[1], "is-expiring"))
 	check("needs cards carry the needs class", Fake.has_class(card, "is-needs"))
 	check("only needs cards carry the needs class and the clock", not Fake.has_class(card_of(app_of(ctx), by_pane(ctx.list, 105)), "is-needs") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 105)), "clock") == nil)
@@ -457,6 +460,17 @@ do
 		return n.k == "kbd"
 	end)
 	check("jump shows ⏎ and dismiss shows x", #caps == 2 and caps[1].p.keys[1] == "⏎" and caps[2].p.keys[1] == "x")
+
+	-- A turn with no text (one you stopped) still shows where the agent was.
+	local stopped = ctx_of()
+	local quiet = by_pane(stopped.list, 103)
+	quiet.text = nil
+	quiet.progress = { done = 2, total = 6, current = "Open the bank site" }
+	local todo = Fake.by_key(card_of(app_of(stopped), quiet), "todo")
+	check("a needs card with neither a need nor a text shows its current to-do", todo ~= nil and todo.p.text == "to-do: Open the bank site")
+	local asking = by_pane(stopped.list, 101)
+	asking.progress = { done = 2, total = 6, current = "Wait for the choice" }
+	check("a needs card with a need sentence shows no to-do line", Fake.by_key(card_of(app_of(stopped), asking), "todo") == nil)
 end
 
 -- Working cards.

@@ -142,14 +142,16 @@ function U.reason(agent: C.Agent): any?
 end
 
 -- The cache clock with the bar's rule (Model.clock): its fill drains with the
--- time left; expiring is red, cold grey, and a seen agent's clock is faded.
-function U.clock(cache: C.Cache?, now: number): any
+-- time left; expiring is red and a seen agent's clock is faded. Nil once the
+-- cache is cold: there is nothing left to save.
+function U.clock(cache: C.Cache?, now: number): any?
 	local fill, tone = Model.clock(cache, now)
+	if tone == "cold" then
+		return nil
+	end
 	local class = "ar-clock"
 	if tone == "expiring" then
 		class ..= " is-expiring"
-	elseif tone == "cold" then
-		class ..= " is-cold"
 	end
 	if cache ~= nil and cache.seen then
 		class ..= " is-seen"

@@ -93,10 +93,12 @@ local HIGH: { [string]: boolean } = {
 }
 
 -- One or two words for the phone, where the dock is one scrolling row of taps.
+-- `close-card` folds the open card: "collapse", so it never reads as closing
+-- the agent (the card's own red "close").
 local PHONE: { [string]: string } = {
 	jump = "jump", reply = "reply", send = "send", dismiss = "dismiss", unpark = "bring back",
 	["sheet-interrupt"] = "interrupt", ["sheet-close"] = "close", ["sheet-restart"] = "restart",
-	["sheet-new"] = "new", ["sheet-keys"] = "keys", ["close-card"] = "close", ["leave-editor"] = "leave",
+	["sheet-new"] = "new", ["sheet-keys"] = "keys", ["close-card"] = "collapse", ["leave-editor"] = "leave",
 	["sheet-confirm"] = "ok", ["sheet-cancel"] = "cancel", ["sheet-change"] = "change",
 }
 

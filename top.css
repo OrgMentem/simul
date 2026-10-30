@@ -294,11 +294,14 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn.is-keys {
 		display: none;
 	}
+	/* The view tabs share the group's width, like a segmented control. */
 	.ar-views {
 		flex: 1 1 auto;
 		min-width: 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
+		flex: 1 1 0;
+		justify-content: center;
 		min-height: 36px;
 		padding: 0 12px;
 	}

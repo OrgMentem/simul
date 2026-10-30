@@ -320,6 +320,9 @@ export type TurnFacts = {
 	at: number,
 	turn: string?, -- id of the last finished turn (its last assistant message)
 	turn_at: number?, -- epoch s that message was written; a reason applies to the idle spell it began
+	-- The text of `turn` as written, cut at LIMIT.text. Cards take it over Tern's
+	-- last message, which can be a notice omp wrote when it resumed the session.
+	text: string?,
 	progress: Progress?,
 	tool: Tool?,
 	handoff: { to: number, at: number }?, -- the last `tern run|send <pane>` of the current turn

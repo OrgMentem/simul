@@ -121,16 +121,24 @@ one SketchyBar item.
 
   **What a card shows.** Amber means needs you, and only that.
   - *The reason:* a glyph and a label, set by the first signal that applies (see
-    [Why an agent needs you](#why-an-agent-needs-you)).
+    [Why an agent needs you](#why-an-agent-needs-you)), then the project and
+    how long the agent has waited (`asks · ledger-app · 3m`).
   - *The need sentence:* the sentence the judge picked from the final message
     (for example `asks: Which layout: C or A?`), copied, never written by the
     model. Open to-dos show next to a finished label (`asks · 4 of 6 to-dos
-    open`). Without a sentence the card shows the label only. For a dialog it
-    shows the question and the options as plain text.
+    open`). Without a sentence the card shows the start of the last message,
+    and a turn that ended with no text (one you stopped) shows its current
+    to-do (`to-do: Open the bank site`). For a dialog it shows the question
+    and the options as plain text.
+  - *The last message* is the turn's text from the transcript; Tern's own last
+    message stands in until the host half has read the turn. So omp's resume
+    notice (`Previous OMP process exited before completing the turn.`) never
+    replaces the text of a turn that had ended.
   - *The cache clock* along the bottom edge: amber while the cache is warm or
-    unknown, red in the last quarter of its lifetime with the minutes left, a
-    grey dot when cold, faded once you have seen it. It follows the same rule
-    as the bar markers (see [The prompt cache](#the-prompt-cache)).
+    unknown, red in the last quarter of its lifetime with the minutes left,
+    faded once you have seen it. A cold cache has no clock: nothing is left to
+    save. It follows the same rule as the bar markers (see
+    [The prompt cache](#the-prompt-cache)).
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step (the in-progress
     task, else the last tool call). `progress unavailable` when a cap stopped
@@ -201,9 +209,10 @@ one SketchyBar item.
   `stop here`; editable in the settings sheet) into the editor, and `⇥` in the
   editor cycles them. Only `⌘⏎` or the **send** button sends; no single key
   sends. There is one draft per agent, kept while you move between agents; an
-  agent with a draft shows a draft mark. On the phone a quick reply shows as
-  review text and **send** submits it. Before each send the window checks the
-  agent's identity (see [How it works](#how-it-works)). The receipt states:
+  agent with a draft shows a draft mark. On the phone the editor shows too: a
+  tapped quick reply fills it and **send** submits it (see [Phone](#phone)).
+  Before each send the window checks the agent's identity (see
+  [How it works](#how-it-works)). The receipt states:
 
   | State | Means |
   | --- | --- |
@@ -526,7 +535,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.14.0 Agent Radar … ready`.
+   `agent-radar 0.14.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -773,6 +782,15 @@ copies the chosen sentence (at most 160 characters), the model writes no text.
 When both paths fail, phrase rules label the case and the card says
 `by rules`.
 
+A turn is the assistant message that ended it. When omp resumes a session
+whose process exited, it writes an empty `aborted` message (`Previous OMP
+process exited before completing the turn.`), also when the last turn had
+ended and only a compaction came after it. With no prompt and no tool call
+since the last turn, that message is not a turn: the turn keeps its text and
+its reason. After a prompt or a tool call it ends the cut turn as usual.
+`turns_v2` carries each turn's text (at most 600 characters), and the cards
+show it in place of Tern's last message, which is then that notice.
+
 For omp, the context meter comes from the agent's composer
 (`cx.session:surface`, the dock region): the node with the role
 `omp.composer.context` carries the fraction used. It is read at most every three
@@ -953,6 +971,7 @@ writes the export.
 | `empty` | no agent at all |
 | `calm` | agents, none needs you (all clear) |
 | `busy3`, `busy6` | 3 and 6 agents that need you |
+| `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do) and a question |
 | `error` | a listing error over the last good lanes |
 | `noquestion` | the head's message cannot be read |
 | `otherwindow` | a second window's summary, and the bar follows that window |
@@ -1013,15 +1032,18 @@ At 520 px or less the roster is one lane at a time under the row of state
 tabs (needs you, working, idle, fleet). Every tap target is at least 34 px
 high and the top bar's controls are 40 px high (CSS `min-height`).
 
-- **No keyboard needed to answer.** A tap on a quick reply shows it as review
-  text (`send: continue`); **send** submits it, and **jump** is the way to a
-  custom answer. With a hardware keyboard the editor works as on the Mac.
+- **Replies:** the reply field shows as on the Mac. A tapped quick reply
+  fills it and **send** submits it. Tern 0.9.6 and later open the keyboard
+  when you tap a field in a plugin block; on the phone this is not proven yet.
+  **jump** opens the agent's pane for any other answer.
 - **Starting an agent needs typed text**, so at 520 px or less the start card
   and the `new` verbs are hidden. The fleet lane and the new agent sheet say
   `start agents on the Mac`.
 - **Projects:** the boxes start folded to their header (counts and deadline
   stay visible); a tap unfolds one.
-- **Dock:** tappable verbs without key caps. Settings stay in the top bar.
+- **Dock:** tappable verbs without key caps. On an open needs-you card,
+  **jump** and **dismiss** are only in the dock; **collapse** folds the open
+  card. Settings stay in the top bar.
 - **Dialog cards** show the question and options as plain text and say
   `answer in its pane`; **jump** is the main action.
 
@@ -1031,9 +1053,10 @@ A desktop Tern window serves the roster through the shared host; without a
 stored roster the phone shows `loading agents…`. A desktop window also handles
 every reply, interrupt, close and refresh the phone asks for.
 
-Not proven: real iPhone touch, iOS rendering and iOS text entry. The phone
-layouts were only checked as the desktop renderer at 390 × 844 (and at 1101,
-1100, 641, 640, 521 and 520 px in wave 0), with fixture clicks.
+On 2026-10-30 the user's iPhone showed the 0.14.0 roster. Not proven: touch on
+every control and text entry from the software keyboard. The phone layouts
+were checked as the desktop renderer at 390 × 844 (and at 1101, 1100, 641,
+640, 521 and 520 px in wave 0), with fixture clicks.
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

@@ -124,12 +124,12 @@ one SketchyBar item.
     [Why an agent needs you](#why-an-agent-needs-you)), then the project and
     how long the agent has waited (`asks · ledger-app · 3m`).
   - *The need sentence:* the sentence the judge picked from the final message
-    (for example `asks: Which layout: C or A?`), copied, never written by the
-    model. Open to-dos show next to a finished label (`asks · 4 of 6 to-dos
-    open`). Without a sentence the card shows the start of the last message,
-    and a turn that ended with no text (one you stopped) shows its current
-    to-do (`to-do: Open the bank site`). For a dialog it shows the question
-    and the options as plain text.
+    (for example `asks: Which layout: C or A?`), copied without its Markdown
+    marks, never written by the model. Open to-dos show next to a finished
+    label (`asks · 4 of 6 to-dos open`). Without a sentence the card shows
+    the start of the last message, and a turn that ended with no text (one
+    you stopped) shows its current to-do (`to-do: Open the bank site`). For a
+    dialog it shows the question and the options as plain text.
   - *The last message* is the turn's text from the transcript; Tern's own last
     message stands in until the host half has read the turn. So omp's resume
     notice (`Previous OMP process exited before completing the turn.`) never

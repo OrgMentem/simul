@@ -196,6 +196,8 @@ do
 	check("a reason with no turn time gives finished", kind_at(nil) == "finished")
 	local list = build({ finished(1, since) }, { [1] = tf({ turn_at = since - 500, reason = { kind = "asks", source = "judge", need = "Which one?" } }) })
 	check("an older turn's need is not shown", reason_of(list, 1).need == nil)
+	local marked = build({ finished(1, since) }, { [1] = tf({ turn_at = since, reason = { kind = "asks", source = "judge", need = "**Ledger:** push `ledger-v2` to [origin](http://x)?" } }) })
+	check("a need sentence loses its markdown marks", reason_of(marked, 1).need == "Ledger: push ledger-v2 to origin?", tostring(reason_of(marked, 1).need))
 end
 
 -- The turn's own text beats Tern's last message (omp's resume notice), for the

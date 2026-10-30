@@ -124,8 +124,12 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 	local tool: C.Tool? = nil
 	local dialog: C.Dialog? = nil
 	if facts ~= nil then
-		if facts.reason ~= nil then
-			need = clip_opt(facts.reason.need, LIMIT.need)
+		-- The judge copies the sentence as written: its markdown marks go, as
+		-- they do for the last message.
+		local sentence = if facts.reason ~= nil then facts.reason.need else nil
+		if type(sentence) == "string" then
+			local plain = radar.clip(radar.plain(sentence), LIMIT.need)
+			need = if plain ~= "" then plain else nil
 		end
 		if facts.progress ~= nil then
 			progress = cut_progress(facts.progress)

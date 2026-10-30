@@ -244,3 +244,18 @@
 		max-width: 50%;
 	}
 }
+
+/* ------------------------------------------------ short (max-height 500px) */
+/* Starting an agent follows the phone: the foot says so instead of `+ new`. */
+
+@media (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pfoot .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pempty .ar-btn {
+		display: none;
+	}
+	.ar-pmac {
+		display: inline;
+		font-size: 11.5px;
+		color: var(--ar-fg3);
+	}
+}

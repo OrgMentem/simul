@@ -431,6 +431,7 @@
 		overflow-y: visible;
 	}
 	.ar-card .kbds,
+	.ar-care .kbds,
 	.ar-quick .kbds {
 		display: none;
 	}
@@ -463,6 +464,56 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
+	}
+	.ar-card.is-needs.is-open .ar-card-actions {
+		display: none;
+	}
+}
+
+/* ------------------------------------------------ short (max-height 500px) */
+/* Touch sizes as on the phone, made for the width: the four quick replies in
+   one row, no key caps, the message box unclamped (the lane is the one
+   scroller) and the open needs-you card's jump and dismiss in the dock. */
+
+@media (max-height: 500px) {
+	.ar-card-main {
+		min-height: 34px;
+	}
+	/* Two cards in a row share its height: the click area takes the extra, so
+	   the clock stays on the bottom edge. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
+		flex: 1 1 auto;
+	}
+	.ar-card.is-needs .ar-card-body {
+		max-height: none;
+		overflow-y: visible;
+	}
+	.ar-card .kbds,
+	.ar-care .kbds,
+	.ar-quick .kbds {
+		display: none;
+	}
+	.ar-quicks {
+		gap: 6px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
+		flex: 1 1 20%;
+		justify-content: center;
+		min-width: 0;
+		min-height: 36px;
+		padding-top: 4px;
+		padding-bottom: 4px;
+		white-space: normal;
+		border-radius: 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-actions .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-care .ar-btn {
+		min-height: 36px;
+		padding: 0 14px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
+		min-height: 40px;
 	}
 	.ar-card.is-needs.is-open .ar-card-actions {
 		display: none;

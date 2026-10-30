@@ -70,6 +70,10 @@ export type Agent = {
 	-- Set by `radar.pairs`: this agent handed work to a partner that never took
 	-- it, or both stopped handing work back; a finished turn in the queue.
 	loop_stopped: boolean?,
+	-- Set by the window on every poll (`WModel.mark_reasons`): the reason kind
+	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
+	-- queue orders agents whose cache does not decide by it.
+	reason_kind: string?,
 }
 
 -- How an omp agent runs, from `tern process` on its pane: what the host half
@@ -556,13 +560,38 @@ function radar.seen(agent: Agent): boolean
 	return not agent.alert and (agent.focused or agent.looked == true)
 end
 
-type Keyed = { agent: Agent, rank: number, deadline: number, blocked: boolean }
+type Keyed = { agent: Agent, rank: number, deadline: number, weight: number }
 
 -- Queue order of the agents that need the user: what waiting costs them now.
 -- 1: the cache is in the last quarter of its lifetime, earliest deadline first.
--- 2: the cache is warm, earliest deadline first. 3: lifetime unknown, longest
--- wait first. 4: the cache is already cold, longest wait first.
+-- 2: the cache is warm, earliest deadline first. 3: lifetime unknown. 4: the
+-- cache is already cold. In 3 and 4 the cost does not decide, so the reason
+-- does (IMPORTANCE), then the longest wait.
 local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, cold = 4 }
+
+-- How much a reason weighs, most important first: a question open in the pane
+-- (the turn waits), a question in the message, an offer that waits for a
+-- go-ahead, work that cannot go on, a stopped loop or a reason the judge was
+-- unsure of, then a report. The kinds are the judge's (Contracts.JUDGE).
+local IMPORTANCE: { [string]: number } = {
+	dialog = 1,
+	waiting = 1,
+	asks = 2,
+	offers = 3,
+	blocked = 4,
+	failed = 4,
+	loop_stopped = 5,
+	unsure = 5,
+	done = 6,
+	finished = 6,
+}
+
+-- An agent's IMPORTANCE; without a marked kind, a wait for input counts as
+-- one and anything else as a finished turn.
+local function weight(agent: Agent): number
+	local kind: string = agent.reason_kind or (if agent.state == "waiting_input" then "waiting" else "finished")
+	return IMPORTANCE[kind] or IMPORTANCE.finished
+end
 
 -- A finished turn the agent has not been given a new prompt for: the agent is
 -- idle and was working before (or Tern's own alert for it still stands). It
@@ -834,9 +863,9 @@ function radar.pairs(agents: { Agent }, now: number, since: Since?)
 end
 
 -- The agents that need the user, in queue order at `now`. The roster keeps its
--- own order (`radar.sort`); this is the order of the hotkey and the bar. With
--- no cache information to rank by (rank 3), a waiting agent comes before one
--- that only finished.
+-- own order (`radar.sort`); this is the order of the needs-you lane, the hotkey
+-- and the bar. Where the cache does not decide (ranks 3 and 4), the most
+-- important reason comes first, then the longest wait.
 function radar.attention(agents: { Agent }, now: number): { Agent }
 	local keyed: { Keyed } = {}
 	for _, agent in agents do
@@ -846,7 +875,7 @@ function radar.attention(agents: { Agent }, now: number): { Agent }
 				agent = agent,
 				rank = QUEUE_RANK[state.state] or 3,
 				deadline = state.deadline or math.huge,
-				blocked = agent.state == "waiting_input",
+				weight = weight(agent),
 			})
 		end
 	end
@@ -854,12 +883,11 @@ function radar.attention(agents: { Agent }, now: number): { Agent }
 		if a.rank ~= b.rank then
 			return a.rank < b.rank
 		end
-		-- Ranks 1 and 2 go by deadline; 3 and 4 by the length of the wait.
 		if a.rank <= 2 and a.deadline ~= b.deadline then
 			return a.deadline < b.deadline
 		end
-		if a.rank == 3 and a.blocked ~= b.blocked then
-			return a.blocked
+		if a.rank >= 3 and a.weight ~= b.weight then
+			return a.weight < b.weight
 		end
 		if a.agent.since ~= b.agent.since then
 			return a.agent.since < b.agent.since

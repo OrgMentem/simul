@@ -199,7 +199,7 @@ end
 -- failed, it handed work to a partner that never took it, the judged reason of
 -- this idle spell's turn, else a plain finished turn. A turn written long
 -- before the spell began is an older turn's, and its reason does not apply.
-local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, derived: Derived): C.Reason
+local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?): C.Reason
 	if agent.state == "waiting_input" then
 		local asked = facts ~= nil and facts.dialog ~= nil
 		return { kind = if asked then "dialog" else "waiting", source = "signal" }
@@ -216,13 +216,28 @@ local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, derived: Deriv
 			return {
 				kind = judged.kind,
 				source = judged.source,
-				need = derived.need,
+				need = need,
 				confidence = judged.confidence,
 				open_todos = open,
 			}
 		end
 	end
 	return { kind = "finished", source = "signal", open_todos = open }
+end
+
+-- Marks each agent that needs the user with the reason kind its card shows
+-- (`agent.reason_kind`), so `radar.attention` can order the agents whose cache
+-- does not decide. Runs on every poll, after `radar.pairs`.
+function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?)
+	local panes = if turns ~= nil then turns.panes else nil
+	for _, agent in agents do
+		if radar.needs_you(agent) then
+			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
+			agent.reason_kind = reason_of(agent, facts, nil).kind
+		else
+			agent.reason_kind = nil
+		end
+	end
 end
 
 local function cache_of(agent: radar.Agent, now: number, seen: boolean): C.Cache
@@ -371,7 +386,7 @@ function WModel.build(input: Input): C.List
 			alert = agent.alert,
 		}
 		if lane == "needs" then
-			row.reason = reason_of(agent, facts, d)
+			row.reason = reason_of(agent, facts, d.need)
 		end
 		if agent.state == "waiting_input" then
 			row.dialog = d.dialog

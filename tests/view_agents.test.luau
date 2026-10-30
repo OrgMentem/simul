@@ -714,6 +714,10 @@ do
 	check("needs you above 0 is the one amber chip", Fake.has_class(Fake.by_key(counts, "c-needs"), "is-hot") and #Fake.by_class(counts, "is-hot") == 1)
 	check("the other chips are not muted when they have agents", #Fake.by_class(counts, "is-zero") == 0)
 	check("the needs tab is amber above 0 and only that tab", Fake.has_class(Fake.path(busy, C.path_tab("needs")), "is-hot") and #Fake.by_class(Fake.by_key(busy, "tabs"), "is-hot") == 1)
+	-- A short screen has no tab row: the bar's chips switch lanes.
+	check("each chip in the bar selects its lane", Fake.act(Fake.by_key(counts, "c-idle")) == "lane=idle" and Fake.act(Fake.by_key(counts, "c-needs")) == "lane=needs")
+	check("the agents view marks the current lane's chip, and only it", Fake.has_class(Fake.by_key(counts, "c-needs"), "is-on") and #Fake.by_class(counts, "is-on") == 1)
+	check("the projects view marks no chip", #Fake.by_class(Fake.by_key(app_of(ctx_of({ view = "projects" })), "counts"), "is-on") == 0)
 
 	local all_clear = ctx_of({ list = calm.list })
 	local clear_root = app_of(all_clear)

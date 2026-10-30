@@ -282,9 +282,51 @@ do
 	check("closed agents drop out and the list is capped", table.concat(radar.remember({ 3, 2, 1 }, nil, { [3] = true, [1] = true }, 1), ",") == "3")
 end
 
+-- Where the cache does not decide (cold or unknown), the reason does: a
+-- question open in the pane, then asks, offers, blocked or failed, a stopped
+-- loop or unsure, then done or finished; the longest wait first within each.
+-- A warm cache still goes first, by its deadline, whatever its reason.
+do
+	local now = 10000
+	local cold = { last = 1000, ttl = 300, source = "measured" }
+	local function ended(pane: number, since: number, kind: string?): radar.Agent
+		return agent(pane, "idle", since, { from = "working", cache = cold, reason_kind = kind })
+	end
+	local list = {
+		ended(1, 100, "done"),
+		ended(2, 200, "asks"),
+		ended(3, 300, "offers"),
+		ended(4, 400, "blocked"),
+		ended(5, 50, "finished"),
+		agent(6, "waiting_input", 600, { cache = cold, reason_kind = "dialog" }),
+		ended(7, 700, "asks"),
+		ended(8, 800, "unsure"),
+		ended(9, 900, "failed"),
+		ended(10, 150, nil),
+		agent(11, "idle", 990, { from = "working", cache = { last = 9900, ttl = 300, source = "measured" }, reason_kind = "done" }),
+	}
+	local order = {}
+	for _, a in radar.attention(list, now) do
+		table.insert(order, a.pane)
+	end
+	local text = table.concat(order, ",")
+	check("cold agents go by importance, then the longest wait; a warm one first", text == "11,6,2,7,3,4,9,8,5,1,10", text)
+	local unknown = {
+		agent(1, "idle", 100, { from = "working", reason_kind = "done" }),
+		agent(2, "idle", 300, { from = "working", reason_kind = "asks" }),
+		agent(3, "waiting_input", 400),
+	}
+	local plain = {}
+	for _, a in radar.attention(unknown, now) do
+		table.insert(plain, a.pane)
+	end
+	check("an unknown lifetime goes by importance too; an unmarked wait counts as a dialog", table.concat(plain, ",") == "3,2,1", table.concat(plain, ","))
+end
+
 -- Queue order across all four cache states at one moment: expiring (the last
 -- quarter of the lifetime) by earliest deadline, warm by earliest deadline,
--- unknown (a waiting agent first), cold by longest wait.
+-- unknown and cold by importance (a wait for input before a finished turn),
+-- then the longest wait.
 do
 	local now = 10000
 	local function facts(last: number, ttl: number, reset: string?): cache.Facts
@@ -307,7 +349,7 @@ do
 		table.insert(order, a.pane)
 	end
 	local text = table.concat(order, ",")
-	check("queue order: expiring, warm, unknown, cold", text == "2,1,4,3,6,5,9,8,7", text)
+	check("queue order: expiring, warm, unknown, cold", text == "2,1,4,3,6,5,8,7,9", text)
 	check("the roster keeps its own order", (function()
 		local roster = table.clone(list)
 		radar.sort(roster)
@@ -323,16 +365,16 @@ do
 		table.insert(later, a.pane)
 	end
 	-- 1 and 2 are cold (deadlines 10060 and 10030); 4 has 10 s left: expiring; 3 has 110 s: warm.
-	check("queue order moves with time", table.concat(later, ",") == "4,3,6,5,1,2,9,8,7", table.concat(later, ","))
+	check("queue order moves with time", table.concat(later, ",") == "4,3,6,5,1,2,8,7,9", table.concat(later, ","))
 	local queue = radar.queue_entries(list, now)
 	local panes = {}
 	for _, entry in queue do
 		table.insert(panes, entry.pane)
 	end
-	check("the exported queue keeps the attention order", table.concat(panes, ",") == "2,1,4,3,6,5,9,8,7", table.concat(panes, ","))
+	check("the exported queue keeps the attention order", table.concat(panes, ",") == "2,1,4,3,6,5,8,7,9", table.concat(panes, ","))
 	local head = queue[1]
 	check("an entry carries the state, deadline, lifetime and wait", head.pane == 2 and head.state == "expiring" and head.deadline == 10030 and head.ttl == 300 and head.since == 5100 and head.project == "a2")
-	check("a cold entry says so", queue[7].pane == 9 and queue[7].state == "cold")
+	check("a cold entry says so", queue[9].pane == 9 and queue[9].state == "cold")
 	local unknown = radar.queue_entries({ agent(6, "waiting_input", 9000, { project = "web" }) }, now)[1]
 	check("an agent with no cache facts exports no deadline and is unknown", unknown.state == "unknown" and unknown.deadline == nil and unknown.ttl == nil and unknown.project == "web")
 	local titled = radar.queue_entries({

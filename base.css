@@ -306,3 +306,15 @@
 		min-height: 34px;
 	}
 }
+
+/* ----------------------------------------------------------------- short */
+
+@media (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn {
+		width: 36px;
+		height: 32px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
+		min-height: 34px;
+	}
+}

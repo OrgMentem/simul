@@ -57,8 +57,13 @@ one SketchyBar item.
   | --- | --- | --- |
   | 1 | Cache in the **last quarter** of its lifetime, earliest deadline first | red, with the minutes left |
   | 2 | Cache warm, earliest deadline first | amber |
-  | 3 | Lifetime unknown (waiting agents before finished ones, longest wait first) | amber |
-  | 4 | Cache already **cold**, longest wait first | grey |
+  | 3 | Lifetime unknown, by importance | amber |
+  | 4 | Cache already **cold**, by importance | grey |
+
+  Where the cache does not decide (3 and 4), the reason on the card does, most
+  important first: a dialog or another wait for input, then `asks`, `offers`,
+  `blocked` or `failed`, a stopped loop or `unsure`, then `done` or a plain
+  finished turn. Within one of these the longest wait comes first.
 
   An unknown lifetime is never red: Agent Radar does not warn about a clock it
   cannot read. Grey means there is nothing to hurry for any more. The roster's
@@ -254,7 +259,8 @@ one SketchyBar item.
     one with most agents in that directory) without switching your view; with
     none, it stays in the current session. On the phone the sheet says `start
     agents on the Mac`.
-- **Responsive** (CSS `max-width` only; Tern measures the window, not the pane):
+- **Responsive** (CSS `max-width` and `max-height`; Tern measures the window,
+  not the pane):
   - above 1100 px: four lanes; the needs you lane is 1.5 times wider (3 : 2 : 2
     : 2), except when all clear.
   - 641 to 1100 px: two stacks, needs you above working and idle above fleet,
@@ -262,6 +268,9 @@ one SketchyBar item.
   - 640 px or less: one lane at a time under a sticky row of state tabs.
   - 520 px or less (the phone): see [Phone](#phone). The projects boxes go from
     three columns to two at 1100 px and to one at 640 px.
+  - 500 px high or less (a phone on its side, or any short window), at any
+    width: one lane at a time, chosen with the lane chips in the top bar, in
+    two columns; see [Phone](#phone).
 
   The page never scrolls; each lane body is its lane's only vertical scroller,
   and the cursor and `⇥` scroll their target into view.
@@ -535,7 +544,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.14.1 Agent Radar … ready`.
+   `agent-radar 0.15.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -819,6 +828,12 @@ every card itself, not with Tern's `agent` widget.
   `codex` or `copilot`, does not count until it replies: for example, an agent
   Tern runs under another program's name that asks for permission before its
   first answer.
+- Tern 0.9.8 reads OSC 7501 program status (omp sends it since 18.8.7) for its
+  own pane icons, inbox and notifications, but plugins get only what
+  `cx.agents:list()`, `agent_state` and `agent_finished` carry: not the
+  `blocked` kind, the question or error text (`msg`), the progress or the
+  program name, and no pane that Tern does not list as an agent block.
+  Agent Radar reads omp's transcript for those instead (checked 2026-10-31).
 - A window that is hidden runs its timers only when something wakes it. Agent
   output wakes it, so toasts and the export can come late while the window is out
   of sight. The bar item does not depend on it for time: it computes colours from
@@ -1025,6 +1040,9 @@ appear until that script runs.
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
 | Phone, refresh failed | ![Phone, error](docs/phone-error.png) |
+| Phone on its side, needs you | ![Phone on its side, needs you](docs/phone-side-needs.png) |
+| Phone on its side, an open card | ![Phone on its side, open card](docs/phone-side-open.png) |
+| Phone on its side, fleet | ![Phone on its side, fleet](docs/phone-side-fleet.png) |
 
 ## Phone
 
@@ -1032,10 +1050,9 @@ At 520 px or less the roster is one lane at a time under the row of state
 tabs (needs you, working, idle, fleet). Every tap target is at least 34 px
 high and the top bar's controls are 40 px high (CSS `min-height`).
 
-- **Replies:** the reply field shows as on the Mac. A tapped quick reply
-  fills it and **send** submits it. Tern 0.9.6 and later open the keyboard
-  when you tap a field in a plugin block; on the phone this is not proven yet.
-  **jump** opens the agent's pane for any other answer.
+- **Replies:** the reply field shows as on the Mac, and a tap on it opens the
+  iPhone keyboard (checked on the user's iPhone on 2026-10-31). A tapped quick
+  reply fills it and **send** submits it. **jump** opens the agent's pane.
 - **Starting an agent needs typed text**, so at 520 px or less the start card
   and the `new` verbs are hidden. The fleet lane and the new agent sheet say
   `start agents on the Mac`.
@@ -1047,16 +1064,31 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 - **Dialog cards** show the question and options as plain text and say
   `answer in its pane`; **jump** is the main action.
 
+**On its side** (500 px high or less, any width: an iPhone in landscape is
+about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
+
+- **One top row:** the view tabs, the four lane chips (`6 needs you`,
+  `1 working`, …), the sync dot and settings. The chips are the lane tabs
+  here; the chip of the lane you see is marked. On any screen a chip opens its
+  lane, from the projects view too.
+- **One lane at a time** with the whole height and no lane header. Needs-you,
+  idle and fleet items sit in two columns; the open card spans both, and the
+  working lane keeps one column (a loop pair is two joined cards).
+- **The four quick replies** in one row; the reply field and the dock as in
+  portrait.
+
 On iOS, `window.luau` registers only the command that opens the roster, then
 returns. It does not poll agents, start timers, export files or run processes.
 A desktop Tern window serves the roster through the shared host; without a
 stored roster the phone shows `loading agents…`. A desktop window also handles
 every reply, interrupt, close and refresh the phone asks for.
 
-On 2026-10-30 the user's iPhone showed the 0.14.0 roster. Not proven: touch on
-every control and text entry from the software keyboard. The phone layouts
-were checked as the desktop renderer at 390 × 844 (and at 1101, 1100, 641,
-640, 521 and 520 px in wave 0), with fixture clicks.
+On 2026-10-30 the user's iPhone showed the 0.14.0 roster, and on 2026-10-31 the
+keyboard opened for the reply field. Not proven: touch on every control, and
+the landscape layout on the iPhone itself. The phone layouts were checked as
+the desktop renderer at 390 × 844, and on its side at 874 × 402, 667 × 375 and
+956 × 440 (and at 1101, 1100, 641, 640, 521 and 520 px in wave 0), with
+fixture clicks.
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

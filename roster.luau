@@ -1553,6 +1553,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "lane" then
 		if value ~= nil then
+			-- A lane chip in the projects view's bar opens that lane.
+			set_view(roster, "agents")
 			set_lane(roster, value)
 		end
 	elseif act == "close-card" then

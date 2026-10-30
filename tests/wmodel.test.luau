@@ -44,7 +44,7 @@ local function tf(extra: { [string]: any }?): C.TurnFacts
 	return out
 end
 
--- One poll: pairs, the queue, then the list.
+-- One poll: pairs, the reason kinds, the queue, then the list.
 local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?, extra: { [string]: any }?, at: number?): C.List
 	local now = at or NOW
 	radar.pairs(agents, now)
@@ -52,13 +52,15 @@ local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?,
 	for pane, f in facts or {} do
 		panes[tostring(pane)] = f
 	end
+	local turns: C.Turns? = if facts ~= nil then { schema = C.SCHEMA, at = now, panes = panes } else nil
+	WModel.mark_reasons(agents, turns)
 	local input: WModel.Input = {
 		window = "main",
 		gen = "g1",
 		now = now,
 		agents = agents,
 		queue = radar.attention(agents, now),
-		turns = if facts ~= nil then { schema = C.SCHEMA, at = now, panes = panes } else nil,
+		turns = turns,
 		latest = nil,
 		others = {},
 		error = nil,
@@ -217,6 +219,22 @@ do
 	check("the memo follows the spell", find(build({ a }, facts), 1).text == "Done.")
 	a.since = since + 500
 	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == notice)
+end
+
+-- The queue takes each card's reason where no cache decides.
+do
+	local since = NOW - 1000
+	local old_done = finished(1, since - 500)
+	local new_ask = finished(2, since)
+	local list = build({ old_done, new_ask }, {
+		[1] = tf({ turn_at = since - 500, reason = { kind = "done", source = "judge" } }),
+		[2] = tf({ turn_at = since, reason = { kind = "asks", source = "judge", need = "Which one?" } }),
+	})
+	check("mark_reasons gives each needs-you agent its card's kind", old_done.reason_kind == "done" and new_ask.reason_kind == "asks")
+	check("a question comes before an older report when no cache decides", find(list, 2).queue == 1 and find(list, 1).queue == 2)
+	local busy = mk(3, "working", since, { reason_kind = "asks" })
+	WModel.mark_reasons({ busy }, nil)
+	check("an agent that does not need you has no kind", busy.reason_kind == nil)
 end
 
 -- Open to-dos.

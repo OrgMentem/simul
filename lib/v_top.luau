@@ -53,18 +53,23 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 	}, kids)
 end
 
--- A chip per lane: amber only for needs you above 0, a zero count muted.
-local function count_chip(lane: C.Lane, n: number): any
+-- A chip per lane: amber only for needs you above 0, a zero count muted. A
+-- click selects its lane (from the projects view too); on a short screen the
+-- chips are the lane tabs, so the agents view marks its lane `is-on`.
+local function count_chip(ctx: C.ViewCtx, lane: C.Lane, n: number): any
 	local class = "ar-count is-" .. lane
 	if n == 0 then
 		class ..= " is-zero"
 	elseif lane == "needs" then
 		class ..= " is-hot"
 	end
-	return U.div(class, {
+	if ctx.ui.view == "agents" and ctx.ui.lane == lane then
+		class ..= " is-on"
+	end
+	return U.el("button", { key = "c-" .. lane, class = class, actions = { click = "lane=" .. lane } }, {
 		U.text("ar-count-n", tostring(n), "n"),
 		U.text("ar-count-l", Top.LABEL[lane], "l"),
-	}, "c-" .. lane)
+	})
 end
 
 -- The sync status: green dot and `synced 11:52`; a stale list keeps its time
@@ -100,7 +105,7 @@ function Top.render(ctx: C.ViewCtx): any
 	if ctx.list ~= nil then
 		local counts = Top.counts(ctx.list)
 		for _, lane in Top.LANES do
-			table.insert(chips, count_chip(lane, counts[lane]))
+			table.insert(chips, count_chip(ctx, lane, counts[lane]))
 		end
 	end
 	return U.div("ar-top", {

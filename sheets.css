@@ -554,3 +554,69 @@
 		background: var(--ar-card);
 	}
 }
+
+/* ------------------------------------------------ short (max-height 500px) */
+/* Sheets use the height; the dock is the phone's one row of tap pills, a
+   little lower. Starting an agent follows the phone. */
+
+@media (max-height: 500px) {
+	.ar-sheet,
+	.ar-sheet.is-keys,
+	.ar-sheet.is-new {
+		max-height: calc(100% - 16px);
+	}
+	.ar-sheet-h {
+		padding: 8px 14px 6px;
+	}
+	.ar-sheet-f {
+		padding: 8px 14px 10px;
+	}
+	.ar-sheet-note,
+	.ar-sheet .kbds {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sheet .ar-btn {
+		min-height: 34px;
+		padding: 0 14px;
+	}
+	.ar-new-note {
+		display: block;
+	}
+	.ar-new-form,
+	.ar-sheet.is-new .ar-btn.is-primary {
+		display: none;
+	}
+	.ar-dock {
+		gap: 6px;
+		padding: 4px 8px;
+	}
+	.ar-dock-summary,
+	.ar-dock .ar-fill {
+		display: none;
+	}
+	.ar-dock-summary.is-notice {
+		display: inline-flex;
+		flex: none;
+		max-width: 50%;
+	}
+	.ar-hints {
+		flex: 1 1 0;
+		gap: 6px;
+	}
+	.ar-hint.is-multi,
+	.ar-hint .kbds,
+	.ar-hint .ar-hint-t {
+		display: none;
+	}
+	.ar-hint .ar-hint-s {
+		display: inline;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hint.is-tap {
+		flex: none;
+		min-height: 32px;
+		padding: 0 14px;
+		border: 1px solid var(--ar-line2);
+		border-radius: 16px;
+		background: var(--ar-card);
+	}
+}

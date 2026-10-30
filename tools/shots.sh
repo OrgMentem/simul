@@ -1,7 +1,8 @@
 #!/bin/bash
-# Captures the 0.14 roster from the synthetic fixture in one disposable /tmp
-# sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900 and 390 x 844
-# (dark). The names are the ones README.md references under docs/.
+# Captures the roster from the synthetic fixture in one disposable /tmp
+# sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
+# and 874 x 402 (a phone on its side; dark). The names are the ones README.md
+# references under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
 set -euo pipefail
@@ -105,6 +106,19 @@ shot phone-settings
 t key escape
 scenario error
 shot phone-error
+scenario baseline
+
+# --- 874 x 402: a phone on its side (the 500 px-high block) ----------------------
+t size 874 402
+scenario busy6
+t key 1
+t click '.ar-count.is-needs'
+t key escape
+shot phone-side-needs
+t click '.ar-lane.is-needs .ar-card-main'
+shot phone-side-open
+t click '.ar-count.is-fleet'
+shot phone-side-fleet
 scenario baseline
 
 # --- A reply draft (last: the draft stays in the block) -------------------------

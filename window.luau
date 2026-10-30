@@ -1021,6 +1021,8 @@ local function poll_fixture(cx: WindowCx)
 	bound_since = bound
 	radar.pairs(list, now, bound)
 	radar.sort(list)
+	-- The queue orders cold and unknown caches by the reason each card shows.
+	WModel.mark_reasons(list, turns_view)
 	agents = list
 	project_sessions = sessions_by_project(list)
 	others = read_others(Contracts.window_name(cx:window_key()), now)
@@ -1111,6 +1113,8 @@ local function poll(cx: WindowCx)
 	-- The transcript may have moved a start back (`radar.state_began`).
 	radar.sort(list)
 	report_omp(list, locals)
+	-- The queue orders cold and unknown caches by the reason each card shows.
+	WModel.mark_reasons(list, turns_view)
 	agents = list
 	project_sessions = sessions_by_project(list)
 

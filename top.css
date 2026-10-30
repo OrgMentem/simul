@@ -76,7 +76,7 @@
 	align-items: center;
 	gap: 6px;
 }
-.ar-count {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count {
 	display: inline-flex;
 	flex: none;
 	align-items: baseline;
@@ -90,6 +90,9 @@
 	line-height: 22px;
 	white-space: nowrap;
 }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count:hover {
+	background: var(--ar-card);
+}
 .ar-count-n {
 	font-weight: 600;
 	color: var(--ar-fg);
@@ -97,7 +100,7 @@
 .ar-count-l {
 	font-size: 12px;
 }
-.ar-count.is-needs.is-hot {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-needs.is-hot {
 	border-color: var(--ar-warn);
 	background: color-mix(in srgb, var(--ar-warn) 12%, transparent);
 }
@@ -105,7 +108,7 @@
 .ar-count.is-needs.is-hot .ar-count-l {
 	color: var(--ar-warn-t);
 }
-.ar-count.is-zero {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-zero {
 	border-color: var(--ar-line);
 }
 .ar-count.is-zero .ar-count-n,
@@ -325,5 +328,68 @@
 	.ar-banner {
 		flex-wrap: wrap;
 		min-height: 44px;
+	}
+}
+
+/* ------------------------------------------------ short (max-height 500px) */
+/* A phone on its side (874 x 402) or any short window: one row on top. The
+   lane chips are the lane tabs here (the tab row goes), and the brand, the
+   key caps, the keys icon and the sync words go. Tern's media queries know
+   max-width and max-height (alone or joined with `and`) but not min-width,
+   orientation or comma lists (checked 2026-10-31), so this block repeats what
+   it takes from the narrow and phone blocks. */
+
+@media (max-height: 500px) {
+	.ar-top {
+		gap: 6px;
+		padding: 4px 8px;
+	}
+	.ar-brand,
+	.ar-vtab .kbds,
+	.ar-tabs {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn.is-keys {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
+		min-height: 32px;
+		padding: 0 10px;
+	}
+	.ar-counts {
+		display: flex;
+		min-width: 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count {
+		align-items: center;
+		height: 32px;
+		padding: 0 12px;
+		border-radius: 16px;
+		line-height: normal;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-on {
+		border-color: var(--ar-cursor);
+		background: var(--ar-card2);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-needs.is-hot.is-on {
+		border-color: var(--ar-warn);
+	}
+	.ar-count.is-on .ar-count-l {
+		font-weight: 600;
+		color: var(--ar-fg);
+	}
+	.ar-count.is-needs.is-hot.is-on .ar-count-l {
+		color: var(--ar-warn-t);
+	}
+	.ar-tr {
+		gap: 4px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync {
+		justify-content: center;
+		min-width: 36px;
+		min-height: 32px;
+	}
+	.ar-sync:not(.is-bad) .ar-sync-t {
+		display: none;
 	}
 }

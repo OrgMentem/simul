@@ -343,3 +343,77 @@
 		padding: 0 4px 8px;
 	}
 }
+
+/* ------------------------------------------------ short (max-height 500px) */
+/* One lane at a time, as on the phone, chosen with the lane chips in the top
+   bar; the lane takes the whole height and its header goes (the chip names
+   and counts it). Needs-you, idle and fleet items sit in two columns; the open
+   card spans both, and the working lane keeps one column (a loop pair is two
+   stacked cards). Starting an agent follows the phone. */
+
+@media (max-height: 500px) {
+	.ar-lanes {
+		flex-direction: column;
+		gap: 0;
+		padding: 6px 8px;
+	}
+	.ar-stack {
+		flex: 1 1 0;
+		gap: 0;
+	}
+	.ar-app.is-lane-needs .ar-stack.is-b,
+	.ar-app.is-lane-working .ar-stack.is-b,
+	.ar-app.is-lane-idle .ar-stack.is-a,
+	.ar-app.is-lane-fleet .ar-stack.is-a {
+		display: none;
+	}
+	.ar-app.is-lane-needs .ar-lane.is-working,
+	.ar-app.is-lane-working .ar-lane.is-needs,
+	.ar-app.is-lane-idle .ar-lane.is-fleet,
+	.ar-app.is-lane-fleet .ar-lane.is-idle {
+		display: none;
+	}
+	.ar-lane.is-needs,
+	.ar-lane.is-working,
+	.ar-lane.is-idle,
+	.ar-lane.is-fleet {
+		flex: 1 1 0;
+	}
+	.ar-lane.is-empty,
+	.ar-app.is-all-clear .ar-lane.is-needs {
+		flex: 0 0 auto;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
+		display: none;
+	}
+	.ar-lane-body {
+		padding: 6px 4px;
+	}
+	.ar-lane.is-needs .ar-lane-body,
+	.ar-lane.is-idle .ar-lane-body,
+	.ar-lane.is-fleet .ar-lane-body {
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-content: flex-start;
+	}
+	.ar-lane.is-needs .ar-card,
+	.ar-lane.is-idle .ar-card,
+	.ar-lane.is-fleet .ar-card,
+	.ar-lane.is-fleet .ar-care {
+		flex: 1 1 45%;
+		min-width: 0;
+	}
+	.ar-lane.is-needs .ar-card.is-open,
+	.ar-lane.is-idle .ar-card.is-open,
+	.ar-clear,
+	.ar-lane-empty,
+	.ar-start-phone {
+		flex: 1 1 100%;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
+		display: none;
+	}
+	.ar-start-phone {
+		display: block;
+	}
+}

@@ -111,14 +111,17 @@
    box's scrollbar only while the pointer is in it, so the lane also fades its
    bottom edge: cards that go on below fade out there, and the bottom padding
    keeps the last card clear of the fade once the lane is scrolled to its end
-   (user, 2026-10-31: the column "doesn't seem to have a scroller"). */
+   (user, 2026-10-31: the column "doesn't seem to have a scroller"). The
+   right padding is a gutter for the lane's own scrollbar (6 px, inset 1.7 px
+   from the edge), so it sits outside the cards and never against a card's
+   text box scrollbar (the user: "it currently overlaps with the card scroller"). */
 .ar-lane-body {
 	display: flex;
 	flex: 1 1 0;
 	flex-direction: column;
 	gap: 8px;
 	min-height: 0;
-	padding: 0 8px 24px;
+	padding: 0 14px 24px 8px;
 	overflow-y: auto;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
@@ -346,9 +349,10 @@
 	.ar-start-phone {
 		display: block;
 	}
-	/* The bottom padding stays as tall as the fade (see .ar-lane-body). */
+	/* The bottom padding stays as tall as the fade, and the right one keeps
+	   the scrollbar's gutter (see .ar-lane-body). */
 	.ar-lane-body {
-		padding: 0 4px 24px;
+		padding: 0 12px 24px 4px;
 	}
 }
 
@@ -395,7 +399,7 @@
 		display: none;
 	}
 	.ar-lane-body {
-		padding: 6px 4px 24px;
+		padding: 6px 12px 24px 4px;
 	}
 	.ar-lane.is-needs .ar-lane-body,
 	.ar-lane.is-idle .ar-lane-body,

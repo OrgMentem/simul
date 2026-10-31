@@ -289,9 +289,10 @@ one SketchyBar item.
   - 640 px or less: one lane at a time under a sticky row of state tabs.
   - 520 px or less (the phone): see [Phone](#phone). The projects boxes go from
     three columns to two at 1100 px and to one at 640 px.
-  - 500 px high or less (a phone on its side, or any short window), at any
-    width: one lane at a time, chosen with the lane chips in the top bar, in
-    two columns; see [Phone](#phone).
+  - 500 px high or less (a phone on its side, or any short window) and wider
+    than 520 px: one lane at a time, chosen with the lane chips in the top bar,
+    in two columns; see [Phone](#phone). At 520 px or less the phone layout
+    stays, as for a portrait iPhone with its keyboard up.
 
   The page never scrolls; each lane body is its lane's vertical scroller, and
   an open card's text box scrolls inside it. Tern shows a scrollbar only
@@ -569,7 +570,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.16.2 Agent Radar … ready`.
+   `agent-radar 0.16.3 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -650,7 +651,17 @@ in one hook call come closer to the 50 ms a hook gets.
 
 *The jump.* A jump shows the agent's host, its session, then the pane, in the
 window (`cx.layout:focus`). When Tern rejects a session id, the window tries
-again with the session's exact name, if that name is unique.
+again with the session's exact name, if that name is unique. A jump from the
+roster is a link, `agent-radar:jump?pane=…&session=…`, which the block opens
+(`cx:open`), because a block cannot move a window's view. Tern hands the link
+to the link route (`tern.route.link`) of the windows of the roster's pane, and
+each shows the agent (`lib/jump.luau`), at once and without the outbox. A
+roster that runs on the Mac reaches the Mac's window, also when the tap came
+from the phone: Tern sends a Mac block's links to the Mac (tested on 0.9.5,
+`tern-bug-notes.md` item 6), and a tap does not say which device made it.
+So a jump on the phone switches the Mac, not the phone. The phone's window
+half (when Agent Radar is in the phone's Plugins folder) registers the same
+route, for a Tern that hands the link to the phone.
 
 **One window speaks.** Every window sees each transition, so each would toast
 it. A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by
@@ -771,7 +782,8 @@ only if it is unchanged).
   sender prefix of the last prompt, an open question dialog and the reason of
   the last finished turn.
 
-**Actions.** A click or key in the block writes a record to its outbox,
+**Actions.** A click or key in the block writes a record to its outbox (every
+act but a jump, which is a link; see *The jump*),
 `roster_out_v2:<roster pane>` (`id`, the block's `gen`, the action, the pane,
 the identity it saw, a payload, `at`). The home window handles only records of
 the block generation it has seen, and writes its answer to
@@ -910,6 +922,16 @@ every card itself, not with Tern's `agent` widget.
   callback: a write with no answer after 6 seconds counts as ended, because the
   shell moves the file without it. A poll of 30 ms or more logs
   `agent-radar poll slow` with the time of each part.
+- A timer callback that runs over its budget also takes with it the other timer
+  callbacks that were due in the same round (a `tern.sleep` callback that ran
+  over did not), and a dropped callback ends its timer chain without an error
+  (Tern 0.9.8, 2026-10-31). In 0.16.2 the
+  action loop stopped that way, and every reply, jump and full text then stayed
+  `sending…`. Since 0.16.3 each timer chain (the timer driver and the action
+  loop) starts again when a paused hook resumes, a watchdog in the sleep and
+  watch loops starts a chain that has been silent for 3 s (it logs `a timer
+  chain stopped; starting it again`), and while the timer hook is paused the
+  sleep loop does the actions once a second.
 - A restart needs omp to run in a pane of this machine and a session file that
   exists (omp writes it after the first reply). An omp that is its pane's own
   program restarts in a new pane in the same place: Tern starts it without your
@@ -1063,6 +1085,7 @@ appear until that script runs.
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
 | Phone, a tapped card | ![Phone, open card](docs/phone-open.png) |
+| Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
@@ -1079,7 +1102,12 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 
 - **Replies:** the reply field shows as on the Mac, and a tap on it opens the
   iPhone keyboard (checked on the user's iPhone on 2026-10-31). A tapped quick
-  reply sends its prompt at once; **send** sends the typed text.
+  reply sends its prompt at once; **send** sends the typed text. The keyboard
+  leaves a portrait iPhone about 390 × 460, under the 500 px of the layout on
+  its side, so at 520 px wide or less the phone layout stays (the row of state
+  tabs, one column). The field and its send button stay in view as the
+  keyboard opens and as the text grows a line at a time, clear of the lane's
+  bottom fade.
 - **Starting an agent needs typed text**, so at 520 px or less the start card
   and the `new` verbs are hidden. The fleet lane and the new agent sheet say
   `start agents on the Mac`.
@@ -1088,7 +1116,8 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   agents view.
 - **No dock:** the card does what the dock did. A tap opens it with its top
   at the top of the lane; a tap on the open card, or a double tap on any card,
-  opens the agent's pane; the × at a needs you card's top right dismisses it;
+  opens the agent's pane in the Mac's window, not on the phone (see *The jump*
+  in [How it works](#how-it-works)); the × at a needs you card's top right dismisses it;
   the buttons along its bottom interrupt, close or bring back. While the reply
   field has the keyboard, a tap on its card only puts the keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice
@@ -1097,8 +1126,8 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 - **Dialog cards** show the question and options as plain text and say
   `answer in its pane`; a tap on the open card goes there.
 
-**On its side** (500 px high or less, any width: an iPhone in landscape is
-about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
+**On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
+is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 
 - **One top row:** the view tabs, the four lane chips (`6 needs you`,
   `1 working`, …), the sync dot and settings. The chips are the lane tabs
@@ -1110,20 +1139,23 @@ about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 - **The quick replies** in one row; the reply field and the buttons as in
   portrait, and the open card's text box sized to the window's height.
 
-On iOS, `window.luau` registers only the command that opens the roster, then
-returns. It does not poll agents, start timers, export files or run processes.
-A desktop Tern window serves the roster through the shared host; without a
-stored roster the phone shows `loading agents…`. A desktop window also handles
-every reply, interrupt, close and refresh the phone asks for.
+On iOS, `window.luau` registers only the command that opens the roster and the
+jump route (`lib/jump.luau`), then returns; it runs only when Agent Radar is in
+the phone's Plugins folder (Files app). It does not poll agents, start timers,
+export files or run processes. A desktop Tern window serves the roster through
+the shared host; without a stored roster the phone shows `loading agents…`. A
+desktop window also handles every reply, interrupt, close, refresh and jump
+the phone asks for.
 
 On 2026-10-30 the user's iPhone showed the 0.14.0 roster, and on 2026-10-31 the
-keyboard opened for the reply field. Not proven: touch on every control, and
-the landscape layout on the iPhone itself. The phone layouts were checked as
-the desktop renderer at 390 × 844, and on its side at 874 × 402, 667 × 375 and
-956 × 440 (and at 1101, 1100, 641, 640, 521 and 520 px in wave 0), with
-fixture clicks. In 0.16 a tap, a double tap and a drag in a card's text box
-were played as touch events in the sandbox (`tern ctl touch`), not on the
-iPhone.
+keyboard opened for the reply field. Not proven: touch on every control, the
+landscape layout on the iPhone itself, and the 0.16.3 keyboard layout on the
+iPhone (the window getting shorter as the keyboard opens). The phone layouts were checked as
+the desktop renderer at 390 × 844, with the keyboard as 390 × 464, and on its
+side at 874 × 402, 667 × 375 and 956 × 440 (and at 1101, 1100, 641, 640, 521
+and 520 px in wave 0), with fixture clicks. In 0.16 a tap, a double tap and a
+drag in a card's text box were played as touch events in the sandbox (`tern
+ctl touch`), not on the iPhone.
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

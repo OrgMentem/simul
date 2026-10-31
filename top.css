@@ -393,3 +393,18 @@
 		display: none;
 	}
 }
+
+/* ------------------- phone with the keyboard up (max-width 520px, short) */
+/* The iOS keyboard leaves a portrait phone under 500 px high, so the short
+   block applies at phone width too, where its one top row does not fit (the
+   view tabs and the lane chips overlap). The phone keeps its own row of lane
+   tabs; the short block's smaller sizes stay. */
+
+@media (max-width: 520px) and (max-height: 500px) {
+	.ar-counts {
+		display: none;
+	}
+	.ar-tabs {
+		display: flex;
+	}
+}

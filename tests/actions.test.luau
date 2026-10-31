@@ -188,9 +188,6 @@ local function make_ctx(world, agents, gen: string?)
 		entry.verb, entry.pane = verb, pane
 		table.insert(world.calls, entry)
 	end
-	ctx.jump = function(_cx, pane, session)
-		log("jump", pane, { session = session })
-	end
 	ctx.dismiss = function(_cx, pane)
 		log("dismiss", pane)
 	end
@@ -668,7 +665,6 @@ do
 	local world = new_world()
 	local ctx = make_ctx(world)
 	local acks = cycle(box({
-		rec("900.b1.1", "jump", { pane = 5 }),
 		rec("900.b1.2", "dismiss", { pane = 6 }),
 		rec("900.b1.3", "unpark", { pane = 5 }),
 		rec("900.b1.4", "restart", { payload = { targets = { { pane = 5, identity = identity(5) }, { pane = 6, identity = identity(6) } } } }),
@@ -676,11 +672,10 @@ do
 		rec("900.b1.6", "refresh"),
 	}), nil, ctx)
 	local all_done = true
-	for id = 1, 6 do
+	for id = 2, 6 do
 		all_done = all_done and ack_of(acks, "900.b1." .. id).status == "done"
 	end
 	check("acts: every act acks done", all_done, show(acks))
-	check("acts: jump gets the agent's session", last_call(world, "jump").pane == 5 and last_call(world, "jump").session == 50)
 	check("acts: dismiss and unpark get their pane", last_call(world, "dismiss").pane == 6 and last_call(world, "unpark").pane == 5)
 	check("acts: restart gets the frozen targets", #last_call(world, "restart").targets == 2 and last_call(world, "restart").targets[2].pane == 6)
 	check("acts: settings get name and a false value", last_call(world, "settings").name == "sound" and last_call(world, "settings").value == false)
@@ -692,12 +687,12 @@ do
 		rec("900.b1.7", "unpark", { pane = 5 }),
 		rec("900.b1.8", "settings", { payload = { name = "nope", value = 1 } }),
 		rec("900.b1.9", "consumed", { pane = 5 }),
-		rec("900.b1.10", "jump"),
+		rec("900.b1.10", "dismiss"),
 	}), acks, ctx)
 	check("acts: a false unpark gives failed", ack_of(acks, "900.b1.7").status == "failed")
 	check("acts: a raising callback gives failed with its message", ack_of(acks, "900.b1.8").status == "failed" and string.find(ack_of(acks, "900.b1.8").detail, "unknown setting", 1, true) ~= nil, show(ack_of(acks, "900.b1.8")))
 	check("acts: an act this side does not run is refused", ack_of(acks, "900.b1.9").status == "refused")
-	check("acts: a jump without a pane fails", ack_of(acks, "900.b1.10").status == "failed")
+	check("acts: a dismiss without a pane fails", ack_of(acks, "900.b1.10").status == "failed")
 end
 
 -- Expiry, other generations and other schemas.

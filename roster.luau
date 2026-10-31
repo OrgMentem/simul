@@ -378,6 +378,14 @@ local function leave_editor(roster: Roster)
 	end
 end
 
+-- Keeps a reply in view: the field, then its send button (drawn while the
+-- draft has text; a missing node is no reveal), each "nearest", in that order.
+-- The phone's keyboard leaves the lane short, and the field grows as text
+-- comes in, so the button and the field's last line stay in reach.
+local function reveal_reply(roster: Roster, agent: C.Agent)
+	queue_frame(roster, { C.path_editor(agent.lane, agent.pane), C.path_send(agent.lane, agent.pane) }, nil, "nearest")
+end
+
 -- An editor takes keys only while it is rendered: the agent still takes a
 -- reply (Model.can_send), its card is open and the agents view shows it.
 -- Otherwise the editor is left at once (and Tern's focus moves to the root), so
@@ -1559,6 +1567,23 @@ local function edit_key(roster: Roster, key: any)
 		leave_editor(roster)
 	elseif result == "cut" then
 		copy_text(roster, payload)
+	elseif result == nil then
+		-- The field grows a line at a time as text comes in.
+		reveal_reply(roster, agent)
+	end
+end
+
+-- Jumps to an agent by opening the jump link (`C.jump_url`): the windows of
+-- this roster's pane show the agent (lib/jump.luau). For a roster that runs on
+-- the Mac that is the Mac's window, also for a tap on the phone.
+local function jump_to(roster: Roster, pane: number)
+	local agent = find_agent(roster.list, pane)
+	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil)
+	local ok, err = pcall(function()
+		roster.cx:open(url)
+	end)
+	if not ok then
+		notice(roster, "cannot jump: " .. tostring(err))
 	end
 end
 
@@ -1572,7 +1597,7 @@ local function tap_card(roster: Roster, pane: number, typing: number?)
 	local ui = roster.ui
 	if ui.view == "agents" and ui.open == pane then
 		if typing ~= pane then
-			make_action(roster, "jump", pane, nil, nil)
+			jump_to(roster, pane)
 			roster.tap = { pane = pane, at = tern.now() :: number, jumped = true }
 		end
 		return
@@ -1674,7 +1699,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				toggle_setting(roster, value)
 			end
 		end
-	elseif act == "jump" or act == "dismiss" or act == "unpark" then
+	elseif act == "jump" then
+		local pane = target_pane(roster, value)
+		if pane ~= nil then
+			jump_to(roster, pane)
+		end
+	elseif act == "dismiss" or act == "unpark" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
 			make_action(roster, act :: C.ActKind, pane, nil, nil)
@@ -1735,7 +1765,13 @@ local function on_focus(roster: Roster, id: string)
 	if agent == nil or not Model.can_send(agent) then
 		return
 	end
-	select_pane(roster, pane)
+	ui.lane = agent.lane
+	ui.cursor[agent.lane] = pane
+	ui.open = pane
+	-- The field, not the card: a card taller than its lane would bring its
+	-- top into view and push the field out (the phone's keyboard makes the
+	-- lane short; the `resize` hook keeps the field in view as it opens).
+	reveal_reply(roster, agent)
 	Reply.draft(ui, agent, os.time())
 	ui.editing = pane
 end
@@ -1894,6 +1930,25 @@ tern.block.define("roster", {
 
 	save = function(roster: Roster): any
 		return dump(roster)
+	end,
+
+	-- The phone's keyboard makes the window short as it opens (and a phone
+	-- turns): the text field being typed in, a reply or a sheet's, is brought
+	-- back into view in the new layout.
+	resize = function(roster: Roster, _cols: number, _rows: number, cx: BlockCx)
+		roster.cx = cx
+		local ui = roster.ui
+		if ui.sheet ~= nil then
+			local path = Sheets.field_path(ui.sheet)
+			if path ~= nil then
+				queue_frame(roster, { path }, nil, "nearest")
+			end
+		elseif ui.editing ~= nil then
+			local agent = find_agent(roster.list, ui.editing)
+			if agent ~= nil then
+				reveal_reply(roster, agent)
+			end
+		end
 	end,
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?

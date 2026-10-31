@@ -58,6 +58,31 @@ Contracts.TURNS_KEY = "turns_v2"
 -- The open roster panes (kept from 0.13). Writer: the block (host VM).
 Contracts.BLOCKS_KEY = "roster_blocks"
 
+-- The jump link -----------------------------------------------------------------
+
+-- A block cannot move a window's view, so the roster jumps by opening this link
+-- (`cx:open`): Tern hands it to the `tern.route.link` of the windows of the
+-- roster's pane, and each shows the agent (lib/jump.luau). A roster that runs
+-- on the Mac reaches the Mac's window, also for a tap on the phone. `session`
+-- is the agent's Tern session when the list knows it.
+function Contracts.jump_url(pane: number, session: number?): string
+	local url = "agent-radar:jump?pane=" .. tostring(pane)
+	if session ~= nil then
+		url ..= "&session=" .. tostring(session)
+	end
+	return url
+end
+
+-- The pane and the session a jump link names; nil for any other URL.
+function Contracts.parse_jump(url: string): (number?, number?)
+	local pane = string.match(url, "^agent%-radar:jump%?pane=(%d+)")
+	if pane == nil then
+		return nil, nil
+	end
+	local session = string.match(url, "&session=(%d+)")
+	return tonumber(pane), if session ~= nil then tonumber(session) else nil
+end
+
 -- Limits ---------------------------------------------------------------------
 
 -- Characters unless the name says bytes or records.
@@ -257,8 +282,7 @@ export type List = {
 export type Summary = { schema: number, window: string, gen: string, at: number, needs: number, working: number, idle: number }
 
 export type ActKind =
-	"jump"
-	| "dismiss"
+	"dismiss"
 	| "send"
 	| "interrupt"
 	| "close"
@@ -473,6 +497,11 @@ end
 
 function Contracts.path_editor(lane: Lane, pane: number): string
 	return Contracts.path_card(lane, pane) .. ".reply.editor"
+end
+
+-- The reply's send button, drawn while the draft has text.
+function Contracts.path_send(lane: Lane, pane: number): string
+	return Contracts.path_card(lane, pane) .. ".reply.send"
 end
 
 function Contracts.path_project_agent(index: number, pane: number): string

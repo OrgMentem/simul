@@ -106,6 +106,16 @@ shot phone-needs
 # A tap opens the head card with its top at the top of the lane.
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-open
+# The iOS keyboard leaves about 390 x 460: the reply field and its send button
+# stay in view as it opens and as text comes in (the draft is cleared after).
+t click '.ar-card.is-open .ar-reply .sf-editor'
+t size 390 464
+t type 'migrate tonight, after the export'
+shot phone-keyboard
+t key cmd+a
+t key backspace
+t key escape
+t size 390 844
 t click '.ar-tab.is-working'
 shot phone-working
 t key 2

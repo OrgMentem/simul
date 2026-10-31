@@ -41,7 +41,6 @@ export type Ctx = {
 	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	jump: (cx: any, pane: number, session: number?) -> (),
 	dismiss: (cx: any, pane: number) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
@@ -544,11 +543,6 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_restart(cx, record, ctx)
 	elseif pane == nil then
 		return make_ack(ctx, "failed", "no pane named")
-	elseif kind == "jump" then
-		local agent = find_agent(ctx, pane)
-		return call(ctx, function()
-			ctx.jump(cx, pane :: number, if agent ~= nil then agent.session else nil)
-		end)
 	elseif kind == "dismiss" then
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number)

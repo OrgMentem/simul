@@ -28,7 +28,10 @@
 
 -- The phone reads the host's shared roster. It must never start desktop
 -- polling, inspect the phone's HOME, or launch a process (including sleep).
+-- It registers the jump route too (lib/jump.luau), for a phone that Tern hands
+-- the roster's jump link to.
 if tern.runtime.os == "ios" then
+	local Jump = require("./lib/jump")
 	tern.command({
 		id = "open",
 		title = "Show Agent Radar",
@@ -39,6 +42,10 @@ if tern.runtime.os == "ios" then
 			end
 		end,
 	})
+	tern.route.link(Jump.route(function(cx: WindowCx, pane: number, session: number?)
+		Jump.switch_to(cx, pane, session)
+		cx.layout:focus(pane)
+	end))
 	return
 end
 
@@ -49,6 +56,7 @@ local fixture = require("./prototype/fixture")
 local Contracts = require("./lib/contracts")
 local WModel = require("./lib/wmodel")
 local Actions = require("./lib/actions")
+local Jump = require("./lib/jump")
 
 local TIME = Contracts.TIME
 
@@ -1220,14 +1228,70 @@ local function drive(rank: number, cx: WindowCx?)
 	safe_poll(cx)
 end
 
-local function timer_loop(cx: WindowCx?)
-	tern.timer(POLL_MS, timer_loop)
+-- Timer chains (the poll's timer driver and the action loop) carry a
+-- generation. When a timer callback runs over its budget, Tern drops the other
+-- timer callbacks that were due in the same round (Tern 0.9.8, probed
+-- 2026-10-31), and a dropped callback ends its chain for good, with no error:
+-- the 0.16.2 action loop died that way, and every reply, jump and full text
+-- then waited. So every chain starts again (`start_chains`) when a paused hook
+-- resumes, and when the watchdog in the sleep and watch loops finds a chain
+-- silent for CHAIN_STALL_MS while the timer hook runs, whatever stopped it; a
+-- chain whose generation is old stops at its next call.
+local chain_gens: { [string]: number } = {}
+local chain_beats: { [string]: number } = {}
+local CHAIN_STALL_MS = 3000
+
+local function start_chain(name: string, first_ms: number, every_ms: number, step: (cx: WindowCx?) -> ())
+	local gen = (chain_gens[name] or 0) + 1
+	chain_gens[name] = gen
+	chain_beats[name] = tern.now()
+	local function loop(cx: WindowCx?)
+		if chain_gens[name] ~= gen then
+			return
+		end
+		tern.timer(every_ms, loop)
+		chain_beats[name] = tern.now()
+		step(cx)
+	end
+	tern.timer(first_ms, loop)
+end
+
+-- Whether Tern has the timer hook paused (`budget` events); the action pass,
+-- which the sleep loop runs in the meantime (a pause lasts 5 s, doubling up to
+-- 5 min, and a reply must not wait it out); and the start of the chains. Both
+-- are defined with the action loop below.
+local timer_paused = false
+local act_step: (cx: WindowCx?) -> ()
+local start_chains: () -> ()
+
+-- The watchdog: a chain silent this long while the timer hook runs has
+-- stopped, and the chains start again.
+local function check_chains()
+	if timer_paused then
+		return
+	end
+	local now = tern.now()
+	for name, beat in chain_beats do
+		if now - beat > CHAIN_STALL_MS then
+			tern.log.warn("agent-radar: a timer chain stopped; starting it again", name)
+			start_chains()
+			return
+		end
+	end
+end
+
+local function poll_step(cx: WindowCx?)
 	drive(1, cx)
 end
 
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	tern.sleep(POLL_MS):next(sleep_loop)
 	drive(2, cx)
+	if timer_paused then
+		act_step(cx)
+	else
+		check_chains()
+	end
 end
 
 local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
@@ -1237,6 +1301,7 @@ local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
 		tern.log.warn("agent-radar: cannot run the watch loop", tostring(err))
 	end
 	drive(3, cx)
+	check_chains()
 end
 
 local function poll_if_stalled(cx: WindowCx)
@@ -1285,63 +1350,13 @@ tern.on("agent_state", function(_ev: AgentStateEvent, _cx: WindowCx)
 	end)
 end)
 
--- Switches this window to the host and the session that hold `pane`; false
--- when Tern takes neither the session's id nor its name. `cx.sessions:switch`
--- can reject a session id, but takes the session's exact name, so a failed id
--- is tried again by name when that name is unique ("Default" is not: every
--- host has one).
-local function switch_to(cx: WindowCx, pane: number, session: number?): boolean
-	local target: number? = session
-	if target == nil then
-		local tab = cx.session:tab_of(pane)
-		if tab then
-			for _, info in cx.session:sessions() do
-				if table.find(info.tabs, tab) then
-					target = info.id
-				end
-			end
-		end
-	end
-	for _, host in cx.hosts:list() do
-		local holds = table.find(host.panes, pane) ~= nil or (target ~= nil and table.find(host.sessions, target) ~= nil)
-		if holds and not host.current then
-			cx.hosts:switch(host.id)
-		end
-	end
-	local wanted = target
-	if wanted == nil or wanted == cx.sessions:current().id then
-		return true
-	end
-	if pcall(function()
-		cx.sessions:switch(wanted)
-	end) then
-		return true
-	end
-	local name: string? = nil
-	local same = 0
-	local listed = cx.sessions:list()
-	for _, info in listed do
-		if info.id == wanted then
-			name = info.name
-		end
-	end
-	for _, info in listed do
-		if info.name == name then
-			same += 1
-		end
-	end
-	return name ~= nil and same == 1 and pcall(function()
-		cx.sessions:switch(name)
-	end)
-end
-
 -- Shows `pane`, and remembers where it left from for "Jump back": its host, its
 -- session, then the pane.
 local function reveal(cx: WindowCx, pane: number, session: number?)
 	if fixture.enabled then cx:toast("info", "Stub agent", "No real pane or omp process is opened."); return end
 	local from = cx.session:focused()
 	local from_session = cx.sessions:current().id
-	if switch_to(cx, pane, session) then
+	if Jump.switch_to(cx, pane, session) then
 		cx.layout:focus(pane)
 		-- Export the move at once as well, so the bar outlines the agent you are
 		-- on now. When Tern applies the focus only after this hook returns, the
@@ -2210,6 +2225,9 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
 end
 
+-- The jumps from the roster (lib/jump.luau).
+tern.route.link(Jump.route(jump_agent))
+
 local function dismiss_agent(cx: WindowCx, pane: number)
 	local agent = find(pane)
 	if agent == nil or not radar.needs_you(agent) then
@@ -2337,7 +2355,6 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 		agents = agents,
 		project_sessions = project_sessions,
 		verbs = active_verbs,
-		jump = jump_agent,
 		dismiss = dismiss_agent,
 		restart = restart_agents,
 		unpark = unpark_agent,
@@ -2460,12 +2477,12 @@ end
 
 local action_warned = ""
 
--- Every ACTION_MS, in the window that holds a roster: acts on what its block
+-- Every ACTION_MS (`start_chains`), and from the sleep loop while the timer
+-- hook is paused, in the window that holds a roster: acts on what its block
 -- stored, and winds down the rosters that are gone. Another window finds no
 -- such pane, so it never acts on it. A failure is logged once per message and
 -- never stops the next look.
-local function action_loop(cx: WindowCx?)
-	tern.timer(ACTION_MS, action_loop)
+function act_step(cx: WindowCx?)
 	if cx == nil then
 		return
 	end
@@ -2522,10 +2539,28 @@ tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
 	return segments
 end)
 
+-- The timer chains. The action loop starts a step after the poll, so the
+-- first poll, the heaviest, never shares its round.
+function start_chains()
+	start_chain("poll", 0, POLL_MS, poll_step)
+	start_chain("action", ACTION_MS, ACTION_MS, act_step)
+end
+
+tern.on("budget", function(ev: BudgetEvent, _cx: WindowCx)
+	if ev.hook == "timer" then
+		timer_paused = ev.state == "paused"
+	end
+	if ev.state == "resumed" then
+		-- A trip can take due timer callbacks with it (see `start_chain`), the
+		-- event poll's one-shot timer too: start them again.
+		event_poll_scheduled = false
+		start_chains()
+	end
+end)
+
 -- A reload need not emit window_start, so the drivers start at load.
-tern.timer(0, timer_loop)
+start_chains()
 tern.sleep(POLL_MS // 2):next(sleep_loop)
-tern.timer(0, action_loop)
 tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)

@@ -99,6 +99,10 @@
 .ar-sep {
 	color: var(--ar-fg3);
 }
+/* The agent's words (the need sentence, the start of its last message, a
+   dialog's question) are regular weight, so the session title above them,
+   the card's one semibold line, reads apart from them (user, 2026-10-31: of
+   weight, a speech block and an ask-first headline he chose weight). */
 .ar-card-text,
 .ar-card-need,
 .ar-card-opts,
@@ -107,9 +111,6 @@
 	min-width: 0;
 	line-height: 1.45;
 	overflow-wrap: anywhere;
-}
-.ar-card-need {
-	font-weight: 600;
 }
 .ar-card-opts,
 .ar-card-note,

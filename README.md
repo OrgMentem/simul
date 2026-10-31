@@ -144,7 +144,8 @@ one SketchyBar item.
     how long the agent has waited (`asks · ledger-app · 3m`).
   - *The need sentence:* the sentence the judge picked from the final message
     (for example `asks: Which layout: C or A?`), copied without its Markdown
-    marks, never written by the model. Open to-dos show next to a finished
+    marks, never written by the model, in regular weight under the semibold
+    session title. Open to-dos show next to a finished
     label (`asks · 4 of 6 to-dos open`). Without a sentence the card shows
     the start of the last message, and a turn that ended with no text (one
     you stopped) shows its current to-do (`to-do: Open the bank site`). For a
@@ -588,7 +589,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.0 Agent Radar … ready`.
+   `agent-radar 0.18.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over

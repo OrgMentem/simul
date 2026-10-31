@@ -9,7 +9,8 @@
 -- reach the sheet without pointer-events overrides (Tern 0.9.6 and later).
 --
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
--- `body.row-<n>.r.editor` (a quick reply in settings), `body.path.editor` and
+-- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
+-- reply's button text and prompt in settings), `body.path.editor` and
 -- `body.prompt.editor` (the new-agent sheet). `Sheets.field_path` names the
 -- node to focus and `Sheets.parse_focus` reads a focus event's id back.
 
@@ -141,9 +142,10 @@ end
 
 -- The node to focus for the sheet's active text field, or nil.
 function Sheets.field_path(sheet: C.Sheet): string?
-	local field = Route.extra(sheet).field
+	local extra = Route.extra(sheet)
+	local field = extra.field
 	if field == "quick" then
-		return C.path_sheet_row(sheet.sel) .. ".r.editor"
+		return C.path_sheet_row(sheet.sel) .. ".r." .. (extra.part or "label") .. ".editor"
 	elseif field == "path" then
 		return "layer.scrim.sheet.body.path.editor"
 	elseif field == "prompt" then
@@ -152,19 +154,20 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	return nil
 end
 
--- A focus event's node id: which sheet field it names ("quick" with its
--- number, "path" or "prompt"), or nil for any other node.
-function Sheets.parse_focus(id: string): (string?, number?)
-	local row = string.match(id, "%.body%.row%-(%d+)%.r%.editor$")
-	if row ~= nil then
+-- A focus event's node id: which sheet field it names ("quick" with its slot
+-- and its part, "label" or "prompt"; "path" or "prompt"), or nil for any
+-- other node.
+function Sheets.parse_focus(id: string): (string?, number?, string?)
+	local row, part = string.match(id, "%.body%.row%-(%d+)%.r%.(%a+)%.editor$")
+	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
-		return if n >= 1 and n <= C.LIMIT.quick then "quick" else nil, n
+		return if n >= 1 and n <= C.LIMIT.quick then "quick" else nil, n, part
 	elseif string.match(id, "%.body%.path%.editor$") ~= nil then
-		return "path", nil
+		return "path", nil, nil
 	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
-		return "prompt", nil
+		return "prompt", nil, nil
 	end
-	return nil, nil
+	return nil, nil, nil
 end
 
 -- Parts ---------------------------------------------------------------------------------
@@ -225,6 +228,16 @@ local function default_marker(is_default: boolean): any?
 	return if is_default then U.text("ar-faint ar-set-d", "(default)") else nil
 end
 
+-- One of a quick reply's two fields while it is edited, as the new-agent
+-- sheet's fields. Every editor draws a caret; CSS shows it only in the field
+-- with the focus (`is-active`).
+local function quick_field(part: string, label: string, buf: any, active: boolean, placeholder: string): any
+	return U.div("ar-field" .. (if active then " is-active" else ""), {
+		U.text("ar-field-l", label),
+		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, placeholder = placeholder }),
+	}, part)
+end
+
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local values: any = ctx.settings
@@ -250,17 +263,24 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	table.insert(body, U.text("ar-sheet-group", "quick replies", "g-quick"))
 	for n = 1, C.LIMIT.quick do
 		local i = #Sheets.SETTINGS + n
-		local text = ctx.settings.quick[n] or C.QUICK[n]
+		local slot = ctx.settings.quick[n] or C.QUICK[n]
 		local editing = extra.field == "quick" and sheet.sel == i and extra.edit ~= nil
 		local right: { any }
 		if editing then
-			right = { U.node("editor", { key = "editor", text = extra.edit.text, cursor = extra.edit.cursor, placeholder = C.QUICK[n] }) }
+			local part = extra.part or "label"
+			right = {
+				quick_field("label", "button", extra.edit.label, part == "label", "button text"),
+				quick_field("prompt", "sends", extra.edit.prompt, part == "prompt", "the prompt it sends"),
+			}
+		elseif C.quick_used(slot) then
+			right = { U.text("ar-set-q is-label", slot.label), U.text("ar-faint ar-set-d", "sends"), U.text("ar-set-p", slot.prompt) }
 		else
-			right = { U.text("ar-set-q", text) }
-			local marker = default_marker(text == C.QUICK[n])
-			if marker ~= nil then
-				table.insert(right, marker)
-			end
+			right = { U.text("ar-faint ar-set-d", "no button") }
+		end
+		local base = C.QUICK[n]
+		local marker = if editing then nil else default_marker(base ~= nil and slot.label == base.label and slot.prompt == base.prompt)
+		if marker ~= nil then
+			table.insert(right, marker)
 		end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
@@ -269,9 +289,9 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}, {
 			U.div("ar-set-b", {
 				U.text("ar-set-l", "quick reply " .. n),
-				U.text("ar-set-h", "⌥" .. n .. " puts it in the reply box; a blank text restores the default"),
+				U.text("ar-set-h", if editing then "empty both fields to remove the button" else "its button or ⌥" .. n .. " sends the prompt at once"),
 			}, "b"),
-			U.div("ar-set-r is-wide", right, "r"),
+			U.div("ar-set-r is-wide" .. (if editing then " is-fields" else ""), right, "r"),
 		}))
 	end
 	-- While a quick reply is edited the footer stops or saves the edit, so a
@@ -286,7 +306,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	return sheet_node("settings", {
 		head("sliders", "settings", "shared by every window; a change applies within a few seconds"),
 		U.div("ar-sheet-b", body, "body"),
-		foot(buttons, if editing_quick then "⏎ saves · esc stops editing" else "↑↓ choose · ⏎ changes · esc closes"),
+		foot(buttons, if editing_quick then "⏎ saves · ⇥ next field · esc stops editing" else "↑↓ choose · ⏎ changes · esc closes"),
 	})
 end
 

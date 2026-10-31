@@ -18,43 +18,48 @@
 
 /* ---------------------------------------------------------------- tokens */
 
+/* Every colour comes from Tern's theme (user, 2026-10-31: "ensure styles
+   follow Tern themes"). Tern derives these tokens from the theme it shows
+   (omp's theme unless one is pinned), in light and in dark, so a theme change
+   repaints the roster; the plugin keeps no colour of its own. The status
+   tones are Tern's: the theme's warning colour marks needs you (and only
+   that), its accent marks working, as Tern's own spinners and progress bars
+   do. Text tones use Tern's text variants (--sf-c-*), as its own blocks do. */
 .sf-region[data-surface='plugin.agent-radar.roster'] {
-	--ar-ok: light-dark(#17803d, #4ade80);
-	--ar-ok-t: light-dark(#0f6a2f, #4ade80);
-	--ar-warn: light-dark(#b45309, #f5a524); /* amber: needs you, and only that */
-	--ar-warn-t: light-dark(#8a3f06, #f5a524);
-	--ar-bad: light-dark(#c42b3f, #ff6b7f);
-	--ar-bad-t: light-dark(#a3182d, #ff6b7f);
-	--ar-info: light-dark(#2461d6, #7cb0ff); /* working */
-	--ar-info-t: light-dark(#1c4fb3, #7cb0ff);
-	--ar-bg: light-dark(#ffffff, #202229);
+	--ar-ok: var(--ok);
+	--ar-ok-t: var(--sf-c-success);
+	--ar-warn: var(--warn);
+	--ar-warn-t: var(--sf-c-warning);
+	--ar-bad: var(--bad);
+	--ar-bad-t: var(--sf-c-error);
+	--ar-info: var(--accent);
+	--ar-info-t: var(--sf-c-accent);
+	--ar-bg: var(--l1); /* a field or a quick reply on a card, as Tern's inputs */
 	--ar-fg: var(--t1);
 	--ar-fg2: var(--t2);
-	--ar-fg3: light-dark(#5b6068, #a7abb3);
+	--ar-fg3: var(--t3);
 	--ar-line: var(--l1);
 	--ar-line2: var(--l2);
-	--ar-card: light-dark(rgba(20, 24, 36, 0.045), rgba(255, 255, 255, 0.055));
-	--ar-card2: light-dark(rgba(20, 24, 36, 0.08), rgba(255, 255, 255, 0.10));
-	--ar-lane: light-dark(rgba(20, 24, 36, 0.03), rgba(255, 255, 255, 0.035));
+	--ar-surface: var(--sf-card-bg); /* a card, as Tern's own cards */
+	--ar-card: var(--chip-bg); /* a chip, a button or a row on a card or a sheet */
+	--ar-card2: var(--l2);
+	--ar-hover: var(--sf-shade);
+	--ar-lane: var(--well);
 	--ar-accent: var(--accent);
-	--ar-cursor: light-dark(#3565b5, #8fb8ff);
-	--ar-sel: light-dark(rgba(53, 101, 181, 0.10), rgba(143, 184, 255, 0.12));
-	/* Primary buttons: opaque, so white text keeps 6.5:1 (light) and 5.8:1 (dark). */
-	--ar-primary: light-dark(#2457c5, #2b5fcf);
-	--ar-primary-fg: #ffffff;
-	/* Project colours: no amber, red or green, which carry states. */
-	--ar-c1: light-dark(#2f6fd6, #6ea8ff);
-	--ar-c2: light-dark(#0f8f86, #3cc9bd);
-	--ar-c3: light-dark(#7357d6, #a993ff);
-	--ar-c4: light-dark(#c2407f, #f07ab6);
-	--ar-c5: light-dark(#0b84a8, #4cc3e8);
-	--ar-c6: light-dark(#4d58c9, #8f98ff);
-	--ar-c7: light-dark(#5c6878, #9aa6b6);
-	--ar-c8: light-dark(#93608f, #c896c3);
-	/* Tern's dark theme draws `warning` teal; make it amber. */
-	--warn: var(--ar-warn);
-	--sf-warn: var(--ar-warn);
-	--sf-c-warning: var(--ar-warn);
+	--ar-cursor: var(--accent);
+	--ar-sel: rgb(from var(--accent) r g b / 10%);
+	--ar-primary: var(--accent-fill);
+	--ar-primary-fg: #fff; /* as on Tern's own checked boxes */
+	/* Project colours: the theme's terminal colours, without red and yellow,
+	   which read as states. */
+	--ar-c1: var(--ansi4);
+	--ar-c2: var(--ansi6);
+	--ar-c3: var(--ansi5);
+	--ar-c4: var(--ansi2);
+	--ar-c5: var(--ansi12);
+	--ar-c6: var(--ansi14);
+	--ar-c7: var(--ansi13);
+	--ar-c8: var(--ansi10);
 }
 
 .sf-main[data-surface='plugin.agent-radar.roster'] {
@@ -181,7 +186,7 @@
 	color: var(--ar-fg2);
 }
 
-/* A state lamp: working is blue; idle agents show their project dot instead. */
+/* A state lamp: working is the accent colour; idle agents show their project dot instead. */
 .ar-lamp {
 	flex: none;
 	width: 8px;
@@ -223,7 +228,7 @@
 	color: var(--ar-fg3);
 }
 
-/* The cache clock, with the bar's rule: amber while warm or unknown, red in the
+/* The cache clock, with the bar's rule: the warning colour while warm or unknown, red in the
    last quarter, faded once seen. A cold cache has no clock (lib/ui.luau). */
 .ar-clock {
 	position: relative;

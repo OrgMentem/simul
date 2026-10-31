@@ -94,7 +94,7 @@
 	gap: 4px;
 	min-width: 0;
 }
-/* Zero counts are muted; amber (is-warn, from base.css) only above 0. */
+/* Zero counts are muted; the warning colour (is-warn, from base.css) only above 0. */
 .ar-pc.is-zero {
 	color: var(--ar-fg3);
 	border-color: var(--ar-line);

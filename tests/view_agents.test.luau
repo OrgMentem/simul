@@ -11,6 +11,7 @@ local Lanes = require("../lib/v_lanes")
 local Model = require("../lib/model")
 local Reply = require("../lib/reply")
 local Top = require("../lib/v_top")
+local TextEdit = require("../lib/textedit")
 local U = require("../lib/ui")
 local sample = require("./samples/model")
 
@@ -39,7 +40,16 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = C.QUICK }
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = C.read_quick(nil) }
+
+local function with_quick(quick)
+	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = quick }
+end
+
+-- Puts typed text in a draft.
+local function fill(draft, text: string)
+	TextEdit.set(draft.buf, text)
+end
 
 -- A context over a fresh copy of the sample list.
 local function ctx_of(over)
@@ -232,7 +242,7 @@ do
 	for _, child in card.c do
 		table.insert(order, child.p.key)
 	end
-	check("an open card orders its parts: header, the message, then the answer area and the buttons", table.concat(order, ",") == "main,body,quick,reply,actions,clock", table.concat(order, ","))
+	check("an open card orders its parts: header, the message, then the answer area", table.concat(order, ",") == "main,body,quick,reply,clock", table.concat(order, ","))
 	local reply_at, body_at
 	for i, child in card.c do
 		if child.p.key == "reply" then
@@ -249,11 +259,11 @@ do
 
 	local cut = ctx_of({ open = 101, detail = { pane = 101, text = LONG, cut = true, unavailable = false, pending = false } })
 	local cut_card = card_of(app_of(cut), by_pane(cut.list, 101))
-	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "the rest is in the pane", 1, true) ~= nil and has_act(cut_card, "jump=101"))
+	check("a cut message says the rest is in the pane", string.find(text_of(cut_card), "the rest is in the pane", 1, true) ~= nil)
 
 	local gone = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = true, pending = false } })
 	local gone_card = card_of(app_of(gone), by_pane(gone.list, 101))
-	check("an unavailable question says so and offers jump", string.find(text_of(gone_card), "question unavailable · open the pane", 1, true) ~= nil and has_act(gone_card, "jump=101"))
+	check("an unavailable question says so", string.find(text_of(gone_card), "question unavailable · open the pane", 1, true) ~= nil)
 
 	local wait = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = false, pending = true } })
 	check("a pending question says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "loading the question…", 1, true) ~= nil)
@@ -262,7 +272,7 @@ do
 	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)
 end
 
--- A dialog card: plain question and options, no editor, jump is the main action.
+-- A dialog card: plain question and options, no editor; a tap on it is the way to its pane.
 do
 	for _, open in { false, true } do
 		local ctx = ctx_of({ open = if open then 102 else nil, cursor = { needs = 102 } })
@@ -274,8 +284,7 @@ do
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
 		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
 		check(label .. " says to answer in its pane", string.find(text_of(card), "answer in its pane", 1, true) ~= nil)
-		local jump = Fake.by_key(card, "jump")
-		check(label .. " offers jump as the main action", jump ~= nil and Fake.act(jump) == "jump=102" and Fake.has_class(jump, "is-primary"))
+		check(label .. " has the dismiss icon and no buttons row", Fake.act(Fake.by_key(card, "dismiss")) == "dismiss=102" and Fake.by_key(card, "actions") == nil and Fake.act(Fake.by_key(card, "main")) == "card=102")
 		check(label .. " has no md body", #Fake.all(card, function(n)
 			return n.k == "md"
 		end) == 0)
@@ -300,7 +309,7 @@ do
 
 	local typed = ctx_of({ open = 101 })
 	local draft = Reply.draft(typed.ui, by_pane(typed.list, 101), NOW)
-	Reply.quick(draft, "continue", SETTINGS.quick)
+	fill(draft, "continue")
 	local card = card_of(app_of(typed), by_pane(typed.list, 101))
 	local sends = Fake.all(card, function(n)
 		return Fake.act(n) == "send=101"
@@ -325,7 +334,7 @@ do
 	for _, flow in flows do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
-		Reply.quick(d2, "continue", SETTINGS.quick)
+		fill(d2, "continue")
 		d2.state, d2.detail = flow[1], flow[2]
 		local state = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
 		check("the draft state " .. flow[1] .. " shows " .. flow[3], state ~= nil and state.p.text == flow[3], state and state.p.text)
@@ -333,7 +342,7 @@ do
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
-		Reply.quick(d2, "continue", SETTINGS.quick)
+		fill(d2, "continue")
 		d2.state = "sending"
 		local card2 = card_of(app_of(c2), by_pane(c2.list, 101))
 		check("a send in flight cannot be sent again from the card", not has_act(card2, "send=101"))
@@ -345,7 +354,7 @@ do
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
-		Reply.quick(d2, "continue", SETTINGS.quick)
+		fill(d2, "continue")
 		d2.last_sent = "continue"
 		local dup = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "dup")
 		check("the same text as the last send warns", dup ~= nil and dup.p.text == "you sent this text before")
@@ -355,7 +364,7 @@ do
 	do
 		local c2 = ctx_of()
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 104), NOW)
-		Reply.quick(d2, "explain more", SETTINGS.quick)
+		fill(d2, "explain more")
 		local closed = card_of(app_of(c2), by_pane(c2.list, 104))
 		local mark = Fake.by_key(closed, "draft")
 		check("a closed card with a draft shows the draft mark", mark ~= nil and mark.p.text == "✎")
@@ -363,29 +372,36 @@ do
 	end
 end
 
--- Quick replies.
+-- Quick replies: one button per used slot, its label shown, its slot in the act.
 do
-	local ctx = ctx_of({ open = 101 })
-	local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
-	local quick = Fake.by_key(card, "quick")
-	local acts, labels = {}, {}
-	for _, chip in quick.c do
-		table.insert(acts, Fake.act(chip))
-		table.insert(labels, Fake.find(chip, function(n)
-			return Fake.has_class(n, "ar-quick-l")
-		end).p.text)
+	local function buttons(ctx)
+		local quick = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 101)), "quick")
+		local acts, labels = {}, {}
+		for _, chip in (if quick ~= nil then quick.c else {}) do
+			table.insert(acts, Fake.act(chip))
+			table.insert(labels, Fake.find(chip, function(n)
+				return Fake.has_class(n, "ar-quick-l")
+			end).p.text)
+		end
+		return quick, table.concat(acts, ","), table.concat(labels, "|")
 	end
-	check("quick chips use quick=<pane>:<n>", table.concat(acts, ",") == "quick=101:1,quick=101:2,quick=101:3,quick=101:4", table.concat(acts, ","))
-	check("quick chips show the settings texts", table.concat(labels, "|") == table.concat(C.QUICK, "|"))
+	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
+	check("the default buttons are yes, continue and explain", labels == "yes|continue|explain", labels)
+	check("quick buttons use quick=<pane>:<slot>", acts == "quick=101:1,quick=101:2,quick=101:3", acts)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
 	end)
-	check("each quick chip shows the caps ⌥ and its number", #caps == 4 and caps[3].p.keys[1] == "⌥" and caps[3].p.keys[2] == "3")
+	check("each quick button shows the caps ⌥ and its slot", #caps == 3 and caps[3].p.keys[1] == "⌥" and caps[3].p.keys[2] == "3")
 
-	local two = ctx_of({ open = 101, settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = { "ok", "go" } } })
-	check("quick chips follow the settings", #Fake.by_key(card_of(app_of(two), by_pane(two.list, 101)), "quick").c == 2)
-	local none = ctx_of({ open = 101, settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = {} } })
-	check("no quick replies, no chip row", Fake.by_key(card_of(app_of(none), by_pane(none.list, 101)), "quick") == nil)
+	local _, gap_acts, gap_labels = buttons(ctx_of({ open = 101, settings = with_quick({
+		{ label = "ok", prompt = "ok" },
+		{ label = "", prompt = "" },
+		{ label = "go", prompt = "go on" },
+		{ label = "", prompt = "" },
+	}) }))
+	check("an empty slot shows no button and the others keep their slot", gap_acts == "quick=101:1,quick=101:3" and gap_labels == "ok|go", gap_acts .. " " .. gap_labels)
+	local none = buttons(ctx_of({ open = 101, settings = with_quick(C.read_quick({ { label = "", prompt = "" }, { label = "", prompt = "" }, { label = "", prompt = "" }, { label = "", prompt = "" } })) }))
+	check("no used slot, no button row", none == nil)
 end
 
 -- Every reason kind draws its glyph and label.
@@ -454,12 +470,11 @@ do
 	check("needs cards carry the needs class", Fake.has_class(card, "is-needs"))
 	check("only needs cards carry the needs class and the clock", not Fake.has_class(card_of(app_of(ctx), by_pane(ctx.list, 105)), "is-needs") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 105)), "clock") == nil)
 	local open = ctx_of({ open = 101, cursor = { needs = 101 } })
-	local buttons = Fake.by_key(card_of(app_of(open), by_pane(open.list, 101)), "actions")
-	check("an open needs card offers jump and dismiss", has_act(buttons, "jump=101") and has_act(buttons, "dismiss=101"))
-	local caps = Fake.all(buttons, function(n)
-		return n.k == "kbd"
-	end)
-	check("jump shows ⏎ and dismiss shows x", #caps == 2 and caps[1].p.keys[1] == "⏎" and caps[2].p.keys[1] == "x")
+	local open_card = card_of(app_of(open), by_pane(open.list, 101))
+	local head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
+	check("a needs card's dismiss icon is the last part of its header, open or not", Fake.act(head.c[#head.c]) == "dismiss=101" and Fake.act(Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 104)), "dismiss")) == "dismiss=104")
+	check("an open needs card has no buttons row: its header and text are its tap area", Fake.by_key(open_card, "actions") == nil and Fake.act(Fake.by_key(open_card, "main")) == "card=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
+	check("no card offers a jump button", not has_act(open_card, "jump=101"))
 
 	-- A turn with no text (one you stopped) still shows where the agent was.
 	local stopped = ctx_of()
@@ -484,7 +499,7 @@ do
 	check("a working card has the blue lamp", #Fake.by_class(card, "is-working") >= 1 and Fake.has_class(Fake.by_class(card, "ar-lamp")[1], "is-working"))
 	check("a working card shows the time in its state", string.find(text_of(card), "working 12m", 1, true) ~= nil)
 	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
-	check("a working card shows no context chip below the threshold", #Fake.by_class(card, "ar-chip") == 1 and text_of(Fake.by_key(card, "chips") or {}) == "")
+	check("a working card shows no context chip below the threshold", #Fake.by_class(card, "ar-chip") == 0 and text_of(Fake.by_key(card, "chips") or {}) == "")
 
 	local holder = card_of(root, by_pane(ctx.list, 106))
 	check("a working card shows a context chip from 70%", string.find(text_of(holder), "72% context", 1, true) ~= nil)
@@ -529,7 +544,8 @@ do
 	check("a tool call shows its name and target", Fake.by_key(Fake.by_key(Fake.by_key(open_card, "tools"), "list"), "l1").p.text == "read file1.luau")
 	local interrupt = Fake.by_key(open_card, "interrupt")
 	local close = Fake.by_key(open_card, "close")
-	check("an open working card offers interrupt (i), close (X) and jump (⏎)", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and close ~= nil and Fake.act(close) == "sheet-close=105" and has_act(open_card, "jump=105"))
+	check("an open working card offers interrupt (i) and close (X)", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and close ~= nil and Fake.act(close) == "sheet-close=105" and not has_act(open_card, "jump=105"))
+	check("an open working card's to-dos and tool calls sit in its tap area", Fake.act(Fake.by_key(open_card, "body")) == "card=105" and Fake.by_key(Fake.by_key(open_card, "body"), "todos") ~= nil)
 	local cap_i = Fake.find(interrupt, function(n)
 		return n.k == "kbd"
 	end)
@@ -576,7 +592,7 @@ do
 	end)
 	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
-	check("an open idle card offers restart review when its omp is old", has_act(open_card, "sheet-restart") and has_act(open_card, "jump=108") and has_act(open_card, "sheet-close=108"))
+	check("an open idle card offers restart review when its omp is old, and close", has_act(open_card, "sheet-restart") and has_act(open_card, "sheet-close=108") and not has_act(open_card, "jump=108"))
 	local fine = ctx_of({ open = 109 })
 	check("an open idle card on the latest omp offers no restart", not has_act(card_of(app_of(fine), by_pane(fine.list, 109)), "sheet-restart"))
 
@@ -854,7 +870,7 @@ do
 	for _, agent in sample.list.agents do
 		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, detail = { pane = agent.pane, text = "text", cut = true, unavailable = false, pending = false, tasks = { { text = "a", status = "pending" } }, tools = { { name = "bash" } } } })
 		local draft = Reply.draft(ctx.ui, agent, NOW)
-		Reply.quick(draft, "continue", SETTINGS.quick)
+		fill(draft, "continue")
 		table.insert(variants, ctx)
 	end
 	for _, ctx in variants do
@@ -895,7 +911,6 @@ do
 	know("Mac")
 	for _, agent in sample.list.agents do
 		know(agent.title)
-		know(agent.tag)
 		know(agent.project)
 		know(agent.cwd)
 		know(agent.text)
@@ -922,9 +937,10 @@ do
 			know(agent.tool.target)
 		end
 	end
-	local quick = { "Continue", "Yes, go ahead" }
-	for _, text in quick do
-		know(text)
+	local quick = { { label = "Continue", prompt = "Go on, Please" }, { label = "Yes, go ahead", prompt = "Yes" } }
+	for _, slot in quick do
+		know(slot.label)
+		know(slot.prompt)
 	end
 	for _, text in { "Write the CSS", "Read the sheet", "Check the phone", "Draft reply" } do
 		know(text)
@@ -977,7 +993,7 @@ do
 	for _, agent in sample.list.agents do
 		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, editing = agent.pane, detail = { pane = agent.pane, text = detail_text, cut = true, unavailable = false, pending = false, tasks = { { text = "Write the CSS", status = "in_progress" }, { text = "Read the sheet", status = "completed" } }, tools = { { name = "bash", target = "ls" } } } })
 		local draft = Reply.draft(ctx.ui, agent, NOW)
-		Reply.quick(draft, "Continue", quick)
+		fill(draft, "Continue")
 		draft.state = "sent"
 		draft.last_sent = "Continue"
 		table.insert(variants, ctx)
@@ -985,12 +1001,12 @@ do
 	for _, state in flows do
 		local ctx = ctx_of({ open = 101 })
 		local draft = Reply.draft(ctx.ui, by_pane(ctx.list, 101), NOW)
-		Reply.quick(draft, "Continue", quick)
+		fill(draft, "Continue")
 		draft.state = state
 		draft.detail = if state == "not_sent" then "not sent: the agent changed" elseif state == "unconfirmed" then "delivery not confirmed" else nil
 		table.insert(variants, ctx)
 	end
-	local settings_quick = ctx_of({ open = 101, settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = quick } })
+	local settings_quick = ctx_of({ open = 101, settings = with_quick(C.read_quick({ quick[1], quick[2], { label = "", prompt = "" }, { label = "", prompt = "" } })) })
 	table.insert(variants, settings_quick)
 	local calm = ctx_of()
 	calm.list.agents = {}

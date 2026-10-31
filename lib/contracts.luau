@@ -84,8 +84,9 @@ Contracts.LIMIT = {
 	turns_bytes = 24576,
 	judge_text = 6000, -- the end of the final message the judge sees
 	judge_sentences = 60,
-	quick = 4, -- quick replies
-	quick_text = 200,
+	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
+	quick_label = 24, -- a quick reply button's text
+	quick_prompt = 200, -- the prompt a quick reply button sends
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
 }
 
@@ -201,9 +202,7 @@ export type Agent = {
 	lane: Lane,
 	state: State,
 	since: number, -- epoch s the state began
-	title: string, -- the session title without its icon and tag
-	icon: string?, -- the title's icon glyph
-	tag: string?, -- lowercase ("LEDGER:" becomes "ledger")
+	title: string, -- the omp session title as omp names it (icon and tag included)
 	project: string, -- "" when unknown
 	cwd: string,
 	session: number?,
@@ -349,7 +348,6 @@ export type Draft = {
 	at: number,
 	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
-	quick_i: number?, -- the quick reply that ⇥ last put in the draft
 }
 export type Ui = {
 	view: View,
@@ -366,16 +364,83 @@ export type Ui = {
 	counter: number, -- next action number (saved)
 }
 
+-- A quick reply button: the text it shows and the prompt it sends.
+export type Quick = { label: string, prompt: string }
+
 export type Settings = {
 	toast_waiting: boolean,
 	toast_finished: boolean,
 	show_idle: boolean,
 	sound: boolean,
 	export: boolean,
-	quick: { string }, -- defaults: QUICK
+	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 }
 
-Contracts.QUICK = { "continue", "yes, go ahead", "explain more", "stop here" }
+-- User, 2026-10-31: yes, continue (omp reads a lone period as "go on") and a
+-- plain-language explanation as a side question; the fourth slot is empty.
+Contracts.QUICK = {
+	{ label = "yes", prompt = "yes" },
+	{ label = "continue", prompt = "." },
+	{ label = "explain", prompt = "/btw give a concise plain language explanation" },
+	{ label = "", prompt = "" },
+} :: { Quick }
+
+local function trim(text: string): string
+	return string.match(text, "^%s*(.-)%s*$") or ""
+end
+
+local function clip(text: string, max: number): string
+	if (utf8.len(text) or #text) <= max then
+		return text
+	end
+	local stop = utf8.offset(text, max + 1)
+	return if stop ~= nil then string.sub(text, 1, stop - 1) else text
+end
+
+-- One slot from what was typed: trimmed and cut to the limits. A label alone
+-- sends itself, a prompt alone is its own label, and neither is an empty slot
+-- (no button).
+function Contracts.quick_slot(label: string, prompt: string): Quick
+	local l, p = trim(label), trim(prompt)
+	if l == "" then
+		l = p
+	end
+	if p == "" then
+		p = l
+	end
+	return { label = clip(l, Contracts.LIMIT.quick_label), prompt = clip(p, Contracts.LIMIT.quick_prompt) }
+end
+
+local function default_quick(): { Quick }
+	local out: { Quick } = {}
+	for _, slot in Contracts.QUICK do
+		table.insert(out, { label = slot.label, prompt = slot.prompt })
+	end
+	return out
+end
+
+-- The quick replies from `settings.quick` in `tern.kv` (both halves read it):
+-- LIMIT.quick slots of `{ label, prompt }`, each through quick_slot. Anything
+-- else, such as no value or 0.15's list of four texts, gives fresh defaults.
+function Contracts.read_quick(raw: any): { Quick }
+	if type(raw) ~= "table" then
+		return default_quick()
+	end
+	local out: { Quick } = {}
+	for i = 1, Contracts.LIMIT.quick do
+		local slot = raw[i]
+		if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
+			return default_quick()
+		end
+		table.insert(out, Contracts.quick_slot(slot.label, slot.prompt))
+	end
+	return out
+end
+
+-- Whether a slot shows a button.
+function Contracts.quick_used(slot: Quick?): boolean
+	return slot ~= nil and slot.prompt ~= ""
+end
 
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
@@ -395,8 +460,9 @@ export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, st
 
 -- Node paths ------------------------------------------------------------------
 
--- `cx:frame({ { "reveal", path, "nearest" } })` needs DOT paths of keyed
--- nodes; slash paths do nothing and still return success (wave 0). The keys:
+-- `cx:frame({ { "reveal", path, "nearest" | "start" } })` needs DOT paths of
+-- keyed nodes; slash paths do nothing and still return success (wave 0). Tern
+-- applies one reveal per frame (the roster sends them one per tick). The keys:
 -- main > app (class ar-app) > top | tabs | body > lanes > a | b > <lane> > body
 -- > a<pane>; the projects view: main > app > body > projects > p<i> > a<pane>.
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }

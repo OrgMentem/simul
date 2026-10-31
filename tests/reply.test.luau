@@ -1,6 +1,5 @@
 --!nonstrict
 -- Run with: luau tests/reply.test.luau
-local C = require("../lib/contracts")
 local Reply = require("../lib/reply")
 
 local failures = 0
@@ -70,81 +69,47 @@ do
 	check("cmd+x with no selection gives nothing", none == nil and nothing == nil)
 end
 
--- Escape, enter, the option chords and tab.
+-- Escape and enter.
 do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(5), 1000)
 	check("escape leaves", Reply.key(draft, { name = "escape" }) == "leave")
 	typed(draft, "ab")
 	check("enter types a newline", Reply.key(draft, { name = "enter" }) == nil and Reply.text(draft) == "ab\n")
-	Reply.key(draft, { name = "backspace" })
-	Reply.key(draft, { name = "backspace" })
-	Reply.key(draft, { name = "backspace" })
+end
 
-	check("alt+1 fills the first quick reply", Reply.key(draft, { name = "1", alt = true }) == "quick:1" and Reply.text(draft) == C.QUICK[1])
-	check("alt+3 replaces an unchanged quick reply", Reply.key(draft, { name = "3", alt = true }) == "quick:3" and Reply.text(draft) == C.QUICK[3])
-	check("the option character is accepted for alt+2", Reply.key(draft, { name = "unknown", text = "™" }) == "quick:2" and Reply.text(draft) == C.QUICK[2])
-	check("the option character is accepted for alt+4", Reply.key(draft, { name = "unknown", text = "¢" }) == "quick:4" and Reply.text(draft) == C.QUICK[4])
+-- ⌥1..⌥4 ask the block to send that quick reply at once; the typed text stays.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5), 1000)
+	typed(draft, "my own words")
+	local asked = {
+		Reply.key(draft, { name = "1", alt = true }) or "-",
+		Reply.key(draft, { name = "3", alt = true }) or "-",
+		Reply.key(draft, { name = "unknown", text = "™" }) or "-",
+		Reply.key(draft, { name = "unknown", text = "¢" }) or "-",
+	}
+	check("alt+1..4 and their option characters ask for that quick reply", table.concat(asked, ",") == "quick:1,quick:3,quick:2,quick:4", table.concat(asked, ","))
 	check("alt+5 is not a quick reply", Reply.key(draft, { name = "5", alt = true }) == nil)
+	check("asking for a quick reply leaves the typed text and makes no action", Reply.text(draft) == "my own words" and draft.state == "draft" and ui.counter == 1)
+	check("tab types nothing", Reply.key(draft, { name = "tab" }) == nil and Reply.key(draft, { name = "tab", shift = true }) == nil and Reply.text(draft) == "my own words")
 end
 
--- Quick replies never lose typed text.
+-- A quick reply's send: its prompt goes and the typed text stays in the editor.
 do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(5), 1000)
-	typed(draft, "please ")
-	Reply.key(draft, { name = "2", alt = true })
-	check("a quick reply inserts into typed text", Reply.text(draft) == "please " .. C.QUICK[2], Reply.text(draft))
-	Reply.key(draft, { name = "1", alt = true })
-	check("a second quick reply inserts too, since the draft is now typed text", Reply.text(draft) == "please " .. C.QUICK[2] .. C.QUICK[1], Reply.text(draft))
-
-	local mid = Reply.draft(ui, agent(6), 1000)
-	typed(mid, "ac")
-	Reply.key(mid, { name = "left" })
-	Reply.quick(mid, "b")
-	check("a quick reply inserts at the caret", Reply.text(mid) == "abc", Reply.text(mid))
-
-	local own = Reply.draft(ui, agent(7), 1000)
-	Reply.quick(own, "first", { "first", "second" })
-	Reply.quick(own, "second", { "first", "second" })
-	check("a quick reply replaces an unchanged quick reply from the caller's list", Reply.text(own) == "second", Reply.text(own))
-	check("the caller's quick replies are used", Reply.key(own, { name = "1", alt = true }, { "first", "second" }) == "quick:1" and Reply.text(own) == "first", Reply.text(own))
-	check("a quick reply the caller does not have gives nothing", Reply.key(own, { name = "3", alt = true }, { "first", "second" }) == nil and Reply.text(own) == "first")
-
-	-- Typing after a quick reply keeps both.
-	local after = Reply.draft(ui, agent(8), 1000)
-	Reply.key(after, { name = "1", alt = true })
-	typed(after, "!")
-	Reply.key(after, { name = "2", alt = true })
-	check("typing after a quick reply keeps the quick reply", Reply.text(after) == C.QUICK[1] .. "!" .. C.QUICK[2], Reply.text(after))
-end
-
--- Tab cycles only an empty draft or an unchanged quick reply.
-do
-	local ui = new_ui()
-	local draft = Reply.draft(ui, agent(5), 1000)
-	check("tab on an empty draft gives the first quick reply", Reply.key(draft, { name = "tab" }) == "cycle:+1" and Reply.text(draft) == C.QUICK[1])
-	Reply.key(draft, { name = "tab" })
-	check("tab goes to the next", Reply.text(draft) == C.QUICK[2])
-	check("shift+tab goes back", Reply.key(draft, { name = "tab", shift = true }) == "cycle:-1" and Reply.text(draft) == C.QUICK[1])
-	Reply.key(draft, { name = "tab", shift = true })
-	check("shift+tab wraps to the last", Reply.text(draft) == C.QUICK[#C.QUICK], Reply.text(draft))
-	Reply.key(draft, { name = "tab" })
-	check("tab wraps to the first", Reply.text(draft) == C.QUICK[1])
+	typed(draft, "half a thought")
+	local action = Reply.action(ui, draft, 3, 2000, ".")
+	check("a quick send carries its prompt, not the typed text", action ~= nil and action.payload.text == "." and draft.sent_text == "." and draft.state == "sending")
+	check("no second send while one is on its way", Reply.action(ui, draft, 3, 2001, "yes") == nil and ui.counter == 2)
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 2002 })
+	check("sent keeps the typed text and remembers the prompt", Reply.text(draft) == "half a thought" and draft.state == "sent" and draft.last_sent == ".")
+	check("the typed text is not taken for a resend of the prompt", not Reply.duplicate(draft))
 
 	local empty = Reply.draft(ui, agent(6), 1000)
-	check("shift+tab on an empty draft gives the last quick reply", Reply.key(empty, { name = "tab", shift = true }) == "cycle:-1" and Reply.text(empty) == C.QUICK[#C.QUICK])
-
-	local typed_draft = Reply.draft(ui, agent(7), 1000)
-	typed(typed_draft, "my own words")
-	check("tab leaves typed text alone", Reply.key(typed_draft, { name = "tab" }) == nil and Reply.text(typed_draft) == "my own words")
-	check("shift+tab leaves typed text alone", Reply.key(typed_draft, { name = "tab", shift = true }) == nil and Reply.text(typed_draft) == "my own words")
-
-	local edited = Reply.draft(ui, agent(8), 1000)
-	Reply.key(edited, { name = "tab" })
-	typed(edited, "!")
-	Reply.key(edited, { name = "tab" })
-	check("tab leaves an edited quick reply alone", Reply.text(edited) == C.QUICK[1] .. "!", Reply.text(edited))
+	check("a quick send needs no typed text", Reply.action(ui, empty, 3, 2003, "yes") ~= nil)
+	check("a blank prompt sends nothing", Reply.action(ui, Reply.draft(ui, agent(7), 1000), 3, 2004, "  ") == nil)
 end
 
 -- Moves and edits keep the text.

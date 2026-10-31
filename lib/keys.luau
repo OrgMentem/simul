@@ -14,7 +14,8 @@
 --   always · card (a card is selected) · open (a card is open) · needs (a
 --   needs-you card) · can-send (the selected agent takes a reply: not working,
 --   not waiting_input, not exited) · draft (the draft has text) · working ·
---   parked · outdated (an agent runs an older omp) · sheet:<kind>
+--   parked · outdated (an agent runs an older omp) · sheet:<kind> ·
+--   sheet:settings-field (a quick reply of the settings sheet is being edited)
 
 export type Key = {
 	scope: string,
@@ -47,7 +48,7 @@ local KEYS: { Key } = {
 	{ scope = "agents", keys = { "j", "k" }, label = "card (also ↑ ↓)", when = "always" },
 	{ scope = "agents", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
 	{ scope = "agents", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
-	{ scope = "agents", keys = { "⌥", "1–4" }, label = "quick reply into the editor", when = "can-send" },
+	{ scope = "agents", keys = { "⌥", "1–4" }, label = "send a quick reply", when = "can-send" },
 	{ scope = "agents", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
 	{ scope = "agents", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
 	{ scope = "agents", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
@@ -63,14 +64,14 @@ local KEYS: { Key } = {
 
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
-	{ scope = "editor", keys = { "⌥", "1–4" }, label = "quick reply", when = "always" },
-	{ scope = "editor", keys = { "⇥" }, label = "next quick reply (⇧⇥ back)", when = "always" },
+	{ scope = "editor", keys = { "⌥", "1–4" }, label = "send a quick reply; the draft stays", when = "always" },
 	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "always" },
 
 	-- Sheets.
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⏎" }, label = "change it", act = "sheet-change", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "⇥" }, label = "button text or prompt", when = "sheet:settings-field" },
 	{ scope = "keys sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:keys" },
 	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "cancel or confirm (starts on cancel)", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },

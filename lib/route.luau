@@ -25,7 +25,8 @@ export type Form = { path: any, prompt: any }
 -- block and lib/v_sheets.luau read and write them through `Route.extra`.
 --   field     the text field with the focus: "quick" (settings), "path" or
 --             "prompt" (new agent); nil: no field (the rows have the cursor)
---   edit      the buffer of the quick reply being edited
+--   edit      the quick reply being edited: buffers `label` and `prompt`
+--   part      which of them has the focus: "label" or "prompt"
 --   form      the new-agent sheet's fields
 --   identity  what the block saw of the agent a confirmation names
 --   title     that agent's title (a fallback when it has left the list)
@@ -36,6 +37,7 @@ export type Target = { pane: number, identity: C.Identity, title: string, projec
 export type Extra = {
 	field: string?,
 	edit: any?,
+	part: string?,
 	form: Form?,
 	identity: C.Identity?,
 	title: string?,
@@ -214,6 +216,8 @@ function Route.holds(state: State, when: string?): boolean
 	end
 	if kind == "confirm" then
 		return CONFIRM[state.sheet] == true
+	elseif kind == "settings-field" then
+		return state.sheet == "settings" and state.field ~= nil
 	end
 	return kind == state.sheet
 end
@@ -345,6 +349,10 @@ local function sheet_key(state: State, key: any): Command?
 		end
 	elseif kind == "settings" then
 		if state.field ~= nil then
+			-- A quick reply's two fields: ⇥ goes between the button text and the prompt.
+			if is_plain and name == "tab" then
+				return { act = "sheet-field", n = if key.shift == true then -1 else 1 }
+			end
 			if editor_owns(key) then
 				return { act = "field-key", key = key }
 			end
@@ -467,6 +475,35 @@ function Route.key(state: State, key: any): Command?
 		return nil
 	end
 	return view_key(state, key)
+end
+
+-- Taps ------------------------------------------------------------------------------
+
+-- How long after a tap opened a card a second tap still belongs to it (ms), so
+-- a double tap on an inactive card jumps to its agent (macOS waits 500 ms for
+-- a double click by default, iOS about 300 ms).
+Route.DOUBLE_MS = 450
+
+-- The card a tap just opened (or jumped from: `jumped`), and when (`tern.now()`).
+export type Tap = { pane: number, at: number, jumped: boolean? }
+
+-- The pane a click jumps to as the second tap of a double tap, or nil. The
+-- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it
+-- to the top), so the second tap lands on whatever slid under the finger:
+-- another card's tap area, or a button or field of the opened card. Both
+-- count, so a double tap never presses a button that moved there.
+function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
+	if tap == nil or now - tap.at > Route.DOUBLE_MS then
+		return nil
+	end
+	if act == "card" then
+		return tap.pane
+	end
+	-- Acts on one agent carry its pane first: `dismiss=7`, `quick=7:2`.
+	if tonumber(string.match(value or "", "^(%d+)")) == tap.pane then
+		return tap.pane
+	end
+	return nil
 end
 
 -- Sheets ----------------------------------------------------------------------------

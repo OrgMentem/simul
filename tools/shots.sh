@@ -42,6 +42,12 @@ shot keys-sheet
 t key escape
 t key ,
 shot settings-sheet
+# Quick reply 2 (row 7): its button text and its prompt, the prompt focused.
+for _ in 1 2 3 4 5 6; do t key down; done
+t key enter
+t key tab
+shot settings-quick
+t key escape
 t key escape
 sleep 1.5
 t key r
@@ -95,7 +101,11 @@ shot projects-760
 # --- 390 x 844: the phone layout (desktop renderer; real touch is untested) -----
 t size 390 844
 t key 1
+t key escape
 shot phone-needs
+# A tap opens the head card with its top at the top of the lane.
+t click '.ar-lane.is-needs .ar-card-main'
+shot phone-open
 t click '.ar-tab.is-working'
 shot phone-working
 t key 2
@@ -114,7 +124,7 @@ scenario busy6
 t key 1
 t click '.ar-count.is-needs'
 # The click must land before esc closes the card it opens; a click on an open
-# card's header would fold it again.
+# card's header would jump to its agent.
 sleep 1
 t key escape
 shot phone-side-needs

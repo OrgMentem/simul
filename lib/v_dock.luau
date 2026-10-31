@@ -73,7 +73,7 @@ local function summary(ctx: C.ViewCtx, agent: C.Agent?, notice: string?): any
 	if text ~= nil then
 		table.insert(parts, U.text("ar-faint ar-dock-sep", "·"))
 		local class = "ar-dock-cache"
-		-- The shared rule (amber, red in the last quarter) is for a needs-you
+		-- The shared rule (warning colour, red in the last quarter) is for a needs-you
 		-- agent only; any other lane shows the muted text.
 		if agent.lane == "needs" then
 			class ..= " is-needs"

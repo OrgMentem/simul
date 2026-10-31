@@ -1,14 +1,10 @@
 --!strict
 -- Drafts and the reply editor, block side. One draft per agent in the roster's
--- UI state (lib/contracts.luau `Draft`), edited with lib/textedit.luau. A quick
--- reply only fills the draft; only ⌘⏎ (or the send button) makes a send
--- action. Typed text is never lost: a quick reply or ⇥ replaces the draft only
--- when it is empty or still holds an unchanged quick reply, and a failed send
+-- UI state (lib/contracts.luau `Draft`), edited with lib/textedit.luau. Only
+-- ⌘⏎ (or the send button) sends the typed text. A quick reply button (or
+-- ⌥1..⌥4) sends its own prompt at once through the same draft: the send
+-- takes the draft's place in flight, and the typed text stays. A failed send
 -- keeps the text.
---
--- The quick replies come from the caller (settings.quick; Contracts.QUICK when
--- a caller passes none) as the optional `quick_texts` argument of `quick` and
--- `key`.
 
 local C = require("./contracts")
 local TextEdit = require("./textedit")
@@ -35,25 +31,8 @@ end
 -- ⌥1..⌥4 type these characters on a Mac layout when Tern sends them as text.
 local OPTION_DIGIT: { [string]: number } = { ["¡"] = 1, ["™"] = 2, ["£"] = 3, ["¢"] = 4 }
 
-local function texts_of(quick_texts: { string }?): { string }
-	return quick_texts or C.QUICK
-end
-
 local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
-end
-
-local function index_of(texts: { string }, text: string): number?
-	for i, value in texts do
-		if value == text then return i end
-	end
-	return nil
-end
-
--- A quick reply may replace the draft when nothing typed would be lost.
-local function replaceable(draft: C.Draft, texts: { string }): boolean
-	local text = draft.buf.text
-	return text == "" or index_of(texts, text) ~= nil
 end
 
 -- A change of the text after a failed or finished send makes it a plain draft again.
@@ -87,30 +66,6 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	return draft
 end
 
--- Fills the draft with a quick reply; the editor shows it (Mac and phone).
-function Reply.quick(draft: C.Draft, text: string, quick_texts: { string }?)
-	local texts = texts_of(quick_texts)
-	if replaceable(draft, texts) then
-		TextEdit.set(draft.buf, text)
-		draft.quick_i = index_of(texts, text)
-	else
-		TextEdit.insert(draft.buf, text)
-		draft.quick_i = nil
-	end
-	touched(draft)
-end
-
-local function cycle(draft: C.Draft, step: number, texts: { string }): string?
-	if #texts == 0 or not replaceable(draft, texts) then return nil end
-	local current = if draft.buf.text == "" then 0 else (index_of(texts, draft.buf.text) or 0)
-	local next_i = (current - 1 + step) % #texts + 1
-	if current == 0 and step < 0 then next_i = #texts end
-	TextEdit.set(draft.buf, texts[next_i])
-	draft.quick_i = next_i
-	touched(draft)
-	return if step > 0 then "cycle:+1" else "cycle:-1"
-end
-
 -- The quick reply number a key asks for (⌥1..⌥4), or nil.
 local function quick_number(key: any): number?
 	local text = key.text
@@ -122,11 +77,10 @@ local function quick_number(key: any): number?
 	return nil
 end
 
--- An editor key. Returns "send", "leave", "quick:<n>" (⌥1..⌥4), "cycle:+1",
--- "cycle:-1", "cut" (⌘X; the second value is the cut text, for the clipboard),
--- or nil when the editor handled the key itself.
-function Reply.key(draft: C.Draft, key: any, quick_texts: { string }?): (string?, string?)
-	local texts = texts_of(quick_texts)
+-- An editor key. Returns "send", "leave", "quick:<n>" (⌥1..⌥4: the block
+-- sends that quick reply and the draft stays), "cut" (⌘X; the second value is
+-- the cut text, for the clipboard), or nil when the editor handled the key itself.
+function Reply.key(draft: C.Draft, key: any): (string?, string?)
 	local name = key.name
 	if name == "enter" and key.meta then
 		return (if blank(draft.buf.text) then nil else "send"), nil
@@ -135,14 +89,7 @@ function Reply.key(draft: C.Draft, key: any, quick_texts: { string }?): (string?
 
 	local n = quick_number(key)
 	if n then
-		local text = texts[n]
-		if text == nil then return nil, nil end
-		Reply.quick(draft, text, texts)
 		return "quick:" .. n, nil
-	end
-
-	if name == "tab" and not key.meta and not key.alt and not key.ctrl then
-		return cycle(draft, if key.shift then -1 else 1, texts), nil
 	end
 
 	if name == "enter" and not key.ctrl and not key.alt then
@@ -165,20 +112,21 @@ function Reply.text(draft: C.Draft): string
 end
 
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
--- advances); nil for an empty draft or one already sending.
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number): C.Action?
-	local text = draft.buf.text
-	if blank(text) or IN_FLIGHT[draft.state] then return nil end
+-- advances); nil for an empty text or a draft already sending. `text` sends a
+-- quick reply's prompt instead of the typed text, which stays in the editor.
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?): C.Action?
+	local sent = text or draft.buf.text
+	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
-	draft.id, draft.state, draft.detail, draft.sent_text = id, "sending", nil, text
+	draft.id, draft.state, draft.detail, draft.sent_text = id, "sending", nil, sent
 	return {
 		id = id,
 		gen = ui.gen,
 		act = "send",
 		pane = draft.pane,
 		identity = draft.identity,
-		payload = { text = text, draft = id },
+		payload = { text = sent, draft = id },
 		at = now,
 	}
 end
@@ -196,7 +144,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		local sent = draft.sent_text or ack.text or draft.buf.text
 		-- Text typed while the send was in flight stays.
 		if draft.buf.text == sent then TextEdit.set(draft.buf, "") end
-		draft.last_sent, draft.state, draft.detail, draft.quick_i = sent, "sent", nil, nil
+		draft.last_sent, draft.state, draft.detail = sent, "sent", nil
 	elseif status == "not_delivered" then
 		draft.state = status
 		draft.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"

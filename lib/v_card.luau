@@ -4,26 +4,30 @@
 -- (this signature is the contract between those two slices).
 --
 -- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
--- are keyed `main` (the one click area, act `card=<pane>`), `body` (the open
--- text), `quick`, `reply` > `editor`, `actions` and `clock`; the form follows
+-- are keyed `main` (the header), `body` (the open card's text, its height
+-- clamped in CSS so it scrolls on its own), `quick`, `reply` > `editor`,
+-- `actions` and `clock`. `main` and `body` are the card's tap area (act
+-- `card=<pane>`): a tap on an inactive card opens it, a tap on the open one
+-- (or a double tap) jumps to the agent; the buttons inside keep their own acts.
+-- The title is the omp session title as omp names it. The form follows
 -- `agent.lane`:
---   needs   the reason (U.reason, the amber glyph), title, tag and project,
---           the age, the need sentence or the last message (with neither, the
---           current to-do), the cache clock along the bottom edge while the
---           cache is not cold. A dialog shows its
---           question and options as plain text, `answer in its pane`, and jump
---           as the main action: the roster never sends to it. Open (full form,
+--   needs   the reason (U.reason, the warning glyph), the title and the
+--           dismiss icon (top right), the project, the age, the need sentence
+--           or the last message (with neither, the current to-do), the cache
+--           clock along the bottom edge while the cache is not cold. A dialog
+--           shows its question and options as plain text and `answer in its
+--           pane`: the roster never sends to it. Open (full form,
 --           `ctx.ui.open == agent.pane`): the whole message as Markdown from
---           `ctx.detail`, the quick replies and the reply editor when
---           Model.can_send, jump and dismiss.
---   working blue lamp, title, project, the time, the current step, the meter
+--           `ctx.detail`, then the quick replies and the reply editor when
+--           Model.can_send.
+--   working lamp, title, project, the time, the current step, the meter
 --           with `phase i of n · done/total`, the context chip. A loop holder
 --           names its partner and the handoffs; the waiter names the partner it
---           waits on. Open: the whole to-do list, the last tool calls,
---           interrupt, close and jump.
+--           waits on. Open: the whole to-do list and the last tool calls,
+--           interrupt and close.
 --   idle    one line: the project dot, the title, the age. Open: where it runs,
 --           its last message, the reply area, restart review when its omp is
---           old, jump and close.
+--           old, close.
 --   fleet   parked (bring back) and exited (close).
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
@@ -92,7 +96,7 @@ local function is_dialog(agent: C.Agent): boolean
 	return agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog")
 end
 
--- The reason chip. A loop's ⇄ is not amber (amber is for needs-you reasons):
+-- The reason chip. A loop's ⇄ is not in the warning colour (that is for needs-you reasons):
 -- the loop kinds get their own chip, which CSS draws muted.
 local function reason_node(agent: C.Agent): any?
 	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
@@ -122,19 +126,26 @@ local function title_node(agent: C.Agent): any
 	return U.text("ar-card-title", agent.title, "title")
 end
 
-local function head_row(lead: any?, agent: C.Agent, mark: any?): any
+-- The header row: an optional lead (lamp), the title, the draft mark and an
+-- optional tail at the top right (the dismiss icon).
+local function head_row(lead: any?, agent: C.Agent, mark: any?, tail: any?): any
 	local kids: { any } = {}
 	if lead ~= nil then
 		table.insert(kids, lead)
 	end
 	table.insert(kids, title_node(agent))
-	if agent.tag ~= nil and agent.tag ~= "" then
-		table.insert(kids, U.chip(agent.tag, nil, "tag"))
-	end
 	if mark ~= nil then
 		table.insert(kids, mark)
 	end
+	if tail ~= nil then
+		table.insert(kids, tail)
+	end
 	return U.div("ar-card-head", kids, "head")
+end
+
+-- The dismiss icon at a needs-you card's top right; `x` does the same.
+local function dismiss_icon(agent: C.Agent): any
+	return U.ibutton("dismiss", "x", "dismiss", "dismiss=" .. agent.pane, "ar-card-x")
 end
 
 local function project_node(agent: C.Agent): any?
@@ -144,13 +155,29 @@ local function project_node(agent: C.Agent): any?
 	return U.text("ar-card-project", agent.project, "project")
 end
 
--- The main click area: the whole header of the card.
-local function main_button(agent: C.Agent, class: string, kids: { any }): any
-	return U.el("button", {
-		key = "main",
-		class = "ar-card-main " .. class,
+-- The card's tap area: the header (`main`) and the open card's text (`body`)
+-- share the act `card=<pane>`. The buttons, links and fields inside keep
+-- their own: Tern gives a click to the innermost element with an act.
+local function tap_area(tag: string, agent: C.Agent, key: string, class: string, kids: { any }): any
+	return U.el(tag, {
+		key = key,
+		class = class,
 		actions = { click = "card=" .. agent.pane },
 	}, kids)
+end
+
+-- The header is a button: Tern sends both clicks of a mouse double click on
+-- a button, which a double tap needs (Route.second_tap).
+local function main_area(agent: C.Agent, class: string, kids: { any }): any
+	return tap_area("button", agent, "main", "ar-card-main " .. class, kids)
+end
+
+-- The open card's text, its height clamped (cards.css) so it scrolls on its
+-- own. A div, so a drag selects its text and a touch drag scrolls it; a mouse
+-- double click there selects a word and sends one click (a touch double tap
+-- sends two).
+local function body_area(agent: C.Agent, kids: { any }): any
+	return tap_area("div", agent, "body", "ar-card-body", kids)
 end
 
 -- The open card's text ---------------------------------------------------------
@@ -264,19 +291,23 @@ local function state_node(draft: C.Draft): any?
 	return U.text("ar-draft-state " .. tone, label or "not sent", "state")
 end
 
-local function quick_row(agent: C.Agent, quick: { string }): any?
+-- The quick reply buttons: one per used slot, its label shown, its prompt
+-- sent at once (act `quick=<pane>:<slot>`); ⌥<slot> sends it from the keys.
+local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
 	local chips: { any } = {}
-	for n, text in quick do
+	for n, slot in quick do
 		if n > C.LIMIT.quick then
 			break
 		end
-		local row: Keys.Key = { scope = "agents", keys = { "⌥", tostring(n) }, label = "quick reply " .. n }
-		table.insert(chips, U.el("button", {
-			key = "q" .. n,
-			class = "ar-quick",
-			title = "quick reply " .. n,
-			actions = { click = string.format("quick=%d:%d", agent.pane, n) },
-		}, { U.keycap(row), U.text("ar-quick-l", text) }))
+		if C.quick_used(slot) then
+			local row: Keys.Key = { scope = "agents", keys = { "⌥", tostring(n) }, label = "quick reply " .. n }
+			table.insert(chips, U.el("button", {
+				key = "q" .. n,
+				class = "ar-quick",
+				title = "sends: " .. slot.prompt,
+				actions = { click = string.format("quick=%d:%d", agent.pane, n) },
+			}, { U.keycap(row), U.text("ar-quick-l", slot.label) }))
+		end
 	end
 	if #chips == 0 then
 		return nil
@@ -326,11 +357,16 @@ local function actions_row(kids: { any }): any?
 	return U.div("ar-card-actions", kids, "actions")
 end
 
-local function jump_button(agent: C.Agent, primary: boolean, caps: boolean): any
-	return U.button("jump", "jump", "jump=" .. agent.pane, {
-		class = if primary then "is-primary" else nil,
-		caps = if caps then Card.key("jump", "agents") else nil,
-	})
+-- The quick replies and the reply editor of an open card that takes a reply.
+local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
+	if not Model.can_send(agent) then
+		return
+	end
+	local quick = quick_row(agent, ctx.settings.quick)
+	if quick ~= nil then
+		table.insert(out, quick)
+	end
+	table.insert(out, reply_area(ctx, agent))
 end
 
 local function close_button(agent: C.Agent, caps: boolean): any
@@ -342,11 +378,11 @@ end
 
 -- The forms ------------------------------------------------------------------------
 
-local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, hot: boolean): { any }
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
 	local main_kids: { any } = {
-		head_row(nil, agent, draft_mark(ctx, agent)),
+		head_row(nil, agent, draft_mark(ctx, agent), dismiss_icon(agent)),
 		joined(
 			"ar-card-meta",
 			"meta",
@@ -384,23 +420,14 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 		end
 	end
 	-- Open order, as on the idle card: header, need sentence, the whole
-	-- message, then the answer area and the buttons along the bottom. Only the
-	-- child order matters to the paths: every node keeps its key.
-	local out: { any } = { main_button(agent, "is-needs", main_kids) }
+	-- message, then the quick replies and the reply field. Only the child
+	-- order matters to the paths: every node keeps its key.
+	local out: { any } = { main_area(agent, "is-needs", main_kids) }
 	if #body > 0 then
-		table.insert(out, U.div("ar-card-body", body, "body"))
+		table.insert(out, body_area(agent, body))
 	end
-	if open and Model.can_send(agent) then
-		local quick = quick_row(agent, ctx.settings.quick)
-		if quick ~= nil then
-			table.insert(out, quick)
-		end
-		table.insert(out, reply_area(ctx, agent))
-	end
-	if not compact and (open or dialog) then
-		local buttons: { any } = { jump_button(agent, dialog, hot) }
-		table.insert(buttons, U.button("dismiss", "dismiss", "dismiss=" .. agent.pane, { caps = if hot then Card.key("dismiss", "agents") else nil }))
-		table.insert(out, actions_row(buttons))
+	if open then
+		answer_area(ctx, agent, out)
 	end
 	-- A cold cache has nothing left to save: the card has no clock then.
 	local clock = U.clock(agent.cache, ctx.now)
@@ -432,7 +459,7 @@ local function progress_line(progress: C.Progress): string
 	return counts
 end
 
-local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, hot: boolean, role: string?): { any }
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, role: string?): { any }
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
 	-- The tail of a loop pair: its state and that it waits on the holder above.
 	local tail = role == "tail"
@@ -443,10 +470,9 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
 	}
 	if tail then
-		local out: { any } = { main_button(agent, "is-working", main_kids) }
+		local out: { any } = { main_area(agent, "is-working", main_kids) }
 		if open and not compact then
-			local buttons: { any } = { close_button(agent, true), jump_button(agent, false, true) }
-			table.insert(out, actions_row(buttons))
+			table.insert(out, actions_row({ close_button(agent, true) }))
 		end
 		return out
 	end
@@ -469,23 +495,26 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 	if context ~= nil then
 		table.insert(main_kids, U.div("ar-card-chips", { context }, "chips"))
 	end
-	local out: { any } = { main_button(agent, "is-working", main_kids) }
+	local out: { any } = { main_area(agent, "is-working", main_kids) }
 	if open and not compact then
 		local detail = ctx.detail
+		local body: { any } = {}
 		if detail ~= nil and detail.pane == agent.pane then
 			if detail.tasks ~= nil and #detail.tasks > 0 then
-				table.insert(out, todo_nodes(detail.tasks))
+				table.insert(body, todo_nodes(detail.tasks))
 			end
 			if detail.tools ~= nil and #detail.tools > 0 then
-				table.insert(out, tool_nodes(detail.tools))
+				table.insert(body, tool_nodes(detail.tools))
 			end
+		end
+		if #body > 0 then
+			table.insert(out, body_area(agent, body))
 		end
 		local buttons: { any } = {}
 		if agent.state == "working" then
 			table.insert(buttons, U.button("interrupt", "interrupt", "sheet-interrupt=" .. agent.pane, { caps = Card.key("sheet-interrupt", "agents") }))
 		end
 		table.insert(buttons, close_button(agent, true))
-		table.insert(buttons, jump_button(agent, false, true))
 		table.insert(out, actions_row(buttons))
 	end
 	return out
@@ -501,7 +530,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		table.insert(row, mark)
 	end
 	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
-	local out: { any } = { main_button(agent, "is-row", row) }
+	local out: { any } = { main_area(agent, "is-row", row) }
 	if open and not compact then
 		local body: { any } = {
 			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
@@ -509,19 +538,12 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		for _, node in open_text(ctx, agent) do
 			table.insert(body, node)
 		end
-		table.insert(out, U.div("ar-card-body", body, "body"))
-		if Model.can_send(agent) then
-			local quick = quick_row(agent, ctx.settings.quick)
-			if quick ~= nil then
-				table.insert(out, quick)
-			end
-			table.insert(out, reply_area(ctx, agent))
-		end
+		table.insert(out, body_area(agent, body))
+		answer_area(ctx, agent, out)
 		local buttons: { any } = {}
 		if agent.omp ~= nil and agent.omp.outdated then
 			table.insert(buttons, U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "agents") }))
 		end
-		table.insert(buttons, jump_button(agent, false, true))
 		table.insert(buttons, close_button(agent, true))
 		table.insert(out, actions_row(buttons))
 	end
@@ -542,7 +564,7 @@ local function fleet_card(agent: C.Agent, hot: boolean): { any }
 	local button = if parked
 		then U.button("unpark", "bring back", "unpark=" .. agent.pane, { caps = if hot then Card.key("unpark", "agents") else nil })
 		else close_button(agent, hot)
-	return { main_button(agent, "is-row", row), actions_row({ button }) }
+	return { main_area(agent, "is-row", row), actions_row({ button }) }
 end
 
 -- One card. `form` "compact" never opens, never shows a reply area or to-dos
@@ -566,9 +588,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?):
 	local hot = open or cursor
 	local kids: { any }
 	if agent.lane == "needs" then
-		kids = needs_card(ctx, agent, compact, open, hot)
+		kids = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
-		kids = working_card(ctx, agent, compact, open, hot, role)
+		kids = working_card(ctx, agent, compact, open, role)
 	elseif agent.lane == "idle" then
 		kids = idle_card(ctx, agent, compact, open)
 	else

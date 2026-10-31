@@ -80,7 +80,6 @@ end
 do
 	local raw: any = clone(sample.list)
 	for _, a in raw.agents do
-		a.icon = NULL
 		a.text = NULL
 		a.reason = NULL
 		a.dialog = NULL
@@ -93,7 +92,6 @@ do
 		a.queue = NULL
 		a.session = NULL
 		a.model = NULL
-		a.tag = NULL
 		a.seen = NULL
 	end
 	raw.facts.error = NULL
@@ -188,8 +186,6 @@ do
 		loop = { partner = 1, partner_title = "t" },
 		omp = { version = "1" },
 		queue = NULL,
-		icon = 5,
-		tag = false,
 		seen = "yes",
 	}
 	raw.agents = { bad }
@@ -200,7 +196,7 @@ do
 		check(
 			"read: invalid optional fields are dropped",
 			a.reason == nil and a.cache == nil and a.context == nil and a.progress == nil and a.tool == nil and a.loop == nil
-				and a.omp == nil and a.queue == nil and a.icon == nil and a.tag == nil and a.seen == false
+				and a.omp == nil and a.queue == nil and a.seen == false
 		)
 		check("read: a dialog keeps only its string options", a.dialog ~= nil and #a.dialog.options == 2 and a.dialog.options[2] == "no")
 	end
@@ -511,6 +507,29 @@ do
 	check("can_send: a finished turn in the queue takes a reply", Model.can_send(queued))
 	local member = agent(3, "working", "idle", NOW, { loop = { partner = 4, partner_title = "x", holds = false, handoffs_hour = 2 } })
 	check("can_send: an idle loop member in the working lane has no editor", not Model.can_send(member))
+end
+
+-- The quick reply slots in the settings (Contracts.read_quick, quick_slot).
+do
+	local function shown(slots: { C.Quick }): string
+		local parts = {}
+		for _, slot in slots do
+			table.insert(parts, slot.label .. "=" .. slot.prompt)
+		end
+		return table.concat(parts, "|")
+	end
+	local defaults = C.read_quick(nil)
+	check("quick: no value gives yes, continue (a lone period) and explain", shown(defaults) == "yes=yes|continue=.|explain=/btw give a concise plain language explanation|=", shown(defaults))
+	check("quick: 0.15's four texts give the defaults", shown(C.read_quick({ "continue", "yes, go ahead", "explain more", "stop here" })) == shown(defaults))
+	check("quick: a slot that is not a label and a prompt gives the defaults", shown(C.read_quick({ { label = "a", prompt = "b" }, { label = "c" }, {}, {} })) == shown(defaults))
+	defaults[1].label = "changed"
+	check("quick: every read gives fresh tables", C.read_quick(nil)[1].label == "yes")
+	check("quick: a label alone sends itself, a prompt alone labels itself", shown({ C.quick_slot(" ok ", ""), C.quick_slot("", " go on ") }) == "ok=ok|go on=go on")
+	check("quick: two empty fields make an empty slot, which shows no button", shown({ C.quick_slot(" ", "\n") }) == "=" and not C.quick_used(C.quick_slot("", "")) and C.quick_used(C.quick_slot("", ".")))
+	local long = C.quick_slot(string.rep("é", 40), string.rep("x", 300))
+	check("quick: label and prompt are cut to their limits", utf8.len(long.label) == C.LIMIT.quick_label and #long.prompt == C.LIMIT.quick_prompt)
+	local slots = C.read_quick({ { label = "ok", prompt = "ok" }, { label = "", prompt = "" }, { label = "go", prompt = "go on" }, { label = " ", prompt = "." } })
+	check("quick: four valid slots are read as typed, each through quick_slot", shown(slots) == "ok=ok|=|go=go on|.=.", shown(slots))
 end
 
 if failures > 0 then

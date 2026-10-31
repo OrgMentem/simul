@@ -45,8 +45,6 @@ type Derived = {
 	facts: C.TurnFacts?,
 	stamp: number, -- the build that last used it
 	title: string,
-	icon: string?,
-	tag: string?,
 	project_cut: string,
 	text: string?,
 	need: string?,
@@ -57,13 +55,6 @@ type Derived = {
 
 local memo: { [number]: Derived } = {}
 local builds = 0
-
--- Splits an omp session title into its icon glyph, its lowercase tag and the
--- rest: "<icon> LEDGER: Review inbox" -> icon, "ledger", "Review inbox".
-function WModel.split_title(title: string): (string?, string?, string)
-	local icon, tag, rest = radar.title_parts(title)
-	return icon, if tag ~= nil then string.lower(tag) else nil, rest
-end
 
 local function clip_opt(text: string?, max: number): string?
 	if text == nil then
@@ -104,7 +95,8 @@ local function of_spell(agent: radar.Agent, facts: C.TurnFacts?): boolean
 end
 
 local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
-	local icon, tag, title = WModel.split_title(agent.name)
+	-- The card shows the session title as omp names it, icon and tag included.
+	local title = agent.name
 	local text: string? = nil
 	local message = agent.last_message
 	-- The turn's own text from the transcript comes first: Tern's last message
@@ -149,8 +141,6 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		facts = facts,
 		stamp = builds,
 		title = radar.clip(title, LIMIT.title),
-		icon = icon,
-		tag = tag,
 		project_cut = radar.clip(agent.project, LIMIT.project),
 		text = text,
 		need = need,
@@ -370,8 +360,6 @@ function WModel.build(input: Input): C.List
 			state = state_of(agent.state),
 			since = agent.since,
 			title = d.title,
-			icon = d.icon,
-			tag = d.tag,
 			project = d.project_cut,
 			cwd = agent.cwd,
 			session = agent.session,
@@ -478,7 +466,7 @@ function WModel.key(list: C.List): string
 	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
 	for _, agent in list.agents do
 		local parts: { string } = {
-			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title, field(agent.icon), field(agent.tag),
+			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",

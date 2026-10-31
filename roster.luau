@@ -61,7 +61,9 @@ local FINAL: { [string]: boolean } = {
 -- Acts that keep a focused editor: a click on anything else leaves it first.
 local KEEPS_EDITOR: { [string]: boolean } = { send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true }
 
-type Frame = { reveals: { string }, focus: string? }
+-- Reveals scroll a node into its scroller: "nearest" (as little as needed) or
+-- "start" (its top to the scroller's top, for a tapped card).
+type Frame = { reveals: { { path: string, align: string } }, focus: string? }
 
 type Roster = {
 	cx: BlockCx,
@@ -85,6 +87,7 @@ type Roster = {
 	frame: Frame,
 	frame_timer: any,
 	armed: { [number]: string }, -- pane -> the text whose resend was warned about
+	tap: Route.Tap?, -- the card a tap just opened: a second tap within Route.DOUBLE_MS jumps
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 }
@@ -126,19 +129,6 @@ end
 
 local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
-end
-
-local function trim(text: string): string
-	return string.match(text, "^%s*(.-)%s*$") :: string
-end
-
--- Cuts `text` to `max` characters.
-local function clip(text: string, max: number): string
-	local count = utf8.len(text)
-	if count ~= nil and count > max then
-		return string.sub(text, 1, (utf8.offset(text, max + 1) or (#text + 1)) - 1)
-	end
-	return text
 end
 
 local function notice(roster: Roster, text: string)
@@ -227,47 +217,36 @@ end
 -- Settings ---------------------------------------------------------------------------------
 
 -- The settings value from `tern.kv`: the booleans through radar.settings, and
--- the four quick replies from the raw value (each cut to LIMIT.quick_text; a
--- blank or missing one falls back to its default).
+-- the quick reply slots through Contracts.read_quick.
 local function read_settings(raw: any): C.Settings
 	local base = radar.settings(raw)
-	local given: any = if type(raw) == "table" and type(raw.quick) == "table" then raw.quick else nil
-	local quick: { string } = {}
-	for i = 1, C.LIMIT.quick do
-		local value: any = if given ~= nil then given[i] else nil
-		if type(value) == "string" and not blank(value) then
-			quick[i] = clip(value, C.LIMIT.quick_text)
-		else
-			quick[i] = C.QUICK[i]
-		end
-	end
 	return {
 		toast_waiting = base.toast_waiting,
 		toast_finished = base.toast_finished,
 		show_idle = base.show_idle,
 		sound = base.sound,
 		export = base.export,
-		quick = quick,
+		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 	}
+end
+
+local function quick_sig(quick: { C.Quick }): string
+	local parts: { string } = {}
+	for _, slot in quick do
+		table.insert(parts, slot.label .. "\1" .. slot.prompt)
+	end
+	return table.concat(parts, "\0")
 end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export),
-		table.concat(s.quick, "\0"),
+		quick_sig(s.quick),
 	}, "|")
 end
 
-local function same_quick(a: { string }, b: any): boolean
-	if type(b) ~= "table" then
-		return false
-	end
-	for i = 1, C.LIMIT.quick do
-		if a[i] ~= b[i] then
-			return false
-		end
-	end
-	return true
+local function same_quick(a: { C.Quick }, b: any): boolean
+	return type(b) == "table" and quick_sig(a) == quick_sig(C.read_quick(b))
 end
 
 -- Reads the shared settings; a change the user just made shows at once and
@@ -303,12 +282,20 @@ end
 
 -- Sent after the render that follows the handler, so the node exists (the
 -- Desk lesson). Reveals use DOT paths of keyed nodes; a slash path does
--- nothing and still succeeds.
-local function queue_frame(roster: Roster, reveals: { string }?, focus: string?)
+-- nothing and still succeeds. `align` (default "nearest") applies to every
+-- path of this call; a path queued again takes the newer alignment.
+local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?)
 	if reveals ~= nil then
 		for _, path in reveals do
-			if not table.find(roster.frame.reveals, path) then
-				table.insert(roster.frame.reveals, path)
+			local found = false
+			for _, queued in roster.frame.reveals do
+				if queued.path == path then
+					queued.align = align or "nearest"
+					found = true
+				end
+			end
+			if not found then
+				table.insert(roster.frame.reveals, { path = path, align = align or "nearest" })
 			end
 		end
 	end
@@ -318,22 +305,31 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?)
 	if roster.frame_timer ~= nil then
 		return
 	end
-	roster.frame_timer = tern.timer(FRAME_MS, function()
+	-- Tern applies one reveal per frame: a second in the same frame replaces
+	-- the first (a lane tab after its card left the card unrevealed until
+	-- 0.16). So the reveals go out one per timer tick, in the order queued (the
+	-- target first), the focus with the first.
+	local function flush()
 		roster.frame_timer = nil
 		local ops: { any } = {}
-		for _, path in roster.frame.reveals do
-			table.insert(ops, { "reveal", path, "nearest" })
+		local reveal = table.remove(roster.frame.reveals, 1)
+		if reveal ~= nil then
+			table.insert(ops, { "reveal", reveal.path, reveal.align })
 		end
 		if roster.frame.focus ~= nil then
 			table.insert(ops, { "focus", roster.frame.focus })
+			roster.frame.focus = nil
 		end
-		roster.frame = { reveals = {}, focus = nil }
 		if #ops > 0 then
 			pcall(function()
 				roster.cx:frame(ops)
 			end)
 		end
-	end)
+		if #roster.frame.reveals > 0 then
+			roster.frame_timer = tern.timer(FRAME_MS, flush)
+		end
+	end
+	roster.frame_timer = tern.timer(FRAME_MS, flush)
 end
 
 local function ctx_of(roster: Roster): C.ViewCtx
@@ -399,12 +395,14 @@ local function check_editing(roster: Roster)
 end
 
 -- Selecting a card opens it (the keyboard cursor and a click are the same). In
--- the projects view a row in a folded box unfolds that box (the phone folds boxes).
-local function select_pane(roster: Roster, pane: number)
+-- the projects view a row in a folded box unfolds that box (the phone folds
+-- boxes). `align` "start" (a tap) scrolls the card's top to the top of its
+-- lane; keys keep "nearest".
+local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
-	local reveals: { string } = {}
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
+		local reveals: { string } = {}
 		if roster.list ~= nil then
 			for _, entry in Projects.order(ctx_of(roster)) do
 				if entry.pane == pane then
@@ -418,6 +416,7 @@ local function select_pane(roster: Roster, pane: number)
 				end
 			end
 		end
+		queue_frame(roster, reveals, nil, nil)
 	else
 		local agent = find_agent(roster.list, pane)
 		if agent == nil then
@@ -425,13 +424,14 @@ local function select_pane(roster: Roster, pane: number)
 		end
 		ui.lane = agent.lane
 		ui.cursor[agent.lane] = pane
-		reveals = reveal_paths(roster)
+		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, align)
+		-- The phone's lane tab stays in sight in its own row.
+		queue_frame(roster, { C.path_tab(ui.lane) }, nil, nil)
 	end
 	ui.open = pane
 	if ui.editing ~= nil and ui.editing ~= pane then
 		leave_editor(roster)
 	end
-	queue_frame(roster, reveals, nil)
 end
 
 -- The pane under the cursor, in either view.
@@ -1233,19 +1233,28 @@ local function focus_field(roster: Roster, sheet: C.Sheet, field: string?)
 	queue_frame(roster, if path ~= nil then { path } else nil, path or "main.app")
 end
 
-local function begin_quick(roster: Roster, n: number)
+local function text_buf(text: string): any
+	return { text = text, cursor = utf8.len(text) or #text }
+end
+
+-- Starts editing quick reply `n`: its button text and its prompt, `part` (default
+-- the button text) focused.
+local function begin_quick(roster: Roster, n: number, part: string?)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" then
 		return
 	end
-	local text = roster.settings.quick[n] or C.QUICK[n]
-	local buf: any = { text = text, cursor = utf8.len(text) or #text }
+	local slot = roster.settings.quick[n] or C.QUICK[n]
+	local extra = Route.extra(sheet)
 	sheet.sel = #Sheets.SETTINGS + n
-	Route.extra(sheet).edit = buf
+	extra.edit = { label = text_buf(slot.label), prompt = text_buf(slot.prompt) }
+	extra.part = part or "label"
 	focus_field(roster, sheet, "quick")
 end
 
--- Saves the edited quick reply: a blank text restores the default.
+-- Saves the edited quick reply through Contracts.quick_slot: a label alone
+-- sends itself, a prompt alone is its own label, two empty fields remove the
+-- button.
 local function commit_quick(roster: Roster)
 	local sheet = roster.ui.sheet
 	if sheet == nil then
@@ -1253,21 +1262,19 @@ local function commit_quick(roster: Roster)
 	end
 	local extra = Route.extra(sheet)
 	local n = sheet.sel - #Sheets.SETTINGS
-	local buf = extra.edit
-	extra.edit = nil
+	local edit = extra.edit
+	extra.edit, extra.part = nil, nil
 	focus_field(roster, sheet, nil)
-	if buf == nil or n < 1 or n > C.LIMIT.quick then
+	if edit == nil or n < 1 or n > C.LIMIT.quick then
 		return
 	end
-	local text = clip(trim(buf.text), C.LIMIT.quick_text)
-	if text == "" then
-		text = C.QUICK[n]
+	local slot = C.quick_slot(edit.label.text, edit.prompt.text)
+	local old = roster.settings.quick[n]
+	if old ~= nil and old.label == slot.label and old.prompt == slot.prompt then
+		return
 	end
 	local quick = table.clone(roster.settings.quick)
-	if quick[n] == text then
-		return
-	end
-	quick[n] = text
+	quick[n] = slot
 	if make_action(roster, "settings", nil, nil, { name = "quick", value = quick }) ~= nil then
 		roster.pending.quick = { value = quick, expires = os.time() + PENDING_S }
 		roster.settings.quick = quick
@@ -1327,10 +1334,21 @@ local function sheet_change(roster: Roster)
 	end
 end
 
--- ⇥ in the new-agent sheet: project rows, directory, prompt, round again.
+-- ⇥ in the new-agent sheet: project rows, directory, prompt, round again. In
+-- the settings sheet, while a quick reply is edited: its other field.
 local function sheet_field(roster: Roster, step: number)
 	local sheet = roster.ui.sheet
-	if sheet == nil or sheet.kind ~= "new" then
+	if sheet == nil then
+		return
+	end
+	if sheet.kind == "settings" then
+		local extra = Route.extra(sheet)
+		if extra.field == "quick" then
+			extra.part = if extra.part == "prompt" then "label" else "prompt"
+			focus_field(roster, sheet, "quick")
+		end
+		return
+	elseif sheet.kind ~= "new" then
 		return
 	end
 	local fields: { string } = {}
@@ -1353,9 +1371,12 @@ local function field_key(roster: Roster, key: any)
 	end
 	local extra = Route.extra(sheet)
 	if extra.field == "quick" then
+		local edit = extra.edit
 		local result, payload
-		if extra.edit ~= nil then
-			result, payload = TextEdit.key(extra.edit, key, false)
+		if edit ~= nil then
+			local buf = if extra.part == "prompt" then edit.prompt else edit.label
+			-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
+			result, payload = (TextEdit.key :: any)(buf, key, false)
 		end
 		if result == "submit" then
 			commit_quick(roster)
@@ -1385,7 +1406,8 @@ local function sheet_cancel(roster: Roster)
 		return
 	end
 	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
-		Route.extra(sheet).edit = nil
+		local extra = Route.extra(sheet)
+		extra.edit, extra.part = nil, nil
 		focus_field(roster, sheet, nil)
 		return
 	end
@@ -1432,17 +1454,23 @@ local function sheet_confirm(roster: Roster)
 	close_sheet(roster)
 end
 
--- Sending a draft: only ⌘⏎ in the editor and the send button come here.
-local function do_send(roster: Roster, pane: number)
+-- Sends to an agent through its draft: the typed text (⌘⏎, the send button)
+-- or, with `prompt`, a quick reply's prompt, which leaves the typed text in
+-- the editor. A resend of the typed text, or any send after one that may
+-- already have arrived, asks once more; a quick reply may repeat ("continue"
+-- again after the next turn).
+local function do_send(roster: Roster, pane: number, prompt: string?)
 	local ui = roster.ui
 	local agent = find_agent(roster.list, pane)
 	if agent == nil then
 		notice(roster, "that agent is gone")
 		return
 	end
-	local draft = ui.drafts[tostring(pane)]
-	if draft == nil or blank(draft.buf.text) then
-		return
+	if prompt == nil then
+		local typed = ui.drafts[tostring(pane)]
+		if typed == nil or blank(typed.buf.text) then
+			return
+		end
 	end
 	if stale_now(roster) then
 		notice(roster, "not updating, try again later")
@@ -1452,10 +1480,10 @@ local function do_send(roster: Roster, pane: number)
 		notice(roster, "cannot take a reply now")
 		return
 	end
-	draft = Reply.draft(ui, agent, os.time())
-	-- The same text again, or text that may already have arrived, asks once more.
-	local text = draft.buf.text
-	if (Reply.duplicate(draft) or draft.state == "unconfirmed") and roster.armed[pane] ~= text then
+	local draft = Reply.draft(ui, agent, os.time())
+	local text = prompt or draft.buf.text
+	local again = draft.state == "unconfirmed" or (prompt == nil and Reply.duplicate(draft))
+	if again and roster.armed[pane] ~= text then
 		roster.armed[pane] = text
 		notice(roster, if draft.state == "unconfirmed" then "may have arrived: send again to confirm" else "same as the last send: send again to confirm")
 		return
@@ -1466,8 +1494,11 @@ local function do_send(roster: Roster, pane: number)
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
-	local record = Reply.action(ui, draft, roster.pane, os.time())
+	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt)
 	if record == nil then
+		if prompt ~= nil then
+			notice(roster, "the last send is still on its way")
+		end
 		return
 	end
 	-- The draft (text, id, `sending`) is saved before the record is written:
@@ -1479,7 +1510,9 @@ local function do_send(roster: Roster, pane: number)
 		save_now(roster)
 		return
 	end
-	leave_editor(roster)
+	if prompt == nil then
+		leave_editor(roster)
+	end
 end
 
 local function do_reply(roster: Roster, pane: number)
@@ -1500,18 +1533,13 @@ local function do_reply(roster: Roster, pane: number)
 	queue_frame(roster, { editor }, editor)
 end
 
--- A quick reply fills the draft. A key (⌥n) also puts the focus in the editor;
--- a tap only fills it (on the phone, the focus would open the keyboard).
-local function do_quick(roster: Roster, pane: number, n: number, focus: boolean)
-	local agent = find_agent(roster.list, pane)
-	local text = roster.settings.quick[n]
-	if agent == nil or text == nil or not Model.can_send(agent) then
+-- A quick reply button (or ⌥n) sends its slot's prompt at once.
+local function do_quick(roster: Roster, pane: number, n: number)
+	local slot = roster.settings.quick[n]
+	if slot == nil or not C.quick_used(slot) then
 		return
 	end
-	Reply.quick(Reply.draft(roster.ui, agent, os.time()), text, roster.settings.quick)
-	if focus then
-		do_reply(roster, pane)
-	end
+	do_send(roster, pane, slot.prompt)
 end
 
 local function edit_key(roster: Roster, key: any)
@@ -1521,14 +1549,37 @@ local function edit_key(roster: Roster, key: any)
 		leave_editor(roster)
 		return
 	end
-	local result, payload = Reply.key(Reply.draft(ui, agent, os.time()), key, roster.settings.quick)
+	local result, payload = Reply.key(Reply.draft(ui, agent, os.time()), key)
+	local quick = if result ~= nil then tonumber(string.match(result, "^quick:(%d+)$")) else nil
 	if result == "send" then
-		do_send(roster, agent.pane)
+		do_send(roster, agent.pane, nil)
+	elseif quick ~= nil then
+		do_quick(roster, agent.pane, quick)
 	elseif result == "leave" then
 		leave_editor(roster)
 	elseif result == "cut" then
 		copy_text(roster, payload)
 	end
+end
+
+-- A tap on a card. On the open card (agents view) it jumps to the agent, and
+-- the second click of a double tap there does nothing more; while that card's
+-- reply field has the focus, the first tap only leaves the field (on the
+-- phone it puts the keyboard away). Any other card opens in the agents view
+-- with its top at the top of its lane, and a second tap within
+-- Route.DOUBLE_MS jumps (the event hook, Route.second_tap).
+local function tap_card(roster: Roster, pane: number, typing: number?)
+	local ui = roster.ui
+	if ui.view == "agents" and ui.open == pane then
+		if typing ~= pane then
+			make_action(roster, "jump", pane, nil, nil)
+			roster.tap = { pane = pane, at = tern.now() :: number, jumped = true }
+		end
+		return
+	end
+	set_view(roster, "agents")
+	select_pane(roster, pane, "start")
+	roster.tap = { pane = pane, at = tern.now() :: number }
 end
 
 -- One act: a key's command, a click's act, or a dock tap. An act without a
@@ -1549,18 +1600,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		step_lane(roster, n or 1)
 	elseif act == "card" then
 		local pane = tonumber(value)
-		if pane ~= nil and ui.view == "agents" and ui.open == pane then
-			-- A tap on the open card's header folds it, as esc does. While its
-			-- reply field has the focus, the tap only leaves the field (on the
-			-- phone it puts the keyboard away); the next one folds the card.
-			if typing ~= pane then
-				ui.open = nil
-			end
-		elseif pane ~= nil then
-			-- A tap on an agent in the projects view opens its card in the
-			-- agents view, where its buttons are: a touch screen has no dock.
-			set_view(roster, "agents")
-			select_pane(roster, pane)
+		if pane ~= nil then
+			tap_card(roster, pane, typing)
 		end
 	elseif act == "lane" then
 		if value ~= nil then
@@ -1650,16 +1691,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "send" then
 		local pane = tonumber(value) or ui.editing or Route.selected_pane(ui)
 		if pane ~= nil then
-			do_send(roster, pane)
+			do_send(roster, pane, nil)
 		end
 	elseif act == "quick" then
+		-- A button names its card and slot (`quick=7:2`); ⌥n names the slot.
 		local pane_text, n_text = string.match(value or "", "^(%d+):(%d+)$")
 		if pane_text ~= nil then
-			do_quick(roster, tonumber(pane_text) :: number, tonumber(n_text) :: number, false)
+			do_quick(roster, tonumber(pane_text) :: number, tonumber(n_text) :: number)
 		else
 			local pane = Route.selected_pane(ui)
 			if pane ~= nil and n ~= nil then
-				do_quick(roster, pane, n, true)
+				do_quick(roster, pane, n)
 			end
 		end
 	end
@@ -1671,11 +1713,14 @@ local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
 	local sheet = ui.sheet
 	if sheet ~= nil then
-		local field, n = Sheets.parse_focus(id)
+		local field, n, part = Sheets.parse_focus(id)
 		local extra = Route.extra(sheet)
 		if field == "quick" and sheet.kind == "settings" and n ~= nil then
 			if extra.field ~= "quick" or sheet.sel ~= #Sheets.SETTINGS + n then
-				begin_quick(roster, n)
+				begin_quick(roster, n, part)
+			elseif part ~= nil then
+				-- A tap on the quick reply's other field moves the typing there.
+				extra.part = part
 			end
 		elseif (field == "path" or field == "prompt") and sheet.kind == "new" and extra.field ~= field then
 			extra.field = field
@@ -1784,6 +1829,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,
 		armed = {},
+		tap = nil,
 		failed_full = nil,
 		full_since = nil,
 	}
@@ -1871,7 +1917,20 @@ tern.block.define("roster", {
 			return
 		end
 		if ev.ev == "focus" and type(ev.id) == "string" then
-			on_focus(roster, ev.id)
+			local tap = roster.tap
+			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$"))
+			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then
+				-- The second tap of a double tap landed on the reply field that
+				-- slid under it: Tern focused the field, so free it and jump
+				-- (unless the first tap jumped already).
+				roster.tap = nil
+				queue_frame(roster, nil, "main.app", nil)
+				if not tap.jumped then
+					perform(roster, "jump", tostring(tap.pane), nil, nil)
+				end
+			else
+				on_focus(roster, ev.id)
+			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil
 			if value == nil then
@@ -1881,7 +1940,20 @@ tern.block.define("roster", {
 					act, value = name, rest
 				end
 			end
-			perform(roster, act, value, nil, nil)
+			-- A click soon after a tap on a card is the second tap of a double
+			-- tap (Route.second_tap): it jumps to the card the first tap opened,
+			-- or does nothing when the first tap jumped already. Any click ends
+			-- the window; a tap on a card starts a new one.
+			local tap = roster.tap
+			local second = Route.second_tap(tap, act, value, tern.now())
+			roster.tap = nil
+			if second ~= nil then
+				if tap ~= nil and not tap.jumped then
+					perform(roster, "jump", tostring(second), nil, nil)
+				end
+			else
+				perform(roster, act, value, nil, nil)
+			end
 		else
 			return
 		end

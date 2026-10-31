@@ -208,8 +208,6 @@ local function read_agent(v: any): C.Agent?
 		state = state :: C.State,
 		since = since,
 		title = title,
-		icon = str(t.icon),
-		tag = str(t.tag),
 		project = project,
 		cwd = cwd,
 		session = num(t.session),

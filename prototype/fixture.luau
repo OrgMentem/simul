@@ -339,7 +339,7 @@ local function baseline(): { Spec }
 	-- The queue head: a finished turn that asks, with a long question. Its cache is
 	-- warm with a deadline before the dialog's, so it leads the queue.
 	table.insert(specs, {
-		pane = 9001, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 180,
+		pane = 9001, state = "idle", title = "\u{eafe} LEDGER: Pick a migration path", project = "ledger-app", age = 180,
 		model = "Opus 5.5", from = "working", alert = true, session = 3, head = true, result = "done",
 		text = LONG_QUESTION, context = 0.24, version = LATEST,
 		cache = { age = 1200, ttl = 3600 },
@@ -347,7 +347,7 @@ local function baseline(): { Spec }
 		reason = { kind = "asks" :: C.ReasonKind, source = "judge" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97, open_todos = 4 },
 	})
 	table.insert(specs, {
-		pane = 9002, state = "waiting_input", title = "SHIP: Publish the release", project = "papyrus", age = 540,
+		pane = 9002, state = "waiting_input", title = "\u{f0453} SHIP: Publish the release", project = "papyrus", age = 540,
 		model = "Opus 5.5", alert = true, session = 2,
 		text = "Push tag v2.4.0 to origin?", context = 0.41, version = OLD,
 		cache = { age = 60, ttl = 3600 },
@@ -357,7 +357,7 @@ local function baseline(): { Spec }
 	-- The loop pair: PILOT drives VAULT with `tern run`; VAULT finished its turn
 	-- and waits on PILOT, so it leaves the queue.
 	table.insert(specs, {
-		pane = 9003, state = "working", title = "PILOT: Rotate the signing keys", project = "mailroom", age = 840,
+		pane = 9003, state = "working", title = "\u{f0237} PILOT: Rotate the signing keys", project = "mailroom", age = 840,
 		model = "Opus 5.5", session = 4, version = OLD, context = 0.33,
 		progress = { phase = "rotate", phase_i = 1, phase_n = 2, done = 3, total = 7, current = "Check the vault key" },
 		tool = { name = "bash", target = "tern run 9004 '[PILOT session] check the vault key'" },
@@ -371,7 +371,7 @@ local function baseline(): { Spec }
 		tool = { name = "edit", target = "lanes.css" },
 	})
 	table.insert(specs, {
-		pane = 9004, state = "idle", title = "VAULT: Vault migration", project = "mailroom", age = 120,
+		pane = 9004, state = "idle", title = "\u{eafe} VAULT: Vault migration", project = "mailroom", age = 120,
 		model = "Sonnet 5.5", from = "working", alert = true, session = 4, result = "done", version = LATEST,
 		text = "Step 4 of the vault migration is done. I will wait for the next key check.",
 		context = 0.29, prompt_from = "PILOT",
@@ -472,7 +472,7 @@ end
 local function stale(): { Spec }
 	local specs: { Spec } = {
 		{
-			pane = 9216, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 3 * 3600,
+			pane = 9216, state = "idle", title = "\u{eafe} LEDGER: Pick a migration path", project = "ledger-app", age = 3 * 3600,
 			model = "Opus 5.5", from = "working", looked = true, session = 3, result = "done",
 			text = "The ledger has 412 rows in the old schema. I can migrate them now, or keep both readers for a week. Which do you want?",
 			context = 0.24, version = LATEST,
@@ -511,7 +511,7 @@ end
 local function busy6(): { Spec }
 	local specs: { Spec } = {
 		{
-			pane = 9201, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 180,
+			pane = 9201, state = "idle", title = "\u{eafe} LEDGER: Pick a migration path", project = "ledger-app", age = 180,
 			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done",
 			text = "The ledger has 412 rows in the old schema. I can migrate them now (about 2 minutes), or keep both readers for a week and migrate later. Which do you want?",
 			context = 0.24, version = LATEST,
@@ -520,7 +520,7 @@ local function busy6(): { Spec }
 			reason = { kind = "asks", source = "judge", need = "Which do you want?", confidence = 0.97, open_todos = 4 },
 		},
 		{
-			pane = 9202, state = "idle", title = "ATLAS: Clean up the old docs", project = "atlas-docs", age = 420,
+			pane = 9202, state = "idle", title = "\u{f0453} ATLAS: Clean up the old docs", project = "atlas-docs", age = 420,
 			model = "Opus 5.5", from = "working", looked = true, session = 6, result = "done",
 			text = "The docs build passes. I can remove the 14 unused pages now; say go-ahead and I will.",
 			context = 0.31, version = LATEST,
@@ -544,13 +544,13 @@ local function busy6(): { Spec }
 			reason = { kind = "done", source = "rules" },
 		},
 		{
-			pane = 9205, state = "waiting_input", title = "SHIP: Choose the release channel", project = "papyrus", age = 600,
+			pane = 9205, state = "waiting_input", title = "\u{f0453} SHIP: Choose the release channel", project = "papyrus", age = 600,
 			model = "Opus 5.5", alert = true, session = 2,
 			text = "Choose the next task: lint, docs or release.", context = 0.45, version = LATEST,
 			cache = { age = 300, ttl = 3600 },
 		},
 		{
-			pane = 9206, state = "idle", title = "PILOT: Rotate the signing keys", project = "mailroom", age = 1200,
+			pane = 9206, state = "idle", title = "\u{f0237} PILOT: Rotate the signing keys", project = "mailroom", age = 1200,
 			model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done",
 			text = "I handed the key check to VAULT and wait for its answer.", context = 0.35, version = LATEST,
 			cache = { age = 5000, ttl = 3600 },
@@ -558,7 +558,7 @@ local function busy6(): { Spec }
 			handoffs_ago = { 1500, 900 },
 		},
 		{
-			pane = 9207, state = "idle", title = "VAULT: Vault migration", project = "mailroom", age = 1300,
+			pane = 9207, state = "idle", title = "\u{eafe} VAULT: Vault migration", project = "mailroom", age = 1300,
 			model = "Sonnet 5.5", from = "working", dismissed = true, session = 4, result = "done",
 			text = "The vault key is checked. PILOT can go on.", context = 0.29, version = LATEST,
 			handoff = { to = 9206, ago = 1200 },

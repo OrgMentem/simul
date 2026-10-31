@@ -41,8 +41,8 @@
 .ar-dock-title {
 	color: var(--ar-fg);
 }
-/* Amber means needs you, and only that: the cache text is muted for every
-   other lane, amber for a needs-you agent, red in its last quarter. */
+/* The warning colour means needs you, and only that: the cache text is muted
+   for every other lane, warning for a needs-you agent, red in its last quarter. */
 .ar-dock-cache {
 	color: var(--ar-fg2);
 }
@@ -103,7 +103,7 @@
 	align-items: flex-start;
 	justify-content: center;
 	padding-top: 40px;
-	background: color-mix(in srgb, var(--bg, #000) 55%, transparent);
+	background: rgb(from var(--page) r g b / 55%);
 	backdrop-filter: blur(3px);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-backdrop {
@@ -127,8 +127,10 @@
 	max-width: calc(100% - 32px);
 	max-height: calc(100% - 96px);
 	border-radius: 14px;
-	background: var(--ar-bg);
+	background: var(--modal-bg);
 	color: var(--ar-fg);
+	/* The layer region draws in Tern's terminal font; the sheet uses the UI's. */
+	font-family: var(--sans);
 	box-shadow: 0 0 0 1px var(--ar-line2), 0 24px 64px rgba(0, 0, 0, 0.45);
 	overflow: hidden;
 }
@@ -287,6 +289,28 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+/* A quick reply: its button text keeps its width, its prompt takes the rest. */
+.ar-set-q.is-label {
+	flex: none;
+	max-width: 40%;
+	font-weight: 600;
+}
+.ar-set-p {
+	flex: 0 1 auto;
+	min-width: 0;
+	font: 12px var(--mono);
+	color: var(--ar-fg2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* A quick reply being edited: its button text and its prompt, one above the other. */
+.ar-set-r.is-wide.is-fields {
+	flex: 0 1 60%;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
 
 /* The editors of the sheets (a quick reply, the directory, the prompt). The
    editor always draws a caret: only the active field shows it. */
@@ -320,11 +344,9 @@
 .ar-field.is-prompt .sf-editor {
 	min-height: 84px;
 }
-.ar-set.is-editing .sf-editor,
 .ar-field.is-active .sf-editor {
 	border-color: var(--ar-cursor);
 }
-.ar-set.is-editing .sf-caret,
 .ar-field.is-active .sf-caret {
 	opacity: 1;
 	background: var(--ar-fg);

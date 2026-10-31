@@ -65,12 +65,13 @@ end
 
 -- Header --------------------------------------------------------------------------
 
--- A count chip. A zero is muted; amber is for needs you alone, and only above 0.
-local function count_chip(key: string, n: number, label: string, amber: boolean): any
+-- A count chip. A zero is muted; the warning colour is for needs you alone,
+-- and only above 0.
+local function count_chip(key: string, n: number, label: string, warn: boolean): any
 	local class = "ar-chip ar-pc"
 	if n == 0 then
 		class ..= " is-zero"
-	elseif amber then
+	elseif warn then
 		class ..= " is-warn"
 	end
 	return U.el("span", { class = class, key = key, text = string.format("%d %s", n, label) })
@@ -148,8 +149,8 @@ end
 
 -- What the row says about the agent: why it needs the user (or whom it waits
 -- on), the progress, or how long it has been idle, parked or exited. A loop's
--- ⇄ is not amber (amber is for needs-you reasons): a loop waiter or a stopped
--- loop gets the chip CSS draws muted, as on the cards.
+-- ⇄ is not in the warning colour (that is for needs-you reasons): a loop
+-- waiter or a stopped loop gets the chip CSS draws muted, as on the cards.
 local function state_node(agent: C.Agent, now: number): any
 	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
 	if agent.lane == "needs" or waiting then

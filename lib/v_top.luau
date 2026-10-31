@@ -53,7 +53,7 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 	}, kids)
 end
 
--- A chip per lane: amber only for needs you above 0, a zero count muted. A
+-- A chip per lane: the warning colour only for needs you above 0, a zero count muted. A
 -- click selects its lane (from the projects view too); on a short screen the
 -- chips are the lane tabs, so the agents view marks its lane `is-on`.
 local function count_chip(ctx: C.ViewCtx, lane: C.Lane, n: number): any
@@ -93,7 +93,7 @@ local function sync_button(ctx: C.ViewCtx): any
 end
 
 -- The bar (key `top`): the brand, the view tabs (1 agents · 2 projects), one
--- chip per lane with its count (amber only for needs you; a zero count is
+-- chip per lane with its count (the warning colour only for needs you; a zero count is
 -- muted), the sync status (`synced 11:52`, `refreshing…`, `refresh failed`)
 -- and the settings and keys icon buttons.
 function Top.render(ctx: C.ViewCtx): any

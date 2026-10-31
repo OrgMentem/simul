@@ -2,6 +2,8 @@
    projects view's needs-you strip.
    Owner: the Agents view slice (wave 2). Tokens and shared parts come from
    base.css; rules here use only its `--ar-` tokens and `ar-` classes.
+   The card's header (`ar-card-main`) and its open text (`ar-card-body`) are
+   its tap area: a tap opens the card, a tap on the open card jumps.
    The working lamp is static: Tern documents no @keyframes for plugins. */
 
 /* ------------------------------------------------------------------ wide */
@@ -14,11 +16,12 @@
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
 	border-radius: 8px;
-	background: var(--ar-card);
+	background: var(--ar-surface);
 	overflow: hidden;
 }
-/* A needs-you card is marked by its lane, its amber reason glyph and the amber
-   cache clock along its bottom edge; it keeps the normal border. */
+/* A needs-you card is marked by its lane, its reason glyph and the cache clock
+   along its bottom edge, in the theme's warning colour; it keeps the normal
+   border. */
 .ar-card.is-cursor,
 .ar-card.is-open {
 	border-color: var(--ar-cursor);
@@ -37,7 +40,7 @@
 	box-sizing: border-box;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main:hover {
-	background: var(--ar-card);
+	background: var(--ar-hover);
 }
 .ar-card-head {
 	display: flex;
@@ -54,6 +57,18 @@
 .ar-draft {
 	flex: none;
 	color: var(--ar-fg2);
+}
+/* The dismiss icon at the top right of a needs-you card: the header row keeps
+   its height, the icon reaches into the padding. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
+	width: 26px;
+	height: 26px;
+	margin: -5px -7px -5px 0;
+	color: var(--ar-fg3);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x:hover {
+	background: var(--ar-card2);
+	color: var(--ar-fg);
 }
 .ar-card-meta {
 	display: flex;
@@ -116,26 +131,23 @@
 	-webkit-line-clamp: 2;
 }
 
-/* The open card's text: the whole message. */
+/* The open card's text, after the header and before the answer area and the
+   buttons, with a rule above and below. Its height is clamped and it scrolls
+   on its own (user, 2026-10-29 and 2026-10-31: "cards need clamped height
+   with internal scroll"), so the quick replies, the reply field and the
+   buttons stay in reach and a long report never pushes the other cards away.
+   The phone and short blocks size the clamp to the window. */
 .ar-card-body {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	min-width: 0;
-	padding: 0 12px 10px;
-}
-/* On an open needs-you card the message comes after the header and before the
-   answer area and the buttons: a rule above and below it. Its height is
-   clamped and it scrolls on its own (user, 2026-10-29), so a long report
-   never pushes the other waiting agents below the fold. The phone and short
-   blocks below remove the clamp: one scroller per lane. */
-.ar-card.is-needs .ar-card-body {
-	padding-top: 10px;
-	border-top: 1px solid var(--ar-line);
-	border-bottom: 1px solid var(--ar-line);
-	margin-bottom: 10px;
 	max-height: 260px;
 	overflow-y: auto;
+	padding: 10px 12px;
+	margin-bottom: 10px;
+	border-top: 1px solid var(--ar-line);
+	border-bottom: 1px solid var(--ar-line);
 }
 .ar-md {
 	min-width: 0;
@@ -158,7 +170,7 @@
 }
 .ar-card.is-idle:hover,
 .ar-card.is-fleet:hover {
-	background: var(--ar-card);
+	background: var(--ar-hover);
 }
 .ar-card.is-idle.is-cursor,
 .ar-card.is-fleet.is-cursor {
@@ -166,7 +178,7 @@
 	border-color: var(--ar-cursor);
 }
 .ar-card.is-idle.is-open {
-	background: var(--ar-card);
+	background: var(--ar-surface);
 	border-color: var(--ar-cursor);
 }
 /* A lane's remembered card (not the active lane): a faint left marker only. */
@@ -214,14 +226,14 @@
 	color: var(--ar-fg3);
 }
 
-/* The open working card: the whole to-do list and the last tool calls. */
+/* The open working card: the whole to-do list and the last tool calls, in
+   its body. */
 .ar-todos,
 .ar-tools {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
-	padding: 0 12px 10px;
 }
 .ar-card-sec {
 	font-size: 11.5px;
@@ -376,13 +388,13 @@
 .ar-card-clock .ar-clock {
 	border-radius: 0;
 }
-/* A positive time left always shows at least a small marker, amber or red; a
+/* A positive time left always shows at least a small marker, warning or red; a
    cold cache has no clock (lib/v_card.luau). Seen fades it to 35 % (base.css). */
 .ar-card-clock .ar-clock .ar-clock-fill {
 	min-width: 6px;
 }
 
-/* A loop's ⇄ is muted, not amber (amber is for needs you). */
+/* A loop's ⇄ is muted, not in the warning colour (that is for needs you). */
 .ar-reason.is-loop .ar-reason-i {
 	color: var(--ar-fg2);
 }
@@ -423,15 +435,21 @@
 /* ------------------------------------------------ phone (max-width 520px) */
 /* Every tap target is at least 34 px high; no key caps. The reply field shows
    as on the Mac (Tern 0.9.6 and later open the keyboard on a tap), and every
-   card keeps its buttons along its bottom: a touch screen has no dock. */
+   card keeps its buttons along its bottom: a touch screen has no dock. The
+   open card's text box leaves room for the bars, the header and the answer
+   area, so a tapped card fits the screen from its top. */
 
 @media (max-width: 520px) {
 	.ar-card-main {
 		min-height: 34px;
 	}
-	.ar-card.is-needs .ar-card-body {
-		max-height: none;
-		overflow-y: visible;
+	.ar-card-body {
+		max-height: calc(100vh - 500px);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
+		width: 36px;
+		height: 34px;
+		margin: -9px -9px -9px 0;
 	}
 	.ar-card .kbds,
 	.ar-care .kbds,
@@ -441,11 +459,11 @@
 	.ar-quicks {
 		gap: 8px;
 	}
-	/* Quick replies wrap instead of overflowing, and keep 40 px of height. */
+	/* Quick replies share one row and wrap when they do not fit, 40 px high. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
-		flex: 1 1 44%;
+		flex: 1 1 auto;
 		justify-content: center;
-		min-width: 0;
+		min-width: 72px;
 		min-height: 40px;
 		padding-top: 6px;
 		padding-bottom: 6px;
@@ -471,9 +489,9 @@
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* Touch sizes as on the phone, made for the width: the four quick replies in
-   one row, no key caps, the message box unclamped (the lane is the one
-   scroller) and the buttons along the bottom of each card. */
+/* Touch sizes as on the phone, made for the width: the quick replies in one
+   row, no key caps, the text box sized to the window's height and the
+   buttons along the bottom of each card. */
 
 @media (max-height: 500px) {
 	.ar-card-main {
@@ -484,9 +502,13 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
 	}
-	.ar-card.is-needs .ar-card-body {
-		max-height: none;
-		overflow-y: visible;
+	.ar-card-body {
+		max-height: calc(100vh - 300px);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
+		width: 36px;
+		height: 34px;
+		margin: -9px -9px -9px 0;
 	}
 	.ar-card .kbds,
 	.ar-care .kbds,

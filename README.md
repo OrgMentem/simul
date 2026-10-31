@@ -100,7 +100,7 @@ one SketchyBar item.
 - **Roster:** one tab with two views. Press `1` or `2`, or click the two tabs
   at the top, to switch; the tabs show the agent count and the project count.
   The fixed top bar holds the brand, the view tabs, one count chip per lane
-  (the needs you chip turns amber above zero, a zero count is muted), the sync
+  (the needs you chip takes the theme's warning colour above zero, a zero count is muted), the sync
   state (`synced`, with a dot on the phone, or the refresh failure), and the
   settings and keys icons. Under it come a note when another Tern window has
   agents (`window 2: 1 needs you · open the roster there`, and `the bar follows
@@ -112,9 +112,11 @@ one SketchyBar item.
 
   **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
   lane counts add up to the number of agents. Each lane header shows the count,
-  the name and one fact; a click moves the cursor to the lane. A click on a
-  card opens it, and a click on the open card's header folds it (as `esc`
-  does).
+  the name and one fact; a click moves the cursor to the lane. A click (or a
+  tap) on a card opens it and scrolls its top to the top of its lane. A click
+  on the open card jumps to the agent, and so does a double click on any card;
+  `esc` closes the card. The × at the top right of a needs you card dismisses
+  it (as `x` does).
 
   | Lane | Holds | Header fact |
   | --- | --- | --- |
@@ -127,7 +129,9 @@ one SketchyBar item.
   waits on you` panel and working and idle take its width. With no agent at all
   the view says `no agents run · start one with n`.
 
-  **What a card shows.** Amber means needs you, and only that.
+  **What a card shows.** Its colours come from Tern's theme, in light and dark:
+  the theme's warning colour means needs you, and only that; its accent marks
+  working and the selected card.
   - *The reason:* a glyph and a label, set by the first signal that applies (see
     [Why an agent needs you](#why-an-agent-needs-you)), then the project and
     how long the agent has waited (`asks · ledger-app · 3m`).
@@ -142,7 +146,7 @@ one SketchyBar item.
     message stands in until the host half has read the turn. So omp's resume
     notice (`Previous OMP process exited before completing the turn.`) never
     replaces the text of a turn that had ended.
-  - *The cache clock* along the bottom edge: amber while the cache is warm or
+  - *The cache clock* along the bottom edge: the warning colour while the cache is warm or
     unknown, red in the last quarter of its lifetime with the minutes left,
     faded once you have seen it. A cold cache has no clock: nothing is left to
     save. It follows the same rule as the bar markers (see
@@ -155,16 +159,18 @@ one SketchyBar item.
     five tool calls.
   - *The context chip:* hidden below 70 %, muted from 70 %, red from 85 %
     (omp compacts on its own there). It exists for omp only.
-  - Session titles split into a lowercase tag and the title: `LEDGER: Review
-    inbox` shows as the chip `ledger` and the title `Review inbox`. Ages show
-    minutes, hours or days, never seconds.
+  - *The title* is the omp session title as omp names it, icon and tag
+    included (`LEDGER: Review inbox`). Ages show minutes, hours or days, never
+    seconds.
 
   Only the open card shows the whole message, as Markdown, under its header
   (up to 64 KiB, then `the rest is in the pane`); the quick replies, the reply
-  field and the buttons follow along the bottom of the card. On the Mac the
-  message box is at most 260 px high and scrolls on its own, so a long report
-  never pushes the other waiting agents out of view; on the phone it stays
-  whole in the lane's one scroller. Other needs you cards show three lines. A
+  field and the card's buttons follow along the bottom. The open card's text
+  box (the message, or a working card's to-do list and tool calls) has a
+  clamped height and scrolls on its own: 260 px on the Mac, and on the phone
+  the window's height less room for the bars and the answer area, so the
+  quick replies and the reply field stay in reach and a long report never
+  pushes the other cards away. Other needs you cards show three lines. A
   message that cannot be read shows `question
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
@@ -178,7 +184,8 @@ one SketchyBar item.
   ties by name. An `unknown project` box holds agents without a directory, and
   its `+ new` is off. The project is the name of the nearest folder at or above
   the agent's directory that holds `.git`, else the directory's own name. A
-  click on an agent, in the strip or in a box, opens its card in view 1.
+  click on an agent, in the strip or in a box, opens its card in view 1 with
+  its top at the top of its lane; a double click jumps to the agent.
 
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
@@ -215,12 +222,15 @@ one SketchyBar item.
   card says `by rules`. See [Limits](#limits) for what was measured.
 - **Replying.** An agent that is not working, not in `waiting_input` and not
   exited takes a reply from its card. Press `⇥` (or click the editor) to type;
-  `⌥1` to `⌥4` put a quick reply (`continue`, `yes, go ahead`, `explain more`,
-  `stop here`; editable in the settings sheet) into the editor, and `⇥` in the
-  editor cycles them. Only `⌘⏎` or the **send** button sends; no single key
-  sends. There is one draft per agent, kept while you move between agents; an
-  agent with a draft shows a draft mark. On the phone the editor shows too: a
-  tapped quick reply fills it and **send** submits it (see [Phone](#phone)).
+  only `⌘⏎` or the **send** button sends the typed text. The quick reply
+  buttons send their own prompt at once: by default **yes** (`yes`),
+  **continue** (`.`, which omp reads as "go on") and **explain** (`/btw give a
+  concise plain language explanation`, a side question). `⌥1` to `⌥4` press
+  them from the keys, also while you type, and a typed draft stays in the
+  editor. Each button's text and prompt are set in the settings sheet. There
+  is one draft per agent, kept while you move between agents; an agent with a
+  draft shows a draft mark. On the phone the editor shows too (see
+  [Phone](#phone)).
   Before each send the window checks the agent's identity (see
   [How it works](#how-it-works)). The receipt states:
 
@@ -229,19 +239,22 @@ one SketchyBar item.
   | `sending` | the window took the send |
   | `queued` | `ask` took the text |
   | `confirming` | the window waits for the text to show in the transcript |
-  | `sent` | the transcript shows the text; the editor clears |
+  | `sent` | the transcript shows the text; a sent typed text leaves the editor, and a quick reply leaves it as it was |
   | `not sent: the agent changed` | the identity check failed; nothing was sent |
   | `not delivered: …` | Tern reported a `delivery_error` |
   | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
 
   The roster never sends to an agent in `waiting_input`. Its dialog card says
-  `answer in its pane` and offers jump. Sending the same text again shows
-  `you sent this text before`.
+  `answer in its pane`, and a tap on the open card goes there. Sending the
+  same typed text again shows `you sent this text before` and asks once more;
+  a quick reply may repeat (**continue** again after the next turn).
 - **Sheets:** each opens over the roster; `esc` or a click outside closes it.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
-    A click on a quick reply opens a field in its row, with **cancel** and
-    **save** under the list.
-    The rows, saved for every window (`tern.kv`), and the four quick replies:
+    A click on a quick reply opens its two fields in its row, the button text
+    and the prompt (`⇥` goes between them), with **cancel** and **save** under
+    the list. A field left empty takes the other's text; two empty fields
+    remove the button. The rows, saved for every window (`tern.kv`), and the
+    four quick reply slots (yes, continue and explain, and an empty fourth):
 
     | Setting | Default |
     | --- | --- |
@@ -279,13 +292,14 @@ one SketchyBar item.
     width: one lane at a time, chosen with the lane chips in the top bar, in
     two columns; see [Phone](#phone).
 
-  The page never scrolls; each lane body is its lane's only vertical scroller,
-  and the cursor and `⇥` scroll their target into view.
+  The page never scrolls; each lane body is its lane's vertical scroller, and
+  an open card's text box scrolls inside it. A tap scrolls the card's top to
+  the top of the lane; the cursor and `⇥` scroll their target into view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
   the number of agents and the **review restart** button (`r`); an older agent
-  also shows an amber omp version chip, and hover shows the newest version,
+  also shows an omp version chip in the warning colour, and hover shows the newest version,
   whether it can restart now, and the command it was started with. The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
@@ -340,7 +354,7 @@ what a click does. An uppercase letter means Shift plus that letter.
 | agents | `j` `k` | card (also ↑ ↓) |
 | agents | `⏎` | jump to the agent |
 | agents | `⇥` | reply |
-| agents | `⌥1–4` | quick reply into the editor |
+| agents | `⌥1–4` | send a quick reply |
 | agents | `x` | dismiss |
 | agents | `b` | bring back |
 | agents | `i` | interrupt |
@@ -352,12 +366,12 @@ what a click does. An uppercase letter means Shift plus that letter.
 | projects | `⏎` | jump to the agent |
 | projects | `n` | new agent in this project |
 | editor | `⌘⏎` | send |
-| editor | `⌥1–4` | quick reply |
-| editor | `⇥` | next quick reply (⇧⇥ back) |
+| editor | `⌥1–4` | send a quick reply; the draft stays |
 | editor | `esc` | leave the editor; the draft stays |
 | settings sheet | `↑` `↓` | choose a row |
 | settings sheet | `⏎` | change it |
 | settings sheet | `esc` | close |
+| settings sheet | `⇥` | button text or prompt |
 | keys sheet | `esc` | close |
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on cancel) |
 | confirm sheets | `⏎` | do the chosen button |
@@ -373,10 +387,10 @@ last used) and a lifetime (how long it lives after that).
 
 | State | Means | Colour |
 | --- | --- | --- |
-| warm | The cache lives, with more than a quarter of its lifetime left | amber |
+| warm | The cache lives, with more than a quarter of its lifetime left | amber in the bar, the theme's warning colour in Tern |
 | expiring | The last quarter of its lifetime: `deadline - now <= lifetime / 4` | red, with the minutes left |
 | cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey |
-| unknown | The clock or the lifetime cannot be told | amber, never red |
+| unknown | The clock or the lifetime cannot be told | as warm, never red |
 
 **The lifetime.** In this order, and the shorter one when unsure:
 
@@ -551,7 +565,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.15.1 Agent Radar … ready`.
+   `agent-radar 0.16.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1034,6 +1048,7 @@ appear until that script runs.
 | Another window | ![Other window](docs/other-window.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
 | Settings sheet | ![Settings](docs/settings-sheet.png) |
+| A quick reply being edited | ![Quick reply](docs/settings-quick.png) |
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
@@ -1043,6 +1058,7 @@ appear until that script runs.
 | Agents, 760 × 900 (one lane, tabs) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
+| Phone, a tapped card | ![Phone, open card](docs/phone-open.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
@@ -1059,21 +1075,23 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 
 - **Replies:** the reply field shows as on the Mac, and a tap on it opens the
   iPhone keyboard (checked on the user's iPhone on 2026-10-31). A tapped quick
-  reply fills it and **send** submits it. **jump** opens the agent's pane.
+  reply sends its prompt at once; **send** sends the typed text.
 - **Starting an agent needs typed text**, so at 520 px or less the start card
   and the `new` verbs are hidden. The fleet lane and the new agent sheet say
   `start agents on the Mac`.
 - **Projects:** the boxes start folded to their header (counts and deadline
   stay visible); a tap unfolds one. A tap on an agent opens its card in the
   agents view.
-- **No dock:** each card has its buttons along its bottom (**jump**,
-  **dismiss**, **interrupt**, **close**, **bring back**); a tap on the open
-  card's header folds it, and a tap outside the reply field puts the keyboard
-  away. Sheets have their own buttons, and a tap outside one closes it. A
-  notice (for example `busy, try again`) shows at the bottom for a few
-  seconds. Settings stay in the top bar.
+- **No dock:** the card does what the dock did. A tap opens it with its top
+  at the top of the lane; a tap on the open card, or a double tap on any card,
+  opens the agent's pane; the × at a needs you card's top right dismisses it;
+  the buttons along its bottom interrupt, close or bring back. While the reply
+  field has the keyboard, a tap on its card only puts the keyboard away.
+  Sheets have their own buttons, and a tap outside one closes it. A notice
+  (for example `busy, try again`) shows at the bottom for a few seconds.
+  Settings stay in the top bar.
 - **Dialog cards** show the question and options as plain text and say
-  `answer in its pane`; **jump** is the main action.
+  `answer in its pane`; a tap on the open card goes there.
 
 **On its side** (500 px high or less, any width: an iPhone in landscape is
 about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
@@ -1085,8 +1103,8 @@ about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 - **One lane at a time** with the whole height and no lane header. Needs-you,
   idle and fleet items sit in two columns; the open card spans both, and the
   working lane keeps one column (a loop pair is two joined cards).
-- **The four quick replies** in one row; the reply field and the buttons as in
-  portrait.
+- **The quick replies** in one row; the reply field and the buttons as in
+  portrait, and the open card's text box sized to the window's height.
 
 On iOS, `window.luau` registers only the command that opens the roster, then
 returns. It does not poll agents, start timers, export files or run processes.
@@ -1099,7 +1117,9 @@ keyboard opened for the reply field. Not proven: touch on every control, and
 the landscape layout on the iPhone itself. The phone layouts were checked as
 the desktop renderer at 390 × 844, and on its side at 874 × 402, 667 × 375 and
 956 × 440 (and at 1101, 1100, 641, 640, 521 and 520 px in wave 0), with
-fixture clicks.
+fixture clicks. In 0.16 a tap, a double tap and a drag in a card's text box
+were played as touch events in the sandbox (`tern ctl touch`), not on the
+iPhone.
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

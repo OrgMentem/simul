@@ -278,8 +278,7 @@ do
 	local list = build(agents, facts)
 	local one, two, three = find(list, 1), find(list, 2), find(list, 3)
 	check("a long title is cut", length(one.title) <= C.LIMIT.title and length(one.title) > C.LIMIT.title - 5, tostring(length(one.title)))
-	check("the title loses its icon and tag", one.icon == "\u{f0453}" and one.tag == "ledger" and string.sub(one.title, 1, 3) == "xxx")
-	check("a tag past the limit is no tag", two.tag == nil and length(two.title) <= C.LIMIT.title)
+	check("the title is the whole session title, icon and tag included", string.sub(one.title, 1, 14) == "\u{f0453} LEDGER: x" and string.sub(two.title, 1, 22) == string.rep("A", 20) .. ": ")
 	check("a long project is cut", length(one.project) <= C.LIMIT.project and length(one.project) > 0)
 	check("the last message is plain text cut to the limit", one.text ~= nil and length(one.text) == C.LIMIT.text and string.sub(one.text, 1, 31) == "Heading bold code and link word")
 	check("an empty message is no text", find(list, 4).text == nil)
@@ -308,22 +307,13 @@ do
 	a.last_message = "Second message"
 	check("a new message gives new text", find(build({ a }), 1).text == "Second message")
 	a.name = "SHIP: Ship it"
-	local renamed = find(build({ a }), 1)
-	check("a new title splits again", renamed.tag == "ship" and renamed.title == "Ship it")
+	check("a new title shows at once", find(build({ a }), 1).title == "SHIP: Ship it")
 	local gone = build({ mk(2, "idle", NOW) })
 	local back = build({ finished(1, NOW - 100, { last_message = "Third" }) })
-	check("a pane that left the list comes back fresh", gone.agents[1].pane == 2 and find(back, 1).text == "Third" and find(back, 1).tag == nil)
+	check("a pane that left the list comes back fresh", gone.agents[1].pane == 2 and find(back, 1).text == "Third" and find(back, 1).title == "Agent 1")
 	local facts_a = build({ finished(1, NOW - 100) }, { [1] = tf({ tool = { name = "bash", target = "ls" } }) })
 	local facts_b = build({ finished(1, NOW - 100) }, { [1] = tf({ tool = { name = "edit", target = "x" } }) })
 	check("new facts replace the old ones", (find(facts_a, 1).tool :: C.Tool).name == "bash" and (find(facts_b, 1).tool :: C.Tool).name == "edit")
-end
-
--- The title split.
-do
-	local icon, tag, rest = WModel.split_title("\u{f0453} RELOAD: Improve Agent Radar")
-	check("split_title gives the icon, the lowercase tag and the rest", icon == "\u{f0453}" and tag == "reload" and rest == "Improve Agent Radar")
-	local i2, t2, r2 = WModel.split_title("note: text")
-	check("split_title leaves a lowercase prefix", i2 == nil and t2 == nil and r2 == "note: text")
 end
 
 -- Cache, context, omp, seen, queue.
@@ -375,7 +365,7 @@ do
 	local wl = w.loop :: C.Loop
 	check("the waiting member names its partner", wl.partner == 2 and wl.partner_title == "Review the handoffs" and wl.holds == false)
 	local hl = h.loop :: C.Loop
-	check("the member that holds the turn names the waiter", hl.partner == 1 and hl.partner_title == "Drive the tests" and hl.holds == true)
+	check("the member that holds the turn names the waiter by its session title", hl.partner == 1 and hl.partner_title == "\u{f0453} PILOT: Drive the tests" and hl.holds == true)
 	check("handoffs in the last hour count both members", wl.handoffs_hour == 2 and hl.handoffs_hour == 2, tostring(wl.handoffs_hour))
 	check("an agent in no loop has none", find(list, 3).loop == nil)
 

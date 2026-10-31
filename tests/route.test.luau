@@ -121,7 +121,7 @@ do
 	check("⇥ is not the block's for a working agent", route(make({ lane = "working", cursor = { working = 105 } }), { name = "tab" }) == nil)
 	check("⇥ is not the block's for a parked agent", route(make({ lane = "fleet", cursor = { fleet = 110 } }), { name = "tab" }) == nil)
 	check("⇥ is not the block's for an exited agent", route(make({ lane = "fleet", cursor = { fleet = 111 } }), { name = "tab" }) == nil)
-	check("⌥1 fills a quick reply for an idle agent", route(make(), { name = "1", alt = true }).act == "quick" and route(make(), { name = "3", alt = true }).n == 3)
+	check("⌥1 sends a quick reply to an idle agent", route(make(), { name = "1", alt = true }).act == "quick" and route(make(), { name = "3", alt = true }).n == 3)
 	check("⌥1 on a working agent goes back to Tern", route(make({ lane = "working", cursor = { working = 105 } }), { name = "1", alt = true }) == nil)
 	check("⌥1 in the projects view goes back to Tern", route(make({ view = "projects", cursor = { projects = 101 } }), { name = "1", alt = true }) == nil)
 	check("⌥5 is not a quick reply", route(make(), { name = "5", alt = true }) == nil)
@@ -207,6 +207,7 @@ do
 	check("a quick reply being edited takes typing", act_of(route(quick, { name = "a", text = "a" })) == "field-key")
 	check("a quick reply being edited takes ⏎", act_of(route(quick, { name = "enter" })) == "field-key")
 	check("esc still leaves a quick reply being edited", act_of(route(quick, { name = "escape" })) == "sheet-cancel")
+	check("⇥ goes to the quick reply's other field", act_of(route(quick, { name = "tab" })) == "sheet-field" and route(quick, { name = "tab", shift = true }).n == -1)
 
 	local keys = make({ sheet = Route.sheet("keys") })
 	check("esc and ? close the keys sheet", act_of(route(keys, { name = "escape" })) == "sheet-cancel" and act_of(route(keys, { name = "/", text = "?", shift = true })) == "sheet-cancel")
@@ -329,7 +330,7 @@ do
 		local seen = false
 		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new" } do
 			local full = {
-				view = "agents", sheet = kind, cancel = true, field = nil, editing = true, card = true, open = true,
+				view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true,
 			}
 			if Route.holds(full, row.when) then
@@ -341,6 +342,17 @@ do
 		end
 	end
 	check("every `when` of the KEYS table is understood", #unknown == 0, table.concat(unknown, "; "))
+end
+
+-- A double tap: a click soon after a tap opened a card jumps to that card ------------------
+do
+	local tap = { pane = 7, at = 1000 }
+	check("a card tap soon after jumps to the opened card, wherever it lands", Route.second_tap(tap, "card", "9", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
+	check("a button of the opened card soon after jumps instead of acting", Route.second_tap(tap, "quick", "7:2", 1200) == 7 and Route.second_tap(tap, "dismiss", "7", 1200) == 7 and Route.second_tap(tap, "sheet-close", "7", 1200) == 7)
+	check("a button of another card is no second tap", Route.second_tap(tap, "quick", "8:2", 1200) == nil and Route.second_tap(tap, "dismiss", "70", 1200) == nil)
+	check("a tab or a bar button is no second tap", Route.second_tap(tap, "lane", "working", 1200) == nil and Route.second_tap(tap, "sheet-settings", nil, 1200) == nil)
+	check("a click after the window is a tap of its own", Route.second_tap(tap, "card", "7", 1000 + Route.DOUBLE_MS + 1) == nil and Route.second_tap(tap, "card", "7", 1000 + Route.DOUBLE_MS) == 7)
+	check("no opened card, no second tap", Route.second_tap(nil, "card", "7", 1000) == nil)
 end
 
 -- An editor takes keys only while it is rendered (S1) --------------------------------------------

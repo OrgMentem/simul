@@ -124,8 +124,9 @@ local listed = 0
 local lanes = { needs = 0, working = 0, idle = 0 }
 -- The settings as of the last poll (or the last change in this window).
 local settings: radar.Settings = radar.settings(nil)
--- The quick replies of the settings, which the roster block offers.
-local quick: { string } = table.clone(Contracts.QUICK)
+-- The quick reply slots of the settings, which the roster block offers; kept
+-- so a change of one setting writes the others back as they were.
+local quick: { Contracts.Quick } = Contracts.read_quick(nil)
 -- State per pane at the last poll. The first poll after a load compares with
 -- the states `since` holds (`radar.stored_states`), so a wait that began during
 -- a reload still toasts; a pane no window listed lately has no state there.
@@ -258,28 +259,11 @@ local function load_since(): radar.Since
 	return radar.since(if ok then value else nil)
 end
 
--- The four quick replies from what `tern.kv` holds under `settings`: the
--- defaults unless it has four texts.
-local function quick_texts(raw: any): { string }
-	local out: { string } = {}
-	if type(raw) == "table" and type(raw.quick) == "table" then
-		for i = 1, Contracts.LIMIT.quick do
-			local text = raw.quick[i]
-			if type(text) ~= "string" then
-				return table.clone(Contracts.QUICK)
-			end
-			table.insert(out, radar.clip(text, Contracts.LIMIT.quick_text))
-		end
-		return out
-	end
-	return table.clone(Contracts.QUICK)
-end
-
 -- The shared settings, from `tern.kv`.
 local function load_shared()
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
 	settings = radar.settings(if ok then value else nil)
-	quick = quick_texts(if ok then value else nil)
+	quick = Contracts.read_quick(if ok and type(value) == "table" then value.quick else nil)
 end
 
 local function find(pane: number): Agent?
@@ -2302,25 +2286,25 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 end
 
 -- Changes one setting for every window: a boolean one to the given value (or
--- flipped, without one), or `quick`, the four quick replies.
+-- flipped, without one), or `quick`, the quick reply slots.
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	load_shared()
 	if name == "quick" then
 		if type(value) ~= "table" then
-			error("the quick replies must be a list of texts", 0)
+			error("the quick replies must be a list of slots", 0)
 		end
-		local texts: { string } = {}
+		local slots: { Contracts.Quick } = {}
 		for i = 1, Contracts.LIMIT.quick do
-			local text = value[i]
-			if type(text) ~= "string" then
-				error(string.format("the quick replies must be %d texts", Contracts.LIMIT.quick), 0)
+			local slot = value[i]
+			if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
+				error(string.format("the quick replies must be %d slots, each a label and a prompt", Contracts.LIMIT.quick), 0)
 			end
-			if (utf8.len(text) or #text) > Contracts.LIMIT.quick_text then
-				error(string.format("a quick reply holds at most %d characters", Contracts.LIMIT.quick_text), 0)
+			if (utf8.len(slot.label) or #slot.label) > Contracts.LIMIT.quick_label or (utf8.len(slot.prompt) or #slot.prompt) > Contracts.LIMIT.quick_prompt then
+				error(string.format("a quick reply holds at most %d characters of label and %d of prompt", Contracts.LIMIT.quick_label, Contracts.LIMIT.quick_prompt), 0)
 			end
-			table.insert(texts, text)
+			table.insert(slots, Contracts.quick_slot(slot.label, slot.prompt))
 		end
-		quick = texts
+		quick = slots
 	else
 		local current = (settings :: any)[name]
 		if type(current) ~= "boolean" then

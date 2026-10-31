@@ -96,7 +96,7 @@ function U.chip(label: string, tone: Tone?, key: string?): any
 	return U.el("span", { class = "ar-chip" .. (if tone then " is-" .. tone else ""), key = key, text = label })
 end
 
--- A state lamp (working pulses blue; parked and exited are rings).
+-- A state lamp (working is the accent colour; parked and exited are rings).
 function U.lamp(state: string): any
 	return U.el("span", { class = "ar-lamp is-" .. state })
 end
@@ -166,7 +166,7 @@ function U.meter(done: number, total: number): any
 end
 
 -- The context chip: hidden below THRESHOLD.context_warn, muted from it, red
--- from context_bad (omp auto-compacts there). Amber stays for needs-you only.
+-- from context_bad (omp auto-compacts there). The warning colour stays for needs-you only.
 function U.context(context: number?): any?
 	if context == nil or context < C.THRESHOLD.context_warn then
 		return nil

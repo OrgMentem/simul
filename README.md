@@ -151,9 +151,11 @@ one SketchyBar item.
     you stopped) shows its current to-do (`to-do: Open the bank site`). For a
     dialog it shows the question and the options as plain text.
   - *The last message* is the turn's text from the transcript; Tern's own last
-    message stands in until the host half has read the turn. So omp's resume
+    message stands in until the host half has read the turn. omp's resume
     notice (`Previous OMP process exited before completing the turn.`) never
-    replaces the text of a turn that had ended.
+    stands in for the agent's text: not on the card, and not as the open
+    card's whole message (before 0.18.2 an open card switched between the
+    answer and the notice each time Tern reloaded the plugin).
   - *The cache line* along the bottom edge, drawn like the context line: the
     rail fills to the share of the cache's lifetime left, with the time left
     above the end of the fill and the lifetime at the right end (`46m`, `1h`).
@@ -589,7 +591,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.1 Agent Radar … ready`.
+   `agent-radar 0.18.2 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -870,7 +872,11 @@ ended and only a compaction came after it. With no prompt and no tool call
 since the last turn, that message is not a turn: the turn keeps its text and
 its reason. After a prompt or a tool call it ends the cut turn as usual.
 `turns_v2` carries each turn's text (at most 600 characters), and the cards
-show it in place of Tern's last message, which is then that notice.
+show it in place of Tern's last message, which is then that notice. The open
+card's whole message comes from the host half's read of the transcript; until
+a reload of the host half has read it again, the window answers with the last
+assistant message of the chat Tern returns, past that notice, which the chat
+shows as the message's text.
 
 For omp, the context line comes from the agent's composer
 (`cx.session:surface`, the dock region): the `meter` node with the role

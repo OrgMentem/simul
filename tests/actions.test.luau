@@ -657,6 +657,13 @@ do
 	acks = cycle(box({ rec("900.b1.7", "text", { pane = 9 }) }), nil, ctx)
 	ack = ack_of(acks, "900.b1.7")
 	check("text: a text of exactly the limit in bytes is not cut", #ack.text == C.LIMIT.full_text and ack.detail == nil)
+
+	-- omp's resume notice is its own words, written as an empty assistant
+	-- message after a session whose process exited; the turn's text stands.
+	world.messages[9] = { user("q"), assistant("the real answer"), assistant("Previous OMP process exited before completing the turn.") }
+	acks = cycle(box({ rec("900.b1.8", "text", { pane = 9 }) }), nil, ctx)
+	ack = ack_of(acks, "900.b1.8")
+	check("text: omp's resume notice is not the answer, the message before it is", ack.status == "done" and ack.text == "the real answer", show(ack))
 end
 
 -- Other acts call their callback and ack done or failed.

@@ -295,11 +295,12 @@ local function usage(map: { [string]: C.Ack }): (number, number, number)
 	return count, bytes - largest, texts
 end
 
--- Splits a message list into the last assistant message's text, cut at the limit.
+-- Splits a message list into the last assistant message's text, cut at the
+-- limit, past omp's resume notice (Contracts.OMP_RESUME_NOTICE).
 local function last_assistant(messages: { Message }): (string?, boolean)
 	for i = #messages, 1, -1 do
 		local message = messages[i]
-		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" then
+		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" and trim(message.text) ~= C.OMP_RESUME_NOTICE then
 			local text = message.text
 			local limit = C.LIMIT.full_text
 			if #text <= limit then

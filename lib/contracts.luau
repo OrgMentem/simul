@@ -55,6 +55,15 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 
+-- omp's resume notice: when omp resumes a session whose process exited, it
+-- writes an empty `aborted` assistant message with this `errorMessage` (a
+-- constant in omp), and Tern shows it as the agent's last message and in its
+-- chat. It is omp's own words, never the agent's answer: the window's full
+-- text skips it and a card never shows it as the agent's text (user,
+-- 2026-10-31: an open card "keeps switching between response msg and process
+-- error message"); lib/transcript.luau keeps the turn before it.
+Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn."
+
 -- The open roster panes (kept from 0.13). Writer: the block (host VM).
 Contracts.BLOCKS_KEY = "roster_blocks"
 

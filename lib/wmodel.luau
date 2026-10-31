@@ -100,8 +100,12 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 	local text: string? = nil
 	local message = agent.last_message
 	-- The turn's own text from the transcript comes first: Tern's last message
-	-- can be a notice omp wrote when it resumed the session.
+	-- can be a notice omp wrote when it resumed the session, which is never
+	-- the agent's text (Contracts.OMP_RESUME_NOTICE).
 	local source = message
+	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == C.OMP_RESUME_NOTICE then
+		source = nil
+	end
 	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
 		source = facts.text
 	end

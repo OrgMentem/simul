@@ -202,8 +202,9 @@ do
 	check("a need sentence loses its markdown marks", reason_of(marked, 1).need == "Ledger: push ledger-v2 to origin?", tostring(reason_of(marked, 1).need))
 end
 
--- The turn's own text beats Tern's last message (omp's resume notice), for the
--- same idle spell only.
+-- The turn's own text beats Tern's last message, for the same idle spell only;
+-- omp's resume notice is never the agent's text (user, 2026-10-31: a card kept
+-- switching between the answer and the notice).
 do
 	local since = NOW - 1000
 	local notice = "Previous OMP process exited before completing the turn."
@@ -212,13 +213,15 @@ do
 		return find(list, 1).text
 	end
 	check("the spell's turn text replaces Tern's last message", text_at(since, "I reviewed the **three** branches.") == "I reviewed the three branches.")
-	check("an older turn's text does not apply", text_at(since - 61, "An old turn.") == notice)
-	check("no turn text keeps Tern's last message", text_at(since, nil) == notice)
+	check("an older turn's text does not apply, and omp's notice is no text either", text_at(since - 61, "An old turn.") == nil)
+	check("omp's notice alone gives no text", text_at(since, nil) == nil)
+	local plain = build({ finished(1, since, { last_message = "A plain reply." }) }, { [1] = tf({ turn_at = since }) })
+	check("Tern's last message stands in when it is the agent's own", find(plain, 1).text == "A plain reply.")
 	local a = finished(1, since, { last_message = notice })
 	local facts = { [1] = tf({ turn_at = since, text = "Done." }) }
 	check("the memo follows the spell", find(build({ a }, facts), 1).text == "Done.")
 	a.since = since + 500
-	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == notice)
+	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == nil)
 end
 
 -- The queue takes each card's reason where no cache decides.

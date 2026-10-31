@@ -113,6 +113,9 @@ t size 874 402
 scenario busy6
 t key 1
 t click '.ar-count.is-needs'
+# The click must land before esc closes the card it opens; a click on an open
+# card's header would fold it again.
+sleep 1
 t key escape
 shot phone-side-needs
 t click '.ar-lane.is-needs .ar-card-main'

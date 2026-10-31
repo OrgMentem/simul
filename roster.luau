@@ -1535,6 +1535,7 @@ end
 -- value works on the current selection.
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	local typing = ui.editing
 	if ui.editing ~= nil and not KEEPS_EDITOR[act] then
 		leave_editor(roster)
 	end
@@ -1548,7 +1549,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		step_lane(roster, n or 1)
 	elseif act == "card" then
 		local pane = tonumber(value)
-		if pane ~= nil then
+		if pane ~= nil and ui.view == "agents" and ui.open == pane then
+			-- A tap on the open card's header folds it, as esc does. While its
+			-- reply field has the focus, the tap only leaves the field (on the
+			-- phone it puts the keyboard away); the next one folds the card.
+			if typing ~= pane then
+				ui.open = nil
+			end
+		elseif pane ~= nil then
+			-- A tap on an agent in the projects view opens its card in the
+			-- agents view, where its buttons are: a touch screen has no dock.
+			set_view(roster, "agents")
 			select_pane(roster, pane)
 		end
 	elseif act == "lane" then

@@ -232,7 +232,7 @@ do
 	for _, child in card.c do
 		table.insert(order, child.p.key)
 	end
-	check("an open card orders its parts: header, answer area, then the message", table.concat(order, ",") == "main,quick,reply,actions,body,clock", table.concat(order, ","))
+	check("an open card orders its parts: header, the message, then the answer area and the buttons", table.concat(order, ",") == "main,body,quick,reply,actions,clock", table.concat(order, ","))
 	local reply_at, body_at
 	for i, child in card.c do
 		if child.p.key == "reply" then
@@ -241,7 +241,7 @@ do
 			body_at = i
 		end
 	end
-	check("in the open card the reply node comes before the message node", reply_at ~= nil and body_at ~= nil and reply_at < body_at)
+	check("in the open card the reply node comes after the message node", reply_at ~= nil and body_at ~= nil and body_at < reply_at)
 	check("the full message still sits in the card's body at its path", Fake.path(app_of(ctx), C.path_card("needs", 101) .. ".body.text") ~= nil and Fake.path(app_of(ctx), C.path_editor("needs", 101)) ~= nil)
 	check("a closed card has no Markdown body", #Fake.all(card_of(app_of(ctx_of()), by_pane(ctx.list, 101)), function(n)
 		return n.k == "md"

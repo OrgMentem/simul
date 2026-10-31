@@ -274,10 +274,19 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.div("ar-set-r is-wide", right, "r"),
 		}))
 	end
+	-- While a quick reply is edited the footer stops or saves the edit, so a
+	-- touch screen needs no ⏎; otherwise it closes the sheet.
+	local editing_quick = extra.field == "quick"
+	local buttons: { any } = if editing_quick
+		then {
+			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
+			U.button("save", "save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
+		}
+		else { U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }) }
 	return sheet_node("settings", {
 		head("sliders", "settings", "shared by every window; a change applies within a few seconds"),
 		U.div("ar-sheet-b", body, "body"),
-		foot({ U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }) }, "↑↓ choose · ⏎ changes · esc closes"),
+		foot(buttons, if editing_quick then "⏎ saves · esc stops editing" else "↑↓ choose · ⏎ changes · esc closes"),
 	})
 end
 

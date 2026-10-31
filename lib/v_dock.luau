@@ -3,8 +3,10 @@
 -- `when` of each lib/keys.luau row, decided by lib/route.luau), and a summary
 -- of the selected agent with its cache deadline. `send` shows only while the
 -- selected agent's draft has text. Settings never appears here: the top bar
--- holds it. A row with an act is a tap target (the phone shows only those); a
--- row without one is a cursor hint.
+-- holds it. A row with an act is a click target; a row without one is a cursor
+-- hint. A touch screen (520 px wide or less, or 500 px high or less) has no
+-- dock: each verb is on the card or the sheet, and the bar shows only while a
+-- notice lasts (`has-notice`).
 
 local C = require("./contracts")
 local Keys = require("./keys")
@@ -47,10 +49,18 @@ local function cache_text(agent: C.Agent, now: number): (string?, C.Tone?)
 	return "cold in " .. left_label(cache.deadline - now), tone
 end
 
-local function summary(ctx: C.ViewCtx, agent: C.Agent?): any
+-- The notice (`ui.notice`, a few seconds long), or nil when there is none.
+local function live_notice(ctx: C.ViewCtx): string?
 	local notice = ctx.ui.notice
 	if notice ~= nil and notice.expires > ctx.now then
-		return U.div("ar-dock-summary is-notice", { U.text("ar-dock-notice", notice.text) }, "summary")
+		return notice.text
+	end
+	return nil
+end
+
+local function summary(ctx: C.ViewCtx, agent: C.Agent?, notice: string?): any
+	if notice ~= nil then
+		return U.div("ar-dock-summary is-notice", { U.text("ar-dock-notice", notice) }, "summary")
 	end
 	if ctx.list == nil then
 		return U.div("ar-dock-summary", { U.text("ar-faint", "loading agents…") }, "summary")
@@ -92,35 +102,20 @@ local HIGH: { [string]: boolean } = {
 	["sheet-confirm"] = true, ["sheet-cancel"] = true, ["sheet-change"] = true, ["close-card"] = true,
 }
 
--- One or two words for the phone, where the dock is one scrolling row of taps.
--- `close-card` folds the open card: "collapse", so it never reads as closing
--- the agent (the card's own red "close").
-local PHONE: { [string]: string } = {
-	jump = "jump", reply = "reply", send = "send", dismiss = "dismiss", unpark = "bring back",
-	["sheet-interrupt"] = "interrupt", ["sheet-close"] = "close", ["sheet-restart"] = "restart",
-	["sheet-new"] = "new", ["sheet-keys"] = "keys", ["close-card"] = "collapse", ["leave-editor"] = "leave",
-	["sheet-confirm"] = "ok", ["sheet-cancel"] = "cancel", ["sheet-change"] = "change",
-}
-
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works
 -- in the editor). `save`: a quick reply is being edited, so "change it" saves it.
 local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean): any
-	local label = short(row.label)
-	local phone = if row.act ~= nil and PHONE[row.act] ~= nil then PHONE[row.act] else (string.match(label, "^%S+") or label)
-	if save then
-		label, phone = "save", "save"
-	end
+	local label = if save then "save" else short(row.label)
 	local children: { any } = {}
 	if caps then
 		table.insert(children, U.keycap(row))
 	end
 	table.insert(children, U.text("ar-hint-t", label))
-	table.insert(children, U.text("ar-hint-s", phone))
 	local low = if row.act ~= nil and HIGH[row.act] then "" else " is-low"
 	if row.act ~= nil then
 		return U.el("button", { class = "ar-hint is-tap" .. low, key = "h" .. index, actions = { click = row.act } }, children)
 	end
-	return U.el("div", { class = "ar-hint is-multi" .. low, key = "h" .. index }, children)
+	return U.el("div", { class = "ar-hint" .. low, key = "h" .. index }, children)
 end
 
 -- The dock node.
@@ -134,8 +129,9 @@ function Dock.render(ctx: C.ViewCtx): any
 			table.insert(hints, hint(row, index, caps, save))
 		end
 	end
-	local bar = U.div("ar-dock", {
-		summary(ctx, Route.selected(ctx)),
+	local notice = live_notice(ctx)
+	local bar = U.div(if notice ~= nil then "ar-dock has-notice" else "ar-dock", {
+		summary(ctx, Route.selected(ctx), notice),
 		U.div("ar-fill", nil, "fill"),
 		U.div("ar-hints", hints, "hints"),
 	}, "bar")

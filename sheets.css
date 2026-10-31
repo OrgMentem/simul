@@ -82,11 +82,6 @@
 	font: 12px/1 var(--sans);
 	color: var(--ar-fg2);
 }
-.ar-hint-s {
-	display: none;
-	font: 13px/1 var(--sans);
-	color: var(--ar-fg);
-}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-hint.is-tap {
 	border-radius: 6px;
 	cursor: pointer;
@@ -474,9 +469,13 @@
 }
 
 /* ------------------------------------------------ phone (max-width 520px) */
-/* Sheets fill the width; the dock shows tap targets, no key caps. */
+/* Sheets fill the width. No dock: each verb is on the card or in the sheet. */
 
 @media (max-width: 520px) {
+	/* No dock below: the scrim reaches the bottom edge. */
+	.ar-scrim {
+		bottom: 0;
+	}
 	.ar-sheet,
 	.ar-sheet.is-keys,
 	.ar-sheet.is-new {
@@ -518,48 +517,34 @@
 		display: none;
 	}
 
-	/* One row of tap targets: the summary and the cursor hints go; the notice
-	   stays; the row scrolls sideways when the short labels still do not fit. */
+	/* A tap on the open card's header folds it and a tap outside the reply
+	   field leaves it, so the dock has nothing left to do here. It comes back
+	   only while a notice lasts, as a toast with the notice alone. */
 	.ar-dock {
-		gap: 6px;
-		padding: 6px 8px;
-	}
-	.ar-dock-summary,
-	.ar-dock .ar-fill {
 		display: none;
 	}
-	.ar-dock-summary.is-notice {
-		display: inline-flex;
-		flex: none;
-		max-width: 50%;
+	.ar-dock.has-notice {
+		display: flex;
+		padding: 8px 12px;
 	}
-	.ar-hints {
-		flex: 1 1 0;
-		gap: 6px;
-	}
-	.ar-hint.is-multi,
-	.ar-hint .kbds,
-	.ar-hint .ar-hint-t {
+	.ar-dock.has-notice .ar-fill,
+	.ar-dock.has-notice .ar-hints {
 		display: none;
 	}
-	.ar-hint .ar-hint-s {
-		display: inline;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hint.is-tap {
-		flex: none;
-		min-height: 34px;
-		padding: 0 14px;
-		border: 1px solid var(--ar-line2);
-		border-radius: 17px;
-		background: var(--ar-card);
+	.ar-dock.has-notice .ar-dock-summary {
+		font-size: 13px;
+		white-space: normal;
 	}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* Sheets use the height; the dock is the phone's one row of tap pills, a
-   little lower. Starting an agent follows the phone. */
+/* Sheets use the height. As on the phone there is no dock, only a notice
+   while one lasts. Starting an agent follows the phone. */
 
 @media (max-height: 500px) {
+	.ar-scrim {
+		bottom: 0;
+	}
 	.ar-sheet,
 	.ar-sheet.is-keys,
 	.ar-sheet.is-new {
@@ -587,36 +572,18 @@
 		display: none;
 	}
 	.ar-dock {
-		gap: 6px;
-		padding: 4px 8px;
-	}
-	.ar-dock-summary,
-	.ar-dock .ar-fill {
 		display: none;
 	}
-	.ar-dock-summary.is-notice {
-		display: inline-flex;
-		flex: none;
-		max-width: 50%;
+	.ar-dock.has-notice {
+		display: flex;
+		padding: 6px 12px;
 	}
-	.ar-hints {
-		flex: 1 1 0;
-		gap: 6px;
-	}
-	.ar-hint.is-multi,
-	.ar-hint .kbds,
-	.ar-hint .ar-hint-t {
+	.ar-dock.has-notice .ar-fill,
+	.ar-dock.has-notice .ar-hints {
 		display: none;
 	}
-	.ar-hint .ar-hint-s {
-		display: inline;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hint.is-tap {
-		flex: none;
-		min-height: 32px;
-		padding: 0 14px;
-		border: 1px solid var(--ar-line2);
-		border-radius: 16px;
-		background: var(--ar-card);
+	.ar-dock.has-notice .ar-dock-summary {
+		font-size: 13px;
+		white-space: normal;
 	}
 }

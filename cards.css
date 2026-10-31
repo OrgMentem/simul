@@ -124,13 +124,16 @@
 	min-width: 0;
 	padding: 0 12px 10px;
 }
-/* On an open needs-you card the message follows the answer area: a rule
-   between them. Its height is clamped and it scrolls on its own (user,
-   2026-10-29), so a long report never pushes the other waiting agents below
-   the fold. The phone block below removes the clamp: one scroller per lane. */
+/* On an open needs-you card the message comes after the header and before the
+   answer area and the buttons: a rule above and below it. Its height is
+   clamped and it scrolls on its own (user, 2026-10-29), so a long report
+   never pushes the other waiting agents below the fold. The phone and short
+   blocks below remove the clamp: one scroller per lane. */
 .ar-card.is-needs .ar-card-body {
 	padding-top: 10px;
 	border-top: 1px solid var(--ar-line);
+	border-bottom: 1px solid var(--ar-line);
+	margin-bottom: 10px;
 	max-height: 260px;
 	overflow-y: auto;
 }
@@ -419,8 +422,8 @@
 
 /* ------------------------------------------------ phone (max-width 520px) */
 /* Every tap target is at least 34 px high; no key caps. The reply field shows
-   as on the Mac (Tern 0.9.6 and later open the keyboard on a tap); the dock
-   carries the open needs-you card's jump and dismiss. */
+   as on the Mac (Tern 0.9.6 and later open the keyboard on a tap), and every
+   card keeps its buttons along its bottom: a touch screen has no dock. */
 
 @media (max-width: 520px) {
 	.ar-card-main {
@@ -465,15 +468,12 @@
 		align-self: stretch;
 		justify-content: center;
 	}
-	.ar-card.is-needs.is-open .ar-card-actions {
-		display: none;
-	}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
 /* Touch sizes as on the phone, made for the width: the four quick replies in
    one row, no key caps, the message box unclamped (the lane is the one
-   scroller) and the open needs-you card's jump and dismiss in the dock. */
+   scroller) and the buttons along the bottom of each card. */
 
 @media (max-height: 500px) {
 	.ar-card-main {
@@ -514,8 +514,5 @@
 	}
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 		min-height: 40px;
-	}
-	.ar-card.is-needs.is-open .ar-card-actions {
-		display: none;
 	}
 }

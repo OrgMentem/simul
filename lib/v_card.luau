@@ -383,10 +383,13 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 			table.insert(main_kids, U.text("ar-card-text", said, "text"))
 		end
 	end
-	-- Open order: header, need sentence, the answer area, then the whole message
-	-- (a long one pushes nothing below the fold). Only the child order matters
-	-- to the paths: every node keeps its key.
+	-- Open order, as on the idle card: header, need sentence, the whole
+	-- message, then the answer area and the buttons along the bottom. Only the
+	-- child order matters to the paths: every node keeps its key.
 	local out: { any } = { main_button(agent, "is-needs", main_kids) }
+	if #body > 0 then
+		table.insert(out, U.div("ar-card-body", body, "body"))
+	end
 	if open and Model.can_send(agent) then
 		local quick = quick_row(agent, ctx.settings.quick)
 		if quick ~= nil then
@@ -398,9 +401,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open
 		local buttons: { any } = { jump_button(agent, dialog, hot) }
 		table.insert(buttons, U.button("dismiss", "dismiss", "dismiss=" .. agent.pane, { caps = if hot then Card.key("dismiss", "agents") else nil }))
 		table.insert(out, actions_row(buttons))
-	end
-	if #body > 0 then
-		table.insert(out, U.div("ar-card-body", body, "body"))
 	end
 	-- A cold cache has nothing left to save: the card has no clock then.
 	local clock = U.clock(agent.cache, ctx.now)

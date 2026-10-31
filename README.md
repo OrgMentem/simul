@@ -107,11 +107,14 @@ one SketchyBar item.
   window 2` when that window holds the export), and a banner with the cause and
   the next try when listing fails (the last good lanes stay under it). The dock
   at the bottom names the selected agent and its cache deadline, and shows only
-  the keys that work right now; every chip does what its key does.
+  the keys that work right now; every chip does what its key does. A touch
+  screen has no dock (see [Phone](#phone)).
 
   **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
   lane counts add up to the number of agents. Each lane header shows the count,
-  the name and one fact; a click moves the cursor to the lane.
+  the name and one fact; a click moves the cursor to the lane. A click on a
+  card opens it, and a click on the open card's header folds it (as `esc`
+  does).
 
   | Lane | Holds | Header fact |
   | --- | --- | --- |
@@ -156,12 +159,13 @@ one SketchyBar item.
     inbox` shows as the chip `ledger` and the title `Review inbox`. Ages show
     minutes, hours or days, never seconds.
 
-  Only the open card shows the whole message, as Markdown, below its answer
-  area (up to 64 KiB, then `the rest is in the pane`). On the Mac the message
-  box is at most 260 px high and scrolls on its own, so a long report never
-  pushes the other waiting agents out of view; on the phone it stays whole in
-  the lane's one scroller. Other needs you cards show three lines. A message
-  that cannot be read shows `question
+  Only the open card shows the whole message, as Markdown, under its header
+  (up to 64 KiB, then `the rest is in the pane`); the quick replies, the reply
+  field and the buttons follow along the bottom of the card. On the Mac the
+  message box is at most 260 px high and scrolls on its own, so a long report
+  never pushes the other waiting agents out of view; on the phone it stays
+  whole in the lane's one scroller. Other needs you cards show three lines. A
+  message that cannot be read shows `question
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
 
@@ -173,7 +177,8 @@ one SketchyBar item.
   needs you agent come first, by their earliest deadline; then by agent count;
   ties by name. An `unknown project` box holds agents without a directory, and
   its `+ new` is off. The project is the name of the nearest folder at or above
-  the agent's directory that holds `.git`, else the directory's own name.
+  the agent's directory that holds `.git`, else the directory's own name. A
+  click on an agent, in the strip or in a box, opens its card in view 1.
 
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
@@ -234,6 +239,8 @@ one SketchyBar item.
   `you sent this text before`.
 - **Sheets:** each opens over the roster; `esc` or a click outside closes it.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
+    A click on a quick reply opens a field in its row, with **cancel** and
+    **save** under the list.
     The rows, saved for every window (`tern.kv`), and the four quick replies:
 
     | Setting | Default |
@@ -544,7 +551,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.15.0 Agent Radar … ready`.
+   `agent-radar 0.15.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1057,10 +1064,14 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   and the `new` verbs are hidden. The fleet lane and the new agent sheet say
   `start agents on the Mac`.
 - **Projects:** the boxes start folded to their header (counts and deadline
-  stay visible); a tap unfolds one.
-- **Dock:** tappable verbs without key caps. On an open needs-you card,
-  **jump** and **dismiss** are only in the dock; **collapse** folds the open
-  card. Settings stay in the top bar.
+  stay visible); a tap unfolds one. A tap on an agent opens its card in the
+  agents view.
+- **No dock:** each card has its buttons along its bottom (**jump**,
+  **dismiss**, **interrupt**, **close**, **bring back**); a tap on the open
+  card's header folds it, and a tap outside the reply field puts the keyboard
+  away. Sheets have their own buttons, and a tap outside one closes it. A
+  notice (for example `busy, try again`) shows at the bottom for a few
+  seconds. Settings stay in the top bar.
 - **Dialog cards** show the question and options as plain text and say
   `answer in its pane`; **jump** is the main action.
 
@@ -1074,7 +1085,7 @@ about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 - **One lane at a time** with the whole height and no lane header. Needs-you,
   idle and fleet items sit in two columns; the open card spans both, and the
   working lane keeps one column (a loop pair is two joined cards).
-- **The four quick replies** in one row; the reply field and the dock as in
+- **The four quick replies** in one row; the reply field and the buttons as in
   portrait.
 
 On iOS, `window.luau` registers only the command that opens the roster, then

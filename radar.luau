@@ -101,8 +101,10 @@ export type Launch = {
 -- binary that says so, and the launch of each local omp pane by its window id.
 export type Versions = { latest: string?, bin: string?, panes: { [number]: Launch } }
 
--- omp's context meter: `value` is 0 to 1; `title` is omp's own tooltip.
-export type Context = { value: number, label: string?, title: string? }
+-- omp's context meter: `value` is 0 to 1; `label` and `total` are the percent
+-- and the context window as omp writes them ("41%", "1M"); `title` is omp's own
+-- tooltip.
+export type Context = { value: number, label: string?, total: string?, title: string? }
 
 -- When each pane entered its state, keyed by `tostring(pane)` so it encodes as
 -- a JSON object in `tern.kv`. Every window shares the map, and a remote pane can
@@ -1317,6 +1319,7 @@ function radar.context(tree: any): Context?
 				return {
 					value = math.clamp(props.value, 0, 1),
 					label = if type(props.label) == "string" and props.label ~= "" then props.label else nil,
+					total = if type(props.total) == "string" and props.total ~= "" then props.total else nil,
 					title = if type(props.title) == "string" and props.title ~= "" then props.title else nil,
 				}
 			end

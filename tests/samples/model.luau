@@ -65,7 +65,7 @@ local list: C.List = {
 			progress = { phase = "tests", phase_i = 1, phase_n = 1, done = 3, total = 5, current = "Run the test suite" },
 			tool = { name = "bash", target = "pytest tests/test_export.py" },
 			loop = { partner = 107, partner_title = "Review the handoffs", holds = true, handoffs_hour = 6 },
-			context = 0.72, seen = false, dismissed = false, alert = false,
+			context = 0.72, context_total = "1M", seen = false, dismissed = false, alert = false,
 		},
 		{
 			pane = 107, lane = "working", state = "idle", since = now - 90,

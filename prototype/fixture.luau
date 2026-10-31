@@ -827,7 +827,8 @@ local function agent_of(view: View, t0: number): radar.Agent
 		last_message = if spec.pane == 9001 and fixture.scenario() == "huge" then string.sub(huge_message(), 1, 4000) else spec.text,
 		focused = false,
 		alert = alert,
-		context = if spec.context ~= nil then { value = spec.context } else nil,
+		-- omp writes the window as "1M" for a 1M-token model and "200k" for one of 200k.
+		context = if spec.context ~= nil then { value = spec.context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
 		program = "omp",
 		cache = cache_of(view, t0),
 		launch = launch,

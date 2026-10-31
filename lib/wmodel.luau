@@ -382,6 +382,7 @@ function WModel.build(input: Input): C.List
 		local context = agent.context
 		if context ~= nil then
 			row.context = math.clamp(context.value, 0, 1)
+			row.context_total = if context.total ~= nil then radar.clip(context.total, C.LIMIT.context_total) else nil
 			if context.value >= C.THRESHOLD.context_bad then
 				context_hot += 1
 			elseif context.value >= C.THRESHOLD.context_warn then
@@ -470,6 +471,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
+			field(agent.context_total),
 		}
 		local reason = agent.reason
 		if reason ~= nil then

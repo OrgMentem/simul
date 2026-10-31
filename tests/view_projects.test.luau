@@ -363,7 +363,9 @@ do
 	local row = row_at(sample_root, i_of("ledger-app"), 101)
 	check("row: act opens the card", row ~= nil and Fake.act(row) == "card=101")
 	local working = row_at(sample_root, i_of("radar-kit"), 105)
-	check("row: a working agent has a lamp", working ~= nil and #Fake.by_class(working, "ar-lamp") == 1)
+	check("row: a working agent has omp's spinner", working ~= nil and Fake.find(working, function(n)
+		return n.k == "spinner"
+	end) ~= nil)
 	local idle = row_at(sample_root, i_of("homebase"), 108)
 	check("row: an idle agent has the project dot", idle ~= nil and #Fake.by_class(idle, "ar-dot") == 1)
 

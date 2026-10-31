@@ -96,8 +96,13 @@ function U.chip(label: string, tone: Tone?, key: string?): any
 	return U.el("span", { class = "ar-chip" .. (if tone then " is-" .. tone else ""), key = key, text = label })
 end
 
--- A state lamp (working is the accent colour; parked and exited are rings).
+-- A state lamp. A working agent shows Tern's own spinner, as omp's working
+-- row does (`starburst` in the accent colour); idle is a plain dot; parked and
+-- exited are rings.
 function U.lamp(state: string): any
+	if state == "working" then
+		return U.node("spinner", { style = "starburst", tone = "accent" })
+	end
 	return U.el("span", { class = "ar-lamp is-" .. state })
 end
 
@@ -165,14 +170,29 @@ function U.meter(done: number, total: number): any
 	return U.el("div", { class = "ar-meter" }, { U.el("div", { class = "ar-meter-fill " .. Model.width_class(fill) }) })
 end
 
--- The context chip: hidden below THRESHOLD.context_warn, muted from it, red
--- from context_bad (omp auto-compacts there). The warning colour stays for needs-you only.
-function U.context(context: number?): any?
-	if context == nil or context < C.THRESHOLD.context_warn then
-		return nil
+-- The context line (user, 2026-10-31): the rule under a card's header is the
+-- agent's context meter, drawn the way omp draws the line along its composer.
+-- It fills to the share of the context window in use, with the percent above
+-- the end of the fill and the window at the right ("41%", "1M"), and turns red
+-- from context_bad (omp auto-compacts there). Tern's own `meter` node (style
+-- `bar`) draws it and cards.css gives it omp's look; with no context it is a
+-- plain rule.
+function U.context_line(context: number?, total: string?): any
+	local props: { [string]: any } = {
+		key = "ctx",
+		role = "ar.context",
+		style = "bar",
+		thresholds = { warn = C.THRESHOLD.context_warn, bad = C.THRESHOLD.context_bad },
+		total = total,
+	}
+	if context ~= nil then
+		local value = math.clamp(context, 0, 1)
+		local percent = math.floor(value * 100 + 0.5)
+		props.value = value
+		props.label = tostring(percent) .. "%"
+		props.title = string.format("%d%% of its context window", percent)
 	end
-	local label = string.format("%d%% context", math.floor(context * 100 + 0.5))
-	return U.chip(label, if context >= C.THRESHOLD.context_bad then "bad" else nil)
+	return U.node("meter", props)
 end
 
 return U

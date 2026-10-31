@@ -90,6 +90,7 @@ Contracts.LIMIT = {
 	title = 120,
 	tag = 16,
 	project = 40,
+	context_total = 12, -- the context window as omp writes it ("1M")
 	text = 600, -- a card's last message
 	need = 160, -- the judge's sentence on a card
 	step = 120, -- the current to-do task
@@ -237,6 +238,7 @@ export type Agent = {
 	dialog: Dialog?,
 	cache: Cache?,
 	context: number?, -- fraction 0..1
+	context_total: string?, -- the context window as omp writes it ("1M")
 	progress: Progress?,
 	tool: Tool?,
 	loop: Loop?,

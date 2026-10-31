@@ -499,13 +499,22 @@ do
 	check("a working card shows its step", Fake.by_key(card, "step").p.text == "Edit lanes.css")
 	check("a working card shows the phase and the to-do counts", Fake.by_key(card, "progress").p.text == "phase 2 of 2 · 6/9")
 	check("a working card has a meter at 6 of 9", #Fake.by_class(card, "ar-meter") == 1 and #Fake.by_class(card, "ar-w-65") == 1)
-	check("a working card has the blue lamp", #Fake.by_class(card, "is-working") >= 1 and Fake.has_class(Fake.by_class(card, "ar-lamp")[1], "is-working"))
+	check("a working card has omp's spinner", Fake.find(Fake.by_key(Fake.by_key(card, "main"), "head"), function(n)
+		return n.k == "spinner" and n.p.style == "starburst" and n.p.tone == "accent"
+	end) ~= nil and #Fake.by_class(card, "ar-lamp") == 0)
 	check("a working card shows the time in its state", string.find(text_of(card), "working 12m", 1, true) ~= nil)
 	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
-	check("a working card shows no context chip below the threshold", #Fake.by_class(card, "ar-chip") == 0 and text_of(Fake.by_key(card, "chips") or {}) == "")
+	local head = Fake.by_key(Fake.by_key(card, "main"), "head")
+	check("a working card's header ends with stop and close, folded too, and it has no buttons row", Fake.act(head.c[#head.c - 1]) == "sheet-interrupt=105" and Fake.find(head.c[#head.c - 1], function(n)
+		return n.k == "icon" and n.p.name == "stop"
+	end) ~= nil and Fake.act(head.c[#head.c]) == "sheet-close=105" and Fake.by_key(card, "actions") == nil)
+	check("a working card has no context chip", #Fake.by_class(card, "ar-chip") == 0 and Fake.by_key(card, "chips") == nil)
 
 	local holder = card_of(root, by_pane(ctx.list, 106))
-	check("a working card shows a context chip from 70%", string.find(text_of(holder), "72% context", 1, true) ~= nil)
+	local line = Fake.by_key(Fake.by_key(holder, "main"), "ctx")
+	check("the rule under the header is the context line: share, percent and window", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.bad == C.THRESHOLD.context_bad)
+	local plain_line = Fake.by_key(Fake.by_key(card, "main"), "ctx")
+	check("an agent with no window shows the line without it", plain_line ~= nil and plain_line.p.total == nil)
 	check("the loop holder shows the pair and the handoffs", Fake.by_key(holder, "loop").p.text == "Parse the export files ⇄ Review the handoffs · 6 handoffs/h", Fake.by_key(holder, "loop") and Fake.by_key(holder, "loop").p.text)
 	local waiter = card_of(root, by_pane(ctx.list, 107))
 	check("the loop waiter says it waits on the holder", string.find(text_of(waiter), "waits on it", 1, true) ~= nil and string.find(text_of(waiter), "idle 1m", 1, true) ~= nil and string.find(text_of(waiter), "handoffs/h", 1, true) == nil)
@@ -548,14 +557,10 @@ do
 	local interrupt = Fake.by_key(open_card, "interrupt")
 	local open_head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
 	local close = open_head.c[#open_head.c]
-	check("an open working card offers interrupt (i) along its bottom and close as the × at its top right", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
+	check("an open working card offers stop and close at its top right", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
 		return n.k == "icon" and n.p.name == "x"
-	end) ~= nil and not has_act(open_card, "jump=105"))
+	end) ~= nil and Fake.by_key(open_card, "actions") == nil and not has_act(open_card, "jump=105"))
 	check("an open working card's to-dos and tool calls sit in its tap area", Fake.act(Fake.by_key(open_card, "body")) == "card=105" and Fake.by_key(Fake.by_key(open_card, "body"), "todos") ~= nil)
-	local cap_i = Fake.find(interrupt, function(n)
-		return n.k == "kbd"
-	end)
-	check("interrupt shows the cap i", cap_i.p.keys[1] == "i" and cap_i.p.role == nil)
 	check("an open working card has no editor", #Fake.all(open_card, function(n)
 		return n.k == "editor"
 	end) == 0 and Fake.by_key(open_card, "quick") == nil)
@@ -563,7 +568,7 @@ do
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
 	local plain = card_of(app_of(ctx), by_pane(ctx.list, 105))
-	check("a closed working card has no actions and no close", Fake.by_key(plain, "actions") == nil and Fake.by_key(plain, "todos") == nil and Fake.by_key(plain, "close") == nil)
+	check("a closed working card has its stop and close but no to-dos", Fake.by_key(plain, "actions") == nil and Fake.by_key(plain, "todos") == nil and Fake.act(Fake.by_key(plain, "close")) == "sheet-close=105")
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
@@ -599,7 +604,7 @@ do
 	check("an open idle card closes from the × at the end of its row and has no buttons row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and Fake.by_key(open_card, "actions") == nil and not has_act(open_card, "jump=108"))
 	check("a closed idle row has no close", Fake.by_key(row, "close") == nil)
 	local pill = Fake.by_key(open_main, "omp")
-	check("a card on an older omp shows the older omp pill in its header, with the versions on hover", pill ~= nil and pill.p.text == "older omp" and string.find(pill.p.title or "", "0.69.0", 1, true) ~= nil and string.find(pill.p.title or "", "0.70.0", 1, true) ~= nil)
+	check("a card on an older omp shows its omp version as a pill in its header, the newest on hover", pill ~= nil and pill.p.text == "0.69.0" and string.find(pill.p.title or "", "0.70.0", 1, true) ~= nil)
 	check("a tap on the older omp pill opens the restart review for that agent", Fake.act(pill) == "sheet-restart=108")
 	local fine = ctx_of({ open = 109 })
 	check("a card on the newest omp shows no pill", Fake.by_key(card_of(app_of(fine), by_pane(fine.list, 109)), "omp") == nil)

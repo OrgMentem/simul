@@ -191,16 +191,14 @@
 	color: var(--ar-fg2);
 }
 
-/* A state lamp: working is the accent colour; idle agents show their project dot instead. */
+/* A state lamp: idle agents show their project dot instead, and a working
+   agent shows Tern's own spinner (U.lamp). */
 .ar-lamp {
 	flex: none;
 	width: 8px;
 	height: 8px;
 	border-radius: 4px;
 	background: var(--ar-fg3);
-}
-.ar-lamp.is-working {
-	background: var(--ar-info);
 }
 .ar-lamp.is-parked {
 	background: none;

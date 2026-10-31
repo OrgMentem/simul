@@ -181,6 +181,7 @@ do
 		dialog = { question = "q", options = { "yes", 3, NULL, "no" } },
 		cache = { tone = "lukewarm", deadline = NOW },
 		context = "0.5",
+		context_total = 5,
 		progress = { done = 1 },
 		tool = { target = "x" },
 		loop = { partner = 1, partner_title = "t" },
@@ -195,7 +196,7 @@ do
 	if a ~= nil then
 		check(
 			"read: invalid optional fields are dropped",
-			a.reason == nil and a.cache == nil and a.context == nil and a.progress == nil and a.tool == nil and a.loop == nil
+			a.reason == nil and a.cache == nil and a.context == nil and a.context_total == nil and a.progress == nil and a.tool == nil and a.loop == nil
 				and a.omp == nil and a.queue == nil and a.seen == false
 		)
 		check("read: a dialog keeps only its string options", a.dialog ~= nil and #a.dialog.options == 2 and a.dialog.options[2] == "no")

@@ -159,8 +159,13 @@ one SketchyBar item.
     the reader.
   - *Last tools:* an open working card lists the whole to-do list and the last
     five tool calls.
-  - *The context chip:* hidden below 70 %, muted from 70 %, red from 85 %
-    (omp compacts on its own there). It exists for omp only.
+  - *The context line:* the rule under a card's header is the agent's context
+    meter, drawn the way omp draws the line along its composer: it fills to the
+    share of the context window in use, with the percent above the end of the
+    fill and the window at the right (`41%`, `1M`), and turns red from 85 %
+    (omp compacts on its own there). It exists for omp only; any other agent's
+    card has a plain rule. An open idle card has it between its row and its
+    text.
   - *The title* is the omp session title as omp names it, icon and tag
     included (`LEDGER: Review inbox`). Ages show minutes, hours or days, never
     seconds.
@@ -307,8 +312,8 @@ one SketchyBar item.
   omp than the newest installed, the fleet lane shows an older omp card with
   the number of agents and the **review restart** button (`r`), which review
   every idle one. A card has no restart button: a card whose agent runs an
-  older omp shows an `older omp` pill after its title, hover names its version
-  and the newest, and a tap on the pill opens the review for that agent alone
+  older omp shows its omp version as a pill after its title (`0.69.0`), hover
+  names the newest, and a tap on the pill opens the review for that agent alone
   (one that is not idle shows why it cannot restart yet). The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
@@ -574,7 +579,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.16.5 Agent Radar … ready`.
+   `agent-radar 0.17.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -841,12 +846,13 @@ its reason. After a prompt or a tool call it ends the cut turn as usual.
 `turns_v2` carries each turn's text (at most 600 characters), and the cards
 show it in place of Tern's last message, which is then that notice.
 
-For omp, the context meter comes from the agent's composer
-(`cx.session:surface`, the dock region): the node with the role
-`omp.composer.context` carries the fraction used. It is read at most every three
-seconds per pane and within a few milliseconds per poll, because Tern disables a
-hook for a while after one call runs over 50 ms. When a pane has
-no such node, the card shows no chip.
+For omp, the context line comes from the agent's composer
+(`cx.session:surface`, the dock region): the `meter` node with the role
+`omp.composer.context` carries the fraction used and, as `total`, the context
+window as omp writes it (`1M`). It is read at most every three seconds per pane
+and within a few milliseconds per poll, because Tern disables a hook for a while
+after one call runs over 50 ms. When a pane has no such node, the card's line
+is a plain rule.
 
 `radar.luau` and `cache.luau` hold the pure logic (transitions, claims, the queue,
 the export file and lease, names, settings, toast text, context levels, project
@@ -1121,9 +1127,10 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 - **No dock:** the card does what the dock did. A tap opens it with its top
   at the top of the lane; a tap on the open card, or a double tap on any card,
   opens the agent's pane in the Mac's window, not on the phone (see *The jump*
-  in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
-  and the × at an open card's top right closes it; the buttons along its bottom
-  interrupt or bring back, and a tap on an `older omp` pill opens its restart.
+  in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it;
+  a working card has stop and × at its top right (the × also closes an open
+  idle card); a parked agent's button brings it back, and a tap on the omp
+  version pill opens its restart.
   While the reply field has the keyboard, a tap on its card only puts the
   keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice

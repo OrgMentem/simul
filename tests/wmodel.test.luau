@@ -322,11 +322,11 @@ do
 		return { last = last, ttl = ttl, source = "rule" }
 	end
 	local agents = {
-		finished(1, NOW - 100, { cache = facts(NOW - 100, 300), context = { value = 0.5 } }),
+		finished(1, NOW - 100, { cache = facts(NOW - 100, 300), context = { value = 0.5, total = "1M" } }),
 		finished(2, NOW - 100, { cache = facts(NOW - 270, 300), focused = true, looked = true }),
 		finished(3, NOW - 100, { cache = facts(NOW - 1000, 300), alert = true }),
 		finished(4, NOW - 100),
-		mk(5, "working", NOW - 100, { context = { value = 1.4 }, launch = { pid = 5, version = "18.1.0", argv = {}, cwd = "/w", file = "/s/5.jsonl" }, latest = "18.2.0" }),
+		mk(5, "working", NOW - 100, { context = { value = 1.4, total = "a much too long window name" }, launch = { pid = 5, version = "18.1.0", argv = {}, cwd = "/w", file = "/s/5.jsonl" }, latest = "18.2.0" }),
 	}
 	local list = build(agents)
 	local warm, expiring, cold, unknown = find(list, 1), find(list, 2), find(list, 3), find(list, 4)
@@ -341,6 +341,8 @@ do
 	check("seen follows the agent and its cache", expiring.seen == true and c2.seen == true and warm.seen == false and cold.seen == false)
 	check("the alert is copied", cold.alert == true and warm.alert == false and warm.dismissed == false)
 	check("context is a fraction from 0 to 1", warm.context == 0.5 and find(list, 5).context == 1 and unknown.context == nil)
+	local cut_total = find(list, 5).context_total
+	check("the context window goes along, cut to its limit", warm.context_total == "1M" and cut_total ~= nil and utf8.len(cut_total) == C.LIMIT.context_total and unknown.context_total == nil)
 	local omp = find(list, 5).omp :: C.Omp
 	check("omp version, newest and outdated", omp.version == "18.1.0" and omp.latest == "18.2.0" and omp.outdated == true)
 	check("an agent with no launch has no omp", warm.omp == nil)

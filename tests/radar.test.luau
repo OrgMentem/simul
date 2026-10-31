@@ -442,7 +442,7 @@ do
 								{
 									id = "0.context", k = "meter",
 									p = {
-										role = "omp.composer.context", style = "bar", label = "63%", value = 0.6312,
+										role = "omp.composer.context", style = "bar", label = "63%", value = 0.6312, total = "1M",
 										title = "Context 63% used\n630K of 1M tokens", thresholds = { bad = 0.5, warn = 0.15 },
 									},
 								},
@@ -457,8 +457,9 @@ do
 	local ctx = radar.context(tree)
 	check("context reads the meter by its role", ctx ~= nil and math.abs(ctx.value - 0.6312) < 1e-9 and ctx.label == "63%")
 	check("context keeps omp's tooltip", ctx ~= nil and ctx.title == "Context 63% used\n630K of 1M tokens")
+	check("context keeps the window as omp writes it", ctx ~= nil and ctx.total == "1M")
 	local in_dock = radar.context({ dock = { id = "dock", k = "col", c = { { id = "x", k = "meter", p = { role = "omp.composer.context", value = 0.2 } } } } })
-	check("context finds it in the dock region too", in_dock ~= nil and in_dock.value == 0.2 and in_dock.label == nil and in_dock.title == nil)
+	check("context finds it in the dock region too", in_dock ~= nil and in_dock.value == 0.2 and in_dock.label == nil and in_dock.total == nil and in_dock.title == nil)
 	check("a tree without the meter shows nothing", radar.context({ main = { id = "main", k = "col", c = { { id = "1", k = "text", p = { role = "other" } } } } }) == nil)
 	check("a meter without a number shows nothing", radar.context({ main = { id = "a", k = "meter", p = { role = "omp.composer.context", label = "?" } } }) == nil)
 	check("a text answer shows nothing", radar.context("no surface") == nil and radar.context(nil) == nil)

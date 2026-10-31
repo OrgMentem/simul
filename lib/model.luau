@@ -217,6 +217,7 @@ local function read_agent(v: any): C.Agent?
 		dialog = read_dialog(t.dialog),
 		cache = read_cache(t.cache),
 		context = num(t.context),
+		context_total = str(t.context_total),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),
 		loop = read_loop(t.loop),

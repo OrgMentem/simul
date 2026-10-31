@@ -100,14 +100,6 @@
 .ar-count-l {
 	font-size: 12px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-needs.is-hot {
-	border-color: var(--ar-warn);
-	background: color-mix(in srgb, var(--ar-warn) 12%, transparent);
-}
-.ar-count.is-needs.is-hot .ar-count-n,
-.ar-count.is-needs.is-hot .ar-count-l {
-	color: var(--ar-warn-t);
-}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-zero {
 	border-color: var(--ar-line);
 }
@@ -266,14 +258,6 @@
 		border-color: var(--ar-cursor);
 		font-weight: 600;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-needs.is-hot {
-		border-color: var(--ar-warn);
-		background: color-mix(in srgb, var(--ar-warn) 12%, transparent);
-		color: var(--ar-warn-t);
-	}
-	.ar-tab.is-needs.is-hot .ar-tab-n {
-		color: var(--ar-warn-t);
-	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-zero,
 	.ar-tab.is-zero .ar-tab-n {
 		color: var(--ar-fg3);
@@ -371,15 +355,9 @@
 		border-color: var(--ar-cursor);
 		background: var(--ar-card2);
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-needs.is-hot.is-on {
-		border-color: var(--ar-warn);
-	}
 	.ar-count.is-on .ar-count-l {
 		font-weight: 600;
 		color: var(--ar-fg);
-	}
-	.ar-count.is-needs.is-hot.is-on .ar-count-l {
-		color: var(--ar-warn-t);
 	}
 	.ar-tr {
 		gap: 4px;

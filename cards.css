@@ -173,16 +173,20 @@
 .ar-card.is-idle .ar-card-body {
 	border-top: 0;
 }
-/* The context line (U.context_line): the rule under a card's header is the
-   agent's context meter, drawn the way omp draws the line along its composer
-   (user, 2026-10-31). A 1px rail across the whole card, filled to the share
-   of the context window in use, with the percent above the end of the fill
-   and the window at the right, in 10px mono at 45%; red from the bad level,
-   where the window label gives way so the two never overlap. Tern draws it as
-   a `meter` node (style `bar`) and sets `--sf-meter` to its value; its own
-   bar look (a 4px accent bar, `flex: 1 1 60px`, a dashed unknown track) is
-   undone here. */
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] {
+/* The context line (U.context_line) and the cache line (U.cache_line), drawn
+   the way omp draws the line along its composer (user, 2026-10-31): a 1px
+   rail across the whole card, filled to a share, with a label above the end of
+   the fill and a total at the right, in 10px mono at 45%. The context line is
+   the rule under a card's header: the share of the context window in use, the
+   percent and the window ("41%", "1M"), red from the bad level. The cache line
+   is a needs-you card's bottom edge: the share of the cache's lifetime left,
+   the time left and the lifetime ("46m", "1h"), red in the last quarter and
+   dimmer once the agent was seen. Near the right end the total gives way, so
+   the two labels never overlap. Tern draws each as a `meter` node (style
+   `bar`) and sets `--sf-meter` to its value; its own bar look (a 4px accent
+   bar, `flex: 1 1 60px`, a dashed unknown track) is undone here. */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'],
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
 	display: block;
 	position: relative;
 	flex: none;
@@ -195,7 +199,8 @@
 [data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role='ar.context'] {
 	height: 6px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-track {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-track,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	position: absolute;
 	left: 0;
 	right: 0;
@@ -205,36 +210,50 @@
 	border-radius: 0;
 	background: color-mix(in srgb, var(--t1) 9%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-fill {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-fill,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
 	border-radius: 0;
 	background-color: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-fill {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-fill,
+[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-fill {
 	background-color: var(--bad);
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-total {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-total,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	position: absolute;
 	top: 0;
 	font: 500 10px/11px var(--mono);
 	color: var(--t1);
 	opacity: 0.45;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
 	left: calc(12px + var(--sf-meter) * (100% - 56px));
 	width: 32px;
 	text-align: center;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-total {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-total,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	right: 12px;
 }
-[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-lbl {
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-lbl,
+[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-lbl {
 	color: var(--bad);
 	opacity: 1;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-total,
-[data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role='ar.context'] .sf-mt-total {
+[data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role='ar.context'] .sf-mt-total,
+[data-surface^='plugin.agent-radar.'] .ar-card-cache.is-full .sf-mt-total {
 	display: none;
+}
+.ar-card-cache {
+	flex: none;
+}
+.ar-card-cache.is-seen {
+	opacity: 0.6;
 }
 .ar-md {
 	min-width: 0;
@@ -461,19 +480,6 @@
 }
 .ar-card .ar-btn.is-primary .kbds {
 	color: inherit;
-}
-
-/* The cache clock along the bottom edge. */
-.ar-card-clock {
-	flex: none;
-}
-.ar-card-clock .ar-clock {
-	border-radius: 0;
-}
-/* A positive time left always shows at least a small marker, warning or red; a
-   cold cache has no clock (lib/v_card.luau). Seen fades it to 35 % (base.css). */
-.ar-card-clock .ar-clock .ar-clock-fill {
-	min-width: 6px;
 }
 
 /* A loop's ⇄ is muted, not in the warning colour (that is for needs you). */

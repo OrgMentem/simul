@@ -53,15 +53,14 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 	}, kids)
 end
 
--- A chip per lane: the warning colour only for needs you above 0, a zero count muted. A
--- click selects its lane (from the projects view too); on a short screen the
--- chips are the lane tabs, so the agents view marks its lane `is-on`.
+-- A chip per lane, all alike (user, 2026-10-31: needs you is no alert colour
+-- here), a zero count muted. A click selects its lane (from the projects view
+-- too); on a short screen the chips are the lane tabs, so the agents view
+-- marks its lane `is-on`.
 local function count_chip(ctx: C.ViewCtx, lane: C.Lane, n: number): any
 	local class = "ar-count is-" .. lane
 	if n == 0 then
 		class ..= " is-zero"
-	elseif lane == "needs" then
-		class ..= " is-hot"
 	end
 	if ctx.ui.view == "agents" and ctx.ui.lane == lane then
 		class ..= " is-on"
@@ -186,8 +185,6 @@ function Top.tabs(ctx: C.ViewCtx): any
 		end
 		if n == 0 then
 			class ..= " is-zero"
-		elseif lane == "needs" then
-			class ..= " is-hot"
 		end
 		local kids: { any } = { U.text("ar-tab-l", Top.LABEL[lane], "l") }
 		if ctx.list ~= nil then

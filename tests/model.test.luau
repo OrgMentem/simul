@@ -336,16 +336,27 @@ end
 
 do
 	local list = sample.list
-	check("fact: needs names the time to the next cold cache", Model.fact(list, "needs", NOW) == "next cold in 1m", tostring(Model.fact(list, "needs", NOW)))
-	check("fact: seconds count as a whole minute", Model.fact(list, "needs", NOW + 30) == "next cold in 1m")
-	check("fact: the next cache moves up once one is cold", Model.fact(list, "needs", NOW + 60) == "next cold in 3m", tostring(Model.fact(list, "needs", NOW + 60)))
-	check("fact: nothing positive left gives none", Model.fact(list, "needs", NOW + 240) == nil)
-	local far = list_of({ agent(1, "needs", "idle", NOW, { cache = { tone = "warm", deadline = NOW + 3599, ttl = 3600, seen = false } }) })
-	check("fact: an hour away stays in minutes below it", Model.fact(far, "needs", NOW) == "next cold in 59m", tostring(Model.fact(far, "needs", NOW)))
-	check("fact: an hour away reads in hours", Model.fact(far, "needs", NOW - 3601) == "next cold in 2h", tostring(Model.fact(far, "needs", NOW - 3601)))
-	check("fact: an hour is the first hour", Model.fact(far, "needs", NOW - 1) == "next cold in 1h", tostring(Model.fact(far, "needs", NOW - 1)))
-	check("fact: needs agents without a deadline give none", Model.fact(list_of({ agent(1, "needs", "idle", NOW, {}) }), "needs", NOW) == nil)
-	check("fact: the list's own snapshot does not count", Model.fact(list_of({}), "needs", NOW) == nil)
+	check("fact: needs you has none, each card has its cache line", Model.fact(list, "needs", NOW) == nil, tostring(Model.fact(list, "needs", NOW)))
+
+	-- cache_line: the time left on the line and the lifetime at its end.
+	local function line(left: number?, ttl: number?, extra: { [string]: any }?): Model.CacheLine?
+		local cache: any = { tone = "warm", deadline = if left ~= nil then NOW + left else nil, ttl = ttl, seen = false }
+		for key, value in extra or {} do
+			cache[key] = value
+		end
+		return Model.cache_line(cache, NOW)
+	end
+	local warm = line(2400, 3600)
+	check("cache_line: 40 of 60 minutes left", warm ~= nil and warm.left == "40m" and warm.lifetime == "1h" and math.abs(warm.value - 2400 / 3600) < 1e-9 and warm.tone == "warm")
+	local last = line(60, 300)
+	check("cache_line: the last quarter is expiring, the lifetime in minutes", last ~= nil and last.tone == "expiring" and last.left == "1m" and last.lifetime == "5m")
+	check("cache_line: seconds count as a whole minute", (line(30, 300) :: Model.CacheLine).left == "1m")
+	check("cache_line: below an hour reads in minutes", (line(3599, 7200) :: Model.CacheLine).left == "59m")
+	check("cache_line: an hour and more reads in hours", (line(3600, 7200) :: Model.CacheLine).left == "1h" and (line(7199, 7200) :: Model.CacheLine).left == "1h" and (line(7199, 7200) :: Model.CacheLine).lifetime == "2h")
+	local unsure = line(600, nil)
+	check("cache_line: without a lifetime the line is full and has no end label", unsure ~= nil and unsure.value == 1 and unsure.lifetime == nil and unsure.left == "10m")
+	check("cache_line: an unknown cache has no line", line(nil, 3600) == nil and Model.cache_line(nil, NOW) == nil)
+	check("cache_line: a cold cache has no line", line(0, 3600) == nil and line(-5, 3600) == nil and line(nil, nil, { tone = "cold" }) == nil)
 
 	check("fact: one working agent over the warning", Model.fact(list, "working", NOW) == "1 at 72% context", tostring(Model.fact(list, "working", NOW)))
 	local two = list_of({

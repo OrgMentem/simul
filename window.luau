@@ -1417,14 +1417,45 @@ local function open_roster(cx: WindowCx)
 end
 
 -- Brings a pane in no tab back as the last tab of the current session, and
--- shows it; false when Tern did not move it (the pane stays parked).
+-- shows it. It tries Tern's ways in order: move it to a new tab (a pane parked
+-- in this window), deal it into the current tab and give it a tab of its own,
+-- then deal it into a new tab through `arrange`. When none works it raises, the
+-- roster's notice says so, and the log keeps each of Tern's answers. Seen
+-- 2026-10-31: Tern listed two of the user's panes in no tab and refused to move
+-- them ("unknown block/session, sole block already there, or another host"). A
+-- sandbox gets that answer for a pane that another window parked, then "block
+-- is not parked" from unpark and "unknown block" from arrange: no window API
+-- reaches such a pane.
 local function bring_back(cx: WindowCx, pane: number): boolean
-	local ok, tab, err = pcall(function()
-		return cx.layout:move_to_new_tab(pane, cx.sessions:current().id)
-	end)
-	if not ok or tab == nil then
-		tern.log.warn("agent-radar: cannot bring back a parked pane", tostring(pane), tostring(if ok then err else tab))
+	local session = cx.sessions:current().id
+	local function worked(how: string, fn: () -> (any, any)): boolean
+		local ok, result, err = pcall(fn)
+		if ok and result ~= nil and result ~= false then
+			return true
+		end
+		tern.log.warn("agent-radar: bring back", how, tostring(pane), tostring(if ok then err else result))
 		return false
+	end
+	local function to_tab(): boolean
+		return worked("move", function()
+			return cx.layout:move_to_new_tab(pane, session)
+		end)
+	end
+	local moved = to_tab()
+	if not moved and worked("unpark", function()
+		return cx.layout:unpark(pane, { focus = false })
+	end) then
+		-- Dealt beside the focused block: it is back even if it keeps that place.
+		to_tab()
+		moved = true
+	end
+	if not moved then
+		moved = worked("arrange", function()
+			return cx.layout:arrange({ session = session, tabs = { { blocks = { pane } } }, rest = "keep" })
+		end)
+	end
+	if not moved then
+		error("tern cannot reach this pane from this window", 0)
 	end
 	unparked[pane] = os.time()
 	reveal(cx, pane)
@@ -2287,7 +2318,8 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	dirty = true
 end
 
--- Brings a parked agent back as the last tab of the current session.
+-- Brings a parked agent back as the last tab of the current session. A
+-- refusal raises, and the roster's notice says why (`bring_back`).
 local function unpark_agent(cx: WindowCx, pane: number): boolean
 	local moved: boolean
 	if fixture.enabled then
@@ -2296,8 +2328,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 		moved = bring_back(cx, pane)
 	end
 	if not moved then
-		cx:toast("error", "Agent Radar cannot bring it back", "Tern did not move it into a tab; see the log.")
-		return false
+		error("tern did not move it into a tab", 0)
 	end
 	dirty = true
 	return true

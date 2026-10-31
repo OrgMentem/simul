@@ -146,22 +146,37 @@ function U.reason(agent: C.Agent): any?
 	})
 end
 
--- The cache clock with the bar's rule (Model.clock): its fill drains with the
--- time left; expiring is red and a seen agent's clock is faded. Nil once the
--- cache is cold: there is nothing left to save.
-function U.clock(cache: C.Cache?, now: number): any?
-	local fill, tone = Model.clock(cache, now)
-	if tone == "cold" then
+-- The cache line along the bottom edge of a needs-you card (user,
+-- 2026-10-31): the context line's look for the prompt cache. It fills to the
+-- share of the lifetime left, with the time left above the end of the fill and
+-- the lifetime at the right ("46m", "1h"), red in the last quarter, dimmer once
+-- the agent was seen (the bar's rule). Tern's `meter` node draws it, in a
+-- wrapper that carries the state (cards.css); from FULL_LINE on, the time left
+-- sits where the lifetime would, so the lifetime gives way (`is-full`), as the
+-- context line's window does at its bad level. Nil while the cache is unknown
+-- or cold (`Model.cache_line`).
+local FULL_LINE = 0.85
+function U.cache_line(cache: C.Cache?, now: number): any?
+	local line = Model.cache_line(cache, now)
+	if line == nil then
 		return nil
 	end
-	local class = "ar-clock"
-	if tone == "expiring" then
+	local class = "ar-card-cache"
+	if line.tone == "expiring" then
 		class ..= " is-expiring"
+	end
+	if line.value >= FULL_LINE then
+		class ..= " is-full"
 	end
 	if cache ~= nil and cache.seen then
 		class ..= " is-seen"
 	end
-	return U.el("div", { class = class }, { U.el("div", { class = "ar-clock-fill " .. Model.width_class(fill) }) })
+	local title = if line.lifetime ~= nil
+		then string.format("prompt cache: %s left of %s", line.left, line.lifetime)
+		else string.format("prompt cache: %s left", line.left)
+	return U.el("div", { class = class, key = "cache" }, {
+		U.node("meter", { key = "line", role = "ar.cache", style = "bar", value = line.value, label = line.left, total = line.lifetime, title = title }),
+	})
 end
 
 -- A progress bar for done of total.

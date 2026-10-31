@@ -5,31 +5,31 @@
 --
 -- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
 -- are keyed `main` (the header), `body` (the open card's text, its height
--- clamped in CSS so it scrolls on its own), `quick`, `reply` > `editor`,
--- `actions` and `clock`. `main` and `body` are the card's tap area (act
+-- clamped in CSS so it scrolls on its own), `quick`, `reply` > `editor` and
+-- `cache`. `main` and `body` are the card's tap area (act
 -- `card=<pane>`): a tap on an inactive card opens it, a tap on the open one
 -- (or a double tap) jumps to the agent; the buttons inside keep their own acts.
 -- The title is the omp session title as omp names it. The form follows
 -- `agent.lane`:
---   needs   the reason (U.reason, the warning glyph), the title and the
---           dismiss icon (top right), the project, the age, the need sentence
---           or the last message (with neither, the current to-do), the cache
---           clock along the bottom edge while the cache is not cold. A dialog
---           shows its question and options as plain text and `answer in its
---           pane`: the roster never sends to it. Open (full form,
---           `ctx.ui.open == agent.pane`): the whole message as Markdown from
---           `ctx.detail`, then the quick replies and the reply editor when
---           Model.can_send.
---   working lamp, title, project, the time, the current step, the meter
---           with `phase i of n · done/total`, the context chip. A loop holder
---           names its partner and the handoffs; the waiter names the partner it
---           waits on. Open: the whole to-do list and the last tool calls,
---           interrupt and close.
---   idle    one line: the project dot, the title, the age. Open: where it runs,
---           its last message, the reply area, close.
+--   needs   the title and the dismiss icon (top right), the context line, the
+--           reason (U.reason, the warning glyph), the project, the age, the
+--           need sentence or the last message (with neither, the current
+--           to-do), the cache line along the bottom edge while the cache is
+--           warm. A dialog shows its question and options as plain text and
+--           `answer in its pane`: the roster never sends to it. Open (full
+--           form, `ctx.ui.open == agent.pane`): the whole message as Markdown
+--           from `ctx.detail`, then the quick replies and the reply editor
+--           when Model.can_send.
+--   working the spinner, the title, stop and close (top right), the context
+--           line, project, the time, the current step, the meter with
+--           `phase i of n · done/total`. A loop holder names its partner and
+--           the handoffs; the waiter names the partner it waits on. Open: the
+--           whole to-do list and the last tool calls.
+--   idle    one line: the project dot, the title, the age. Open: close, the
+--           context line, where it runs, its last message, the reply area.
 --   fleet   parked (the bring back icon) and exited (close).
--- A card whose agent runs an older omp shows an `older omp` pill after its
--- title; the restart is in the fleet lane, not on the card.
+-- A card whose agent runs an older omp shows that version as a pill after its
+-- title; a tap on the pill opens the restart review for that agent.
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
 local C = require("./contracts")
@@ -471,10 +471,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 	if open then
 		answer_area(ctx, agent, out)
 	end
-	-- A cold cache has nothing left to save: the card has no clock then.
-	local clock = U.clock(agent.cache, ctx.now)
-	if clock ~= nil then
-		table.insert(out, U.div("ar-card-clock", { clock }, "clock"))
+	-- The cache line along the bottom edge; an unknown or cold cache has none.
+	local cache = U.cache_line(agent.cache, ctx.now)
+	if cache ~= nil then
+		table.insert(out, cache)
 	end
 	return out
 end

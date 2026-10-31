@@ -100,7 +100,7 @@ one SketchyBar item.
 - **Roster:** one tab with two views. Press `1` or `2`, or click the two tabs
   at the top, to switch; the tabs show the agent count and the project count.
   The fixed top bar holds the brand, the view tabs, one count chip per lane
-  (the needs you chip takes the theme's warning colour above zero, a zero count is muted), the sync
+  (all alike, a zero count muted), the sync
   state (`synced`, with a dot on the phone, or the refresh failure), and the
   settings and keys icons. Under it come a note when another Tern window has
   agents (`window 2: 1 needs you · open the roster there`, and `the bar follows
@@ -112,7 +112,8 @@ one SketchyBar item.
 
   **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
   lane counts add up to the number of agents. Each lane header shows the count,
-  the name and one fact; a click moves the cursor to the lane. A click (or a
+  the name and one fact, as text that lines up with the cards (no band); the
+  cursor lane's name is in the accent colour, and a click moves the cursor to the lane. A click (or a
   tap) on a card opens it and scrolls its top to the top of its lane. A click
   on the open card jumps to the agent, and so does a double click on any card;
   `esc` closes the card. The ✓ at the top right of a needs you card dismisses
@@ -126,7 +127,7 @@ one SketchyBar item.
 
   | Lane | Holds | Header fact |
   | --- | --- | --- |
-  | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | next cold in 1m |
+  | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | `1 at 70% context`, or `N above 70% context` |
   | idle | One-line rows: project colour dot, title, age. A check before the age marks an agent you dismissed. | `oldest 2d` |
   | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked`, `1 exited` |
@@ -152,11 +153,13 @@ one SketchyBar item.
     message stands in until the host half has read the turn. So omp's resume
     notice (`Previous OMP process exited before completing the turn.`) never
     replaces the text of a turn that had ended.
-  - *The cache clock* along the bottom edge: the warning colour while the cache is warm or
-    unknown, red in the last quarter of its lifetime with the minutes left,
-    faded once you have seen it. A cold cache has no clock: nothing is left to
-    save. It follows the same rule as the bar markers (see
-    [The prompt cache](#the-prompt-cache)).
+  - *The cache line* along the bottom edge, drawn like the context line: the
+    rail fills to the share of the cache's lifetime left, with the time left
+    above the end of the fill and the lifetime at the right end (`46m`, `1h`).
+    It turns red in the last quarter of the lifetime and dims once you have
+    seen the agent. An unknown or a cold cache has no line: there is no clock to
+    read, or nothing is left to save. It follows the same rule as the bar
+    markers (see [The prompt cache](#the-prompt-cache)).
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step (the in-progress
     task, else the last tool call). `progress unavailable` when a cap stopped
@@ -407,10 +410,10 @@ last used) and a lifetime (how long it lives after that).
 
 | State | Means | Colour |
 | --- | --- | --- |
-| warm | The cache lives, with more than a quarter of its lifetime left | amber in the bar, the theme's warning colour in Tern |
+| warm | The cache lives, with more than a quarter of its lifetime left | amber in the bar; on a card, the plain cache line |
 | expiring | The last quarter of its lifetime: `deadline - now <= lifetime / 4` | red, with the minutes left |
-| cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey |
-| unknown | The clock or the lifetime cannot be told | as warm, never red |
+| cold | The deadline passed, or something since the last request dropped the cache (a compaction, or a switch to another model) | grey in the bar; a card has no cache line |
+| unknown | The clock or the lifetime cannot be told | as warm in the bar, never red; a card has no cache line |
 
 **The lifetime.** In this order, and the shorter one when unsure:
 
@@ -585,7 +588,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.17.2 Agent Radar … ready`.
+   `agent-radar 0.18.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -759,7 +762,11 @@ the new pane's id and the mark moves to that pane.
 
 **Bringing a parked pane back.** The window moves a parked pane into the
 current session with `cx.layout:move_to_new_tab`, as a new tab at the end, then
-focuses the pane. The roster itself comes back the same way when it is parked.
+focuses the pane. When Tern refuses, it deals the pane into the current tab
+(`cx.layout:unpark`) and gives it its own tab, else into a new tab through
+`cx.layout:arrange`. When all three fail, the roster's notice says `tern cannot
+reach this pane from this window`, and the log keeps each of Tern's answers.
+The roster itself comes back the same way when it is parked.
 
 **The export.** One window writes `attention.json`: the one that holds the
 lease (`export_lease` in `tern.kv`, renewed every 3 seconds, stale after 9).
@@ -968,6 +975,14 @@ every card itself, not with Tern's `agent` widget.
   say which session it was parked in, so it comes back in the current one.
   While it is parked, its row has no last message and no context: those come
   from the window, which cannot read a pane in no tab.
+- Tern can list a pane in no tab that no window call reaches (seen
+  2026-10-31 for two of the user's agents, idle since 21 and 23 October; since
+  then a Tern update replaced the daemon in place and the window restarted).
+  Tern refused to move them ("unknown block/session, sole block already
+  there, or another host"). A sandbox gives the same answers for a pane that
+  another window parked, and no plugin call (move, unpark, float, arrange,
+  close) reaches it: only that window, or Tern itself, can bring it back.
+  Agent Radar then shows its notice and keeps the row in the fleet lane.
 - For an agent that is not omp, a time that Agent Radar first saw after a Tern
   or plugin start is when it first saw it, not when the state began.
 - A restart keeps the flags, the directory and the shell's environment, but

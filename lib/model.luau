@@ -467,24 +467,25 @@ local function left_label(seconds: number): string
 	return string.format("%dh", math.floor(seconds / 3600))
 end
 
--- The lane header's one fact ("next cold in 1m", "1 at 70% context",
--- "oldest 2d", "2 parked"); nil when there is none. It is computed from the
--- agents and `now`: the list's own facts are snapshots from the last write.
+-- A cache lifetime: "1h" for whole hours, else whole minutes rounded up ("5m").
+local function lifetime_label(seconds: number): string
+	if seconds >= 3600 and seconds % 3600 == 0 then
+		return string.format("%dh", seconds // 3600)
+	end
+	return string.format("%dm", math.ceil(seconds / 60))
+end
+
+-- The lane header's one fact ("1 at 70% context", "oldest 2d", "2 parked");
+-- nil when there is none. Needs you has none: each card carries its own cache
+-- line (user, 2026-10-31: the lane's "next cold in" was redundant). It is
+-- computed from the agents and `now`: the list's own facts are snapshots from
+-- the last write.
 function Model.fact(list: C.List, lane: C.Lane, now: number): string?
-	local members = in_lane(list, lane)
 	if lane == "needs" then
-		local soonest: number? = nil
-		for _, agent in members do
-			local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
-			if deadline ~= nil and deadline - now > 0 and (soonest == nil or deadline - now < soonest) then
-				soonest = deadline - now
-			end
-		end
-		if soonest == nil then
-			return nil
-		end
-		return "next cold in " .. left_label(soonest)
-	elseif lane == "working" then
+		return nil
+	end
+	local members = in_lane(list, lane)
+	if lane == "working" then
 		local warn = C.THRESHOLD.context_warn
 		local count, only = 0, 0
 		for _, agent in members do
@@ -557,6 +558,29 @@ function Model.clock(cache: C.Cache?, now: number): (number, C.Tone)
 	local fraction = math.clamp(left / ttl, 0, 1)
 	local tone: C.Tone = if left <= ttl / 4 then "expiring" else "warm"
 	return math.floor(fraction * 20 + 0.5) / 20, tone
+end
+
+-- What a needs-you card's cache line shows at `now` (user, 2026-10-31: the
+-- cache time on each card, drawn like the context line): the share of the
+-- lifetime left (`value`, 0..1; full without a lifetime), the time left above
+-- the end of the fill ("46m", as the bar rounds it), the lifetime at the right
+-- ("1h"; nil when unknown) and the tone (`Model.clock`: warm or expiring). Nil
+-- while the cache is unknown or cold: there is no clock to show then.
+export type CacheLine = { value: number, left: string, lifetime: string?, tone: C.Tone }
+function Model.cache_line(cache: C.Cache?, now: number): CacheLine?
+	local _, tone = Model.clock(cache, now)
+	if cache == nil or cache.deadline == nil or (tone ~= "warm" and tone ~= "expiring") then
+		return nil
+	end
+	local left = (cache.deadline :: number) - now
+	local ttl = cache.ttl
+	local known = ttl ~= nil and ttl > 0
+	return {
+		value = if known then math.clamp(left / (ttl :: number), 0, 1) else 1,
+		left = left_label(left),
+		lifetime = if known then lifetime_label(ttl :: number) else nil,
+		tone = tone,
+	}
 end
 
 -- The base.css width class for a fill 0..1 ("ar-w-0" .. "ar-w-100").

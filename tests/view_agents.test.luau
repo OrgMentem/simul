@@ -222,7 +222,7 @@ do
 	end
 	check("header, tab and bar counts equal the lane sizes", all_ok, detail)
 	check("the lane counts add up to the agents", total == #ctx.list.agents)
-	check("the needs header names the soonest cold cache", Fake.path(root, "main.app.body.lanes.a.needs.head.t.fact").p.text == "next cold in 1m")
+	check("the needs header has no fact: each card carries its cache line", Fake.path(root, "main.app.body.lanes.a.needs.head.t.fact") == nil and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "has-fact"))
 	check("the idle header names the oldest idle agent", Fake.path(root, "main.app.body.lanes.b.idle.head.t.fact").p.text == "oldest 2d")
 	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
 end
@@ -242,7 +242,7 @@ do
 	for _, child in card.c do
 		table.insert(order, child.p.key)
 	end
-	check("an open card orders its parts: header, the message, then the answer area", table.concat(order, ",") == "main,body,quick,reply,clock", table.concat(order, ","))
+	check("an open card orders its parts: header, the message, then the answer area", table.concat(order, ",") == "main,body,quick,reply,cache", table.concat(order, ","))
 	local reply_at, body_at
 	for i, child in card.c do
 		if child.p.key == "reply" then
@@ -464,11 +464,17 @@ do
 			and string.find(text_of(card), "finished", 1, true) == nil
 			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting", 1, true) == nil
 	)
-	check("a needs card ends with the cache clock", #Fake.by_class(Fake.by_key(card, "clock"), "ar-clock") == 1)
-	check("a cold cache has no clock, and a seen one is faded", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "clock") == nil and Fake.has_class(Fake.by_class(card, "ar-clock")[1], "is-seen"))
-	check("the expiring cache clock is marked expiring", Fake.has_class(Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 102)), "ar-clock")[1], "is-expiring"))
+	local cache = Fake.by_key(card, "cache")
+	local meter = Fake.by_key(cache, "line")
+	check("a needs card ends with its cache line: the time left on the line, the lifetime at its end", card.c[#card.c] == cache and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
+	check("an unknown or a cold cache has no line, and a seen one is marked", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 104)), "cache") == nil and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and Fake.has_class(cache, "is-seen") and not Fake.has_class(cache, "is-expiring"))
+	local expiring = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 102)), "cache")
+	check("the last quarter is marked expiring", Fake.has_class(expiring, "is-expiring") and Fake.by_key(expiring, "line").p.label == "1m")
+	local fresh = ctx_of()
+	by_pane(fresh.list, 101).cache.deadline = sample.now + 290
+	check("a line near full gives the lifetime's place to the time left", Fake.has_class(Fake.by_key(card_of(app_of(fresh), by_pane(fresh.list, 101)), "cache"), "is-full") and not Fake.has_class(cache, "is-full"))
 	check("needs cards carry the needs class", Fake.has_class(card, "is-needs"))
-	check("only needs cards carry the needs class and the clock", not Fake.has_class(card_of(app_of(ctx), by_pane(ctx.list, 105)), "is-needs") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 105)), "clock") == nil)
+	check("only needs cards carry the needs class and the cache line", not Fake.has_class(card_of(app_of(ctx), by_pane(ctx.list, 105)), "is-needs") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 105)), "cache") == nil)
 	local open = ctx_of({ open = 101, cursor = { needs = 101 } })
 	local open_card = card_of(app_of(open), by_pane(open.list, 101))
 	local head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
@@ -682,7 +688,7 @@ do
 	check("a compact card never opens: no editor, no body, no quick replies", #Fake.all(compact, function(n)
 		return n.k == "editor" or n.k == "md"
 	end) == 0 and Fake.by_key(compact, "quick") == nil and Fake.by_key(compact, "reply") == nil and not Fake.has_class(compact, "is-open"))
-	check("a compact card keeps the click area and the clock", Fake.act(Fake.by_key(compact, "main")) == "card=101" and Fake.by_key(compact, "clock") ~= nil)
+	check("a compact card keeps the click area and the cache line", Fake.act(Fake.by_key(compact, "main")) == "card=101" and Fake.by_key(compact, "cache") ~= nil)
 	local work = Card.render(ctx_of({ open = 105 }), by_pane(ctx.list, 105), "compact")
 	check("a compact working card has no to-dos", Fake.by_key(work, "todos") == nil)
 	local full = Card.render(ctx, by_pane(ctx.list, 101), "full")
@@ -736,15 +742,14 @@ do
 	calm.list.facts.counts = { needs = 0, working = 3, idle = 2, fleet = 2 }
 	local root = app_of(calm)
 	local chip = Fake.by_key(Fake.by_key(root, "counts"), "c-needs")
-	check("a zero count in the bar is muted and not amber", Fake.has_class(chip, "is-zero") and not Fake.has_class(chip, "is-hot"))
+	check("a zero count in the bar is muted", Fake.has_class(chip, "is-zero"))
 	check("a zero count in a header is muted", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-zero") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-hot"))
-	check("a zero count in a tab is muted", Fake.has_class(Fake.path(root, C.path_tab("needs")), "is-zero") and not Fake.has_class(Fake.path(root, C.path_tab("needs")), "is-hot"))
+	check("a zero count in a tab is muted", Fake.has_class(Fake.path(root, C.path_tab("needs")), "is-zero"))
 
 	local busy = app_of(ctx_of())
 	local counts = Fake.by_key(busy, "counts")
-	check("needs you above 0 is the one amber chip", Fake.has_class(Fake.by_key(counts, "c-needs"), "is-hot") and #Fake.by_class(counts, "is-hot") == 1)
+	check("the needs you chip and tab look like the others: no alert class on any", #Fake.by_class(counts, "is-hot") == 0 and #Fake.by_class(Fake.by_key(busy, "tabs"), "is-hot") == 0)
 	check("the other chips are not muted when they have agents", #Fake.by_class(counts, "is-zero") == 0)
-	check("the needs tab is amber above 0 and only that tab", Fake.has_class(Fake.path(busy, C.path_tab("needs")), "is-hot") and #Fake.by_class(Fake.by_key(busy, "tabs"), "is-hot") == 1)
 	-- A short screen has no tab row: the bar's chips switch lanes.
 	check("each chip in the bar selects its lane", Fake.act(Fake.by_key(counts, "c-idle")) == "lane=idle" and Fake.act(Fake.by_key(counts, "c-needs")) == "lane=needs")
 	check("the agents view marks the current lane's chip, and only it", Fake.has_class(Fake.by_key(counts, "c-needs"), "is-on") and #Fake.by_class(counts, "is-on") == 1)

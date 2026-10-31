@@ -231,26 +231,6 @@
 	color: var(--ar-fg3);
 }
 
-/* The cache clock, with the bar's rule: the warning colour while warm or unknown, red in the
-   last quarter, faded once seen. A cold cache has no clock (lib/ui.luau). */
-.ar-clock {
-	position: relative;
-	height: 4px;
-	border-radius: 2px;
-	overflow: hidden;
-	background: var(--ar-line);
-}
-.ar-clock-fill {
-	height: 100%;
-	background: var(--ar-warn);
-}
-.ar-clock.is-expiring .ar-clock-fill {
-	background: var(--ar-bad);
-}
-.ar-clock.is-seen {
-	opacity: 0.35;
-}
-
 /* Progress: a thin accent bar. */
 .ar-meter {
 	height: 6px;

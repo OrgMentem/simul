@@ -213,8 +213,9 @@ one SketchyBar item.
 
   A needs you agent is not dismissed, and either Tern reports `waiting_input`
   or its turn finished and it does not wait on a working partner. The reason
-  changes its label and never its place in the queue. The first of these that
-  applies sets the label:
+  sets its label, and where the cache does not decide (an unknown or a cold
+  cache) its place in the queue (see the queue order above). The first of these
+  that applies sets the label:
 
   | Order | Signal | Glyph and label |
   | --- | --- | --- |
@@ -584,7 +585,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.17.1 Agent Radar … ready`.
+   `agent-radar 0.17.2 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -716,6 +717,18 @@ the omp ones among them (`parked`: the pane's id, title, directory and session
 file), for the roster's fleet lane. Tails are applied for at most 20 ms per
 read: right after a load every tail is new, and the host half's own Lua gets
 only 2 s per call before Tern pauses the hook.
+
+**A load keeps what the last run stored.** The host half loads again when a
+linked plugin changes on disk and when Tern reloads its settings (seen
+2026-10-31: its `settings loaded` line, then a blank). A load has read no
+transcript yet, so until it has read a pane again it publishes the `cache`
+entry and the `turns_v2` facts that the last run stored for that pane. Before
+0.17.2 it published only what it had read: every needs you card lost its
+cache clock and its reason, and the queue re-sorted as each pane came back
+(seven times in 27 seconds for six agents). A pane that closed, or that an
+inspect finds no transcript for, drops what it carried. A `tern inspect` that
+fails leaves the last answer in place, and a link that only changed how it was
+found (a directory match that an inspect then names) keeps what was read.
 
 **The restart.** A window restarts an agent with one `sh` per agent, all at
 once. The script checks that the omp it was told about is still the pane's

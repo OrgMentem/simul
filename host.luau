@@ -139,6 +139,18 @@ type Link = {
 local links: { [number]: Link } = {}
 -- What `tern inspect` said at its last run: pane to session file.
 local exact: { [number]: string } = {}
+-- Whether a `tern inspect` has answered in this run: until then the links are
+-- only directory matches.
+local inspected = false
+-- What the last run published, by pane (user, 2026-10-31: the needs-you order
+-- jumped around). A load starts with no transcript read, and publishing only
+-- what it has blanked every agent's cache and reason, then brought them back a
+-- pane at a time, so the queue re-sorted at each step. Now a pane's stored entry
+-- stands until this run has its own: a tail read that settled (`cache`), a
+-- transcript read (`turns_v2`). A pane that closed, or that an inspect-backed
+-- relink found no transcript for, drops it.
+local carried_cache: { [number]: any } = {}
+local carried_turns: { [number]: Contracts.TurnFacts } = {}
 -- The panes the last tick listed, and the omp panes the windows reported then,
 -- to notice a new one.
 local listed: { [number]: boolean } = {}
@@ -242,7 +254,8 @@ local relink_again = false
 -- Rebuilds the links from the exact transcripts Tern named and the directory
 -- match for the omp panes it did not (the newest transcript of their folder, found
 -- by one `ls` spawn). A link whose transcript did not change keeps what was read
--- from it; the old links stand until the new ones are ready.
+-- from it, also when it was found another way (a directory match that an
+-- inspect then names exactly); the old links stand until the new ones are ready.
 local function relink()
 	if relinking then
 		relink_again = true
@@ -269,7 +282,8 @@ local function relink()
 		local out: { [number]: Link } = {}
 		local function put(pane: number, via: string, path: string?)
 			local old = links[pane]
-			if old ~= nil and old.via == via and old.path == path then
+			if old ~= nil and old.path == path and (path ~= nil or old.via == via) then
+				old.via = via
 				out[pane] = old
 			else
 				out[pane] = { via = via, path = path, level = 1 }
@@ -286,6 +300,19 @@ local function relink()
 			put(pane, match.via, match.path)
 		end
 		links = out
+		if inspected then
+			-- This run has looked: a pane with no transcript has nothing to carry.
+			for pane in carried_cache do
+				if out[pane] == nil then
+					carried_cache[pane] = nil
+				end
+			end
+			for pane in carried_turns do
+				if out[pane] == nil then
+					carried_turns[pane] = nil
+				end
+			end
+		end
 		if relink_again then
 			relink_again = false
 			relink()
@@ -373,7 +400,13 @@ local function run_inspect()
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
-		exact = if info ~= nil then cache.sessions(info) else {}
+		-- A look that failed is no proof that a transcript changed (as for the
+		-- watchdog below): the last answer stands, so no link is reset and no
+		-- pane's facts blank until it is read again.
+		if info ~= nil then
+			exact = cache.sessions(info)
+			inspected = true
+		end
 		local ok, failure = pcall(relink)
 		if not ok then
 			warn_once("relink", "cannot link transcripts", tostring(failure))
@@ -463,11 +496,17 @@ local function run_tails(now: number)
 					at += count + 1
 					if link ~= nil and tern.now() - began < TAIL_BUDGET_MS then
 						pcall(apply_tail, link, fields[2], fields[3], body, now)
+						-- A read that settled (its size is kept) replaces the carried entry;
+						-- one that asks for a longer tail does not yet.
+						if link.size ~= nil then
+							carried_cache[pane :: number] = nil
+						end
 					end
 				elseif link ~= nil and fields[2] == "same" then
 					link.checked = now
 				elseif link ~= nil and fields[2] == "gone" then
 					link.obs, link.checked, link.size, link.mtime = nil, now, nil, nil
+					carried_cache[pane :: number] = nil
 				end
 			end
 			kick_extract()
@@ -523,8 +562,21 @@ do
 	if ok and type(value) == "table" and value.schema == Contracts.SCHEMA and type(value.panes) == "table" then
 		for key, facts in value.panes do
 			local pane = tonumber(key)
+			if pane ~= nil and type(facts) == "table" and not FIXTURE then
+				carried_turns[pane] = facts :: Contracts.TurnFacts
+			end
 			if pane ~= nil and type(facts) == "table" and type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and type(facts.reason.source) == "string" then
 				stored[pane] = { turn = facts.turn, reason = facts.reason :: Contracts.Reason }
+			end
+		end
+	end
+	-- The cache entries the last run stored (see `carried_cache`).
+	local ok_cache, cached = pcall(tern.kv.get, "cache")
+	if ok_cache and type(cached) == "table" and cached.v == 1 and type(cached.panes) == "table" and not FIXTURE then
+		for key, entry in cached.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and type(entry) == "table" then
+				carried_cache[pane] = entry
 			end
 		end
 	end
@@ -578,14 +630,25 @@ local function publish_turns()
 		return
 	end
 	turns_dirty = false
-	local order: { number } = {}
+	-- Each pane's facts: this run's read, else what the last run stored.
+	local facts_of: { [number]: Contracts.TurnFacts } = {}
 	for pane, link in sources() do
 		if link.facts ~= nil then
-			table.insert(order, pane)
+			facts_of[pane] = link.facts :: Contracts.TurnFacts
 		end
 	end
+	for pane, facts in carried_turns do
+		if facts_of[pane] == nil then
+			facts_of[pane] = facts
+		end
+	end
+	local order: { number } = {}
+	for pane in facts_of do
+		table.insert(order, pane)
+	end
 	local function age(pane: number): number
-		return (sources()[pane] :: Link).xat or 0
+		local link = sources()[pane]
+		return if link ~= nil then link.xat or 0 else 0
 	end
 	table.sort(order, function(a: number, b: number): boolean
 		if age(a) ~= age(b) then
@@ -602,7 +665,7 @@ local function publish_turns()
 		local panes: { [string]: Contracts.TurnFacts } = {}
 		for _, pane in order do
 			if not dropped[pane] then
-				panes[tostring(pane)] = exported((sources()[pane] :: Link).facts :: Contracts.TurnFacts, levels[pane])
+				panes[tostring(pane)] = exported(facts_of[pane], levels[pane])
 			end
 		end
 		return panes
@@ -852,6 +915,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	end
 	local facts = Transcript.parse(pane, entries, if restart then nil else link.facts, now)
 	link.facts = facts
+	carried_turns[pane] = nil
 	settle(pane, facts)
 	turns_dirty = true
 end
@@ -910,6 +974,8 @@ local function drop_pane(pane: number)
 	settled[pane] = nil
 	attempted[pane] = nil
 	pending[pane] = nil
+	carried_cache[pane] = nil
+	carried_turns[pane] = nil
 	turns_dirty = true
 end
 
@@ -1014,22 +1080,32 @@ end
 -- measured lifetime, the provider and model, the reset and when it was
 -- looked at. Written every tick while any transcript is linked (the windows
 -- trust a read only if it is newer than the agent's last state change), and
--- once more when the last one goes.
+-- once more when the last one goes. A pane this run has not read yet keeps the
+-- entry the last run stored (`carried_cache`).
 local function publish_cache(now: number)
 	local panes: { [string]: any } = {}
 	local count = 0
 	for pane, link in links do
-		local entry: { [string]: any } = { via = link.via, checked = link.checked, written = link.written }
-		local obs = link.obs
-		if obs ~= nil then
-			entry.at = obs.at
-			entry.ttl = obs.ttl
-			entry.provider = obs.provider
-			entry.model = obs.model
-			entry.reset = obs.reset
+		local entry = carried_cache[pane]
+		if entry == nil then
+			entry = { via = link.via, checked = link.checked, written = link.written }
+			local obs = link.obs
+			if obs ~= nil then
+				entry.at = obs.at
+				entry.ttl = obs.ttl
+				entry.provider = obs.provider
+				entry.model = obs.model
+				entry.reset = obs.reset
+			end
 		end
 		panes[tostring(pane)] = entry
 		count += 1
+	end
+	for pane, entry in carried_cache do
+		if links[pane] == nil then
+			panes[tostring(pane)] = entry
+			count += 1
+		end
 	end
 	local value = { v = 1, at = now, panes = panes }
 	local signature = if count == 0 then "empty" else tern.json.encode(value)
@@ -1291,6 +1367,17 @@ local function step()
 		if not seen[pane] then
 			links[pane] = nil
 			drop_pane(pane)
+		end
+	end
+	-- A pane that closed before this run linked it carries nothing.
+	for pane in carried_cache do
+		if not seen[pane] then
+			carried_cache[pane] = nil
+		end
+	end
+	for pane in carried_turns do
+		if not seen[pane] then
+			carried_turns[pane] = nil
 		end
 	end
 	if not inspect_busy and (fresh or tern.now() - inspect_at >= INSPECT_MS) then

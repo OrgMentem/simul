@@ -294,6 +294,33 @@ do
 	check("lane: fleet is parked then exited, each most recent first", panes(Model.lane(list, "fleet")) == "4,5,2,1,3", panes(Model.lane(list, "fleet")))
 end
 
+-- dismissed_note: where a dismissed card went.
+do
+	local before = list_of({
+		agent(1, "needs", "idle", NOW - 60, { queue = 1 }),
+		agent(2, "needs", "waiting_input", NOW - 30, { queue = 2 }),
+		agent(3, "needs", "waiting_input", NOW - 20, { queue = 3 }),
+		agent(4, "idle", "idle", NOW - 900, { dismissed = true }),
+	})
+	local function after(changes: { [number]: { [string]: any } }): C.List
+		local copy: C.List = clone(before)
+		for _, a in copy.agents do
+			for key, value in changes[a.pane] or {} do
+				(a :: any)[key] = value
+			end
+		end
+		return copy
+	end
+	local idle1 = { lane = "idle", dismissed = true }
+	check("dismissed_note: one dismissed card says where it went", Model.dismissed_note(before, after({ [1] = idle1 })) == "moved to idle until it changes")
+	check("dismissed_note: a dismissed parked agent goes to fleet", Model.dismissed_note(before, after({ [2] = { lane = "fleet", dismissed = true } })) == "moved to fleet until it changes")
+	check("dismissed_note: two in one list are counted", Model.dismissed_note(before, after({ [1] = idle1, [3] = idle1 })) == "2 moved to idle until they change")
+	check("dismissed_note: two that went to different lanes", Model.dismissed_note(before, after({ [1] = idle1, [2] = { lane = "fleet", dismissed = true } })) == "2 left the queue until they change")
+	check("dismissed_note: an answered agent that starts working is no dismissal", Model.dismissed_note(before, after({ [1] = { lane = "working", state = "working" } })) == nil)
+	check("dismissed_note: an agent dismissed before says nothing again", Model.dismissed_note(before, after({ [4] = { since = NOW } })) == nil)
+	check("dismissed_note: no note for the first list", Model.dismissed_note(nil, before) == nil)
+end
+
 -- age and fact -----------------------------------------------------------------------
 
 do

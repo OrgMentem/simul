@@ -544,6 +544,12 @@ end
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
+	-- A dismissed card leaves the lane in front of the user: the dock (the bar on
+	-- a phone) says where it went.
+	local note = Model.dismissed_note(roster.list, list)
+	if note ~= nil then
+		notice(roster, note)
+	end
 	roster.list = list
 	roster.order = lane_orders(list)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.

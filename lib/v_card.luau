@@ -27,7 +27,7 @@
 --           interrupt and close.
 --   idle    one line: the project dot, the title, the age. Open: where it runs,
 --           its last message, the reply area, close.
---   fleet   parked (bring back) and exited (close).
+--   fleet   parked (the bring back icon) and exited (close).
 -- A card whose agent runs an older omp shows an `older omp` pill after its
 -- title; the restart is in the fleet lane, not on the card.
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
@@ -174,7 +174,8 @@ end
 -- stays open. A working agent's stop opens the interrupt sheet (as `i` does):
 -- Ctrl-C ends the turn and the pane stays. The × closes the agent (as `X`
 -- does), on every working card, an open idle card and an exited agent's row;
--- the close sheet asks first.
+-- the close sheet asks first. A parked agent's row ends with bring back (as
+-- `b` does): an arrow into a tab, Tern's `log-in` icon.
 local function dismiss_icon(agent: C.Agent): any
 	return U.ibutton("dismiss", "check", "dismiss (the pane stays open)", "dismiss=" .. agent.pane, "ar-card-x")
 end
@@ -185,6 +186,20 @@ end
 
 local function close_icon(agent: C.Agent): any
 	return U.ibutton("close", "x", "close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close")
+end
+
+local function unpark_icon(agent: C.Agent): any
+	return U.ibutton("unpark", "log-in", "bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
+end
+
+-- The muted check at the end of a dismissed agent's idle row, before its age:
+-- the agent the check took out of the queue, until its state changes.
+local function dismissed_mark(agent: C.Agent): any?
+	if not agent.dismissed then
+		return nil
+	end
+	local label = "dismissed: back in the queue when it changes"
+	return U.el("span", { class = "ar-card-dismissed", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, { U.icon("check") })
 end
 
 local function project_node(agent: C.Agent): any?
@@ -390,13 +405,6 @@ end
 
 -- Actions --------------------------------------------------------------------------
 
-local function actions_row(kids: { any }): any?
-	if #kids == 0 then
-		return nil
-	end
-	return U.div("ar-card-actions", kids, "actions")
-end
-
 -- The quick replies and the reply editor of an open card that takes a reply.
 local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if not Model.can_send(agent) then
@@ -563,6 +571,10 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 	if mark ~= nil then
 		table.insert(row, mark)
 	end
+	local dismissed = dismissed_mark(agent)
+	if dismissed ~= nil then
+		table.insert(row, dismissed)
+	end
 	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
 	if open and not compact then
 		table.insert(row, close_icon(agent))
@@ -583,20 +595,19 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 	return out
 end
 
-local function fleet_card(agent: C.Agent, hot: boolean): { any }
-	local parked = agent.state == "parked"
+local function fleet_card(agent: C.Agent): { any }
 	local row: { any } = { U.lamp(agent.state), title_node(agent) }
 	local pill = omp_pill(agent)
 	if pill ~= nil then
 		table.insert(row, pill)
 	end
-	if parked then
+	if agent.state == "parked" then
 		local project = project_node(agent)
 		if project ~= nil then
 			table.insert(row, project)
 		end
-		local unpark = U.button("unpark", "bring back", "unpark=" .. agent.pane, { caps = if hot then Card.key("unpark", "agents") else nil })
-		return { main_area(agent, "is-row", row), actions_row({ unpark }) }
+		table.insert(row, unpark_icon(agent))
+		return { main_area(agent, "is-row", row) }
 	end
 	table.insert(row, U.text("ar-card-time", "exited", "time"))
 	table.insert(row, close_icon(agent))
@@ -621,7 +632,6 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?):
 		remembered = ctx.ui.cursor[agent.lane] == agent.pane
 		cursor = remembered and ctx.ui.lane == agent.lane
 	end
-	local hot = open or cursor
 	local kids: { any }
 	if agent.lane == "needs" then
 		kids = needs_card(ctx, agent, open)
@@ -630,7 +640,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?):
 	elseif agent.lane == "idle" then
 		kids = idle_card(ctx, agent, compact, open)
 	else
-		kids = fleet_card(agent, hot)
+		kids = fleet_card(agent)
 	end
 	-- The last state of a send stays on its card after the agent moved lanes and
 	-- the card has no reply area to show it.

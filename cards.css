@@ -59,8 +59,9 @@
 	color: var(--ar-fg2);
 }
 /* The corner icon at a card's top right: the check that dismisses a needs-you
-   card, or the × that closes an open card (red on hover, as the close button
-   was). The header row keeps its height, the icon reaches into the padding. */
+   card, stop, the × that closes (red on hover, as the close button was), or
+   bring back on a parked agent's row. The header row keeps its height, the
+   icon reaches into the padding. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
 	width: 26px;
 	height: 26px;
@@ -305,6 +306,13 @@
 	font-size: 11.5px;
 	color: var(--ar-fg3);
 }
+/* The check on a dismissed agent's idle row: it went there from the queue. */
+.ar-card-dismissed {
+	flex: none;
+	display: flex;
+	align-items: center;
+	color: var(--ar-fg3);
+}
 .ar-card.is-fleet .ar-card-time,
 .ar-card.is-fleet .ar-card-project {
 	flex: none;
@@ -448,19 +456,6 @@
 	color: var(--ar-bad-t);
 }
 
-.ar-card-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px;
-	padding: 0 12px 10px;
-}
-.ar-card.is-idle:not(.is-open) .ar-card-actions {
-	display: none;
-}
-.ar-card.is-fleet .ar-card-actions {
-	padding: 0 10px 8px;
-}
 .ar-card .ar-btn .kbds {
 	color: var(--ar-fg3);
 }
@@ -504,8 +499,7 @@
 	.ar-todos,
 	.ar-tools,
 	.ar-quicks,
-	.ar-reply,
-	.ar-card-actions {
+	.ar-reply {
 		padding-left: 10px;
 		padding-right: 10px;
 	}
@@ -521,10 +515,10 @@
 
 /* ------------------------------------------------ phone (max-width 520px) */
 /* Every tap target is at least 34 px high; no key caps. The reply field shows
-   as on the Mac (Tern 0.9.6 and later open the keyboard on a tap), and every
-   card keeps its buttons along its bottom: a touch screen has no dock. The
-   open card's text box leaves room for the bars, the header and the answer
-   area, so a tapped card fits the screen from its top. */
+   as on the Mac (Tern 0.9.6 and later open the keyboard on a tap), and each
+   card's verbs are its corner icons and its answer area: a touch screen has
+   no dock. The open card's text box leaves room for the bars, the header and
+   the answer area, so a tapped card fits the screen from its top. */
 
 @media (max-width: 520px) {
 	.ar-card-main {
@@ -561,10 +555,6 @@
 		white-space: normal;
 		border-radius: 8px;
 	}
-	.ar-card-actions {
-		gap: 8px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-actions .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-care .ar-btn {
 		min-height: 40px;
@@ -583,8 +573,7 @@
 
 /* ------------------------------------------------ short (max-height 500px) */
 /* Touch sizes as on the phone, made for the width: the quick replies in one
-   row, no key caps, the text box sized to the window's height and the
-   buttons along the bottom of each card. */
+   row, no key caps and the text box sized to the window's height. */
 
 @media (max-height: 500px) {
 	.ar-card-main {
@@ -625,7 +614,6 @@
 		white-space: normal;
 		border-radius: 8px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-actions .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-care .ar-btn {
 		min-height: 36px;

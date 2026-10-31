@@ -117,14 +117,18 @@ one SketchyBar item.
   on the open card jumps to the agent, and so does a double click on any card;
   `esc` closes the card. The ✓ at the top right of a needs you card dismisses
   it (as `x` does): the agent leaves the queue until its state changes, and its
-  pane stays open. The × at the top right of an open card, or at the end of an
-  exited agent's row, closes the agent (as `X` does), through the close sheet.
+  pane stays open. It moves to idle (fleet when it is parked), where a check
+  before its age marks it, and the dock (the bar on a phone) says
+  `moved to idle until it changes`. The × at the top right of an open card, or
+  at the end of an exited agent's row, closes the agent (as `X` does), through
+  the close sheet. The arrow at the end of a parked agent's row brings it back
+  (as `b` does).
 
   | Lane | Holds | Header fact |
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | next cold in 1m |
   | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | `1 at 70% context`, or `N above 70% context` |
-  | idle | One-line rows: project colour dot, title, age. | `oldest 2d` |
+  | idle | One-line rows: project colour dot, title, age. A check before the age marks an agent you dismissed. | `oldest 2d` |
   | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked`, `1 exited` |
 
   With nothing in needs you, the lane shrinks to a small `all clear · nothing
@@ -171,8 +175,8 @@ one SketchyBar item.
     seconds.
 
   Only the open card shows the whole message, as Markdown, under its header
-  (up to 64 KiB, then `the rest is in the pane`); the quick replies, the reply
-  field and the card's buttons follow along the bottom. The open card's text
+  (up to 64 KiB, then `the rest is in the pane`); the quick replies and the
+  reply field follow along the bottom. The open card's text
   box (the message, or a working card's to-do list and tool calls) has a
   clamped height and scrolls on its own: 260 px on the Mac, and on the phone
   the window's height less room for the bars and the answer area, so the
@@ -331,8 +335,9 @@ one SketchyBar item.
   restart does not keep.
 - **Parked agents:** omp agents of this machine in no tab, still running (⌃⇧↓
   parks a pane; closing a tab or a session can also leave its agents so). They
-  show in the fleet lane with a dashed ring; `b` or **bring back** moves one into the current
-  session as a new tab and focuses it.
+  show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
+  row (**bring back**) moves one into the current session as a new tab and
+  focuses it.
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
   export setting on.
@@ -579,7 +584,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.17.0 Agent Radar … ready`.
+   `agent-radar 0.17.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1127,10 +1132,11 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 - **No dock:** the card does what the dock did. A tap opens it with its top
   at the top of the lane; a tap on the open card, or a double tap on any card,
   opens the agent's pane in the Mac's window, not on the phone (see *The jump*
-  in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it;
+  in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
+  and the bar says where it went;
   a working card has stop and × at its top right (the × also closes an open
-  idle card); a parked agent's button brings it back, and a tap on the omp
-  version pill opens its restart.
+  idle card); the arrow at the end of a parked agent's row brings it back, and
+  a tap on the omp version pill opens its restart.
   While the reply field has the keyboard, a tap on its card only puts the
   keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice

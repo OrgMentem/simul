@@ -408,6 +408,42 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 	end)
 end
 
+-- The note for agents dismissed out of the needs-you lane between two lists
+-- (user, 2026-10-31: a dismissed card seemed to vanish): where they went,
+-- "moved to idle until it changes" (a parked agent goes to fleet). nil when no
+-- agent left the queue that way, or with no list before.
+function Model.dismissed_note(before: C.List?, after: C.List): string?
+	if before == nil then
+		return nil
+	end
+	local queued: { [number]: boolean } = {}
+	for _, agent in before.agents do
+		if agent.lane == "needs" and not agent.dismissed then
+			queued[agent.pane] = true
+		end
+	end
+	local count, mixed = 0, false
+	local lane: C.Lane? = nil
+	for _, agent in after.agents do
+		if queued[agent.pane] and agent.dismissed then
+			count += 1
+			if lane == nil then
+				lane = agent.lane
+			elseif lane ~= agent.lane then
+				mixed = true
+			end
+		end
+	end
+	if count == 0 then
+		return nil
+	elseif count == 1 then
+		return "moved to " .. (lane :: C.Lane) .. " until it changes"
+	elseif mixed then
+		return string.format("%d left the queue until they change", count)
+	end
+	return string.format("%d moved to %s until they change", count, lane :: C.Lane)
+end
+
 -- Facts and ages ---------------------------------------------------------------
 
 -- "now", "3m", "2h", "2d": never seconds.

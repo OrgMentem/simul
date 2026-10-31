@@ -418,6 +418,11 @@
 		flex: 1 1 45%;
 		min-width: 0;
 	}
+	/* A fleet row is one line since bring back became an icon: it keeps its
+	   own height beside a taller care card instead of stretching to it. */
+	.ar-lane.is-fleet .ar-card {
+		align-self: flex-start;
+	}
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
 	.ar-clear,
@@ -455,5 +460,9 @@
 	.ar-lane-empty,
 	.ar-start-phone {
 		flex: none;
+	}
+	/* One column: a fleet row takes the full width again. */
+	.ar-lane.is-fleet .ar-card {
+		align-self: stretch;
 	}
 }

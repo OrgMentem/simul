@@ -284,7 +284,7 @@ do
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
 		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
 		check(label .. " says to answer in its pane", string.find(text_of(card), "answer in its pane", 1, true) ~= nil)
-		check(label .. " has the dismiss icon and no buttons row", Fake.act(Fake.by_key(card, "dismiss")) == "dismiss=102" and Fake.by_key(card, "actions") == nil and Fake.act(Fake.by_key(card, "main")) == "card=102")
+		check(label .. " has the dismiss icon", Fake.act(Fake.by_key(card, "dismiss")) == "dismiss=102" and Fake.act(Fake.by_key(card, "main")) == "card=102")
 		check(label .. " has no md body", #Fake.all(card, function(n)
 			return n.k == "md"
 		end) == 0)
@@ -476,7 +476,7 @@ do
 	check("the dismiss icon is a check, not the × that closes, and a needs card has no close", Fake.find(head.c[#head.c], function(n)
 		return n.k == "icon" and n.p.name == "check"
 	end) ~= nil and Fake.by_key(open_card, "close") == nil)
-	check("an open needs card has no buttons row: its header and text are its tap area", Fake.by_key(open_card, "actions") == nil and Fake.act(Fake.by_key(open_card, "main")) == "card=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
+	check("an open needs card's header and text are its tap area", Fake.act(Fake.by_key(open_card, "main")) == "card=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
 	check("no card offers a jump button", not has_act(open_card, "jump=101"))
 
 	-- A turn with no text (one you stopped) still shows where the agent was.
@@ -505,9 +505,9 @@ do
 	check("a working card shows the time in its state", string.find(text_of(card), "working 12m", 1, true) ~= nil)
 	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
 	local head = Fake.by_key(Fake.by_key(card, "main"), "head")
-	check("a working card's header ends with stop and close, folded too, and it has no buttons row", Fake.act(head.c[#head.c - 1]) == "sheet-interrupt=105" and Fake.find(head.c[#head.c - 1], function(n)
+	check("a working card's header ends with stop and close, folded too", Fake.act(head.c[#head.c - 1]) == "sheet-interrupt=105" and Fake.find(head.c[#head.c - 1], function(n)
 		return n.k == "icon" and n.p.name == "stop"
-	end) ~= nil and Fake.act(head.c[#head.c]) == "sheet-close=105" and Fake.by_key(card, "actions") == nil)
+	end) ~= nil and Fake.act(head.c[#head.c]) == "sheet-close=105")
 	check("a working card has no context chip", #Fake.by_class(card, "ar-chip") == 0 and Fake.by_key(card, "chips") == nil)
 
 	local holder = card_of(root, by_pane(ctx.list, 106))
@@ -559,7 +559,7 @@ do
 	local close = open_head.c[#open_head.c]
 	check("an open working card offers stop and close at its top right", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
 		return n.k == "icon" and n.p.name == "x"
-	end) ~= nil and Fake.by_key(open_card, "actions") == nil and not has_act(open_card, "jump=105"))
+	end) ~= nil and not has_act(open_card, "jump=105"))
 	check("an open working card's to-dos and tool calls sit in its tap area", Fake.act(Fake.by_key(open_card, "body")) == "card=105" and Fake.by_key(Fake.by_key(open_card, "body"), "todos") ~= nil)
 	check("an open working card has no editor", #Fake.all(open_card, function(n)
 		return n.k == "editor"
@@ -568,7 +568,7 @@ do
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
 	local plain = card_of(app_of(ctx), by_pane(ctx.list, 105))
-	check("a closed working card has its stop and close but no to-dos", Fake.by_key(plain, "actions") == nil and Fake.by_key(plain, "todos") == nil and Fake.act(Fake.by_key(plain, "close")) == "sheet-close=105")
+	check("a closed working card has its stop and close but no to-dos", Fake.by_key(plain, "todos") == nil and Fake.act(Fake.by_key(plain, "close")) == "sheet-close=105")
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
@@ -589,7 +589,15 @@ do
 	local fresh = ctx_of()
 	by_pane(fresh.list, 108).seen = false
 	check("an unseen idle row is not faded", not Fake.has_class(card_of(app_of(fresh), by_pane(fresh.list, 108)), "is-faded"))
-	check("a closed idle row has no reply area", Fake.by_key(row, "reply") == nil and Fake.by_key(row, "actions") == nil)
+	check("a closed idle row has no reply area", Fake.by_key(row, "reply") == nil)
+	check("an idle row has no dismissed check", Fake.by_key(row, "dismissed") == nil)
+	local set_aside = ctx_of()
+	by_pane(set_aside.list, 109).dismissed = true
+	local set_aside_main = Fake.by_key(card_of(app_of(set_aside), by_pane(set_aside.list, 109)), "main")
+	local check_mark = Fake.by_key(set_aside_main, "dismissed")
+	check("a dismissed idle row shows a check right before its age", check_mark ~= nil and Fake.find(check_mark, function(n)
+		return n.k == "icon" and n.p.name == "check"
+	end) ~= nil and check_mark.p.actions == nil and set_aside_main.c[#set_aside_main.c - 1] == check_mark and set_aside_main.c[#set_aside_main.c].p.key == "age")
 	check("an idle row is one line of project, title and age", #Fake.by_class(row, "ar-card-text") == 0)
 
 	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })
@@ -601,7 +609,7 @@ do
 	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
 	local open_main = Fake.by_key(open_card, "main")
-	check("an open idle card closes from the × at the end of its row and has no buttons row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and Fake.by_key(open_card, "actions") == nil and not has_act(open_card, "jump=108"))
+	check("an open idle card closes from the × at the end of its row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and not has_act(open_card, "jump=108"))
 	check("a closed idle row has no close", Fake.by_key(row, "close") == nil)
 	local pill = Fake.by_key(open_main, "omp")
 	check("a card on an older omp shows its omp version as a pill in its header, the newest on hover", pill ~= nil and pill.p.text == "0.69.0" and string.find(pill.p.title or "", "0.70.0", 1, true) ~= nil)
@@ -610,19 +618,15 @@ do
 	check("a card on the newest omp shows no pill", Fake.by_key(card_of(app_of(fine), by_pane(fine.list, 109)), "omp") == nil)
 
 	local parked = card_of(root, by_pane(ctx.list, 110))
-	check("a parked card shows the parked lamp and bring back", Fake.has_class(Fake.by_class(parked, "ar-lamp")[1], "is-parked") and Fake.act(Fake.by_key(parked, "unpark")) == "unpark=110")
-	local cap_b = Fake.find(Fake.by_key(parked, "unpark"), function(n)
-		return n.k == "kbd"
-	end)
-	check("bring back shows only the cap when the card is selected", cap_b == nil)
-	local picked = ctx_of({ lane = "fleet", cursor = { fleet = 110 } })
-	local cap_b2 = Fake.find(Fake.by_key(card_of(app_of(picked), by_pane(picked.list, 110)), "unpark"), function(n)
-		return n.k == "kbd"
-	end)
-	check("bring back shows the cap b on the selected card", cap_b2 ~= nil and cap_b2.p.keys[1] == "b")
+	local parked_row = Fake.by_key(parked, "main")
+	local unpark = parked_row.c[#parked_row.c]
+	check("a parked card's row ends with the bring back icon", Fake.has_class(Fake.by_class(parked, "ar-lamp")[1], "is-parked") and Fake.act(unpark) == "unpark=110" and Fake.has_class(unpark, "ar-card-x") and Fake.find(unpark, function(n)
+		return n.k == "icon" and n.p.name == "log-in"
+	end) ~= nil)
+	check("a parked card has nothing under its row", #parked.c == 1)
 	local exited = card_of(root, by_pane(ctx.list, 111))
 	local exited_row = Fake.by_key(exited, "main")
-	check("an exited card says exited and closes from the × at the end of its row", Fake.by_key(exited, "time").p.text == "exited" and Fake.act(exited_row.c[#exited_row.c]) == "sheet-close=111" and Fake.by_key(exited, "actions") == nil and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
+	check("an exited card says exited and closes from the × at the end of its row", Fake.by_key(exited, "time").p.text == "exited" and Fake.act(exited_row.c[#exited_row.c]) == "sheet-close=111" and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
 end
 
 -- Fleet care and the start card.
@@ -678,9 +682,9 @@ do
 	check("a compact card never opens: no editor, no body, no quick replies", #Fake.all(compact, function(n)
 		return n.k == "editor" or n.k == "md"
 	end) == 0 and Fake.by_key(compact, "quick") == nil and Fake.by_key(compact, "reply") == nil and not Fake.has_class(compact, "is-open"))
-	check("a compact card has no action row but keeps the click area and the clock", Fake.by_key(compact, "actions") == nil and Fake.act(Fake.by_key(compact, "main")) == "card=101" and Fake.by_key(compact, "clock") ~= nil)
+	check("a compact card keeps the click area and the clock", Fake.act(Fake.by_key(compact, "main")) == "card=101" and Fake.by_key(compact, "clock") ~= nil)
 	local work = Card.render(ctx_of({ open = 105 }), by_pane(ctx.list, 105), "compact")
-	check("a compact working card has no to-dos", Fake.by_key(work, "todos") == nil and Fake.by_key(work, "actions") == nil)
+	check("a compact working card has no to-dos", Fake.by_key(work, "todos") == nil)
 	local full = Card.render(ctx, by_pane(ctx.list, 101), "full")
 	check("the full form of the same card is open", Fake.has_class(full, "is-open"))
 end
@@ -717,9 +721,6 @@ do
 	check("the other lanes' remembered cards are marked is-remembered only", table.concat(remembered, ",") == "104,109,111", table.concat(remembered, ","))
 	local moved = ctx_of({ lane = "idle", cursor = { needs = 104, working = 106, idle = 109, fleet = 111 } })
 	check("moving to another lane moves the outline", Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 109)), "is-cursor") and not Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 104)), "is-cursor"))
-	check("a fleet card outside the cursor lane shows no cursor caps", Fake.find(Fake.by_key(card_of(app_of(ctx_of({ lane = "needs", cursor = { fleet = 110 } })), by_pane(sample.list, 110)), "unpark"), function(n)
-		return n.k == "kbd"
-	end) == nil)
 end
 
 -- Zero counts are muted; amber is for needs you only.

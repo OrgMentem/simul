@@ -326,6 +326,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-primary is-off" else "is-primary"
 	local kids: { any } = {
+		-- One line when empty; it grows a line at a time with the text.
 		U.node("editor", {
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",

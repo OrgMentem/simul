@@ -172,6 +172,8 @@
 	min-height: 0;
 	padding: 4px 18px 14px;
 	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) transparent;
 }
 .ar-sheet-b > * {
 	flex: none;

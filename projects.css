@@ -18,6 +18,8 @@
 	min-width: 0;
 	padding: 10px;
 	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) transparent;
 	box-sizing: border-box;
 }
 

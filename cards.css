@@ -136,7 +136,11 @@
    on its own (user, 2026-10-29 and 2026-10-31: "cards need clamped height
    with internal scroll"), so the quick replies, the reply field and the
    buttons stay in reach and a long report never pushes the other cards away.
-   The phone and short blocks size the clamp to the window. */
+   The phone and short blocks size the clamp to the window.
+   Tern shows the scrollbar only while the pointer is in the box, so text that
+   goes on below fades out above the bottom rule (the bottom padding keeps the
+   last line clear of the fade at the end), and the thumb and its track are
+   drawn in colours that read on a card (the user: "low contrast"). */
 .ar-card-body {
 	display: flex;
 	flex-direction: column;
@@ -144,10 +148,13 @@
 	min-width: 0;
 	max-height: 260px;
 	overflow-y: auto;
-	padding: 10px 12px;
+	padding: 10px 12px 18px;
 	margin-bottom: 10px;
 	border-top: 1px solid var(--ar-line);
 	border-bottom: 1px solid var(--ar-line);
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
+	mask-image: linear-gradient(180deg, #000 calc(100% - 19px), transparent calc(100% - 1px), #000 calc(100% - 1px));
 }
 .ar-md {
 	min-width: 0;
@@ -316,11 +323,12 @@
 	min-width: 0;
 	padding: 0 12px 10px;
 }
+/* One line high until text is typed, then it grows a line at a time (user,
+   2026-10-31: "the reply box should be one line height"). */
 [data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 	align-self: stretch;
 	width: 100%;
-	min-height: 64px;
-	padding: 8px 10px;
+	padding: 7px 10px;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
 	border-radius: 6px;
@@ -479,8 +487,10 @@
 		min-height: 40px;
 		padding: 0 16px;
 	}
+	/* One line, as tall as the 40 px buttons, and a touch target. */
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
-		min-height: 44px;
+		padding-top: 9px;
+		padding-bottom: 9px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;
@@ -535,6 +545,7 @@
 		padding: 0 14px;
 	}
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
-		min-height: 40px;
+		padding-top: 8px;
+		padding-bottom: 8px;
 	}
 }

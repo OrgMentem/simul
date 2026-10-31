@@ -170,7 +170,8 @@ one SketchyBar item.
   clamped height and scrolls on its own: 260 px on the Mac, and on the phone
   the window's height less room for the bars and the answer area, so the
   quick replies and the reply field stay in reach and a long report never
-  pushes the other cards away. Other needs you cards show three lines. A
+  pushes the other cards away. Text that goes on below fades out at the box's
+  bottom rule. The reply field is one line high and grows as you type. Other needs you cards show three lines. A
   message that cannot be read shows `question
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
@@ -293,8 +294,11 @@ one SketchyBar item.
     two columns; see [Phone](#phone).
 
   The page never scrolls; each lane body is its lane's vertical scroller, and
-  an open card's text box scrolls inside it. A tap scrolls the card's top to
-  the top of the lane; the cursor and `⇥` scroll their target into view.
+  an open card's text box scrolls inside it. Tern shows a scrollbar only
+  while the pointer is over its box, so a lane whose cards go on below fades
+  them out at its bottom edge, and the thumb is drawn in a text colour that
+  reads on a lane and on a card. A tap scrolls the card's top to the top of
+  the lane; the cursor and `⇥` scroll their target into view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
@@ -565,7 +569,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.16.0 Agent Radar … ready`.
+   `agent-radar 0.16.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over

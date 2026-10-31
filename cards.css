@@ -58,8 +58,9 @@
 	flex: none;
 	color: var(--ar-fg2);
 }
-/* The dismiss icon at the top right of a needs-you card: the header row keeps
-   its height, the icon reaches into the padding. */
+/* The corner icon at a card's top right: the check that dismisses a needs-you
+   card, or the × that closes an open card (red on hover, as the close button
+   was). The header row keeps its height, the icon reaches into the padding. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
 	width: 26px;
 	height: 26px;
@@ -67,6 +68,21 @@
 	color: var(--ar-fg3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x:hover {
+	background: var(--ar-card2);
+	color: var(--ar-fg);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-close:hover {
+	color: var(--ar-bad-t);
+}
+/* The older omp pill is a button (a tap opens the restart review for that
+   agent): the region's button reset would strip its chip look. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp {
+	padding: 0 7px;
+	border: 1px solid var(--ar-line2);
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp:hover {
 	background: var(--ar-card2);
 	color: var(--ar-fg);
 }
@@ -459,6 +475,10 @@
 		height: 34px;
 		margin: -9px -9px -9px 0;
 	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp {
+		height: 30px;
+		padding: 0 10px;
+	}
 	.ar-card .kbds,
 	.ar-care .kbds,
 	.ar-quick .kbds {
@@ -519,6 +539,10 @@
 		width: 36px;
 		height: 34px;
 		margin: -9px -9px -9px 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp {
+		height: 30px;
+		padding: 0 10px;
 	}
 	.ar-card .kbds,
 	.ar-care .kbds,

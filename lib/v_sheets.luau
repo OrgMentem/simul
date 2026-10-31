@@ -345,11 +345,43 @@ local function title_of(list: C.List?, sheet: C.Sheet): string
 	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "this agent")
 end
 
+-- Why the agent a card's older omp pill named is not in its restart review
+-- (the review keeps the targets of the moment it opened).
+local function not_now(agent: C.Agent?): string
+	if agent == nil then
+		return "that agent is gone"
+	elseif agent.omp == nil or not agent.omp.outdated then
+		return "it runs the newest omp"
+	elseif agent.state == "working" then
+		return "it is working: it can restart once it is idle"
+	elseif agent.state == "waiting_input" then
+		return "it waits for an answer: it can restart once it is idle"
+	elseif agent.state == "parked" then
+		return "it is parked: bring it back first"
+	elseif agent.state == "exited" then
+		return "it has exited"
+	end
+	return "it can restart once it is idle"
+end
+
+-- The restart review: every idle agent on an older omp (`r`, the fleet lane's
+-- older omp card), or the one agent whose older omp pill was tapped.
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local targets = extra.targets or {}
+	local one = sheet.pane ~= nil
 	local body: { any } = {}
-	if #targets == 0 then
+	if #targets == 0 and one then
+		local agent = find_agent(ctx.list, sheet.pane)
+		if agent ~= nil then
+			table.insert(body, U.div("ar-sheet-agent", {
+				U.dot(Model.color(agent.project)),
+				U.text("ar-sheet-agent-t", agent.title),
+				U.text("ar-faint", Route.versions(agent)),
+			}, "agent"))
+		end
+		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
+	elseif #targets == 0 then
 		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
 	end
 	for i, target in targets do
@@ -359,9 +391,15 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.text("ar-faint", target.versions),
 		}, "row-" .. i))
 	end
-	local title = if #targets == 0 then "restart idle agents" else string.format("restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
+	local title = if one
+		then (if #targets > 0 then "restart this agent?" else "restart this agent")
+		elseif #targets == 0 then "restart idle agents"
+		else string.format("restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
+	local note = if one
+		then "it resumes its session in its pane, on the newest omp"
+		else "each agent resumes its session in its pane; working and waiting agents stay unchanged"
 	return sheet_node("restart", {
-		head("app-omp", title, "each agent resumes its session in its pane; working and waiting agents stay unchanged"),
+		head("app-omp", title, note),
 		U.div("ar-sheet-b", body, "body"),
 		confirm_foot(sheet, "restart", false, #targets > 0),
 	})

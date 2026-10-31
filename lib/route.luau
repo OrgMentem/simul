@@ -134,20 +134,28 @@ function Route.restartable(list: C.List?): { C.Agent }
 end
 
 -- The restart review's targets, frozen when the sheet opens: the sheet shows
--- exactly these and a confirm sends exactly these.
-function Route.targets(list: C.List?): { Target }
+-- exactly these and a confirm sends exactly these. A pane (a card's older omp
+-- pill) keeps that agent alone.
+function Route.targets(list: C.List?, pane: number?): { Target }
 	local out: { Target } = {}
 	for _, agent in Route.restartable(list) do
-		local omp = agent.omp
-		table.insert(out, {
-			pane = agent.pane,
-			identity = Route.identity(agent),
-			title = agent.title,
-			project = agent.project,
-			versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp",
-		})
+		if pane == nil or agent.pane == pane then
+			table.insert(out, {
+				pane = agent.pane,
+				identity = Route.identity(agent),
+				title = agent.title,
+				project = agent.project,
+				versions = Route.versions(agent),
+			})
+		end
 	end
 	return out
+end
+
+-- An agent's omp versions as the restart review shows them.
+function Route.versions(agent: C.Agent): string
+	local omp = agent.omp
+	return if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp"
 end
 
 local function blank(text: string): boolean

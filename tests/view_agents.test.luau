@@ -473,6 +473,9 @@ do
 	local open_card = card_of(app_of(open), by_pane(open.list, 101))
 	local head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
 	check("a needs card's dismiss icon is the last part of its header, open or not", Fake.act(head.c[#head.c]) == "dismiss=101" and Fake.act(Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 104)), "dismiss")) == "dismiss=104")
+	check("the dismiss icon is a check, not the × that closes, and a needs card has no close", Fake.find(head.c[#head.c], function(n)
+		return n.k == "icon" and n.p.name == "check"
+	end) ~= nil and Fake.by_key(open_card, "close") == nil)
 	check("an open needs card has no buttons row: its header and text are its tap area", Fake.by_key(open_card, "actions") == nil and Fake.act(Fake.by_key(open_card, "main")) == "card=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
 	check("no card offers a jump button", not has_act(open_card, "jump=101"))
 
@@ -543,16 +546,16 @@ do
 	check("an open working card lists at most five tool calls", #Fake.by_key(Fake.by_key(open_card, "tools"), "list").c == C.LIMIT.tools)
 	check("a tool call shows its name and target", Fake.by_key(Fake.by_key(Fake.by_key(open_card, "tools"), "list"), "l1").p.text == "read file1.luau")
 	local interrupt = Fake.by_key(open_card, "interrupt")
-	local close = Fake.by_key(open_card, "close")
-	check("an open working card offers interrupt (i) and close (X)", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and close ~= nil and Fake.act(close) == "sheet-close=105" and not has_act(open_card, "jump=105"))
+	local open_head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
+	local close = open_head.c[#open_head.c]
+	check("an open working card offers interrupt (i) along its bottom and close as the × at its top right", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
+		return n.k == "icon" and n.p.name == "x"
+	end) ~= nil and not has_act(open_card, "jump=105"))
 	check("an open working card's to-dos and tool calls sit in its tap area", Fake.act(Fake.by_key(open_card, "body")) == "card=105" and Fake.by_key(Fake.by_key(open_card, "body"), "todos") ~= nil)
 	local cap_i = Fake.find(interrupt, function(n)
 		return n.k == "kbd"
 	end)
-	local cap_x = Fake.find(close, function(n)
-		return n.k == "kbd"
-	end)
-	check("interrupt shows i; close shows one capital X with role key-upper", cap_i.p.keys[1] == "i" and cap_i.p.role == nil and cap_x.p.keys[1] == "X" and cap_x.p.role == "key-upper")
+	check("interrupt shows the cap i", cap_i.p.keys[1] == "i" and cap_i.p.role == nil)
 	check("an open working card has no editor", #Fake.all(open_card, function(n)
 		return n.k == "editor"
 	end) == 0 and Fake.by_key(open_card, "quick") == nil)
@@ -560,7 +563,7 @@ do
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
 	local plain = card_of(app_of(ctx), by_pane(ctx.list, 105))
-	check("a closed working card has no actions", Fake.by_key(plain, "actions") == nil and Fake.by_key(plain, "todos") == nil)
+	check("a closed working card has no actions and no close", Fake.by_key(plain, "actions") == nil and Fake.by_key(plain, "todos") == nil and Fake.by_key(plain, "close") == nil)
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
@@ -592,9 +595,12 @@ do
 	end)
 	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
-	check("an open idle card offers close and no restart, even on an older omp", not has_act(open_card, "sheet-restart") and has_act(open_card, "sheet-close=108") and not has_act(open_card, "jump=108"))
-	local pill = Fake.by_key(Fake.by_key(open_card, "main"), "omp")
+	local open_main = Fake.by_key(open_card, "main")
+	check("an open idle card closes from the × at the end of its row and has no buttons row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and Fake.by_key(open_card, "actions") == nil and not has_act(open_card, "jump=108"))
+	check("a closed idle row has no close", Fake.by_key(row, "close") == nil)
+	local pill = Fake.by_key(open_main, "omp")
 	check("a card on an older omp shows the older omp pill in its header, with the versions on hover", pill ~= nil and pill.p.text == "older omp" and string.find(pill.p.title or "", "0.69.0", 1, true) ~= nil and string.find(pill.p.title or "", "0.70.0", 1, true) ~= nil)
+	check("a tap on the older omp pill opens the restart review for that agent", Fake.act(pill) == "sheet-restart=108")
 	local fine = ctx_of({ open = 109 })
 	check("a card on the newest omp shows no pill", Fake.by_key(card_of(app_of(fine), by_pane(fine.list, 109)), "omp") == nil)
 
@@ -610,7 +616,8 @@ do
 	end)
 	check("bring back shows the cap b on the selected card", cap_b2 ~= nil and cap_b2.p.keys[1] == "b")
 	local exited = card_of(root, by_pane(ctx.list, 111))
-	check("an exited card says exited and offers close", Fake.by_key(exited, "time").p.text == "exited" and Fake.act(Fake.by_key(exited, "close")) == "sheet-close=111" and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
+	local exited_row = Fake.by_key(exited, "main")
+	check("an exited card says exited and closes from the × at the end of its row", Fake.by_key(exited, "time").p.text == "exited" and Fake.act(exited_row.c[#exited_row.c]) == "sheet-close=111" and Fake.by_key(exited, "actions") == nil and Fake.has_class(Fake.by_class(exited, "ar-lamp")[1], "is-exited"))
 end
 
 -- Fleet care and the start card.
@@ -837,7 +844,7 @@ end
 
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
-	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-restart"] = true, ["sheet-new"] = true, refresh = true, ["close-card"] = true }
+	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, refresh = true, ["close-card"] = true }
 	local PANE = { card = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
@@ -851,6 +858,9 @@ do
 			ok = value == nil
 		elseif PANE[name] then
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
+		elseif name == "sheet-restart" then
+			-- The fleet's review has no value; a card's older omp pill names its pane.
+			ok = value == nil or string.match(value, "^%d+$") ~= nil
 		elseif name == "lane" then
 			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"
 		elseif name == "quick" then

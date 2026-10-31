@@ -1216,9 +1216,11 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 		queue_frame(roster, nil, Sheets.field_path(sheet))
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
-		-- list changes while the sheet is open.
-		local sheet = Route.sheet("restart")
-		Route.extra(sheet).targets = Route.targets(roster.list)
+		-- list changes while the sheet is open. A card's older omp pill names
+		-- its pane: the review is then for that agent alone.
+		local pane = tonumber(value)
+		local sheet = Route.sheet("restart", pane)
+		Route.extra(sheet).targets = Route.targets(roster.list, pane)
 		ui.sheet = sheet
 	else
 		ui.sheet = Route.sheet(kind)
@@ -1651,7 +1653,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "sheet-keys" then
 		open_sheet(roster, "keys", nil)
 	elseif act == "sheet-restart" then
-		open_sheet(roster, "restart", nil)
+		open_sheet(roster, "restart", value)
 	elseif act == "sheet-new" then
 		open_sheet(roster, "new", value)
 	elseif act == "sheet-interrupt" or act == "sheet-close" then

@@ -406,6 +406,7 @@ do
 	check("a target carries the identity the sheet showed", outcome.payload.targets[1].identity.state == "idle" and outcome.payload.targets[1].identity.since ~= nil)
 	check("a target carries nothing but its pane and identity", outcome.payload.targets[1].title == nil)
 	check("the targets are the idle agents on an older omp", #Route.targets(sample.list) == 1 and Route.targets(sample.list)[1].pane == 108)
+	check("a pane (a card's older omp pill) keeps that agent alone, and a pane that cannot restart gives none", #Route.targets(sample.list, 108) == 1 and Route.targets(sample.list, 108)[1].pane == 108 and #Route.targets(sample.list, 105) == 0)
 	check("an idle loop member counts as idle for a restart", (function()
 		local list = table.clone(sample.list)
 		list.agents = { { pane = 107, lane = "working", state = "idle", since = 1, omp = { outdated = true } } }

@@ -115,8 +115,10 @@ one SketchyBar item.
   the name and one fact; a click moves the cursor to the lane. A click (or a
   tap) on a card opens it and scrolls its top to the top of its lane. A click
   on the open card jumps to the agent, and so does a double click on any card;
-  `esc` closes the card. The × at the top right of a needs you card dismisses
-  it (as `x` does).
+  `esc` closes the card. The ✓ at the top right of a needs you card dismisses
+  it (as `x` does): the agent leaves the queue until its state changes, and its
+  pane stays open. The × at the top right of an open card, or at the end of an
+  exited agent's row, closes the agent (as `X` does), through the close sheet.
 
   | Lane | Holds | Header fact |
   | --- | --- | --- |
@@ -266,9 +268,9 @@ one SketchyBar item.
     | write `attention.json` for the SketchyBar item and the hotkey | off |
 
   - *keys* (`?` or the keyboard icon): the table below.
-  - *restart* (`r`, or the older omp care card): see **omp versions and
-    restart**. Cancel starts selected.
-  - *close* (`X`): ends the agent's program (`cx.agents:stop`, with no question
+  - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
+    **omp versions and restart**. Cancel starts selected.
+  - *close* (`X`, or the × of an open card): ends the agent's program (`cx.agents:stop`, with no question
     from Tern), so it always goes through a sheet that names the agent and
     starts on cancel.
   - *interrupt* (`i` on a working card): sends Ctrl-C (`cx.agents:interrupt`)
@@ -303,10 +305,11 @@ one SketchyBar item.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
-  the number of agents and the **review restart** button (`r`). That card and
-  `r` are the only way to restart: a card has no restart button. A card whose
-  agent runs an older omp shows an `older omp` pill after its title instead,
-  and hover names its version and the newest. The review
+  the number of agents and the **review restart** button (`r`), which review
+  every idle one. A card has no restart button: a card whose agent runs an
+  older omp shows an `older omp` pill after its title, hover names its version
+  and the newest, and a tap on the pill opens the review for that agent alone
+  (one that is not idle shows why it cannot restart yet). The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
   the chosen button. Tab or the arrow keys select a button. The confirmation
@@ -571,7 +574,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.16.4 Agent Radar … ready`.
+   `agent-radar 0.16.5 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1118,9 +1121,11 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 - **No dock:** the card does what the dock did. A tap opens it with its top
   at the top of the lane; a tap on the open card, or a double tap on any card,
   opens the agent's pane in the Mac's window, not on the phone (see *The jump*
-  in [How it works](#how-it-works)); the × at a needs you card's top right dismisses it;
-  the buttons along its bottom interrupt, close or bring back. While the reply
-  field has the keyboard, a tap on its card only puts the keyboard away.
+  in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
+  and the × at an open card's top right closes it; the buttons along its bottom
+  interrupt or bring back, and a tap on an `older omp` pill opens its restart.
+  While the reply field has the keyboard, a tap on its card only puts the
+  keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice
   (for example `busy, try again`) shows at the bottom for a few seconds.
   Settings stay in the top bar.

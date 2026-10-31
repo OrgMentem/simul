@@ -127,22 +127,29 @@ local function title_node(agent: C.Agent): any
 	return U.text("ar-card-title", agent.title, "title")
 end
 
--- The `older omp` pill (user, 2026-10-31: no restart on the card, a pill in
--- its header; the fleet lane's older omp card and `r` restart). Hover names
--- the version it runs and the newest.
+-- The `older omp` pill (user, 2026-10-31: no restart button on the card, a
+-- pill in its header). A tap on it opens the restart review for this agent
+-- alone (`sheet-restart=<pane>`); hover names the version it runs and the
+-- newest. The fleet lane's older omp card and `r` review every idle one.
 local function omp_pill(agent: C.Agent): any?
 	local omp = agent.omp
 	if omp == nil or not omp.outdated then
 		return nil
 	end
 	local title = if omp.version ~= nil and omp.latest ~= nil
-		then string.format("omp %s, the newest is %s: restart it from the fleet lane", omp.version, omp.latest)
-		else "an older omp: restart it from the fleet lane"
-	return U.el("span", { class = "ar-chip ar-card-omp", key = "omp", text = "older omp", title = title })
+		then string.format("omp %s, the newest is %s: restart it", omp.version, omp.latest)
+		else "an older omp: restart it"
+	return U.el("button", {
+		class = "ar-chip ar-card-omp",
+		key = "omp",
+		text = "older omp",
+		title = title,
+		actions = { click = "sheet-restart=" .. agent.pane },
+	})
 end
 
 -- The header row: an optional lead (lamp), the title, the older omp pill, the
--- draft mark and an optional tail at the top right (the dismiss icon).
+-- draft mark and an optional corner icon at the top right.
 local function head_row(lead: any?, agent: C.Agent, mark: any?, tail: any?): any
 	local kids: { any } = {}
 	if lead ~= nil then
@@ -162,9 +169,16 @@ local function head_row(lead: any?, agent: C.Agent, mark: any?, tail: any?): any
 	return U.div("ar-card-head", kids, "head")
 end
 
--- The dismiss icon at a needs-you card's top right; `x` does the same.
+-- The corner icons (user, 2026-10-31). A needs-you card's check dismisses it
+-- (as `x` does): it leaves the queue until its state changes, and its pane
+-- stays open. An open card's × closes the agent (as `X` does): the close
+-- sheet asks first.
 local function dismiss_icon(agent: C.Agent): any
-	return U.ibutton("dismiss", "x", "dismiss", "dismiss=" .. agent.pane, "ar-card-x")
+	return U.ibutton("dismiss", "check", "dismiss (the pane stays open)", "dismiss=" .. agent.pane, "ar-card-x")
+end
+
+local function close_icon(agent: C.Agent): any
+	return U.ibutton("close", "x", "close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close")
 end
 
 local function project_node(agent: C.Agent): any?
@@ -389,13 +403,6 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	table.insert(out, reply_area(ctx, agent))
 end
 
-local function close_button(agent: C.Agent, caps: boolean): any
-	return U.button("close", "close", "sheet-close=" .. agent.pane, {
-		class = "is-danger",
-		caps = if caps then Card.key("sheet-close", "agents") else nil,
-	})
-end
-
 -- The forms ------------------------------------------------------------------------
 
 local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
@@ -483,18 +490,16 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
 	-- The tail of a loop pair: its state and that it waits on the holder above.
 	local tail = role == "tail"
+	-- An open card closes from the × at its top right.
+	local corner = if open and not compact then close_icon(agent) else nil
 	local main_kids: { any } = {
-		head_row(lamp, agent, draft_mark(ctx, agent)),
+		head_row(lamp, agent, draft_mark(ctx, agent), corner),
 		if tail
 			then joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits"))
 			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
 	}
 	if tail then
-		local out: { any } = { main_area(agent, "is-working", main_kids) }
-		if open and not compact then
-			table.insert(out, actions_row({ close_button(agent, true) }))
-		end
-		return out
+		return { main_area(agent, "is-working", main_kids) }
 	end
 	local step = step_of(agent)
 	if step ~= nil then
@@ -530,12 +535,11 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 		if #body > 0 then
 			table.insert(out, body_area(agent, body))
 		end
-		local buttons: { any } = {}
 		if agent.state == "working" then
-			table.insert(buttons, U.button("interrupt", "interrupt", "sheet-interrupt=" .. agent.pane, { caps = Card.key("sheet-interrupt", "agents") }))
+			table.insert(out, actions_row({
+				U.button("interrupt", "interrupt", "sheet-interrupt=" .. agent.pane, { caps = Card.key("sheet-interrupt", "agents") }),
+			}))
 		end
-		table.insert(buttons, close_button(agent, true))
-		table.insert(out, actions_row(buttons))
 	end
 	return out
 end
@@ -554,6 +558,9 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		table.insert(row, mark)
 	end
 	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+	if open and not compact then
+		table.insert(row, close_icon(agent))
+	end
 	local out: { any } = { main_area(agent, "is-row", row) }
 	if open and not compact then
 		local body: { any } = {
@@ -564,7 +571,6 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		end
 		table.insert(out, body_area(agent, body))
 		answer_area(ctx, agent, out)
-		table.insert(out, actions_row({ close_button(agent, true) }))
 	end
 	return out
 end
@@ -581,13 +587,12 @@ local function fleet_card(agent: C.Agent, hot: boolean): { any }
 		if project ~= nil then
 			table.insert(row, project)
 		end
-	else
-		table.insert(row, U.text("ar-card-time", "exited", "time"))
+		local unpark = U.button("unpark", "bring back", "unpark=" .. agent.pane, { caps = if hot then Card.key("unpark", "agents") else nil })
+		return { main_area(agent, "is-row", row), actions_row({ unpark }) }
 	end
-	local button = if parked
-		then U.button("unpark", "bring back", "unpark=" .. agent.pane, { caps = if hot then Card.key("unpark", "agents") else nil })
-		else close_button(agent, hot)
-	return { main_area(agent, "is-row", row), actions_row({ button }) }
+	table.insert(row, U.text("ar-card-time", "exited", "time"))
+	table.insert(row, close_icon(agent))
+	return { main_area(agent, "is-row", row) }
 end
 
 -- One card. `form` "compact" never opens, never shows a reply area or to-dos

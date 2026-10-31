@@ -303,9 +303,10 @@ one SketchyBar item.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
-  the number of agents and the **review restart** button (`r`); an older agent
-  also shows an omp version chip in the warning colour, and hover shows the newest version,
-  whether it can restart now, and the command it was started with. The review
+  the number of agents and the **review restart** button (`r`). That card and
+  `r` are the only way to restart: a card has no restart button. A card whose
+  agent runs an older omp shows an `older omp` pill after its title instead,
+  and hover names its version and the newest. The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
   the chosen button. Tab or the arrow keys select a button. The confirmation
@@ -570,7 +571,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.16.3 Agent Radar … ready`.
+   `agent-radar 0.16.4 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over

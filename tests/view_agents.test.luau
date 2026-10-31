@@ -592,9 +592,11 @@ do
 	end)
 	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
-	check("an open idle card offers restart review when its omp is old, and close", has_act(open_card, "sheet-restart") and has_act(open_card, "sheet-close=108") and not has_act(open_card, "jump=108"))
+	check("an open idle card offers close and no restart, even on an older omp", not has_act(open_card, "sheet-restart") and has_act(open_card, "sheet-close=108") and not has_act(open_card, "jump=108"))
+	local pill = Fake.by_key(Fake.by_key(open_card, "main"), "omp")
+	check("a card on an older omp shows the older omp pill in its header, with the versions on hover", pill ~= nil and pill.p.text == "older omp" and string.find(pill.p.title or "", "0.69.0", 1, true) ~= nil and string.find(pill.p.title or "", "0.70.0", 1, true) ~= nil)
 	local fine = ctx_of({ open = 109 })
-	check("an open idle card on the latest omp offers no restart", not has_act(card_of(app_of(fine), by_pane(fine.list, 109)), "sheet-restart"))
+	check("a card on the newest omp shows no pill", Fake.by_key(card_of(app_of(fine), by_pane(fine.list, 109)), "omp") == nil)
 
 	local parked = card_of(root, by_pane(ctx.list, 110))
 	check("a parked card shows the parked lamp and bring back", Fake.has_class(Fake.by_class(parked, "ar-lamp")[1], "is-parked") and Fake.act(Fake.by_key(parked, "unpark")) == "unpark=110")

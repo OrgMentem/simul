@@ -26,9 +26,10 @@
 --           waits on. Open: the whole to-do list and the last tool calls,
 --           interrupt and close.
 --   idle    one line: the project dot, the title, the age. Open: where it runs,
---           its last message, the reply area, restart review when its omp is
---           old, close.
+--           its last message, the reply area, close.
 --   fleet   parked (bring back) and exited (close).
+-- A card whose agent runs an older omp shows an `older omp` pill after its
+-- title; the restart is in the fleet lane, not on the card.
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
 local C = require("./contracts")
@@ -126,14 +127,32 @@ local function title_node(agent: C.Agent): any
 	return U.text("ar-card-title", agent.title, "title")
 end
 
--- The header row: an optional lead (lamp), the title, the draft mark and an
--- optional tail at the top right (the dismiss icon).
+-- The `older omp` pill (user, 2026-10-31: no restart on the card, a pill in
+-- its header; the fleet lane's older omp card and `r` restart). Hover names
+-- the version it runs and the newest.
+local function omp_pill(agent: C.Agent): any?
+	local omp = agent.omp
+	if omp == nil or not omp.outdated then
+		return nil
+	end
+	local title = if omp.version ~= nil and omp.latest ~= nil
+		then string.format("omp %s, the newest is %s: restart it from the fleet lane", omp.version, omp.latest)
+		else "an older omp: restart it from the fleet lane"
+	return U.el("span", { class = "ar-chip ar-card-omp", key = "omp", text = "older omp", title = title })
+end
+
+-- The header row: an optional lead (lamp), the title, the older omp pill, the
+-- draft mark and an optional tail at the top right (the dismiss icon).
 local function head_row(lead: any?, agent: C.Agent, mark: any?, tail: any?): any
 	local kids: { any } = {}
 	if lead ~= nil then
 		table.insert(kids, lead)
 	end
 	table.insert(kids, title_node(agent))
+	local pill = omp_pill(agent)
+	if pill ~= nil then
+		table.insert(kids, pill)
+	end
 	if mark ~= nil then
 		table.insert(kids, mark)
 	end
@@ -526,6 +545,10 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		U.dot(Model.color(agent.project)),
 		title_node(agent),
 	}
+	local pill = omp_pill(agent)
+	if pill ~= nil then
+		table.insert(row, pill)
+	end
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then
 		table.insert(row, mark)
@@ -541,12 +564,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		end
 		table.insert(out, body_area(agent, body))
 		answer_area(ctx, agent, out)
-		local buttons: { any } = {}
-		if agent.omp ~= nil and agent.omp.outdated then
-			table.insert(buttons, U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "agents") }))
-		end
-		table.insert(buttons, close_button(agent, true))
-		table.insert(out, actions_row(buttons))
+		table.insert(out, actions_row({ close_button(agent, true) }))
 	end
 	return out
 end
@@ -554,6 +572,10 @@ end
 local function fleet_card(agent: C.Agent, hot: boolean): { any }
 	local parked = agent.state == "parked"
 	local row: { any } = { U.lamp(agent.state), title_node(agent) }
+	local pill = omp_pill(agent)
+	if pill ~= nil then
+		table.insert(row, pill)
+	end
 	if parked then
 		local project = project_node(agent)
 		if project ~= nil then

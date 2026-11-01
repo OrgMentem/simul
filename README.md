@@ -383,12 +383,13 @@ one SketchyBar item.
   ask tool in agent radar"). An agent that waits on omp's `ask` dialog shows
   that dialog on its card, read from its pane each second, and the card
   answers it in place, on the Mac and on the phone:
-  - *One answer:* the options are rows under the question, with omp's ring,
-    the recommended one marked; a tap on a row answers at once, as a click in
-    omp's own dialog does. With several questions the card says which one
+  - *One answer:* the options are buttons under the question, with omp's
+    ring, the recommended one marked; a tap on one answers at once, as a click
+    in omp's own dialog does. With several questions the card says which one
     (`question 1 of 2 · channel`) and shows the next after each answer.
-  - *Checks:* on a multi-select question a tap checks or unchecks a row, and
-    the button (**next**, or **submit** on the last question) sends the checks.
+  - *Checks:* on a multi-select question a tap checks or unchecks an option,
+    and the button (**next**, or **submit** on the last question) sends the
+    checks.
   - *Your own answer:* **Other…** opens omp's own field in the pane and the
     card's field, in focus; ⌘⏎ or **answer** sends the text into omp's field
     and submits it. **back to the options** closes omp's field again. When
@@ -398,15 +399,16 @@ one SketchyBar item.
   - *Hidden:* a dialog hidden in its pane (omp's Hide) shows its question,
     `hidden in its pane` and **show**, which brings it back into view.
 
-  While an answer is on its way the chosen row shows a spinner and the other
-  rows fade; once omp took it the row shows a check until the card shows the
-  next question, or the agent works again. Keys on the selected card: `⌥1` to
-  `⌥8` answer (or check) that option, `⌥⏎` presses the button, `⇥` opens your
-  own answer. Before each answer the window checks the agent's identity, reads
-  the dialog in the pane again and sends only to the question the card
-  showed; another question, a changed option or a closed dialog refuses, and
-  the dock says why (`not answered: the question changed`). A second tap of a
-  double tap that opened the card never answers: it jumps to the agent.
+  While an answer is on its way the chosen option shows a spinner and the
+  other options fade; once omp took it the option shows a check until the card
+  shows the next question, or the agent works again. Keys on the selected
+  card: `⌥1` to `⌥8` answer (or check) that option, `⌥⏎` presses the button,
+  `⇥` opens your own answer. Before each answer the window checks the agent's
+  identity, reads the dialog in the pane again and sends only to the question
+  the card showed; another question, a changed option or a closed dialog
+  refuses, and the dock says why (`not answered: the question changed`). A
+  second tap of a double tap that opened the card never answers: it jumps to
+  the agent.
 - **Sheets:** each opens over the roster; `esc` or a click outside closes it.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
     A click on a quick reply opens its two fields in its row, the button text
@@ -776,7 +778,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.24.0 Agent Radar … ready`.
+   `agent-radar 0.24.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1488,7 +1490,7 @@ header is the one row.
   and Tern's region kept under it go (user, 2026-11-01). The band that stays
   under it is Tern's: the pane's 10 px inset and the iPhone's home bar
   clearance, which a plugin cannot draw into.
-- **Dialog cards** show the question with its options as 40 px rows: a tap
+- **Dialog cards** show the question with its options as 40 px buttons: a tap
   answers (or checks), and the button sends the checks or the review across
   the card. **Other…** opens the card with its field in focus, and a tap on
   the field brings up the keyboard. A dialog the roster cannot read in the

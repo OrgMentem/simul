@@ -170,7 +170,7 @@ t size 390 844
 # A tap on the second card: the first shows its header alone above it.
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-second
-# busy6's dialog card: its first question's options as 40 px rows.
+# busy6's dialog card: its first question's options as 40 px buttons.
 scenario busy6
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-dialog

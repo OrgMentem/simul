@@ -533,30 +533,35 @@
 /* A dialog read from the agent's pane (lib/v_card.luau, "The dialog"): its
    options under the question, out of the card's tap area, in omp's order and
    with omp's marks: a ring for one answer, a box for checks, filled in the
-   accent when picked. A tap answers a single-select question at once, as
-   omp's own dialog does; the button sends the checks or the review, or shows
-   a hidden question. While an answer is on its way the other rows fade. */
+   accent when picked. Each option is a filled button: the text colour at 8%
+   over the card, so it follows the card's wash and the theme, 8px corners and
+   no border (user, 2026-11-02, chose "filled buttons" over bordered ones,
+   pills and bare rows). The buttons line up with the card's text. A tap
+   answers a single-select question at once, as omp's own dialog does; the
+   button under them sends the checks or the review, or shows a hidden
+   question. While an answer is on its way the other options fade. */
 .ar-ask {
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	gap: 2px;
+	gap: 6px;
 	min-width: 0;
-	padding: 0 6px 10px;
+	padding: 2px 12px 12px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
 	display: flex;
 	align-items: center;
 	gap: 9px;
 	min-width: 0;
-	min-height: 30px;
-	padding: 5px 8px;
+	min-height: 32px;
+	padding: 6px 10px;
 	box-sizing: border-box;
-	border-radius: 6px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--ar-fg) 8%, transparent);
 	line-height: 1.4;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt:hover {
-	background: var(--ar-hover);
+	background: color-mix(in srgb, var(--ar-fg) 14%, transparent);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt.is-off {
 	opacity: 0.45;
@@ -617,14 +622,14 @@
 	color: var(--ar-fg2);
 }
 .ar-ask > .ar-card-note {
-	padding: 2px 8px;
+	padding: 0 2px;
 }
 /* The review: each question's name and its answer. */
 .ar-ask-ans {
 	display: flex;
 	gap: 10px;
 	min-width: 0;
-	padding: 4px 8px;
+	padding: 2px 0;
 }
 .ar-ask-k {
 	flex: none;
@@ -639,7 +644,7 @@
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
 	align-self: flex-start;
-	margin: 6px 8px 0;
+	margin: 4px 0 0;
 }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
@@ -656,7 +661,8 @@
 	.ar-todos,
 	.ar-tools,
 	.ar-quicks,
-	.ar-reply {
+	.ar-reply,
+	.ar-ask {
 		padding-left: 10px;
 		padding-right: 10px;
 	}
@@ -780,17 +786,20 @@
 		align-self: stretch;
 		justify-content: center;
 	}
-	/* A dialog's rows and its button are touch targets: 40 px, the button
+	/* A dialog's options and its button are touch targets: 40 px, the button
 	   across the card as the reply's is. */
+	.ar-ask {
+		gap: 8px;
+	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
 		min-height: 40px;
-		padding: 8px 10px;
+		padding: 8px 12px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
 		min-height: 40px;
-		margin: 8px 6px 0;
+		margin: 4px 0 0;
 	}
 }
 

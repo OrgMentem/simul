@@ -250,10 +250,11 @@ end
 -- A needs-you card of an agent that waits on a dialog. A dialog read from its
 -- pane (`dialog.live`, lib/ask.luau) shows what its step needs, and the card
 -- answers it: the question, then
---   question  the options as rows: a tap answers a single-select question at
---             once, as omp's own dialog does (`answer=<pane>:<n>`); on a
---             multi-select one it checks the row (`answer-check`) and the
---             button sends the checks (`answer-go`). Other… (`answer-other`)
+--   question  the options as buttons (cards.css): a tap answers a
+--             single-select question at once, as omp's own dialog does
+--             (`answer=<pane>:<n>`); on a multi-select one it checks the
+--             option (`answer-check`) and the button under them sends the
+--             checks (`answer-go`). Other… (`answer-other`)
 --             opens omp's own field and the open card's field for an answer
 --             of your own. With several questions the question's place and
 --             name come first; options the list left out are counted.
@@ -262,10 +263,10 @@ end
 --             options (`answer-back`).
 --   review    the answers and Submit (`answer-go`).
 --   hidden    the question, `hidden in its pane`, and Show (`answer-go`).
--- An answer on its way (Model.answering) marks the row or button it chose and
--- leaves the others inert until the list shows the next question or step. The
--- rows sit under the header, out of the card's tap area. A dialog known only
--- from the transcript stays text: the question, its options and `answer in
+-- An answer on its way (Model.answering) marks the option or button it chose
+-- and leaves the others inert until the list shows the next question or step.
+-- The options sit under the header, out of the card's tap area. A dialog known
+-- only from the transcript stays text: the question, its options and `answer in
 -- its pane`.
 
 local function dialog_nodes(agent: C.Agent): { any }

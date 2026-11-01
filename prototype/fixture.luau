@@ -57,9 +57,10 @@ local LATEST = "0.70.0"
 local OLD = "0.69.0"
 local DEFAULT_DIR = "/tmp/agent-radar-fixture"
 local DELIVER_AFTER_S = 1.5
--- A resumed session's agent is listed this long after the resume, so a shot
--- can catch its `resuming` line.
-local RESUME_AFTER_S = 5
+-- A started agent (the plus's, the sheet's, a resumed session's) is listed this
+-- long after its start, as omp takes a moment to start, so a shot can catch
+-- its `starting` or `resuming` line.
+local LISTED_AFTER_S = 5
 local MAX_CALLS = 100
 local MAX_DELIVERED = 40
 local MAX_STARTED = 20
@@ -838,11 +839,12 @@ local function views(now: number): { View }
 		add(spec)
 	end
 	for _, started in m.started do
-		-- A start with no prompt (a project card's plus) is an omp at its idle
-		-- prompt; a resumed session too, under its own title, once omp has had
-		-- RESUME_AFTER_S to start (its card shows `resuming` meanwhile).
+		-- omp at its idle prompt until `ask` gives it its first message (the
+		-- plus's `spawn` asks at once), then working on it; a start with a
+		-- prompt works on it; a resumed session is idle under its own title.
+		-- Each is listed LISTED_AFTER_S after its start.
 		local bare = started.prompt == ""
-		if started.file == nil or now - started.at >= RESUME_AFTER_S then
+		if now - started.at >= LISTED_AFTER_S then
 			add({
 				pane = started.pane,
 				state = if bare then "idle" else "working",
@@ -1166,6 +1168,38 @@ end
 
 local verbs = {}
 
+local function deliver(pane: number, text: string, now: number)
+	local items = delivered()
+	table.insert(items, { pane = pane, text = text, at = now })
+	while #items > MAX_DELIVERED do
+		table.remove(items, 1)
+	end
+	put(K.delivered, items)
+end
+
+-- The first message of an omp the plus opened (`spawn` asks at once): taken
+-- before the agent is listed, as Tern holds a prompt until omp can take it;
+-- the agent then works on it, under its text. The `changed` outcome refuses
+-- it, as Tern refuses an omp without prompt send. Nil when `pane` is not such
+-- an omp.
+local function first_message(pane: number, text: string, now: number): (boolean?, string?)
+	local m = mutations()
+	for _, started in m.started do
+		if started.pane == pane and started.prompt == "" and started.file == nil then
+			if string.match(text, "^%s*$") ~= nil then
+				return false, "agent prompt must not be blank"
+			elseif fixture.send_outcome() == "changed" then
+				return false, "native omp does not support prompt send; update omp to a version advertising the TSP send feature"
+			end
+			started.prompt = text
+			put(K.mut, m)
+			deliver(pane, text, now)
+			return true, nil
+		end
+	end
+	return nil, nil
+end
+
 -- `cx.agents:ask`: the outcome comes from `fixture.send_outcome()`. An agent
 -- that waits for input, or is not running, refuses as the roster would.
 function verbs.ask(pane: number, text: string): (boolean, string?)
@@ -1173,6 +1207,10 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 	record("ask", pane)
 	if not enabled then
 		return false, "the fixture is off"
+	end
+	local first, why = first_message(pane, text, now)
+	if first ~= nil then
+		return first, why
 	end
 	local view = find(pane, now)
 	if view == nil then
@@ -1189,12 +1227,7 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		change(pane, "working", view.state, nil, now)
 		return false, "the agent changed"
 	end
-	local items = delivered()
-	table.insert(items, { pane = pane, text = text, at = now })
-	while #items > MAX_DELIVERED do
-		table.remove(items, 1)
-	end
-	put(K.delivered, items)
+	deliver(pane, text, now)
 	return true, nil
 end
 
@@ -1251,19 +1284,32 @@ function verbs.interrupt(pane: number)
 	end
 end
 
--- `cx.agents:stop`: the agent is exited.
+-- `cx.agents:stop`: the agent is exited. An omp the plus opened that never
+-- took its first message (`spawn` closes it when `ask` refuses) closes at
+-- once, as Tern closes the pane.
 function verbs.stop(pane: number)
 	local now = os.time()
 	record("stop", pane)
+	if not enabled then
+		return
+	end
+	local m = mutations()
+	for i, started in m.started do
+		if started.pane == pane and started.prompt == "" and started.file == nil then
+			table.remove(m.started, i)
+			put(K.mut, m)
+			return
+		end
+	end
 	local view = find(pane, now)
-	if enabled and view ~= nil and view.state ~= "exited" then
+	if view ~= nil and view.state ~= "exited" then
 		change(pane, "exited", view.state, "closed", now)
 	end
 end
 
 -- A started agent: `prompt` is its first message ("" for omp at its idle
--- prompt, as a project card's plus opens it); a resumed past session gives its
--- `file` and `title`.
+-- prompt, as the plus's `spawn` opens it before it asks); a resumed past
+-- session gives its `file` and `title`.
 local function add_started(cwd: string, prompt: string, verb: string, file: string?, title: string?): (number?, string?)
 	if not enabled then
 		return nil, "the fixture is off"
@@ -1289,9 +1335,10 @@ function verbs.start(opts: { prompt: string, cwd: string, command: string?, how:
 	return add_started(opts.cwd, opts.prompt, "start")
 end
 
--- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd`;
--- with `opts.file`, omp resumes that past session (one of `fixture.past`; any
--- other file fails, as omp does on a session it cannot find).
+-- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd` (the
+-- plus's `spawn` then gives it its first message); with `opts.file`, omp
+-- resumes that past session (one of `fixture.past`; any other file fails, as
+-- omp does on a session it cannot find).
 function verbs.open(opts: { cwd: string, file: string? }): (number?, string?)
 	local file = opts.file
 	if file == nil then

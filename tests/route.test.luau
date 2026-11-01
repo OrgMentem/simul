@@ -228,10 +228,10 @@ end
 
 -- The first-message input of a new agent's line (the projects view's plus) -------------------------
 do
-	local function line(text: string, queued: boolean?)
+	local function line(text: string)
 		return make({
 			view = "projects", cursor = { projects = 101 }, editing_new = "/work/ledger-app",
-			starts = { ["/work/ledger-app"] = { cwd = "/work/ledger-app", id = "1.g.1", seen = false, queued = queued == true, draft = draft(0, text) } },
+			starts = { ["/work/ledger-app"] = { cwd = "/work/ledger-app", draft = draft(0, text) } },
 		})
 	end
 	local typing = line("hello")
@@ -239,7 +239,6 @@ do
 	check("⌘⏎ sends the first message when it has text", act_of(route(typing, { name = "enter", meta = true })) == "send")
 	check("⌘⏎ does nothing on an empty input", act_of(route(line(""), { name = "enter", meta = true })) == "none")
 	check("esc leaves the input", act_of(route(typing, { name = "escape" })) == "leave-editor")
-	check("a queued message sends no second time", act_of(route(line("hello", true), { name = "enter", meta = true })) == "none")
 	check("the input is the projects view's alone", Route.state(make({ cursor = { needs = 101 }, editing_new = "/work/ledger-app", starts = typing.ui.starts })).editing == false)
 	local acts = {}
 	for _, row in Route.rows(Route.state(typing)) do
@@ -254,10 +253,10 @@ do
 	check("n types an n into the input", act_of(route(typing, { name = "n", text = "n" })) == "edit")
 end
 
--- What a new agent's line does with the list ----------------------------------------------------------
+-- What a new agent's `starting` line does with the list -------------------------------------------
 do
-	local function start(over)
-		local s = { cwd = "/work/x", id = "1.g.1", pane = nil, seen = false, queued = false, draft = draft(0, "hi") }
+	local function starting(over)
+		local s = { id = "1.g.1", cwd = "/work/x", text = "hi", at = 1000, pane = nil }
 		for k, v in over or {} do
 			s[k] = v
 		end
@@ -270,12 +269,11 @@ do
 			end
 		end
 	end
-	check("a line waits while the window has not answered", Route.start_step(start(), nil) == "wait")
-	check("a line waits for the agent to be listed, then for the send", Route.start_step(start({ pane = 108 }), nil) == "wait" and Route.start_step(start({ pane = 108 }), agent_of(108)) == "wait")
-	check("a queued message goes to an idle agent through ask", Route.start_step(start({ pane = 108, queued = true }), agent_of(108)) == "send")
-	check("a queued message never goes to an agent that waits for input", Route.start_step(start({ pane = 102, queued = true }), agent_of(102)) == "wait")
-	check("a queued message waits for a working agent", Route.start_step(start({ pane = 105, queued = true }), agent_of(105)) == "wait")
-	check("a line whose agent was listed and has gone is dropped", Route.start_step(start({ pane = 108, seen = true }), nil) == "drop")
+	local late = 1000 + C.TIME.start_wait_s
+	check("a starting line waits while the window has not answered, however long", Route.start_step(starting(), nil, late + 600) == "wait")
+	check("a starting line waits for its agent to be listed", Route.start_step(starting({ pane = 108 }), nil, 1001) == "wait")
+	check("a starting line gives way once its agent is listed", Route.start_step(starting({ pane = 108 }), agent_of(108), 1001) == "drop")
+	check("an agent the list does not show within start_wait_s of the send loses its line", Route.start_step(starting({ pane = 108 }), nil, late) == "wait" and Route.start_step(starting({ pane = 108 }), nil, late + 1) == "expire")
 end
 
 -- A tap in the projects view ------------------------------------------------------------------------

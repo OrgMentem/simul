@@ -240,7 +240,7 @@ function Route.state(ctx: C.ViewCtx): State
 		working = verbs ~= nil and verbs.state == "working",
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
-		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not (new ~= nil and new.queued),
+		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
 	}
@@ -556,18 +556,18 @@ Route.DOUBLE_MS = 450
 -- The card a tap just opened (or jumped from: `jumped`), and when (`tern.now()`).
 export type Tap = { pane: number, at: number, jumped: boolean? }
 
--- What a new agent's line (the plus) does with the agent list: "drop" the line
--- when its agent was in the list and has gone (closed before the first message);
--- "send" the queued first message once the agent is at its idle prompt and
--- takes a reply (never an agent that waits for input, which would queue the
--- text behind its question); else "wait". `agent` is the started pane's agent
--- in the list, nil while the pane is unknown or not listed yet.
-function Route.start_step(start: C.Start, agent: C.Agent?): string
-	if agent == nil then
-		return if start.pane ~= nil and start.seen then "drop" else "wait"
-	end
-	if start.queued and agent.state == "idle" and Model.can_send(agent) then
-		return "send"
+-- What a new agent's `starting` line (its first message sent) does with the
+-- agent list: "drop" it once its agent is listed (the agent's own line takes
+-- over); "expire" when the window started it but the list has not shown it
+-- within TIME.start_wait_s of the send; else "wait", also while the window has
+-- not answered. `agent` is the started pane's agent in the list.
+function Route.start_step(starting: C.Starting, agent: C.Agent?, now: number): string
+	if starting.pane == nil then
+		return "wait"
+	elseif agent ~= nil then
+		return "drop"
+	elseif now - starting.at > C.TIME.start_wait_s then
+		return "expire"
 	end
 	return "wait"
 end

@@ -2125,11 +2125,12 @@ local real_verbs: Actions.Verbs = {
 		return pane, nil
 	end,
 	-- omp at its idle prompt, with no first message, as a tab of the session
-	-- you are in, without moving your focus (a project card's plus).
-	-- `cx.agents:start` refuses a blank prompt ("agent command, cwd and prompt
-	-- must not be blank", probed 2026-11-01); omp started in a new tab is
-	-- listed as an agent at its idle prompt, and `ask` reaches it. With `file`
-	-- (a project card's past session), omp resumes that session the same way.
+	-- you are in, without moving your focus (a project card's plus, on the
+	-- send: `spawn` then gives it the message through `ask` at once, and Tern
+	-- holds it until omp can take it). `cx.agents:start` takes a prompt too,
+	-- but it shows the new tab (probed 2026-11-01), so the roster would leave
+	-- the view. With `file` (a project card's past session), omp resumes that
+	-- session the same way.
 	open = function(cx: any, cwd: string, file: string?): (number?, string?)
 		local command = if file ~= nil then "omp --resume " .. radar.shell_quote(file) else "omp"
 		local ok, pane = pcall(function()

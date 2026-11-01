@@ -52,8 +52,8 @@ local KEYS: { Key } = {
 	{ scope = "agents", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
 	{ scope = "agents", keys = { "n" }, label = "new agent", act = "sheet-new", when = "always" },
 
-	-- Projects view. A line opens its card in place; the plus starts an agent;
-	-- a past session's line resumes it.
+	-- Projects view. A line opens its card in place; the plus adds a new agent's
+	-- line, whose send starts the agent; a past session's line resumes it.
 	{ scope = "projects", keys = { "j", "k" }, label = "line (also ↑ ↓)", when = "always" },
 	{ scope = "projects", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
 	{ scope = "projects", keys = { "⏎" }, label = "resume the session", act = "resume", when = "past" },

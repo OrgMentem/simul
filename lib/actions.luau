@@ -4,9 +4,10 @@
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
 -- (cx.agents:ask; never to waiting_input), interrupt, close (cx.agents:stop),
 -- start (cx.agents:start, then cx.layout:move_to_new_tab into the project's
--- session without focus), spawn (omp in a new tab with no prompt, moved the
--- same way), resume (omp on a past session in a new tab, moved the same way),
--- unpark, restart, full text, settings.
+-- session without focus), spawn (omp in a new tab without focus, its first
+-- message through `ask` at once, moved the same way), resume (omp on a past
+-- session in a new tab, moved the same way), unpark, restart, full text,
+-- settings.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
@@ -29,13 +30,15 @@ export type Verbs = {
 	stop: (cx: any, pane: number) -> (boolean, string?),
 	start: (cx: any, prompt: string, cwd: string) -> (number?, string?),
 	-- omp at its idle prompt in `cwd`, with no first message, as a new tab of
-	-- the session the user is in, without moving his focus; with `file`, omp
-	-- resumes that session (`omp --resume <file>`).
+	-- the session the user is in, without moving his focus (`spawn` then gives it
+	-- its first message); with `file`, omp resumes that session
+	-- (`omp --resume <file>`).
 	open: (cx: any, cwd: string, file: string?) -> (number?, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
-	-- calls it right before `ask`, `interrupt`, `stop` and each restart target.
+	-- calls it right before `ask`, `interrupt`, `stop` and each restart target,
+	-- except on the pane `spawn` has just opened.
 	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number? }?, string?),
 }
 
@@ -471,22 +474,32 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
--- A new agent in a project's directory, with no prompt (a project card's
--- plus): the block adds a line with an input box and sends the first message
--- through `ask` once the agent is idle. Tern's `cx.agents:start` refuses a
--- blank prompt ("agent command, cwd and prompt must not be blank", probed in a
--- 0.9.9 sandbox on 2026-11-01), so this opens omp in a new tab (`open`): Tern
--- lists it as an agent at its idle prompt, and `ask` reaches it. It then moves
--- like the sheet's start (to the project's own session, without a switch of
--- the view). A failure is one error toast from here and an ack that removes
--- the line.
+-- A new agent in a project's directory with its first message (a project
+-- card's plus, on the send: user, 2026-11-01, "it should only spawn the agent
+-- when the user sends the prompt"). It opens omp in a new tab without moving
+-- the focus (`open`) and gives it the message through `ask` at once: Tern holds
+-- a prompt until omp can take it (probed in a 0.9.9 sandbox on 2026-11-01:
+-- `ask` right after the tab opened, and omp answered the message).
+-- `cx.agents:start` would also take the prompt, but it shows the new tab, and
+-- the roster would leave the view. It then moves like the sheet's start (to
+-- the project's own session, without a switch of the view). A refused message
+-- closes the new pane, so no agent runs without it. A failure is one error
+-- toast from here and an ack that gives the message back to the line.
 local function act_spawn(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local cwd = if payload ~= nil then payload.cwd else nil
-	if type(cwd) ~= "string" or cwd == "" then
-		return make_ack(ctx, "failed", "needs a directory")
+	local prompt = if payload ~= nil then payload.prompt else nil
+	if type(cwd) ~= "string" or cwd == "" or type(prompt) ~= "string" or trim(prompt) == "" then
+		return make_ack(ctx, "failed", "needs a directory and a prompt")
 	end
 	local pane, err = ctx.verbs.open(cx, cwd)
+	if pane ~= nil then
+		local ok, why = ctx.verbs.ask(cx, pane, prompt)
+		if not ok then
+			ctx.verbs.stop(cx, pane)
+			pane, err = nil, why or "the first message did not go"
+		end
+	end
 	if pane == nil then
 		if ctx.toast ~= nil then
 			ctx.toast(cx, "Agent Radar could not start an agent", err or "could not start")

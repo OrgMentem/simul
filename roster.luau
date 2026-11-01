@@ -666,9 +666,58 @@ local function repair_projects(roster: Roster)
 	set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
 end
 
--- Sends the first message of each new agent's line once the agent is at its
--- idle prompt (defined with the sends, below).
-local advance_starts: (roster: Roster) -> ()
+-- A new agent's line (the plus) with `text` in its input, the cursor at its
+-- end. No agent runs until the text is sent.
+local function new_start(cwd: string, text: string): C.Start
+	return {
+		cwd = cwd,
+		draft = {
+			pane = 0,
+			identity = { pane = 0, cwd = cwd, state = "idle", since = 0 },
+			buf = { text = text, cursor = utf8.len(text) or #text },
+			state = "draft",
+			at = os.time(),
+		},
+	}
+end
+
+-- A sent first message that started nothing goes back into its project's
+-- line, with why, unless that line holds new text already (the window's toast
+-- then says it alone).
+local function give_back(roster: Roster, starting: C.Starting, why: string)
+	local ui = roster.ui
+	local line = ui.starts[starting.cwd]
+	if line == nil or blank(line.draft.buf.text) then
+		local back = new_start(starting.cwd, starting.text)
+		back.error = why
+		ui.starts[starting.cwd] = back
+	end
+end
+
+-- A new agent's `starting` line gives way to the agent's own line once the
+-- list holds its pane. One the window started but the list does not show
+-- within TIME.start_wait_s goes, and a notice says so (its message went with
+-- the start, so nothing comes back). Returns whether anything changed.
+local function advance_starting(roster: Roster, now: number): boolean
+	local starting = roster.ui.starting
+	if starting == nil then
+		return false
+	end
+	local changed = false
+	for id, entry in table.clone(starting) do
+		local agent = if entry.pane ~= nil then find_agent(roster.list, entry.pane) else nil
+		local step = Route.start_step(entry, agent, now)
+		if step == "drop" then
+			starting[id] = nil
+			changed = true
+		elseif step == "expire" then
+			starting[id] = nil
+			notice(roster, "the new agent is not in the list")
+			changed = true
+		end
+	end
+	return changed
+end
 
 -- The project directories of a list's cards: the past sessions the host looks
 -- at for this roster.
@@ -737,7 +786,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	repair_projects(roster)
 	check_editing(roster)
-	advance_starts(roster)
+	advance_starting(roster, now)
 	advance_resumes(roster, now)
 	Past.want(roster.pane, project_dirs(list, now))
 	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
@@ -922,18 +971,20 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			end
 		elseif record.act == "spawn" then
-			-- A new agent from a project card's plus: its pane, or no line when it
-			-- did not start (the window raised the toast).
-			local cwd = if record.payload ~= nil then record.payload.cwd else nil
-			local start = if type(cwd) == "string" then ui.starts[cwd] else nil
-			if start ~= nil and start.id == id then
+			-- A new agent's sent first message: the agent's pane, or the message
+			-- back in its line when nothing started. A failure has the window's
+			-- toast; a refusal (an expired record) only this notice.
+			local starting = ui.starting
+			local entry = if starting ~= nil then starting[id] else nil
+			if starting ~= nil and entry ~= nil then
 				if status == "done" and tonumber(detail) ~= nil then
-					start.pane = tonumber(detail)
-					advance_starts(roster)
+					entry.pane = tonumber(detail)
+					advance_starting(roster, os.time())
 				else
-					ui.starts[start.cwd] = nil
-					if ui.editing_new == start.cwd then
-						leave_editor(roster)
+					starting[id] = nil
+					give_back(roster, entry, detail or status)
+					if status ~= "failed" then
+						notice(roster, "not started: " .. (detail or status))
 					end
 				end
 			end
@@ -1151,9 +1202,14 @@ local function look(roster: Roster): boolean
 		due = true
 	end
 	-- The host's look at the past sessions, or a claim, changed the cards' last
-	-- lines; a session being resumed may have run out of time.
+	-- lines; a session being resumed, or a new agent starting, may have run out
+	-- of time.
 	local resumes = roster.ui.resumes
 	if resumes ~= nil and next(resumes) ~= nil and advance_resumes(roster, now) then
+		due = true
+	end
+	local starting = roster.ui.starting
+	if starting ~= nil and next(starting) ~= nil and advance_starting(roster, now) then
 		due = true
 	end
 	local rev = Past.rev()
@@ -1909,10 +1965,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 	end
 end
 
--- The plus of a project card: starts an agent in the project's directory at
--- once (no sheet) and adds a line with an input box, focused, for its first
--- message. One line per project: a second plus focuses the first. The roster
--- keeps the view (the window starts the agent without moving the focus).
+-- The plus of a project card: a line with an input box, focused, for a new
+-- agent's first message. No agent starts until it is sent (user, 2026-11-01:
+-- "it should only spawn the agent when the user sends the prompt"). One line
+-- per project: a second plus focuses the first. The roster keeps the view.
 local function start_here(roster: Roster, cwd: string?)
 	local ui = roster.ui
 	if cwd == nil or cwd == "" then
@@ -1923,18 +1979,7 @@ local function start_here(roster: Roster, cwd: string?)
 		return
 	end
 	if ui.starts[cwd] == nil then
-		local record = make_action(roster, "spawn", nil, nil, { cwd = cwd })
-		if record == nil then
-			return
-		end
-		ui.starts[cwd] = {
-			cwd = cwd,
-			id = record.id,
-			pane = nil,
-			seen = false,
-			draft = { pane = 0, identity = { pane = 0, cwd = cwd, state = "idle", since = 0 }, buf = { text = "", cursor = 0 }, state = "draft", at = os.time() },
-			queued = false,
-		}
+		ui.starts[cwd] = new_start(cwd, "")
 	end
 	local path = Projects.new_line_path(ctx_of(roster), index)
 	if path == nil then
@@ -1944,43 +1989,28 @@ local function start_here(roster: Roster, cwd: string?)
 	queue_frame(roster, { path .. ".editor" }, path .. ".editor", "start")
 end
 
--- Sends the typed first message (⌘⏎, the send button). The agent may not be at
--- its idle prompt yet: the message then waits (`queued`) and goes through
--- `ask` as soon as it is.
+-- Sends the typed first message (⌘⏎, the send button): one `spawn` record,
+-- whose window opens omp in the project's directory with that message, without
+-- moving the focus. The input line becomes a `starting` line until the agent
+-- is listed; when nothing starts, the message comes back into the input. Busy
+-- or not updating: the input keeps its text, and make_action says why.
 local function send_new(roster: Roster, cwd: string)
-	local start = roster.ui.starts[cwd]
-	if start == nil or start.queued or blank(start.draft.buf.text) then
+	local ui = roster.ui
+	local start = ui.starts[cwd]
+	if start == nil or blank(start.draft.buf.text) then
 		return
 	end
-	start.queued = true
-	leave_editor(roster)
-	advance_starts(roster)
-end
-
-advance_starts = function(roster: Roster)
-	local ui = roster.ui
-	for cwd, start in table.clone(ui.starts) do
-		local agent = if start.pane ~= nil then find_agent(roster.list, start.pane) else nil
-		local step = Route.start_step(start, agent)
-		if agent ~= nil then
-			start.seen = true
-		end
-		if step == "drop" then
-			-- The agent was closed before its first message went.
-			ui.starts[cwd] = nil
-			if ui.editing_new == cwd then
-				leave_editor(roster)
-			end
-		elseif step == "send" and agent ~= nil then
-			-- The agent's own draft takes the text and the send goes the way a reply
-			-- does: its identity, its ack, its delivery check.
-			local draft = Reply.draft(ui, agent, os.time())
-			draft.buf.text, draft.buf.cursor, draft.buf.anchor = start.draft.buf.text, start.draft.buf.cursor, nil
-			do_send(roster, agent.pane, nil)
-			if draft.state == "sending" then
-				ui.starts[cwd] = nil
-			end
-		end
+	local text = start.draft.buf.text
+	local record = make_action(roster, "spawn", nil, nil, { cwd = cwd, prompt = text })
+	if record == nil then
+		return
+	end
+	local starting = ui.starting or {}
+	ui.starting = starting
+	starting[record.id] = { id = record.id, cwd = cwd, text = text, at = os.time(), pane = nil }
+	ui.starts[cwd] = nil
+	if ui.editing_new == cwd then
+		leave_editor(roster)
 	end
 end
 
@@ -2013,9 +2043,9 @@ local function edit_key(roster: Roster, key: any)
 	local cwd = ui.editing_new
 	if cwd ~= nil then
 		-- The first message of a new agent's line: the reply field's keys, and no
-		-- quick replies (the agent has no card yet).
+		-- quick replies (no agent runs yet).
 		local start = ui.starts[cwd]
-		if start == nil or start.queued then
+		if start == nil then
 			leave_editor(roster)
 			return
 		end
@@ -2193,12 +2223,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			do_reply(roster, pane)
 		end
 	elseif act == "leave-editor" then
-		-- esc in a new agent's empty input drops the line (the agent stays and
-		-- gets its normal line); with text it only leaves the field.
+		-- esc in a new agent's empty input drops the line (no agent was
+		-- started); with text it only leaves the field, and the text stays.
 		local cwd = ui.editing_new
 		local start = if cwd ~= nil then ui.starts[cwd] else nil
 		leave_editor(roster)
-		if cwd ~= nil and start ~= nil and not start.queued and blank(start.draft.buf.text) then
+		if cwd ~= nil and start ~= nil and blank(start.draft.buf.text) then
 			ui.starts[cwd] = nil
 		end
 	elseif act == "new-here" then
@@ -2275,7 +2305,7 @@ local function on_focus(roster: Roster, id: string)
 		-- A tap on a new agent's input: it takes the keys.
 		local cwd = Projects.cwd_of(roster.list, box, os.time())
 		local start = if cwd ~= nil then ui.starts[cwd] else nil
-		if cwd ~= nil and start ~= nil and not start.queued and ui.editing_new ~= cwd then
+		if cwd ~= nil and start ~= nil and ui.editing_new ~= cwd then
 			ui.editing, ui.editing_new = nil, cwd
 			reveal_new(roster, cwd)
 		end
@@ -2365,6 +2395,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		sheet = nil,
 		full = nil,
 		starts = {},
+		starting = {},
 		older = {},
 		resumes = {},
 		notice = nil,

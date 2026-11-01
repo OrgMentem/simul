@@ -3,12 +3,13 @@
 # sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
 # and 874 x 402 (a phone on its side; dark). The projects view is one card per
 # project, its last line the project's last closed session; projects-older
-# shows a card's older sessions, and the last steps open a line in place, start
-# a stub agent with the plus and resume a past session (projects-open,
-# projects-new-agent, projects-resuming and the phone-projects-* shots). The
-# header is one row (view tabs and the settings icon); the phone's lane tabs are
-# its second row, and in the 874 x 402 shots they sit in the one row. The names
-# are the ones README.md references under docs/.
+# shows a card's older sessions, and the last steps open a line in place, type
+# a new agent's first message after the plus, send it and resume a past session
+# (projects-open, projects-new-agent, projects-starting, projects-resuming and
+# the phone-projects-* shots). The header is one row (view tabs and the
+# settings icon); the phone's lane tabs are its second row, and in the 874 x 402
+# shots they sit in the one row. The names are the ones README.md references
+# under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
 set -euo pipefail
@@ -182,15 +183,20 @@ t key 2
 t click '.ar-prow'
 shot projects-open
 t key escape
-# The plus starts an agent in the project's directory at once and adds a line
-# with an input; the typed first message waits for its send.
+# The plus adds a line with an input for a new agent's first message; no agent
+# runs yet.
 t click '.ar-ibtn.is-plus'
 t type 'start with the export'
 shot projects-new-agent
-# Send it: the stub agent is at its idle prompt, so the message goes at once and
-# the line becomes the agent's normal line.
+# Send it: the stub agent starts with that message, and the line says
+# `starting` until the fixture lists the agent (5 s later), so this one is shot
+# at once.
 t key cmd+enter
-sleep 2
+sleep 0.8
+t shot "$OUT/projects-starting.png"
+sleep 0.3
+t shot "$OUT/projects-starting.png"
+sleep 6
 # A tap on a past session's line resumes it: a line with a spinner and
 # `resuming` at the top of the card until the stub agent is listed (the fixture
 # lists it 5 s later), so this one is shot at once.

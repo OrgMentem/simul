@@ -8,11 +8,17 @@
 -- line for each agent in that project, and a plus icon on top right of each
 -- project card"). A card is a header (the project's mark, its name, the
 -- earliest cache deadline while it is warm, one older omp pill for the card,
--- and the plus, `ar-ibtn is-plus`, which starts an agent in the project's
--- directory) over one line per agent: the lamp or spinner, the title, and the
--- state, progress or why it needs you. No state counts, no care notes and no
--- `+ new` button: each line says its own state. The unknown project has no
--- directory, so no plus and no mark. No folding.
+-- and the plus, `ar-ibtn is-plus`, which adds a line for a new agent in the
+-- project's directory) over one line per agent: the lamp or spinner, the
+-- title, and the state, progress or why it needs you. No state counts, no care
+-- notes and no `+ new` button: each line says its own state. The unknown
+-- project has no directory, so no plus and no mark. No folding.
+--
+-- The plus's line is an input for the new agent's first message; no agent
+-- runs until it is sent (0.22.1; user, 2026-11-01: "it should only spawn the
+-- agent when the user sends the prompt"). The send starts the agent with that
+-- message, and the line becomes a `starting` line with a spinner until the
+-- agent is listed (then its own line takes over).
 --
 -- The last line is the project's last closed session (0.22.0; the user: "the last
 -- line of each card show the last closed session (via omp session history?) and
@@ -24,14 +30,14 @@
 -- listed.
 --
 -- Node keys: `projects` > `c<k>` (a column, Projects.COLUMNS of them) > `p<i>`
--- (one per Model.projects entry) > `head` and then `new` (the line of an
--- agent being started: lamp, `editor`, `send`), `r<n>` (a session being
--- resumed), `a<pane>` (Contracts.path_project_agent), `past` (with its
--- `older` button) and `o<n>` (Contracts.path_past, path_older). A tap on an
--- agent's line (act `card=<pane>`) opens the agent's full card in place of the
--- line, under the same key (Card.render); the view stays. A tap on the open
--- card jumps. Needs-you agents come first among the lines, as in the agents
--- view's lanes.
+-- (one per Model.projects entry) > `head` and then `new` (the new agent's
+-- input line: `editor`, `send`), `s<n>` (a new agent starting), `r<n>` (a
+-- session being resumed), `a<pane>` (Contracts.path_project_agent), `past`
+-- (with its `older` button) and `o<n>` (Contracts.path_past, path_older). A tap
+-- on an agent's line (act `card=<pane>`) opens the agent's full card in place
+-- of the line, under the same key (Card.render); the view stays. A tap on the
+-- open card jumps. Needs-you agents come first among the lines, as in the
+-- agents view's lanes.
 
 local C = require("./contracts")
 local Card = require("./v_card")
@@ -93,6 +99,28 @@ local function resumes_of(project: Model.Project, ctx: C.ViewCtx): { C.Resume }
 	return out
 end
 
+-- The new agents starting in a project's directory (first message sent, agent
+-- not listed yet), oldest first.
+local function starting_of(project: Model.Project, ctx: C.ViewCtx): { C.Starting }
+	local out: { C.Starting } = {}
+	local cwd = project.cwd
+	if cwd == nil or ctx.ui.starting == nil then
+		return out
+	end
+	for _, starting in ctx.ui.starting do
+		if starting.cwd == cwd then
+			table.insert(out, starting)
+		end
+	end
+	table.sort(out, function(a: C.Starting, b: C.Starting): boolean
+		if a.at ~= b.at then
+			return a.at < b.at
+		end
+		return a.id < b.id
+	end)
+	return out
+end
+
 -- How many past-session lines a card shows: the last one, and the older ones
 -- while its button is on.
 local function past_count(project: Model.Project, ctx: C.ViewCtx): number
@@ -112,7 +140,7 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	for _, agent in box.rows do
 		h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
 	end
-	h += (#resumes_of(box.project, ctx) + past_count(box.project, ctx)) * HEIGHT.line
+	h += (#starting_of(box.project, ctx) + #resumes_of(box.project, ctx) + past_count(box.project, ctx)) * HEIGHT.line
 	return h
 end
 
@@ -245,8 +273,9 @@ local function header(box: Box, ctx: C.ViewCtx): any
 	if pill ~= nil then
 		table.insert(children, pill)
 	end
-	-- The plus starts an agent in the project's directory; the unknown project
-	-- has none, so no plus (the new agent would not know where to run).
+	-- The plus adds a line for a new agent in the project's directory; the
+	-- unknown project has none, so no plus (the new agent would not know where
+	-- to run).
 	if project.cwd ~= nil then
 		table.insert(
 			children,
@@ -331,16 +360,16 @@ local function row(agent: C.Agent, ctx: C.ViewCtx): any
 	}, kids)
 end
 
--- The line of an agent being started (the plus): a starting spinner, the
--- first-message input (focused as it opens) and, once it has text, the send
--- button (the reply field's, with its key cap). A sent message waits for the
--- agent to reach its idle prompt.
+-- The new agent's line (the plus): the plus icon where a lamp would be (no
+-- agent runs yet), the first-message input (focused as it opens) and, once it
+-- has text, the send button (the reply field's, with its key cap). After a send
+-- that started nothing, `not started` (the cause is its title and the toast's).
 local function new_line(start: C.Start, ctx: C.ViewCtx): any
 	local draft = start.draft
 	local text = draft.buf.text
 	local editing = ctx.ui.editing_new == start.cwd
 	local kids: { any } = {
-		U.node("spinner", { style = "braille", tone = "accent" }),
+		U.el("span", { class = "ar-picon" }, { U.icon("plus") }),
 		U.node("editor", {
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",
@@ -350,9 +379,10 @@ local function new_line(start: C.Start, ctx: C.ViewCtx): any
 			placeholder = "first message to the new agent…",
 		}),
 	}
-	if start.queued then
-		table.insert(kids, U.text("ar-draft-state", "sends when it is ready", "wait"))
-	elseif string.find(text, "%S") ~= nil then
+	if start.error ~= nil then
+		table.insert(kids, U.el("span", { key = "error", class = "ar-draft-state", text = "not started", title = start.error }))
+	end
+	if string.find(text, "%S") ~= nil then
 		table.insert(
 			kids,
 			U.button("send", "send", "send-new=" .. start.cwd, { class = "is-primary", caps = Card.key("send", "editor") })
@@ -361,17 +391,30 @@ local function new_line(start: C.Start, ctx: C.ViewCtx): any
 	return U.div(if editing then "ar-pnew is-active" else "ar-pnew", kids, "new")
 end
 
--- Past sessions -----------------------------------------------------------------------
-
--- The line of a session being resumed: Tern's spinner, its title and
--- `resuming`, until its agent is listed (then the agent's own line takes over).
-local function resume_line(resume: C.Resume, key: string): any
+-- A line that waits for its agent: Tern's spinner, a title and a state
+-- (`starting` for a new agent whose first message was sent, `resuming` for a
+-- past session), at the top of the lines until the agent is listed (then the
+-- agent's own line takes over).
+local function pending_line(title: string, state: string, key: string): any
 	return U.div("ar-pres", {
 		U.node("spinner", { style = "braille", tone = "accent" }),
-		U.text("ar-ptitle", resume.title),
-		U.text("ar-pstate", "resuming"),
+		U.text("ar-ptitle", title),
+		U.text("ar-pstate", state),
 	}, key)
 end
+
+-- A sent first message as a title: its first line with text.
+local function first_line(text: string): string
+	for line in string.gmatch(text, "[^\r\n]+") do
+		local trimmed = string.match(line, "^%s*(.-)%s*$")
+		if trimmed ~= nil and trimmed ~= "" then
+			return trimmed
+		end
+	end
+	return ""
+end
+
+-- Past sessions -----------------------------------------------------------------------
 
 -- The `older` button at the end of the last line: shows or hides the older
 -- sessions under it.
@@ -427,17 +470,17 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	if start ~= nil then
 		table.insert(children, new_line(start, ctx))
 	end
+	for n, starting in starting_of(project, ctx) do
+		table.insert(children, pending_line(first_line(starting.text), "starting", "s" .. tostring(n)))
+	end
 	for n, resume in resumes_of(project, ctx) do
-		table.insert(children, resume_line(resume, "r" .. tostring(n)))
+		table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
 	end
 	for _, agent in box.rows do
-		-- The agent being started has its line above until the message is sent.
-		if start == nil or agent.pane ~= start.pane then
-			if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
-				table.insert(children, Card.render(ctx, agent))
-			else
-				table.insert(children, row(agent, ctx))
-			end
+		if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
+			table.insert(children, Card.render(ctx, agent))
+		else
+			table.insert(children, row(agent, ctx))
 		end
 	end
 	local sessions = past_of(project, ctx)

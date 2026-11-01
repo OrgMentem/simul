@@ -152,6 +152,7 @@ Contracts.TIME = {
 	past_s = 60, -- the past sessions are looked at again at least this often
 	past_claim_s = 60, -- a session being resumed stays off its card's last line this long, unless a look sees it run first
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
+	start_wait_s = 30, -- a new agent the window started but the list does not show by then loses its `starting` line
 }
 
 -- Thresholds -----------------------------------------------------------------
@@ -310,7 +311,7 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
-	| "spawn" -- start an agent in payload.cwd with no prompt (a project card's plus)
+	| "spawn" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (a project card's plus, on the send)
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
@@ -321,7 +322,7 @@ export type Action = {
 	act: ActKind,
 	pane: number?,
 	identity: Identity?, -- required for send, interrupt, close
-	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; spawn: { cwd }; resume: { cwd, file }; settings: { name, value }
+	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; spawn: { cwd, prompt }; resume: { cwd, file }; settings: { name, value }
 	at: number,
 }
 
@@ -392,11 +393,17 @@ export type Draft = {
 	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
 }
--- A new agent started from a project card (`spawn`): its record, its pane once
--- the window answers, and the first message being typed (a draft that is not
--- in `Ui.drafts`: the agent has no pane yet). `queued`: sent, waiting for the
--- agent to reach its idle prompt.
-export type Start = { cwd: string, id: string, pane: number?, seen: boolean, draft: Draft, queued: boolean }
+-- A new agent's line on a project card (the plus): the first message being
+-- typed (a draft that is not in `Ui.drafts`: no agent runs yet) and, after a
+-- send that started nothing, why (`error`). No agent starts before the send
+-- (user, 2026-11-01: "it should only spawn the agent when the user sends the
+-- prompt").
+export type Start = { cwd: string, draft: Draft, error: string? }
+-- A new agent whose first message was sent (`spawn`): its record, the message
+-- (given back to the line when nothing started), when it was sent (epoch s)
+-- and its pane once the window answers. A `starting` line until its agent is
+-- listed.
+export type Starting = { id: string, cwd: string, text: string, at: number, pane: number? }
 -- A past session of a project directory (lib/past.luau): an omp session file
 -- that no pane writes, its title as omp's own picker shows it, and when it was
 -- last written (epoch s).
@@ -417,9 +424,12 @@ export type Ui = {
 	-- in its project card. nil: the agents view opened it, so the projects view
 	-- shows no open card (`Contracts.open_pane`).
 	open_in_projects: boolean?,
-	-- The new agents started from a project card's plus, by project directory:
-	-- each is a line with an input box until its first message is sent.
+	-- The new agents' lines of the project cards (the plus), by project
+	-- directory: each is an input box until its first message is sent.
 	starts: { [string]: Start },
+	-- The new agents whose first message was sent, by record id, until their
+	-- agent is listed. Not saved.
+	starting: { [string]: Starting }?,
 	-- The project directories whose cards show their older sessions (the
 	-- `older` button of the last line). Not saved.
 	older: { [string]: boolean }?,
@@ -578,9 +588,10 @@ export type ViewCtx = {
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
 -- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
 -- > a<pane>; the projects view: main > app > body > projects > c<k> (a
--- column) > p<i> > new | r<n> (a session being resumed) | a<pane> | past (the
--- last past session, with its `older` button) | o<n> (the older ones) (a card
--- open in place has the key of its line, `a<pane>`, in the same parent).
+-- column) > p<i> > new | s<n> (a new agent starting) | r<n> (a session being
+-- resumed) | a<pane> | past (the last past session, with its `older` button)
+-- | o<n> (the older ones) (a card open in place has the key of its line,
+-- `a<pane>`, in the same parent).
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string

@@ -2,9 +2,10 @@
 -- Run with: luau tests/view_projects.test.luau
 -- View 2 (lib/v_projects.luau) through the fake `tern.ui`: project card order
 -- (plan 3.3), no strip, a line per agent in its card, the plus and the new
--- agent's line, a card opened in place, the past sessions' lines (the last
--- one, its `older` button, the older ones, a session being resumed), the node
--- paths j/k reveals, the acts and lowercase labels.
+-- agent's line (an input until its send, then `starting`), a card opened in
+-- place, the past sessions' lines (the last one, its `older` button, the older
+-- ones, a session being resumed), the node paths j/k reveals, the acts and
+-- lowercase labels.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
@@ -262,13 +263,15 @@ do
 	check("no fold: the header is not a button", head1.k ~= "button" and Fake.act(head1) == nil)
 end
 
--- The new agent's line (the plus pressed): a spinner and an input at the top of the card's lines.
+-- The new agent's line (the plus pressed): an input at the top of the card's
+-- lines, and no agent yet; once its message is sent, a `starting` line.
 do
-	local function with_start(text: string, queued: boolean?, pane: number?): Fake.Node
+	local function with_start(text: string, err: string?): Fake.Node
 		local ctx = ctx_of(sample.list)
 		ctx.ui.starts["/work/radar-kit"] = {
-			cwd = "/work/radar-kit", id = "1.g.1", pane = pane, seen = false, queued = queued == true,
+			cwd = "/work/radar-kit",
 			draft = { pane = 0, identity = { pane = 0, cwd = "/work/radar-kit", state = "idle", since = 0 }, buf = { text = text, cursor = #text }, state = "draft", at = NOW },
+			error = err,
 		}
 		ctx.ui.editing_new = "/work/radar-kit"
 		return tree(ctx)
@@ -278,21 +281,44 @@ do
 	check("new line: first under the header, before the agents", radar.c[2].p.key == "new" and radar.c[3].p.key == "a104")
 	local line = Fake.path(root, C.path_new_line(col_of(root, 3), 3)) :: Fake.Node
 	local editor = Fake.by_key(line, "editor") :: Fake.Node
-	check("new line: a starting spinner and the input, focused look, with its placeholder", Fake.find(line, function(n)
+	check("new line: the plus icon where a lamp would be and no spinner, as no agent runs yet", Fake.find(line, function(n)
+		return n.k == "icon" and n.p.name == "plus"
+	end) ~= nil and Fake.find(line, function(n)
 		return n.k == "spinner"
-	end) ~= nil and editor.p.placeholder == "first message to the new agent…" and Fake.has_class(editor, "is-active"))
+	end) == nil)
+	check("new line: the input, focused look, with its placeholder", editor.p.placeholder == "first message to the new agent…" and Fake.has_class(editor, "is-active"))
 	check("new line: no send button until there is text", Fake.by_key(line, "send") == nil)
 	local typed_root = with_start("go on")
 	local typed = Fake.path(typed_root, C.path_new_line(col_of(typed_root, 3), 3)) :: Fake.Node
 	check("new line: with text the send button, the reply field's, acts send-new", Fake.by_key(typed, "send") ~= nil and Fake.act(Fake.by_key(typed, "send") :: Fake.Node) == "send-new=/work/radar-kit" and (Fake.by_key(typed, "editor") :: Fake.Node).p.text == "go on")
-	local waiting_root = with_start("go on", true)
-	local waiting = Fake.path(waiting_root, C.path_new_line(col_of(waiting_root, 3), 3)) :: Fake.Node
-	check("new line: a sent message waits for the agent to be ready", Fake.by_key(waiting, "send") == nil and Fake.by_key(waiting, "wait") ~= nil)
+	check("new line: no `not started` before a send", Fake.by_key(typed, "error") == nil)
+	local failed_root = with_start("go on", "no such directory")
+	local failed = Fake.path(failed_root, C.path_new_line(col_of(failed_root, 3), 3)) :: Fake.Node
+	local err = Fake.by_key(failed, "error")
+	check(
+		"new line: after a send that started nothing, `not started` with the cause as its title, and the text back with its send button",
+		err ~= nil and Fake.text(err) == "not started" and err.p.title == "no such directory" and (Fake.by_key(failed, "editor") :: Fake.Node).p.text == "go on" and Fake.by_key(failed, "send") ~= nil
+	)
 	check("new line: no other card has one", Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "new") == nil)
-	-- Once the agent has its pane, its own line gives way to the input until the message is sent.
-	local started = with_start("", false, 105)
-	check("new line: the started agent has no second line", row_at(started, 3, 105) == nil and row_at(started, 3, 104) ~= nil)
-	check("new line: an agent not being started is untouched", row_at(with_start("", false, nil), 3, 105) ~= nil)
+
+	-- Sent: a `starting` line per message until its agent is listed.
+	local ctx = ctx_of(sample.list)
+	ctx.ui.starting = {
+		["9.g.2"] = { id = "9.g.2", cwd = "/work/radar-kit", text = "\n  fix the tests  \nthen the docs", at = NOW - 1 },
+		["9.g.3"] = { id = "9.g.3", cwd = "/work/radar-kit", text = "second one", at = NOW, pane = 9301 },
+		["9.g.4"] = { id = "9.g.4", cwd = "/work/elsewhere", text = "not on this card", at = NOW },
+	}
+	local s_root = tree(ctx)
+	local s_box = Fake.path(s_root, box_path(s_root, 3)) :: Fake.Node
+	local s1 = Fake.by_key(s_box, "s1") :: Fake.Node
+	check("starting: a line per sent message, oldest first, after the header and before the agents", s_box.c[2].p.key == "s1" and s_box.c[3].p.key == "s2" and s_box.c[4].p.key == "a104")
+	check(
+		"starting: Tern's spinner, the message's first line with text, `starting`, and no input or act",
+		Fake.find(s1, function(n)
+			return n.k == "spinner"
+		end) ~= nil and Fake.has_class(s1, "ar-pres") and Fake.text(s1):find("fix the tests", 1, true) ~= nil and Fake.text(s1):find("then the docs", 1, true) == nil and state_of(s1) == "starting" and Fake.by_key(s1, "editor") == nil and Fake.act(s1) == nil
+	)
+	check("starting: a message to another directory is not on this card", Fake.text(s_box):find("not on this card", 1, true) == nil)
 end
 
 -- The header.

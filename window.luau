@@ -132,9 +132,11 @@ local listed = 0
 local lanes = { needs = 0, working = 0, idle = 0 }
 -- The settings as of the last poll (or the last change in this window).
 local settings: radar.Settings = radar.settings(nil)
--- The quick reply slots of the settings, which the roster block offers; kept
--- so a change of one setting writes the others back as they were.
+-- The quick reply slots and the projects' logo paths of the settings, which
+-- the roster block offers; kept so a change of one setting writes the others
+-- back as they were.
 local quick: { Contracts.Quick } = Contracts.read_quick(nil)
+local logos: { [string]: string } = Contracts.read_logos(nil)
 -- State per pane at the last poll. The first poll after a load compares with
 -- the states `since` holds (`radar.stored_states`), so a wait that began during
 -- a reload still toasts; a pane no window listed lately has no state there.
@@ -270,6 +272,7 @@ local function load_shared()
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
 	settings = radar.settings(if ok then value else nil)
 	quick = Contracts.read_quick(if ok and type(value) == "table" then value.quick else nil)
+	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
 end
 
 local function find(pane: number): Agent?
@@ -2355,7 +2358,9 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 end
 
 -- Changes one setting for every window: a boolean one to the given value (or
--- flipped, without one), or `quick`, the quick reply slots.
+-- flipped, without one), `quick`, the quick reply slots, or `logos`, the
+-- projects' logo paths (project name -> PNG path; all of them, as the roster
+-- block's settings sheet edits them).
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	load_shared()
 	if name == "quick" then
@@ -2374,6 +2379,17 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			table.insert(slots, Contracts.quick_slot(slot.label, slot.prompt))
 		end
 		quick = slots
+	elseif name == "logos" then
+		if type(value) ~= "table" then
+			error("the logos must be a table of project names and paths", 0)
+		end
+		local read = Contracts.read_logos(value)
+		for project, path in value do
+			if read[project] == nil and not (type(path) == "string" and string.match(path, "^%s*$") ~= nil) then
+				error(string.format("a logo is a project name and a path of at most %d characters, at most %d of them", Contracts.LIMIT.logo_path, Contracts.LIMIT.logos), 0)
+			end
+		end
+		logos = read
 	else
 		local current = (settings :: any)[name]
 		if type(current) ~= "boolean" then
@@ -2393,6 +2409,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		sound = settings.sound,
 		export = settings.export,
 		quick = quick,
+		logos = logos,
 	})
 	refresh_segments()
 end

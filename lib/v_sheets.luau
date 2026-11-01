@@ -10,7 +10,8 @@
 --
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
 -- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
--- reply's button text and prompt in settings), `body.path.editor` and
+-- reply's button text and prompt in settings), `body.row-<n>.r.logo.editor`
+-- (a project's logo path in settings), `body.path.editor` and
 -- `body.prompt.editor` (the new-agent sheet). `Sheets.field_path` names the
 -- node to focus and `Sheets.parse_focus` reads a focus event's id back.
 
@@ -61,6 +62,40 @@ end
 local function basename(path: string): string
 	return string.match(path, "([^/]+)/*$") or path
 end
+
+-- The projects the settings sheet offers a logo path for (user, 2026-11-01:
+-- "a path per project in settings"): each named project with agents now and
+-- each one with a path saved, by name, at most LIMIT.logos. Their rows come
+-- after the quick replies (Sheets.LOGO_ROW + k).
+function Sheets.logo_names(ctx: C.ViewCtx): { string }
+	local seen: { [string]: boolean } = {}
+	local out: { string } = {}
+	if ctx.list ~= nil then
+		for _, project in Model.projects(ctx.list, ctx.now) do
+			if project.name ~= "" and not seen[project.name] then
+				seen[project.name] = true
+				table.insert(out, project.name)
+			end
+		end
+	end
+	for name in ctx.settings.logos or {} do
+		if not seen[name] then
+			seen[name] = true
+			table.insert(out, name)
+		end
+	end
+	table.sort(out, function(a: string, b: string): boolean
+		local la, lb = string.lower(a), string.lower(b)
+		return if la == lb then a < b else la < lb
+	end)
+	while #out > C.LIMIT.logos do
+		table.remove(out)
+	end
+	return out
+end
+
+-- The settings rows before the first logo row: the toggles and the quick replies.
+Sheets.LOGO_ROW = #Sheets.SETTINGS + C.LIMIT.quick
 
 local function row_for(act: string, when: string): Keys.Key?
 	for _, row in Keys do
@@ -134,7 +169,7 @@ function Sheets.rows(ctx: C.ViewCtx): number
 	if sheet == nil then
 		return 0
 	elseif sheet.kind == "settings" then
-		return #Sheets.SETTINGS + C.LIMIT.quick
+		return Sheets.LOGO_ROW + #Sheets.logo_names(ctx)
 	elseif sheet.kind == "new" then
 		return #Sheets.dirs(ctx.list)
 	end
@@ -147,6 +182,8 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	local field = extra.field
 	if field == "quick" then
 		return C.path_sheet_row(sheet.sel) .. ".r." .. (extra.part or "label") .. ".editor"
+	elseif field == "logo" then
+		return C.path_sheet_row(sheet.sel) .. ".r.logo.editor"
 	elseif field == "path" then
 		return "layer.scrim.sheet.body.path.editor"
 	elseif field == "prompt" then
@@ -156,13 +193,15 @@ function Sheets.field_path(sheet: C.Sheet): string?
 end
 
 -- A focus event's node id: which sheet field it names ("quick" with its slot
--- and its part, "label" or "prompt"; "path" or "prompt"), or nil for any
--- other node.
+-- and its part, "label" or "prompt"; "logo" with its row; "path" or
+-- "prompt"), or nil for any other node.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
 	local row, part = string.match(id, "%.body%.row%-(%d+)%.r%.(%a+)%.editor$")
 	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
 		return if n >= 1 and n <= C.LIMIT.quick then "quick" else nil, n, part
+	elseif row ~= nil and part == "logo" then
+		return "logo", tonumber(row), nil
 	elseif string.match(id, "%.body%.path%.editor$") ~= nil then
 		return "path", nil, nil
 	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
@@ -295,19 +334,54 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.div("ar-set-r is-wide" .. (if editing then " is-fields" else ""), right, "r"),
 		}))
 	end
-	-- While a quick reply is edited the footer stops or saves the edit, so a
-	-- touch screen needs no ⏎; otherwise it closes the sheet.
-	local editing_quick = extra.field == "quick"
-	local buttons: { any } = if editing_quick
+	-- Project logos: a PNG path per project, shown as the mark on its card in
+	-- the projects view; without one the card shows its first letter.
+	local names = Sheets.logo_names(ctx)
+	if #names > 0 then
+		table.insert(body, U.text("ar-sheet-group", "project logos", "g-logos"))
+	end
+	local logos = ctx.settings.logos or {}
+	for k, name in names do
+		local i = Sheets.LOGO_ROW + k
+		local editing = extra.field == "logo" and extra.logo == name and extra.edit ~= nil
+		local path = logos[name]
+		local right: { any }
+		if editing then
+			right = { quick_field("logo", "png", extra.edit, true, "the path of a png file") }
+		elseif path ~= nil then
+			right = { U.text("ar-set-p", path :: string) }
+		else
+			right = { U.text("ar-faint ar-set-d", "its first letter") }
+		end
+		table.insert(body, U.el("div", {
+			key = "row-" .. i,
+			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
+			actions = if editing then nil else { click = "set=logo:" .. name },
+		}, {
+			U.div("ar-set-b", {
+				U.text("ar-set-l", name),
+				U.text("ar-set-h", if editing then "empty the field to show its first letter again" else "a png shown on its card in the projects view"),
+			}, "b"),
+			U.div("ar-set-r is-wide" .. (if editing then " is-fields" else ""), right, "r"),
+		}))
+	end
+	-- While a quick reply or a logo path is edited the footer stops or saves
+	-- the edit, so a touch screen needs no ⏎; otherwise it closes the sheet.
+	local editing_field = extra.field == "quick" or extra.field == "logo"
+	local buttons: { any } = if editing_field
 		then {
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
 			U.button("save", "save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
 		}
 		else { U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }) }
+	local note = if extra.field == "quick"
+		then "⏎ saves · ⇥ next field · esc stops editing"
+		elseif extra.field == "logo" then "⏎ saves · esc stops editing"
+		else "↑↓ choose · ⏎ changes · esc closes"
 	return sheet_node("settings", {
 		head("sliders", "settings", "shared by every window; a change applies within a few seconds"),
 		U.div("ar-sheet-b", body, "body"),
-		foot(buttons, if editing_quick then "⏎ saves · ⇥ next field · esc stops editing" else "↑↓ choose · ⏎ changes · esc closes"),
+		foot(buttons, note),
 	})
 end
 
@@ -366,7 +440,8 @@ local function not_now(agent: C.Agent?): string
 end
 
 -- The restart review: every idle agent on an older omp (`r`, the fleet lane's
--- older omp card), or the one agent whose older omp pill was tapped.
+-- older omp card), the one agent whose older omp pill was tapped, or a
+-- project card's agents with a cold cache (its header pill, `extra.project`).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local targets = extra.targets or {}
@@ -382,6 +457,8 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			}, "agent"))
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
+	elseif #targets == 0 and extra.project ~= nil then
+		table.insert(body, U.text("ar-sheet-p", "none of its agents is idle with a cold cache right now", "none"))
 	elseif #targets == 0 then
 		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
 	end
@@ -392,10 +469,12 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.text("ar-faint", target.versions),
 		}, "row-" .. i))
 	end
+	local project = extra.project
+	local where = if project == nil then "" elseif project == "" then " in unknown project" else " in " .. project
 	local title = if one
 		then (if #targets > 0 then "restart this agent?" else "restart this agent")
-		elseif #targets == 0 then "restart idle agents"
-		else string.format("restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
+		elseif #targets == 0 then (if project ~= nil then "restart agents" .. where else "restart idle agents")
+		else string.format("restart %d idle agent%s%s?", #targets, if #targets == 1 then "" else "s", where)
 	local note = if one
 		then "it resumes its session in its pane, on the newest omp"
 		else "each agent resumes its session in its pane; working and waiting agents stay unchanged"

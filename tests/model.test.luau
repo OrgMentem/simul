@@ -561,6 +561,32 @@ do
 	check("quick: four valid slots are read as typed, each through quick_slot", shown(slots) == "ok=ok|=|go=go on|.=.", shown(slots))
 end
 
+-- The projects' logo paths in the settings (Contracts.read_logos).
+do
+	local function shown(logos: { [string]: string }): string
+		local parts = {}
+		for name, path in logos do
+			table.insert(parts, name .. "=" .. path)
+		end
+		table.sort(parts)
+		return table.concat(parts, "|")
+	end
+	check("logos: no value gives none", next(C.read_logos(nil)) == nil and next(C.read_logos("x")) == nil)
+	check("logos: names and paths are kept, the paths trimmed", shown(C.read_logos({ rumen = " ~/r.png ", ["orbit-maps"] = "/i.png" })) == "orbit-maps=/i.png|rumen=~/r.png")
+	check("logos: an empty path, a name that is not a string or a path that is not one is dropped", shown(C.read_logos({ a = "  ", [1] = "/x.png", b = 7, c = "/c.png" })) == "c=/c.png")
+	check("logos: a path over the limit is dropped", next(C.read_logos({ a = "/" .. string.rep("x", C.LIMIT.logo_path) })) == nil)
+	local many = {}
+	for i = 1, C.LIMIT.logos + 3 do
+		many[string.format("p%03d", i)] = "/x.png"
+	end
+	local kept = C.read_logos(many)
+	local count = 0
+	for _ in kept do
+		count += 1
+	end
+	check("logos: at most the limit, the same ones by name", count == C.LIMIT.logos and kept.p001 ~= nil and kept[string.format("p%03d", C.LIMIT.logos + 1)] == nil)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

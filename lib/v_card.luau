@@ -155,9 +155,6 @@ local function omp_pill(agent: C.Agent, now: number): any?
 	})
 end
 
--- The pill for a line of the projects view (it keeps its own tap inside the row).
-Card.omp_pill = omp_pill
-
 -- The header row: an optional lead (lamp or spinner), the title, the older omp
 -- pill (by the cache at `now`), the draft mark and the icons of its top right
 -- corner.

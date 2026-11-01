@@ -161,6 +161,21 @@ function fixture.set(name: string): boolean
 	return true
 end
 
+-- The fixture projects' logos (prototype/logos), as a settings `logos` value
+-- names them; the roster uses them while the settings name none. Three of the
+-- eight projects have one, so a logo and an initial show side by side.
+function fixture.logos(): { [string]: string }
+	if not enabled then
+		return {}
+	end
+	local dir = tern.plugin.dir .. "/prototype/logos/"
+	return {
+		["ledger-app"] = dir .. "ledger-app.png",
+		mailroom = dir .. "mailroom.png",
+		["pixel-forge"] = dir .. "pixel-forge.png",
+	}
+end
+
 function fixture.send_outcome(): string
 	local outcome = get(K.send)
 	if type(outcome) == "string" and listed(outcome, fixture.SENDS) then

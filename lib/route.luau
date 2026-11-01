@@ -42,6 +42,8 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
+	project: string?, -- the restart review of one project card's pill
+	logo: string?, -- the project whose logo path the settings sheet edits
 	pending: string?,
 	error: string?,
 }
@@ -136,11 +138,16 @@ end
 
 -- The restart review's targets, frozen when the sheet opens: the sheet shows
 -- exactly these and a confirm sends exactly these. A pane (a card's older omp
--- pill) keeps that agent alone.
-function Route.targets(list: C.List?, pane: number?): { Target }
+-- pill) keeps that agent alone. A project (a project card's pill) keeps its
+-- agents whose cache is cold at `now`, the ones its pill counts: a restart
+-- then loses no warm cache.
+function Route.targets(list: C.List?, pane: number?, project: string?, now: number?): { Target }
 	local out: { Target } = {}
 	for _, agent in Route.restartable(list) do
-		if pane == nil or agent.pane == pane then
+		local keep = if project ~= nil
+			then agent.project == project and select(2, Model.clock(agent.cache, now or os.time())) == "cold"
+			else pane == nil or agent.pane == pane
+		if keep then
 			table.insert(out, {
 				pane = agent.pane,
 				identity = Route.identity(agent),

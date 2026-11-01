@@ -122,6 +122,9 @@ Contracts.LIMIT = {
 	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
 	quick_label = 24, -- a quick reply button's text
 	quick_prompt = 200, -- the prompt a quick reply button sends
+	logos = 64, -- projects with a logo path in the settings
+	logo_path = 1024, -- a logo path's characters
+	logo_bytes = 262144, -- a logo PNG read from disk
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
 }
 
@@ -419,6 +422,9 @@ export type Settings = {
 	sound: boolean,
 	export: boolean,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
+	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
+	-- path per project in settings"); Contracts.read_logos. Absent: none.
+	logos: { [string]: string }?,
 }
 
 -- User, 2026-10-31: yes, continue (omp reads a lone period as "go on") and a
@@ -487,6 +493,33 @@ function Contracts.quick_used(slot: Quick?): boolean
 	return slot ~= nil and slot.prompt ~= ""
 end
 
+-- The logo paths from `settings.logos` in `tern.kv`: project name -> PNG
+-- path, both strings, the path trimmed and not empty, at most LIMIT.logos
+-- (by name, so the same ones always stay). Anything else gives none.
+function Contracts.read_logos(raw: any): { [string]: string }
+	local out: { [string]: string } = {}
+	if type(raw) ~= "table" then
+		return out
+	end
+	local names: { string } = {}
+	for name, path in raw do
+		if type(name) == "string" and name ~= "" and type(path) == "string" then
+			local trimmed = trim(path)
+			if trimmed ~= "" and #trimmed <= Contracts.LIMIT.logo_path then
+				table.insert(names, name)
+				out[name] = trimmed
+			end
+		end
+	end
+	if #names > Contracts.LIMIT.logos then
+		table.sort(names)
+		for i = Contracts.LIMIT.logos + 1, #names do
+			out[names[i]] = nil
+		end
+	end
+	return out
+end
+
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
 -- and the last tool calls. `unavailable`: the text could not be read.
@@ -501,7 +534,9 @@ export type Detail = {
 }
 
 -- The context every view module receives.
-export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, detail: Detail? }
+-- `logos`: the projects' logo PNGs as image blob ids by project name, made by
+-- the roster (BlockCx:blob) from Settings.logos for the projects view.
+export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, detail: Detail?, logos: { [string]: string }? }
 
 -- Node paths ------------------------------------------------------------------
 
@@ -509,8 +544,9 @@ export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, de
 -- keyed nodes; slash paths do nothing and still return success (wave 0). Tern
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
 -- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
--- > a<pane>; the projects view: main > app > body > projects > p<i> > new | a<pane>
--- (a card open in place has the key of its line, `a<pane>`, in the same parent).
+-- > a<pane>; the projects view: main > app > body > projects > c<k> (a
+-- column) > p<i> > new | a<pane> (a card open in place has the key of its
+-- line, `a<pane>`, in the same parent).
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
@@ -526,14 +562,14 @@ function Contracts.path_send(lane: Lane, pane: number): string
 	return Contracts.path_card(lane, pane) .. ".reply.send"
 end
 
-function Contracts.path_project_agent(index: number, pane: number): string
-	return string.format("main.app.body.projects.p%d.a%d", index, pane)
+function Contracts.path_project_agent(col: number, index: number, pane: number): string
+	return string.format("main.app.body.projects.c%d.p%d.a%d", col, index, pane)
 end
 
 -- The new-agent line at the top of a project card's lines: its `editor` and
 -- `send` button are children.
-function Contracts.path_new_line(index: number): string
-	return string.format("main.app.body.projects.p%d.new", index)
+function Contracts.path_new_line(col: number, index: number): string
+	return string.format("main.app.body.projects.c%d.p%d.new", col, index)
 end
 
 -- The pane whose card is open in the view on screen: the agents view shows

@@ -211,25 +211,30 @@ one SketchyBar item.
 
   **View 2, projects** (0.20.0; the user: "the cards should be projects, with a
   line for each agent in that project, and a plus icon on top right of each
-  project card"). One card per project, no strip and no folding. The card's
-  header band and edge take the project's colour (0.20.1; the user: "separation
-  between cards is too indistinct", then the colour variant of six), so each
-  card stands apart from the next, 14 px apart; the unknown project gets the
-  plain band. The colour is never a dot (the user: "no dot colour - mixes
-  semantics with agent status"): a dot on the roster is always an agent's lamp.
-  The header shows the name, the earliest cache deadline (`cold in 4m`) and, at
-  the top right, an icon-only **plus**. Under it comes one line per agent: the
-  lamp or spinner, the title, the version pill when the agent runs an older omp
-  and its cache is cold (a tap on the pill opens its restart review), and what
-  the agent says about itself (why it needs you, with the reason glyph; its
-  progress;
-  how long it has been idle, parked or exited). The cards have no count chips
-  and no care notes: a line says its own state, and the lane headers of view 1
-  keep the counts. Projects that have a needs you agent come first, by their
+  project card"). One card per project, no strip and no folding; on a wide
+  window the cards fill three columns, each card in the shortest one (0.21.0;
+  the user: rows of cards left holes under the short ones), 14 px apart. Each
+  header starts with the project's **mark**: its logo, a PNG whose path you
+  set in the settings sheet (*project logos*), else the first letter of its
+  name on a tile in the project's colour (user, 2026-11-01: "would be nice if
+  it showed the logo of each project", then the colour tile of two). The colour
+  is on that tile alone, never a dot (the user: "no dot colour - mixes semantics
+  with agent status"): a dot on the roster is always an agent's lamp. The
+  header sits on the plain band of a card header and shows the name, the
+  earliest cache deadline while it is warm (`cold in 4m`; once it has passed,
+  nothing, since cold is the normal state), one older omp pill for the card
+  and, at the top right, an icon-only **plus**. The pill names the oldest omp
+  among the card's agents whose cache is cold, and how many (`18.13.3 · 4`); a
+  tap opens the restart review for those agents alone. Under the header comes
+  one line per agent: the lamp or spinner, the title, and what the agent says
+  about itself (why it needs you, with the reason glyph; its progress; how long
+  it has been idle, parked or exited). The cards have no count chips and no
+  care notes: a line says its own state, and the lane headers of view 1 keep
+  the counts. Projects that have a needs you agent come first, by their
   earliest deadline; then by agent count; ties by name. An `unknown project`
-  card holds agents without a directory and has no plus. The project is the
-  name of the nearest folder at or above the agent's directory that holds
-  `.git`, else the directory's own name.
+  card holds agents without a directory and has no plus and no mark. The
+  project is the name of the nearest folder at or above the agent's directory
+  that holds `.git`, else the directory's own name.
 
   A tap or click on a line grows it into that agent's full card **in place**,
   inside the project card, and the view stays projects: the card of view 1 for
@@ -326,8 +331,13 @@ one SketchyBar item.
     A click on a quick reply opens its two fields in its row, the button text
     and the prompt (`⇥` goes between them), with **cancel** and **save** under
     the list. A field left empty takes the other's text; two empty fields
-    remove the button. The rows, saved for every window (`tern.kv`), and the
-    four quick reply slots (yes, continue and explain, and an empty fourth):
+    remove the button. Under *project logos* each project with agents, and
+    each one with a path saved, has a row: a click opens one field, the path
+    of a PNG for its mark in the projects view (`~/` works); **save** (or ⏎)
+    keeps it, and an empty field brings the first letter back. A file that is
+    not a PNG, or that cannot be read, shows the letter and logs one warning.
+    The rows, saved for every window (`tern.kv`), and the four quick reply
+    slots (yes, continue and explain, and an empty fourth):
 
     | Setting | Default |
     | --- | --- |
@@ -363,7 +373,8 @@ one SketchyBar item.
     (needs you, working, idle, fleet; chips with their counts) under the view
     tabs in the header.
   - 520 px or less (the phone): see [Phone](#phone). The project cards go
-    from three columns to two at 1100 px and to one at 640 px.
+    from three columns (each card in the shortest) to two at 1100 px and to
+    one at 640 px, back in their own order.
   - 500 px high or less (a phone on its side, or any short window) and wider
     than 520 px: one lane at a time, chosen with the lane tabs in the header's one row,
     in two columns; see [Phone](#phone). At 520 px or less the phone layout
@@ -386,7 +397,9 @@ one SketchyBar item.
   on cold cache agents, else no pill"), because a restart then loses no warm
   cache; a warm, expiring or unknown cache shows no pill. Hover names the
   newest, and a tap on the pill opens the review for that agent alone (one that
-  is not idle shows why it cannot restart yet). The review
+  is not idle shows why it cannot restart yet). In the projects view the pill
+  is the card's, in its header (0.21.0), and its review holds that project's
+  idle agents with a cold cache. The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
   the chosen button. Tab or the arrow keys select a button. The confirmation
@@ -663,7 +676,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.20.1 Agent Radar … ready`.
+   `agent-radar 0.21.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over

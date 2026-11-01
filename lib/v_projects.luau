@@ -6,19 +6,21 @@
 --
 -- One card per project (0.20.0; the user: "the cards should be projects, with a
 -- line for each agent in that project, and a plus icon on top right of each
--- project card"). A card is a header (the colour dot, the name, the earliest
--- cache deadline and the plus, `ar-ibtn is-plus`, which starts an agent in the
--- project's directory) over one line per agent: the lamp or spinner, the title,
--- the older omp pill, and the state, progress or why it needs you. No state
--- counts, no care notes and no `+ new` button: each line says its own state.
--- The unknown project has no directory, so no plus. No folding.
+-- project card"). A card is a header (the project's mark, its name, the
+-- earliest cache deadline while it is warm, one older omp pill for the card,
+-- and the plus, `ar-ibtn is-plus`, which starts an agent in the project's
+-- directory) over one line per agent: the lamp or spinner, the title, and the
+-- state, progress or why it needs you. No state counts, no care notes and no
+-- `+ new` button: each line says its own state. The unknown project has no
+-- directory, so no plus and no mark. No folding.
 --
--- Node keys: `projects` > `p<i>` (one per Model.projects entry) > `head` and
--- then `new` (the line of an agent being started: lamp, `editor`, `send`) and
--- `a<pane>` (Contracts.path_project_agent). A tap on a line (act
--- `card=<pane>`) opens the agent's full card in place of the line, under the
--- same key (Card.render); the view stays. A tap on the open card jumps.
--- Needs-you agents come first among the lines, as in the agents view's lanes.
+-- Node keys: `projects` > `c<k>` (a column, Projects.COLUMNS of them) > `p<i>`
+-- (one per Model.projects entry) > `head` and then `new` (the line of an
+-- agent being started: lamp, `editor`, `send`) and `a<pane>`
+-- (Contracts.path_project_agent). A tap on a line (act `card=<pane>`) opens
+-- the agent's full card in place of the line, under the same key
+-- (Card.render); the view stays. A tap on the open card jumps. Needs-you
+-- agents come first among the lines, as in the agents view's lanes.
 
 local C = require("./contracts")
 local Card = require("./v_card")
@@ -32,7 +34,28 @@ local UNKNOWN = "unknown project"
 
 local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
 
-type Box = { index: number, project: Model.Project, rows: { C.Agent } }
+type Box = { index: number, project: Model.Project, rows: { C.Agent }, col: number }
+
+-- Cards go into COLUMNS columns, each into the shortest so far (user,
+-- 2026-11-01: rows of cards left holes under the short ones). The heights are
+-- estimates in pixels from what a card holds. projects.css lays the columns
+-- side by side on a wide window and dissolves them on a narrower one
+-- (`display: contents`), where `ar-ord-<i>` puts the cards back in their
+-- own order.
+Projects.COLUMNS = 3
+local HEIGHT = { head = 41, line = 28, new = 35, open = 330, gap = 14 }
+
+local function height_of(box: Box, ctx: C.ViewCtx): number
+	local h = HEIGHT.head + HEIGHT.gap
+	local cwd = box.project.cwd
+	if cwd ~= nil and ctx.ui.starts ~= nil and ctx.ui.starts[cwd] ~= nil then
+		h += HEIGHT.new
+	end
+	for _, agent in box.rows do
+		h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
+	end
+	return h
+end
 
 -- The boxes with their lines, in reading order. Lines follow the lane order of
 -- the agents view (needs in queue order, working, idle, fleet), so one
@@ -56,33 +79,112 @@ local function layout(ctx: C.ViewCtx): { Box }
 		table.sort(rows, function(a: C.Agent, b: C.Agent): boolean
 			return (rank[a] or math.huge) < (rank[b] or math.huge)
 		end)
-		table.insert(boxes, { index = i, project = project, rows = rows })
+		table.insert(boxes, { index = i, project = project, rows = rows, col = 1 })
+	end
+	local heights: { number } = table.create(Projects.COLUMNS, 0)
+	for _, box in boxes do
+		local col = 1
+		for k = 2, Projects.COLUMNS do
+			if heights[k] < heights[col] then
+				col = k
+			end
+		end
+		box.col = col
+		heights[col] += height_of(box, ctx)
 	end
 	return boxes
 end
 
 -- Header --------------------------------------------------------------------------
 
--- "cold in 4m" from the earliest deadline, "cold" once it has passed. Under a
--- minute reads "1m", never "now": the cache is still warm.
-local function deadline_label(deadline: number, now: number): string
+-- "cold in 4m" from the earliest deadline while the cache is warm; under a
+-- minute reads "1m", never "now". Once it has passed, nothing: cold is the
+-- normal state, and six headers saying it said nothing (user, 2026-11-01).
+local function deadline_label(deadline: number, now: number): string?
 	local left = deadline - now
 	if left <= 0 then
-		return "cold"
+		return nil
 	end
 	return "cold in " .. Model.age(math.max(left, 60))
 end
 
+-- The project's mark before its name (user, 2026-11-01: "would be nice if it
+-- showed the logo of each project"): its logo, the PNG whose path the
+-- settings give for the project (ctx.logos holds the blob ids the roster
+-- made), else the first letter or digit of its name as written. Never a dot:
+-- a dot is an agent's lamp. The unknown project has none.
+local function tile(project: Model.Project, ctx: C.ViewCtx): any?
+	if project.name == "" then
+		return nil
+	end
+	local blob = if ctx.logos ~= nil then ctx.logos[project.name] else nil
+	if blob ~= nil then
+		return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
+	end
+	return U.text("ar-ptile", string.match(project.name, "%w") or string.sub(project.name, 1, 1), "tile")
+end
+
+-- Whether version `a` is older than `b` ("18.13.3" before "18.14.0"):
+-- numeric parts compared in turn.
+local function older(a: string, b: string): boolean
+	local pa, pb = string.split(a, "."), string.split(b, ".")
+	for i = 1, math.max(#pa, #pb) do
+		local x, y = tonumber(pa[i]) or 0, tonumber(pb[i]) or 0
+		if x ~= y then
+			return x < y
+		end
+	end
+	return false
+end
+
+-- One older omp pill per card, in its header (user, 2026-11-01: the same
+-- version stood on 16 of 19 lines): the oldest version among the agents whose
+-- cache is cold (the card pill's rule, Card's omp_pill) and, from two on, how
+-- many. A tap opens the restart review for those agents alone
+-- (`sheet-restart=p:<project>`, Route.targets).
+local function project_pill(box: Box, ctx: C.ViewCtx): any?
+	local count = 0
+	local oldest: string? = nil
+	for _, agent in box.rows do
+		local omp = agent.omp
+		if omp ~= nil and omp.outdated then
+			local _, tone = Model.clock(agent.cache, ctx.now)
+			if tone == "cold" then
+				count += 1
+				local version = omp.version
+				if version ~= nil and (oldest == nil or older(version, oldest)) then
+					oldest = version
+				end
+			end
+		end
+	end
+	if count == 0 then
+		return nil
+	end
+	return U.el("button", {
+		class = "ar-chip ar-card-omp",
+		key = "omp",
+		text = (oldest or "older omp") .. (if count > 1 then " · " .. tostring(count) else ""),
+		title = string.format("%d agent%s on an older omp with a cold cache: review the restart", count, if count == 1 then "" else "s"),
+		actions = { click = "sheet-restart=p:" .. box.project.name },
+	})
+end
+
 local function header(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
-	-- No colour dot: a dot reads as an agent's lamp (user, 2026-11-01: "no dot
-	-- colour - mixes semantics with agent status"). The card's band and edge
-	-- carry the project's colour (`is-c<n>`, set in box_node).
-	local children = {
-		U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name"),
-	}
-	if project.deadline ~= nil then
-		table.insert(children, U.text("ar-pdl", deadline_label(project.deadline, ctx.now), "deadline"))
+	local children: { any } = {}
+	local mark = tile(project, ctx)
+	if mark ~= nil then
+		table.insert(children, mark)
+	end
+	table.insert(children, U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name"))
+	local left = if project.deadline ~= nil then deadline_label(project.deadline, ctx.now) else nil
+	if left ~= nil then
+		table.insert(children, U.text("ar-pdl", left, "deadline"))
+	end
+	local pill = project_pill(box, ctx)
+	if pill ~= nil then
+		table.insert(children, pill)
 	end
 	-- The plus starts an agent in the project's directory; the unknown project
 	-- has none, so no plus (the new agent would not know where to run).
@@ -162,10 +264,6 @@ local function row(agent: C.Agent, ctx: C.ViewCtx): any
 	-- plain dot for the rest.
 	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
 	local kids = { lamp, U.text("ar-ptitle", agent.title) }
-	local pill = Card.omp_pill(agent, ctx.now)
-	if pill ~= nil then
-		table.insert(kids, pill)
-	end
 	table.insert(kids, state_node(agent, ctx.now))
 	return U.el("button", {
 		key = "a" .. tostring(agent.pane),
@@ -204,12 +302,12 @@ local function new_line(start: C.Start, ctx: C.ViewCtx): any
 	return U.div(if editing then "ar-pnew is-active" else "ar-pnew", kids, "new")
 end
 
--- A project card takes its project's colour on its header band and its edge
--- (user, 2026-11-01: "separation between cards is too indistinct", then the
--- colour variant of six). The unknown project has no colour: the plain band.
+-- A project card: the plain band of a card header and the plain line. Its
+-- class names its colour (`is-c<n>`, for the mark's tile) and its order
+-- (`ar-ord-<i>`, for the narrow layout where the columns dissolve).
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
-	local class = "ar-pbox"
+	local class = "ar-pbox ar-ord-" .. tostring(box.index)
 	if project.name == "" then
 		class ..= " is-unknown"
 	else
@@ -259,9 +357,16 @@ function Projects.render(ctx: C.ViewCtx): any
 	if list == nil or #list.agents == 0 then
 		return U.div("ar-projects", { empty_state(list) }, "projects")
 	end
-	local children: { any } = {}
+	local columns: { { any } } = {}
+	for k = 1, Projects.COLUMNS do
+		columns[k] = {}
+	end
 	for _, box in layout(ctx) do
-		table.insert(children, box_node(box, ctx))
+		table.insert(columns[box.col], box_node(box, ctx))
+	end
+	local children: { any } = {}
+	for k, cards in columns do
+		table.insert(children, U.div("ar-pcol", cards, "c" .. tostring(k)))
 	end
 	return U.div("ar-projects", children, "projects")
 end
@@ -272,10 +377,21 @@ function Projects.order(ctx: C.ViewCtx): { { pane: number, path: string, box: nu
 	local out: { { pane: number, path: string, box: number } } = {}
 	for _, box in layout(ctx) do
 		for _, agent in box.rows do
-			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.index, agent.pane), box = box.index })
+			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.col, box.index, agent.pane), box = box.index })
 		end
 	end
 	return out
+end
+
+-- The node path of project card `index`'s new-agent line (its `editor` and
+-- `send` are children), in the card's column.
+function Projects.new_line_path(ctx: C.ViewCtx, index: number): string?
+	for _, box in layout(ctx) do
+		if box.index == index then
+			return C.path_new_line(box.col, index)
+		end
+	end
+	return nil
 end
 
 -- The project card of an index: its directory, for the plus and `n`.

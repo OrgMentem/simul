@@ -89,6 +89,7 @@ type Roster = {
 	tap: Route.Tap?, -- the card a tap just opened: a second tap within Route.DOUBLE_MS jumps
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
+	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
 }
 
 local rosters: { [number]: Roster } = {}
@@ -215,8 +216,9 @@ end
 
 -- Settings ---------------------------------------------------------------------------------
 
--- The settings value from `tern.kv`: the booleans through radar.settings, and
--- the quick reply slots through Contracts.read_quick.
+-- The settings value from `tern.kv`: the booleans through radar.settings, the
+-- quick reply slots through Contracts.read_quick and the projects' logo paths
+-- through Contracts.read_logos.
 local function read_settings(raw: any): C.Settings
 	local base = radar.settings(raw)
 	return {
@@ -226,6 +228,7 @@ local function read_settings(raw: any): C.Settings
 		sound = base.sound,
 		export = base.export,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
+		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
 	}
 end
 
@@ -237,10 +240,19 @@ local function quick_sig(quick: { C.Quick }): string
 	return table.concat(parts, "\0")
 end
 
+local function logos_sig(logos: { [string]: string }?): string
+	local parts: { string } = {}
+	for name, path in logos or {} do
+		table.insert(parts, name .. "\1" .. path)
+	end
+	table.sort(parts)
+	return table.concat(parts, "\0")
+end
+
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export),
-		quick_sig(s.quick),
+		quick_sig(s.quick), logos_sig(s.logos),
 	}, "|")
 end
 
@@ -262,6 +274,12 @@ local function sync_settings(roster: Roster, now: number): boolean
 				roster.pending[name] = nil
 			else
 				effective.quick = pending.value
+			end
+		elseif name == "logos" then
+			if logos_sig(effective.logos) == logos_sig(pending.value) then
+				roster.pending[name] = nil
+			else
+				effective.logos = pending.value
 			end
 		elseif values[name] == pending.value then
 			roster.pending[name] = nil
@@ -342,6 +360,47 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	}
 end
 
+-- The projects' logos as image blob ids by project name (ctx.logos; user,
+-- 2026-11-01: "a path per project in settings"). Each PNG is read once per
+-- path (at most LIMIT.logo_bytes, PNG only) and stored with cx:blob. A path
+-- that cannot be read gives no logo, so the card shows its initial, and one
+-- warning; a changed path is read again. The fixture's own logos stand in
+-- while the settings name none.
+local PNG = "\137PNG\r\n\26\n"
+
+local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
+	local paths = roster.settings.logos or {}
+	if fixture.enabled and next(paths) == nil then
+		paths = fixture.logos()
+	end
+	local home = tern.getenv("HOME")
+	local out: { [string]: string } = {}
+	for name, path in paths do
+		local full = if home ~= nil and string.sub(path, 1, 2) == "~/" then home .. string.sub(path, 2) else path
+		local id = roster.logo_blobs[full]
+		if id == nil then
+			id = false
+			local ok, bytes = pcall(tern.fs.read, full, C.LIMIT.logo_bytes)
+			if ok and type(bytes) == "string" and string.sub(bytes, 1, #PNG) == PNG then
+				local made, blob = pcall(function()
+					return cx:blob(bytes, "image/png")
+				end)
+				if made and type(blob) == "string" then
+					id = blob
+				end
+			end
+			if id == false then
+				warn_once("logo:" .. full, "no PNG logo for", name, "at", full)
+			end
+			roster.logo_blobs[full] = id
+		end
+		if type(id) == "string" then
+			out[name] = id
+		end
+	end
+	return out
+end
+
 -- The paths that bring the selection into sight: its card (or its row in the
 -- projects view) and, for the phone, its lane's tab.
 local function reveal_paths(roster: Roster): { string }
@@ -408,7 +467,10 @@ end
 local function reveal_new(roster: Roster, cwd: string)
 	local index = project_index(roster, cwd)
 	if index ~= nil then
-		local path = C.path_new_line(index)
+		local path = Projects.new_line_path(ctx_of(roster), index)
+		if path == nil then
+			return
+		end
 		queue_frame(roster, { path .. ".editor", path .. ".send" }, nil, "nearest")
 	end
 end
@@ -1279,10 +1341,14 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
 		-- list changes while the sheet is open. A card's older omp pill names
-		-- its pane: the review is then for that agent alone.
-		local pane = tonumber(value)
+		-- its pane: the review is then for that agent alone. A project card's
+		-- pill names its project (`p:<name>`): its agents with a cold cache.
+		local project = if value ~= nil and string.sub(value, 1, 2) == "p:" then string.sub(value, 3) else nil
+		local pane = if project == nil then tonumber(value) else nil
 		local sheet = Route.sheet("restart", pane)
-		Route.extra(sheet).targets = Route.targets(roster.list, pane)
+		local extra = Route.extra(sheet)
+		extra.project = project
+		extra.targets = Route.targets(roster.list, pane, project, os.time())
 		ui.sheet = sheet
 	else
 		ui.sheet = Route.sheet(kind)
@@ -1354,6 +1420,51 @@ local function commit_quick(roster: Roster)
 	end
 end
 
+-- Starts editing project `name`'s logo path, its row in the settings sheet.
+local function begin_logo(roster: Roster, name: string)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then
+		return
+	end
+	local k = table.find(Sheets.logo_names(ctx_of(roster)), name)
+	if k == nil then
+		return
+	end
+	local extra = Route.extra(sheet)
+	sheet.sel = Sheets.LOGO_ROW + k
+	extra.edit = text_buf((roster.settings.logos or {})[name] or "")
+	extra.part = nil
+	extra.logo = name
+	focus_field(roster, sheet, "logo")
+end
+
+-- Saves the edited logo path for every window; an empty one removes the
+-- logo, so the card shows its first letter again.
+local function commit_logo(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet == nil then
+		return
+	end
+	local extra = Route.extra(sheet)
+	local name, edit = extra.logo, extra.edit
+	extra.edit, extra.logo = nil, nil
+	focus_field(roster, sheet, nil)
+	if name == nil or edit == nil then
+		return
+	end
+	local path = string.match(edit.text, "^%s*(.-)%s*$") or ""
+	local logos = table.clone(roster.settings.logos or {})
+	if (logos[name] or "") == path then
+		return
+	end
+	logos[name] = if path ~= "" then path else nil
+	if make_action(roster, "settings", nil, nil, { name = "logos", value = logos }) ~= nil then
+		roster.pending.logos = { value = logos, expires = os.time() + PENDING_S }
+		roster.settings.logos = logos
+		roster.settings_sig = settings_sig(roster.settings)
+	end
+end
+
 local function toggle_setting(roster: Roster, name: string)
 	local values: any = roster.settings
 	if type(values[name]) ~= "boolean" then
@@ -1390,16 +1501,26 @@ local function sheet_change(roster: Roster)
 		return
 	end
 	if sheet.kind == "settings" then
-		-- "save" in the dock: a quick reply being edited is committed (as ⏎ does).
-		if Route.extra(sheet).field == "quick" then
+		-- "save" in the dock: a quick reply or a logo path being edited is
+		-- committed (as ⏎ does).
+		local field = Route.extra(sheet).field
+		if field == "quick" then
 			commit_quick(roster)
 			return
+		elseif field == "logo" then
+			commit_logo(roster)
+			return
 		end
-		local field = Sheets.SETTINGS[sheet.sel]
-		if field ~= nil then
-			toggle_setting(roster, field.name)
-		else
+		local setting = Sheets.SETTINGS[sheet.sel]
+		if setting ~= nil then
+			toggle_setting(roster, setting.name)
+		elseif sheet.sel <= Sheets.LOGO_ROW then
 			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
+		else
+			local name = Sheets.logo_names(ctx_of(roster))[sheet.sel - Sheets.LOGO_ROW]
+			if name ~= nil then
+				begin_logo(roster, name)
+			end
 		end
 	elseif sheet.kind == "new" then
 		pick_dir(roster, sheet.sel)
@@ -1455,6 +1576,18 @@ local function field_key(roster: Roster, key: any)
 		elseif result == "cut" then
 			copy_text(roster, payload)
 		end
+	elseif extra.field == "logo" then
+		local edit = extra.edit
+		if edit == nil then
+			return
+		end
+		-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
+		local result, payload = (TextEdit.key :: any)(edit, key, false)
+		if result == "submit" then
+			commit_logo(roster)
+		elseif result == "cut" then
+			copy_text(roster, payload)
+		end
 	elseif extra.field == "path" or extra.field == "prompt" then
 		local form = extra.form
 		if form == nil then
@@ -1479,7 +1612,7 @@ local function sheet_cancel(roster: Roster)
 	end
 	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
 		local extra = Route.extra(sheet)
-		extra.edit, extra.part = nil, nil
+		extra.edit, extra.part, extra.logo = nil, nil, nil
 		focus_field(roster, sheet, nil)
 		return
 	end
@@ -1614,7 +1747,10 @@ local function start_here(roster: Roster, cwd: string?)
 			queued = false,
 		}
 	end
-	local path = C.path_new_line(index)
+	local path = Projects.new_line_path(ctx_of(roster), index)
+	if path == nil then
+		return
+	end
 	ui.editing, ui.editing_new = nil, cwd
 	queue_frame(roster, { path .. ".editor" }, path .. ".editor", "start")
 end
@@ -1843,8 +1979,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "set" then
 		if value ~= nil then
 			local quick = string.match(value, "^quick:(%d+)$")
+			local logo = string.match(value, "^logo:(.+)$")
 			if quick ~= nil then
 				begin_quick(roster, tonumber(quick) :: number)
+			elseif logo ~= nil then
+				begin_logo(roster, logo)
 			else
 				toggle_setting(roster, value)
 			end
@@ -1925,6 +2064,12 @@ local function on_focus(roster: Roster, id: string)
 			elseif part ~= nil then
 				-- A tap on the quick reply's other field moves the typing there.
 				extra.part = part
+			end
+		elseif field == "logo" and sheet.kind == "settings" and n ~= nil then
+			-- A tap on a logo field: that project's path is edited.
+			local name = Sheets.logo_names(ctx_of(roster))[n - Sheets.LOGO_ROW]
+			if name ~= nil and (extra.field ~= "logo" or extra.logo ~= name) then
+				begin_logo(roster, name)
 			end
 		elseif (field == "path" or field == "prompt") and sheet.kind == "new" and extra.field ~= field then
 			extra.field = field
@@ -2054,6 +2199,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		armed = {},
 		tap = nil,
 		failed_full = nil,
+		logo_blobs = {},
 		full_since = nil,
 	}
 end
@@ -2106,6 +2252,7 @@ tern.block.define("roster", {
 			}
 		end
 		local ctx = ctx_of(roster)
+		ctx.logos = logo_ids(roster, cx)
 		ctx.detail = build_detail(roster)
 		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,

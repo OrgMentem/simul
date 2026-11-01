@@ -6,9 +6,12 @@
 
 /* ------------------------------------------------------------------ wide */
 
+/* Three columns of cards, each card in the shortest column (masonry; user,
+   2026-11-01: rows of cards left holes under the short ones). Luau places the
+   cards (Projects.COLUMNS, `c<k>`); the narrow blocks dissolve the columns. */
 .ar-projects {
 	display: flex;
-	flex-flow: row wrap;
+	flex-flow: row nowrap;
 	align-items: flex-start;
 	align-content: flex-start;
 	gap: 14px 10px;
@@ -21,44 +24,76 @@
 	scrollbar-color: var(--ar-scroll) transparent;
 	box-sizing: border-box;
 }
+.ar-pcol {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	flex: 1 1 0;
+	min-width: 0;
+}
 
+/* A card: the plain line and, on its header, the plain band of a card header
+   (user, 2026-11-01, of the project colour on band and edge: "not sure if
+   i'm sold on the colour"). */
 .ar-pbox {
 	display: flex;
 	flex-direction: column;
-	flex: 0 0 calc(33.333% - 7px);
+	flex: none;
+	width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line);
 	border-radius: 8px;
 	background: var(--ar-lane);
 	overflow: hidden;
+	order: 99;
 }
 
-/* The project's colour on its header band and its edge, so each card stands
-   apart from the next (user, 2026-11-01: "separation between cards is too
-   indistinct", then the colour variant of six). Never a dot: a dot reads as
-   an agent's lamp. The unknown project has no colour, so it gets the plain
-   band of a card header. The rows' rules stay the plain line, below the
-   edge. */
-.ar-pbox.is-c1 { border-color: color-mix(in srgb, var(--ar-c1) 45%, transparent); }
-.ar-pbox.is-c2 { border-color: color-mix(in srgb, var(--ar-c2) 45%, transparent); }
-.ar-pbox.is-c3 { border-color: color-mix(in srgb, var(--ar-c3) 45%, transparent); }
-.ar-pbox.is-c4 { border-color: color-mix(in srgb, var(--ar-c4) 45%, transparent); }
-.ar-pbox.is-c5 { border-color: color-mix(in srgb, var(--ar-c5) 45%, transparent); }
-.ar-pbox.is-c6 { border-color: color-mix(in srgb, var(--ar-c6) 45%, transparent); }
-.ar-pbox.is-c7 { border-color: color-mix(in srgb, var(--ar-c7) 45%, transparent); }
-.ar-pbox.is-c8 { border-color: color-mix(in srgb, var(--ar-c8) 45%, transparent); }
-.ar-pbox.is-c1 > .ar-phead { background: color-mix(in srgb, var(--ar-c1) 16%, transparent); }
-.ar-pbox.is-c2 > .ar-phead { background: color-mix(in srgb, var(--ar-c2) 16%, transparent); }
-.ar-pbox.is-c3 > .ar-phead { background: color-mix(in srgb, var(--ar-c3) 16%, transparent); }
-.ar-pbox.is-c4 > .ar-phead { background: color-mix(in srgb, var(--ar-c4) 16%, transparent); }
-.ar-pbox.is-c5 > .ar-phead { background: color-mix(in srgb, var(--ar-c5) 16%, transparent); }
-.ar-pbox.is-c6 > .ar-phead { background: color-mix(in srgb, var(--ar-c6) 16%, transparent); }
-.ar-pbox.is-c7 > .ar-phead { background: color-mix(in srgb, var(--ar-c7) 16%, transparent); }
-.ar-pbox.is-c8 > .ar-phead { background: color-mix(in srgb, var(--ar-c8) 16%, transparent); }
-.ar-pbox.is-unknown > .ar-phead { background: var(--ar-head); }
+/* A card's own place, where the columns dissolve (Projects: `ar-ord-<i>`);
+   from the 41st on they keep the order they come in, after these. */
+.ar-ord-1 { order: 1; }
+.ar-ord-2 { order: 2; }
+.ar-ord-3 { order: 3; }
+.ar-ord-4 { order: 4; }
+.ar-ord-5 { order: 5; }
+.ar-ord-6 { order: 6; }
+.ar-ord-7 { order: 7; }
+.ar-ord-8 { order: 8; }
+.ar-ord-9 { order: 9; }
+.ar-ord-10 { order: 10; }
+.ar-ord-11 { order: 11; }
+.ar-ord-12 { order: 12; }
+.ar-ord-13 { order: 13; }
+.ar-ord-14 { order: 14; }
+.ar-ord-15 { order: 15; }
+.ar-ord-16 { order: 16; }
+.ar-ord-17 { order: 17; }
+.ar-ord-18 { order: 18; }
+.ar-ord-19 { order: 19; }
+.ar-ord-20 { order: 20; }
+.ar-ord-21 { order: 21; }
+.ar-ord-22 { order: 22; }
+.ar-ord-23 { order: 23; }
+.ar-ord-24 { order: 24; }
+.ar-ord-25 { order: 25; }
+.ar-ord-26 { order: 26; }
+.ar-ord-27 { order: 27; }
+.ar-ord-28 { order: 28; }
+.ar-ord-29 { order: 29; }
+.ar-ord-30 { order: 30; }
+.ar-ord-31 { order: 31; }
+.ar-ord-32 { order: 32; }
+.ar-ord-33 { order: 33; }
+.ar-ord-34 { order: 34; }
+.ar-ord-35 { order: 35; }
+.ar-ord-36 { order: 36; }
+.ar-ord-37 { order: 37; }
+.ar-ord-38 { order: 38; }
+.ar-ord-39 { order: 39; }
+.ar-ord-40 { order: 40; }
 
-/* Header: name, deadline, and the plus at the top right. */
+/* Header: the project's mark, its name, the deadline while warm, the card's
+   older omp pill, and the plus at the top right, on the plain band. */
 .ar-phead {
 	display: flex;
 	align-items: center;
@@ -68,6 +103,49 @@
 	min-height: 40px;
 	box-sizing: border-box;
 	padding: 6px 8px 6px 10px;
+	background: var(--ar-head);
+}
+/* The mark: the project's logo (a PNG from the settings), else the first
+   letter of its name on a tile in the project's colour at 32% (user,
+   2026-11-01, of a neutral or a coloured tile: "B · colour tile"); the text
+   colour at 12% stands in for a card without a colour class. Never a dot: a
+   dot is an agent's lamp. */
+.ar-ptile {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	box-sizing: border-box;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ar-fg) 12%, transparent);
+	color: var(--ar-fg);
+	font-size: 11.5px;
+	font-weight: 700;
+	line-height: 1;
+	overflow: hidden;
+}
+.ar-ptile.is-logo {
+	background: none;
+}
+.ar-pbox.is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
+.ar-pbox.is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
+.ar-pbox.is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
+.ar-pbox.is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
+.ar-pbox.is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
+.ar-pbox.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
+.ar-pbox.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
+.ar-pbox.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+.ar-ptile .sf-image,
+.ar-ptile .sf-img-frame {
+	width: 20px;
+	height: 20px;
+	border-radius: 6px;
+	box-shadow: none;
+}
+.ar-phead .ar-card-omp {
+	flex: none;
 }
 .ar-pname {
 	flex: 1 1 0;
@@ -184,9 +262,17 @@
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {
-	/* Two columns of boxes. */
+	/* Two columns of cards in their own order: the columns dissolve
+	   (`display: contents`) and `ar-ord-<i>` orders the cards. */
+	.ar-projects {
+		flex-flow: row wrap;
+	}
+	.ar-pcol {
+		display: contents;
+	}
 	.ar-pbox {
 		flex: 0 0 calc(50% - 5px);
+		width: auto;
 	}
 }
 

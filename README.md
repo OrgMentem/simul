@@ -112,10 +112,10 @@ one SketchyBar item.
 
   **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
   lane counts add up to the number of agents. Each lane header shows the count
-  and the name, with one fact at the right end of the row, as text that lines
-  up with the cards (no band); a fact shows only when it is about more than one
-  agent (user, 2026-11-01: "make the dividers right aligned, and only show
-  them if >1"): one agent's card or row already says it. The cursor lane's
+  and the name as text that lines up with the cards (no band). A lane with two
+  or more facts shows them at the right end of the row; one fact alone shows
+  nothing (user, 2026-11-01: "only show those facts when there are multiple
+  facts in a column"). Only the fleet lane can have two. The cursor lane's
   name is in the accent colour, and a click moves the cursor to the lane. A click (or a
   tap) on a card opens it and scrolls its top to the top of its lane (on the
   phone, under the header of the card before it; see [Phone](#phone)). A click
@@ -129,12 +129,12 @@ one SketchyBar item.
   the close sheet. The arrow at the end of a parked agent's row brings it back
   (as `b` does).
 
-  | Lane | Holds | Header fact |
+  | Lane | Holds | Header facts |
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
-  | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | `2 above 70% context` (two or more) |
-  | idle | One-line rows: project colour dot, title, age. A check before the age marks an agent you dismissed. | `oldest 2d` (two or more idle agents) |
-  | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked`, `2 exited`, `2 parked · 3 exited` (each part two or more) |
+  | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | none |
+  | idle | One-line rows: project colour dot, title, age. A check before the age marks an agent you dismissed. | none |
+  | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked · 1 exited`, only with both |
 
   With nothing in needs you, the lane shrinks to a small `all clear · nothing
   waits on you` panel and working and idle take its width. With no agent at all
@@ -592,9 +592,10 @@ goes to TypeSafe (see [Limits](#limits)); without a judge path, phrase rules
 run locally.
 
 On Tern 0.9.9 or later, use 0.18.6 or later. Tern 0.9.9 draws every plugin
-button as one of its own chips (centred, 28px high, no wrap, with a ring),
-and an older version's card headers, lane headers and rows then collapse
-into one centred line; `base.css` takes that look back off.
+button as one of its own chips (centred, 28px high, no wrap, with a ring and
+rounded corners), and an older version's card headers and lane headers then
+collapse into one centred line. `base.css` keeps the chip's ring and corners
+and takes back only its layout.
 
 1. Add the plugin. Either link this folder, so edits here load on the next
    reload:
@@ -612,7 +613,7 @@ into one centred line; `base.css` takes that look back off.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.6 Agent Radar … ready`.
+   `agent-radar 0.18.7 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over

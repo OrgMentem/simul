@@ -336,7 +336,7 @@ end
 
 do
 	local list = sample.list
-	check("fact: needs you has none, each card has its cache line", Model.fact(list, "needs", NOW) == nil, tostring(Model.fact(list, "needs", NOW)))
+	check("fact: needs you has none, each card has its cache line", Model.fact(list, "needs") == nil, tostring(Model.fact(list, "needs")))
 
 	-- cache_line: the time left on the line and the lifetime at its end.
 	local function line(left: number?, ttl: number?, extra: { [string]: any }?): Model.CacheLine?
@@ -358,29 +358,22 @@ do
 	check("cache_line: an unknown cache has no line", line(nil, 3600) == nil and Model.cache_line(nil, NOW) == nil)
 	check("cache_line: a cold cache has no line", line(0, 3600) == nil and line(-5, 3600) == nil and line(nil, nil, { tone = "cold" }) == nil)
 
-	check("fact: one working agent over the warning gives none", Model.fact(list, "working", NOW) == nil, tostring(Model.fact(list, "working", NOW)))
-	local two = list_of({
-		agent(1, "working", "working", NOW, { context = 0.70 }),
+	-- A lane shows its facts only when it has two or more; one fact goes.
+	local hot = list_of({
+		agent(1, "working", "working", NOW, { context = 0.80 }),
 		agent(2, "working", "working", NOW, { context = 0.9 }),
-		agent(3, "working", "working", NOW, { context = 0.69 }),
-		agent(4, "idle", "idle", NOW, { context = 0.99 }),
 	})
-	check("fact: two or more say how many are above, from 70%", Model.fact(two, "working", NOW) == "2 above 70% context", tostring(Model.fact(two, "working", NOW)))
-	check("fact: no working agent over the warning gives none", Model.fact(list_of({ agent(1, "working", "working", NOW, { context = 0.3 }), agent(2, "working", "working", NOW, {}) }), "working", NOW) == nil)
+	check("fact: the working lane's context share is one fact, so none", Model.fact(hot, "working") == nil, tostring(Model.fact(hot, "working")))
+	check("fact: the idle lane's oldest age is one fact, so none", Model.fact(list, "idle") == nil, tostring(Model.fact(list, "idle")))
 
-	check("fact: idle names its oldest", Model.fact(list, "idle", NOW) == "oldest 2d", tostring(Model.fact(list, "idle", NOW)))
-	check("fact: the idle age follows now", Model.fact(list, "idle", NOW - 172800 + 59) == "oldest now")
-	check("fact: one idle agent gives none (its row shows its age)", Model.fact(list_of({ agent(1, "idle", "idle", NOW - 7200, {}) }), "idle", NOW) == nil)
-	check("fact: no idle agent gives none", Model.fact(list_of({}), "idle", NOW) == nil)
-
-	check("fact: one parked and one exited give none", Model.fact(list, "fleet", NOW) == nil, tostring(Model.fact(list, "fleet", NOW)))
-	local parked = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}) })
-	check("fact: two parked", Model.fact(parked, "fleet", NOW) == "2 parked")
+	check("fact: one parked and one exited are two facts", Model.fact(list, "fleet") == "1 parked · 1 exited", tostring(Model.fact(list, "fleet")))
 	local mixed = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}), agent(3, "fleet", "exited", NOW, {}) })
-	check("fact: two parked and one exited name the parked alone", Model.fact(mixed, "fleet", NOW) == "2 parked", tostring(Model.fact(mixed, "fleet", NOW)))
-	local both = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "exited", NOW, {}), agent(3, "fleet", "parked", NOW, {}), agent(4, "fleet", "exited", NOW, {}) })
-	check("fact: two of each name both", Model.fact(both, "fleet", NOW) == "2 parked · 2 exited", tostring(Model.fact(both, "fleet", NOW)))
-	check("fact: an empty fleet gives none", Model.fact(list_of({}), "fleet", NOW) == nil)
+	check("fact: both counts show", Model.fact(mixed, "fleet") == "2 parked · 1 exited", tostring(Model.fact(mixed, "fleet")))
+	local parked = list_of({ agent(1, "fleet", "parked", NOW, {}), agent(2, "fleet", "parked", NOW, {}) })
+	check("fact: parked agents alone are one fact, so none", Model.fact(parked, "fleet") == nil, tostring(Model.fact(parked, "fleet")))
+	local exited = list_of({ agent(1, "fleet", "exited", NOW, {}), agent(2, "fleet", "exited", NOW, {}) })
+	check("fact: exited agents alone are one fact, so none", Model.fact(exited, "fleet") == nil, tostring(Model.fact(exited, "fleet")))
+	check("fact: an empty fleet gives none", Model.fact(list_of({}), "fleet") == nil)
 end
 
 -- width classes ----------------------------------------------------------------------

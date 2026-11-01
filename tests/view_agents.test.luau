@@ -223,7 +223,17 @@ do
 	check("header, tab and bar counts equal the lane sizes", all_ok, detail)
 	check("the lane counts add up to the agents", total == #ctx.list.agents)
 	check("the needs header has no fact: each card carries its cache line", Fake.path(root, "main.app.body.lanes.a.needs.head.t.fact") == nil and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "has-fact"))
-	check("the idle header names the oldest idle agent", Fake.path(root, "main.app.body.lanes.b.idle.head.t.fact").p.text == "oldest 2d")
+	local idle_head, fleet_head = Fake.path(root, "main.app.body.lanes.b.idle.head"), Fake.path(root, "main.app.body.lanes.b.fleet.head")
+	local fleet_fact = Fake.path(root, "main.app.body.lanes.b.fleet.head.t.fact")
+	check(
+		"only a lane with two or more facts shows them: idle has one and shows none, the fleet shows both",
+		Fake.path(root, "main.app.body.lanes.b.idle.head.t.fact") == nil
+			and not Fake.has_class(idle_head, "has-fact")
+			and fleet_fact ~= nil
+			and fleet_fact.p.text == "1 parked · 1 exited"
+			and Fake.has_class(fleet_head, "has-fact"),
+		if fleet_fact ~= nil then fleet_fact.p.text else "no fleet fact"
+	)
 	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
 end
 

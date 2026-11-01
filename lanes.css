@@ -58,14 +58,15 @@
 	flex: 3 1 0;
 }
 
-/* A lane header: the count, the name, the one fact, as text over the card
-   column (user, 2026-10-31: the old header was a tinted band wider than the
-   cards; of three styles he chose the caption). No band and no rule: its
-   margins are the lane body's padding, so it lines up with the cards, and the
-   cursor lane's name (or a hovered one) is in the accent colour. The fact
-   sits at the right end of the name's row (user, 2026-11-01: "make the
-   dividers right aligned"), so every header is one row high and the lanes'
-   first cards line up. */
+/* A lane header: the count and the name, and the lane's facts when it has
+   two or more (Model.fact), as text over the card column (user, 2026-10-31:
+   the old header was a tinted band wider than the cards; of three styles he
+   chose the caption). No band and no rule: its margins are the lane body's
+   padding, so it lines up with the cards, and the cursor lane's name (or a
+   hovered one) is in the accent colour. As a button it keeps Tern's chip
+   ring (base.css). The facts sit at the right end of the name's row (user,
+   2026-11-01: "make the dividers right aligned"), so every header is one row
+   high and the lanes' first cards line up. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 	display: flex;
 	flex: none;
@@ -333,7 +334,7 @@
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
 	}
-	/* The tabs name the lane and count it; the header keeps only its fact, at
+	/* The tabs name the lane and count it; the header keeps only its facts, at
 	   the right over the cards, and a lane with none has no header. */
 	.ar-lhead-n,
 	.ar-lhead-name {

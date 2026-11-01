@@ -18,10 +18,11 @@ local Top = require("./v_top")
 
 local Lanes = {}
 
--- A lane header: the count, the name and the lane's one fact. A click moves
--- the cursor to the lane (the phone shows that lane).
+-- A lane header: the count, the name and, when the lane has two or more
+-- facts, those facts at the right (Model.fact). A click moves the cursor to
+-- the lane (the phone shows that lane).
 local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
-	local fact = Model.fact(list, lane, ctx.now)
+	local fact = Model.fact(list, lane)
 	local class = "ar-lhead is-" .. lane
 	if ctx.ui.lane == lane then
 		class ..= " is-active"

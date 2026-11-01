@@ -475,60 +475,30 @@ local function lifetime_label(seconds: number): string
 	return string.format("%dm", math.ceil(seconds / 60))
 end
 
--- The lane header's one fact ("2 above 70% context", "oldest 2d", "2 parked");
--- nil when there is none. A fact shows only when it is about more than one
--- agent (user, 2026-11-01: "only show them if >1"): two or more working
--- agents above the context warning, the oldest of two or more idle agents,
--- two or more parked or exited agents (a part about one agent goes). Needs
--- you has none: each card carries its own cache line (user, 2026-10-31: the
--- lane's "next cold in" was redundant). It is computed from the agents and
--- `now`: the list's own facts are snapshots from the last write.
-function Model.fact(list: C.List, lane: C.Lane, now: number): string?
-	if lane == "needs" then
+-- The lane header's facts ("2 parked · 1 exited"), shown only when there are
+-- two or more of them (user, 2026-11-01: "only show those facts when there
+-- are multiple facts in a column. If there's only one fact then there should
+-- be no fact divider, Because it doesn't provide any meaningful value"). Only
+-- the fleet lane can hold two, its parked and its exited agents: a working
+-- lane's context share or an idle lane's oldest age is one fact. Needs you has
+-- none either: each card carries its own cache line. nil when there is no
+-- fact to show.
+function Model.fact(list: C.List, lane: C.Lane): string?
+	if lane ~= "fleet" then
 		return nil
 	end
-	local members = in_lane(list, lane)
-	if lane == "working" then
-		local warn = C.THRESHOLD.context_warn
-		local count = 0
-		for _, agent in members do
-			if agent.context ~= nil and agent.context >= warn then
-				count += 1
-			end
-		end
-		if count < 2 then
-			return nil
-		end
-		return string.format("%d above %d%% context", count, math.floor(warn * 100 + 0.5))
-	elseif lane == "idle" then
-		if #members < 2 then
-			return nil
-		end
-		local oldest = members[1].since
-		for _, agent in members do
-			oldest = math.min(oldest, agent.since)
-		end
-		return "oldest " .. Model.age(now - oldest)
-	end
 	local parked, exited = 0, 0
-	for _, agent in members do
+	for _, agent in in_lane(list, lane) do
 		if agent.state == "parked" then
 			parked += 1
 		elseif agent.state == "exited" then
 			exited += 1
 		end
 	end
-	local parts: { string } = {}
-	if parked > 1 then
-		table.insert(parts, string.format("%d parked", parked))
-	end
-	if exited > 1 then
-		table.insert(parts, string.format("%d exited", exited))
-	end
-	if #parts == 0 then
+	if parked == 0 or exited == 0 then
 		return nil
 	end
-	return table.concat(parts, " · ")
+	return string.format("%d parked · %d exited", parked, exited)
 end
 
 -- The cache clock ----------------------------------------------------------------

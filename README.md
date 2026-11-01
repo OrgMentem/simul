@@ -594,8 +594,9 @@ run locally.
 On Tern 0.9.9 or later, use 0.18.6 or later. Tern 0.9.9 draws every plugin
 button as one of its own chips (centred, 28px high, no wrap, with a ring and
 rounded corners), and an older version's card headers and lane headers then
-collapse into one centred line. `base.css` keeps the chip's ring and corners
-and takes back only its layout.
+collapse into one centred line. `base.css` takes back that layout and draws
+the chip's ring and corners itself, so Tern's iPhone app shows them too when
+it runs an older Tern than the Mac.
 
 1. Add the plugin. Either link this folder, so edits here load on the next
    reload:
@@ -613,7 +614,7 @@ and takes back only its layout.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.7 Agent Radar … ready`.
+   `agent-radar 0.18.8 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over

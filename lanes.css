@@ -63,8 +63,8 @@
    the old header was a tinted band wider than the cards; of three styles he
    chose the caption). No band and no rule: its margins are the lane body's
    padding, so it lines up with the cards, and the cursor lane's name (or a
-   hovered one) is in the accent colour. As a button it keeps Tern's chip
-   ring (base.css). The facts sit at the right end of the name's row (user,
+   hovered one) is in the accent colour. As a button it has the chip ring
+   (base.css). The facts sit at the right end of the name's row (user,
    2026-11-01: "make the dividers right aligned"), so every header is one row
    high and the lanes' first cards line up. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {

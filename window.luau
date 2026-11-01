@@ -58,6 +58,7 @@ local WModel = require("./lib/wmodel")
 local Actions = require("./lib/actions")
 local Jump = require("./lib/jump")
 local Places = require("./lib/places")
+local Ask = require("./lib/ask")
 
 local TIME = Contracts.TIME
 
@@ -185,6 +186,9 @@ local turns_view: Contracts.Turns? = nil
 local others: { Contracts.Other } = {}
 local versions_latest: string? = nil
 local project_sessions: { [string]: number } = {}
+-- The ask dialogs open in the panes of the agents that wait for input, by pane,
+-- as the last poll read them (lib/ask.luau): their cards answer them.
+local dialogs: { [number]: Contracts.Dialog } = {}
 -- The projects of this window's Tern sessions (lib/places.luau) as the last
 -- look found them, and when (`os.time()`); the memory the looks keep (nil
 -- until the first look reads it from kv) and its signature as stored.
@@ -381,6 +385,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		latest = versions_latest,
 		others = others,
 		places = places,
+		dialogs = dialogs,
 	})
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
@@ -800,6 +805,36 @@ local function fixture_turns(now: number): Contracts.Turns
 	return { schema = Contracts.SCHEMA, at = now, panes = panes }
 end
 
+-- The ask dialog open in a pane, from its dock, where omp draws an open ask
+-- (the read leaves the transcript out). Nil when there is none or the read
+-- failed. A fixture pane's dock is the fixture's own (`fixture.verbs.dialog`).
+local function read_dialog(cx: WindowCx, pane: number): Ask.Read?
+	if fixture.enabled then
+		return Ask.read(fixture.verbs.dialog(pane))
+	end
+	local ok, tree = pcall(function()
+		return cx.session:surface(pane, { root = "dock", nodes = Ask.MAX_NODES })
+	end)
+	if not ok or type(tree) ~= "table" then
+		return nil
+	end
+	return Ask.read(tree)
+end
+
+-- One read for each agent that waits for input, at each poll.
+local function read_dialogs(cx: WindowCx, list: { Agent }): { [number]: Contracts.Dialog }
+	local out: { [number]: Contracts.Dialog } = {}
+	for _, agent in list do
+		if agent.state == "waiting_input" then
+			local read = read_dialog(cx, agent.pane)
+			if read ~= nil then
+				out[agent.pane] = Ask.dialog(read)
+			end
+		end
+	end
+	return out
+end
+
 -- The other windows' summaries for the note, from the window names a roster
 -- probes (`Contracts.WINDOW_NAMES`, no key listing exists): those fresher than
 -- `TIME.summary_stale_s`, not this window's own. `bar` says the window holds
@@ -1108,6 +1143,7 @@ local function poll_fixture(cx: WindowCx)
 	local list = fixture.agents(now)
 	listed = #list
 	turns_view = fixture_turns(now)
+	dialogs = read_dialogs(cx, list)
 	local bound, bound_changed = radar.bind(load_since(), list)
 	if bound_changed then
 		tern.kv.set(SINCE_KEY, bound)
@@ -1116,7 +1152,7 @@ local function poll_fixture(cx: WindowCx)
 	radar.pairs(list, now, bound)
 	radar.sort(list)
 	-- The queue orders cold and unknown caches by the reason each card shows.
-	WModel.mark_reasons(list, turns_view)
+	WModel.mark_reasons(list, turns_view, dialogs)
 	agents = list
 	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
@@ -1202,6 +1238,7 @@ local function poll(cx: WindowCx)
 	attach_cache(list, locals)
 	attach_versions(list, locals)
 	turns_view = attach_turns(list, locals, read_turns())
+	dialogs = read_dialogs(cx, list)
 	-- Who waits on whom, before anything sorts or counts the queue. Each
 	-- handoff is first bound to the omp its partner pane runs.
 	local bound, bound_changed = radar.bind(times, list)
@@ -1214,7 +1251,7 @@ local function poll(cx: WindowCx)
 	radar.sort(list)
 	report_omp(list, locals)
 	-- The queue orders cold and unknown caches by the reason each card shows.
-	WModel.mark_reasons(list, turns_view)
+	WModel.mark_reasons(list, turns_view, dialogs)
 	agents = list
 	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now)
@@ -2332,6 +2369,17 @@ local real_verbs: Actions.Verbs = {
 		end
 		return nil, "the agent is gone"
 	end,
+	-- The ask dialog open in the pane, read again right before an answer.
+	dialog = function(cx: any, pane: number): Ask.Read?
+		return read_dialog(cx, pane)
+	end,
+	-- One event to the pane's surface: omp takes it as a click or an edit in
+	-- its dialog (proven in a 0.9.9 sandbox with real omps, 2026-11-02).
+	event = function(cx: any, pane: number, ev: Ask.Event): (boolean, string?)
+		return attempt(function()
+			cx.session:event(pane, ev)
+		end)
+	end,
 }
 
 -- The same calls over the fixture's stubs, which touch no real pane.
@@ -2371,6 +2419,12 @@ local fixture_verbs: Actions.Verbs = {
 			end
 		end
 		return nil, "the agent is gone"
+	end,
+	dialog = function(cx: any, pane: number): Ask.Read?
+		return read_dialog(cx, pane)
+	end,
+	event = function(_cx: any, pane: number, ev: Ask.Event): (boolean, string?)
+		return fixture.verbs.event(pane, ev)
 	end,
 }
 

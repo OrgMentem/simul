@@ -154,7 +154,8 @@ one SketchyBar item.
     label (`asks · 4 of 6 to-dos open`). Without a sentence the card shows
     the start of the last message, and a turn that ended with no text (one
     you stopped) shows its current to-do (`to-do: Open the bank site`). For a
-    dialog it shows the question and the options as plain text.
+    dialog it shows the question and its options, which answer it (see
+    **Answering a dialog**).
   - *The last message* is the turn's text from the transcript; Tern's own last
     message stands in until the host half has read the turn. omp's resume
     notice (`Previous OMP process exited before completing the turn.`) never
@@ -335,7 +336,7 @@ one SketchyBar item.
 
   | Order | Signal | Glyph and label |
   | --- | --- | --- |
-  | 1 | Tern reports `waiting_input`; an open omp question dialog in the transcript | ◇ `dialog`, else ⏸ `waiting` |
+  | 1 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | ◇ `dialog`, else ⏸ `waiting` |
   | 2 | The turn failed (Tern's `agent_finished` result `failed`) | red ✕ `failed` |
   | 3 | The turn ended with a handoff to a live agent | ⇄ `waiting on <partner>` (out of the queue) |
   | 4 | The last prompt starts with `[<NAME> session]` | backs up 3 when the sender's transcript cannot be read |
@@ -373,10 +374,39 @@ one SketchyBar item.
   | `not delivered: …` | Tern reported a `delivery_error` |
   | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
 
-  The roster never sends to an agent in `waiting_input`. Its dialog card says
-  `answer in its pane`, and a tap on the open card goes there. Sending the
+  The roster never sends a reply to an agent in `waiting_input`: its dialog
+  card answers the dialog instead (see **Answering a dialog**), and a dialog
+  the roster cannot read in the pane says `answer in its pane`. Sending the
   same typed text again shows `you sent this text before` and asks once more;
   a quick reply may repeat (**continue** again after the next turn).
+- **Answering a dialog** (0.24.0; the user: "I'd like to be able to answer the
+  ask tool in agent radar"). An agent that waits on omp's `ask` dialog shows
+  that dialog on its card, read from its pane each second, and the card
+  answers it in place, on the Mac and on the phone:
+  - *One answer:* the options are rows under the question, with omp's ring,
+    the recommended one marked; a tap on a row answers at once, as a click in
+    omp's own dialog does. With several questions the card says which one
+    (`question 1 of 2 · channel`) and shows the next after each answer.
+  - *Checks:* on a multi-select question a tap checks or unchecks a row, and
+    the button (**next**, or **submit** on the last question) sends the checks.
+  - *Your own answer:* **Other…** opens omp's own field in the pane and the
+    card's field, in focus; ⌘⏎ or **answer** sends the text into omp's field
+    and submits it. **back to the options** closes omp's field again. When
+    you open omp's field in the pane yourself, the card offers its field too.
+  - *The review:* with several questions omp shows the answers before it
+    sends them; the card lists them, and **submit** sends them.
+  - *Hidden:* a dialog hidden in its pane (omp's Hide) shows its question,
+    `hidden in its pane` and **show**, which brings it back into view.
+
+  While an answer is on its way the chosen row shows a spinner and the other
+  rows fade; once omp took it the row shows a check until the card shows the
+  next question, or the agent works again. Keys on the selected card: `⌥1` to
+  `⌥8` answer (or check) that option, `⌥⏎` presses the button, `⇥` opens your
+  own answer. Before each answer the window checks the agent's identity, reads
+  the dialog in the pane again and sends only to the question the card
+  showed; another question, a changed option or a closed dialog refuses, and
+  the dock says why (`not answered: the question changed`). A second tap of a
+  double tap that opened the card never answers: it jumps to the agent.
 - **Sheets:** each opens over the roster; `esc` or a click outside closes it.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
     A click on a quick reply opens its two fields in its row, the button text
@@ -495,10 +525,14 @@ one SketchyBar item.
 
 Press `?` (the header has no keys icon; click `? keys` in the dock) for the
 sheet built from `KEYS` in `lib/keys.luau`; the dock and this table come from the same list. Input goes
-first to the open sheet, then to the focused editor, then to the `⌥1` to `⌥4`
-quick-reply chords, then to the current view; a modifier chord nobody owns goes
-back to Tern. The cursor follows the same agent across updates; Enter does
-what a click does. An uppercase letter means Shift plus that letter.
+first to the open sheet, then to the focused editor, then to the `⌥` chords
+(the quick replies `⌥1` to `⌥4`, a dialog's `⌥1` to `⌥8` and `⌥⏎`), then to
+the current view; a modifier chord nobody owns goes back to Tern. The cursor
+follows the same agent across updates; Enter does what a click does. An
+uppercase letter means Shift plus that letter. Tern 0.9.9 takes `⌥1` to `⌥9`
+of the Option key that acts as Alt (`option_as_alt`; the left one on the user's
+Mac) for its own tabs (`goto_tab`), so the digit chords reach the roster from
+the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 
 | Scope | Keys | Does |
 | --- | --- | --- |
@@ -531,8 +565,12 @@ what a click does. An uppercase letter means Shift plus that letter.
 | open card, both views | `X` | close the agent |
 | open card, both views | `r` | restart review |
 | open card, both views | `esc` | close the card |
+| open card, both views | `⌥1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
+| open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
+| open card, both views | `⌥⏎` | show the question (a dialog hidden in its pane) |
+| open card, both views | `⇥` | your own answer (a dialog that takes one) |
 | editor | `⌘⏎` | send |
-| editor | `⌥1–4` | send a quick reply; the draft stays (not in a new agent's input) |
+| editor | `⌥1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own) |
 | editor | `esc` | leave the editor; the draft stays |
 | settings sheet | `↑` `↓` | choose a row |
 | settings sheet | `⏎` | change it |
@@ -738,7 +776,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.23.0 Agent Radar … ready`.
+   `agent-radar 0.24.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1016,6 +1054,23 @@ fingerprints, and runs once per 500 ms timer callback; with no match after 60 s
 the state is `delivery not confirmed`. Whole texts for an open card (up to
 64 KiB) go through the same keys and are deleted once the block has read them.
 
+**Answers.** omp draws an open `ask` in its dock, in the composer's place, as
+Tern surface nodes. Each poll the window reads the dock of every agent that
+waits for input (`cx.session:surface(pane, { root = "dock" })`, under 0.2 ms
+a read) and `lib/ask.luau` finds the dialog: its step (a question, omp's own
+field for an answer of your own, the review, or hidden), the question, the
+options with their keys (`option:<n>`, `other`), what is picked, the
+recommended option, the place among several questions and the button. The
+list carries that as the card's dialog. An answer is an outbox record (act
+`answer`) that names the question and step the card showed; the home window
+checks the agent as for a send, reads the dock again, and refuses when the
+pane shows another question. Then it sends omp the events a click in its
+dialog sends (`cx.session:event`): a `select` on an option's row, toggles and
+the button for checks, an `edit` of omp's field and its submit for your own
+answer, the review's submit, or Show. omp routes them by node id and answers
+as for a click. A dialog the window cannot read (no omp surface, or another
+prompt in the dock) keeps the transcript's question and options as text.
+
 **Budgets.** The list is at most 48 KiB, the acks 32 KiB plus one full text,
 `turns_v2` 24 KiB. Field limits cut the title (120 characters), the card text
 (600), the judge's sentence (160) and the rest (`contracts.luau`, `LIMIT`).
@@ -1204,15 +1259,29 @@ every card itself, not with Tern's `agent` widget.
     no TypeSafe credential, so every judge call takes the keychain fallback
     until omp gets one. If the keychain item is missing or locked, phrase
     rules label the reasons and the card says `by rules`.
-- **Sends.** The roster never sends to an agent in `waiting_input`: probed on
-  2026-10-29, `ask` into an omp question dialog leaves the dialog open and the
-  text arrives as a new prompt after you answer in its pane. Tern gives no
+- **Sends.** The roster never sends a reply to an agent in `waiting_input`:
+  probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
+  open and the text arrives as a new prompt after the dialog closes. Tern gives no
   receipt, so `sent` is confirmed only from the transcript. A timed-out
   receipt (60 s) stays `delivery not confirmed`; the roster offers no retry
   from it, and a resend is a new send of the same text with a duplicate
   warning. The probe sent to a sandbox haiku omp (the text showed as a new
   user message 513 ms after the send). The receipt and dispatch logic is
   tested with a fake agents API; it was not run against your own agents.
+- **Answers depend on omp's dialog as omp 18.15 draws it** (Tern 0.9.9,
+  2026-11-02): the node roles (`omp.editor.ask`, `omp.ask.options`, …), the
+  row keys and the `Custom answer` label of its own field. A later omp that
+  draws the dialog another way gives cards with the question and options as
+  text and `answer in its pane`, as before 0.24.0, until `lib/ask.luau`
+  follows it. Proven in a sandbox with real haiku omps, from a probe plugin and
+  then from the roster: a tap on an option, Other… with an answer typed in the
+  card, checks with Next, the review's Submit, two questions in one dialog,
+  and a pane in a background tab and in another Tern session; each answer
+  reached omp, which replied with it. Hide and Show, and back from omp's own
+  field, were proven with the probe only. omp gives an answer no receipt: the
+  card shows a check once the events went, and omp's next question (or its
+  reply) is the proof. Not tried: your own agents, a phone tap on a real
+  dialog, and a parked agent's dialog.
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, never the place in the queue. A
   kind below 0.35 shows as `unsure`.
@@ -1239,15 +1308,17 @@ brew install luau
 bash tests/run.sh
 ```
 
-`tests/run.sh` runs 21 suites: every `tests/*.test.luau` with `luau` and every
+`tests/run.sh` runs 22 suites: every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
 the progress and transcript readers, the judge's parser and `tools/judge.sh`
 (with stubbed `omp`, `security` and `curl`), the editor and the reply states,
 the window half's actions (with a fake agents API), both views (with a fake
 `tern.ui` that records nodes), the queue logic in `radar.luau`, the past
 sessions' reader and its `sh` script (on session folders in a temporary
-directory), the projects of Tern sessions and their memory, and the cache
-tones through Luau and through the bar script's `jq`.
+directory), the projects of Tern sessions and their memory, omp's ask dialog
+as the window reads it and the events that answer it (on docks captured from
+real omps, `tests/samples/surfaces.luau`), and the cache tones through Luau
+and through the bar script's `jq`.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -1265,8 +1336,12 @@ isolated configuration path. It supplies synthetic agents, past sessions
 (titles and ages behind paths nothing opens) and Tern sessions (two of them
 projects with no agent: orbit-maps with past sessions, kiln-tools without) to
 the normal renderer and stubs every verb: a reply, interrupt, close, start,
-resume or restart only changes the fixture, never a real agent. It never
-launches real omp, never reads a session folder and never writes the export.
+resume or restart only changes the fixture, never a real agent. An agent that
+waits on an omp `ask` dialog has a dock as omp 18.15 draws it, which the
+window reads as it reads a real one, and a stubbed event answers it as omp
+does (the baseline's SHIP: one question; busy6's: two questions, the second
+multi-select; perf: one option over the limit). It never launches real omp,
+never reads a session folder and never writes the export.
 
 `prototype/run scenario NAME` switches the open sandbox to a scenario
 (each is also the palette command `fixture-NAME`):
@@ -1315,6 +1390,10 @@ appear until that script runs.
 | Projects, the older sessions of a card shown (its last line's `older` button) | ![Projects, older sessions](docs/projects-older.png) |
 | Projects, a past session being resumed | ![Projects, resuming](docs/projects-resuming.png) |
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
+| A dialog's options on its card | ![Dialog](docs/dialog-card.png) |
+| A dialog's second question, multi-select, with checks | ![Dialog checks](docs/dialog-checks.png) |
+| A dialog's review before Submit | ![Dialog review](docs/dialog-review.png) |
+| An answer of your own in the card's field (omp's own field is open) | ![Dialog, your own answer](docs/dialog-own.png) |
 | Long question | ![Long question](docs/long-question.png) |
 | Three need you | ![Three](docs/busy-3.png) |
 | Six need you | ![Six](docs/busy-6.png) |
@@ -1335,6 +1414,7 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
+| Phone, a dialog's options | ![Phone, dialog](docs/phone-dialog.png) |
 | Phone, a tapped card | ![Phone, open card](docs/phone-open.png) |
 | Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
@@ -1408,8 +1488,12 @@ header is the one row.
   and Tern's region kept under it go (user, 2026-11-01). The band that stays
   under it is Tern's: the pane's 10 px inset and the iPhone's home bar
   clearance, which a plugin cannot draw into.
-- **Dialog cards** show the question and options as plain text and say
-  `answer in its pane`; a tap on the open card goes there.
+- **Dialog cards** show the question with its options as 40 px rows: a tap
+  answers (or checks), and the button sends the checks or the review across
+  the card. **Other…** opens the card with its field in focus, and a tap on
+  the field brings up the keyboard. A dialog the roster cannot read in the
+  pane shows its question and options as text and says `answer in its pane`;
+  a tap on the open card goes there.
 
 **On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
 is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:

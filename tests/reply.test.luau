@@ -112,6 +112,23 @@ do
 	check("a blank prompt sends nothing", Reply.action(ui, Reply.draft(ui, agent(7), 1000), 3, 2004, "  ") == nil)
 end
 
+-- An answer of your own to a dialog: the typed text goes as act `answer`
+-- with the question and step the card showed; `done` clears the field.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5), 1000)
+	typed(draft, "after the merge")
+	local action = Reply.action(ui, draft, 3, 2000, nil, { question = "Push it?", step = "custom" })
+	check(
+		"an answer of your own is an answer act with its question and step",
+		action ~= nil and action.act == "answer" and action.payload.text == "after the merge" and action.payload.question == "Push it?" and action.payload.step == "custom" and action.payload.draft == action.id
+	)
+	Reply.on_ack(draft, { status = "done", gen = "g1", at = 2001 })
+	check("a done answer clears the field", Reply.text(draft) == "" and draft.state == "sent")
+	local plain = Reply.action(ui, Reply.draft(ui, agent(6), 1000), 3, 2002, "yes")
+	check("a send stays a send", plain ~= nil and plain.act == "send" and plain.payload.question == nil)
+end
+
 -- Moves and edits keep the text.
 do
 	local ui = new_ui()

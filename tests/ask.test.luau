@@ -1,0 +1,226 @@
+--!strict
+-- Run with: luau tests/ask.test.luau
+-- lib/ask.luau on dock surfaces of real omp 18.15 ask dialogs
+-- (tests/samples/surfaces.luau): what a card shows, and the events that answer
+-- each step.
+local Ask = require("../lib/ask")
+local C = require("../lib/contracts")
+local json = require("./helpers/json")
+local samples = require("./samples/surfaces")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function read(name: string): Ask.Read?
+	return Ask.read(json.decode((samples :: any)[name]))
+end
+
+local function must(name: string): Ask.Read
+	local found = read(name)
+	assert(found ~= nil, "no dialog in " .. name)
+	return found
+end
+
+-- Events as one comparable line each: "select <list> <item>", "action <id> <act>",
+-- "edit <id> <from>-<to>/<len> <cursor> <text>".
+local function show(events: { Ask.Event }?): string
+	if events == nil then
+		return "nil"
+	end
+	local out: { string } = {}
+	for _, ev in events do
+		if ev.ev == "select" then
+			table.insert(out, string.format("select %s %s", ev.id, ev.item))
+		elseif ev.ev == "action" then
+			table.insert(out, string.format("action %s %s", ev.id, ev.act))
+		elseif ev.ev == "edit" then
+			table.insert(out, string.format("edit %s %d-%d/%d %d %s", ev.id, ev.from, ev.to, ev.len, ev.cursor, ev.text))
+		else
+			table.insert(out, "? " .. tostring(ev.ev))
+		end
+	end
+	return table.concat(out, " | ")
+end
+
+local function plan(found: Ask.Read, payload: { [string]: any }): (string, string?)
+	local events, why = Ask.plan(found, payload)
+	return show(events), why
+end
+
+-- One question, one answer: the shape of the user's own dialogs.
+do
+	local single = must("single")
+	check("a single question is a question step", single.step == "question" and not single.multi and single.list == "20.q0")
+	check("its question is the question's text", single.question == "How much of the parser should the rewrite cover?")
+	local dialog = Ask.dialog(single)
+	local live = dialog.live :: C.Live
+	check(
+		"the card gets the options in order, the recommended one and Other…",
+		table.concat(dialog.options, "|") == "Own crate, publish later|Public crate now (B)|Drop-in package (C)|Narrow, as planned (A)"
+			and live.recommended == 4
+			and live.other
+			and #live.picked == 4,
+		table.concat(dialog.options, "|")
+	)
+	check("one question shows no place, and a tap answers it (no button)", live.at == nil and live.of == nil and live.submit == nil and not live.multi)
+
+	local base = { question = dialog.question, step = "question" }
+	local function with(extra: { [string]: any }): { [string]: any }
+		local out = table.clone(base)
+		for k, v in extra do
+			out[k] = v
+		end
+		return out
+	end
+	local events = plan(single, with({ pick = 2, label = "Public crate now (B)" }))
+	check("a pick selects that option in the list", events == "select 20.q0 20.q0/option:1", events)
+	local _, why = plan(single, with({ pick = 2, label = "Drop-in package (C)" }))
+	check("a pick whose label moved is refused", why == "the options changed", why)
+	_, why = plan(single, with({ pick = 9, label = "x" }))
+	check("a pick of an option the list lacks is refused", why == "the options changed", why)
+	events = plan(single, with({ pick = "other" }))
+	check("Other… selects the dialog's own row", events == "select 20.q0 20.q0/other", events)
+	_, why = plan(single, { question = "Another question?", step = "question", pick = 1, label = "Own crate, publish later" })
+	check("another question is refused", why == "the question changed", why)
+	_, why = plan(single, with({ picks = { 1 }, count = 4 }))
+	check("checks on a single-select question are refused", why == "the question takes one answer", why)
+	_, why = plan(single, with({ text = "mine" }))
+	check("own text while omp's field is closed is refused", why == "omp's own field is not open", why)
+	_, why = plan(single, with({ submit = true }))
+	check("a submit outside the review is refused", why == "nothing to submit", why)
+	_, why = plan(single, with({}))
+	check("a payload that chooses nothing is refused", why == "nothing to answer", why)
+end
+
+-- Two questions: a single-select one, then a multi-select one, then the review.
+do
+	local q0 = must("multi_q0")
+	local dialog = Ask.dialog(q0)
+	local live = dialog.live :: C.Live
+	check("the first of two questions knows its place and name", live.at == 1 and live.of == 2 and live.tab == "route", tostring(live.tab))
+	check("a single-select question among several still answers on a tap", live.submit == nil and not live.multi and live.recommended == 1)
+
+	local q1 = must("multi_q1")
+	local d1 = Ask.dialog(q1)
+	local l1 = d1.live :: C.Live
+	check("the second question is a multi-select one with Next", l1.multi and l1.submit == "Next" and l1.at == 2 and l1.of == 2 and l1.tab == "extras")
+	check("its tab names lose the answered mark", table.concat(q1.tabs, ",") == "route,extras", table.concat(q1.tabs, ","))
+	check("nothing is checked yet", not l1.picked[1] and not l1.picked[2] and not l1.picked[3])
+	local base = { question = d1.question, step = "question" }
+	local events = plan(q1, { question = base.question, step = base.step, picks = { 1, 3 }, count = 3 })
+	check(
+		"checks toggle the options that differ, then the button",
+		events == "select 1p.q1 1p.q1/option:0 | select 1p.q1 1p.q1/option:2 | action 1p.actions/submit submit",
+		events
+	)
+	events = plan(q1, { question = base.question, step = base.step, picks = {}, count = 3 })
+	check("no checks only press the button", events == "action 1p.actions/submit submit", events)
+	local _, why = plan(q1, { question = base.question, step = base.step, picks = { 1 }, count = 4 })
+	check("checks made on another count of options are refused", why == "the options changed", why)
+	_, why = plan(q1, { question = base.question, step = base.step, pick = 1, label = "Keys" })
+	check("a single pick on a multi-select question is refused", why == "check the answers, then send them", why)
+
+	local answered = must("multi_q0_answered")
+	local la = Ask.dialog(answered).live :: C.Live
+	check("an answer of your own already given shows as the question's own", la.own == "“Tap it from the card ✓”" and not la.picked[1] and not la.picked[2], tostring(la.own))
+
+	local review = must("review")
+	local dr = Ask.dialog(review)
+	local lr = dr.live :: C.Live
+	check("the review is its own step, named by its questions", review.step == "review" and dr.question == "route · extras", dr.question)
+	check(
+		"the review lists the answers and its line",
+		lr.answers ~= nil and #lr.answers == 2 and lr.answers[1].k == "route" and lr.answers[1].v == "“Tap it from the card ✓”" and lr.answers[2].v == "Keys, Docs" and lr.notice == "All answered · Submit sends them" and lr.submit == "Submit"
+	)
+	events = plan(review, { question = dr.question, step = "review", submit = true })
+	check("the review's submit presses Submit", events == "action 1p.actions/submit submit", events)
+	_, why = plan(review, { question = d1.question, step = "question", picks = {}, count = 3 })
+	check("an answer to a question the review replaced is refused", why == "the question changed", why)
+end
+
+-- omp's own field for an answer of your own.
+do
+	local custom = must("custom")
+	check("an open field is the custom step with the question", custom.step == "custom" and custom.question == "How should the radar answer a dialog? Explain in one line." and custom.field == "1r.input" and custom.text == "")
+	local dialog = Ask.dialog(custom)
+	check("the card gets the field's text", (dialog.live :: C.Live).text == "")
+	local q0 = Ask.dialog(must("multi_q0"))
+	local events = plan(custom, { question = q0.question, step = "question", text = "Tap it ✓" })
+	check(
+		"text the card took as the question step goes into the field, then Submit",
+		events == "edit 1r.input 0-0/0 8 Tap it ✓ | action 1q.actions/submit submit",
+		events
+	)
+	events = plan(custom, { question = q0.question, step = "custom", back = true })
+	check("back closes the field", events == "action 1q.actions/cancel cancel", events)
+	local _, why = plan(custom, { question = q0.question, step = "custom", text = "  \n" })
+	check("blank text is refused", why == "nothing to send", why)
+	_, why = plan(custom, { question = q0.question, step = "question", pick = 1, label = "Direct tap" })
+	check("a pick while the field is open is refused", why == "omp's own field is open", why)
+
+	-- The field holding text already: the edit replaces all of it.
+	local typed = table.clone(custom)
+	typed.text = "a😀b"
+	events = plan(typed, { question = q0.question, step = "custom", text = "x" })
+	check("an edit replaces the field's text, counted in UTF-16", events == "edit 1r.input 0-4/4 1 x | action 1q.actions/submit submit", events)
+
+	-- The same field for a note on an answer is not an ask's own answer.
+	local raw = json.decode(samples.custom)
+	local function rename(node: any)
+		if type(node) ~= "table" then
+			return
+		end
+		if type(node.p) == "table" and node.p.role == "omp.hook-editor.eyebrow" then
+			node.p.spans = { { t = "Note for Direct tap" } }
+		end
+		for _, kid in (if type(node.c) == "table" then node.c else {}) :: { any } do
+			rename(kid)
+		end
+	end
+	rename(raw.main)
+	check("a note's field is no dialog", Ask.read(raw) == nil)
+end
+
+-- Hide in the pane.
+do
+	local hidden = must("hidden")
+	check("a hidden dialog keeps its question", hidden.step == "hidden" and hidden.question == "Pick snacks", hidden.question)
+	local dialog = Ask.dialog(hidden)
+	local events = plan(hidden, { question = dialog.question, step = "hidden", show = true })
+	check("show brings it back", events == "action 1i.actions/show show", events)
+	local _, why = plan(hidden, { question = dialog.question, step = "hidden", pick = 1, label = "Chips" })
+	check("a pick on a hidden dialog is refused", why == "the question is hidden in its pane", why)
+	_, why = plan(must("single"), { question = Ask.dialog(must("single")).question, step = "question", show = true })
+	check("show on a dialog in view is refused", why == "the question is not hidden", why)
+end
+
+-- No dialog, and where to look.
+do
+	check("an idle omp's dock has no dialog", read("idle") == nil)
+	local whole = read("full")
+	check("a whole surface read finds the dialog in the dock", whole ~= nil and whole.step == "question" and whole.list == "20.q0")
+	check("anything else reads as none", Ask.read(nil) == nil and Ask.read("x") == nil and Ask.read({}) == nil)
+	-- A dock deeper than the budget is not walked to its end.
+	local deep: any = { id = "dock", k = "col", c = {} }
+	local at = deep
+	for i = 1, Ask.MAX_NODES + 5 do
+		local kid = { id = tostring(i), k = "col", c = {} }
+		at.c = { kid }
+		at = kid
+	end
+	at.c = { json.decode(samples.single).main }
+	check("the walk stops at its budget", Ask.read({ main = deep }) == nil)
+	check("UTF-16 lengths count astral characters twice", Ask.utf16_len("a😀") == 3 and Ask.utf16_len("✓") == 1 and Ask.utf16_len("") == 0)
+end
+
+if failures > 0 then
+	error(string.format("%d check(s) failed", failures))
+end
+print("all checks passed")

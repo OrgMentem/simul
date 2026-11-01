@@ -53,7 +53,7 @@ local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?,
 		panes[tostring(pane)] = f
 	end
 	local turns: C.Turns? = if facts ~= nil then { schema = C.SCHEMA, at = now, panes = panes } else nil
-	WModel.mark_reasons(agents, turns)
+	WModel.mark_reasons(agents, turns, if extra ~= nil then extra.dialogs else nil)
 	local input: WModel.Input = {
 		window = "main",
 		gen = "g1",
@@ -182,6 +182,29 @@ do
 	check("a finished turn with no turns at all is finished", reason_of(build({ finished(1, NOW - 100) }), 1).kind == "finished")
 end
 
+-- A dialog read from the pane beats the transcript's, and makes a dialog on its own.
+do
+	local live: C.Dialog = {
+		question = "Live?",
+		options = { "a", "b" },
+		live = { step = "question", multi = false, picked = { false, false }, other = true },
+	}
+	local both = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Old?", options = { "x" } } }) }, { dialogs = { [1] = live } })
+	local row = find(both, 1)
+	check("the pane's dialog beats the transcript's", row.dialog ~= nil and row.dialog.question == "Live?" and row.dialog.live ~= nil)
+	local alone = build({ mk(1, "waiting_input", NOW - 100) }, nil, { dialogs = { [1] = live } })
+	local reason = find(alone, 1).reason
+	check("a pane's dialog alone gives the reason dialog", reason ~= nil and reason.kind == "dialog")
+	local done = build({ finished(1, NOW - 100) }, nil, { dialogs = { [1] = live } })
+	check("an agent that no longer waits shows no dialog", find(done, 1).dialog == nil)
+	local checked: C.Dialog = { question = "Live?", options = { "a", "b" }, live = { step = "question", multi = false, picked = { true, false }, other = true } }
+	local review: C.Dialog = { question = "Live?", options = { "a", "b" }, live = { step = "review", multi = false, picked = {}, other = false } }
+	local key = WModel.key(alone)
+	check("the key changes with the dialog's picks", WModel.key(build({ mk(1, "waiting_input", NOW - 100) }, nil, { dialogs = { [1] = checked } })) ~= key)
+	check("the key changes with the dialog's step", WModel.key(build({ mk(1, "waiting_input", NOW - 100) }, nil, { dialogs = { [1] = review } })) ~= key)
+	check("the same dialog gives the same key", WModel.key(build({ mk(1, "waiting_input", NOW - 100) }, nil, { dialogs = { [1] = live } })) == key)
+end
+
 -- A reason belongs to the idle spell its turn began.
 do
 	local since = NOW - 1000
@@ -293,9 +316,12 @@ do
 	check("the options are cut in number and length", #dialog.options == C.LIMIT.options and length(dialog.options[1]) == 1)
 	local plain = build({ finished(1, NOW - 100) })
 	check("a short string is not changed", find(plain, 1).title == "Agent 1" and find(plain, 1).text == nil)
-	local many = { "1", "2", "3", "4", "5", "6", "7", "8" }
+	local many: { string } = {}
+	for n = 1, C.LIMIT.options + 2 do
+		table.insert(many, tostring(n))
+	end
 	local capped = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Q", options = many } }) })
-	check("the options stop at the limit", #(find(capped, 1).dialog :: C.Dialog).options == C.LIMIT.options and (find(capped, 1).dialog :: C.Dialog).options[C.LIMIT.options] == "6")
+	check("the options stop at the limit", #(find(capped, 1).dialog :: C.Dialog).options == C.LIMIT.options and (find(capped, 1).dialog :: C.Dialog).options[C.LIMIT.options] == tostring(C.LIMIT.options))
 end
 
 -- Memo: a changed message shows at once; an unchanged one gives the same text.

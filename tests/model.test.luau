@@ -199,6 +199,36 @@ do
 		)
 		check("read: a dialog keeps only its string options", a.dialog ~= nil and #a.dialog.options == 2 and a.dialog.options[2] == "no")
 	end
+	-- A dialog read from the pane keeps its live part; a broken one loses only that.
+	local live: any = clone(sample.list)
+	live.agents = {
+		{
+			pane = 22, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = {
+				question = "q", options = { "a", "b" },
+				live = { step = "question", multi = true, picked = { true, NULL }, other = true, recommended = 2, submit = "Next", at = 1, of = 2, tab = "one" },
+			},
+		},
+		{
+			pane = 23, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = { question = "q", options = { "a" }, live = { step = "elsewhere", multi = false, other = false } },
+		},
+		{
+			pane = 24, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = { question = "q", options = {}, live = { step = "review", multi = false, other = false, answers = { { k = "one", v = "a" }, { k = 5 } } } },
+		},
+	}
+	local read = Model.read(live)
+	local d22 = if read ~= nil then read.agents[1].dialog else nil
+	local l22 = if d22 ~= nil then d22.live else nil
+	check(
+		"read: a dialog keeps what its pane shows",
+		l22 ~= nil and l22.step == "question" and l22.multi and l22.picked[1] == true and l22.picked[2] == false and l22.recommended == 2 and l22.submit == "Next" and l22.at == 1 and l22.of == 2 and l22.tab == "one"
+	)
+	local d23 = if read ~= nil then read.agents[2].dialog else nil
+	check("read: an unknown step drops only the live part", d23 ~= nil and d23.live == nil and #d23.options == 1)
+	local d24 = if read ~= nil then read.agents[3].dialog else nil
+	check("read: a review keeps only whole answers", d24 ~= nil and d24.live ~= nil and d24.live.answers ~= nil and #d24.live.answers == 1)
 	local valid: any = clone(sample.list)
 	valid.agents = {
 		{

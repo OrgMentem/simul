@@ -114,19 +114,25 @@ end
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
 -- advances); nil for an empty text or a draft already sending. `text` sends a
 -- quick reply's prompt instead of the typed text, which stays in the editor.
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?): C.Action?
+-- With `answer` (the dialog's question and step as the card shows them), the
+-- typed text is an answer of your own to the agent's dialog (act `answer`).
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string }?): C.Action?
 	local sent = text or draft.buf.text
 	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text = id, "sending", nil, sent
+	local payload: { [string]: any } = { text = sent, draft = id }
+	if answer ~= nil then
+		payload.question, payload.step = answer.question, answer.step
+	end
 	return {
 		id = id,
 		gen = ui.gen,
-		act = "send",
+		act = if answer ~= nil then "answer" else "send",
 		pane = draft.pane,
 		identity = draft.identity,
-		payload = { text = sent, draft = id },
+		payload = payload,
 		at = now,
 	}
 end

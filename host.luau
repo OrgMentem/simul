@@ -607,7 +607,7 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		out.progress = { done = out.progress.done, total = out.progress.total, unavailable = out.progress.unavailable }
 	end
 	if out.dialog ~= nil and (level >= 4 or #out.dialog.options == 0) then
-		out.dialog = { question = out.dialog.question, options = tern.json.array({}) }
+		out.dialog = { question = out.dialog.question, options = tern.json.array({}) :: { string } }
 	end
 	if level >= 5 and out.reason ~= nil then
 		local reason = table.clone(out.reason)

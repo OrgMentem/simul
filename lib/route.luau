@@ -3,10 +3,11 @@
 -- the keys sheet all ask it, so the KEYS table's `when` decides everything.
 --
 -- Input order (plan 3.9): the open sheet, then the focused editor, then the ⌥
--- quick-reply chords, then the current view. `Route.key` returns the command
--- the block runs, or nil when the key is not the block's: the block's `key`
--- hook then returns false, so the chord goes back to Tern. A plain key that a
--- sheet or an editor owns but does nothing with is `none` (consumed).
+-- chords (quick replies, a dialog's options and button), then the current view.
+-- `Route.key` returns the command the block runs, or nil when the key is not
+-- the block's: the block's `key` hook then returns false, so the chord goes
+-- back to Tern. A plain key that a sheet or an editor owns but does nothing
+-- with is `none` (consumed).
 
 local C = require("./contracts")
 local Keys = require("./keys")
@@ -59,6 +60,7 @@ export type State = {
 	field: string?,
 	editing: boolean,
 	new_line: boolean, -- the editor is a new agent's first-message input (no quick replies)
+	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
 	card: boolean, -- an agent is selected
 	open: boolean, -- a card is open
 	needs: boolean,
@@ -69,6 +71,14 @@ export type State = {
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
 	past: boolean, -- the projects cursor is on a past session's line
 	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
+	-- The dialog of the selected agent's pane (Model.live), with no answer to
+	-- it on its way: its options take ⌥1..⌥8 (`dialog`), its button ⌥⏎ (a
+	-- multi-select question or the review: `dialog_go`; a hidden question:
+	-- `dialog_hidden`), and ⇥ an answer of your own (`dialog_other`).
+	dialog: boolean,
+	dialog_go: boolean,
+	dialog_hidden: boolean,
+	dialog_other: boolean,
 }
 
 local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true }
@@ -76,9 +86,9 @@ local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart
 -- Draft states in which a send is on its way (lib/reply.luau).
 local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
--- ⌥1..⌥4 type these characters on a Mac layout when Tern sends them as text
--- (the same table as lib/reply.luau, which keeps its copy private).
-local OPTION_DIGIT: { [string]: number } = { ["¡"] = 1, ["™"] = 2, ["£"] = 3, ["¢"] = 4 }
+-- ⌥1..⌥8 type these characters on a Mac layout when Tern sends them as text
+-- (lib/reply.luau keeps a private copy of the first four for the editor).
+local OPTION_DIGIT: { [string]: number } = { ["¡"] = 1, ["™"] = 2, ["£"] = 3, ["¢"] = 4, ["∞"] = 5, ["§"] = 6, ["¶"] = 7, ["•"] = 8 }
 
 -- What the editor itself does with a chord (lib/textedit.luau): every other
 -- ⌘, ⌥ or ⌃ chord is not the editor's and goes back to Tern.
@@ -211,9 +221,10 @@ function Route.state(ctx: C.ViewCtx): State
 	local agent = Route.selected(ctx)
 	local open = C.open_pane(ui)
 	-- An editor takes keys only while it is rendered: its agent takes a reply
-	-- and its card is open in the view on screen.
+	-- (or an answer of your own to its dialog) and its card is open in the
+	-- view on screen.
 	local edited = find(ctx.list, ui.editing)
-	local replying = ui.editing ~= nil and edited ~= nil and Model.can_send(edited) and open == ui.editing
+	local replying = ui.editing ~= nil and edited ~= nil and Model.takes_text(ui, edited) and open == ui.editing
 	-- The first-message input of a new agent's line (the projects view's plus).
 	local new = if ui.editing_new ~= nil and ui.starts ~= nil and ui.view == "projects" then ui.starts[ui.editing_new] else nil
 	local editing = replying or new ~= nil
@@ -226,6 +237,15 @@ function Route.state(ctx: C.ViewCtx): State
 	local projects = ui.view == "projects"
 	local cwd = if projects then Route.cursor_cwd(ctx) else nil
 	local sessions = if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil
+	-- The selected agent's dialog, while no answer to it is on its way.
+	local live: C.Live? = nil
+	if verbs ~= nil then
+		local _, found = Model.live(verbs)
+		if found ~= nil and Model.answering(ui, verbs) == nil then
+			live = found
+		end
+	end
+	local step = if live ~= nil then live.step else nil
 	return {
 		view = ui.view,
 		sheet = if sheet ~= nil then sheet.kind else nil,
@@ -233,6 +253,7 @@ function Route.state(ctx: C.ViewCtx): State
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		editing = editing,
 		new_line = new ~= nil,
+		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
 		card = agent ~= nil,
 		open = open ~= nil,
 		needs = verbs ~= nil and verbs.lane == "needs",
@@ -243,6 +264,10 @@ function Route.state(ctx: C.ViewCtx): State
 		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
+		dialog = step == "question",
+		dialog_go = (step == "question" and live ~= nil and live.multi) or step == "review",
+		dialog_hidden = step == "hidden",
+		dialog_other = (step == "question" and live ~= nil and live.other) or step == "custom",
 	}
 end
 
@@ -257,7 +282,7 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "open" then
 		return state.open
 	elseif when == "reply" then
-		return not state.new_line
+		return not state.new_line and not state.answer_line
 	elseif when == "needs" then
 		return state.needs
 	elseif when == "can-send" then
@@ -274,6 +299,14 @@ function Route.holds(state: State, when: string?): boolean
 		return state.past
 	elseif when == "older" then
 		return state.older
+	elseif when == "dialog" then
+		return state.dialog
+	elseif when == "dialog-go" then
+		return state.dialog_go
+	elseif when == "dialog-hidden" then
+		return state.dialog_hidden
+	elseif when == "dialog-other" then
+		return state.dialog_other
 	end
 	local kind = string.match(when, "^sheet:(.+)$")
 	if kind == nil or state.sheet == nil then
@@ -347,19 +380,24 @@ local function is_escape(key: any): boolean
 	return plain(key) and (key.name == "escape" or key.name == "esc")
 end
 
--- The quick reply a key asks for (⌥1..⌥4), or nil.
-local function quick_number(key: any): number?
+-- The number a ⌥digit key asks for (⌥1..⌥`max`), or nil.
+local function option_number(key: any, max: number): number?
 	local text = key.text
+	local n: number? = nil
 	if type(text) == "string" and OPTION_DIGIT[text] ~= nil then
-		return OPTION_DIGIT[text]
+		n = OPTION_DIGIT[text]
+	elseif key.alt == true and key.meta ~= true and key.ctrl ~= true then
+		n = tonumber(key.name)
 	end
-	if key.alt == true and key.meta ~= true and key.ctrl ~= true then
-		local n = tonumber(key.name)
-		if n ~= nil and n >= 1 and n <= C.LIMIT.quick and n == math.floor(n) then
-			return n
-		end
+	if n ~= nil and n >= 1 and n <= max and n == math.floor(n) then
+		return n
 	end
 	return nil
+end
+
+-- The quick reply a key asks for (⌥1..⌥4), or nil.
+local function quick_number(key: any): number?
+	return option_number(key, C.LIMIT.quick)
 end
 
 -- Whether a text field takes the key (typing, moving, deleting, pasting, and
@@ -505,7 +543,12 @@ local function view_key(state: State, key: any): Command?
 		return { act = "step-lane", n = 1 }
 	-- The verbs of a card work in both views, on the card that is open.
 	elseif name == "tab" then
-		act = "reply"
+		-- A dialog's card takes an answer of your own; any other a reply.
+		if state.dialog_other then
+			act = "answer-other"
+		else
+			act = "reply"
+		end
 	elseif k == "x" then
 		act = "dismiss"
 	elseif k == "b" then
@@ -536,10 +579,22 @@ function Route.key(state: State, key: any): Command?
 	if state.editing then
 		return editor_key(state, key)
 	end
-	local n = quick_number(key)
+	-- ⌥1..⌥4 send a quick reply to an agent that takes one; ⌥1..⌥8 answer the
+	-- dialog of one that asks (a check on a multi-select question).
+	local n = option_number(key, C.LIMIT.options)
 	if n ~= nil then
-		if Route.holds(state, "can-send") then
+		if n <= C.LIMIT.quick and Route.holds(state, "can-send") then
 			return { act = "quick", n = n }
+		elseif Route.holds(state, "dialog") then
+			return { act = "answer", n = n }
+		end
+		return nil
+	end
+	-- ⌥⏎ presses the dialog's button: the checks or the review go, a hidden
+	-- question shows.
+	if key.name == "enter" and key.alt == true and key.meta ~= true and key.ctrl ~= true then
+		if Route.holds(state, "dialog-go") or Route.holds(state, "dialog-hidden") then
+			return { act = "answer-go" }
 		end
 		return nil
 	end

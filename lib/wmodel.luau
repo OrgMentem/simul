@@ -29,6 +29,10 @@ export type Input = {
 	-- The projects of this window's Tern sessions (lib/places.luau); the list
 	-- keeps those that no agent's project names.
 	places: { C.Place }?,
+	-- The ask dialogs open in the panes of agents that wait for input, as the
+	-- poll read them (lib/ask.luau `Ask.dialog`), by pane: a card answers them.
+	-- A pane without one shows the transcript's dialog, if any.
+	dialogs: { [number]: C.Dialog }?,
 }
 
 local LIMIT = C.LIMIT
@@ -190,13 +194,13 @@ local function open_todos(facts: C.TurnFacts?): number?
 end
 
 -- Why a needs-you agent needs the user. The first that applies: it waits for
--- input (a dialog when the transcript shows an open question), its turn
--- failed, it handed work to a partner that never took it, the judged reason of
--- this idle spell's turn, else a plain finished turn. A turn written long
--- before the spell began is an older turn's, and its reason does not apply.
-local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?): C.Reason
+-- input (a dialog when the pane or the transcript shows an open question),
+-- its turn failed, it handed work to a partner that never took it, the judged
+-- reason of this idle spell's turn, else a plain finished turn. A turn written
+-- long before the spell began is an older turn's, and its reason does not apply.
+local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
 	if agent.state == "waiting_input" then
-		local asked = facts ~= nil and facts.dialog ~= nil
+		local asked = live ~= nil or (facts ~= nil and facts.dialog ~= nil)
 		return { kind = if asked then "dialog" else "waiting", source = "signal" }
 	end
 	local open = open_todos(facts)
@@ -223,12 +227,12 @@ end
 -- Marks each agent that needs the user with the reason kind its card shows
 -- (`agent.reason_kind`), so `radar.attention` can order the agents whose cache
 -- does not decide. Runs on every poll, after `radar.pairs`.
-function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?)
+function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?, dialogs: { [number]: C.Dialog }?)
 	local panes = if turns ~= nil then turns.panes else nil
 	for _, agent in agents do
 		if radar.needs_you(agent) then
 			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
-			agent.reason_kind = reason_of(agent, facts, nil).kind
+			agent.reason_kind = reason_of(agent, facts, nil, if dialogs ~= nil then dialogs[agent.pane] else nil).kind
 		else
 			agent.reason_kind = nil
 		end
@@ -378,11 +382,13 @@ function WModel.build(input: Input): C.List
 			dismissed = agent.dismissed == true,
 			alert = agent.alert,
 		}
+		-- The dialog the pane shows now beats the transcript's: the card answers it.
+		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
 		if lane == "needs" then
-			row.reason = reason_of(agent, facts, d.need)
+			row.reason = reason_of(agent, facts, d.need, live)
 		end
 		if agent.state == "waiting_input" then
-			row.dialog = d.dialog
+			row.dialog = live or d.dialog
 		end
 		local context = agent.context
 		if context ~= nil then
@@ -501,7 +507,26 @@ function WModel.key(list: C.List): string
 		local dialog = agent.dialog
 		if dialog ~= nil then
 			table.insert(parts, dialog.question .. "\1" .. table.concat(dialog.options, "\1"))
+			local live = dialog.live
+			if live ~= nil then
+				local picked: { string } = {}
+				for i, on in live.picked do
+					picked[i] = if on then "1" else "0"
+				end
+				local answers: { string } = {}
+				for _, row in live.answers or {} do
+					table.insert(answers, row.k .. "\2" .. row.v)
+				end
+				table.insert(parts, table.concat({
+					live.step, field(live.multi), table.concat(picked), field(live.recommended), field(live.other), field(live.own),
+					field(live.at), field(live.of), field(live.tab), field(live.submit), field(live.notice), table.concat(answers, "\3"),
+					field(live.text), field(live.more),
+				}, "\1"))
+			else
+				table.insert(parts, "")
+			end
 		else
+			table.insert(parts, "")
 			table.insert(parts, "")
 		end
 		local cached = agent.cache

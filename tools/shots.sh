@@ -7,10 +7,13 @@
 # shows a card's older sessions, and the last steps open a line in place, type
 # a new agent's first message after the plus, send it and resume a past session
 # (projects-open, projects-new-agent, projects-starting, projects-resuming and
-# the phone-projects-* shots). The header is one row (view tabs and the
-# settings icon); the phone's lane tabs are its second row, and in the 874 x 402
-# shots they sit in the one row. The names are the ones README.md references
-# under docs/.
+# the phone-projects-* shots). The dialog-* shots answer an agent's ask dialog
+# on its card (the fixture's dock, answered by its stub): busy6's two
+# questions (the second multi-select, then the review) and the baseline's
+# Other… with an answer typed in the card. The header is one row (view tabs
+# and the settings icon); the phone's lane tabs are its second row, and in the
+# 874 x 402 shots they sit in the one row. The names are the ones README.md
+# references under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
 set -euo pipefail
@@ -100,6 +103,37 @@ shot no-question
 scenario otherwindow
 shot other-window
 
+# --- A dialog answered on its card (1728 x 1050, dark) ---------------------------
+# busy6's SHIP asks two questions, the second multi-select. Answers change only
+# the fixture, and a scenario switch forgets them. The digit chords come as the
+# characters the right Option key types (Tern takes ⌥1–⌥9 for its tabs).
+scenario busy6
+t key 1
+t click '.ar-card.is-needs.is-dialog .ar-card-main'
+shot dialog-card
+# ⌥2 answers the first question; the second, a multi-select one, shows.
+t type '™'
+sleep 2
+# ⌥1 and ⌥3 check two rows; nothing goes until the button.
+t type '¡£'
+shot dialog-checks
+# ⌥⏎ presses next: the review lists the answers before Submit.
+t ctl key Alt+Enter >/dev/null
+shot dialog-review
+# The baseline's SHIP: Other… opens omp's field and the card's own field.
+scenario baseline
+t key 1
+t click '.ar-card.is-needs.is-dialog .ar-card-main'
+sleep 1.5
+t click '.ar-card.is-dialog .ar-ask-opt.is-other'
+sleep 1.5
+t type 'after the release notes are merged'
+shot dialog-own
+# The draft goes, so no later shot shows it.
+t key cmd+a
+t key backspace
+t key escape
+
 # --- 1000 x 800: two stacks ------------------------------------------------------
 scenario baseline
 t size 1000 800
@@ -136,6 +170,11 @@ t size 390 844
 # A tap on the second card: the first shows its header alone above it.
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-second
+# busy6's dialog card: its first question's options as 40 px rows.
+scenario busy6
+t click '.ar-card.is-needs.is-dialog .ar-card-main'
+shot phone-dialog
+scenario baseline
 t click '.ar-tab.is-working'
 shot phone-working
 t key 2

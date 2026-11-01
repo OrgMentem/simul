@@ -33,6 +33,8 @@ local function make(over)
 		open_in_projects = over.open_in_projects,
 		editing_new = over.editing_new,
 		starts = over.starts or {},
+		answers = over.answers,
+		checks = over.checks,
 		gen = "g1",
 		counter = 1,
 	}
@@ -130,6 +132,69 @@ do
 	check("⌥1 sends a quick reply on a card open in place in the projects view", act_of(route(make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true }), { name = "1", alt = true })) == "quick")
 	check("⌥1 in the projects view goes back to Tern when the agents view opened the card", route(make({ view = "projects", cursor = { projects = 101 }, open = 101 }), { name = "1", alt = true }) == nil)
 	check("⌥5 is not a quick reply", route(make(), { name = "5", alt = true }) == nil)
+end
+
+-- A dialog read from the selected agent's pane: ⌥1..⌥8 answer, ⌥⏎ sends, ⇥ your own ---
+do
+	local function copy(value)
+		if type(value) ~= "table" then
+			return value
+		end
+		local out = {}
+		for k, v in value do
+			out[k] = copy(v)
+		end
+		return out
+	end
+	local function with_live(live)
+		local list = copy(sample.list)
+		for _, agent in list.agents do
+			if agent.pane == 102 then
+				agent.dialog = { question = "Push tag v2.4.0 to origin?", options = { "Push it now", "Not yet" }, live = live }
+			end
+		end
+		return list
+	end
+	local single = with_live({ step = "question", multi = false, picked = { false, false }, other = true })
+	local multi = with_live({ step = "question", multi = true, picked = { false, false }, other = true, submit = "Next" })
+	local review = with_live({ step = "review", multi = false, picked = {}, other = false, submit = "Submit" })
+	local hidden = with_live({ step = "hidden", multi = false, picked = {}, other = false })
+	local custom = with_live({ step = "custom", multi = false, picked = {}, other = false, text = "" })
+	local on = { cursor = { needs = 102 } }
+	local function at(list, extra)
+		local over = { list = list, cursor = { needs = 102 } }
+		for k, v in extra or {} do
+			over[k] = v
+		end
+		return make(over)
+	end
+	local two = route(at(single), { name = "2", alt = true })
+	check("⌥2 answers a dialog's second option", act_of(two) == "answer" and two.n == 2)
+	local five = route(at(single), { name = "5", text = "∞" })
+	check("⌥5 types ∞ and answers the fifth option", act_of(five) == "answer" and five.n == 5)
+	check("⌥9 is no option", route(at(single), { name = "9", alt = true }) == nil)
+	check("a transcript's dialog takes no ⌥ answer", route(make(on), { name = "1", alt = true }) == nil)
+	check("⌥1 checks on a multi-select question too", act_of(route(at(multi), { name = "1", alt = true })) == "answer")
+	check("⌥⏎ sends the checks", act_of(route(at(multi), { name = "enter", alt = true })) == "answer-go")
+	check("⌥⏎ submits the review", act_of(route(at(review), { name = "enter", alt = true })) == "answer-go")
+	check("⌥⏎ shows a hidden question", act_of(route(at(hidden), { name = "enter", alt = true })) == "answer-go")
+	check("⌥⏎ on a single-select question goes back to Tern", route(at(single), { name = "enter", alt = true }) == nil)
+	check("⇥ asks for your own answer", act_of(route(at(single), { name = "tab" })) == "answer-other" and act_of(route(at(custom), { name = "tab" })) == "answer-other")
+	check("⌥ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", alt = true }) == nil)
+	-- The field for your own answer is an editor without quick replies.
+	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
+	local state = Route.state(typing)
+	check("your own answer's field takes the keys", state.editing and state.answer_line and act_of(Route.key(state, { name = "enter", meta = true })) == "send")
+	local acts = {}
+	for _, row in Route.rows(state) do
+		acts[row.label] = true
+	end
+	check("its dock lists no quick replies", acts["send a quick reply; the draft stays"] == nil and acts["send"] == true)
+	local dock = {}
+	for _, row in Route.rows(Route.state(at(single))) do
+		dock[row.label] = true
+	end
+	check("a dialog card's dock lists its keys", dock["answer with that option"] == true and dock["your own answer"] == true and dock["send the answers"] == nil)
 end
 
 -- x, b, i, X, r, n and esc follow `when` ---------------------------------------------------
@@ -458,6 +523,7 @@ do
 			local full = {
 				view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true, past = true, older = true,
+				dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true,
 			}
 			if Route.holds(full, row.when) then
 				seen = true

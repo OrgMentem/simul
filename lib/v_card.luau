@@ -4,24 +4,27 @@
 --
 -- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
 -- are keyed `cache` (a needs-you card's cache line, its top edge), `main` (the
--- header), `body` (the open card's text, its height clamped in CSS so it
--- scrolls on its own), `ctx` (the open card's context line), `quick` and
--- `reply` > `editor`. `main` and `body` are the card's tap area (act
--- `card=<pane>`): a tap on an inactive card opens it, a tap on the open one
--- (or a double tap) jumps to the agent; the buttons inside keep their own acts.
--- The title is the omp session title as omp names it. Only the open card
--- shows the context line, between its content and its answer area (user,
--- 2026-11-01). The form follows `agent.lane`:
+-- header), `ask` (a dialog's rows and buttons), `body` (the open card's text,
+-- its height clamped in CSS so it scrolls on its own), `ctx` (the open card's
+-- context line), `quick` and `reply` > `editor`. `main` and `body` are the
+-- card's tap area (act `card=<pane>`): a tap on an inactive card opens it, a
+-- tap on the open one (or a double tap) jumps to the agent; the buttons inside
+-- keep their own acts. The title is the omp session title as omp names it.
+-- Only the open card shows the context line, between its content and its
+-- answer area (user, 2026-11-01). The form follows `agent.lane`:
 --   needs   the cache line as the top edge while the cache is warm, the title
 --           and the dismiss icon (top right), the reason (U.reason, the
 --           warning glyph), the project, the age, the need sentence or the
---           last message (with neither, the current to-do). A dialog shows
---           its question and options as plain text and `answer in its pane`:
---           the roster never sends to it. Open (full form,
+--           last message (with neither, the current to-do). A dialog read
+--           from the agent's pane shows its question and answers it from the
+--           card (see "The dialog" below); one known only from the
+--           transcript shows its question and options as text and `answer in
+--           its pane`. Open (full form,
 --           `ctx.ui.open == agent.pane`; the projects view draws it in place
 --           of the agent's line): the whole message as Markdown from
 --           `ctx.detail`, the context line, then the quick replies and the
---           reply editor when Model.can_send.
+--           reply editor when Model.can_send (a dialog's field for an answer
+--           of your own when Model.answer_field).
 --   working the spinner, the title, stop and close (top right), project, the
 --           time, the current step, the meter with `phase i of n ·
 --           done/total`. A loop holder names its partner and the handoffs;
@@ -242,7 +245,28 @@ local function body_area(agent: C.Agent, kids: { any }): any
 	return tap_area("div", agent, "body", "ar-card-body", kids)
 end
 
--- The open card's text ---------------------------------------------------------
+-- The dialog -------------------------------------------------------------------
+--
+-- A needs-you card of an agent that waits on a dialog. A dialog read from its
+-- pane (`dialog.live`, lib/ask.luau) shows what its step needs, and the card
+-- answers it: the question, then
+--   question  the options as rows: a tap answers a single-select question at
+--             once, as omp's own dialog does (`answer=<pane>:<n>`); on a
+--             multi-select one it checks the row (`answer-check`) and the
+--             button sends the checks (`answer-go`). Other… (`answer-other`)
+--             opens omp's own field and the open card's field for an answer
+--             of your own. With several questions the question's place and
+--             name come first; options the list left out are counted.
+--   custom    omp's own field is open: the open card's field sends your
+--             answer (a closed card offers it), and back returns to the
+--             options (`answer-back`).
+--   review    the answers and Submit (`answer-go`).
+--   hidden    the question, `hidden in its pane`, and Show (`answer-go`).
+-- An answer on its way (Model.answering) marks the row or button it chose and
+-- leaves the others inert until the list shows the next question or step. The
+-- rows sit under the header, out of the card's tap area. A dialog known only
+-- from the transcript stays text: the question, its options and `answer in
+-- its pane`.
 
 local function dialog_nodes(agent: C.Agent): { any }
 	local out: { any } = {}
@@ -256,6 +280,150 @@ local function dialog_nodes(agent: C.Agent): { any }
 	end
 	table.insert(out, U.text("ar-card-note", "answer in its pane", "answer"))
 	return out
+end
+
+-- The mark before a row: a ring for one answer, a box for checks (CSS draws
+-- both), filled when picked; Tern's spinner while the answer that chose the
+-- row is on its way, a check once it went.
+local function mark(picked: boolean, answer: C.Answering?, chosen: boolean): any
+	if chosen and answer ~= nil then
+		if answer.done then
+			return U.el("span", { class = "ar-ask-mark is-done" }, { U.icon("check") })
+		end
+		return U.node("spinner", { style = "braille", tone = "accent" })
+	end
+	return U.el("span", { class = if picked then "ar-ask-mark is-on" else "ar-ask-mark" })
+end
+
+local function option_row(agent: C.Agent, n: number, label: string, live: C.Live, picked: boolean, answer: C.Answering?): any
+	local chosen = answer ~= nil and answer.pick == n
+	local class = "ar-ask-opt"
+	if picked then
+		class ..= " is-picked"
+	end
+	if answer ~= nil and not chosen then
+		class ..= " is-off"
+	end
+	local act: string? = nil
+	if answer == nil then
+		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
+	end
+	local kids: { any } = { mark(picked, answer, chosen), U.text("ar-ask-label", label, "label") }
+	if live.recommended == n then
+		table.insert(kids, U.text("ar-ask-rec", "recommended", "rec"))
+	end
+	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌥", tostring(n) }, label = "option " .. n }))
+	return U.el("button", {
+		key = "o" .. n,
+		class = class,
+		title = if live.multi then "check: " .. label else "answer: " .. label,
+		actions = if act ~= nil then { click = act } else nil,
+	}, kids)
+end
+
+-- Other…: an answer of your own, with the one already given.
+local function other_row(agent: C.Agent, live: C.Live, answer: C.Answering?): any
+	local chosen = answer ~= nil and answer.pick == "other"
+	local own = live.own
+	local class = "ar-ask-opt is-other"
+	if own ~= nil then
+		class ..= " is-picked"
+	end
+	if answer ~= nil and not chosen then
+		class ..= " is-off"
+	end
+	local kids: { any } = {
+		mark(own ~= nil, answer, chosen),
+		U.text("ar-ask-label", "Other…", "label"),
+		U.text("ar-ask-own", own or "your own answer", "own"),
+	}
+	local caps = Card.key("answer-other", "cards")
+	if caps ~= nil then
+		table.insert(kids, U.keycap(caps))
+	end
+	return U.el("button", {
+		key = "other",
+		class = class,
+		title = "an answer of your own",
+		actions = if answer == nil then { click = "answer-other=" .. agent.pane } else nil,
+	}, kids)
+end
+
+-- The dialog's button (Next, Submit, Show): it sends the checks, the review,
+-- or shows a hidden question. While its own answer is on its way it says so.
+local function go_button(agent: C.Agent, label: string, answer: C.Answering?): any
+	local mine = answer ~= nil and answer.pick == nil and not answer.done
+	return U.button("go", if mine then "sending…" else string.lower(label), if answer ~= nil then nil else "answer-go=" .. agent.pane, {
+		class = if answer ~= nil then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
+		caps = Card.key("answer-go", "cards"),
+	})
+end
+
+-- The checks of a multi-select question as the card shows them: the ones being
+-- made (`ui.checks`, kept for this question) or the dialog's own.
+local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): { boolean }
+	local checks = ctx.ui.checks
+	local held = if checks ~= nil then checks[tostring(agent.pane)] else nil
+	if held ~= nil and held.question == dialog.question then
+		return held.picked
+	end
+	return live.picked
+end
+
+-- A dialog read from the pane: the nodes for the header (under the reason
+-- line) and the area of rows and buttons under it.
+local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean): ({ any }, any)
+	local answer = Model.answering(ctx.ui, agent)
+	local head: { any } = {}
+	local rows: { any } = {}
+	local step = live.step
+	if step == "review" then
+		table.insert(head, U.text("ar-card-text", live.notice or "the answers", "question"))
+		for i, row in live.answers or {} do
+			table.insert(rows, U.div("ar-ask-ans", { U.text("ar-ask-k", row.k, "k"), U.text("ar-ask-v", row.v, "v") }, "r" .. i))
+		end
+		table.insert(rows, go_button(agent, live.submit or "submit", answer))
+	elseif step == "hidden" then
+		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
+		table.insert(head, U.text("ar-card-note", "hidden in its pane", "hidden"))
+		table.insert(rows, go_button(agent, "show", answer))
+	else
+		if live.at ~= nil and live.of ~= nil and live.of > 1 then
+			local place = string.format("question %d of %d", live.at, live.of)
+			if live.tab ~= nil and live.tab ~= "" then
+				place ..= " · " .. live.tab
+			end
+			table.insert(head, U.text("ar-ask-of", place, "of"))
+		end
+		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
+		if step == "custom" then
+			table.insert(head, U.text("ar-card-note", "your own answer", "custom"))
+			if not open then
+				table.insert(rows, U.button("own", "type your answer", "answer-other=" .. agent.pane, {
+					class = "is-primary",
+					caps = Card.key("answer-other", "cards"),
+				}))
+			end
+			table.insert(rows, U.button("back", "back to the options", if answer == nil then "answer-back=" .. agent.pane else nil, {
+				class = if answer ~= nil then "is-off" else nil,
+			}))
+		else
+			local picked = if live.multi then checks_of(ctx, agent, dialog, live) else live.picked
+			for n, label in dialog.options do
+				table.insert(rows, option_row(agent, n, label, live, picked[n] == true, answer))
+			end
+			if live.more ~= nil and live.more > 0 then
+				table.insert(rows, U.text("ar-card-note", string.format("%d more option%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
+			end
+			if live.other then
+				table.insert(rows, other_row(agent, live, answer))
+			end
+			if live.multi then
+				table.insert(rows, go_button(agent, live.submit or "next", answer))
+			end
+		end
+	end
+	return head, U.div(if live.multi and step == "question" then "ar-ask is-multi" else "ar-ask", rows, "ask")
 end
 
 -- The whole message of the open card, from the detail the block read for it.
@@ -378,8 +546,10 @@ local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
 end
 
 -- The reply area: the editor, the state, the duplicate warning and the send
--- button. The phone shows the editor too: a tap on it opens the keyboard.
-local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
+-- button. The phone shows the editor too: a tap on it opens the keyboard. For
+-- an answer of your own to the agent's dialog (`answering`) the same field
+-- takes the answer, and its button answers.
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent, answering: boolean): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local text = Reply.text(draft)
 	local filled = has_text(text)
@@ -395,26 +565,31 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 			text = text,
 			cursor = draft.buf.cursor,
 			anchor = draft.buf.anchor,
-			placeholder = "reply to this agent…",
+			placeholder = if answering then "your answer…" else "reply to this agent…",
 		}),
 	}
 	local state = state_node(draft)
 	if state ~= nil then
 		table.insert(kids, state)
 	end
-	if filled and Reply.duplicate(draft) then
+	if filled and not answering and Reply.duplicate(draft) then
 		table.insert(kids, U.text("ar-draft-state is-bad", "you sent this text before", "dup"))
 	end
 	if filled then
-		table.insert(kids, U.button("send", "send", send_act, { class = send_class, caps = Card.key("send", "editor") }))
+		table.insert(kids, U.button("send", if answering then "answer" else "send", send_act, { class = send_class, caps = Card.key("send", "editor") }))
 	end
 	return U.div(if editing then "ar-reply is-active" else "ar-reply", kids, "reply")
 end
 
 -- Actions --------------------------------------------------------------------------
 
--- The quick replies and the reply editor of an open card that takes a reply.
+-- The quick replies and the reply editor of an open card that takes a reply;
+-- the field alone for an answer of your own to the agent's dialog.
 local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
+	if Model.answer_field(ctx.ui, agent) then
+		table.insert(out, reply_area(ctx, agent, true))
+		return
+	end
 	if not Model.can_send(agent) then
 		return
 	end
@@ -422,7 +597,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if quick ~= nil then
 		table.insert(out, quick)
 	end
-	table.insert(out, reply_area(ctx, agent))
+	table.insert(out, reply_area(ctx, agent, false))
 end
 
 -- The forms ------------------------------------------------------------------------
@@ -444,7 +619,16 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		),
 	}
 	local body: { any } = {}
-	if dialog then
+	-- The rows and buttons of a dialog read from the pane, under the header.
+	local ask: any? = nil
+	local now_dialog, live = Model.live(agent)
+	if now_dialog ~= nil and live ~= nil then
+		local head
+		head, ask = live_nodes(ctx, agent, now_dialog, live, open)
+		for _, node in head do
+			table.insert(main_kids, node)
+		end
+	elseif dialog then
 		for _, node in dialog_nodes(agent) do
 			table.insert(main_kids, node)
 		end
@@ -471,15 +655,19 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		end
 	end
 	-- Top to bottom: the cache line (its top edge; an unknown or cold cache
-	-- has none), the header and need sentence, the whole message, the context
-	-- line, then the quick replies and the reply field. Only the child order
-	-- matters to the paths: every node keeps its key.
+	-- has none), the header and need sentence, a dialog's rows, the whole
+	-- message, the context line, then the quick replies and the reply field
+	-- (or a dialog's field). Only the child order matters to the paths: every
+	-- node keeps its key.
 	local out: { any } = {}
 	local cache = U.cache_line(agent.cache, ctx.now)
 	if cache ~= nil then
 		table.insert(out, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
+	if ask ~= nil then
+		table.insert(out, ask)
+	end
 	if #body > 0 then
 		table.insert(out, body_area(agent, body))
 	end
@@ -656,10 +844,11 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 		kids = fleet_card(agent, ctx.now)
 	end
 	-- The last state of a send stays on its card after the agent moved lanes and
-	-- the card has no reply area to show it; it goes right under the header.
-	local replying = open and Model.can_send(agent) and (agent.lane == "needs" or agent.lane == "idle")
+	-- the card has no reply area to show it; it goes right under the header. A
+	-- card that shows a dialog's rows leaves it out: it was for an earlier turn.
+	local replying = open and Model.takes_text(ctx.ui, agent) and (agent.lane == "needs" or agent.lane == "idle")
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
-	if not replying and draft ~= nil then
+	if not replying and draft ~= nil and Model.live(agent) == nil then
 		local state = state_node(draft)
 		if state ~= nil then
 			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))

@@ -530,6 +530,118 @@
 	padding: 0 12px 8px;
 }
 
+/* A dialog read from the agent's pane (lib/v_card.luau, "The dialog"): its
+   options under the question, out of the card's tap area, in omp's order and
+   with omp's marks: a ring for one answer, a box for checks, filled in the
+   accent when picked. A tap answers a single-select question at once, as
+   omp's own dialog does; the button sends the checks or the review, or shows
+   a hidden question. While an answer is on its way the other rows fade. */
+.ar-ask {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 2px;
+	min-width: 0;
+	padding: 0 6px 10px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-width: 0;
+	min-height: 30px;
+	padding: 5px 8px;
+	box-sizing: border-box;
+	border-radius: 6px;
+	line-height: 1.4;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt:hover {
+	background: var(--ar-hover);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt.is-off {
+	opacity: 0.45;
+}
+.ar-ask-mark {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	box-sizing: border-box;
+	border: 1.5px solid var(--ar-fg3);
+	border-radius: 50%;
+}
+.ar-ask.is-multi .ar-ask-mark {
+	border-radius: 4px;
+}
+.ar-ask-mark.is-on {
+	border-color: var(--ar-accent);
+	background: var(--ar-accent);
+}
+.ar-ask-mark.is-done {
+	border-color: transparent;
+	color: var(--ar-ok-t);
+}
+.ar-ask-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.ar-ask-opt.is-other .ar-ask-label {
+	flex: none;
+}
+.ar-ask-own {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: 12px;
+	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
+}
+.ar-ask-rec {
+	flex: none;
+	font-size: 11px;
+	color: var(--ar-info-t);
+}
+.ar-ask-opt .kbds {
+	flex: none;
+	font-size: 11px;
+	color: var(--ar-fg3);
+}
+/* The ⌥ caps show on the card the keys reach. */
+.ar-card:not(.is-cursor) .ar-ask .kbds {
+	display: none;
+}
+.ar-ask-of {
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.ar-ask > .ar-card-note {
+	padding: 2px 8px;
+}
+/* The review: each question's name and its answer. */
+.ar-ask-ans {
+	display: flex;
+	gap: 10px;
+	min-width: 0;
+	padding: 4px 8px;
+}
+.ar-ask-k {
+	flex: none;
+	min-width: 64px;
+	font-size: 12px;
+	color: var(--ar-fg2);
+}
+.ar-ask-v {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
+	align-self: flex-start;
+	margin: 6px 8px 0;
+}
+
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {
@@ -668,6 +780,18 @@
 		align-self: stretch;
 		justify-content: center;
 	}
+	/* A dialog's rows and its button are touch targets: 40 px, the button
+	   across the card as the reply's is. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
+		min-height: 40px;
+		padding: 8px 10px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
+		align-self: stretch;
+		justify-content: center;
+		min-height: 40px;
+		margin: 8px 6px 0;
+	}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
@@ -726,5 +850,12 @@
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 		padding-top: 8px;
 		padding-bottom: 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
+		min-height: 36px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
+		min-height: 36px;
+		padding: 0 14px;
 	}
 }

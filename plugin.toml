@@ -1,8 +1,8 @@
 schema = 1
 id = "agent-radar"
 name = "Agent Radar"
-version = "0.23.0"
-description = "Tells you which agent needs you. The roster sorts agents into four lanes (needs you, working, idle, fleet) and shows why each one needs you, from signals, the TypeSafe judge or phrase rules, with the prompt-cache clock, progress and last tools. A projects view groups agents by project, also the projects of Tern sessions with no agent, with each project's past omp sessions to resume. You can reply from the roster, interrupt, close, restart and start agents. Orders the queue by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey."
+version = "0.24.0"
+description = "Tells you which agent needs you. The roster sorts agents into four lanes (needs you, working, idle, fleet) and shows why each one needs you, from signals, the TypeSafe judge or phrase rules, with the prompt-cache clock, progress and last tools. A projects view groups agents by project, also the projects of Tern sessions with no agent, with each project's past omp sessions to resume. You can reply from the roster, answer an agent's omp question dialog on its card, interrupt, close, restart and start agents. Orders the queue by what waiting costs, jumps to the first, and feeds a SketchyBar item and a global hotkey."
 icon = "app-omp"
 host = "host.luau"
 window = "window.luau"

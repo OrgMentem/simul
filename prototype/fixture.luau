@@ -5,14 +5,16 @@
 --
 -- Active only with AGENT_RADAR_FIXTURE=1 and a sandbox TERN_CONFIG_DIR. The
 -- window half lists `fixture.agents(now)` instead of `cx.agents:list()`, takes
--- `fixture.sessions()` for its Tern sessions and reads `fixture.turns(now)`
--- instead of the host's `turns_v2`; the block's full-text and to-do reads go
--- to `fixture.final_text` and `fixture.tasks`.
+-- `fixture.sessions()` for its Tern sessions, reads `fixture.turns(now)`
+-- instead of the host's `turns_v2` and an agent's ask dialog from
+-- `fixture.verbs.dialog` (a dock as omp 18.15 draws it, which
+-- `fixture.verbs.event` answers as omp does); the block's full-text and to-do
+-- reads go to `fixture.final_text` and `fixture.tasks`.
 --
 -- kv keys the fixture owns (a scenario switch touches only these):
 --   fixture_scenario   the scenario name
 --   fixture_t0         epoch s the scenario began; ages and cache clocks count from it
---   fixture_mut        what the verbs changed: states, restarts, started (and resumed) agents, sessions
+--   fixture_mut        what the verbs changed: states, restarts, started (and resumed) agents, sessions, ask dialogs
 --   fixture_calls      { verb, pane, at } of every verb call, newest last
 --   fixture_send       the outcome the next `ask` follows (SENDS)
 --   fixture_delivered  { pane, text, at } of every text `ask` took
@@ -113,17 +115,32 @@ end
 -- the maps encode as JSON objects.
 -- A resumed session (`file`) keeps its title; a plain start or plus has none.
 type Started = { pane: number, cwd: string, prompt: string, at: number, file: string?, title: string? }
+-- An agent's ask dialog as the events left it: the tab shown (the questions,
+-- then the review at #questions + 1), the options picked by question ("1",
+-- "2": option numbers as keys), the answers of your own by question, whether
+-- omp's own field is open (and its text), hidden, and done (answered or
+-- skipped: the dialog is gone).
+type AskState = {
+	tab: number,
+	picked: { [string]: { [string]: boolean } },
+	own: { [string]: string },
+	field: boolean,
+	text: string,
+	hidden: boolean,
+	done: boolean,
+}
 type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
 	restarted: { [string]: { at: number, turn: boolean } },
 	dismissed: { [string]: boolean },
 	sessions: { [string]: number },
 	started: { Started },
+	asks: { [string]: AskState },
 	next_pane: number,
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, sessions = {}, started = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, sessions = {}, started = {}, asks = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -132,7 +149,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "sessions", "started" } do
+	for _, name in { "states", "restarted", "dismissed", "sessions", "started", "asks" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -440,6 +457,10 @@ local TASKS = {
 
 type CacheSpec = { age: number, ttl: number, reset: string? }
 
+-- An omp ask call: its questions as the dialog shows them (`name`: the tab's
+-- name; `recommended`: an option number).
+type AskQuestion = { name: string, question: string, options: { string }, multi: boolean?, recommended: number? }
+
 -- One synthetic agent and the host facts that go with it. `age` is the seconds
 -- its state had lasted when the scenario began.
 type Spec = {
@@ -467,7 +488,8 @@ type Spec = {
 	blocked: number?, -- the index of the blocked to-do task
 	tool: C.Tool?,
 	reason: C.Reason?,
-	dialog: C.Dialog?,
+	dialog: C.Dialog?, -- the transcript's dialog; one with `ask` gets its first question
+	ask: { AskQuestion }?, -- the dialog open in its pane (waiting_input only)
 	handoff: { to: number, ago: number }?,
 	handoffs_ago: { number }?,
 	prompt_from: string?,
@@ -498,7 +520,9 @@ local function baseline(): { Spec }
 		model = "Opus 5.5", alert = true, session = 2,
 		text = "Push tag v2.4.0 to origin?", context = 0.41, version = OLD,
 		cache = { age = 60, ttl = 3600 },
-		dialog = { question = "Push tag v2.4.0 to origin?", options = { "yes", "no" } },
+		ask = {
+			{ name = "push", question = "Push tag v2.4.0 to origin?", options = { "Push it now", "After the release notes", "Not yet" }, recommended = 2 },
+		},
 	})
 
 	-- The loop pair: PILOT drives VAULT with `tern run`; VAULT finished its turn
@@ -695,6 +719,10 @@ local function busy6(): { Spec }
 			model = "Opus 5.5", alert = true, session = 2,
 			text = "Choose the next task: lint, docs or release.", context = 0.45, version = LATEST,
 			cache = { age = 300, ttl = 3600 },
+			ask = {
+				{ name = "channel", question = "Which channel gets the release first?", options = { "Beta", "Stable", "Both at once" }, recommended = 1 },
+				{ name = "checks", question = "Which checks should run before it ships?", options = { "Lint", "Docs build", "Release notes" }, multi = true },
+			},
 		},
 		{
 			pane = 9206, state = "idle", title = "\u{f0237} PILOT: Rotate the signing keys", project = "mailroom", age = 1200,
@@ -781,11 +809,12 @@ local function perf(): { Spec }
 			}
 		elseif i == 5 then
 			spec.alert = true
+			-- One option over the limit: the card shows LIMIT.options of them.
 			local options: { string } = {}
-			for n = 1, C.LIMIT.options do
+			for n = 1, C.LIMIT.options + 1 do
 				table.insert(options, pad("Option " .. tostring(n) .. " of the dialog", C.LIMIT.option))
 			end
-			spec.dialog = { question = pad("Push the tag to origin and publish the release?", C.LIMIT.question), options = options }
+			spec.ask = { { name = "release", question = pad("Push the tag to origin and publish the release?", C.LIMIT.question), options = options, recommended = 1 } }
 		elseif i == 6 then
 			spec.alert = true
 		end
@@ -1009,6 +1038,19 @@ function fixture.agents(now: number): { radar.Agent }
 	return out
 end
 
+-- The transcript's dialog of an agent: its own, else its ask's first question
+-- and options, as the host's reader takes them from the ask call.
+local function asked(spec: Spec): C.Dialog?
+	if spec.dialog ~= nil then
+		return spec.dialog
+	end
+	local first = if spec.ask ~= nil then spec.ask[1] else nil
+	if first == nil then
+		return nil
+	end
+	return { question = first.question, options = table.clone(first.options) }
+end
+
 -- The transcript facts that match `fixture.agents`. In the perf scenario the
 -- host's extractor reads the session files, so the window should take
 -- `progress` and `tool` from kv `turns_v2` for those panes and the rest from
@@ -1048,7 +1090,7 @@ function fixture.turns(now: number): C.Turns
 		end
 		facts.prompt_from = spec.prompt_from
 		if view.state == "waiting_input" then
-			facts.dialog = spec.dialog
+			facts.dialog = asked(spec)
 		end
 		out.panes[tostring(spec.pane)] = facts
 	end
@@ -1205,6 +1247,191 @@ local function delivered(): { { pane: number, text: string, at: number } }
 		end
 	end
 	return out
+end
+
+-- Ask dialogs ------------------------------------------------------------------------
+
+-- The pane's dialog state, copied out of kv (kv hands back read-only tables).
+local function ask_state(m: Mut, pane: number): AskState
+	local state: AskState = { tab = 1, picked = {}, own = {}, field = false, text = "", hidden = false, done = false }
+	local held: any = m.asks[tostring(pane)]
+	if type(held) ~= "table" then
+		return state
+	end
+	state.tab = if type(held.tab) == "number" then held.tab else 1
+	for q, picks in (if type(held.picked) == "table" then held.picked else {}) :: { [string]: any } do
+		local copy: { [string]: boolean } = {}
+		for n, on in (if type(picks) == "table" then picks else {}) :: { [string]: any } do
+			copy[n] = on == true
+		end
+		state.picked[q] = copy
+	end
+	for q, text in (if type(held.own) == "table" then held.own else {}) :: { [string]: any } do
+		if type(text) == "string" then
+			state.own[q] = text
+		end
+	end
+	state.field = held.field == true
+	state.text = if type(held.text) == "string" then held.text else ""
+	state.hidden = held.hidden == true
+	state.done = held.done == true
+	return state
+end
+
+local function store_ask(m: Mut, pane: number, state: AskState)
+	local asks = table.clone(m.asks)
+	asks[tostring(pane)] = state
+	m.asks = asks
+	put(K.mut, m)
+end
+
+-- The pane's open ask: its questions, its state and the mutations they came
+-- from. Nil while the agent does not wait for input, has no ask or answered it.
+local function open_ask(pane: number, now: number): ({ AskQuestion }?, AskState?, Mut?)
+	local view = find(pane, now)
+	local questions = if view ~= nil then view.spec.ask else nil
+	if view == nil or view.state ~= "waiting_input" or questions == nil or #questions == 0 then
+		return nil, nil, nil
+	end
+	local m = mutations()
+	local state = ask_state(m, pane)
+	if state.done then
+		return nil, nil, nil
+	end
+	return questions, state, m
+end
+
+local function span(t: string, s: string?): { [string]: string }
+	return if s ~= nil then { t = t, s = s } else { t = t }
+end
+
+local function ask_button(root: string, act: string, text: string, accent: boolean?): any
+	return { id = root .. ".actions/" .. act, k = "button", p = { role = "omp.btn", text = text, actions = { click = act }, tone = if accent then "accent" else nil } }
+end
+
+local function answered(state: AskState, q: number): boolean
+	local key = tostring(q)
+	return state.own[key] ~= nil or next(state.picked[key] or {}) ~= nil
+end
+
+local function any_multi(questions: { AskQuestion }): boolean
+	for _, question in questions do
+		if question.multi == true then
+			return true
+		end
+	end
+	return false
+end
+
+-- The answer a review row shows for question `q`.
+local function review_answer(questions: { AskQuestion }, state: AskState, q: number): string
+	local key = tostring(q)
+	local parts: { string } = {}
+	for n, label in questions[q].options do
+		if (state.picked[key] or {})[tostring(n)] == true then
+			table.insert(parts, label)
+		end
+	end
+	if state.own[key] ~= nil then
+		table.insert(parts, "“" .. state.own[key] .. "”")
+	end
+	return if #parts > 0 then table.concat(parts, ", ") else "unanswered"
+end
+
+-- The dock omp 18.15 draws for the pane's open ask (lib/ask.luau names the
+-- nodes); its ids stay the same for the pane.
+local function ask_dock(pane: number, questions: { AskQuestion }, state: AskState): any
+	local root = "a" .. tostring(pane)
+	local n = #questions
+	local question = questions[math.clamp(state.tab, 1, n)]
+	local node: any
+	if state.hidden then
+		node = { id = root, k = "col", p = { role = "omp.editor.ask.hidden" }, c = {
+			{ id = root .. ".actions", k = "row", p = { role = "omp.actions" }, c = {
+				{ id = root .. ".actions/0", k = "text", p = { role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(question.question) } } },
+				ask_button(root, "cancel", "Skip"),
+				ask_button(root, "show", "Show", true),
+			} },
+		} }
+	elseif state.field then
+		local field = "f" .. tostring(pane)
+		node = { id = field, k = "col", p = { role = "omp.overlay.hook-editor" }, c = {
+			{ id = field .. ".head", k = "col", p = { role = "omp.hook-editor.head" }, c = {
+				{ id = field .. ".head/eyebrow", k = "text", p = { role = "omp.hook-editor.eyebrow", spans = { span("Custom answer") } } },
+				{ id = field .. ".head/question", k = "md", p = { role = "omp.ask.question", text = question.question } },
+			} },
+			{ id = field .. "e", k = "col", p = { role = "omp.hook-editor.line" }, c = {
+				{ id = field .. "e.input", k = "editor", p = { text = state.text, sendable = false } },
+			} },
+			{ id = field .. ".actions", k = "row", p = { role = "omp.actions" }, c = {
+				ask_button(field, "cancel", "Cancel"),
+				ask_button(field, "submit", "Submit", true),
+			} },
+		} }
+	else
+		local kids: { any } = {}
+		if n > 1 or any_multi(questions) then
+			local items: { any } = {}
+			for q, one in questions do
+				local label = if answered(state, q) then { span("✓ ", "success"), span(one.name) } else { span(one.name) }
+				table.insert(items, { id = tostring(q - 1), label = label })
+			end
+			table.insert(items, { id = "submit", label = { span("Review") } })
+			local active = if state.tab > n then "submit" else tostring(state.tab - 1)
+			table.insert(kids, { id = root .. ".head", k = "row", p = { role = "omp.ask.head" }, c = {
+				{ id = root .. ".head/tabs", k = "tabs", p = { role = "omp.ask.questions", active = active, items = items, actions = { click = "select" } } },
+			} })
+		end
+		if state.tab > n then
+			local open = 0
+			local rows: { any } = {}
+			for q, one in questions do
+				if not answered(state, q) then
+					open += 1
+				end
+				table.insert(rows, { k = one.name, v = { span(review_answer(questions, state, q)) } })
+			end
+			local notice = if open > 0 then string.format("%d unanswered · Submit still sends the rest", open) else "All answered · Submit sends them"
+			table.insert(kids, { id = root .. ".notice", k = "text", p = { role = "omp.ask.notice", spans = { span(notice) } } })
+			table.insert(kids, { id = root .. ".answers", k = "kv", p = { role = "omp.ask.answers", items = rows } })
+			table.insert(kids, { id = root .. ".actions", k = "row", p = { role = "omp.actions" }, c = {
+				ask_button(root, "cancel", "Skip"),
+				ask_button(root, "submit", "Submit", true),
+			} })
+		else
+			local key = tostring(state.tab)
+			local list = root .. ".q" .. tostring(state.tab - 1)
+			local multi = question.multi == true
+			local items: { any } = {}
+			for i, label in question.options do
+				local picked = (state.picked[key] or {})[tostring(i)] == true
+				table.insert(items, { id = list .. "/option:" .. tostring(i - 1), k = "item", p = {
+					role = if multi then "omp.ask.check" else "omp.ask.option",
+					label = { span(label) },
+					value = if question.recommended == i then { span("Recommended") } else nil,
+					tone = if picked then "accent" else nil,
+					icon = if picked and multi then "check" else nil,
+				} })
+			end
+			local own = state.own[key]
+			table.insert(items, { id = list .. "/other", k = "item", p = {
+				role = if multi then "omp.ask.other.check" else "omp.ask.other",
+				label = { span("Other…") },
+				detail = { span(if own ~= nil then "“" .. own .. "”" else "Type your own answer") },
+				tone = if own ~= nil then "accent" else nil,
+			} })
+			table.insert(kids, { id = root .. ".question", k = "md", p = { role = "omp.ask.question", text = question.question } })
+			table.insert(kids, { id = list, k = "list", p = { role = "omp.ask.options", selected = list .. "/option:0" }, c = items })
+			table.insert(kids, { id = root .. ".actions", k = "row", p = { role = "omp.actions" }, c = {
+				ask_button(root, "hide", "Hide"),
+				ask_button(root, "note", "Note"),
+				ask_button(root, "cancel", "Skip"),
+				ask_button(root, "submit", if n == 1 then "Submit" else "Next", true),
+			} })
+		end
+		node = { id = root, k = "col", p = { role = "omp.editor.ask" }, c = kids }
+	end
+	return { main = { id = "dock", k = "col", c = { { id = "b", k = "col", c = { node } } } } }
 end
 
 local verbs = {}
@@ -1433,6 +1660,120 @@ function verbs.restart(panes: { number }): { number }
 	end
 	put(K.mut, m)
 	return done
+end
+
+-- `cx.session:surface`'s dock of the pane: its open ask (see ask_dock), else
+-- nil.
+function verbs.dialog(pane: number): any
+	if not enabled then
+		return nil
+	end
+	local questions, state = open_ask(pane, os.time())
+	if questions == nil or state == nil then
+		return nil
+	end
+	return ask_dock(pane, questions, state)
+end
+
+-- `cx.session:event` on the pane's dialog, applied as omp 18.15 applies it: a
+-- single-select option answers its question and goes on (the last one sends
+-- the dialog), a check toggles, Other… opens omp's own field, whose submit
+-- keeps the text as the answer, Next goes on, the review's Submit sends, Skip
+-- ends the dialog unanswered. A sent dialog is gone and its agent works. Like
+-- Tern, it takes any event; one that names no node of the open dialog changes
+-- nothing.
+function verbs.event(pane: number, ev: any): (boolean, string?)
+	local now = os.time()
+	record("event", pane)
+	if not enabled then
+		return false, "the fixture is off"
+	end
+	local questions, state, m = open_ask(pane, now)
+	if questions == nil or state == nil or m == nil or type(ev) ~= "table" then
+		return true, nil
+	end
+	local n = #questions
+	local root = "a" .. tostring(pane)
+	local field = "f" .. tostring(pane)
+	local list = root .. ".q" .. tostring(state.tab - 1)
+	local key = tostring(state.tab)
+	local question = questions[math.clamp(state.tab, 1, n)]
+	local function advance()
+		if n == 1 or state.tab > n then
+			state.done = true
+		else
+			state.tab += 1
+		end
+	end
+	if state.field then
+		if ev.ev == "edit" and ev.id == field .. "e.input" and type(ev.text) == "string" then
+			state.text = ev.text
+		elseif ev.ev == "action" and ev.id == field .. ".actions/" .. tostring(ev.act) then
+			if ev.act == "cancel" then
+				state.field = false
+			elseif ev.act == "submit" then
+				state.field = false
+				if string.find(state.text, "%S") == nil then
+					state.own[key] = nil
+				else
+					state.own[key] = state.text
+					if question.multi ~= true then
+						state.picked[key] = nil
+					end
+					if question.multi == true and n == 1 then
+						state.tab = n + 1
+					else
+						advance()
+					end
+				end
+			end
+		end
+	elseif ev.ev == "action" and ev.id == root .. ".actions/" .. tostring(ev.act) then
+		if ev.act == "show" then
+			state.hidden = false
+		elseif ev.act == "hide" then
+			state.hidden = true
+		elseif ev.act == "cancel" then
+			state.done = true
+		elseif ev.act == "submit" and not state.hidden then
+			if state.tab <= n and question.multi ~= true and not answered(state, state.tab) then
+				-- Submit answers the highlighted option: the first one here.
+				state.picked[key] = { ["1"] = true }
+			end
+			advance()
+		end
+	elseif ev.ev == "select" and ev.id == root .. ".head/tabs" and not state.hidden then
+		local tab = if ev.item == "submit" then n + 1 else tonumber(ev.item)
+		if type(tab) == "number" then
+			state.tab = if ev.item == "submit" then tab else tab + 1
+		end
+	elseif ev.ev == "select" and ev.id == list and not state.hidden and state.tab <= n then
+		if ev.item == list .. "/other" then
+			state.field, state.text = true, state.own[key] or ""
+		else
+			local item = tostring(ev.item)
+			local prefix = list .. "/option:"
+			local digits = if string.sub(item, 1, #prefix) == prefix then string.sub(item, #prefix + 1) else ""
+			local index = if string.match(digits, "^%d+$") ~= nil then tonumber(digits) else nil
+			if index ~= nil and question.options[index + 1] ~= nil then
+				local option = tostring(index + 1)
+				if question.multi == true then
+					local picks = state.picked[key] or {}
+					picks[option] = if picks[option] == true then nil else true
+					state.picked[key] = picks
+				else
+					state.picked[key] = { [option] = true }
+					state.own[key] = nil
+					advance()
+				end
+			end
+		end
+	end
+	store_ask(m, pane, state)
+	if state.done then
+		change(pane, "working", "waiting_input", nil, now)
+	end
+	return true, nil
 end
 
 fixture.verbs = verbs

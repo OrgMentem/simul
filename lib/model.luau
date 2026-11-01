@@ -81,6 +81,56 @@ local function read_reason(v: any): C.Reason?
 	}
 end
 
+local STEPS: { [string]: boolean } = { question = true, custom = true, review = true, hidden = true }
+
+-- A dialog's live part (C.Live): nil unless its step and flags are sound.
+local function read_live(v: any): C.Live?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local step = str(t.step)
+	if step == nil or not STEPS[step] or type(t.multi) ~= "boolean" or type(t.other) ~= "boolean" then
+		return nil
+	end
+	local picked: { boolean } = {}
+	local list = tbl(t.picked)
+	if list ~= nil then
+		for i = 1, #list do
+			picked[i] = list[i] == true
+		end
+	end
+	local answers: { { k: string, v: string } }? = nil
+	local rows = tbl(t.answers)
+	if rows ~= nil then
+		local out: { { k: string, v: string } } = {}
+		for i = 1, #rows do
+			local row = tbl(rows[i])
+			local k, val = if row ~= nil then str(row.k) else nil, if row ~= nil then str(row.v) else nil
+			if k ~= nil and val ~= nil then
+				table.insert(out, { k = k, v = val })
+			end
+		end
+		answers = out
+	end
+	return {
+		step = step :: C.AskStep,
+		multi = t.multi,
+		picked = picked,
+		recommended = num(t.recommended),
+		other = t.other,
+		own = str(t.own),
+		at = num(t.at),
+		of = num(t.of),
+		tab = str(t.tab),
+		submit = str(t.submit),
+		notice = str(t.notice),
+		answers = answers,
+		text = str(t.text),
+		more = num(t.more),
+	}
+end
+
 local function read_dialog(v: any): C.Dialog?
 	local t = tbl(v)
 	if t == nil then
@@ -98,7 +148,7 @@ local function read_dialog(v: any): C.Dialog?
 			table.insert(options, option)
 		end
 	end
-	return { question = question, options = options }
+	return { question = question, options = options, live = read_live(t.live) }
 end
 
 local function read_cache(v: any): C.Cache?
@@ -756,11 +806,54 @@ end
 
 -- Whether the roster may send text to this agent: only an idle one whose card
 -- has an editor. A parked or exited agent has no pane to take it, a working one
--- would get it mid-turn, and one that waits for input has a dialog open. An
--- idle loop member sits in the working lane, waits on its partner and has no
--- editor: its card offers jump.
+-- would get it mid-turn, and one that waits for input has a dialog open (its
+-- card answers that: Model.answer_field). An idle loop member sits in the
+-- working lane, waits on its partner and has no editor: its card offers jump.
 function Model.can_send(agent: C.Agent): boolean
 	return agent.state == "idle" and agent.lane ~= "working"
+end
+
+-- The dialog of the agent's pane that its card answers (lib/ask.luau), or nil:
+-- the agent waits for input and the list read the dialog from its pane.
+function Model.live(agent: C.Agent): (C.Dialog?, C.Live?)
+	local dialog = agent.dialog
+	if agent.state ~= "waiting_input" or dialog == nil or dialog.live == nil then
+		return nil, nil
+	end
+	return dialog, dialog.live
+end
+
+-- The answer on its way to the agent's dialog, while it is for the question
+-- the card shows (lib/contracts.luau `Answering`).
+function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
+	local answers = ui.answers
+	local answer = if answers ~= nil then answers[tostring(agent.pane)] else nil
+	local dialog = Model.live(agent)
+	if answer == nil or dialog == nil or answer.question ~= dialog.question then
+		return nil
+	end
+	return answer
+end
+
+-- Whether the card's field takes an answer of your own for the agent's
+-- dialog: omp's own field is open, or Other… was just chosen and the list has
+-- not shown it open yet.
+function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
+	local _, live = Model.live(agent)
+	if live == nil then
+		return false
+	end
+	if live.step == "custom" then
+		return true
+	end
+	local answer = Model.answering(ui, agent)
+	return live.step == "question" and answer ~= nil and answer.pick == "other"
+end
+
+-- Whether the card's field takes text: a reply to an idle agent, or an answer
+-- of your own to its dialog.
+function Model.takes_text(ui: C.Ui, agent: C.Agent): boolean
+	return Model.can_send(agent) or Model.answer_field(ui, agent)
 end
 
 return Model

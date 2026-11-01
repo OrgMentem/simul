@@ -2,17 +2,19 @@
 -- Window-side actions for one roster (wave 2, Actions slice). Reads the block's
 -- outbox, checks identity and state again, acts, and writes acks with durable
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
--- (cx.agents:ask; never to waiting_input), interrupt, close (cx.agents:stop),
--- start (omp in a new tab without focus, its first message through `ask` at
--- once, then cx.layout:move_to_new_tab into the project's session without
--- focus), resume (omp on a past session in a new tab, moved the same way),
--- unpark, restart, full text, settings.
+-- (cx.agents:ask; never to waiting_input), answer (the ask dialog open in the
+-- agent's pane, through lib/ask.luau's events), interrupt, close
+-- (cx.agents:stop), start (omp in a new tab without focus, its first message
+-- through `ask` at once, then cx.layout:move_to_new_tab into the project's
+-- session without focus), resume (omp on a past session in a new tab, moved
+-- the same way), unpark, restart, full text, settings.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
 -- for its `ask`, the acks it made). A reload gives a new half and new memory, so
 -- nothing here survives it: the dispatch records in the acks do.
 
+local Ask = require("./ask")
 local C = require("./contracts")
 
 local Actions = {}
@@ -36,9 +38,14 @@ export type Verbs = {
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
-	-- calls it right before `ask`, `interrupt`, `stop` and each restart target,
-	-- except on the pane `start` has just opened.
+	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
+	-- restart target, except on the pane `start` has just opened.
 	agent: (cx: any, pane: number) -> ({ state: string, cwd: string, session: number? }?, string?),
+	-- The ask dialog open in the pane, as lib/ask.luau reads its dock (nil:
+	-- none, or the read failed).
+	dialog: (cx: any, pane: number) -> Ask.Read?,
+	-- One TSP event to the pane's surface (`cx.session:event`).
+	event: (cx: any, pane: number, ev: Ask.Event) -> (boolean, string?),
 }
 
 export type Ctx = {
@@ -554,7 +561,10 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
-local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, number) -> (boolean, string?)): C.Ack
+-- The checks before a verb on one agent: the record names it with the identity
+-- the block saw, and both the list and a fresh read still match it. Nil when
+-- the verb may run, else the refusal.
+local function guard(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local identity = record.identity
 	if record.pane == nil or identity == nil or identity.pane ~= record.pane then
 		return make_ack(ctx, "refused", "the agent changed")
@@ -567,8 +577,46 @@ local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, numb
 	if not fresh then
 		return make_ack(ctx, "refused", why)
 	end
-	local worked, err = verb(cx, record.pane)
+	return nil
+end
+
+local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, number) -> (boolean, string?)): C.Ack
+	local refused = guard(cx, record, ctx)
+	if refused ~= nil then
+		return refused
+	end
+	local worked, err = verb(cx, record.pane :: number)
 	return verb_ack(ctx, worked, err)
+end
+
+-- An answer to the ask dialog open in the agent's pane (lib/ask.luau): to an
+-- agent that still waits for input as the block saw it, and only while a
+-- fresh read of the dialog shows the question the card showed. Its events go
+-- in order; the first that fails stops the rest.
+local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local refused = guard(cx, record, ctx)
+	if refused ~= nil then
+		return refused
+	end
+	local pane = record.pane :: number
+	if (record.identity :: C.Identity).state ~= "waiting_input" then
+		return make_ack(ctx, "refused", "the agent asks nothing")
+	end
+	local read = ctx.verbs.dialog(cx, pane)
+	if read == nil then
+		return make_ack(ctx, "refused", "the question is gone")
+	end
+	local events, why = Ask.plan(read, record.payload)
+	if events == nil then
+		return make_ack(ctx, "refused", why)
+	end
+	for _, ev in events do
+		local sent, err = ctx.verbs.event(cx, pane, ev)
+		if not sent then
+			return make_ack(ctx, "failed", err or "omp did not take the answer")
+		end
+	end
+	return make_ack(ctx, "done", nil)
 end
 
 -- Restart: only the targets the sheet froze that still match, by the window's
@@ -610,6 +658,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	if kind == "send" then
 		return act_send(cx, record, ctx)
+	elseif kind == "answer" then
+		return act_answer(cx, record, ctx)
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then

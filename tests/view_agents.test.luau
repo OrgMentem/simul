@@ -292,6 +292,117 @@ do
 	end
 end
 
+-- A dialog read from the agent's pane: the card answers it (lib/v_card.luau,
+-- "The dialog").
+do
+	local QUESTION = "Push tag v2.4.0 to origin?"
+	local function live_ctx(live, over)
+		over = over or {}
+		local ctx = ctx_of({ open = over.open, cursor = { needs = 102 } })
+		local agent = by_pane(ctx.list, 102)
+		agent.dialog = { question = over.question or QUESTION, options = over.options or { "Push it now", "Not yet" }, live = live }
+		ctx.ui.answers = over.answers
+		ctx.ui.checks = over.checks
+		return ctx, agent
+	end
+	local function question(extra)
+		local live = { step = "question", multi = false, picked = { false, false }, other = true, recommended = 2 }
+		for k, v in extra or {} do
+			live[k] = v
+		end
+		return live
+	end
+	local function spinners(node)
+		return #Fake.all(node, function(n)
+			return n.k == "spinner"
+		end)
+	end
+	local function answer_acts(node)
+		local out = {}
+		for _, act in acts_under(node) do
+			if string.sub(act, 1, 6) == "answer" then
+				table.insert(out, act)
+			end
+		end
+		return out
+	end
+
+	local ctx, agent = live_ctx(question())
+	local card = card_of(app_of(ctx), agent)
+	local ask = Fake.by_key(card, "ask")
+	check("a live dialog's rows sit under the header, out of its tap area", ask ~= nil and Fake.by_key(Fake.by_key(card, "main"), "o1") == nil)
+	check("a tap on an option answers with it", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("Other… asks for an answer of your own", Fake.act(Fake.by_key(ask, "other")) == "answer-other=102")
+	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "recommended", 1, true) == nil)
+	check("a live dialog does not send you to its pane", string.find(text_of(card), "answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
+	check("a single-select question has no button: a tap sends", not has_act(card, "answer-go=102"))
+	check("one question shows no place", string.find(text_of(card), "question 1 of", 1, true) == nil)
+
+	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }))
+	card = card_of(app_of(ctx), agent)
+	check("several questions show the place and name", string.find(text_of(card), "question 2 of 3 · channel", 1, true) ~= nil)
+
+	-- Checks: the card's own (made since the first tap) over the list's.
+	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = QUESTION, picked = { false, true } } } })
+	card = card_of(app_of(ctx), agent)
+	ask = Fake.by_key(card, "ask")
+	check("a multi-select option is a check", Fake.act(Fake.by_key(ask, "o1")) == "answer-check=102:1" and Fake.has_class(ask, "is-multi"))
+	check("its button sends the checks with the dialog's label", Fake.act(Fake.by_key(ask, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(ask, "go")), "next", 1, true) ~= nil)
+	check("the card's own checks show", not Fake.has_class(Fake.by_key(ask, "o1"), "is-picked") and Fake.has_class(Fake.by_key(ask, "o2"), "is-picked"))
+	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = "An older question?", picked = { false, true } } } })
+	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
+	check("checks made for another question are not shown", Fake.has_class(Fake.by_key(ask, "o1"), "is-picked") and not Fake.has_class(Fake.by_key(ask, "o2"), "is-picked"))
+
+	-- An answer on its way, then gone through.
+	local sending = { ["102"] = { id = "900.g1.4", question = QUESTION, step = "question", pick = 2, done = false, at = NOW } }
+	ctx, agent = live_ctx(question(), { answers = sending })
+	card = card_of(app_of(ctx), agent)
+	check("an answer on its way leaves nothing to tap", #answer_acts(card) == 0)
+	check("the chosen row shows the spinner, the others fade", spinners(Fake.by_key(card, "o2")) == 1 and Fake.has_class(Fake.by_key(card, "o1"), "is-off") and not Fake.has_class(Fake.by_key(card, "o2"), "is-off"))
+	local sent = { ["102"] = { id = "900.g1.4", question = QUESTION, step = "question", pick = 2, done = true, at = NOW } }
+	ctx, agent = live_ctx(question(), { answers = sent })
+	card = card_of(app_of(ctx), agent)
+	check("an answer gone through shows its check, not the spinner", spinners(card) == 0 and Fake.has_class(Fake.find(Fake.by_key(card, "o2"), function(n)
+		return Fake.has_class(n, "ar-ask-mark")
+	end) :: any, "is-done") and #answer_acts(card) == 0)
+	ctx, agent = live_ctx(question(), { answers = { ["102"] = { id = "900.g1.4", question = "An older question?", step = "question", pick = 2, done = false, at = NOW } } })
+	check("an answer to another question does not hold this one", #answer_acts(card_of(app_of(ctx), agent)) > 0)
+
+	-- The review, a hidden question.
+	ctx, agent = live_ctx({ step = "review", multi = false, picked = {}, other = false, submit = "Submit", notice = "All answered · Submit sends them", answers = { { k = "push", v = "Not yet" }, { k = "notes", v = "“after the merge”" } } }, { question = "push · notes", options = {} })
+	card = card_of(app_of(ctx), agent)
+	check("the review shows its line and each answer", string.find(text_of(card), "All answered · Submit sends them", 1, true) ~= nil and string.find(text_of(card), "Not yet", 1, true) ~= nil and string.find(text_of(card), "after the merge", 1, true) ~= nil)
+	check("the review's button submits", Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "submit", 1, true) ~= nil)
+	ctx, agent = live_ctx({ step = "hidden", multi = false, picked = {}, other = false }, { options = {} })
+	card = card_of(app_of(ctx), agent)
+	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "hidden in its pane", 1, true) ~= nil and Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "show", 1, true) ~= nil)
+
+	-- omp's own field is open: the open card's field takes the answer.
+	local custom = { step = "custom", multi = false, picked = {}, other = false, text = "" }
+	ctx, agent = live_ctx(custom, { options = {} })
+	card = card_of(app_of(ctx), agent)
+	check("a closed card offers the field and back", Fake.act(Fake.by_key(card, "own")) == "answer-other=102" and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
+	check("a closed card has no field", #Fake.all(card, function(n)
+		return n.k == "editor"
+	end) == 0)
+	ctx, agent = live_ctx(custom, { options = {}, open = 102 })
+	local draft = Reply.draft(ctx.ui, agent, NOW)
+	fill(draft, "after the merge")
+	local root = app_of(ctx)
+	local editor = Fake.path(root, C.path_editor("needs", 102))
+	check("the open card's field takes your answer", editor ~= nil and editor.p.placeholder == "your answer…")
+	card = card_of(root, agent)
+	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "reply"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "reply")), "answer", 1, true) ~= nil)
+	check("the open card offers no field button, only back", Fake.by_key(card, "own") == nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
+	check("an answer's field offers no quick replies", Fake.by_key(card, "quick") == nil)
+
+	-- Other… just chosen: the field shows before the list has omp's field open.
+	ctx, agent = live_ctx(question(), { open = 102, answers = { ["102"] = { id = "900.g1.5", question = QUESTION, step = "question", pick = "other", done = false, at = NOW } } })
+	root = app_of(ctx)
+	check("Other… on its way shows the field at once", Fake.path(root, C.path_editor("needs", 102)) ~= nil)
+	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
+end
+
 -- A sendable card: the editor at path_editor, the draft states and the send button.
 do
 	local ctx = ctx_of({ open = 101, cursor = { needs = 101 } })

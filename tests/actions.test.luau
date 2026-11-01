@@ -1,7 +1,10 @@
 --!nonstrict
 -- Run with: luau tests/actions.test.luau
+local Ask = require("../lib/ask")
 local C = require("../lib/contracts")
 local Actions = require("../lib/actions")
+local json = require("./helpers/json")
+local surfaces = require("./samples/surfaces")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -48,7 +51,8 @@ local function assistant(text: string)
 	return { role = "assistant", text = text }
 end
 
--- A fake world: transcripts by pane, and every verb call recorded.
+-- A fake world: transcripts by pane, the ask dialogs open in panes (as
+-- lib/ask.luau reads them), and every verb call recorded.
 local function new_world()
 	return {
 		calls = {},
@@ -61,6 +65,9 @@ local function new_world()
 		rows = {},
 		start_pane = 7001,
 		open_error = nil,
+		dialogs = {},
+		event_error = nil,
+		event_fail_at = nil, -- the event number that fails
 	}
 end
 
@@ -154,6 +161,17 @@ local function make_verbs(world)
 		delivery_error = function(_cx, pane)
 			log("delivery_error", pane)
 			return world.delivery_error
+		end,
+		dialog = function(_cx, pane)
+			log("dialog", pane)
+			return world.dialogs[pane]
+		end,
+		event = function(_cx, pane, ev)
+			log("event", pane, { ev = ev })
+			if world.event_fail_at ~= nil and count(world, "event") == world.event_fail_at then
+				return false, world.event_error or "the event failed"
+			end
+			return true, nil
 		end,
 	}
 end
@@ -594,6 +612,92 @@ do
 	end
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 6, identity = identity(6) }) }), nil, ctx)
 	check("close: a failing stop gives failed", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "pane is gone")
+end
+
+-- Answer: the dialog open in the agent's pane, as the card showed it. The
+-- agent is checked first (the list, then a fresh read), then a fresh read of
+-- the dialog; its events go in order, and nothing goes when any check fails.
+do
+	local function read(name: string)
+		return Ask.read(json.decode(surfaces[name]))
+	end
+	local QUESTION = "How much of the parser should the rewrite cover?"
+	local function answer_rec(id: string, pane: number, payload, ident)
+		return rec(id, "answer", { pane = pane, identity = ident or identity(pane, "waiting_input"), payload = payload })
+	end
+	local function events(world): string
+		local out = {}
+		for _, call in world.calls do
+			if call.verb == "event" then
+				local ev = call.ev
+				table.insert(out, ev.ev .. " " .. tostring(ev.item or ev.act))
+			end
+		end
+		return table.concat(out, " | ")
+	end
+
+	Actions.reset()
+	local world = new_world()
+	world.dialogs[5] = read("single")
+	local ctx = make_ctx(world, { row(5, "waiting_input"), row(6) })
+	local acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+	check("answer: a pick goes as one select and acks done", ack_of(acks, "900.b1.1").status == "done" and events(world) == "select 20.q0/option:1", events(world))
+	local order = {}
+	for _, call in world.calls do
+		table.insert(order, call.verb)
+	end
+	check("answer: the agent and the dialog are read before the event", table.concat(order, ",") == "agent,dialog,event", table.concat(order, ","))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("single")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "An older question?", step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	check("answer: another question in the pane refuses, with no event", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question changed" and count(world, "event") == 0)
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("single")
+	ctx = make_ctx(world, { row(5, "working") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	check("answer: an agent that moved on refuses before the dialog is read", ack_of(acks, "900.b1.1").status == "refused" and count(world, "dialog") == 0 and count(world, "event") == 0)
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("single")
+	ctx = make_ctx(world, { row(5) })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }, identity(5)) }), nil, ctx)
+	check("answer: an agent that waits on nothing refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the agent asks nothing" and count(world, "event") == 0)
+
+	-- Checks: the toggles, then Next; a failed event stops the rest.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("multi_q1")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
+	check("answer: checks toggle, then Next", ack_of(acks, "900.b1.1").status == "done" and events(world) == "select 1p.q1/option:0 | select 1p.q1/option:2 | action submit", events(world))
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("multi_q1")
+	world.event_fail_at, world.event_error = 2, "the pane is gone"
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
+	check("answer: a failed event stops the rest and says why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "the pane is gone" and count(world, "event") == 2)
+
+	-- An answer of your own goes into omp's open field, then its Submit.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("custom")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should the radar answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
+	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "done" and events(world) == "edit nil | action submit", events(world))
+	check("answer: own text is never sent with ask", count(world, "ask") == 0)
 end
 
 -- Start (the new-agent sheet, a project card's line on the send): omp in a

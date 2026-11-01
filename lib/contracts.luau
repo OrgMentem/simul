@@ -113,9 +113,11 @@ Contracts.LIMIT = {
 	todo_items = 30, -- the to-do list of the open card only
 	todo_text = 120,
 	tools = 5, -- last tool calls of the open card only
-	question = 600, -- a dialog's question
-	options = 6,
+	question = 600, -- a dialog's question; also an answer of your own (the card's field, omp's field)
+	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
 	option = 80,
+	answers = 8, -- a dialog review's rows
+	answer = 200, -- one review row's answer, or a question's name
 	full_text = 65536, -- the open card's whole message
 	list_bytes = 49152, -- one roster list, encoded
 	out_records = 20,
@@ -162,6 +164,7 @@ Contracts.TIME = {
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	start_wait_s = 30, -- a new agent the window started but the list does not show by then loses its `starting` line
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
+	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
 }
 
 -- Thresholds -----------------------------------------------------------------
@@ -222,8 +225,42 @@ export type Reason = {
 	open_todos: number?,
 }
 
--- An open omp question dialog, read-only on the card (sends are refused).
-export type Dialog = { question: string, options: { string } }
+-- An open omp question dialog. `question` and `options` come from the
+-- transcript (the ask call's first question: the card shows them as text and
+-- `answer in its pane`) or, with `live`, from the dialog in the agent's pane
+-- (lib/ask.luau), which the card answers (act `answer`).
+export type Dialog = { question: string, options: { string }, live: Live? }
+
+-- What the dialog in the pane shows now (omp 18.15, read through
+-- `cx.session:surface`). `step`: question (its options), custom (omp's own
+-- field for an answer of your own is open), review (several questions: the
+-- answers before Submit; `question` then holds the questions' names joined
+-- with " · "), hidden (Hide in the pane: the question only). `picked` follows
+-- `options` (the checks, or the single answer given); `other`: the dialog
+-- takes an answer of your own (`Other…`), `own` that answer once given;
+-- `at` and `of`: the question's place when there are several, `tab` its
+-- name; `submit`: the label of the button that sends (Next or Submit), set
+-- when a tap does not send by itself (a multi-select question, the review);
+-- `notice` and `answers`: the review's line and its question names and
+-- answers; `text`: what omp's own field holds; `more`: options the list left
+-- out (LIMIT.options).
+export type AskStep = "question" | "custom" | "review" | "hidden"
+export type Live = {
+	step: AskStep,
+	multi: boolean,
+	picked: { boolean },
+	recommended: number?,
+	other: boolean,
+	own: string?,
+	at: number?,
+	of: number?,
+	tab: string?,
+	submit: string?,
+	notice: string?,
+	answers: { { k: string, v: string } }?,
+	text: string?,
+	more: number?,
+}
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.
 export type Cache = { tone: Tone, left_s: number?, deadline: number?, ttl: number?, seen: boolean }
@@ -327,6 +364,7 @@ export type ActKind =
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
+	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -335,8 +373,11 @@ export type Action = {
 	gen: string, -- the block generation
 	act: ActKind,
 	pane: number?,
-	identity: Identity?, -- required for send, interrupt, close
-	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; resume: { cwd, file }; settings: { name, value }
+	identity: Identity?, -- required for send, interrupt, close, answer
+	-- send: { text, draft }; start: { cwd, prompt }; resume: { cwd, file };
+	-- settings: { name, value }; answer: { question, step } and one of pick,
+	-- picks, submit, text (with draft), show, back.
+	payload: { [string]: any }?,
 	at: number,
 }
 
@@ -426,6 +467,13 @@ export type PastSession = { file: string, title: string, at: number }
 -- window answers. A line with a spinner at the top of its project card until
 -- its agent is listed.
 export type Resume = { file: string, cwd: string, title: string, id: string, pane: number?, at: number }
+-- An answer to the dialog of an agent's pane (act `answer`): its record, the
+-- question and step it answers, and what it chose (`pick`: an option number or
+-- "other"; nil for a submit, a show, a back and an answer of your own). While
+-- its ack is not final the card shows it on its way and takes no other answer;
+-- after `done` it waits (`done`) until the list shows another question or step,
+-- or TIME.answer_wait_s passed.
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, done: boolean, at: number }
 export type Ui = {
 	view: View,
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
@@ -455,6 +503,11 @@ export type Ui = {
 	sheet: Sheet?,
 	full: { pane: number, id: string, text: string? }?, -- a pending or answered full-text request
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
+	-- The dialogs' answers on their way, by pane. Not saved.
+	answers: { [string]: Answering }?,
+	-- A multi-select question's checks while you make them, by pane, with the
+	-- question they belong to (the list's `picked` at the first tap). Not saved.
+	checks: { [string]: { question: string, picked: { boolean } } }?,
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)
 }

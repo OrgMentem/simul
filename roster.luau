@@ -492,9 +492,9 @@ local function reveal_reply(roster: Roster, agent: C.Agent)
 end
 
 -- An editor takes keys only while it is rendered: the agent still takes a
--- reply (Model.can_send) and its card is open in the view on screen.
--- Otherwise the editor is left at once (and Tern's focus moves to the root), so
--- no key goes into a draft nobody can see.
+-- reply or an answer of your own to its dialog (Model.takes_text) and its card
+-- is open in the view on screen. Otherwise the editor is left at once (and
+-- Tern's focus moves to the root), so no key goes into a draft nobody can see.
 local function check_editing(roster: Roster)
 	local ui = roster.ui
 	if ui.editing_new ~= nil and (ui.starts[ui.editing_new] == nil or ui.view ~= "projects") then
@@ -505,7 +505,7 @@ local function check_editing(roster: Roster)
 		return
 	end
 	local agent = find_agent(roster.list, pane)
-	if agent == nil or not Model.can_send(agent) or C.open_pane(ui) ~= pane then
+	if agent == nil or not Model.takes_text(ui, agent) or C.open_pane(ui) ~= pane then
 		leave_editor(roster)
 	end
 end
@@ -757,6 +757,50 @@ local function advance_resumes(roster: Roster, now: number): boolean
 	return changed
 end
 
+-- The dialogs' answers as the list moves on. An answer whose ack said `done`
+-- waits until the list shows its agent's dialog at another question or step
+-- (or none), or TIME.answer_wait_s passed; one still on its way goes when its
+-- agent no longer shows a dialog, or after TIME.receipt_timeout_s. A
+-- multi-select question's checks go once the list shows another question.
+-- Returns whether anything went.
+local function advance_answers(roster: Roster, now: number): boolean
+	local ui = roster.ui
+	local changed = false
+	local answers = ui.answers
+	if answers ~= nil then
+		for key, answer in table.clone(answers) do
+			local agent = find_agent(roster.list, tonumber(key))
+			local dialog: C.Dialog?, live: C.Live? = nil, nil
+			if agent ~= nil then
+				dialog, live = Model.live(agent)
+			end
+			local moved = dialog == nil or live == nil or dialog.question ~= answer.question or live.step ~= answer.step
+			local gone = if answer.done
+				then moved or now - answer.at > C.TIME.answer_wait_s
+				else dialog == nil or now - answer.at > C.TIME.receipt_timeout_s
+			if gone then
+				answers[key] = nil
+				changed = true
+			end
+		end
+	end
+	local checks = ui.checks
+	if checks ~= nil then
+		for key, held in table.clone(checks) do
+			local agent = find_agent(roster.list, tonumber(key))
+			local dialog: C.Dialog?, live: C.Live? = nil, nil
+			if agent ~= nil then
+				dialog, live = Model.live(agent)
+			end
+			if dialog == nil or live == nil or live.step ~= "question" or dialog.question ~= held.question then
+				checks[key] = nil
+				changed = true
+			end
+		end
+	end
+	return changed
+end
+
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
@@ -777,6 +821,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			ui.drafts[key] = nil
 		end
 	end
+	advance_answers(roster, now)
 	local before = ui.cursor[ui.lane]
 	if not roster.started then
 		roster.started = true
@@ -952,9 +997,26 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" then
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "not done: " .. (detail or status))
+			end
+		end
+		if record.act == "answer" then
+			-- The card marks the answer as gone through until the list shows the
+			-- next question or step; a refusal frees the card again and says why.
+			local answers = ui.answers
+			local key = tostring(record.pane)
+			local answer = if answers ~= nil then answers[key] else nil
+			if answers ~= nil and answer ~= nil and answer.id == id then
+				if status == "done" then
+					answer.done, answer.at = true, os.time()
+				else
+					answers[key] = nil
+				end
+			end
+			if status ~= "done" then
+				notice(roster, "not answered: " .. (detail or status))
 			end
 		end
 		if record.act == "close" then
@@ -1212,6 +1274,12 @@ local function look(roster: Roster): boolean
 	end
 	local starting = roster.ui.starting
 	if starting ~= nil and next(starting) ~= nil and advance_starting(roster, now) then
+		due = true
+	end
+	-- An answered dialog whose list did not move may have waited long enough.
+	local answers, checks = roster.ui.answers, roster.ui.checks
+	if ((answers ~= nil and next(answers) ~= nil) or (checks ~= nil and next(checks) ~= nil)) and advance_answers(roster, now) then
+		check_editing(roster)
 		due = true
 	end
 	local rev = Past.rev()
@@ -1910,7 +1978,9 @@ end
 -- or, with `prompt`, a quick reply's prompt, which leaves the typed text in
 -- the editor. A resend of the typed text, or any send after one that may
 -- already have arrived, asks once more; a quick reply may repeat ("continue"
--- again after the next turn).
+-- again after the next turn). For an agent whose dialog takes an answer of
+-- your own (Model.answer_field) the typed text goes as that answer (act
+-- `answer`), with no resend check: omp's field takes it.
 local function do_send(roster: Roster, pane: number, prompt: string?)
 	local ui = roster.ui
 	local agent = find_agent(roster.list, pane)
@@ -1928,13 +1998,17 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 		notice(roster, "not updating, try again later")
 		return
 	end
-	if not Model.can_send(agent) then
+	local dialog, live = Model.live(agent)
+	local answer: { question: string, step: string }? = nil
+	if prompt == nil and dialog ~= nil and live ~= nil and Model.answer_field(ui, agent) then
+		answer = { question = dialog.question, step = live.step :: string }
+	elseif not Model.can_send(agent) then
 		notice(roster, "cannot take a reply now")
 		return
 	end
 	local draft = Reply.draft(ui, agent, os.time())
 	local text = prompt or draft.buf.text
-	local again = draft.state == "unconfirmed" or (prompt == nil and Reply.duplicate(draft))
+	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and Reply.duplicate(draft)))
 	if again and roster.armed[pane] ~= text then
 		roster.armed[pane] = text
 		notice(roster, if draft.state == "unconfirmed" then "may have arrived: send again to confirm" else "same as the last send: send again to confirm")
@@ -1946,7 +2020,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
-	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt)
+	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer)
 	if record == nil then
 		if prompt ~= nil then
 			notice(roster, "the last send is still on its way")
@@ -1965,6 +2039,149 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 	if prompt == nil then
 		leave_editor(roster)
 	end
+end
+
+-- Answers ---------------------------------------------------------------------------------------
+
+-- The agent a dialog act names (`answer=7:2` names 7; with no value, the card
+-- in focus) and its dialog read from the pane, when an answer may go now: the
+-- dialog is still there and no other answer to it is on its way.
+local function dialog_target(roster: Roster, value: string?): (C.Agent?, C.Dialog?, C.Live?)
+	local pane = tonumber(string.match(value or "", "^(%d+)")) or Route.selected_pane(roster.ui)
+	local agent = find_agent(roster.list, pane)
+	if agent == nil then
+		return nil, nil, nil
+	end
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
+		notice(roster, "the question is gone")
+		return nil, nil, nil
+	end
+	if Model.answering(roster.ui, agent) ~= nil then
+		notice(roster, "an answer is on its way")
+		return nil, nil, nil
+	end
+	return agent, dialog, live
+end
+
+-- One answer for the window (act `answer`): the payload names the question
+-- and step the card shows, and the card marks it on its way.
+local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?)
+	payload.question, payload.step = dialog.question, live.step
+	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload)
+	if record == nil then
+		return
+	end
+	local answers = roster.ui.answers or {}
+	roster.ui.answers = answers
+	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, done = false, at = os.time() }
+end
+
+-- A multi-select question's checks as the card shows them, kept for the
+-- question: the list's at the first tap.
+local function checks_for(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live): { boolean }
+	local checks = roster.ui.checks or {}
+	roster.ui.checks = checks
+	local key = tostring(agent.pane)
+	local held = checks[key]
+	if held == nil or held.question ~= dialog.question then
+		held = { question = dialog.question, picked = table.clone(live.picked) }
+		checks[key] = held
+	end
+	return held.picked
+end
+
+-- A tap on an option (`answer=<pane>:<n>`, `answer-check=<pane>:<n>`, ⌥n): a
+-- single-select question takes it as its answer at once; on a multi-select
+-- one it checks or unchecks the option, and the button sends the checks.
+local function answer_option(roster: Roster, value: string?, n: number?)
+	local agent, dialog, live = dialog_target(roster, value)
+	if agent == nil or dialog == nil or live == nil or live.step ~= "question" then
+		return
+	end
+	local at = tonumber(string.match(value or "", "^%d+:(%d+)$")) or n
+	if at == nil or dialog.options[at] == nil then
+		return
+	end
+	if live.multi then
+		local picked = checks_for(roster, agent, dialog, live)
+		picked[at] = not (picked[at] == true)
+		return
+	end
+	send_answer(roster, agent, dialog, live, { pick = at, label = dialog.options[at] }, at)
+end
+
+-- The dialog's button (`answer-go=<pane>`, ⌥⏎): a multi-select question's
+-- checks with its Next or Submit, the review's Submit, a hidden question's
+-- Show.
+local function answer_go(roster: Roster, value: string?)
+	local agent, dialog, live = dialog_target(roster, value)
+	if agent == nil or dialog == nil or live == nil then
+		return
+	end
+	if live.step == "question" and live.multi then
+		local picked = checks_for(roster, agent, dialog, live)
+		local picks: { number } = {}
+		for n = 1, #dialog.options do
+			if picked[n] == true then
+				table.insert(picks, n)
+			end
+		end
+		send_answer(roster, agent, dialog, live, { picks = picks, count = #dialog.options }, nil)
+	elseif live.step == "review" then
+		send_answer(roster, agent, dialog, live, { submit = true }, nil)
+	elseif live.step == "hidden" then
+		send_answer(roster, agent, dialog, live, { show = true }, nil)
+	end
+end
+
+-- Other… (`answer-other=<pane>`, ⇥): omp opens its own field (a pick of
+-- `other`) and the card opens with its field in focus for the answer; when
+-- omp's field is open already, only the card's field.
+local function answer_other(roster: Roster, value: string?)
+	local pane = tonumber(string.match(value or "", "^(%d+)")) or Route.selected_pane(roster.ui)
+	local agent = find_agent(roster.list, pane)
+	if agent == nil then
+		return
+	end
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
+		notice(roster, "the question is gone")
+		return
+	end
+	if live.step == "question" then
+		if not live.other then
+			return
+		end
+		local target, d, l = dialog_target(roster, tostring(agent.pane))
+		if target == nil or d == nil or l == nil then
+			return
+		end
+		send_answer(roster, target, d, l, { pick = "other" }, "other")
+		if Model.answering(roster.ui, agent) == nil then
+			return
+		end
+	elseif live.step ~= "custom" then
+		return
+	end
+	local ui = roster.ui
+	select_pane(roster, agent.pane)
+	Reply.draft(ui, agent, os.time())
+	ui.editing = agent.pane
+	local editor = card_path(roster, agent) .. ".reply.editor"
+	queue_frame(roster, { editor }, editor)
+end
+
+-- Back to the options (`answer-back=<pane>`): omp's own field closes.
+local function answer_back(roster: Roster, value: string?)
+	local agent, dialog, live = dialog_target(roster, value)
+	if agent == nil or dialog == nil or live == nil or live.step ~= "custom" then
+		return
+	end
+	if roster.ui.editing == agent.pane then
+		leave_editor(roster)
+	end
+	send_answer(roster, agent, dialog, live, { back = true }, nil)
 end
 
 -- The plus of a project card: a line with an input box, focused, for a new
@@ -2073,7 +2290,10 @@ local function edit_key(roster: Roster, key: any)
 	if result == "send" then
 		do_send(roster, agent.pane, nil)
 	elseif quick ~= nil then
-		do_quick(roster, agent.pane, quick)
+		-- A dialog's field takes no quick reply: its agent waits on the dialog.
+		if Model.can_send(agent) then
+			do_quick(roster, agent.pane, quick)
+		end
 	elseif result == "leave" then
 		leave_editor(roster)
 	elseif result == "cut" then
@@ -2273,6 +2493,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				do_quick(roster, pane, n)
 			end
 		end
+	elseif act == "answer" or act == "answer-check" then
+		-- An option of a dialog: `answer=7:2` (a tap), or ⌥n on the card in focus.
+		answer_option(roster, value, n)
+	elseif act == "answer-go" then
+		answer_go(roster, value)
+	elseif act == "answer-other" then
+		answer_other(roster, value)
+	elseif act == "answer-back" then
+		answer_back(roster, value)
 	end
 	ensure_full(roster)
 end
@@ -2318,7 +2547,7 @@ local function on_focus(roster: Roster, id: string)
 		return -- not an editor of ours, or Tern echoing the focus we sent
 	end
 	local agent = find_agent(roster.list, pane)
-	if agent == nil or not Model.can_send(agent) then
+	if agent == nil or not Model.takes_text(ui, agent) then
 		return
 	end
 	if ui.view == "projects" then

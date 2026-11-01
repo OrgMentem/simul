@@ -12,13 +12,17 @@
 -- toggle, zoom, undo, action, select, activate, change, focus, edit). `when`
 -- says where the dock shows the hint:
 --   always · reply (the editor is an agent's reply field, not a new agent's
---   first message) · card (a card is selected) · open (a card is open) · needs (a
---   needs-you card) · can-send (the selected agent takes a reply: not working,
---   not waiting_input, not exited) · draft (the draft has text) · working ·
---   parked · outdated (an agent runs an older omp) · past (the projects cursor
---   is on a past session's line) · older (the cursor's project card has older
---   sessions) · sheet:<kind> · sheet:settings-field (a quick reply of the
---   settings sheet is being edited)
+--   first message nor an answer of your own to a dialog) · card (a card is
+--   selected) · open (a card is open) · needs (a needs-you card) · can-send
+--   (the selected agent takes a reply: not working, not waiting_input, not
+--   exited) · draft (the draft has text) · working · parked · outdated (an
+--   agent runs an older omp) · past (the projects cursor is on a past
+--   session's line) · older (the cursor's project card has older sessions) ·
+--   dialog (the selected card shows the options of its agent's dialog) ·
+--   dialog-go (its button sends: a multi-select question, the review) ·
+--   dialog-hidden (the question is hidden in its pane) · dialog-other (it
+--   takes an answer of your own) · sheet:<kind> · sheet:settings-field (a
+--   quick reply of the settings sheet is being edited)
 
 export type Key = {
 	scope: string,
@@ -69,6 +73,11 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },
 	{ scope = "cards", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
+	-- A dialog read from the agent's pane: the card answers it (lib/ask.luau).
+	{ scope = "cards", keys = { "⌥", "1–8" }, label = "answer with that option", when = "dialog" },
+	{ scope = "cards", keys = { "⌥", "⏎" }, label = "send the answers", act = "answer-go", when = "dialog-go" },
+	{ scope = "cards", keys = { "⌥", "⏎" }, label = "show the question", act = "answer-go", when = "dialog-hidden" },
+	{ scope = "cards", keys = { "⇥" }, label = "your own answer", act = "answer-other", when = "dialog-other" },
 
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },

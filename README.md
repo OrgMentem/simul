@@ -175,7 +175,9 @@ one SketchyBar item.
     fill and the window at the right (`41%`, `1M`), and turns red from 85 %
     (omp compacts on its own there). It exists for omp only; any other agent's
     card has a plain rule. An open idle card has it between its row and its
-    text.
+    text. The line is the bottom edge of the header band: the title row and
+    the line's labels sit on the page colour, a shade below the card, so the
+    header reads apart from what follows.
   - *The title* is the omp session title as omp names it, icon and tag
     included (`LEDGER: Review inbox`). Ages show minutes, hours or days, never
     seconds.
@@ -184,11 +186,13 @@ one SketchyBar item.
   (up to 64 KiB, then `the rest is in the pane`); the quick replies and the
   reply field follow along the bottom. The open card's text
   box (the message, or a working card's to-do list and tool calls) has a
-  clamped height and scrolls on its own: 260 px on the Mac, and on the phone
-  the window's height less room for the bars and the answer area, so the
-  quick replies and the reply field stay in reach and a long report never
-  pushes the other cards away. Text that goes on below fades out at the box's
-  bottom rule. The reply field is one line high and grows as you type. Other needs you cards show three lines. A
+  clamped height and scrolls on its own, so the quick replies and the reply
+  field stay in reach and a long report never pushes the other cards away:
+  260 px on the Mac. On the phone the open card itself is capped: it ends
+  where the next card's title still shows above the lane's fade, whatever it
+  holds, and the text box takes the room that is left. Text that goes on
+  below fades out at the box's bottom rule. The reply field is one line high
+  and grows as you type. Other needs you cards show three lines. A
   message that cannot be read shows `question
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
@@ -591,7 +595,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.2 Agent Radar … ready`.
+   `agent-radar 0.18.3 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1177,6 +1181,14 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   Sheets have their own buttons, and a tap outside one closes it. A notice
   (for example `busy, try again`) shows at the bottom for a few seconds.
   Settings stay in the top bar.
+- **The open card** ends where the next card's title still shows above the
+  lane's fade, whatever it holds, so the next card is one tap away (user,
+  2026-10-31: some open cards filled the lane). Its text box takes the room
+  that the header, the answer area and the cache line leave, and scrolls. The
+  cap comes from the lane's height, not the window's: on the iPhone Tern's
+  `100vh` is about 105 px taller than the roster (measured on a screenshot,
+  2026-10-31). With the keyboard up the text box is sized to the window
+  instead, as on its side.
 - **Dialog cards** show the question and options as plain text and say
   `answer in its pane`; a tap on the open card goes there.
 

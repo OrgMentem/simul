@@ -44,6 +44,7 @@
 	--ar-card: var(--chip-bg); /* a chip, a button or a row on a card or a sheet */
 	--ar-card2: var(--l2);
 	--ar-hover: var(--sf-shade);
+	--ar-head: var(--page); /* a card's header band: a shade below the card */
 	/* Scrollbars: Tern shows a box's scrollbar only while the pointer is in it,
 	   and its own thumb (--l3) is too faint on a lane or a card. A text-coloured
 	   thumb, and a faint track on a card's text box. */

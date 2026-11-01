@@ -48,6 +48,23 @@
 	gap: 8px;
 	min-width: 0;
 }
+/* The header band (user, 2026-10-31: "the header row could have tint/shade
+   bg to differentiate more"; of a lighter tint and a darker shade he chose
+   the shade): the title row and the context line's labels share the page
+   colour down to the line, so the line is the band's bottom edge, as along
+   omp's composer. The row reaches the card's edges and the line through the
+   header's padding and the gap below it, so nothing moves. An open idle
+   card's row and its line take the band too; a one-line row does not. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
+	margin: -10px -12px -4px;
+	padding: 10px 12px 4px;
+	background: var(--ar-head);
+}
+[data-surface^='plugin.agent-radar.'] .ar-card-main > .sf-meter[data-role='ar.context'],
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row,
+[data-surface^='plugin.agent-radar.'] .ar-card.is-idle.is-open > .sf-meter[data-role='ar.context'] {
+	background: var(--ar-head);
+}
 .ar-card-title {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -149,7 +166,8 @@
    on its own (user, 2026-10-29 and 2026-10-31: "cards need clamped height
    with internal scroll"), so the quick replies, the reply field and the
    buttons stay in reach and a long report never pushes the other cards away.
-   The phone and short blocks size the clamp to the window.
+   On the phone the open card's height is capped by its lane instead and the
+   box takes what is left; the short block sizes the box to the window.
    Tern shows the scrollbar only while the pointer is in the box, so text that
    goes on below fades out above the bottom rule (the bottom padding keeps the
    last line clear of the fade at the end), and the thumb and its track are
@@ -502,6 +520,10 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
 		padding: 9px 10px;
 	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
+		margin: -9px -10px -4px;
+		padding: 9px 10px 4px;
+	}
 	.ar-card-body,
 	.ar-todos,
 	.ar-tools,
@@ -524,15 +546,32 @@
 /* Every tap target is at least 34 px high; no key caps. The reply field shows
    as on the Mac (Tern 0.9.6 and later open the keyboard on a tap), and each
    card's verbs are its corner icons and its answer area: a touch screen has
-   no dock. The open card's text box leaves room for the bars, the header and
-   the answer area, so a tapped card fits the screen from its top. */
+   no dock. */
 
 @media (max-width: 520px) {
 	.ar-card-main {
 		min-height: 34px;
 	}
+	/* An open card ends where the next card's header still shows above the
+	   lane's fade, whatever the card holds (user, 2026-10-31: some open
+	   cards filled the lane and others let the next title show; he wants the
+	   title to show, so the next card is one tap away). The cap is a share of
+	   the lane body, not of the window: on the iPhone Tern's `100vh` is about
+	   105px taller than the block. The text box is the one part that gives
+	   way, and it scrolls; the header, the answer area and the cache line
+	   keep their size. */
+	.ar-card.is-open {
+		max-height: calc(100% - 64px);
+	}
+	.ar-card.is-open > * {
+		flex: none;
+	}
+	.ar-card.is-open > .ar-card-body {
+		flex: 0 1 auto;
+		min-height: 64px;
+	}
 	.ar-card-body {
-		max-height: calc(100vh - 500px);
+		max-height: none;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
 		width: 36px;
@@ -587,9 +626,14 @@
 		min-height: 34px;
 	}
 	/* Two cards in a row share its height: the click area takes the extra, so
-	   the clock stays on the bottom edge. */
+	   the cache line stays on the bottom edge. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
+	}
+	/* The text box is sized to the window here (the keyboard is up, or the
+	   phone is on its side), so an open card takes no cap from its lane. */
+	.ar-card.is-open {
+		max-height: none;
 	}
 	.ar-card-body {
 		max-height: calc(100vh - 300px);

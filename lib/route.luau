@@ -56,6 +56,7 @@ export type State = {
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
 	editing: boolean,
+	new_line: boolean, -- the editor is a new agent's first-message input (no quick replies)
 	card: boolean, -- an agent is selected
 	open: boolean, -- a card is open
 	needs: boolean,
@@ -171,27 +172,35 @@ function Route.state(ctx: C.ViewCtx): State
 	local ui = ctx.ui
 	local sheet = ui.sheet
 	local agent = Route.selected(ctx)
-	-- An editor takes keys only while it is rendered: its agent takes a reply,
-	-- its card is open, and the agents view shows it.
+	local open = C.open_pane(ui)
+	-- An editor takes keys only while it is rendered: its agent takes a reply
+	-- and its card is open in the view on screen.
 	local edited = find(ctx.list, ui.editing)
-	local editing = ui.editing ~= nil and edited ~= nil and Model.can_send(edited) and ui.open == ui.editing and ui.view == "agents"
+	local replying = ui.editing ~= nil and edited ~= nil and Model.can_send(edited) and open == ui.editing
+	-- The first-message input of a new agent's line (the projects view's plus).
+	local new = if ui.editing_new ~= nil and ui.starts ~= nil and ui.view == "projects" then ui.starts[ui.editing_new] else nil
+	local editing = replying or new ~= nil
+	-- The verbs of a card (reply, dismiss, stop, close, quick replies) act on
+	-- the card that is open: the projects view's cursor row may have none.
+	local verbs = if agent ~= nil and (ui.view == "agents" or open == agent.pane) then agent else nil
 	-- While an editor has the focus, its draft is the one that counts.
-	local focus = if editing then edited else agent
-	local draft = if focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
+	local focus = if editing then edited else verbs
+	local draft = if new ~= nil then new.draft elseif focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
 	return {
 		view = ui.view,
 		sheet = if sheet ~= nil then sheet.kind else nil,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		editing = editing,
+		new_line = new ~= nil,
 		card = agent ~= nil,
-		open = ui.open ~= nil,
-		needs = agent ~= nil and agent.lane == "needs",
-		can_send = agent ~= nil and Model.can_send(agent),
-		working = agent ~= nil and agent.state == "working",
-		parked = agent ~= nil and agent.state == "parked",
+		open = open ~= nil,
+		needs = verbs ~= nil and verbs.lane == "needs",
+		can_send = verbs ~= nil and Model.can_send(verbs),
+		working = verbs ~= nil and verbs.state == "working",
+		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
-		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
+		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not (new ~= nil and new.queued),
 	}
 end
 
@@ -205,6 +214,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.card
 	elseif when == "open" then
 		return state.open
+	elseif when == "reply" then
+		return not state.new_line
 	elseif when == "needs" then
 		return state.needs
 	elseif when == "can-send" then
@@ -245,7 +256,7 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 		elseif state.editing then
 			include = scope == "editor"
 		else
-			include = scope == "views" or scope == state.view
+			include = scope == "views" or scope == "cards" or scope == state.view
 				or (scope == "editor" and row.act == "send" and state.can_send)
 		end
 		if include and Route.holds(state, row.when) then
@@ -259,7 +270,7 @@ end
 -- the current view's with that `act` has a `when` that holds.
 local function allowed(state: State, act: string): boolean
 	for _, row in Keys do
-		if row.act == act and (row.scope == "views" or row.scope == state.view) and Route.holds(state, row.when) then
+		if row.act == act and (row.scope == "views" or row.scope == "cards" or row.scope == state.view) and Route.holds(state, row.when) then
 			return true
 		end
 	end
@@ -436,27 +447,28 @@ local function view_key(state: State, key: any): Command?
 	elseif name == "enter" then
 		act = "jump"
 	elseif k == "n" then
-		act = "sheet-new"
-	elseif state.view == "agents" then
-		if k == "h" or name == "left" then
-			return { act = "step-lane", n = -1 }
-		elseif k == "l" or name == "right" then
-			return { act = "step-lane", n = 1 }
-		elseif name == "tab" then
-			act = "reply"
-		elseif k == "x" then
-			act = "dismiss"
-		elseif k == "b" then
-			act = "unpark"
-		elseif k == "i" then
-			act = "sheet-interrupt"
-		elseif k == "X" then
-			act = "sheet-close"
-		elseif k == "r" then
-			act = "sheet-restart"
-		elseif name == "escape" or name == "esc" then
-			act = "close-card"
-		end
+		-- A new agent: in the projects view the plus of the cursor's project card,
+		-- elsewhere the new-agent sheet.
+		act = if state.view == "projects" then "new-here" else "sheet-new"
+	elseif state.view == "agents" and (k == "h" or name == "left") then
+		return { act = "step-lane", n = -1 }
+	elseif state.view == "agents" and (k == "l" or name == "right") then
+		return { act = "step-lane", n = 1 }
+	-- The verbs of a card work in both views, on the card that is open.
+	elseif name == "tab" then
+		act = "reply"
+	elseif k == "x" then
+		act = "dismiss"
+	elseif k == "b" then
+		act = "unpark"
+	elseif k == "i" then
+		act = "sheet-interrupt"
+	elseif k == "X" then
+		act = "sheet-close"
+	elseif k == "r" then
+		act = "sheet-restart"
+	elseif name == "escape" or name == "esc" then
+		act = "close-card"
 	end
 	if act ~= "" and allowed(state, act) then
 		return { act = act }
@@ -477,7 +489,7 @@ function Route.key(state: State, key: any): Command?
 	end
 	local n = quick_number(key)
 	if n ~= nil then
-		if state.view == "agents" and Route.holds(state, "can-send") then
+		if Route.holds(state, "can-send") then
 			return { act = "quick", n = n }
 		end
 		return nil
@@ -494,6 +506,34 @@ Route.DOUBLE_MS = 450
 
 -- The card a tap just opened (or jumped from: `jumped`), and when (`tern.now()`).
 export type Tap = { pane: number, at: number, jumped: boolean? }
+
+-- What a new agent's line (the plus) does with the agent list: "drop" the line
+-- when its agent was in the list and has gone (closed before the first message);
+-- "send" the queued first message once the agent is at its idle prompt and
+-- takes a reply (never an agent that waits for input, which would queue the
+-- text behind its question); else "wait". `agent` is the started pane's agent
+-- in the list, nil while the pane is unknown or not listed yet.
+function Route.start_step(start: C.Start, agent: C.Agent?): string
+	if agent == nil then
+		return if start.pane ~= nil and start.seen then "drop" else "wait"
+	end
+	if start.queued and agent.state == "idle" and Model.can_send(agent) then
+		return "send"
+	end
+	return "wait"
+end
+
+-- What a tap on the card or row of `pane` does, in the view on screen:
+-- "jump" on the open card; "leave" on the open card while its reply field has
+-- the focus (`typing`: the first tap only leaves the field, on the phone it
+-- puts the keyboard away); "open" on any other (the card opens, in place in the
+-- projects view, and the view stays).
+function Route.tap(ui: C.Ui, pane: number, typing: number?): string
+	if C.open_pane(ui) ~= pane then
+		return "open"
+	end
+	return if typing == pane then "leave" else "jump"
+end
 
 -- The pane a click jumps to as the second tap of a double tap, or nil. The
 -- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it

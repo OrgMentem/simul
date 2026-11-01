@@ -301,6 +301,7 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
+	| "spawn" -- start an agent in payload.cwd with no prompt (a project card's plus)
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -381,16 +382,28 @@ export type Draft = {
 	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
 }
+-- A new agent started from a project card (`spawn`): its record, its pane once
+-- the window answers, and the first message being typed (a draft that is not
+-- in `Ui.drafts`: the agent has no pane yet). `queued`: sent, waiting for the
+-- agent to reach its idle prompt.
+export type Start = { cwd: string, id: string, pane: number?, seen: boolean, draft: Draft, queued: boolean }
 export type Ui = {
 	view: View,
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
 	cursor: { [string]: number }, -- lane -> selected pane
 	open: number?, -- the pane whose card is open
+	-- Whether the projects view opened that card, in place of the agent's line
+	-- in its project card. nil: the agents view opened it, so the projects view
+	-- shows no open card (`Contracts.open_pane`).
+	open_in_projects: boolean?,
+	-- The new agents started from a project card's plus, by project directory:
+	-- each is a line with an input box until its first message is sent.
+	starts: { [string]: Start },
+	editing_new: string?, -- the directory whose new-agent line has the focus
 	editing: number?, -- the pane whose editor has the focus
 	drafts: { [string]: Draft }, -- by pane
 	sheet: Sheet?,
 	full: { pane: number, id: string, text: string? }?, -- a pending or answered full-text request
-	unfolded: { [string]: boolean }?, -- project boxes opened on the phone (CSS folds the rest there)
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)
@@ -496,7 +509,8 @@ export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, de
 -- keyed nodes; slash paths do nothing and still return success (wave 0). Tern
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
 -- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
--- > a<pane>; the projects view: main > app > body > projects > p<i> > a<pane>.
+-- > a<pane>; the projects view: main > app > body > projects > p<i> > new | a<pane>
+-- (a card open in place has the key of its line, `a<pane>`, in the same parent).
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
@@ -514,6 +528,22 @@ end
 
 function Contracts.path_project_agent(index: number, pane: number): string
 	return string.format("main.app.body.projects.p%d.a%d", index, pane)
+end
+
+-- The new-agent line at the top of a project card's lines: its `editor` and
+-- `send` button are children.
+function Contracts.path_new_line(index: number): string
+	return string.format("main.app.body.projects.p%d.new", index)
+end
+
+-- The pane whose card is open in the view on screen: the agents view shows
+-- `ui.open`; the projects view only a card opened in it (`ui.open_in_projects`),
+-- in place, so a card the agents view opened does not show there.
+function Contracts.open_pane(ui: Ui): number?
+	if ui.view == "projects" and ui.open_in_projects ~= true then
+		return nil
+	end
+	return ui.open
 end
 
 function Contracts.path_tab(lane: Lane): string

@@ -734,10 +734,12 @@ local function views(now: number): { View }
 		add(spec)
 	end
 	for _, started in m.started do
+		-- A start with no prompt (a project card's plus) is an omp at its idle prompt.
+		local bare = started.prompt == ""
 		add({
 			pane = started.pane,
-			state = "working",
-			title = radar.clip(started.prompt, C.LIMIT.title),
+			state = if bare then "idle" else "working",
+			title = if bare then "omp" else radar.clip(started.prompt, C.LIMIT.title),
 			project = basename(started.cwd),
 			age = t0 - started.at,
 			model = "Opus 5.5",
@@ -1151,21 +1153,36 @@ function verbs.stop(pane: number)
 	end
 end
 
--- `cx.agents:start`: a new working agent in `opts.cwd`, in a new pane.
-function verbs.start(opts: { prompt: string, cwd: string, command: string?, how: string? }): number?
+-- A started agent: `prompt` is its first message ("" for omp at its idle
+-- prompt, as a project card's plus opens it).
+local function add_started(cwd: string, prompt: string, verb: string): (number?, string?)
 	if not enabled then
-		return nil
+		return nil, "the fixture is off"
 	end
 	local m = mutations()
 	if #m.started >= MAX_STARTED then
-		return nil
+		return nil, "the fixture cannot start more agents"
 	end
 	local pane = m.next_pane
 	m.next_pane = pane + 1
-	table.insert(m.started, { pane = pane, cwd = opts.cwd, prompt = opts.prompt, at = os.time() })
+	table.insert(m.started, { pane = pane, cwd = cwd, prompt = prompt, at = os.time() })
 	put(K.mut, m)
-	record("start", pane)
-	return pane
+	record(verb, pane)
+	return pane, nil
+end
+
+-- `cx.agents:start`: a new working agent in `opts.cwd`, in a new pane. Like
+-- Tern, it refuses a blank prompt.
+function verbs.start(opts: { prompt: string, cwd: string, command: string?, how: string? }): (number?, string?)
+	if opts.prompt == nil or opts.prompt == "" then
+		return nil, "agent command, cwd and prompt must not be blank"
+	end
+	return add_started(opts.cwd, opts.prompt, "start")
+end
+
+-- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd`.
+function verbs.open(opts: { cwd: string }): (number?, string?)
+	return add_started(opts.cwd, "", "open")
 end
 
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.

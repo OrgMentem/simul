@@ -61,6 +61,7 @@ local function new_world()
 		rows = {},
 		start_pane = 7001,
 		start_error = nil,
+		open_error = nil,
 	}
 end
 
@@ -125,6 +126,13 @@ local function make_verbs(world)
 			log("start", nil, { prompt = prompt, cwd = cwd })
 			if world.start_error ~= nil then
 				return nil, world.start_error
+			end
+			return world.start_pane, nil
+		end,
+		open = function(_cx, cwd)
+			log("open", nil, { cwd = cwd })
+			if world.open_error ~= nil then
+				return nil, world.open_error
 			end
 			return world.start_pane, nil
 		end,
@@ -621,6 +629,33 @@ do
 
 	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "" } }) }), acks, ctx)
 	check("start: no prompt gives failed and no call", ack_of(acks, "900.b1.3").status == "failed" and count(world, "start") == 2)
+end
+
+-- Spawn (a project card's plus): omp in a new tab with no prompt, in the
+-- project's directory; never `start` with a blank prompt, which Tern refuses.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	ctx.project_sessions = { [CWD] = 60 }
+	local toasts = {}
+	ctx.toast = function(_cx, text, detail)
+		table.insert(toasts, { text = text, detail = detail })
+	end
+	local acks = cycle(box({ rec("900.b1.1", "spawn", { payload = { cwd = CWD } }) }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("spawn: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
+	check("spawn: opens omp in the directory, with no start call", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and count(world, "start") == 0)
+	check("spawn: moved into the project's session, as the sheet's start is", count(world, "move") == 1 and last_call(world, "move").session == 60)
+	check("spawn: no toast when it works", #toasts == 0)
+
+	acks = cycle(box({ rec("900.b1.2", "spawn", { payload = {} }) }), acks, ctx)
+	check("spawn: no directory gives failed and no call", ack_of(acks, "900.b1.2").status == "failed" and count(world, "open") == 1 and #toasts == 0)
+
+	world.open_error = "no such directory"
+	acks = cycle(box({ rec("900.b1.3", "spawn", { payload = { cwd = CWD } }) }), acks, ctx)
+	check("spawn: a failing open gives failed and one error toast with the cause", ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Agent Radar could not start an agent" and toasts[1].detail == "no such directory")
+	check("spawn: a failed open moves nothing", count(world, "move") == 1)
 end
 
 -- Full text: the last assistant message, cut at the limit.

@@ -1,11 +1,13 @@
 --!strict
 -- Run with: luau tests/view_projects.test.luau
--- View 2 (lib/v_projects.luau) through the fake `tern.ui`: box order (plan
--- 3.3), the strip, every agent once in its box, the node paths j/k reveals,
--- muted zero counts, the phone's unfold class, the acts and lowercase labels.
+-- View 2 (lib/v_projects.luau) through the fake `tern.ui`: project card order
+-- (plan 3.3), no strip, a line per agent in its card, the plus and the new
+-- agent's line, a card opened in place, the node paths j/k reveals, the acts
+-- and lowercase labels.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
+local Route = require("../lib/route")
 local U = require("../lib/ui")
 local sample = require("./samples/model")
 
@@ -32,13 +34,13 @@ local SETTINGS: C.Settings = {
 	quick = C.QUICK,
 }
 
-local function ctx_of(list: C.List?, unfolded: { [string]: boolean }?, cursor: number?): C.ViewCtx
+local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 	local ui: C.Ui = {
 		view = "projects",
 		lane = "needs",
 		cursor = if cursor ~= nil then { projects = cursor } else {},
 		drafts = {},
-		unfolded = unfolded,
+		starts = {},
 		gen = "g",
 		counter = 0,
 	}
@@ -195,56 +197,74 @@ end
 appears_once(sample_root, sample.list, "sample: every agent once in its box")
 appears_once(many_root, many, "many: every agent once in its box")
 
--- The strip.
+-- No strip: the view is project cards only, and each needs-you agent is a line in its card.
 do
-	local function strip_keys(root: Fake.Node): { string }
-		local strip = Fake.path(root, "main.app.body.projects.needs")
-		local out = {}
-		for _, child in (strip and strip.c) or {} do
-			if child.p.key ~= "head" then
-				table.insert(out, child.p.key)
-			end
-		end
-		return out
-	end
-	local want: { string } = {}
-	local queued: { C.Agent } = {}
-	for _, a in sample.list.agents do
-		if a.lane == "needs" then
-			table.insert(queued, a)
+	check("strip: the view has none", Fake.path(sample_root, "main.app.body.projects.needs") == nil and Fake.by_key(sample_root, "needs") == nil)
+	local kids = (Fake.path(sample_root, "main.app.body.projects") :: Fake.Node).c
+	local only_boxes = true
+	for _, child in kids do
+		if string.match(child.p.key :: string, "^p%d+$") == nil then
+			only_boxes = false
 		end
 	end
-	table.sort(queued, function(a: C.Agent, b: C.Agent): boolean
-		local qa: number = a.queue or 0
-		local qb: number = b.queue or 0
-		return qa < qb
-	end)
-	for _, a in queued do
-		table.insert(want, "a" .. a.pane)
+	check("strip: the view's children are the project cards alone", only_boxes and #kids == 6)
+	local radar = Fake.path(sample_root, "main.app.body.projects.p3") :: Fake.Node
+	local keys = {}
+	for _, child in radar.c do
+		table.insert(keys, child.p.key)
 	end
-	check(
-		"strip: exactly the needs agents in queue order",
-		table.concat(strip_keys(sample_root), ",") == table.concat(want, ","),
-		table.concat(strip_keys(sample_root), ",") .. " vs " .. table.concat(want, ",")
-	)
-	local calm = list_of({ agent(1, "idle", "alpha"), agent(2, "working", "beta") })
-	check("strip: hidden when nobody needs the user", Fake.path(tree(ctx_of(calm)), "main.app.body.projects.needs") == nil)
+	check("lines: the head, then needs you, working, idle in the lane order of the agents view", table.concat(keys, ",") == "head,a104,a105", table.concat(keys, ","))
 end
 
--- `+ new`.
+-- The plus: it starts an agent in the project's directory; the unknown project has none.
 do
 	local unknown_i = box_count(many_root)
-	local unknown_new = Fake.path(many_root, string.format("main.app.body.projects.p%d.foot.new", unknown_i))
-	check("unknown project: `+ new` is there and has no act", unknown_new ~= nil and Fake.act(unknown_new) == nil)
-	check("unknown project: `+ new` looks off", unknown_new ~= nil and Fake.has_class(unknown_new, "is-off"))
-	local mac = Fake.path(many_root, string.format("main.app.body.projects.p%d.foot.mac", unknown_i))
-	check("foot: the phone's line, for CSS to show in place of `+ new`", mac ~= nil and mac.p.text == "start agents on the Mac")
-	local first_new = Fake.path(many_root, "main.app.body.projects.p1.foot.new")
-	check(
-		"project: `+ new` opens the sheet with its directory",
-		first_new ~= nil and Fake.act(first_new) == "sheet-new=/work/charlie",
-		first_new and tostring(Fake.act(first_new))
-	)
+	check("plus: the unknown project has none", Fake.path(many_root, string.format("main.app.body.projects.p%d.head.plus", unknown_i)) == nil)
+	local first = Fake.path(many_root, "main.app.body.projects.p1.head.plus")
+	check("plus: a project with a directory has it at the top right of its header", first ~= nil and Fake.act(first) == "new-here=/work/charlie" and (Fake.path(many_root, "main.app.body.projects.p1.head") :: Fake.Node).c[#(Fake.path(many_root, "main.app.body.projects.p1.head") :: Fake.Node).c] == first, first and tostring(Fake.act(first)))
+	check("plus: it is an icon-only button", first ~= nil and Fake.has_class(first, "is-plus") and first.p.attrs["aria-label"] == "new agent in charlie" and Fake.find(first, function(n)
+		return n.k == "icon" and n.p.name == "plus"
+	end) ~= nil)
+	local with_plus = 0
+	for i = 1, box_count(many_root) - 1 do
+		if Fake.path(many_root, string.format("main.app.body.projects.p%d.head.plus", i)) ~= nil then
+			with_plus += 1
+		end
+	end
+	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
+	check("no fold, no counts, no care notes, no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and #Fake.by_class(many_root, "ar-pcare") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
+	check("no fold: the header is not a button", (Fake.path(many_root, "main.app.body.projects.p1.head") :: Fake.Node).k ~= "button" and Fake.act(Fake.path(many_root, "main.app.body.projects.p1.head") :: Fake.Node) == nil)
+end
+
+-- The new agent's line (the plus pressed): a spinner and an input at the top of the card's lines.
+do
+	local function with_start(text: string, queued: boolean?, pane: number?): Fake.Node
+		local ctx = ctx_of(sample.list)
+		ctx.ui.starts["/work/radar-kit"] = {
+			cwd = "/work/radar-kit", id = "1.g.1", pane = pane, seen = false, queued = queued == true,
+			draft = { pane = 0, identity = { pane = 0, cwd = "/work/radar-kit", state = "idle", since = 0 }, buf = { text = text, cursor = #text }, state = "draft", at = NOW },
+		}
+		ctx.ui.editing_new = "/work/radar-kit"
+		return tree(ctx)
+	end
+	local root = with_start("")
+	local radar = Fake.path(root, "main.app.body.projects.p3") :: Fake.Node
+	check("new line: first under the header, before the agents", radar.c[2].p.key == "new" and radar.c[3].p.key == "a104")
+	local line = Fake.path(root, C.path_new_line(3)) :: Fake.Node
+	local editor = Fake.by_key(line, "editor") :: Fake.Node
+	check("new line: a starting spinner and the input, focused look, with its placeholder", Fake.find(line, function(n)
+		return n.k == "spinner"
+	end) ~= nil and editor.p.placeholder == "first message to the new agent…" and Fake.has_class(editor, "is-active"))
+	check("new line: no send button until there is text", Fake.by_key(line, "send") == nil)
+	local typed = Fake.path(with_start("go on"), C.path_new_line(3)) :: Fake.Node
+	check("new line: with text the send button, the reply field's, acts send-new", Fake.by_key(typed, "send") ~= nil and Fake.act(Fake.by_key(typed, "send") :: Fake.Node) == "send-new=/work/radar-kit" and (Fake.by_key(typed, "editor") :: Fake.Node).p.text == "go on")
+	local waiting = Fake.path(with_start("go on", true), C.path_new_line(3)) :: Fake.Node
+	check("new line: a sent message waits for the agent to be ready", Fake.by_key(waiting, "send") == nil and Fake.by_key(waiting, "wait") ~= nil)
+	check("new line: no other card has one", Fake.by_key(Fake.path(root, "main.app.body.projects.p1") :: Fake.Node, "new") == nil)
+	-- Once the agent has its pane, its own line gives way to the input until the message is sent.
+	local started = with_start("", false, 105)
+	check("new line: the started agent has no second line", Fake.path(started, C.path_project_agent(3, 105)) == nil and Fake.path(started, C.path_project_agent(3, 104)) ~= nil)
+	check("new line: an agent not being started is untouched", Fake.path(with_start("", false, nil), C.path_project_agent(3, 105)) ~= nil)
 end
 
 -- The header.
@@ -261,55 +281,6 @@ do
 	check("deadline: cold in 4m", header_text(four_root, 1, "deadline") == "cold in 4m", tostring(header_text(four_root, 1, "deadline")))
 
 	check("header: unknown project is named so", header_text(sample_root, 6, "name") == "unknown project")
-end
-
--- Zero counts are muted; amber only on needs you above zero.
-do
-	local bad: { string } = {}
-	local chips = 0
-	for i = 1, box_count(many_root) do
-		for _, key in { "c-needs", "c-working", "c-idle", "c-care" } do
-			local chip = Fake.path(many_root, string.format("main.app.body.projects.p%d.head.counts.%s", i, key))
-			if chip == nil then
-				table.insert(bad, string.format("p%d %s missing", i, key))
-			else
-				chips += 1
-				local text = chip.p.text :: string
-				local zero = string.sub(text, 1, 2) == "0 "
-				if zero ~= Fake.has_class(chip, "is-zero") then
-					table.insert(bad, string.format("p%d %s zero tone: %s", i, key, text))
-				end
-				local amber = Fake.has_class(chip, "is-warn")
-				if amber ~= (key == "c-needs" and not zero) then
-					table.insert(bad, string.format("p%d %s amber: %s", i, key, text))
-				end
-			end
-		end
-	end
-	check("counts: four chips per box, zeros muted, amber only for needs you", #bad == 0 and chips == 4 * 9, table.concat(bad, "; "))
-	local chip = Fake.path(many_root, "main.app.body.projects.p1.head.counts.c-needs")
-	check("counts: the labels", chip ~= nil and chip.p.text == "1 needs you")
-end
-
--- The phone's fold follows ui.unfolded; the header's act toggles it.
-do
-	local open = tree(ctx_of(many, { ["2"] = true }))
-	local p1 = Fake.path(open, "main.app.body.projects.p1")
-	local p2 = Fake.path(open, "main.app.body.projects.p2")
-	check("unfold: an unfolded box has is-open", p2 ~= nil and Fake.has_class(p2, "is-open"))
-	check("unfold: the others do not", p1 ~= nil and not Fake.has_class(p1, "is-open"))
-	check("unfold: none by default", Fake.path(many_root, "main.app.body.projects.p2") ~= nil and #Fake.by_class(many_root, "is-open") == 0)
-	local head = Fake.path(open, "main.app.body.projects.p2.head")
-	check("unfold: the header's act", head ~= nil and Fake.act(head) == "unfold=2", head and tostring(Fake.act(head)))
-	local rows_hidden_by_class = true
-	for _, node in Fake.all(p1 or open, function(n)
-		return Fake.has_class(n, "ar-prow")
-	end) do
-		if not Fake.has_class(node, "ar-pb") then
-			rows_hidden_by_class = false
-		end
-	end
-	check("unfold: every row is a body part the phone can fold", rows_hidden_by_class)
 end
 
 -- Rows: what each state says.
@@ -367,54 +338,24 @@ do
 		return n.k == "spinner"
 	end) ~= nil)
 	local idle = row_at(sample_root, i_of("homebase"), 108)
-	check("row: an idle agent has the project dot", idle ~= nil and #Fake.by_class(idle, "ar-dot") == 1)
+	check("row: an idle agent has the plain idle lamp", idle ~= nil and #Fake.by_class(idle, "is-idle") == 1)
+	local old = row_at(sample_root, i_of("homebase"), 108)
+	check("row: an older omp shows its version pill, whose tap restarts it", old ~= nil and Fake.by_key(old, "omp") ~= nil and Fake.act(Fake.by_key(old, "omp") :: Fake.Node) == "sheet-restart=108")
+	local current = row_at(sample_root, i_of("radar-kit"), 105)
+	check("row: an agent on the newest omp has no pill", current ~= nil and Fake.by_key(current, "omp") == nil)
 
 	local cursor_root = tree(ctx_of(sample.list, nil, 109))
 	local marked = Fake.by_class(cursor_root, "is-cursor")
 	check("row: ui.cursor.projects marks one row", #marked == 1 and marked[1].p.key == "a109", tostring(#marked))
 end
 
--- Notes: older omp, parked, exited; no working agent.
-do
-	local function note(root: Fake.Node, name: string, key: string): string?
-		for i, n in box_names(root) do
-			if n == name then
-				local node = Fake.path(root, string.format("main.app.body.projects.p%d.care.%s", i, key))
-				return if node then node.p.text else nil
-			end
-		end
-		return nil
-	end
-	check("care: older omp", note(sample_root, "homebase", "outdated") == "1 on an older omp", tostring(note(sample_root, "homebase", "outdated")))
-	check("care: parked", note(sample_root, "papyrus", "parked") == "1 parked", tostring(note(sample_root, "papyrus", "parked")))
-	check("care: exited", note(sample_root, "unknown project", "exited") == "1 exited", tostring(note(sample_root, "unknown project", "exited")))
-	check("care: none, no box", note(sample_root, "radar-kit", "outdated") == nil and note(sample_root, "radar-kit", "parked") == nil)
-
-	local function has_none_note(root: Fake.Node, name: string): boolean
-		for i, n in box_names(root) do
-			if n == name then
-				return Fake.path(root, string.format("main.app.body.projects.p%d.none", i)) ~= nil
-			end
-		end
-		return false
-	end
-	check("no working agent: shown when the project has none", has_none_note(sample_root, "papyrus"))
-	check("no working agent: not shown when one works", not has_none_note(sample_root, "browser-kit"))
-end
-
--- Projects.order: each pane once; the strip first; box rows carry their box.
+-- Projects.order: each pane once, in the cards' reading order.
 do
 	local order = Projects.order(sample_ctx)
-	local needs_n = 0
-	for _, a in sample.list.agents do
-		if a.lane == "needs" then
-			needs_n += 1
-		end
-	end
 	local bad: { string } = {}
 	local once: { [number]: boolean } = {}
 	local last_box = 0
-	for k, entry in order do
+	for _, entry in order do
 		local node = Fake.path(sample_root, entry.path)
 		if node == nil or node.p.key ~= "a" .. entry.pane then
 			table.insert(bad, string.format("%d: %s", entry.pane, entry.path))
@@ -423,49 +364,22 @@ do
 			table.insert(bad, string.format("%d is listed twice", entry.pane))
 		end
 		once[entry.pane] = true
-		local in_strip = string.find(entry.path, ".projects.needs.", 1, true) ~= nil
-		if in_strip ~= (k <= needs_n) then
-			table.insert(bad, string.format("%d is out of reading order", entry.pane))
-		end
-		if in_strip then
-			if entry.box ~= nil then
-				table.insert(bad, string.format("%d: a strip entry has a box", entry.pane))
-			end
+		if string.find(entry.path, string.format(".projects.p%d.a", entry.box), 1, true) == nil then
+			table.insert(bad, string.format("%d: box %d does not match %s", entry.pane, entry.box, entry.path))
+		elseif entry.box < last_box then
+			table.insert(bad, string.format("%d: boxes out of order", entry.pane))
 		else
-			local box = entry.box
-			if box == nil or string.find(entry.path, string.format(".projects.p%d.a", box), 1, true) == nil then
-				table.insert(bad, string.format("%d: box %s does not match %s", entry.pane, tostring(box), entry.path))
-			elseif box < last_box then
-				table.insert(bad, string.format("%d: boxes out of order", entry.pane))
-			else
-				last_box = box
-			end
+			last_box = entry.box
 		end
 	end
-	check("order: every path resolves, the strip first, boxes in order", #bad == 0, table.concat(bad, "; "))
-	check("order: every agent exactly once", #order == #sample.list.agents, tostring(#order))
-	local needs_in_boxes = 0
-	for _, entry in order do
-		local a: C.Agent? = nil
-		for _, candidate in sample.list.agents do
-			if candidate.pane == entry.pane then
-				a = candidate
-			end
-		end
-		if a ~= nil and a.lane == "needs" and entry.box ~= nil then
-			needs_in_boxes += 1
-		end
-	end
-	check("order: a needs-you agent only in the strip", needs_in_boxes == 0, tostring(needs_in_boxes))
+	check("order: every path resolves and the cards are in order", #bad == 0, table.concat(bad, "; "))
+	check("order: every agent exactly once, needs you ones too", #order == #sample.list.agents and once[101] == true and once[102] == true, tostring(#order))
 	check("order: nothing without a list", #Projects.order(ctx_of(nil)) == 0)
 
-	-- The cursor on a needs-you agent belongs to its strip card, not its box row.
+	-- The cursor on a needs-you agent marks its line like any other.
 	local on_needs = tree(ctx_of(sample.list, nil, 101))
-	local in_boxes = 0
-	for i = 1, box_count(on_needs) do
-		in_boxes += #Fake.by_class(Fake.path(on_needs, "main.app.body.projects.p" .. i), "is-cursor")
-	end
-	check("order: the cursor on a needs-you agent marks no box row", in_boxes == 0, tostring(in_boxes))
+	local marked = Fake.by_class(on_needs, "is-cursor")
+	check("order: the cursor on a needs-you agent marks its line", #marked == 1 and marked[1].p.key == "a101", tostring(#marked))
 end
 
 -- The plan 3.8 states keep the `projects` key.
@@ -473,7 +387,7 @@ do
 	local loading = tree(ctx_of(nil))
 	check("loading: the projects node stays", Fake.path(loading, "main.app.body.projects") ~= nil)
 	check("loading: says so", Fake.text(loading) == "loading agents…", Fake.text(loading))
-	check("loading: no strip, box or start button", box_count(loading) == 0 and Fake.by_key(loading, "needs") == nil and Fake.by_key(loading, "start") == nil)
+	check("loading: no card or start button", box_count(loading) == 0 and Fake.by_key(loading, "start") == nil)
 	check("loading: nothing to move over", #Projects.order(ctx_of(nil)) == 0)
 
 	local empty_ctx = ctx_of(list_of({}))
@@ -497,7 +411,7 @@ do
 	for _, name in {
 		"card", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"unfold", "set", "sheet-confirm", "sheet-cancel",
+		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel",
 	} do
 		ACTS[name] = true
 	end
@@ -518,8 +432,8 @@ do
 	check("acts: every act is in the wave 2 table", #bad == 0 and seen > 0, table.concat(bad, "; "))
 
 	-- Labels are lowercase; agent titles, project names and a loop partner's
-	-- title keep their case. The strip's cards belong to the card view.
-	local classes = { "ar-chip", "ar-pdl", "ar-pstate", "ar-pnote", "ar-pcare-n", "ar-btn-l", "ar-reason-l" }
+	-- title keep their case.
+	local classes = { "ar-chip", "ar-pdl", "ar-pstate", "ar-btn-l", "ar-reason-l" }
 	local upper: { string } = {}
 	local function lower(text: any)
 		if type(text) == "string" and string.sub(text, 1, 11) ~= "waiting on " and string.find(text, "%u") ~= nil then
@@ -527,8 +441,6 @@ do
 		end
 	end
 	for _, root in { sample_root, many_root } do
-		local strip_title = Fake.path(root, "main.app.body.projects.needs.head.title")
-		lower(if strip_title then strip_title.p.text else nil)
 		for i = 1, box_count(root) do
 			local box = Fake.path(root, "main.app.body.projects.p" .. i)
 			for _, class in classes do
@@ -539,6 +451,57 @@ do
 		end
 	end
 	check("labels: lowercase", #upper == 0, table.concat(upper, "; "))
+end
+
+-- A card opened in place (0.20.0): the line becomes the full card inside its
+-- project card and the view stays projects.
+do
+	local function open_ctx(pane: number?, projects: boolean?): C.ViewCtx
+		local ctx = ctx_of(sample.list, nil, pane)
+		ctx.ui.open = pane
+		ctx.ui.open_in_projects = projects
+		return ctx
+	end
+	local names = box_names(sample_root)
+	local function box_of(project: string): number
+		return table.find(names, project) :: number
+	end
+	local i_radar, i_ledger = box_of("radar-kit"), box_of("ledger-app")
+
+	local root = tree(open_ctx(105, true))
+	local card = Fake.path(root, C.path_project_agent(i_radar, 105)) :: Fake.Node
+	check("place: a working agent's line opens as its full card in its project card", Fake.has_class(card, "ar-card") and Fake.has_class(card, "is-open") and Fake.has_class(card, "is-working"))
+	local radar = Fake.path(root, "main.app.body.projects.p" .. i_radar) :: Fake.Node
+	check("place: the card has the line's key and its place; the other line stays a line", Fake.has_class(Fake.path(root, C.path_project_agent(i_radar, 104)) :: Fake.Node, "ar-prow") and #Fake.by_class(radar, "ar-prow") == 1)
+	check("place: only that card is open, the view is the projects view", #Fake.by_class(root, "is-open") == 1 and root.p.key == "main")
+	check("place: the open working card has its stop and close icons", #Fake.by_class(card, "ar-card-x") == 2)
+	check("place: its header taps the agent, and a tap on it jumps (Route.tap)", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "card=105" and Route.tap(open_ctx(105, true).ui, 105, nil) == "jump")
+
+	-- A needs-you agent: cache line, header, text box, context line, quick replies, reply field.
+	local needs_root = tree(open_ctx(101, true))
+	local needs_card = Fake.path(needs_root, C.path_project_agent(i_ledger, 101)) :: Fake.Node
+	check("place: a needs-you line opens as the full needs-you card", Fake.has_class(needs_card, "is-needs") and Fake.has_class(needs_card, "is-open") and Fake.by_key(needs_card, "cache") ~= nil and Fake.by_key(needs_card, "quick") ~= nil and Fake.by_key(needs_card, "reply") ~= nil)
+	check("place: its reply field is at the card's path, for the focus and the send", Fake.path(needs_root, C.path_project_agent(i_ledger, 101) .. ".reply.editor") ~= nil)
+	check("place: the cursor is the open card", Fake.has_class(needs_card, "is-cursor") and #Fake.by_class(needs_root, "is-cursor") == 1)
+
+	-- A card the agents view opened is not open here.
+	local from_agents = tree(open_ctx(101, nil))
+	check("place: a card the agents view opened shows as a line here", #Fake.by_class(from_agents, "is-open") == 0 and Fake.has_class(row_at(from_agents, i_ledger, 101) :: Fake.Node, "ar-prow"))
+
+	-- The same card in the agents view: still open (ui.open is shared).
+	check("place: the open card is the one open card for both views", C.open_pane(open_ctx(105, true).ui) == 105 and C.open_pane(open_ctx(105, nil).ui) == nil)
+	check("place: esc closes it in place and the view stays", Route.state(open_ctx(105, true)).open == true and (Route.key(Route.state(open_ctx(105, true)), { name = "escape" }) :: any).act == "close-card")
+
+	-- A card of an agent that is being started is not a line.
+	local ctx = open_ctx(105, true)
+	check("place: the order's path is the open card's, so the reveal and the focus meet it", (function()
+		for _, entry in Projects.order(ctx) do
+			if entry.pane == 105 then
+				return entry.path == C.path_project_agent(i_radar, 105)
+			end
+		end
+		return false
+	end)())
 end
 
 if failures > 0 then

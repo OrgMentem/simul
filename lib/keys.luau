@@ -11,7 +11,8 @@
 -- name for a click or a tap (never a name Tern uses for its own events: open,
 -- toggle, zoom, undo, action, select, activate, change, focus, edit). `when`
 -- says where the dock shows the hint:
---   always · card (a card is selected) · open (a card is open) · needs (a
+--   always · reply (the editor is an agent's reply field, not a new agent's
+--   first message) · card (a card is selected) · open (a card is open) · needs (a
 --   needs-you card) · can-send (the selected agent takes a reply: not working,
 --   not waiting_input, not exited) · draft (the draft has text) · working ·
 --   parked · outdated (an agent runs an older omp) · sheet:<kind> ·
@@ -47,24 +48,26 @@ local KEYS: { Key } = {
 	{ scope = "agents", keys = { "h", "l" }, label = "lane (also ← →)", when = "always" },
 	{ scope = "agents", keys = { "j", "k" }, label = "card (also ↑ ↓)", when = "always" },
 	{ scope = "agents", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
-	{ scope = "agents", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
-	{ scope = "agents", keys = { "⌥", "1–4" }, label = "send a quick reply", when = "can-send" },
-	{ scope = "agents", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
-	{ scope = "agents", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
-	{ scope = "agents", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
-	{ scope = "agents", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },
-	{ scope = "agents", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
 	{ scope = "agents", keys = { "n" }, label = "new agent", act = "sheet-new", when = "always" },
-	{ scope = "agents", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
 
-	-- Projects view.
+	-- Projects view. A line opens its card in place; the plus starts an agent.
 	{ scope = "projects", keys = { "j", "k" }, label = "agent (also ↑ ↓)", when = "always" },
 	{ scope = "projects", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
-	{ scope = "projects", keys = { "n" }, label = "new agent in this project", act = "sheet-new", when = "always" },
+	{ scope = "projects", keys = { "n" }, label = "new agent in this project", act = "new-here", when = "always" },
+
+	-- The open card, in either view.
+	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
+	{ scope = "cards", keys = { "⌥", "1–4" }, label = "send a quick reply", when = "can-send" },
+	{ scope = "cards", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
+	{ scope = "cards", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
+	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
+	{ scope = "cards", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },
+	{ scope = "cards", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
+	{ scope = "cards", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
 
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
-	{ scope = "editor", keys = { "⌥", "1–4" }, label = "send a quick reply; the draft stays", when = "always" },
+	{ scope = "editor", keys = { "⌥", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
 	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "always" },
 
 	-- Sheets.

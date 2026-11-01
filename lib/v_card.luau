@@ -1,7 +1,6 @@
 --!strict
 -- One agent's card (wave 2, Agents view slice; CSS in cards.css). The lanes
--- use the full form; the projects view's needs-you strip uses the compact form
--- (this signature is the contract between those two slices).
+-- draw it, and the projects view draws the open one in place of an agent's line.
 --
 -- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
 -- are keyed `cache` (a needs-you card's cache line, its top edge), `main` (the
@@ -19,7 +18,8 @@
 --           last message (with neither, the current to-do). A dialog shows
 --           its question and options as plain text and `answer in its pane`:
 --           the roster never sends to it. Open (full form,
---           `ctx.ui.open == agent.pane`): the whole message as Markdown from
+--           `ctx.ui.open == agent.pane`; the projects view draws it in place
+--           of the agent's line): the whole message as Markdown from
 --           `ctx.detail`, the context line, then the quick replies and the
 --           reply editor when Model.can_send.
 --   working the spinner, the title, stop and close (top right), project, the
@@ -41,8 +41,6 @@ local Reply = require("./reply")
 local U = require("./ui")
 
 local Card = {}
-
-export type Form = "full" | "compact"
 
 -- The KEYS row for an act (the first one, or the first of `scope`); nil when
 -- the table has none. Views use it to draw the caps of a button.
@@ -149,6 +147,9 @@ local function omp_pill(agent: C.Agent): any?
 		actions = { click = "sheet-restart=" .. agent.pane },
 	})
 end
+
+-- The pill for a line of the projects view (it keeps its own tap inside the row).
+Card.omp_pill = omp_pill
 
 -- The header row: an optional lead (lamp or spinner), the title, the older omp
 -- pill, the draft mark and the icons of its top right corner.
@@ -506,19 +507,17 @@ local function progress_line(progress: C.Progress): string
 	return counts
 end
 
-local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean, role: string?): { any }
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role: string?): { any }
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
 	-- The tail of a loop pair: its state and that it waits on the holder above.
 	local tail = role == "tail"
 	-- Stop while it works and close, at the top right of every working card,
 	-- in place of a row of buttons along the bottom (user, 2026-10-31).
 	local corner: { any } = {}
-	if not compact then
-		if agent.state == "working" then
-			table.insert(corner, stop_icon(agent))
-		end
-		table.insert(corner, close_icon(agent))
+	if agent.state == "working" then
+		table.insert(corner, stop_icon(agent))
 	end
+	table.insert(corner, close_icon(agent))
 	local main_kids: { any } = {
 		head_row(lamp, agent, draft_mark(ctx, agent), corner),
 		if tail
@@ -527,7 +526,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 	}
 	if tail then
 		local out: { any } = { main_area(agent, "is-working", main_kids) }
-		if open and not compact then
+		if open then
 			table.insert(out, U.context_line(agent.context, agent.context_total))
 		end
 		return out
@@ -548,7 +547,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 		table.insert(main_kids, U.text("ar-card-progress", progress_line(progress), "progress"))
 	end
 	local out: { any } = { main_area(agent, "is-working", main_kids) }
-	if open and not compact then
+	if open then
 		local detail = ctx.detail
 		local body: { any } = {}
 		if detail ~= nil and detail.pane == agent.pane then
@@ -567,7 +566,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 	return out
 end
 
-local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open: boolean): { any }
+local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	local row: { any } = {
 		U.dot(Model.color(agent.project)),
 		title_node(agent),
@@ -585,11 +584,11 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 		table.insert(row, dismissed)
 	end
 	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
-	if open and not compact then
+	if open then
 		table.insert(row, close_icon(agent))
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }
-	if open and not compact then
+	if open then
 		local body: { any } = {
 			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
 		}
@@ -622,21 +621,19 @@ local function fleet_card(agent: C.Agent): { any }
 	return { main_area(agent, "is-row", row) }
 end
 
--- One card. `form` "compact" never opens, never shows a reply area or to-dos
--- and clamps its text to 2 lines. Each lane remembers its own cursor card
+-- One card. Each lane remembers its own cursor card
 -- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
 -- (`is-cursor`); another lane's card is only `is-remembered`. In the projects
--- view the compact strip takes its cursor from `ui.cursor.projects`.
+-- view the card opened in place takes its cursor from `ui.cursor.projects`.
 -- `role` is "head" or "tail" for the two cards of a loop pair (v_lanes.luau puts
 -- them side by side and CSS joins them): the tail shows only its title, its
 -- state and `waits on it`. Both keep their own `a<pane>` key.
 -- `above` marks the card right above the open one in its lane (`is-above-open`):
 -- on the phone it shows its header alone (cards.css).
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, above: boolean?): any
-	local compact = form == "compact"
-	local open = not compact and ctx.ui.open == agent.pane
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boolean?): any
+	local open = ctx.ui.open == agent.pane
 	local remembered: boolean, cursor: boolean
-	if compact and ctx.ui.view == "projects" then
+	if ctx.ui.view == "projects" then
 		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
 	else
 		remembered = ctx.ui.cursor[agent.lane] == agent.pane
@@ -647,9 +644,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 	if agent.lane == "needs" then
 		kids, cached = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
-		kids = working_card(ctx, agent, compact, open, role)
+		kids = working_card(ctx, agent, open, role)
 	elseif agent.lane == "idle" then
-		kids = idle_card(ctx, agent, compact, open)
+		kids = idle_card(ctx, agent, open)
 	else
 		kids = fleet_card(agent)
 	end
@@ -657,7 +654,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 	-- the card has no reply area to show it; it goes right under the header.
 	local replying = open and Model.can_send(agent) and (agent.lane == "needs" or agent.lane == "idle")
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
-	if not compact and not replying and draft ~= nil then
+	if not replying and draft ~= nil then
 		local state = state_node(draft)
 		if state ~= nil then
 			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
@@ -678,9 +675,6 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 	if cached then
 		class ..= " has-cache"
 	end
-	if compact then
-		class ..= " is-compact"
-	end
 	if is_dialog(agent) then
 		class ..= " is-dialog"
 	end
@@ -696,8 +690,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 	return U.el("div", { class = class, key = "a" .. agent.pane }, kids)
 end
 
-function Card.render(ctx: C.ViewCtx, agent: C.Agent, form: Form): any
-	return Card.member(ctx, agent, form, nil)
+function Card.render(ctx: C.ViewCtx, agent: C.Agent): any
+	return Card.member(ctx, agent, nil)
 end
 
 return Card

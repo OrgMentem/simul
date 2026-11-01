@@ -1,7 +1,9 @@
 #!/bin/bash
 # Captures the roster from the synthetic fixture in one disposable /tmp
 # sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
-# and 874 x 402 (a phone on its side; dark). The header is one row (view tabs
+# and 874 x 402 (a phone on its side; dark). The projects view is one card per
+# project; the last steps open a line in place and start a stub agent with the
+# plus (projects-open, projects-new-agent and the phone-projects-* shots). The header is one row (view tabs
 # and the settings icon); the phone's lane tabs are its second row, and in the
 # 874 x 402 shots they sit in the one row. The names are the ones README.md
 # references under docs/.
@@ -165,4 +167,36 @@ t key h
 t key tab
 t type 'yes, go ahead with the first path'
 shot reply-draft
+
+# --- Projects: a line opened in place, and a new agent's line (the plus) ---------
+# These start a stub agent in the fixture (no real omp), so they come last.
+t key escape
+t key 2
+# A tap on a line opens that agent's card in the project card; the view stays.
+t click '.ar-prow'
+shot projects-open
+t key escape
+# The plus starts an agent in the project's directory at once and adds a line
+# with an input; the typed first message waits for its send.
+t click '.ar-ibtn.is-plus'
+t type 'start with the export'
+shot projects-new-agent
+# Send it: the stub agent is at its idle prompt, so the message goes at once and
+# the line becomes the agent's normal line.
+t key cmd+enter
+sleep 2
+t size 390 844
+t key 2
+t click '.ar-prow'
+shot phone-projects-open
+t key escape
+t click '.ar-ibtn.is-plus'
+t type 'start with the export'
+shot phone-projects-new
+t key cmd+enter
+sleep 2
+t size 874 402
+t key 2
+t click '.ar-prow'
+shot phone-side-projects
 printf 'Screenshots: %s/*.png\n' "$OUT"

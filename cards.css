@@ -147,17 +147,13 @@
 	font-size: 11.5px;
 }
 
-/* Every closed needs-you card shows 3 lines (2 in the compact form). */
+/* Every closed needs-you card shows 3 lines. */
 .ar-card.is-needs:not(.is-open) .ar-card-text,
 .ar-card.is-needs:not(.is-open) .ar-card-need {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 3;
 	overflow: hidden;
-}
-.ar-card.is-needs.is-compact:not(.is-open) .ar-card-text,
-.ar-card.is-needs.is-compact:not(.is-open) .ar-card-need {
-	-webkit-line-clamp: 2;
 }
 
 /* The open card's text, after the header and before the context line, the

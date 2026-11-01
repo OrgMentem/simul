@@ -4,7 +4,8 @@
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
 -- (cx.agents:ask; never to waiting_input), interrupt, close (cx.agents:stop),
 -- start (cx.agents:start, then cx.layout:move_to_new_tab into the project's
--- session without focus), unpark, restart, full text, settings.
+-- session without focus), spawn (omp in a new tab with no prompt, moved the
+-- same way), unpark, restart, full text, settings.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
@@ -17,14 +18,18 @@ local Actions = {}
 
 -- The calls that reach agents and panes. The window builds them from the
 -- callback's fresh `cx` (cx.agents:ask, transcript, interrupt, stop, start;
--- cx.layout:move_to_new_tab; the listed agent's `delivery_error`), or from
--- fixture.verbs in the fixture. A call that raises returns false and the error.
+-- cx.layout:new_tab for `open`; cx.layout:move_to_new_tab; the listed agent's
+-- `delivery_error`), or from fixture.verbs in the fixture. A call that raises
+-- returns false and the error.
 export type Verbs = {
 	ask: (cx: any, pane: number, text: string) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
 	start: (cx: any, prompt: string, cwd: string) -> (number?, string?),
+	-- omp at its idle prompt in `cwd`, with no first message, as a new tab of
+	-- the session the user is in, without moving his focus.
+	open: (cx: any, cwd: string) -> (number?, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
@@ -46,6 +51,8 @@ export type Ctx = {
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
+	-- One error toast (text, then the cause as the sub line); optional.
+	toast: ((cx: any, text: string, sub: string?) -> ())?,
 }
 
 type Message = { role: string, text: string }
@@ -462,6 +469,35 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
+-- A new agent in a project's directory, with no prompt (a project card's
+-- plus): the block adds a line with an input box and sends the first message
+-- through `ask` once the agent is idle. Tern's `cx.agents:start` refuses a
+-- blank prompt ("agent command, cwd and prompt must not be blank", probed in a
+-- 0.9.9 sandbox on 2026-11-01), so this opens omp in a new tab (`open`): Tern
+-- lists it as an agent at its idle prompt, and `ask` reaches it. It then moves
+-- like the sheet's start (to the project's own session, without a switch of
+-- the view). A failure is one error toast from here and an ack that removes
+-- the line.
+local function act_spawn(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local cwd = if payload ~= nil then payload.cwd else nil
+	if type(cwd) ~= "string" or cwd == "" then
+		return make_ack(ctx, "failed", "needs a directory")
+	end
+	local pane, err = ctx.verbs.open(cx, cwd)
+	if pane == nil then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not start an agent", err or "could not start")
+		end
+		return make_ack(ctx, "failed", err or "could not start")
+	end
+	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
+	if session ~= nil then
+		ctx.verbs.move_to_new_tab(cx, pane, session)
+	end
+	return make_ack(ctx, "done", tostring(pane))
+end
+
 local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, number) -> (boolean, string?)): C.Ack
 	local identity = record.identity
 	if record.pane == nil or identity == nil or identity.pane ~= record.pane then
@@ -522,6 +558,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then
 		return act_start(cx, record, ctx)
+	elseif kind == "spawn" then
+		return act_spawn(cx, record, ctx)
 	elseif kind == "interrupt" then
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 	elseif kind == "close" then

@@ -30,6 +30,9 @@ local function make(over)
 		sheet = over.sheet,
 		editing = over.editing,
 		open = over.open,
+		open_in_projects = over.open_in_projects,
+		editing_new = over.editing_new,
+		starts = over.starts or {},
 		gen = "g1",
 		counter = 1,
 	}
@@ -123,7 +126,9 @@ do
 	check("⇥ is not the block's for an exited agent", route(make({ lane = "fleet", cursor = { fleet = 111 } }), { name = "tab" }) == nil)
 	check("⌥1 sends a quick reply to an idle agent", route(make(), { name = "1", alt = true }).act == "quick" and route(make(), { name = "3", alt = true }).n == 3)
 	check("⌥1 on a working agent goes back to Tern", route(make({ lane = "working", cursor = { working = 105 } }), { name = "1", alt = true }) == nil)
-	check("⌥1 in the projects view goes back to Tern", route(make({ view = "projects", cursor = { projects = 101 } }), { name = "1", alt = true }) == nil)
+	check("⌥1 in the projects view with no open card goes back to Tern", route(make({ view = "projects", cursor = { projects = 101 } }), { name = "1", alt = true }) == nil)
+	check("⌥1 sends a quick reply on a card open in place in the projects view", act_of(route(make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true }), { name = "1", alt = true })) == "quick")
+	check("⌥1 in the projects view goes back to Tern when the agents view opened the card", route(make({ view = "projects", cursor = { projects = 101 }, open = 101 }), { name = "1", alt = true }) == nil)
 	check("⌥5 is not a quick reply", route(make(), { name = "5", alt = true }) == nil)
 end
 
@@ -162,9 +167,91 @@ do
 	local ctx = make({ view = "projects", cursor = { projects = 101 } })
 	check("j and k move in the projects view", act_of(route(ctx, { name = "j", text = "j" })) == "step-card" and act_of(route(ctx, { name = "k", text = "k" })) == "step-card")
 	check("⏎ jumps in the projects view", act_of(route(ctx, { name = "enter" })) == "jump")
-	check("n opens a new agent in this project", act_of(route(ctx, { name = "n", text = "n" })) == "sheet-new")
+	check("n is the plus of the cursor's project card in the projects view", act_of(route(ctx, { name = "n", text = "n" })) == "new-here")
+	check("n still opens the new-agent sheet in the agents view", act_of(route(make(), { name = "n", text = "n" })) == "sheet-new")
 	check("the lane keys are not the projects view's", route(ctx, { name = "h", text = "h" }) == nil and route(ctx, { name = "l", text = "l" }) == nil)
-	check("the card keys are not the projects view's", route(ctx, { name = "x", text = "x" }) == nil and route(ctx, { name = "tab" }) == nil)
+	check("the card keys wait for a card open in place", route(ctx, { name = "x", text = "x" }) == nil and route(ctx, { name = "tab" }) == nil and route(ctx, { name = "escape" }) == nil)
+	-- A card open in place (0.20.0): its verbs work as in the agents view, and esc closes it.
+	local strip = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
+	check("on a card open in place ⇥ replies, x dismisses and esc closes it", act_of(route(strip, { name = "tab" })) == "reply" and act_of(route(strip, { name = "x", text = "x" })) == "dismiss" and act_of(route(strip, { name = "escape" })) == "close-card")
+	check("on a card open in place ⏎ jumps and j and k still step", act_of(route(strip, { name = "enter" })) == "jump" and act_of(route(strip, { name = "j", text = "j" })) == "step-card")
+	check("the lane keys stay the agents view's", route(strip, { name = "h", text = "h" }) == nil and route(strip, { name = "right" }) == nil)
+	local working = make({ view = "projects", cursor = { projects = 105 }, open = 105, open_in_projects = true })
+	check("on a working card open in place i interrupts and X closes the agent", act_of(route(working, { name = "i", text = "i" })) == "sheet-interrupt" and act_of(route(working, { name = "x", shift = true, text = "X" })) == "sheet-close")
+	local from_agents = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
+	check("a card the agents view opened is not open in the projects view", Route.state(from_agents).open == false and route(from_agents, { name = "escape" }) == nil)
+	check("the same card is open in the agents view", Route.state(make({ cursor = { needs = 101 }, open = 101 })).open == true)
+	-- The dock lists the card's verbs and `esc close the card` in the projects view.
+	local acts = {}
+	for _, row in Route.rows(Route.state(strip)) do
+		acts[row.act or row.label] = true
+	end
+	check("the projects view's rows hold the open card's keys and no lane keys", acts["reply"] and acts["close-card"] and acts["dismiss"] and not acts["lane (also ← →)"])
+end
+
+-- The first-message input of a new agent's line (the projects view's plus) -------------------------
+do
+	local function line(text: string, queued: boolean?)
+		return make({
+			view = "projects", cursor = { projects = 101 }, editing_new = "/work/ledger-app",
+			starts = { ["/work/ledger-app"] = { cwd = "/work/ledger-app", id = "1.g.1", seen = false, queued = queued == true, draft = draft(0, text) } },
+		})
+	end
+	local typing = line("hello")
+	check("the new agent's input takes the keys", Route.state(typing).editing == true and act_of(route(typing, { name = "j", text = "j" })) == "edit")
+	check("⌘⏎ sends the first message when it has text", act_of(route(typing, { name = "enter", meta = true })) == "send")
+	check("⌘⏎ does nothing on an empty input", act_of(route(line(""), { name = "enter", meta = true })) == "none")
+	check("esc leaves the input", act_of(route(typing, { name = "escape" })) == "leave-editor")
+	check("a queued message sends no second time", act_of(route(line("hello", true), { name = "enter", meta = true })) == "none")
+	check("the input is the projects view's alone", Route.state(make({ cursor = { needs = 101 }, editing_new = "/work/ledger-app", starts = typing.ui.starts })).editing == false)
+	local acts = {}
+	for _, row in Route.rows(Route.state(typing)) do
+		acts[row.act or row.label] = true
+	end
+	check("while it is typed in, the dock lists the editor's keys but no quick replies", acts["send"] and acts["leave-editor"] and not acts["new-here"] and not acts["send a quick reply; the draft stays"])
+	local replying = {}
+	for _, row in Route.rows(Route.state(make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "x") } }))) do
+		replying[row.act or row.label] = true
+	end
+	check("a reply field keeps its quick replies in the dock", replying["send a quick reply; the draft stays"] == true)
+	check("n types an n into the input", act_of(route(typing, { name = "n", text = "n" })) == "edit")
+end
+
+-- What a new agent's line does with the list ----------------------------------------------------------
+do
+	local function start(over)
+		local s = { cwd = "/work/x", id = "1.g.1", pane = nil, seen = false, queued = false, draft = draft(0, "hi") }
+		for k, v in over or {} do
+			s[k] = v
+		end
+		return s
+	end
+	local function agent_of(pane: number)
+		for _, a in sample.list.agents do
+			if a.pane == pane then
+				return a
+			end
+		end
+	end
+	check("a line waits while the window has not answered", Route.start_step(start(), nil) == "wait")
+	check("a line waits for the agent to be listed, then for the send", Route.start_step(start({ pane = 108 }), nil) == "wait" and Route.start_step(start({ pane = 108 }), agent_of(108)) == "wait")
+	check("a queued message goes to an idle agent through ask", Route.start_step(start({ pane = 108, queued = true }), agent_of(108)) == "send")
+	check("a queued message never goes to an agent that waits for input", Route.start_step(start({ pane = 102, queued = true }), agent_of(102)) == "wait")
+	check("a queued message waits for a working agent", Route.start_step(start({ pane = 105, queued = true }), agent_of(105)) == "wait")
+	check("a line whose agent was listed and has gone is dropped", Route.start_step(start({ pane = 108, seen = true }), nil) == "drop")
+end
+
+-- A tap in the projects view ------------------------------------------------------------------------
+do
+	local none = make({ view = "projects", cursor = { projects = 101 } })
+	check("a tap on an agent with no open card opens it", Route.tap(none.ui, 101, nil) == "open" and Route.tap(none.ui, 105, nil) == "open")
+	local open = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
+	check("a tap on the open card jumps, a tap on another agent opens it", Route.tap(open.ui, 101, nil) == "jump" and Route.tap(open.ui, 105, nil) == "open")
+	check("with the reply field focused the first tap only leaves it", Route.tap(open.ui, 101, 101) == "leave" and Route.tap(open.ui, 105, 101) == "open")
+	local agents_opened = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
+	check("a card the agents view opened is not jumped from in the projects view", Route.tap(agents_opened.ui, 101, nil) == "open")
+	check("in the agents view the open card jumps as before", Route.tap(make({ cursor = { needs = 101 }, open = 101 }).ui, 101, nil) == "jump")
+	check("a row's act counts as the second tap", Route.second_tap({ pane = 105, at = 1000 }, "card", "105:box", 1200) == 105 and Route.second_tap({ pane = 105, at = 1000 }, "card", "105:box", 1500) == nil)
 end
 
 -- Unowned chords go back to Tern -------------------------------------------------------------
@@ -360,7 +447,7 @@ do
 	local function editing_of(pane: number, lane: string, over)
 		local options = over or {}
 		return make({
-			editing = pane, lane = lane, cursor = { [lane] = pane }, open = options.open or pane, view = options.view,
+			editing = pane, lane = lane, cursor = { [lane] = pane }, open = options.open or pane, view = options.view, open_in_projects = options.open_in_projects,
 			drafts = { [tostring(pane)] = draft(pane, "typing") },
 		})
 	end
@@ -370,7 +457,8 @@ do
 	-- An idle loop member (idle state, working lane) waits on its partner: its card has no editor.
 	check("an idle loop member's editor takes no keys", Route.state(editing_of(107, "working")).editing == false)
 	check("a closed card's editor takes no keys", Route.state(editing_of(101, "needs", { open = 103 })).editing == false)
-	check("the projects view shows no editor", Route.state(editing_of(101, "needs", { view = "projects" })).editing == false)
+	check("the projects view shows no editor for a card the agents view opened", Route.state(editing_of(101, "needs", { view = "projects" })).editing == false)
+	check("the projects view shows the editor of a card open in place", Route.state(editing_of(101, "needs", { view = "projects", open_in_projects = true })).editing == true)
 	local stale = editing_of(107, "working")
 	check("keys of a stale editor go to the view, not into the draft", act_of(route(stale, { name = "j", text = "j" })) == "step-card")
 	check("⇥ on an idle loop member starts no edit", route(make({ lane = "working", cursor = { working = 107 } }), { name = "tab" }) == nil)

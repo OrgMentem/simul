@@ -686,19 +686,11 @@ do
 	check("context care names each agent with its percentage and its own jump", Fake.by_key(Fake.by_key(many_context, "r108"), "t").p.text == "Plan the backup check" and Fake.by_key(Fake.by_key(many_context, "r108"), "p").p.text == "86%" and Fake.act(Fake.by_key(Fake.by_key(many_context, "r108"), "jump")) == "jump=108" and Fake.act(Fake.by_key(Fake.by_key(many_context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(many_context, "r109"), "p").p.text == "90%")
 end
 
--- The compact form.
+-- The card (the projects view draws the open one in place of a line).
 do
 	local ctx = ctx_of({ open = 101, cursor = { needs = 101 }, detail = { pane = 101, text = LONG, cut = false, unavailable = false, pending = false } })
 	local Card = require("../lib/v_card")
-	local compact = Card.render(ctx, by_pane(ctx.list, 101), "compact")
-	check("a compact card has its key and class", compact.p.key == "a101" and Fake.has_class(compact, "is-compact"))
-	check("a compact card never opens: no editor, no body, no quick replies", #Fake.all(compact, function(n)
-		return n.k == "editor" or n.k == "md"
-	end) == 0 and Fake.by_key(compact, "quick") == nil and Fake.by_key(compact, "reply") == nil and not Fake.has_class(compact, "is-open"))
-	check("a compact card keeps the click area and the cache line", Fake.act(Fake.by_key(compact, "main")) == "card=101" and Fake.by_key(compact, "cache") ~= nil)
-	local work = Card.render(ctx_of({ open = 105 }), by_pane(ctx.list, 105), "compact")
-	check("a compact working card has no to-dos", Fake.by_key(work, "todos") == nil)
-	local full = Card.render(ctx, by_pane(ctx.list, 101), "full")
+	local full = Card.render(ctx, by_pane(ctx.list, 101))
 	check("the full form of the same card is open", Fake.has_class(full, "is-open"))
 end
 
@@ -1108,11 +1100,12 @@ do
 		return n.p.key == "state"
 	end) == 1 and Fake.by_key(Fake.by_key(open_card, "reply"), "state") ~= nil)
 
-	local strip = ctx_of({ view = "projects", lane = "working", cursor = { projects = 101, needs = 102 } })
-	local on = Card.render(strip, by_pane(strip.list, 101), "compact")
-	local off = Card.render(strip, by_pane(strip.list, 102), "compact")
-	check("the projects strip card takes the cursor from ui.cursor.projects", Fake.has_class(on, "is-cursor") and not Fake.has_class(on, "is-remembered"))
-	check("another strip card is not the cursor, whatever the lane cursor says", not Fake.has_class(off, "is-cursor") and not Fake.has_class(off, "is-remembered"))
+	local projects = ctx_of({ view = "projects", lane = "working", cursor = { projects = 101, needs = 102 }, open = 101 })
+	projects.ui.open_in_projects = true
+	local on = Card.render(projects, by_pane(projects.list, 101))
+	local off = Card.render(projects, by_pane(projects.list, 102))
+	check("the card opened in the projects view takes the cursor from ui.cursor.projects", Fake.has_class(on, "is-cursor") and not Fake.has_class(on, "is-remembered") and Fake.has_class(on, "is-open"))
+	check("another card is not the cursor, whatever the lane cursor says", not Fake.has_class(off, "is-cursor") and not Fake.has_class(off, "is-remembered"))
 end
 
 if failures > 0 then

@@ -2121,6 +2121,23 @@ local real_verbs: Actions.Verbs = {
 		end
 		return pane, nil
 	end,
+	-- omp at its idle prompt, with no first message, as a tab of the session
+	-- you are in, without moving your focus (a project card's plus).
+	-- `cx.agents:start` refuses a blank prompt ("agent command, cwd and prompt
+	-- must not be blank", probed 2026-11-01); omp started in a new tab is
+	-- listed as an agent at its idle prompt, and `ask` reaches it.
+	open = function(cx: any, cwd: string): (number?, string?)
+		local ok, pane = pcall(function()
+			return cx.layout:new_tab({ cwd = cwd, command = "omp" }, { focus = false })
+		end)
+		if not ok then
+			return nil, plain_error(pane)
+		end
+		if pane == nil then
+			return nil, "Tern did not open the tab"
+		end
+		return pane, nil
+	end,
 	-- Moves the pane to a new tab of `session` without switching your view.
 	move_to_new_tab = function(cx: any, pane: number, session: number?): (boolean, string?)
 		local ok, tab, err = pcall(function()
@@ -2219,9 +2236,16 @@ local fixture_verbs: Actions.Verbs = {
 		return true, nil
 	end,
 	start = function(_cx: any, prompt: string, cwd: string): (number?, string?)
-		local pane = fixture.verbs.start({ prompt = prompt, cwd = cwd, how = "tab" })
+		local pane, err = fixture.verbs.start({ prompt = prompt, cwd = cwd, how = "tab" })
 		if pane == nil then
-			return nil, "the fixture cannot start more agents"
+			return nil, err or "the fixture cannot start more agents"
+		end
+		return pane, nil
+	end,
+	open = function(_cx: any, cwd: string): (number?, string?)
+		local pane, err = fixture.verbs.open({ cwd = cwd })
+		if pane == nil then
+			return nil, err or "the fixture cannot start more agents"
 		end
 		return pane, nil
 	end,
@@ -2386,6 +2410,9 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 		restart = restart_agents,
 		unpark = unpark_agent,
 		settings = change_setting,
+		toast = function(toast_cx: any, text: string, detail: string?)
+			toast_cx:toast("error", text, detail)
+		end,
 	}
 end
 

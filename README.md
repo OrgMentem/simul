@@ -209,17 +209,49 @@ one SketchyBar item.
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
 
-  **View 2, projects.** A needs you strip on top (the same cards, compact, in
-  queue order), then one box per project. A box header shows the state counts
-  and the earliest cache deadline; the body lists the agents (lamp, title,
-  state or progress) and care notes (older omp, parked); `+ new` opens the new
-  agent sheet with that project's directory filled in. Projects that have a
-  needs you agent come first, by their earliest deadline; then by agent count;
-  ties by name. An `unknown project` box holds agents without a directory, and
-  its `+ new` is off. The project is the name of the nearest folder at or above
-  the agent's directory that holds `.git`, else the directory's own name. A
-  click on an agent, in the strip or in a box, opens its card in view 1 with
-  its top at the top of its lane; a double click jumps to the agent.
+  **View 2, projects** (0.20.0; the user: "the cards should be projects, with a
+  line for each agent in that project, and a plus icon on top right of each
+  project card"). One card per project, no strip and no folding. Its header
+  shows the project colour dot, the name, the earliest cache deadline (`cold in
+  4m`) and, at the top right, an icon-only **plus**. Under it comes one line per
+  agent: the lamp or spinner, the title, the version pill when the agent runs an
+  older omp (a tap on the pill opens its restart review), and what the agent
+  says about itself (why it needs you, with the reason glyph; its progress;
+  how long it has been idle, parked or exited). The cards have no count chips
+  and no care notes: a line says its own state, and the lane headers of view 1
+  keep the counts. Projects that have a needs you agent come first, by their
+  earliest deadline; then by agent count; ties by name. An `unknown project`
+  card holds agents without a directory and has no plus. The project is the
+  name of the nearest folder at or above the agent's directory that holds
+  `.git`, else the directory's own name.
+
+  A tap or click on a line grows it into that agent's full card **in place**,
+  inside the project card, and the view stays projects: the card of view 1 for
+  the agent's state (needs you: cache line, header, text box, context line,
+  quick replies, reply field, ✓; working: to-dos and tools, stop and ×; idle:
+  message, quick replies, reply field, ×; parked and exited as in the lanes). A
+  tap on the open card, or a second tap on any line within a moment, jumps to
+  the agent; `esc` closes the card in place. One card is open at a time
+  (`ui.open`); its top is scrolled to the top of the view. The agents view
+  shows a card opened in the projects view as the open card of its lane, and
+  the projects view shows none for a card the agents view opened.
+
+  **The plus.** It opens an omp agent in the project's directory at once, with
+  no sheet and no prompt: omp runs in a new tab of the session you are in,
+  without moving your focus, then moves into the project's session as the new
+  agent sheet's start does. (Tern's `cx.agents:start` refuses a blank prompt,
+  so the plus does not use it; omp opened in a tab is an agent at its idle
+  prompt.) At the same moment the card gets a new line at the top of its
+  lines: a starting spinner and an input box, focused, `first message to the new
+  agent…`. It types and sends like the reply field (`⌘⏎`, the send button).
+  The message goes through `cx.agents:ask` as soon as the new agent is at its
+  idle prompt (never to an agent that waits for input); until then the line
+  says `sends when it is ready`. After the send, or `esc` on an empty input,
+  the line becomes the agent's normal line. If the start fails, one error toast
+  (`Agent Radar could not start an agent`, with the cause) and the line goes.
+  `n` in the projects view is the plus of the cursor's project; in the agents
+  view `n` still opens the new agent sheet (which also opens when nothing
+  gives `n` a project).
 
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
@@ -308,7 +340,8 @@ one SketchyBar item.
   - *interrupt* (`i` on a working card): sends Ctrl-C (`cx.agents:interrupt`)
     after its own confirmation. Close and interrupt check the agent's identity
     and state right before the call.
-  - *new agent* (`n`; `+ new` in a project box): a project (a folder of a known
+  - *new agent* (`n` in the agents view; the plus of a project card starts one
+    with no sheet, see **View 2**): a project (a folder of a known
     agent, or a typed path) and a prompt. `cx.agents:start` opens a tab in your
     current session, then the window moves it into the project's session (the
     one with most agents in that directory) without switching your view; with
@@ -323,8 +356,8 @@ one SketchyBar item.
   - 640 px or less: one lane at a time, chosen with the row of lane tabs
     (needs you, working, idle, fleet; chips with their counts) under the view
     tabs in the header.
-  - 520 px or less (the phone): see [Phone](#phone). The projects boxes go from
-    three columns to two at 1100 px and to one at 640 px.
+  - 520 px or less (the phone): see [Phone](#phone). The project cards go
+    from three columns to two at 1100 px and to one at 640 px.
   - 500 px high or less (a phone on its side, or any short window) and wider
     than 520 px: one lane at a time, chosen with the lane tabs in the header's one row,
     in two columns; see [Phone](#phone). At 520 px or less the phone layout
@@ -402,20 +435,20 @@ what a click does. An uppercase letter means Shift plus that letter.
 | agents | `h` `l` | lane (also ← →) |
 | agents | `j` `k` | card (also ↑ ↓) |
 | agents | `⏎` | jump to the agent |
-| agents | `⇥` | reply |
-| agents | `⌥1–4` | send a quick reply |
-| agents | `x` | dismiss |
-| agents | `b` | bring back |
-| agents | `i` | interrupt |
-| agents | `X` | close the agent |
-| agents | `r` | restart review |
 | agents | `n` | new agent |
-| agents | `esc` | close the card |
 | projects | `j` `k` | agent (also ↑ ↓) |
 | projects | `⏎` | jump to the agent |
-| projects | `n` | new agent in this project |
+| projects | `n` | new agent in this project (the plus of the cursor's project card) |
+| open card, both views | `⇥` | reply |
+| open card, both views | `⌥1–4` | send a quick reply |
+| open card, both views | `x` | dismiss |
+| open card, both views | `b` | bring back |
+| open card, both views | `i` | interrupt |
+| open card, both views | `X` | close the agent |
+| open card, both views | `r` | restart review |
+| open card, both views | `esc` | close the card |
 | editor | `⌘⏎` | send |
-| editor | `⌥1–4` | send a quick reply; the draft stays |
+| editor | `⌥1–4` | send a quick reply; the draft stays (not in a new agent's input) |
 | editor | `esc` | leave the editor; the draft stays |
 | settings sheet | `↑` `↓` | choose a row |
 | settings sheet | `⏎` | change it |
@@ -621,7 +654,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.19.0 Agent Radar … ready`.
+   `agent-radar 0.20.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1143,6 +1176,8 @@ appear until that script runs.
 | Agents, 1728 × 1050, light | ![Agents, light](docs/agents-wide-light.png) |
 | Projects, 1728 × 1050, dark | ![Projects, dark](docs/projects-wide-dark.png) |
 | Projects, 1728 × 1050, light | ![Projects, light](docs/projects-wide-light.png) |
+| Projects, a line opened in place | ![Projects, open](docs/projects-open.png) |
+| Projects, a new agent's line (the plus) | ![Projects, new agent](docs/projects-new-agent.png) |
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
 | Long question | ![Long question](docs/long-question.png) |
 | Three need you | ![Three](docs/busy-3.png) |
@@ -1169,6 +1204,9 @@ appear until that script runs.
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
+| Phone, projects, a line opened in place | ![Phone, projects, open](docs/phone-projects-open.png) |
+| Phone, projects, a new agent's line (the plus) | ![Phone, projects, new agent](docs/phone-projects-new.png) |
+| Phone on its side, projects, a line opened in place | ![Phone on its side, projects](docs/phone-side-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
 | Phone, refresh failed (one toast) | ![Phone, error](docs/phone-error.png) |
 | Phone on its side, needs you | ![Phone on its side, needs you](docs/phone-side-needs.png) |
@@ -1192,12 +1230,17 @@ header is the one row.
   row of lane tabs, one column). The field and its send button stay in view as the
   keyboard opens and as the text grows a line at a time, clear of the lane's
   bottom fade.
-- **Starting an agent needs typed text**, so at 520 px or less the start card
-  and the `new` verbs are hidden. The fleet lane and the new agent sheet say
-  `start agents on the Mac`.
-- **Projects:** the boxes start folded to their header (counts and deadline
-  stay visible); a tap unfolds one. A tap on an agent opens its card in the
-  agents view.
+- **Starting an agent with a prompt needs typed text**, so at 520 px or less the
+  start card and the `new` verbs of the lanes are hidden. The fleet lane and
+  the new agent sheet say `start agents on the Mac`. The plus of a project card
+  is the phone's way: it starts the agent, and the first message is typed in
+  the new line.
+- **Projects:** one column of project cards, each with its lines, none folded.
+  A tap on a line opens that agent's card in the card, and the view stays; the
+  card's text box keeps the Mac's clamp and a tap on the open card jumps. The
+  plus is 40 × 36 and starts an agent in the project (see **View 2**): its new
+  line's input opens the keyboard and is kept in view as it opens and as the
+  text grows. The empty view's `start one with n` is the Mac's.
 - **No dock:** the card does what the dock did. A tap opens it with its top
   near the top of the lane, under the header of the card before it; a tap on
   the open card, or a double tap on any card, opens the agent's pane in the

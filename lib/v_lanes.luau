@@ -92,7 +92,7 @@ local function care_nodes(list: C.List): { any }
 		table.insert(out, U.div("ar-care is-omp", {
 			U.text("ar-care-t", "older omp", "t"),
 			U.text("ar-care-d", text, "d"),
-			U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "agents") }),
+			U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "cards") }),
 		}, "care-omp"))
 	end
 	local hot: { C.Agent } = {}
@@ -168,7 +168,7 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		end
 	end
 	for _, agent in agents do
-		table.insert(kids, Card.member(ctx, agent, "full", roles[agent.pane], agent.pane == above))
+		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], agent.pane == above))
 	end
 	if lane == "fleet" then
 		for _, node in start_nodes() do

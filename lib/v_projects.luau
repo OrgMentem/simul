@@ -4,22 +4,21 @@
 -- agents work, wait, idle or need care in each, what each working agent does,
 -- and which projects have no working agent.
 --
--- Node keys: `projects` > `needs` > `a<pane>` (the needs-you strip:
--- Card.render(ctx, agent, "compact") in queue order) and `projects` > `p<i>` >
--- `a<pane>` (one box per Model.projects entry; Contracts.path_project_agent).
--- A box header (`head`, act `unfold=<i>`) shows the state counts and the
--- earliest cache deadline; its rows show the lamp or dot, the title and the
--- state or progress (act `card=<pane>`); care notes (older omp, parked,
--- exited); `+ new` opens the new-agent sheet with the project's directory.
--- The unknown project comes last and has `+ new` disabled.
+-- One card per project (0.20.0; the user: "the cards should be projects, with a
+-- line for each agent in that project, and a plus icon on top right of each
+-- project card"). A card is a header (the colour dot, the name, the earliest
+-- cache deadline and the plus, `ar-ibtn is-plus`, which starts an agent in the
+-- project's directory) over one line per agent: the lamp or spinner, the title,
+-- the older omp pill, and the state, progress or why it needs you. No state
+-- counts, no care notes and no `+ new` button: each line says its own state.
+-- The unknown project has no directory, so no plus. No folding.
 --
--- The box is the header, then the nodes of its sections, then the foot. Every
--- node after the header carries the class `ar-pb`: on the phone CSS folds a
--- box to its header by hiding them, unless `ui.unfolded[<i>]` adds `is-open`.
--- A section is a function that returns nodes; the rows must stay direct
--- children of the box, because their node path is fixed. Later sections (git,
--- Rumen findings, Forge Queue pull requests) join by adding a function to
--- SECTIONS; this view reads none of those sources.
+-- Node keys: `projects` > `p<i>` (one per Model.projects entry) > `head` and
+-- then `new` (the line of an agent being started: lamp, `editor`, `send`) and
+-- `a<pane>` (Contracts.path_project_agent). A tap on a line (act
+-- `card=<pane>`) opens the agent's full card in place of the line, under the
+-- same key (Card.render); the view stays. A tap on the open card jumps.
+-- Needs-you agents come first among the lines, as in the agents view's lanes.
 
 local C = require("./contracts")
 local Card = require("./v_card")
@@ -34,15 +33,14 @@ local UNKNOWN = "unknown project"
 local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
 
 type Box = { index: number, project: Model.Project, rows: { C.Agent } }
-type Layout = { strip: { C.Agent }, boxes: { Box } }
 
--- The strip and the boxes with their rows, in reading order. Rows follow the
--- lane order of the agents view (needs in queue order, working, idle, fleet),
--- so one project's agents read the same in both views.
-local function layout(ctx: C.ViewCtx): Layout
+-- The boxes with their lines, in reading order. Lines follow the lane order of
+-- the agents view (needs in queue order, working, idle, fleet), so one
+-- project's agents read the same in both views.
+local function layout(ctx: C.ViewCtx): { Box }
 	local list = ctx.list
 	if list == nil then
-		return { strip = {}, boxes = {} }
+		return {}
 	end
 	local rank: { [C.Agent]: number } = {}
 	local n = 0
@@ -60,22 +58,10 @@ local function layout(ctx: C.ViewCtx): Layout
 		end)
 		table.insert(boxes, { index = i, project = project, rows = rows })
 	end
-	return { strip = Model.lane(list, "needs"), boxes = boxes }
+	return boxes
 end
 
 -- Header --------------------------------------------------------------------------
-
--- A count chip. A zero is muted; the warning colour is for needs you alone,
--- and only above 0.
-local function count_chip(key: string, n: number, label: string, warn: boolean): any
-	local class = "ar-chip ar-pc"
-	if n == 0 then
-		class ..= " is-zero"
-	elseif warn then
-		class ..= " is-warn"
-	end
-	return U.el("span", { class = class, key = key, text = string.format("%d %s", n, label) })
-end
 
 -- "cold in 4m" from the earliest deadline, "cold" once it has passed. Under a
 -- minute reads "1m", never "now": the cache is still warm.
@@ -87,12 +73,6 @@ local function deadline_label(deadline: number, now: number): string
 	return "cold in " .. Model.age(math.max(left, 60))
 end
 
--- Whether the phone shows the box's body (the Mac always does).
-local function is_open(box: Box, ctx: C.ViewCtx): boolean
-	local unfolded = ctx.ui.unfolded
-	return unfolded ~= nil and unfolded[tostring(box.index)] == true
-end
-
 local function header(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
 	local children = {
@@ -102,24 +82,18 @@ local function header(box: Box, ctx: C.ViewCtx): any
 	if project.deadline ~= nil then
 		table.insert(children, U.text("ar-pdl", deadline_label(project.deadline, ctx.now), "deadline"))
 	end
-	table.insert(children, U.text("ar-pfold", if is_open(box, ctx) then "▾" else "▸", "fold"))
-	table.insert(
-		children,
-		U.div("ar-pcounts", {
-			count_chip("c-needs", project.needs, "needs you", true),
-			count_chip("c-working", project.working, "working", false),
-			count_chip("c-idle", project.idle, "idle", false),
-			count_chip("c-care", project.care, "care", false),
-		}, "counts")
-	)
-	return U.el("button", {
-		key = "head",
-		class = "ar-phead",
-		actions = { click = "unfold=" .. tostring(box.index) },
-	}, children)
+	-- The plus starts an agent in the project's directory; the unknown project
+	-- has none, so no plus (the new agent would not know where to run).
+	if project.cwd ~= nil then
+		table.insert(
+			children,
+			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. project.cwd, "is-plus")
+		)
+	end
+	return U.div("ar-phead", children, "head")
 end
 
--- Rows ----------------------------------------------------------------------------
+-- Lines ---------------------------------------------------------------------------
 
 -- "phase 2 of 3 · 4/9". A single phase adds nothing, so only the counts show.
 local function progress_text(progress: C.Progress?): string
@@ -147,7 +121,7 @@ local function age_of(agent: C.Agent, now: number): string
 	return Model.age(math.max(now - agent.since, 0))
 end
 
--- What the row says about the agent: why it needs the user (or whom it waits
+-- What the line says about the agent: why it needs the user (or whom it waits
 -- on), the progress, or how long it has been idle, parked or exited. A loop's
 -- ⇄ is not in the warning colour (that is for needs-you reasons): a loop
 -- waiter or a stopped loop gets the chip CSS draws muted, as on the cards.
@@ -177,77 +151,55 @@ local function state_node(agent: C.Agent, now: number): any
 	return U.text("ar-pstate", age_of(agent, now))
 end
 
-local function row(agent: C.Agent, project: Model.Project, ctx: C.ViewCtx): any
-	local class = "ar-prow ar-pb"
-	-- A needs-you agent's cursor is on its strip card, not on this row.
-	if agent.lane ~= "needs" and ctx.ui.cursor.projects == agent.pane then
+local function row(agent: C.Agent, ctx: C.ViewCtx): any
+	local class = "ar-prow"
+	if ctx.ui.cursor.projects == agent.pane then
 		class ..= " is-cursor"
 	end
-	local marker = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.dot(project.color)
+	-- The spinner of a working agent, the rings of a parked or exited one, a
+	-- plain dot for the rest.
+	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
+	local kids = { lamp, U.text("ar-ptitle", agent.title) }
+	local pill = Card.omp_pill(agent)
+	if pill ~= nil then
+		table.insert(kids, pill)
+	end
+	table.insert(kids, state_node(agent, ctx.now))
 	return U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,
 		actions = { click = "card=" .. tostring(agent.pane) },
-	}, {
-		marker,
-		U.text("ar-ptitle", agent.title),
-		state_node(agent, ctx.now),
-	})
+	}, kids)
 end
 
--- Sections -------------------------------------------------------------------------
-
-type Section = (ctx: C.ViewCtx, box: Box) -> { any }
-
--- One row per agent, then a note when nobody in the project works.
-local function agents_section(ctx: C.ViewCtx, box: Box): { any }
-	local out: { any } = {}
-	for _, agent in box.rows do
-		table.insert(out, row(agent, box.project, ctx))
+-- The line of an agent being started (the plus): a starting spinner, the
+-- first-message input (focused as it opens) and, once it has text, the send
+-- button (the reply field's, with its key cap). A sent message waits for the
+-- agent to reach its idle prompt.
+local function new_line(start: C.Start, ctx: C.ViewCtx): any
+	local draft = start.draft
+	local text = draft.buf.text
+	local editing = ctx.ui.editing_new == start.cwd
+	local kids: { any } = {
+		U.node("spinner", { style = "braille", tone = "accent" }),
+		U.node("editor", {
+			key = "editor",
+			class = if editing then "ar-editor is-active" else "ar-editor",
+			text = text,
+			cursor = draft.buf.cursor,
+			anchor = draft.buf.anchor,
+			placeholder = "first message to the new agent…",
+		}),
+	}
+	if start.queued then
+		table.insert(kids, U.text("ar-draft-state", "sends when it is ready", "wait"))
+	elseif string.find(text, "%S") ~= nil then
+		table.insert(
+			kids,
+			U.button("send", "send", "send-new=" .. start.cwd, { class = "is-primary", caps = Card.key("send", "editor") })
+		)
 	end
-	if box.project.working == 0 then
-		table.insert(out, U.text("ar-pnote ar-pb", "no working agent", "none"))
-	end
-	return out
-end
-
--- The fleet-care notes: agents on an older omp, parked, exited. These are the
--- agents the header's care chip counts.
-local function care_section(ctx: C.ViewCtx, box: Box): { any }
-	local project = box.project
-	local exited = 0
-	for _, agent in box.rows do
-		if agent.state == "exited" then
-			exited += 1
-		end
-	end
-	local notes: { any } = {}
-	if project.outdated > 0 then
-		table.insert(notes, U.text("ar-pcare-n", string.format("%d on an older omp", project.outdated), "outdated"))
-	end
-	if project.parked > 0 then
-		table.insert(notes, U.text("ar-pcare-n", string.format("%d parked", project.parked), "parked"))
-	end
-	if exited > 0 then
-		table.insert(notes, U.text("ar-pcare-n", string.format("%d exited", exited), "exited"))
-	end
-	if #notes == 0 then
-		return {}
-	end
-	return { U.div("ar-pcare ar-pb", notes, "care") }
-end
-
-local SECTIONS: { Section } = { agents_section, care_section }
-
--- `+ new` starts an agent in the project's directory; the unknown project has
--- none, so the button stays and does nothing. The phone hides the button and
--- shows `start agents on the Mac` instead (CSS).
-local function foot(box: Box): any
-	local cwd = box.project.cwd
-	local button = if cwd ~= nil
-		then U.button("new", "+ new", "sheet-new=" .. cwd)
-		else U.button("new", "+ new", nil, { class = "is-off", title = "no directory known" })
-	return U.div("ar-pfoot ar-pb", { button, U.text("ar-pmac", "start agents on the Mac", "mac") }, "foot")
+	return U.div(if editing then "ar-pnew is-active" else "ar-pnew", kids, "new")
 end
 
 local function box_node(box: Box, ctx: C.ViewCtx): any
@@ -256,16 +208,21 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	if project.name == "" then
 		class ..= " is-unknown"
 	end
-	if is_open(box, ctx) then
-		class ..= " is-open"
-	end
 	local children: { any } = { header(box, ctx) }
-	for _, section in SECTIONS do
-		for _, node in section(ctx, box) do
-			table.insert(children, node)
+	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil
+	if start ~= nil then
+		table.insert(children, new_line(start, ctx))
+	end
+	for _, agent in box.rows do
+		-- The agent being started has its line above until the message is sent.
+		if start == nil or agent.pane ~= start.pane then
+			if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
+				table.insert(children, Card.render(ctx, agent))
+			else
+				table.insert(children, row(agent, ctx))
+			end
 		end
 	end
-	table.insert(children, foot(box))
 	return U.div(class, children, "p" .. tostring(box.index))
 end
 
@@ -278,7 +235,7 @@ local function empty_state(list: C.List?): any
 	end
 	local caps: Keys.Key? = nil
 	for _, row in Keys do
-		if row.scope == "projects" and row.act == "sheet-new" then
+		if row.scope == "projects" and row.act == "new-here" then
 			caps = row
 		end
 	end
@@ -295,45 +252,32 @@ function Projects.render(ctx: C.ViewCtx): any
 	if list == nil or #list.agents == 0 then
 		return U.div("ar-projects", { empty_state(list) }, "projects")
 	end
-	local lay = layout(ctx)
 	local children: { any } = {}
-	if #lay.strip > 0 then
-		local strip: { any } = {
-			U.div("ar-pnh", {
-				U.text("ar-pnt", "needs you", "title"),
-				U.text("ar-pnc", tostring(#lay.strip), "count"),
-			}, "head"),
-		}
-		for _, agent in lay.strip do
-			table.insert(strip, Card.render(ctx, agent, "compact"))
-		end
-		table.insert(children, U.div("ar-pneeds", strip, "needs"))
-	end
-	for _, box in lay.boxes do
+	for _, box in layout(ctx) do
 		table.insert(children, box_node(box, ctx))
 	end
 	return U.div("ar-projects", children, "projects")
 end
 
--- The panes in reading order (the strip, then each box) for j/k, with the
--- node path of each, so roster.luau can reveal the cursor. Each pane is listed
--- once: a needs-you agent only in the strip (its box row still shows, but the
--- cursor lives on the card). `box` is the box index, nil for the strip, so the
--- phone can unfold the box of a selected row.
-function Projects.order(ctx: C.ViewCtx): { { pane: number, path: string, box: number? } }
-	local lay = layout(ctx)
-	local out: { { pane: number, path: string, box: number? } } = {}
-	for _, agent in lay.strip do
-		table.insert(out, { pane = agent.pane, path = "main.app.body.projects.needs.a" .. tostring(agent.pane), box = nil })
-	end
-	for _, box in lay.boxes do
+-- The panes in reading order (each box's lines) for j/k, with the node path of
+-- each, so roster.luau can reveal the cursor.
+function Projects.order(ctx: C.ViewCtx): { { pane: number, path: string, box: number } }
+	local out: { { pane: number, path: string, box: number } } = {}
+	for _, box in layout(ctx) do
 		for _, agent in box.rows do
-			if agent.lane ~= "needs" then
-				table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.index, agent.pane), box = box.index })
-			end
+			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.index, agent.pane), box = box.index })
 		end
 	end
 	return out
+end
+
+-- The project card of an index: its directory, for the plus and `n`.
+function Projects.cwd_of(list: C.List?, index: number, now: number): string?
+	if list == nil then
+		return nil
+	end
+	local project = Model.projects(list, now)[index]
+	return if project ~= nil then project.cwd else nil
 end
 
 return Projects

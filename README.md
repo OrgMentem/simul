@@ -157,29 +157,34 @@ one SketchyBar item.
     stands in for the agent's text: not on the card, and not as the open
     card's whole message (before 0.18.2 an open card switched between the
     answer and the notice each time Tern reloaded the plugin).
-  - *The cache line* along the bottom edge, drawn like the context line: the
-    rail fills to the share of the cache's lifetime left, with the time left
-    above the end of the fill and the lifetime at the right end (`46m`, `1h`).
-    It turns red in the last quarter of the lifetime and dims once you have
-    seen the agent. An unknown or a cold cache has no line: there is no clock to
-    read, or nothing is left to save. It follows the same rule as the bar
-    markers (see [The prompt cache](#the-prompt-cache)).
+  - *The cache line* is a needs you card's top edge, drawn like the context
+    line (user, 2026-11-01: "make the cache ttl indicator the top border of
+    the card"): the rail takes the place of the card's top border and fills
+    to the share of the cache's lifetime left, with the time left under the
+    end of the fill and the lifetime at the right end (`46m`, `1h`). It turns
+    red in the last quarter of the lifetime and dims once you have seen the
+    agent. An unknown or a cold cache has no line, and the card keeps its top
+    border: there is no clock to read, or nothing is left to save. It follows
+    the same rule as the bar markers (see [The prompt cache](#the-prompt-cache)).
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step (the in-progress
     task, else the last tool call). `progress unavailable` when a cap stopped
     the reader.
   - *Last tools:* an open working card lists the whole to-do list and the last
     five tool calls.
-  - *The context line:* the rule under a card's header is the agent's context
-    meter, drawn the way omp draws the line along its composer: it fills to the
-    share of the context window in use, with the percent above the end of the
-    fill and the window at the right (`41%`, `1M`), and turns red from 85 %
-    (omp compacts on its own there). It exists for omp only; any other agent's
-    card has a plain rule. An open idle card has it between its row and its
-    text. The line is the bottom edge of the header band: the card has the
-    fill of an omp agent block (Tern's pane background), a step below its
-    lane, and the title row and the line's labels sit on a slightly lighter
-    band, so the header reads apart from what follows.
+  - *The context line* is the open card's alone (user, 2026-11-01: "the ctx
+    window indicator between the content and response buttons of the active
+    card only"): the agent's context meter, drawn the way omp draws the line
+    along its composer, between the card's text and its quick replies (on a
+    working card, which has none, it ends the card). It fills to the share of
+    the context window in use, with the percent above the end of the fill and
+    the window at the right (`41%`, `1M`), and turns red from 85 % (omp
+    compacts on its own there). It exists for omp only; any other agent's
+    open card has a plain rule there.
+  - *The header band:* the card has the fill of an omp agent block (Tern's
+    pane background), a step below its lane, and its title row (with the
+    cache line above it) sits on a slightly lighter band, so the header reads
+    apart from what follows.
   - *The title* is the omp session title as omp names it, icon and tag
     included (`LEDGER: Review inbox`). Ages show minutes, hours or days, never
     seconds.
@@ -598,7 +603,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.4 Agent Radar … ready`.
+   `agent-radar 0.18.5 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -890,8 +895,8 @@ For omp, the context line comes from the agent's composer
 `omp.composer.context` carries the fraction used and, as `total`, the context
 window as omp writes it (`1M`). It is read at most every three seconds per pane
 and within a few milliseconds per poll, because Tern disables a hook for a while
-after one call runs over 50 ms. When a pane has no such node, the card's line
-is a plain rule.
+after one call runs over 50 ms. When a pane has no such node, the open card's
+line is a plain rule.
 
 `radar.luau` and `cache.luau` hold the pure logic (transitions, claims, the queue,
 the export file and lease, names, settings, toast text, context levels, project
@@ -1188,14 +1193,14 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   Settings stay in the top bar.
 - **The open card** sits between two headers, so the cards on both sides are
   one tap away (user, 2026-10-31 and 2026-11-01): the card before it shows
-  its header alone (the title on one line and the context line, 59 px high,
+  its header alone (its cache line and the title on one line, 59 px high,
   its content hidden) at the top of the lane, and the open card ends where
   the next card's header shows as high above the lane's fade, whatever it
-  holds. Its text box takes the room that the header, the answer area and
-  the cache line leave, and scrolls. The cap comes from the lane's height,
-  not the window's: on the iPhone Tern's `100vh` is about 105 px taller than
-  the roster (measured on a screenshot, 2026-10-31). With the keyboard up the
-  text box is sized to the window instead, as on its side.
+  holds. Its text box takes the room that the header, the context line, the
+  answer area and the cache line leave, and scrolls. The cap comes from the
+  lane's height, not the window's: on the iPhone Tern's `100vh` is about
+  105 px taller than the roster (measured on a screenshot, 2026-10-31). With
+  the keyboard up the text box is sized to the window instead, as on its side.
 - **The lane runs to the bottom** of the roster: the 12 px that the lanes
   and Tern's region kept under it go (user, 2026-11-01). The band that stays
   under it is Tern's: the pane's 10 px inset and the iPhone's home bar

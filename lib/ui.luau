@@ -146,15 +146,16 @@ function U.reason(agent: C.Agent): any?
 	})
 end
 
--- The cache line along the bottom edge of a needs-you card (user,
--- 2026-10-31): the context line's look for the prompt cache. It fills to the
--- share of the lifetime left, with the time left above the end of the fill and
--- the lifetime at the right ("46m", "1h"), red in the last quarter, dimmer once
--- the agent was seen (the bar's rule). Tern's `meter` node draws it, in a
--- wrapper that carries the state (cards.css); from FULL_LINE on, the time left
--- sits where the lifetime would, so the lifetime gives way (`is-full`), as the
--- context line's window does at its bad level. Nil while the cache is unknown
--- or cold (`Model.cache_line`).
+-- The cache line, a needs-you card's top edge (user, 2026-10-31 and
+-- 2026-11-01): the context line's look for the prompt cache, its rail in place
+-- of the card's top border. It fills to the share of the lifetime left, with
+-- the time left under the end of the fill and the lifetime at the right
+-- ("46m", "1h"), red in the last quarter, dimmer once the agent was seen (the
+-- bar's rule). Tern's `meter` node draws it, in a wrapper that carries the
+-- state (cards.css); from FULL_LINE on, the time left sits where the lifetime
+-- would, so the lifetime gives way (`is-full`), as the context line's window
+-- does at its bad level. Nil while the cache is unknown or cold
+-- (`Model.cache_line`).
 local FULL_LINE = 0.85
 function U.cache_line(cache: C.Cache?, now: number): any?
 	local line = Model.cache_line(cache, now)
@@ -185,13 +186,13 @@ function U.meter(done: number, total: number): any
 	return U.el("div", { class = "ar-meter" }, { U.el("div", { class = "ar-meter-fill " .. Model.width_class(fill) }) })
 end
 
--- The context line (user, 2026-10-31): the rule under a card's header is the
--- agent's context meter, drawn the way omp draws the line along its composer.
--- It fills to the share of the context window in use, with the percent above
--- the end of the fill and the window at the right ("41%", "1M"), and turns red
--- from context_bad (omp auto-compacts there). Tern's own `meter` node (style
--- `bar`) draws it and cards.css gives it omp's look; with no context it is a
--- plain rule.
+-- The context line (user, 2026-10-31 and 2026-11-01): the open card's
+-- context meter, between its text and its answer area, drawn the way omp
+-- draws the line along its composer. It fills to the share of the context
+-- window in use, with the percent above the end of the fill and the window at
+-- the right ("41%", "1M"), and turns red from context_bad (omp auto-compacts
+-- there). Tern's own `meter` node (style `bar`) draws it and cards.css gives
+-- it omp's look; with no context it is a plain rule.
 function U.context_line(context: number?, total: string?): any
 	local props: { [string]: any } = {
 		key = "ctx",

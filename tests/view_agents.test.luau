@@ -242,7 +242,7 @@ do
 	for _, child in card.c do
 		table.insert(order, child.p.key)
 	end
-	check("an open card orders its parts: header, the message, then the answer area", table.concat(order, ",") == "main,body,quick,reply,cache", table.concat(order, ","))
+	check("an open card orders its parts: the cache line, the header, the message, the context line, then the answer area", table.concat(order, ",") == "cache,main,body,ctx,quick,reply", table.concat(order, ","))
 	local reply_at, body_at
 	for i, child in card.c do
 		if child.p.key == "reply" then
@@ -466,8 +466,9 @@ do
 	)
 	local cache = Fake.by_key(card, "cache")
 	local meter = Fake.by_key(cache, "line")
-	check("a needs card ends with its cache line: the time left on the line, the lifetime at its end", card.c[#card.c] == cache and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
-	check("an unknown or a cold cache has no line, and a seen one is marked", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 104)), "cache") == nil and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and Fake.has_class(cache, "is-seen") and not Fake.has_class(cache, "is-expiring"))
+	check("a needs card starts with its cache line, its top edge: the time left on the line, the lifetime at its end", card.c[1] == cache and Fake.has_class(card, "has-cache") and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
+	local cold = card_of(app_of(ctx), by_pane(ctx.list, 104))
+	check("an unknown or a cold cache has no line and the card keeps its top border, and a seen one is marked", Fake.by_key(cold, "cache") == nil and not Fake.has_class(cold, "has-cache") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and Fake.has_class(cache, "is-seen") and not Fake.has_class(cache, "is-expiring"))
 	local expiring = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 102)), "cache")
 	check("the last quarter is marked expiring", Fake.has_class(expiring, "is-expiring") and Fake.by_key(expiring, "line").p.label == "1m")
 	local fresh = ctx_of()
@@ -517,9 +518,14 @@ do
 	check("a working card has no context chip", #Fake.by_class(card, "ar-chip") == 0 and Fake.by_key(card, "chips") == nil)
 
 	local holder = card_of(root, by_pane(ctx.list, 106))
-	local line = Fake.by_key(Fake.by_key(holder, "main"), "ctx")
-	check("the rule under the header is the context line: share, percent and window", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.bad == C.THRESHOLD.context_bad)
-	local plain_line = Fake.by_key(Fake.by_key(card, "main"), "ctx")
+	check("a closed card has no context line", Fake.by_key(holder, "ctx") == nil and Fake.by_key(card, "ctx") == nil)
+	local opened = ctx_of({ lane = "working", open = 106, cursor = { working = 106 } })
+	local open_holder = card_of(app_of(opened), by_pane(opened.list, 106))
+	local line = Fake.by_key(open_holder, "ctx")
+	check("the open card's context line: share, percent and window", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.bad == C.THRESHOLD.context_bad)
+	check("an open working card has no answer area, so its context line ends it", open_holder.c[#open_holder.c] == line)
+	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
+	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
 	check("an agent with no window shows the line without it", plain_line ~= nil and plain_line.p.total == nil)
 	check("the loop holder shows the pair and the handoffs", Fake.by_key(holder, "loop").p.text == "Parse the export files ⇄ Review the handoffs · 6 handoffs/h", Fake.by_key(holder, "loop") and Fake.by_key(holder, "loop").p.text)
 	local waiter = card_of(root, by_pane(ctx.list, 107))

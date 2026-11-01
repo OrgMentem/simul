@@ -4,29 +4,31 @@
 -- (this signature is the contract between those two slices).
 --
 -- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
--- are keyed `main` (the header), `body` (the open card's text, its height
--- clamped in CSS so it scrolls on its own), `quick`, `reply` > `editor` and
--- `cache`. `main` and `body` are the card's tap area (act
+-- are keyed `cache` (a needs-you card's cache line, its top edge), `main` (the
+-- header), `body` (the open card's text, its height clamped in CSS so it
+-- scrolls on its own), `ctx` (the open card's context line), `quick` and
+-- `reply` > `editor`. `main` and `body` are the card's tap area (act
 -- `card=<pane>`): a tap on an inactive card opens it, a tap on the open one
 -- (or a double tap) jumps to the agent; the buttons inside keep their own acts.
--- The title is the omp session title as omp names it. The form follows
--- `agent.lane`:
---   needs   the title and the dismiss icon (top right), the context line, the
---           reason (U.reason, the warning glyph), the project, the age, the
---           need sentence or the last message (with neither, the current
---           to-do), the cache line along the bottom edge while the cache is
---           warm. A dialog shows its question and options as plain text and
---           `answer in its pane`: the roster never sends to it. Open (full
---           form, `ctx.ui.open == agent.pane`): the whole message as Markdown
---           from `ctx.detail`, then the quick replies and the reply editor
---           when Model.can_send.
---   working the spinner, the title, stop and close (top right), the context
---           line, project, the time, the current step, the meter with
---           `phase i of n · done/total`. A loop holder names its partner and
---           the handoffs; the waiter names the partner it waits on. Open: the
---           whole to-do list and the last tool calls.
---   idle    one line: the project dot, the title, the age. Open: close, the
---           context line, where it runs, its last message, the reply area.
+-- The title is the omp session title as omp names it. Only the open card
+-- shows the context line, between its content and its answer area (user,
+-- 2026-11-01). The form follows `agent.lane`:
+--   needs   the cache line as the top edge while the cache is warm, the title
+--           and the dismiss icon (top right), the reason (U.reason, the
+--           warning glyph), the project, the age, the need sentence or the
+--           last message (with neither, the current to-do). A dialog shows
+--           its question and options as plain text and `answer in its pane`:
+--           the roster never sends to it. Open (full form,
+--           `ctx.ui.open == agent.pane`): the whole message as Markdown from
+--           `ctx.detail`, the context line, then the quick replies and the
+--           reply editor when Model.can_send.
+--   working the spinner, the title, stop and close (top right), project, the
+--           time, the current step, the meter with `phase i of n ·
+--           done/total`. A loop holder names its partner and the handoffs;
+--           the waiter names the partner it waits on. Open: the whole to-do
+--           list and the last tool calls, then the context line.
+--   idle    one line: the project dot, the title, the age. Open: close, where
+--           it runs, its last message, the context line, the reply area.
 --   fleet   parked (the bring back icon) and exited (close).
 -- A card whose agent runs an older omp shows that version as a pill after its
 -- title; a tap on the pill opens the restart review for that agent.
@@ -419,12 +421,13 @@ end
 
 -- The forms ------------------------------------------------------------------------
 
-local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
+-- Returns the card's children and whether the first is the cache line (the
+-- card then drops its own top border for it, `has-cache`).
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any }, boolean)
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
 	local main_kids: { any } = {
 		head_row(nil, agent, draft_mark(ctx, agent), { dismiss_icon(agent) }),
-		U.context_line(agent.context, agent.context_total),
 		joined(
 			"ar-card-meta",
 			"meta",
@@ -461,22 +464,24 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 			table.insert(main_kids, U.text("ar-card-text", said, "text"))
 		end
 	end
-	-- Open order, as on the idle card: header, need sentence, the whole
-	-- message, then the quick replies and the reply field. Only the child
-	-- order matters to the paths: every node keeps its key.
-	local out: { any } = { main_area(agent, "is-needs", main_kids) }
-	if #body > 0 then
-		table.insert(out, body_area(agent, body))
-	end
-	if open then
-		answer_area(ctx, agent, out)
-	end
-	-- The cache line along the bottom edge; an unknown or cold cache has none.
+	-- Top to bottom: the cache line (its top edge; an unknown or cold cache
+	-- has none), the header and need sentence, the whole message, the context
+	-- line, then the quick replies and the reply field. Only the child order
+	-- matters to the paths: every node keeps its key.
+	local out: { any } = {}
 	local cache = U.cache_line(agent.cache, ctx.now)
 	if cache ~= nil then
 		table.insert(out, cache)
 	end
-	return out
+	table.insert(out, main_area(agent, "is-needs", main_kids))
+	if #body > 0 then
+		table.insert(out, body_area(agent, body))
+	end
+	if open then
+		table.insert(out, U.context_line(agent.context, agent.context_total))
+		answer_area(ctx, agent, out)
+	end
+	return out, cache ~= nil
 end
 
 local function step_of(agent: C.Agent): string?
@@ -516,13 +521,16 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 	end
 	local main_kids: { any } = {
 		head_row(lamp, agent, draft_mark(ctx, agent), corner),
-		U.context_line(agent.context, agent.context_total),
 		if tail
 			then joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits"))
 			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
 	}
 	if tail then
-		return { main_area(agent, "is-working", main_kids) }
+		local out: { any } = { main_area(agent, "is-working", main_kids) }
+		if open and not compact then
+			table.insert(out, U.context_line(agent.context, agent.context_total))
+		end
+		return out
 	end
 	local step = step_of(agent)
 	if step ~= nil then
@@ -554,6 +562,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, op
 		if #body > 0 then
 			table.insert(out, body_area(agent, body))
 		end
+		table.insert(out, U.context_line(agent.context, agent.context_total))
 	end
 	return out
 end
@@ -581,8 +590,6 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }
 	if open and not compact then
-		-- The rule between the row and its text is the context line.
-		table.insert(out, U.context_line(agent.context, agent.context_total))
 		local body: { any } = {
 			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
 		}
@@ -590,6 +597,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, compact: boolean, open:
 			table.insert(body, node)
 		end
 		table.insert(out, body_area(agent, body))
+		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
 	return out
@@ -635,8 +643,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 		cursor = remembered and ctx.ui.lane == agent.lane
 	end
 	local kids: { any }
+	local cached = false
 	if agent.lane == "needs" then
-		kids = needs_card(ctx, agent, open)
+		kids, cached = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
 		kids = working_card(ctx, agent, compact, open, role)
 	elseif agent.lane == "idle" then
@@ -645,13 +654,13 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 		kids = fleet_card(agent)
 	end
 	-- The last state of a send stays on its card after the agent moved lanes and
-	-- the card has no reply area to show it.
+	-- the card has no reply area to show it; it goes right under the header.
 	local replying = open and Model.can_send(agent) and (agent.lane == "needs" or agent.lane == "idle")
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if not compact and not replying and draft ~= nil then
 		local state = state_node(draft)
 		if state ~= nil then
-			table.insert(kids, 2, U.div("ar-card-state", { state }, "drafted"))
+			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
 	local class = "ar-card is-" .. agent.lane
@@ -665,6 +674,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, 
 	end
 	if open then
 		class ..= " is-open"
+	end
+	if cached then
+		class ..= " has-cache"
 	end
 	if compact then
 		class ..= " is-compact"

@@ -562,7 +562,7 @@ end
 
 -- What a needs-you card's cache line shows at `now` (user, 2026-10-31: the
 -- cache time on each card, drawn like the context line): the share of the
--- lifetime left (`value`, 0..1; full without a lifetime), the time left above
+-- lifetime left (`value`, 0..1; full without a lifetime), the time left at
 -- the end of the fill ("46m", as the bar rounds it), the lifetime at the right
 -- ("1h"; nil when unknown) and the tone (`Model.clock`: warm or expiring). Nil
 -- while the cache is unknown or cold: there is no clock to show then.

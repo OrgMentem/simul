@@ -19,9 +19,8 @@
 	background: var(--ar-surface);
 	overflow: hidden;
 }
-/* A needs-you card is marked by its lane, its reason glyph and the cache clock
-   along its bottom edge, in the theme's warning colour; it keeps the normal
-   border. */
+/* A needs-you card is marked by its lane, its reason glyph and the cache line
+   along its top edge; it keeps the normal border on the other sides. */
 .ar-card.is-cursor,
 .ar-card.is-open {
 	border-color: var(--ar-cursor);
@@ -52,20 +51,17 @@
 }
 /* The header band (user, 2026-10-31: "the header row could have tint/shade
    bg to differentiate more"; 2026-11-01: the card takes the fill of an omp
-   agent block and the header is "slightly lighter"): the title row and the
-   context line's labels share the text colour at 6% over the card, down to
-   the line, so the line is the band's bottom edge, as along omp's composer.
-   The row reaches the card's edges and the line through the header's padding
-   and the gap below it, so nothing moves. An open idle card's row and its
-   line take the band too; a one-line row does not. */
+   agent block and the header is "slightly lighter"): the title row sits on
+   the text colour at 6% over the card, from the card's top edge (a needs-you
+   card's cache line above it takes the band too) to 8px under the row. The
+   row reaches the card's edges through the header's padding. An open idle
+   card's row takes the band; a one-line row does not. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
-	margin: -10px -12px -4px;
-	padding: 10px 12px 4px;
+	margin: -10px -12px 0;
+	padding: 10px 12px 8px;
 	background: var(--ar-head);
 }
-[data-surface^='plugin.agent-radar.'] .ar-card-main > .sf-meter[data-role='ar.context'],
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row,
-[data-surface^='plugin.agent-radar.'] .ar-card.is-idle.is-open > .sf-meter[data-role='ar.context'] {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-idle.is-open > .ar-card-main.is-row {
 	background: var(--ar-head);
 }
 .ar-card-title {
@@ -164,17 +160,18 @@
 	-webkit-line-clamp: 2;
 }
 
-/* The open card's text, after the header and before the answer area and the
-   buttons, with a rule above and below. Its height is clamped and it scrolls
-   on its own (user, 2026-10-29 and 2026-10-31: "cards need clamped height
-   with internal scroll"), so the quick replies, the reply field and the
-   buttons stay in reach and a long report never pushes the other cards away.
-   On the phone the open card's height is capped by its lane instead and the
-   box takes what is left; the short block sizes the box to the window.
+/* The open card's text, after the header and before the context line, the
+   answer area and the buttons, with a rule above; the context line under it
+   is its bottom rule. Its height is clamped and it scrolls on its own (user,
+   2026-10-29 and 2026-10-31: "cards need clamped height with internal
+   scroll"), so the quick replies, the reply field and the buttons stay in
+   reach and a long report never pushes the other cards away. On the phone
+   the open card's height is capped by its lane instead and the box takes what
+   is left; the short block sizes the box to the window.
    Tern shows the scrollbar only while the pointer is in the box, so text that
-   goes on below fades out above the bottom rule (the bottom padding keeps the
-   last line clear of the fade at the end), and the thumb and its track are
-   drawn in colours that read on a card (the user: "low contrast"). */
+   goes on below fades out at its bottom (the bottom padding keeps the last
+   line clear of the fade at the end), and the thumb and its track are drawn
+   in colours that read on a card (the user: "low contrast"). */
 .ar-card-body {
 	display: flex;
 	flex-direction: column;
@@ -183,30 +180,29 @@
 	max-height: 260px;
 	overflow-y: auto;
 	padding: 10px 12px 18px;
-	margin-bottom: 10px;
 	border-top: 1px solid var(--ar-line);
-	border-bottom: 1px solid var(--ar-line);
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
-	mask-image: linear-gradient(180deg, #000 calc(100% - 19px), transparent calc(100% - 1px), #000 calc(100% - 1px));
-}
-/* An open idle card's context line sits between its row and its text, so the
-   text box has no rule above. */
-.ar-card.is-idle .ar-card-body {
-	border-top: 0;
+	mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
 }
 /* The context line (U.context_line) and the cache line (U.cache_line), drawn
    the way omp draws the line along its composer (user, 2026-10-31): a 1px
-   rail across the whole card, filled to a share, with a label above the end of
-   the fill and a total at the right, in 10px mono at 45%. The context line is
-   the rule under a card's header: the share of the context window in use, the
-   percent and the window ("41%", "1M"), red from the bad level. The cache line
-   is a needs-you card's bottom edge: the share of the cache's lifetime left,
-   the time left and the lifetime ("46m", "1h"), red in the last quarter and
-   dimmer once the agent was seen. Near the right end the total gives way, so
-   the two labels never overlap. Tern draws each as a `meter` node (style
-   `bar`) and sets `--sf-meter` to its value; its own bar look (a 4px accent
-   bar, `flex: 1 1 60px`, a dashed unknown track) is undone here. */
+   rail across the whole card, filled to a share, with a label at the end of
+   the fill and a total at the right, in 10px mono at 45%. The context line
+   is the open card's alone (user, 2026-11-01: "the ctx window indicator
+   between the content and response buttons of the active card only"): the
+   share of the context window in use, the percent and the window ("41%",
+   "1M") above the rail, red from the bad level; it ends the text box and
+   comes before the quick replies, or ends a card that has none. The cache
+   line is a needs-you card's top edge (user, 2026-11-01: "make the cache ttl
+   indicator the top border of the card"): its rail takes the place of the
+   card's top border and its labels sit under the rail, on the header band:
+   the share of the cache's lifetime left, the time left and the lifetime
+   ("46m", "1h"), red in the last quarter and dimmer once the agent was seen.
+   Near the right end the total gives way, so the two labels never overlap.
+   Tern draws each as a `meter` node (style `bar`) and sets `--sf-meter` to
+   its value; its own bar look (a 4px accent bar, `flex: 1 1 60px`, a dashed
+   unknown track) is undone here. */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'],
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
 	display: block;
@@ -215,8 +211,11 @@
 	height: 14px;
 	gap: 0;
 }
-[data-surface^='plugin.agent-radar.'] .ar-card-main > .sf-meter[data-role='ar.context'] {
-	margin: 0 -12px;
+[data-surface^='plugin.agent-radar.'] .ar-card > .sf-meter[data-role='ar.context'] {
+	margin-bottom: 10px;
+}
+[data-surface^='plugin.agent-radar.'] .ar-card > .sf-meter[data-role='ar.context']:last-child {
+	margin-bottom: 0;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter.unknown[data-role='ar.context'] {
 	height: 6px;
@@ -231,6 +230,10 @@
 	min-width: 0;
 	border-radius: 0;
 	background: color-mix(in srgb, var(--t1) 9%, transparent);
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+	top: 0;
+	bottom: auto;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-fill,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
@@ -250,6 +253,10 @@
 	font: 500 10px/11px var(--mono);
 	color: var(--t1);
 	opacity: 0.45;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+	top: 3px;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
@@ -271,10 +278,14 @@
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-full .sf-mt-total {
 	display: none;
 }
+.ar-card.has-cache {
+	border-top-width: 0;
+}
 .ar-card-cache {
 	flex: none;
+	background: var(--ar-head);
 }
-.ar-card-cache.is-seen {
+.ar-card-cache.is-seen > .sf-meter {
 	opacity: 0.6;
 }
 .ar-md {
@@ -524,8 +535,8 @@
 		padding: 9px 10px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
-		margin: -9px -10px -4px;
-		padding: 9px 10px 4px;
+		margin: -9px -10px 0;
+		padding: 9px 10px 8px;
 	}
 	.ar-card-body,
 	.ar-todos,
@@ -563,8 +574,8 @@
 	   105px taller than the block. It keeps a header's height and a gap above
 	   the card (the header of the card before it, see below) and the same
 	   below it: 2 × (59px + 8px). The text box is the one part that gives
-	   way, and it scrolls; the header, the answer area and the cache line
-	   keep their size. */
+	   way, and it scrolls; the header, the context line, the answer area and
+	   the cache line keep their size. */
 	.ar-card.is-open {
 		max-height: calc(100% - 134px);
 	}
@@ -578,31 +589,37 @@
 	/* The card above the open one shows its header alone (user, 2026-11-01:
 	   "I'd also like the prior card header visible above the active card.
 	   hide its content so its height is equal to the shown height of the
-	   subsequent cards header"): the title row on one line and the context
-	   line, its bottom edge. It is 59px high whatever it holds (the row is
-	   held at the version pill's 30px plus its 9px and 4px padding, an
-	   unknown context line at 14px), as high as the next card's header that
-	   shows below the open card; the lane keeps that much and a gap above the
-	   open card (lanes.css, scroll-padding-top). A one-line idle or fleet row
-	   is a header already. */
-	.ar-card.is-above-open > :not(.ar-card-main),
-	.ar-card.is-above-open > .ar-card-main:not(.is-row) > :not(.ar-card-head):not(.sf-meter) {
+	   subsequent cards header"): its cache line, if it has one, and the
+	   title row on one line, all on the header band. It is 59px high
+	   whatever it holds, as high as the next card's header that shows below
+	   the open card; the lane keeps that much and a gap above the open card
+	   (lanes.css, scroll-padding-top). A one-line idle or fleet row is a
+	   header already. */
+	.ar-card.is-needs.is-above-open,
+	.ar-card.is-working.is-above-open {
+		height: 59px;
+	}
+	.ar-card.is-above-open > :not(.ar-card-main):not(.ar-card-cache),
+	.ar-card.is-above-open > .ar-card-main:not(.is-row) > :not(.ar-card-head) {
 		display: none;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-above-open > .ar-card-main:not(.is-row) {
+		flex: 1 1 auto;
+		justify-content: center;
+		padding-top: 0;
 		padding-bottom: 0;
+		background: var(--ar-head);
 	}
-	.ar-card.is-above-open .ar-card-head {
-		box-sizing: border-box;
-		min-height: 43px;
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-above-open > .ar-card-main > .ar-card-head {
+		margin-top: 0;
+		padding-top: 0;
+		padding-bottom: 0;
+		background: none;
 	}
 	.ar-card.is-above-open .ar-card-title {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.is-above-open .sf-meter.unknown[data-role='ar.context'] {
-		height: 14px;
 	}
 	.ar-card-body {
 		max-height: none;
@@ -660,7 +677,7 @@
 		min-height: 34px;
 	}
 	/* Two cards in a row share its height: the click area takes the extra, so
-	   the cache line stays on the bottom edge. */
+	   both cards end level. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
 	}

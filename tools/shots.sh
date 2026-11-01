@@ -116,6 +116,9 @@ t key cmd+a
 t key backspace
 t key escape
 t size 390 844
+# A tap on the second card: the first shows its header alone above it.
+t click '.ar-card.is-needs.is-dialog .ar-card-main'
+shot phone-second
 t click '.ar-tab.is-working'
 shot phone-working
 t key 2

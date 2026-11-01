@@ -40,11 +40,16 @@
 	--ar-fg3: var(--t3);
 	--ar-line: var(--l1);
 	--ar-line2: var(--l2);
-	--ar-surface: var(--sf-card-bg); /* a card, as Tern's own cards */
+	/* A card has the fill of an omp agent block: Tern paints every pane's body
+	   in --tv-bg (`.tn-body`, through --panel), so a card looks like the agent
+	   it stands for, a step below its lane (user, 2026-11-01: "making the card
+	   bg the same fill as omp agent block bg, and the header slightly
+	   lighter"). The header band is the text colour at 6% over it. */
+	--ar-surface: var(--tv-bg, var(--sf-card-bg));
 	--ar-card: var(--chip-bg); /* a chip, a button or a row on a card or a sheet */
 	--ar-card2: var(--l2);
 	--ar-hover: var(--sf-shade);
-	--ar-head: var(--page); /* a card's header band: a shade below the card */
+	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
 	/* Scrollbars: Tern shows a box's scrollbar only while the pointer is in it,
 	   and its own thumb (--l3) is too faint on a lane or a card. A text-coloured
 	   thumb, and a faint track on a card's text box. */
@@ -293,6 +298,14 @@
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 		min-height: 34px;
+	}
+	/* The roster runs to the bottom of its pane (user, 2026-11-01: "use more
+	   of the space at the bottom of the screen"): Tern pads a block's region
+	   by 6px at the bottom (its rule for `.tv-cover .sf-chat-reader.sf-main`),
+	   and this rule, one class stronger, takes it away. The pane's own inset
+	   and the iPhone's home bar clearance below it are Tern's. */
+	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.agent-radar.roster'] {
+		padding-bottom: 0;
 	}
 }
 

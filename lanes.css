@@ -345,8 +345,11 @@
    lane says `start agents on the Mac`. */
 
 @media (max-width: 520px) {
+	/* No padding under the lanes: the lane runs to the bottom of the roster
+	   (user, 2026-11-01: "use more of the space at the bottom of the
+	   screen"; base.css drops Tern's padding under the region too). */
 	.ar-lanes {
-		padding: 6px;
+		padding: 6px 6px 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
 		display: none;
@@ -355,9 +358,12 @@
 		display: block;
 	}
 	/* The bottom padding stays as tall as the fade, and the right one keeps
-	   the scrollbar's gutter (see .ar-lane-body). */
+	   the scrollbar's gutter (see .ar-lane-body). A reveal keeps 67px above
+	   the card it brings to the top: the header of the card before an open
+	   card (59px, cards.css) and the gap. */
 	.ar-lane-body {
 		padding: 0 12px 24px 4px;
+		scroll-padding-top: 67px;
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {

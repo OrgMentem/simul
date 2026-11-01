@@ -157,8 +157,17 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 			end
 		end
 	end
+	-- The card right above the open one (user, 2026-11-01): on the phone it
+	-- shows its header alone, so the lane reads that header, the open card,
+	-- then the next card's header (cards.css).
+	local above: number? = nil
+	for i, agent in agents do
+		if agent.pane == ctx.ui.open and i > 1 then
+			above = agents[i - 1].pane
+		end
+	end
 	for _, agent in agents do
-		table.insert(kids, Card.member(ctx, agent, "full", roles[agent.pane]))
+		table.insert(kids, Card.member(ctx, agent, "full", roles[agent.pane], agent.pane == above))
 	end
 	if lane == "fleet" then
 		for _, node in start_nodes() do

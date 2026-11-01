@@ -729,6 +729,28 @@ do
 	check("moving to another lane moves the outline", Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 109)), "is-cursor") and not Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 104)), "is-cursor"))
 end
 
+-- The card right above the open one in its lane is marked (on the phone it
+-- shows its header alone, cards.css): only that card, in the open card's
+-- lane, and none when the open card is the first of its lane.
+do
+	local function above_of(open: number): string
+		local ctx = ctx_of({ open = open })
+		local root = app_of(ctx)
+		local marked = {}
+		for _, agent in ctx.list.agents do
+			if Fake.has_class(card_of(root, agent), "is-above-open") then
+				table.insert(marked, agent.pane)
+			end
+		end
+		return table.concat(marked, ",")
+	end
+	local list = ctx_of().list
+	local needs, working = Model.lane(list, "needs"), Model.lane(list, "working")
+	check("the card above the open one is marked, and no other", above_of(needs[3].pane) == tostring(needs[2].pane), above_of(needs[3].pane))
+	check("the first card of a lane open: no card is marked", above_of(needs[1].pane) == "", above_of(needs[1].pane))
+	check("the mark stays in the open card's lane", above_of(working[2].pane) == tostring(working[1].pane), above_of(working[2].pane))
+end
+
 -- Zero counts are muted; amber is for needs you only.
 do
 	local calm = ctx_of()

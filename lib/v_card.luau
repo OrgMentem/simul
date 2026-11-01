@@ -622,7 +622,9 @@ end
 -- `role` is "head" or "tail" for the two cards of a loop pair (v_lanes.luau puts
 -- them side by side and CSS joins them): the tail shows only its title, its
 -- state and `waits on it`. Both keep their own `a<pane>` key.
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?): any
+-- `above` marks the card right above the open one in its lane (`is-above-open`):
+-- on the phone it shows its header alone (cards.css).
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?, above: boolean?): any
 	local compact = form == "compact"
 	local open = not compact and ctx.ui.open == agent.pane
 	local remembered: boolean, cursor: boolean
@@ -672,6 +674,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, form: Form, role: string?):
 	end
 	if role ~= nil then
 		class ..= " is-pair-" .. role
+	end
+	if above then
+		class ..= " is-above-open"
 	end
 	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"

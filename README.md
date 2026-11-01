@@ -114,7 +114,8 @@ one SketchyBar item.
   lane counts add up to the number of agents. Each lane header shows the count,
   the name and one fact, as text that lines up with the cards (no band); the
   cursor lane's name is in the accent colour, and a click moves the cursor to the lane. A click (or a
-  tap) on a card opens it and scrolls its top to the top of its lane. A click
+  tap) on a card opens it and scrolls its top to the top of its lane (on the
+  phone, under the header of the card before it; see [Phone](#phone)). A click
   on the open card jumps to the agent, and so does a double click on any card;
   `esc` closes the card. The ✓ at the top right of a needs you card dismisses
   it (as `x` does): the agent leaves the queue until its state changes, and its
@@ -175,9 +176,10 @@ one SketchyBar item.
     fill and the window at the right (`41%`, `1M`), and turns red from 85 %
     (omp compacts on its own there). It exists for omp only; any other agent's
     card has a plain rule. An open idle card has it between its row and its
-    text. The line is the bottom edge of the header band: the title row and
-    the line's labels sit on the page colour, a shade below the card, so the
-    header reads apart from what follows.
+    text. The line is the bottom edge of the header band: the card has the
+    fill of an omp agent block (Tern's pane background), a step below its
+    lane, and the title row and the line's labels sit on a slightly lighter
+    band, so the header reads apart from what follows.
   - *The title* is the omp session title as omp names it, icon and tag
     included (`LEDGER: Review inbox`). Ages show minutes, hours or days, never
     seconds.
@@ -321,7 +323,8 @@ one SketchyBar item.
   while the pointer is over its box, so a lane whose cards go on below fades
   them out at its bottom edge, and the thumb is drawn in a text colour that
   reads on a lane and on a card. A tap scrolls the card's top to the top of
-  the lane; the cursor and `⇥` scroll their target into view.
+  the lane (on the phone, 67 px down, under the header of the card before
+  it); the cursor and `⇥` scroll their target into view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
@@ -595,7 +598,7 @@ run locally.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.3 Agent Radar … ready`.
+   `agent-radar 0.18.4 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1139,6 +1142,7 @@ appear until that script runs.
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
 | Phone, a tapped card | ![Phone, open card](docs/phone-open.png) |
+| Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
@@ -1169,8 +1173,9 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   stay visible); a tap unfolds one. A tap on an agent opens its card in the
   agents view.
 - **No dock:** the card does what the dock did. A tap opens it with its top
-  at the top of the lane; a tap on the open card, or a double tap on any card,
-  opens the agent's pane in the Mac's window, not on the phone (see *The jump*
+  near the top of the lane, under the header of the card before it; a tap on
+  the open card, or a double tap on any card, opens the agent's pane in the
+  Mac's window, not on the phone (see *The jump*
   in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
   and the bar says where it went;
   a working card has stop and × at its top right (the × also closes an open
@@ -1181,14 +1186,20 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   Sheets have their own buttons, and a tap outside one closes it. A notice
   (for example `busy, try again`) shows at the bottom for a few seconds.
   Settings stay in the top bar.
-- **The open card** ends where the next card's title still shows above the
-  lane's fade, whatever it holds, so the next card is one tap away (user,
-  2026-10-31: some open cards filled the lane). Its text box takes the room
-  that the header, the answer area and the cache line leave, and scrolls. The
-  cap comes from the lane's height, not the window's: on the iPhone Tern's
-  `100vh` is about 105 px taller than the roster (measured on a screenshot,
-  2026-10-31). With the keyboard up the text box is sized to the window
-  instead, as on its side.
+- **The open card** sits between two headers, so the cards on both sides are
+  one tap away (user, 2026-10-31 and 2026-11-01): the card before it shows
+  its header alone (the title on one line and the context line, 59 px high,
+  its content hidden) at the top of the lane, and the open card ends where
+  the next card's header shows as high above the lane's fade, whatever it
+  holds. Its text box takes the room that the header, the answer area and
+  the cache line leave, and scrolls. The cap comes from the lane's height,
+  not the window's: on the iPhone Tern's `100vh` is about 105 px taller than
+  the roster (measured on a screenshot, 2026-10-31). With the keyboard up the
+  text box is sized to the window instead, as on its side.
+- **The lane runs to the bottom** of the roster: the 12 px that the lanes
+  and Tern's region kept under it go (user, 2026-11-01). The band that stays
+  under it is Tern's: the pane's 10 px inset and the iPhone's home bar
+  clearance, which a plugin cannot draw into.
 - **Dialog cards** show the question and options as plain text and say
   `answer in its pane`; a tap on the open card goes there.
 

@@ -196,7 +196,7 @@ local function agent_line(agent: C.Agent?, fallback: string): any
 	if agent == nil then
 		return U.div("ar-sheet-agent", { U.text("ar-sheet-agent-t", fallback, "t") }, "agent")
 	end
-	local children = { if agent.state == "idle" then U.dot(Model.color(agent.project)) else U.lamp(agent.state), U.text("ar-sheet-agent-t", agent.title) }
+	local children = { U.lamp(agent.state), U.text("ar-sheet-agent-t", agent.title) }
 	if agent.project ~= "" then
 		table.insert(children, U.text("ar-faint", agent.project))
 	end
@@ -376,7 +376,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		local agent = find_agent(ctx.list, sheet.pane)
 		if agent ~= nil then
 			table.insert(body, U.div("ar-sheet-agent", {
-				U.dot(Model.color(agent.project)),
+				U.lamp(agent.state),
 				U.text("ar-sheet-agent-t", agent.title),
 				U.text("ar-faint", Route.versions(agent)),
 			}, "agent"))
@@ -387,7 +387,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	for i, target in targets do
 		table.insert(body, U.div("ar-sheet-agent", {
-			U.dot(Model.color(target.project)),
+			U.lamp("idle"), -- restart targets are idle agents (Route.targets)
 			U.text("ar-sheet-agent-t", target.title),
 			U.text("ar-faint", target.versions),
 		}, "row-" .. i))
@@ -457,7 +457,6 @@ local function new_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for i, dir in dirs do
 		local class = "ar-pick ar-new-form" .. (if extra.field == nil and sheet.sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
 		table.insert(body, U.el("div", { key = "row-" .. i, class = class, actions = { click = "pick=" .. i } }, {
-			U.dot(Model.color(dir.project)),
 			U.text("ar-pick-n", dir.project),
 			U.text("ar-pick-p", dir.cwd),
 		}))

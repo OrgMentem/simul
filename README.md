@@ -134,7 +134,7 @@ one SketchyBar item.
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | none |
-  | idle | One-line rows: project colour dot, title, age. A check before the age marks an agent you dismissed. | none |
+  | idle | One-line rows: the idle lamp, title, age. A check before the age marks an agent you dismissed. | none |
   | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked · 1 exited`, only with both |
 
   With nothing in needs you, the lane shrinks to a small `all clear · nothing
@@ -211,12 +211,18 @@ one SketchyBar item.
 
   **View 2, projects** (0.20.0; the user: "the cards should be projects, with a
   line for each agent in that project, and a plus icon on top right of each
-  project card"). One card per project, no strip and no folding. Its header
-  shows the project colour dot, the name, the earliest cache deadline (`cold in
-  4m`) and, at the top right, an icon-only **plus**. Under it comes one line per
-  agent: the lamp or spinner, the title, the version pill when the agent runs an
-  older omp (a tap on the pill opens its restart review), and what the agent
-  says about itself (why it needs you, with the reason glyph; its progress;
+  project card"). One card per project, no strip and no folding. The card's
+  header band and edge take the project's colour (0.20.1; the user: "separation
+  between cards is too indistinct", then the colour variant of six), so each
+  card stands apart from the next, 14 px apart; the unknown project gets the
+  plain band. The colour is never a dot (the user: "no dot colour - mixes
+  semantics with agent status"): a dot on the roster is always an agent's lamp.
+  The header shows the name, the earliest cache deadline (`cold in 4m`) and, at
+  the top right, an icon-only **plus**. Under it comes one line per agent: the
+  lamp or spinner, the title, the version pill when the agent runs an older omp
+  and its cache is cold (a tap on the pill opens its restart review), and what
+  the agent says about itself (why it needs you, with the reason glyph; its
+  progress;
   how long it has been idle, parked or exited). The cards have no count chips
   and no care notes: a line says its own state, and the lane headers of view 1
   keep the counts. Projects that have a needs you agent come first, by their
@@ -375,9 +381,12 @@ one SketchyBar item.
   omp than the newest installed, the fleet lane shows an older omp card with
   the number of agents and the **review restart** button (`r`), which review
   every idle one. A card has no restart button: a card whose agent runs an
-  older omp shows its omp version as a pill after its title (`0.69.0`), hover
-  names the newest, and a tap on the pill opens the review for that agent alone
-  (one that is not idle shows why it cannot restart yet). The review
+  older omp shows its omp version as a pill after its title (`0.69.0`), but
+  only while its prompt cache is cold (0.20.1; the user: "I only want version pills
+  on cold cache agents, else no pill"), because a restart then loses no warm
+  cache; a warm, expiring or unknown cache shows no pill. Hover names the
+  newest, and a tap on the pill opens the review for that agent alone (one that
+  is not idle shows why it cannot restart yet). The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
   the chosen button. Tab or the arrow keys select a button. The confirmation
@@ -654,7 +663,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.20.0 Agent Radar … ready`.
+   `agent-radar 0.20.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1249,7 +1258,7 @@ header is the one row.
   and the bar says where it went;
   a working card has stop and × at its top right (the × also closes an open
   idle card); the arrow at the end of a parked agent's row brings it back, and
-  a tap on the omp version pill opens its restart.
+  a tap on the omp version pill (on a cold cache) opens its restart.
   While the reply field has the keyboard, a tap on its card only puts the
   keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice

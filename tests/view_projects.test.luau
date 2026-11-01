@@ -9,6 +9,7 @@ local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
 local Route = require("../lib/route")
 local U = require("../lib/ui")
+local Model = require("../lib/model")
 local sample = require("./samples/model")
 
 U.use(Fake.ui)
@@ -339,10 +340,35 @@ do
 	end) ~= nil)
 	local idle = row_at(sample_root, i_of("homebase"), 108)
 	check("row: an idle agent has the plain idle lamp", idle ~= nil and #Fake.by_class(idle, "is-idle") == 1)
-	local old = row_at(sample_root, i_of("homebase"), 108)
-	check("row: an older omp shows its version pill, whose tap restarts it", old ~= nil and Fake.by_key(old, "omp") ~= nil and Fake.act(Fake.by_key(old, "omp") :: Fake.Node) == "sheet-restart=108")
+	-- The older omp pill shows only on a cold cache (user, 2026-11-01: "I only
+	-- want version pills on cold cache agents, else no pill").
+	local OLD = { version = "0.69.0", latest = "0.70.0", outdated = true }
+	local pills = tree(ctx_of(list_of({
+		agent(201, "idle", "homebase", { omp = OLD, cache = { tone = "cold", left_s = 0, deadline = NOW - 600, ttl = 300, seen = true } }),
+		agent(202, "idle", "homebase", { omp = OLD, cache = { tone = "warm", left_s = 200, deadline = NOW + 200, ttl = 300, seen = true } }),
+		agent(203, "idle", "homebase", { omp = OLD }),
+	})))
+	local cold = row_at(pills, 1, 201)
+	check("row: an older omp on a cold cache shows its version pill, whose tap restarts it", cold ~= nil and Fake.by_key(cold, "omp") ~= nil and Fake.act(Fake.by_key(cold, "omp") :: Fake.Node) == "sheet-restart=201")
+	local warm, unknown = row_at(pills, 1, 202), row_at(pills, 1, 203)
+	check("row: an older omp on a warm or unknown cache shows no pill", warm ~= nil and unknown ~= nil and Fake.by_key(warm, "omp") == nil and Fake.by_key(unknown, "omp") == nil)
 	local current = row_at(sample_root, i_of("radar-kit"), 105)
 	check("row: an agent on the newest omp has no pill", current ~= nil and Fake.by_key(current, "omp") == nil)
+
+	-- The project colour is the card's band and edge, never a dot (user,
+	-- 2026-11-01: "no dot colour - mixes semantics with agent status").
+	local colour_ok, colour_detail = box_count(sample_root) > 0, ""
+	for i, name in box_names(sample_root) do
+		local box = Fake.path(sample_root, string.format("main.app.body.projects.p%d", i)) :: Fake.Node
+		local want = if Fake.has_class(box, "is-unknown") then 0 else Model.color(name)
+		for c = 1, 8 do
+			if Fake.has_class(box, "is-c" .. c) ~= (c == want) then
+				colour_ok, colour_detail = false, name .. " is-c" .. c
+			end
+		end
+	end
+	check("a project card carries its project's colour, the unknown project none", colour_ok, colour_detail)
+	check("no project header shows a colour dot", #Fake.by_class(sample_root, "ar-dot") == 0)
 
 	local cursor_root = tree(ctx_of(sample.list, nil, 109))
 	local marked = Fake.by_class(cursor_root, "is-cursor")

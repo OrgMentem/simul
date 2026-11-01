@@ -75,8 +75,10 @@ end
 
 local function header(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
+	-- No colour dot: a dot reads as an agent's lamp (user, 2026-11-01: "no dot
+	-- colour - mixes semantics with agent status"). The card's band and edge
+	-- carry the project's colour (`is-c<n>`, set in box_node).
 	local children = {
-		U.dot(project.color),
 		U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name"),
 	}
 	if project.deadline ~= nil then
@@ -160,7 +162,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx): any
 	-- plain dot for the rest.
 	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
 	local kids = { lamp, U.text("ar-ptitle", agent.title) }
-	local pill = Card.omp_pill(agent)
+	local pill = Card.omp_pill(agent, ctx.now)
 	if pill ~= nil then
 		table.insert(kids, pill)
 	end
@@ -202,11 +204,16 @@ local function new_line(start: C.Start, ctx: C.ViewCtx): any
 	return U.div(if editing then "ar-pnew is-active" else "ar-pnew", kids, "new")
 end
 
+-- A project card takes its project's colour on its header band and its edge
+-- (user, 2026-11-01: "separation between cards is too indistinct", then the
+-- colour variant of six). The unknown project has no colour: the plain band.
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
 	local class = "ar-pbox"
 	if project.name == "" then
 		class ..= " is-unknown"
+	else
+		class ..= " is-c" .. tostring(project.color)
 	end
 	local children: { any } = { header(box, ctx) }
 	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil

@@ -130,10 +130,17 @@ end
 -- The older omp pill (user, 2026-10-31: no restart button on the card, a pill
 -- in its header that shows the version it runs). A tap on it opens the restart
 -- review for this agent alone (`sheet-restart=<pane>`); hover names the newest
--- too. The fleet lane's older omp card and `r` review every idle one.
-local function omp_pill(agent: C.Agent): any?
+-- too. The fleet lane's older omp card and `r` review every idle one. It shows
+-- only while the agent's prompt cache is cold (user, 2026-11-01: "I only want
+-- version pills on cold cache agents, else no pill"): then a restart loses no
+-- warm cache. A warm, expiring or unknown cache gives no pill.
+local function omp_pill(agent: C.Agent, now: number): any?
 	local omp = agent.omp
 	if omp == nil or not omp.outdated then
+		return nil
+	end
+	local _, tone = Model.clock(agent.cache, now)
+	if tone ~= "cold" then
 		return nil
 	end
 	local title = if omp.version ~= nil and omp.latest ~= nil
@@ -152,14 +159,15 @@ end
 Card.omp_pill = omp_pill
 
 -- The header row: an optional lead (lamp or spinner), the title, the older omp
--- pill, the draft mark and the icons of its top right corner.
-local function head_row(lead: any?, agent: C.Agent, mark: any?, corner: { any }?): any
+-- pill (by the cache at `now`), the draft mark and the icons of its top right
+-- corner.
+local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, corner: { any }?): any
 	local kids: { any } = {}
 	if lead ~= nil then
 		table.insert(kids, lead)
 	end
 	table.insert(kids, title_node(agent))
-	local pill = omp_pill(agent)
+	local pill = omp_pill(agent, now)
 	if pill ~= nil then
 		table.insert(kids, pill)
 	end
@@ -428,7 +436,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
 	local main_kids: { any } = {
-		head_row(nil, agent, draft_mark(ctx, agent), { dismiss_icon(agent) }),
+		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), { dismiss_icon(agent) }),
 		joined(
 			"ar-card-meta",
 			"meta",
@@ -519,7 +527,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	end
 	table.insert(corner, close_icon(agent))
 	local main_kids: { any } = {
-		head_row(lamp, agent, draft_mark(ctx, agent), corner),
+		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), corner),
 		if tail
 			then joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits"))
 			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
@@ -568,10 +576,10 @@ end
 
 local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	local row: { any } = {
-		U.dot(Model.color(agent.project)),
+		U.lamp("idle"),
 		title_node(agent),
 	}
-	local pill = omp_pill(agent)
+	local pill = omp_pill(agent, ctx.now)
 	if pill ~= nil then
 		table.insert(row, pill)
 	end
@@ -602,9 +610,9 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	return out
 end
 
-local function fleet_card(agent: C.Agent): { any }
+local function fleet_card(agent: C.Agent, now: number): { any }
 	local row: { any } = { U.lamp(agent.state), title_node(agent) }
-	local pill = omp_pill(agent)
+	local pill = omp_pill(agent, now)
 	if pill ~= nil then
 		table.insert(row, pill)
 	end
@@ -648,7 +656,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	elseif agent.lane == "idle" then
 		kids = idle_card(ctx, agent, open)
 	else
-		kids = fleet_card(agent)
+		kids = fleet_card(agent, ctx.now)
 	end
 	-- The last state of a send stays on its card after the agent moved lanes and
 	-- the card has no reply area to show it; it goes right under the header.

@@ -1,7 +1,7 @@
 /* Agent Radar 0.20: view 2: one card per project (lib/v_projects.luau), a
-   header (dot, name, deadline, the plus that starts an agent there) over one
-   line per agent. Tokens and shared parts come from base.css; rules here use
-   only its `--ar-` tokens and `ar-` classes. Cards lay out with flex and
+   header (name, deadline, the plus that starts an agent there) over one line
+   per agent. Tokens and shared parts come from base.css; rules here use only
+   its `--ar-` tokens and `ar-` classes. Cards lay out with flex and
    percentage widths (no grid): three columns, then two, then one. */
 
 /* ------------------------------------------------------------------ wide */
@@ -11,7 +11,7 @@
 	flex-flow: row wrap;
 	align-items: flex-start;
 	align-content: flex-start;
-	gap: 10px;
+	gap: 14px 10px;
 	flex: 1 1 0;
 	min-height: 0;
 	min-width: 0;
@@ -34,7 +34,31 @@
 	overflow: hidden;
 }
 
-/* Header: dot, name, deadline, and the plus at the top right. */
+/* The project's colour on its header band and its edge, so each card stands
+   apart from the next (user, 2026-11-01: "separation between cards is too
+   indistinct", then the colour variant of six). Never a dot: a dot reads as
+   an agent's lamp. The unknown project has no colour, so it gets the plain
+   band of a card header. The rows' rules stay the plain line, below the
+   edge. */
+.ar-pbox.is-c1 { border-color: color-mix(in srgb, var(--ar-c1) 45%, transparent); }
+.ar-pbox.is-c2 { border-color: color-mix(in srgb, var(--ar-c2) 45%, transparent); }
+.ar-pbox.is-c3 { border-color: color-mix(in srgb, var(--ar-c3) 45%, transparent); }
+.ar-pbox.is-c4 { border-color: color-mix(in srgb, var(--ar-c4) 45%, transparent); }
+.ar-pbox.is-c5 { border-color: color-mix(in srgb, var(--ar-c5) 45%, transparent); }
+.ar-pbox.is-c6 { border-color: color-mix(in srgb, var(--ar-c6) 45%, transparent); }
+.ar-pbox.is-c7 { border-color: color-mix(in srgb, var(--ar-c7) 45%, transparent); }
+.ar-pbox.is-c8 { border-color: color-mix(in srgb, var(--ar-c8) 45%, transparent); }
+.ar-pbox.is-c1 > .ar-phead { background: color-mix(in srgb, var(--ar-c1) 16%, transparent); }
+.ar-pbox.is-c2 > .ar-phead { background: color-mix(in srgb, var(--ar-c2) 16%, transparent); }
+.ar-pbox.is-c3 > .ar-phead { background: color-mix(in srgb, var(--ar-c3) 16%, transparent); }
+.ar-pbox.is-c4 > .ar-phead { background: color-mix(in srgb, var(--ar-c4) 16%, transparent); }
+.ar-pbox.is-c5 > .ar-phead { background: color-mix(in srgb, var(--ar-c5) 16%, transparent); }
+.ar-pbox.is-c6 > .ar-phead { background: color-mix(in srgb, var(--ar-c6) 16%, transparent); }
+.ar-pbox.is-c7 > .ar-phead { background: color-mix(in srgb, var(--ar-c7) 16%, transparent); }
+.ar-pbox.is-c8 > .ar-phead { background: color-mix(in srgb, var(--ar-c8) 16%, transparent); }
+.ar-pbox.is-unknown > .ar-phead { background: var(--ar-head); }
+
+/* Header: name, deadline, and the plus at the top right. */
 .ar-phead {
 	display: flex;
 	align-items: center;
@@ -179,7 +203,7 @@
 
 @media (max-width: 520px) {
 	.ar-projects {
-		gap: 8px;
+		gap: 14px 8px;
 		padding: 8px;
 	}
 	.ar-phead {

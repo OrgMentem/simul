@@ -62,7 +62,9 @@
 	--ar-primary: var(--accent-fill);
 	--ar-primary-fg: #fff; /* as on Tern's own checked boxes */
 	/* Project colours: the theme's terminal colours, without red and yellow,
-	   which read as states. */
+	   which read as states. Only a project card's band and edge show them
+	   (projects.css), never a dot: a dot reads as an agent's lamp (user,
+	   2026-11-01: "no dot colour - mixes semantics with agent status"). */
 	--ar-c1: var(--ansi4);
 	--ar-c2: var(--ansi6);
 	--ar-c3: var(--ansi5);
@@ -295,23 +297,6 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-w-90 { width: 90%; }
 .ar-w-95 { width: 95%; }
 .ar-w-100 { width: 100%; }
-
-/* A project's colour dot. */
-.ar-dot {
-	flex: none;
-	width: 8px;
-	height: 8px;
-	border-radius: 4px;
-	background: var(--ar-fg3);
-}
-.ar-dot.is-c1 { background: var(--ar-c1); }
-.ar-dot.is-c2 { background: var(--ar-c2); }
-.ar-dot.is-c3 { background: var(--ar-c3); }
-.ar-dot.is-c4 { background: var(--ar-c4); }
-.ar-dot.is-c5 { background: var(--ar-c5); }
-.ar-dot.is-c6 { background: var(--ar-c6); }
-.ar-dot.is-c7 { background: var(--ar-c7); }
-.ar-dot.is-c8 { background: var(--ar-c8); }
 
 /* ----------------------------------------------------------------- phone */
 

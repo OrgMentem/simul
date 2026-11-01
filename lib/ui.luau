@@ -106,11 +106,6 @@ function U.lamp(state: string): any
 	return U.el("span", { class = "ar-lamp is-" .. state })
 end
 
--- A project's colour dot (Model.color).
-function U.dot(color: number): any
-	return U.el("span", { class = "ar-dot is-c" .. tostring(color) })
-end
-
 -- The reason glyphs of plan 3.1.
 U.GLYPH = {
 	dialog = "◇",

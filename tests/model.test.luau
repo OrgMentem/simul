@@ -94,8 +94,6 @@ do
 		a.model = NULL
 		a.seen = NULL
 	end
-	raw.facts.error = NULL
-	raw.facts.synced = NULL
 	raw.facts.latest = NULL
 	raw.facts.next_cold_s = NULL
 	raw.facts.others = NULL
@@ -106,7 +104,7 @@ do
 		check(
 			"read: absent fields are nil and seen falls back to false",
 			a.text == nil and a.reason == nil and a.cache == nil and a.context == nil and a.queue == nil and a.seen == false
-				and list.facts.error == nil and list.facts.synced == nil and #list.facts.others == 0
+				and #list.facts.others == 0
 		)
 	end
 end

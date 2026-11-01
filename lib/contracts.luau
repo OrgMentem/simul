@@ -274,8 +274,6 @@ export type Facts = {
 	exited: number,
 	projects: number,
 	others: { Other },
-	synced: number?, -- epoch s of the last good list
-	error: string?, -- the last listing error (banner over the last good lanes)
 }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token
@@ -303,7 +301,6 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
-	| "refresh"
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -491,14 +488,14 @@ export type Detail = {
 }
 
 -- The context every view module receives.
-export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, stale: boolean, detail: Detail? }
+export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, detail: Detail? }
 
 -- Node paths ------------------------------------------------------------------
 
 -- `cx:frame({ { "reveal", path, "nearest" | "start" } })` needs DOT paths of
 -- keyed nodes; slash paths do nothing and still return success (wave 0). Tern
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
--- main > app (class ar-app) > top | tabs | body > lanes > a | b > <lane> > body
+-- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
 -- > a<pane>; the projects view: main > app > body > projects > p<i> > a<pane>.
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
@@ -520,7 +517,7 @@ function Contracts.path_project_agent(index: number, pane: number): string
 end
 
 function Contracts.path_tab(lane: Lane): string
-	return "main.app.tabs.t-" .. lane
+	return "main.app.top.tabs.t-" .. lane
 end
 
 function Contracts.path_sheet_row(n: number): string
@@ -528,18 +525,11 @@ function Contracts.path_sheet_row(n: number): string
 end
 
 -- Root classes on `ar-app` (CSS decides the layout; the phone shares the state):
--- `is-view-agents` | `is-view-projects`, `is-lane-<lane>`, `is-all-clear`,
--- `is-stale`, `is-error`.
-function Contracts.root_class(ui: Ui, list: List?, stale: boolean): string
+-- `is-view-agents` | `is-view-projects`, `is-lane-<lane>`, `is-all-clear`.
+function Contracts.root_class(ui: Ui, list: List?): string
 	local parts = { "ar-app", "is-view-" .. ui.view, "is-lane-" .. ui.lane }
 	if list ~= nil and list.facts.counts.needs == 0 then
 		table.insert(parts, "is-all-clear")
-	end
-	if stale then
-		table.insert(parts, "is-stale")
-	end
-	if list ~= nil and list.facts.error ~= nil then
-		table.insert(parts, "is-error")
 	end
 	return table.concat(parts, " ")
 end

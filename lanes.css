@@ -379,8 +379,8 @@
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* One lane at a time, as on the phone, chosen with the lane chips in the top
-   bar; the lane takes the whole height and its header goes (the chip names
+/* One lane at a time, as on the phone, chosen with the lane tabs in the header
+   row; the lane takes the whole height and its header goes (the tab names
    and counts it). Needs-you, idle and fleet items sit in two columns; the open
    card spans both, and the working lane keeps one column (a loop pair is two
    stacked cards). Starting an agent follows the phone. */

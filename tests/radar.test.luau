@@ -1523,6 +1523,28 @@ do
 	end
 end
 
+-- episode: a refresh failure toasts once per run of failures.
+do
+	local open, toast = radar.episode(false, true)
+	check("the first failure starts a run and toasts", open and toast)
+	local still_open, again = radar.episode(open, true)
+	check("a failure while the run lasts does not toast", still_open and not again)
+	local third_open, third = radar.episode(still_open, true)
+	check("the retries stay silent however long the run lasts", third_open and not third)
+	local closed, quiet = radar.episode(third_open, false)
+	check("a success ends the run and does not toast", not closed and not quiet)
+	local ok_open, ok_toast = radar.episode(closed, false)
+	check("successes stay quiet", not ok_open and not ok_toast)
+	local next_open, next_toast = radar.episode(closed, true)
+	check("a failure after a success starts a new run and toasts again", next_open and next_toast)
+	-- Two windows fail together: one claim, so one toast.
+	local won_a, claims = radar.claim({}, 0, "refresh", 1000, 1000, "A")
+	local won_b = radar.claim(claims, 0, "refresh", 1001, 1001, "B")
+	check("two windows that fail at once toast once", won_a and not won_b)
+	local won_later = radar.claim(claims, 0, "refresh", 1100, 1100, "B")
+	check("a later run is a new claim", won_later)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

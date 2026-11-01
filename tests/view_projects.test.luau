@@ -42,7 +42,7 @@ local function ctx_of(list: C.List?, unfolded: { [string]: boolean }?, cursor: n
 		gen = "g",
 		counter = 0,
 	}
-	return { list = list, ui = ui, settings = SETTINGS, now = NOW, stale = false, detail = nil }
+	return { list = list, ui = ui, settings = SETTINGS, now = NOW, detail = nil }
 end
 
 -- The roster's tree around the view, so DOT paths resolve from `main`.
@@ -497,7 +497,7 @@ do
 	for _, name in {
 		"card", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"refresh", "unfold", "set", "sheet-confirm", "sheet-cancel",
+		"unfold", "set", "sheet-confirm", "sheet-cancel",
 	} do
 		ACTS[name] = true
 	end

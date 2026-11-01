@@ -129,7 +129,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 /* ------------------------------------------------------------------ root */
 
 /* Classes: is-view-agents | is-view-projects, is-lane-<lane>, is-all-clear,
-   is-stale, is-error (Contracts.root_class). */
+   (Contracts.root_class). */
 .ar-app {
 	display: flex;
 	flex-direction: column;

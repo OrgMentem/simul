@@ -295,8 +295,6 @@ function Model.read(raw: any): C.List?
 			exited = num(f.exited) or 0,
 			projects = num(f.projects) or 0,
 			others = read_others(f.others),
-			synced = num(f.synced),
-			error = str(f.error),
 		},
 	}
 end

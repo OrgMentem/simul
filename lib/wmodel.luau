@@ -26,8 +26,6 @@ export type Input = {
 	turns: C.Turns?, -- kv turns_v2 (host facts)
 	latest: string?, -- the newest omp
 	others: { C.Other },
-	error: string?,
-	synced: number?,
 }
 
 local LIMIT = C.LIMIT
@@ -453,8 +451,6 @@ function WModel.build(input: Input): C.List
 			exited = exited,
 			projects = projects,
 			others = input.others,
-			synced = input.synced,
-			error = input.error,
 		},
 	}
 end
@@ -464,7 +460,7 @@ local function field(value: any): string
 end
 
 -- The semantic change key: no ages, no `at`, no `rev`, nothing that moves with
--- the clock alone (`left_s`, `next_cold_s`, `oldest_idle_s`, `synced`); a new
+-- the clock alone (`left_s`, `next_cold_s`, `oldest_idle_s`); a new
 -- key means a write.
 function WModel.key(list: C.List): string
 	local lines: { string } = {}
@@ -538,7 +534,7 @@ function WModel.key(list: C.List): string
 			field(facts.counts.needs), field(facts.counts.working), field(facts.counts.idle), field(facts.counts.fleet),
 			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable),
 			field(facts.latest), field(facts.parked), field(facts.exited), field(facts.projects),
-			table.concat(others, ";"), field(facts.error),
+			table.concat(others, ";"),
 		}, "\t")
 	)
 	return table.concat(lines, "\n")

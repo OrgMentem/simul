@@ -2,7 +2,7 @@
 -- The dock (CSS in sheets.css): only the keys valid for the current focus (the
 -- `when` of each lib/keys.luau row, decided by lib/route.luau), and a summary
 -- of the selected agent with its cache deadline. `send` shows only while the
--- selected agent's draft has text. Settings never appears here: the top bar
+-- selected agent's draft has text. Settings never appears here: the header
 -- holds it. A row with an act is a click target; a row without one is a cursor
 -- hint. A touch screen (520 px wide or less, or 500 px high or less) has no
 -- dock: each verb is on the card or the sheet, and the bar shows only while a
@@ -16,7 +16,8 @@ local U = require("./ui")
 
 local Dock = {}
 
--- The top bar already has the view tabs and the settings button.
+-- The header already has the view tabs and the settings button; it has no
+-- keys icon, so the `?` keys hint always shows here.
 local IN_TOP_BAR: { [string]: boolean } = { ["sheet-settings"] = true, ["view-agents"] = true, ["view-projects"] = true }
 
 -- The KEYS rows whose `when` holds for `ctx`, for the focus under any open
@@ -100,6 +101,7 @@ end
 local HIGH: { [string]: boolean } = {
 	send = true, jump = true, reply = true, dismiss = true, unpark = true, ["leave-editor"] = true,
 	["sheet-confirm"] = true, ["sheet-cancel"] = true, ["sheet-change"] = true, ["close-card"] = true,
+	["sheet-keys"] = true, -- the header has no keys icon: `?` stays in the dock
 }
 
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works

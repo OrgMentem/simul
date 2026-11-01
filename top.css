@@ -1,7 +1,12 @@
-/* Agent Radar 0.14: the top bar, the other-window note, the stale or error banner and
-   the phone's lane tabs (lib/v_top.luau). Both views show them.
-   Owner: the Agents view slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+/* Agent Radar 0.19: the header, one row (user, 2026-11-01): the view tabs at
+   the left and the settings icon at the far right (lib/v_top.luau). The lane
+   tabs are the bar's last child: the phone's second row (640 px or less, the
+   chip row), and in a short window (500 px high or less) a part of the one row,
+   after the view tabs. No brand, no count pills, no sync status, no banner and
+   no keys icon: a failed refresh is a toast from the window half, and `?`
+   opens the keys sheet (the dock lists it). Also the other-window note under
+   the bar. Tokens and shared parts come from base.css; rules here use only its
+   `--ar-` tokens and `ar-` classes. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -15,22 +20,6 @@
 	padding: 7px 14px;
 	box-sizing: border-box;
 	border-bottom: 1px solid var(--ar-line);
-}
-
-.ar-brand {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 8px;
-	color: var(--ar-fg);
-}
-.ar-brand .sf-icon {
-	color: var(--ar-accent);
-}
-.ar-brand-t {
-	font-size: 15px;
-	font-weight: 600;
-	white-space: nowrap;
 }
 
 .ar-views {
@@ -70,45 +59,6 @@
 	font-size: 11px;
 }
 
-.ar-counts {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count {
-	display: inline-flex;
-	flex: none;
-	align-items: baseline;
-	gap: 5px;
-	height: 24px;
-	padding: 0 10px;
-	box-sizing: border-box;
-	border-radius: 12px;
-	border: 1px solid var(--ar-line2);
-	color: var(--ar-fg2);
-	line-height: 22px;
-	white-space: nowrap;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count:hover {
-	background: var(--ar-card);
-}
-.ar-count-n {
-	font-weight: 600;
-	color: var(--ar-fg);
-}
-.ar-count-l {
-	font-size: 12px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-zero {
-	border-color: var(--ar-line);
-}
-.ar-count.is-zero .ar-count-n,
-.ar-count.is-zero .ar-count-l {
-	color: var(--ar-fg3);
-	font-weight: 400;
-}
-
 .ar-fill {
 	flex: 1 1 0;
 	min-width: 0;
@@ -121,40 +71,12 @@
 	align-items: center;
 	gap: 6px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync {
-	display: inline-flex;
-	align-items: center;
-	gap: 7px;
-	min-height: 28px;
-	padding: 0 8px;
-	border-radius: 7px;
-	color: var(--ar-fg2);
-	font-size: 12px;
-	white-space: nowrap;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync:hover {
-	background: var(--ar-card);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync.is-bad,
-.ar-sync.is-bad .sf-icon {
-	color: var(--ar-bad-t);
-}
-.ar-sync-dot {
-	flex: none;
-	width: 7px;
-	height: 7px;
-	border-radius: 4px;
-	background: var(--ar-ok);
-}
-.ar-sync.is-bad .ar-sync-dot {
-	background: var(--ar-bad);
-}
 .ar-tr .ar-ibtn:hover {
 	background: var(--ar-card2);
 	color: var(--ar-fg);
 }
 
-/* The other-window note and the banner sit under the bar, above the body. */
+/* The other-window note sits under the bar, above the body. */
 .ar-note {
 	display: flex;
 	flex: none;
@@ -170,97 +92,61 @@
 	color: var(--ar-fg3);
 }
 
-.ar-banner {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 10px;
-	min-height: 36px;
-	padding: 4px 14px;
-	box-sizing: border-box;
-	border-bottom: 1px solid var(--ar-bad);
-	background: color-mix(in srgb, var(--ar-bad) 10%, transparent);
-	color: var(--ar-fg);
-}
-.ar-banner .sf-icon {
-	color: var(--ar-bad-t);
-}
-.ar-banner-t {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-.ar-banner-r {
-	flex: none;
-	color: var(--ar-fg2);
-}
-
-/* The lane tabs show only at 640 px or less. */
+/* The lane tabs: chips, in the bar. They show only at 640 px or less (the
+   phone's second row) and in a short window (the bar's one row). */
 .ar-tabs {
 	display: none;
+	flex: none;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+	overflow-x: auto;
 }
-
-/* ---------------------------------------------- narrow (max-width 1100px) */
-
-@media (max-width: 1100px) {
-	.ar-counts {
-		gap: 4px;
-	}
-	.ar-count {
-		padding: 0 8px;
-	}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 34px;
+	padding: 0 14px;
+	box-sizing: border-box;
+	border-radius: 17px;
+	border: 1px solid var(--ar-line2);
+	color: var(--ar-fg);
+	white-space: nowrap;
 }
-
-@media (max-width: 900px) {
-	/* The lane headers and the tabs carry the counts here. */
-	.ar-counts {
-		display: none;
-	}
+.ar-tab-n {
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-on {
+	background: var(--ar-card2);
+	border-color: var(--ar-cursor);
+	font-weight: 600;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-zero,
+.ar-tab.is-zero .ar-tab-n {
+	color: var(--ar-fg3);
 }
 
 /* ----------------------------------------------- narrow (max-width 640px) */
-/* The lane tabs show only here: one lane at a time under a sticky
-   row (flex: none, nowrap, overflow-x: auto). */
+/* One lane at a time: the lane tabs are the bar's second row, a chip row
+   (nowrap, sideways scroll, 34 px chips). The bar wraps; `order` puts the
+   tabs after the settings group. */
 
 @media (max-width: 640px) {
+	.ar-top {
+		flex-wrap: wrap;
+		row-gap: 6px;
+	}
 	.ar-tabs {
 		display: flex;
-		flex: none;
-		flex-wrap: nowrap;
-		align-items: center;
-		gap: 6px;
-		overflow-x: auto;
-		padding: 6px 12px;
-		border-bottom: 1px solid var(--ar-line);
+		order: 3;
+		flex: 0 0 100%;
+		min-width: 0;
 	}
 	/* Projects has no lanes to choose from. */
 	.ar-app.is-view-projects .ar-tabs {
 		display: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
-		display: inline-flex;
-		flex: none;
-		align-items: center;
-		gap: 6px;
-		min-height: 34px;
-		padding: 0 14px;
-		box-sizing: border-box;
-		border-radius: 17px;
-		border: 1px solid var(--ar-line2);
-		color: var(--ar-fg);
-		white-space: nowrap;
-	}
-	.ar-tab-n {
-		color: var(--ar-fg2);
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-on {
-		background: var(--ar-card2);
-		border-color: var(--ar-cursor);
-		font-weight: 600;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-zero,
-	.ar-tab.is-zero .ar-tab-n {
-		color: var(--ar-fg3);
 	}
 }
 
@@ -272,13 +158,8 @@
 		gap: 8px;
 		padding: 6px 10px;
 	}
-	.ar-brand,
-	.ar-counts,
 	.ar-fill,
 	.ar-vtab .kbds {
-		display: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn.is-keys {
 		display: none;
 	}
 	/* The view tabs share the group's width, like a segmented control. */
@@ -295,94 +176,70 @@
 	.ar-tr {
 		gap: 6px;
 	}
-	/* The sync status shows its dot; the words return when it failed. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync {
-		justify-content: center;
-		min-width: 40px;
-		min-height: 36px;
-	}
-	.ar-sync:not(.is-bad) .ar-sync-t {
-		display: none;
-	}
-	.ar-note,
-	.ar-banner {
+	.ar-note {
 		padding-left: 10px;
 		padding-right: 10px;
-	}
-	.ar-banner {
-		flex-wrap: wrap;
-		min-height: 44px;
 	}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
 /* A phone on its side (874 x 402) or any short window: one row on top. The
-   lane chips are the lane tabs here (the tab row goes), and the brand, the
-   key caps, the keys icon and the sync words go. Tern's media queries know
+   lane tabs sit in it after the view tabs (smaller chips, nowrap, sideways
+   scroll when they do not fit) and the key caps go. Tern's media queries know
    max-width and max-height (alone or joined with `and`) but not min-width,
    orientation or comma lists (checked 2026-10-31), so this block repeats what
    it takes from the narrow and phone blocks. */
 
 @media (max-height: 500px) {
 	.ar-top {
+		flex-wrap: nowrap;
 		gap: 6px;
 		padding: 4px 8px;
 	}
-	.ar-brand,
-	.ar-vtab .kbds,
-	.ar-tabs {
-		display: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ibtn.is-keys {
+	.ar-vtab .kbds {
 		display: none;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
 		min-height: 32px;
 		padding: 0 10px;
 	}
-	.ar-counts {
+	.ar-tabs,
+	.ar-app.is-view-projects .ar-tabs {
 		display: flex;
+		order: 0;
+		flex: 0 1 auto;
 		min-width: 0;
+		gap: 6px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
 		align-items: center;
-		height: 32px;
+		min-height: 32px;
 		padding: 0 12px;
 		border-radius: 16px;
-		line-height: normal;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-count.is-on {
-		border-color: var(--ar-cursor);
-		background: var(--ar-card2);
-	}
-	.ar-count.is-on .ar-count-l {
-		font-weight: 600;
+	.ar-tab.is-on .ar-tab-l {
 		color: var(--ar-fg);
 	}
 	.ar-tr {
 		gap: 4px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sync {
-		justify-content: center;
-		min-width: 36px;
-		min-height: 32px;
-	}
-	.ar-sync:not(.is-bad) .ar-sync-t {
-		display: none;
-	}
 }
 
 /* ------------------- phone with the keyboard up (max-width 520px, short) */
 /* The iOS keyboard leaves a portrait phone under 500 px high, so the short
-   block applies at phone width too, where its one top row does not fit (the
-   view tabs and the lane chips overlap). The phone keeps its own row of lane
-   tabs; the short block's smaller sizes stay. */
+   block applies at phone width too, where its one row does not fit (the
+   view tabs and the lane tabs overlap). The phone keeps its own second row of
+   lane tabs; the short block's smaller sizes stay. */
 
 @media (max-width: 520px) and (max-height: 500px) {
-	.ar-counts {
-		display: none;
+	.ar-top {
+		flex-wrap: wrap;
 	}
 	.ar-tabs {
-		display: flex;
+		order: 3;
+		flex: 0 0 100%;
+	}
+	.ar-app.is-view-projects .ar-tabs {
+		display: none;
 	}
 }

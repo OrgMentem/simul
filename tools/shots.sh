@@ -1,7 +1,9 @@
 #!/bin/bash
 # Captures the roster from the synthetic fixture in one disposable /tmp
 # sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
-# and 874 x 402 (a phone on its side; dark). The names are the ones README.md
+# and 874 x 402 (a phone on its side; dark). The header is one row (view tabs
+# and the settings icon); the phone's lane tabs are its second row, and in the
+# 874 x 402 shots they sit in the one row. The names are the ones README.md
 # references under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
@@ -15,6 +17,9 @@ t() { "$SB" --plugin "$here" "$NAME" "$@"; }
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
+# A failed refresh is one error toast (about 4 s long) over the last good
+# roster, no banner and no status: shoot it as soon as it is up.
+toast_shot() { t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
@@ -76,8 +81,10 @@ scenario calm
 shot all-clear
 scenario empty
 shot empty
+scenario baseline
+sleep 3
 scenario error
-shot error
+toast_shot error
 scenario noquestion
 shot no-question
 scenario otherwindow
@@ -127,15 +134,16 @@ t key 1
 t key ,
 shot phone-settings
 t key escape
+sleep 3
 scenario error
-shot phone-error
+toast_shot phone-error
 scenario baseline
 
 # --- 874 x 402: a phone on its side (the 500 px-high block) ----------------------
 t size 874 402
 scenario busy6
 t key 1
-t click '.ar-count.is-needs'
+t click '.ar-tab.is-needs'
 # The click must land before esc closes the card it opens; a click on an open
 # card's header would jump to its agent.
 sleep 1
@@ -143,7 +151,7 @@ t key escape
 shot phone-side-needs
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-side-open
-t click '.ar-count.is-fleet'
+t click '.ar-tab.is-fleet'
 shot phone-side-fleet
 scenario baseline
 

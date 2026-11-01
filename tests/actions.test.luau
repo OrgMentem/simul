@@ -204,9 +204,6 @@ local function make_ctx(world, agents, gen: string?)
 			error(ctx.raise)
 		end
 	end
-	ctx.refresh = function(_cx)
-		log("refresh", nil)
-	end
 	return ctx
 end
 
@@ -676,17 +673,15 @@ do
 		rec("900.b1.3", "unpark", { pane = 5 }),
 		rec("900.b1.4", "restart", { payload = { targets = { { pane = 5, identity = identity(5) }, { pane = 6, identity = identity(6) } } } }),
 		rec("900.b1.5", "settings", { payload = { name = "sound", value = false } }),
-		rec("900.b1.6", "refresh"),
 	}), nil, ctx)
 	local all_done = true
-	for id = 2, 6 do
+	for id = 2, 5 do
 		all_done = all_done and ack_of(acks, "900.b1." .. id).status == "done"
 	end
 	check("acts: every act acks done", all_done, show(acks))
 	check("acts: dismiss and unpark get their pane", last_call(world, "dismiss").pane == 6 and last_call(world, "unpark").pane == 5)
 	check("acts: restart gets the frozen targets", #last_call(world, "restart").targets == 2 and last_call(world, "restart").targets[2].pane == 6)
 	check("acts: settings get name and a false value", last_call(world, "settings").name == "sound" and last_call(world, "settings").value == false)
-	check("acts: refresh is called", count(world, "refresh") == 1)
 
 	ctx.unpark_ok = false
 	ctx.raise = "unknown setting"
@@ -742,7 +737,7 @@ do
 	local ctx = make_ctx(world)
 	local outbox = box({
 		rec("900.b1.1", "dismiss", { pane = 5 }),
-		rec("900.b1.2", "refresh"),
+		rec("900.b1.2", "settings", { payload = { name = "sound", value = false } }),
 		send_rec("900.b1.3", 5, "hello"),
 	})
 	local acks = cycle(outbox, nil, ctx)
@@ -778,7 +773,7 @@ do
 	local held = { schema = C.SCHEMA, window = "main", gen = "g1", acks = roundtrip(acks.acks) }
 	for i = 1, C.LIMIT.ack_records - 1 do
 		held.acks["900.b1.f" .. i] = done_ack(nil)
-		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+		table.insert(records, rec("900.b1.f" .. i, "settings", { payload = { name = "sound", value = false } }))
 	end
 	table.insert(records, rec("900.b1.new", "interrupt", { pane = 6, identity = identity(6) }))
 	local full = cycle(box(records), held, ctx)
@@ -800,7 +795,7 @@ do
 	local big = string.rep("x", 7000)
 	for i = 1, 5 do
 		held.acks["900.b1.f" .. i] = done_ack(big)
-		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+		table.insert(records, rec("900.b1.f" .. i, "settings", { payload = { name = "sound", value = false } }))
 	end
 	table.insert(records, rec("900.b1.new", "interrupt", { pane = 6, identity = identity(6) }))
 	full = cycle(box(records), held, ctx)
@@ -823,7 +818,7 @@ do
 	end
 	records = {}
 	for i = 1, 3 do
-		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+		table.insert(records, rec("900.b1.f" .. i, "settings", { payload = { name = "sound", value = false } }))
 	end
 	table.insert(records, rec("900.b1.t1", "text", { pane = 5 }))
 	table.insert(records, rec("900.b1.t2", "text", { pane = 6 }))
@@ -992,7 +987,7 @@ do
 	local records = {}
 	for i = 1, 2 do
 		held.acks["900.b1.f" .. i] = { status = "done", gen = "g1", at = NOW, detail = string.rep("\n", 10000) }
-		table.insert(records, rec("900.b1.f" .. i, "refresh"))
+		table.insert(records, rec("900.b1.f" .. i, "settings", { payload = { name = "sound", value = false } }))
 	end
 	table.insert(records, rec("900.b1.new", "interrupt", { pane = 6, identity = identity(6) }))
 	local full = cycle(box(records), held, ctx)

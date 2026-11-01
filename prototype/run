@@ -10,7 +10,7 @@
 #
 # Scenarios: baseline (20 agents), empty, calm (all clear), busy3, busy6 (3 and 6
 # agents that need you), stale (hours later: cold caches, a session omp resumed,
-# a turn you stopped), error (a listing error), noquestion (the question cannot
+# a turn you stopped), error (every refresh fails: one toast), noquestion (the question cannot
 # be read), otherwindow (a second window holds the bar), huge (a final message
 # over 64 KiB) and perf.
 #

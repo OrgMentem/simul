@@ -984,7 +984,8 @@ function fixture.lease_gen(): string?
 	return nil
 end
 
--- The listing error of the `error` scenario; the agents stay.
+-- The listing error of the `error` scenario: every poll fails with it (one
+-- error toast, no banner); the rosters keep the list they had.
 function fixture.error(): string?
 	if enabled and fixture.scenario() == "error" then
 		return FIXTURE_ERROR

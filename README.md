@@ -99,16 +99,17 @@ one SketchyBar item.
   `plugin.agent-radar.next-waiting`, it still does what it did.
 - **Roster:** one tab with two views. Press `1` or `2`, or click the two tabs
   at the top, to switch; the tabs show the agent count and the project count.
-  The fixed top bar holds the brand, the view tabs, one count chip per lane
-  (all alike, a zero count muted), the sync
-  state (`synced`, with a dot on the phone, or the refresh failure), and the
-  settings and keys icons. Under it come a note when another Tern window has
-  agents (`window 2: 1 needs you · open the roster there`, and `the bar follows
-  window 2` when that window holds the export), and a banner with the cause and
-  the next try when listing fails (the last good lanes stay under it). The dock
-  at the bottom names the selected agent and its cache deadline, and shows only
-  the keys that work right now; every chip does what its key does. A touch
-  screen has no dock (see [Phone](#phone)).
+  The header is one fixed row (0.19.0; user, 2026-11-01: "1 row … no generic
+  plugin icon, no status icon (sync issues reported by toast only)"): the two
+  view tabs at the left and the settings icon (`,`) at the far right. It has no
+  plugin icon or name (Tern's tab title names the plugin), no count chips (each
+  lane header shows its count), no sync status and no keys icon. Under it
+  comes a note when another Tern window has agents (`window 2: 1 needs you ·
+  open the roster there`, and `the bar follows window 2` when that window holds
+  the export). The dock at the bottom names the selected agent and its cache
+  deadline, and shows only the keys that work right now, `? keys` always among
+  them; every chip does what its key does. A touch screen has no dock (see
+  [Phone](#phone)).
 
   **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
   lane counts add up to the number of agents. Each lane header shows the count
@@ -298,7 +299,7 @@ one SketchyBar item.
     | sound when an agent needs you | off |
     | write `attention.json` for the SketchyBar item and the hotkey | off |
 
-  - *keys* (`?` or the keyboard icon): the table below.
+  - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
     **omp versions and restart**. Cancel starts selected.
   - *close* (`X`, or the × of an open card): ends the agent's program (`cx.agents:stop`, with no question
@@ -319,11 +320,13 @@ one SketchyBar item.
     : 2), except when all clear.
   - 641 to 1100 px: two stacks, needs you above working and idle above fleet,
     each lane scrolling on its own.
-  - 640 px or less: one lane at a time under a sticky row of state tabs.
+  - 640 px or less: one lane at a time, chosen with the row of lane tabs
+    (needs you, working, idle, fleet; chips with their counts) under the view
+    tabs in the header.
   - 520 px or less (the phone): see [Phone](#phone). The projects boxes go from
     three columns to two at 1100 px and to one at 640 px.
   - 500 px high or less (a phone on its side, or any short window) and wider
-    than 520 px: one lane at a time, chosen with the lane chips in the top bar,
+    than 520 px: one lane at a time, chosen with the lane tabs in the header's one row,
     in two columns; see [Phone](#phone). At 520 px or less the phone layout
     stays, as for a portrait iPhone with its keyboard up.
 
@@ -364,15 +367,19 @@ one SketchyBar item.
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
   export setting on.
-- **Errors:** if reading the agents fails, one toast says so, and the roster
-  shows a banner `refresh failed: <cause>` with `retrying every second` and a
-  **retry** button over the last good lanes until a read works again. A list
-  that stops updating shows `not updating · actions are off`.
+- **Errors:** if reading the agents fails, one error toast says
+  `Agent Radar refresh failed` with the cause under it, when the failure
+  starts. The retries every second stay silent until a read works again, and a
+  later failure toasts again. Only one window toasts when several run it (a
+  claim in `tern.kv`, as for the waiting toasts). The roster shows nothing
+  about it (no banner, no status in the header) and keeps the last good lanes;
+  a list that stays stale for 15 s turns the roster's actions off, and a try
+  says `not updating, try again later` in the notice.
 
 ### Roster keys
 
-Press `?` or click the keyboard icon for the sheet built from `KEYS` in
-`lib/keys.luau`; the dock and this table come from the same list. Input goes
+Press `?` (the header has no keys icon; click `? keys` in the dock) for the
+sheet built from `KEYS` in `lib/keys.luau`; the dock and this table come from the same list. Input goes
 first to the open sheet, then to the focused editor, then to the `⌥1` to `⌥4`
 quick-reply chords, then to the current view; a modifier chord nobody owns goes
 back to Tern. The cursor follows the same agent across updates; Enter does
@@ -614,7 +621,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.18.9 Agent Radar … ready`.
+   `agent-radar 0.19.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1107,7 +1114,7 @@ writes the export.
 | `calm` | agents, none needs you (all clear) |
 | `busy3`, `busy6` | 3 and 6 agents that need you |
 | `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do) and a question |
-| `error` | a listing error over the last good lanes |
+| `error` | every refresh fails: one error toast over the last good lanes |
 | `noquestion` | the head's message cannot be read |
 | `otherwindow` | a second window's summary, and the bar follows that window |
 | `huge` | a final message over 64 KiB |
@@ -1142,7 +1149,7 @@ appear until that script runs.
 | Six need you | ![Six](docs/busy-6.png) |
 | All clear | ![All clear](docs/all-clear.png) |
 | No agents | ![No agents](docs/empty.png) |
-| Refresh failed | ![Error](docs/error.png) |
+| Refresh failed (one toast, no banner) | ![Error](docs/error.png) |
 | Question unavailable | ![No question](docs/no-question.png) |
 | Another window | ![Other window](docs/other-window.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
@@ -1154,7 +1161,7 @@ appear until that script runs.
 | New agent sheet | ![New agent](docs/new-agent-sheet.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
 | Projects, 1000 × 800 | ![Projects, 1000](docs/projects-1000.png) |
-| Agents, 760 × 900 (one lane, tabs) | ![Agents, 760](docs/agents-760.png) |
+| Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
 | Phone, a tapped card | ![Phone, open card](docs/phone-open.png) |
@@ -1163,23 +1170,26 @@ appear until that script runs.
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
-| Phone, refresh failed | ![Phone, error](docs/phone-error.png) |
+| Phone, refresh failed (one toast) | ![Phone, error](docs/phone-error.png) |
 | Phone on its side, needs you | ![Phone on its side, needs you](docs/phone-side-needs.png) |
 | Phone on its side, an open card | ![Phone on its side, open card](docs/phone-side-open.png) |
 | Phone on its side, fleet | ![Phone on its side, fleet](docs/phone-side-fleet.png) |
 
 ## Phone
 
-At 520 px or less the roster is one lane at a time under the row of state
-tabs (needs you, working, idle, fleet). Every tap target is at least 34 px
-high and the top bar's controls are 40 px high (CSS `min-height`).
+At 520 px or less the roster is one lane at a time. The header is two rows:
+the view tabs (without number caps) and the settings icon, then the row of
+lane tabs (needs you, working, idle, fleet, each with its count), one line
+that scrolls sideways. Every tap target is at least 34 px high; the header's
+controls are 36 to 40 px high (CSS `min-height`). Projects has no lanes, so its
+header is the one row.
 
 - **Replies:** the reply field shows as on the Mac, and a tap on it opens the
   iPhone keyboard (checked on the user's iPhone on 2026-10-31). A tapped quick
   reply sends its prompt at once; **send** sends the typed text. The keyboard
   leaves a portrait iPhone about 390 × 460, under the 500 px of the layout on
-  its side, so at 520 px wide or less the phone layout stays (the row of state
-  tabs, one column). The field and its send button stay in view as the
+  its side, so at 520 px wide or less the phone layout stays (the second
+  row of lane tabs, one column). The field and its send button stay in view as the
   keyboard opens and as the text grows a line at a time, clear of the lane's
   bottom fade.
 - **Starting an agent needs typed text**, so at 520 px or less the start card
@@ -1201,7 +1211,7 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
   keyboard away.
   Sheets have their own buttons, and a tap outside one closes it. A notice
   (for example `busy, try again`) shows at the bottom for a few seconds.
-  Settings stay in the top bar.
+  Settings stay in the header.
 - **The open card** sits between two headers, so the cards on both sides are
   one tap away (user, 2026-10-31 and 2026-11-01): the card before it shows
   its header alone (its cache line and the title on one line, 59 px high,
@@ -1222,10 +1232,10 @@ high and the top bar's controls are 40 px high (CSS `min-height`).
 **On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
 is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 
-- **One top row:** the view tabs, the four lane chips (`6 needs you`,
-  `1 working`, …), the sync dot and settings. The chips are the lane tabs
-  here; the chip of the lane you see is marked. On any screen a chip opens its
-  lane, from the projects view too.
+- **One header row:** the view tabs, the four lane tabs (`needs you 6`,
+  `working 1`, …) and settings at the right. The lane tabs are the second row
+  of the portrait phone moved into the one row; the tab of the lane you see is
+  marked. A lane tab opens its lane, from the projects view too.
 - **One lane at a time** with the whole height and no lane header. Needs-you,
   idle and fleet items sit in two columns; the open card spans both, and the
   working lane keeps one column (a loop pair is two joined cards).
@@ -1237,7 +1247,7 @@ jump route (`lib/jump.luau`), then returns; it runs only when Agent Radar is in
 the phone's Plugins folder (Files app). It does not poll agents, start timers,
 export files or run processes. A desktop Tern window serves the roster through
 the shared host; without a stored roster the phone shows `loading agents…`. A
-desktop window also handles every reply, interrupt, close, refresh and jump
+desktop window also handles every reply, interrupt, close and jump
 the phone asks for.
 
 On 2026-10-30 the user's iPhone showed the 0.14.0 roster, and on 2026-10-31 the

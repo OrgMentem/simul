@@ -6,6 +6,7 @@
 -- replies, reasons, zero counts, all clear, the banners, the act table and
 -- lowercase labels.
 local C = require("../lib/contracts")
+local Dock = require("../lib/v_dock")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
 local Model = require("../lib/model")
@@ -70,7 +71,6 @@ local function ctx_of(over)
 		ui = ui,
 		settings = over.settings or SETTINGS,
 		now = NOW,
-		stale = over.stale or false,
 		detail = over.detail,
 	}
 end
@@ -82,13 +82,8 @@ local function app_of(ctx)
 	if note ~= nil then
 		table.insert(kids, note)
 	end
-	local banner = Top.banner(ctx)
-	if banner ~= nil then
-		table.insert(kids, banner)
-	end
-	table.insert(kids, Top.tabs(ctx))
 	table.insert(kids, U.div("ar-body", { Lanes.render(ctx) }, "body"))
-	return U.div("", { U.div(C.root_class(ctx.ui, ctx.list, ctx.stale), kids, "app") }, "main")
+	return U.div("", { U.div(C.root_class(ctx.ui, ctx.list), kids, "app") }, "main")
 end
 
 local function card_of(root, agent)
@@ -206,7 +201,6 @@ do
 		local head = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".head")
 		local count = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".head.n")
 		local tab = Fake.path(root, C.path_tab(lane))
-		local chip = Fake.by_key(Fake.by_key(root, "counts"), "c-" .. lane)
 		if head == nil or count == nil or count.p.text ~= tostring(size) then
 			all_ok, detail = false, detail .. " head " .. lane
 		end
@@ -215,9 +209,6 @@ do
 		end
 		if tab == nil or Fake.by_key(tab, "n").p.text ~= tostring(size) or Fake.act(tab) ~= "lane=" .. lane then
 			all_ok, detail = false, detail .. " tab " .. lane
-		end
-		if chip == nil or Fake.by_key(chip, "n").p.text ~= tostring(size) then
-			all_ok, detail = false, detail .. " chip " .. lane
 		end
 	end
 	check("header, tab and bar counts equal the lane sizes", all_ok, detail)
@@ -779,19 +770,17 @@ do
 	calm.list.agents = keep
 	calm.list.facts.counts = { needs = 0, working = 3, idle = 2, fleet = 2 }
 	local root = app_of(calm)
-	local chip = Fake.by_key(Fake.by_key(root, "counts"), "c-needs")
-	check("a zero count in the bar is muted", Fake.has_class(chip, "is-zero"))
 	check("a zero count in a header is muted", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-zero") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-hot"))
 	check("a zero count in a tab is muted", Fake.has_class(Fake.path(root, C.path_tab("needs")), "is-zero"))
 
 	local busy = app_of(ctx_of())
-	local counts = Fake.by_key(busy, "counts")
-	check("the needs you chip and tab look like the others: no alert class on any", #Fake.by_class(counts, "is-hot") == 0 and #Fake.by_class(Fake.by_key(busy, "tabs"), "is-hot") == 0)
-	check("the other chips are not muted when they have agents", #Fake.by_class(counts, "is-zero") == 0)
-	-- A short screen has no tab row: the bar's chips switch lanes.
-	check("each chip in the bar selects its lane", Fake.act(Fake.by_key(counts, "c-idle")) == "lane=idle" and Fake.act(Fake.by_key(counts, "c-needs")) == "lane=needs")
-	check("the agents view marks the current lane's chip, and only it", Fake.has_class(Fake.by_key(counts, "c-needs"), "is-on") and #Fake.by_class(counts, "is-on") == 1)
-	check("the projects view marks no chip", #Fake.by_class(Fake.by_key(app_of(ctx_of({ view = "projects" })), "counts"), "is-on") == 0)
+	local tabs = Fake.by_key(busy, "tabs")
+	check("the needs you tab looks like the others: no alert class on any", #Fake.by_class(tabs, "is-hot") == 0)
+	check("the other tabs are not muted when they have agents", #Fake.by_class(tabs, "is-zero") == 0)
+	-- A short screen shows the tabs in the bar's one row: they switch lanes there too.
+	check("each tab selects its lane", Fake.act(Fake.by_key(tabs, "t-idle")) == "lane=idle" and Fake.act(Fake.by_key(tabs, "t-needs")) == "lane=needs")
+	check("the agents view marks the current lane's tab, and only it", Fake.has_class(Fake.by_key(tabs, "t-needs"), "is-on") and #Fake.by_class(tabs, "is-on") == 1)
+	check("the projects view marks no lane tab", #Fake.by_class(Fake.by_key(app_of(ctx_of({ view = "projects" })), "tabs"), "is-on") == 0)
 
 	local all_clear = ctx_of({ list = calm.list })
 	local clear_root = app_of(all_clear)
@@ -802,21 +791,27 @@ do
 	check("a busy roster has no all-clear panel and is not all clear", Fake.by_key(busy, "clear") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
 
--- The bar.
+-- The bar: one row, the view tabs and the settings icon, and nothing else.
 do
 	local ctx = ctx_of()
 	local top = Top.render(ctx)
 	check("the bar is keyed top", top.p.key == "top")
-	local brand = Fake.by_key(top, "brand")
+	local views = Fake.by_key(top, "views")
+	check("the bar holds the view tabs, the lane tabs, a filler and the settings group, in that order",
+		top.c[1] == views and top.c[2].p.key == "tabs" and top.c[3].p.key == "fill" and top.c[4].p.key == "tr" and #top.c == 4)
+	check("the bar has no brand, count pills, sync status or keys button",
+		Fake.by_key(top, "brand") == nil and Fake.by_key(top, "counts") == nil and Fake.by_key(top, "sync") == nil and Fake.by_key(top, "keys") == nil
+			and Fake.by_key(top, "retry") == nil and #Fake.by_class(top, "ar-count") == 0)
 	local icons = {}
 	Fake.walk(top, function(n)
 		if n.k == "icon" then
 			table.insert(icons, n.p.name)
 		end
 	end)
-	check("the bar shows the brand icon and name", Fake.find(brand, function(n)
-		return n.k == "icon" and n.p.name == "app-omp"
-	end) ~= nil and Fake.by_key(brand, "t").p.text == "agent radar")
+	check("the only icon in the bar is the settings sliders", #icons == 1 and icons[1] == "sliders", table.concat(icons, ","))
+	local texts = text_of(top)
+	check("the bar says no plugin name and no sync words", string.find(texts, "agent radar", 1, true) == nil and string.find(texts, "synced", 1, true) == nil
+		and string.find(texts, "refresh", 1, true) == nil)
 	local agents, projects = Fake.by_key(top, "v-agents"), Fake.by_key(top, "v-projects")
 	check("the view tabs act view-agents and view-projects", Fake.act(agents) == "view-agents" and Fake.act(projects) == "view-projects")
 	check("the view tabs show the key caps 1 and 2 and their counts", Fake.find(agents, function(n)
@@ -827,27 +822,35 @@ do
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
 	local other = Top.render(ctx_of({ view = "projects" }))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(other, "v-projects"), "is-on") and not Fake.has_class(Fake.by_key(other, "v-agents"), "is-on"))
-	local sync = Fake.by_key(top, "sync")
-	check("the sync status shows synced with a green dot", string.match(Fake.by_key(sync, "t").p.text, "^synced %d%d:%d%d$") ~= nil and Fake.by_key(sync, "d") ~= nil and not Fake.has_class(sync, "is-bad"))
-	local cfg, keys = Fake.by_key(top, "cfg"), Fake.by_key(top, "keys")
-	check("the settings and keys icon buttons sit at the far right", Fake.act(cfg) == "sheet-settings" and Fake.act(keys) == "sheet-keys" and Fake.find(cfg, function(n)
+	local cfg = Fake.by_key(top, "cfg")
+	check("the settings icon button is alone at the far right", Fake.act(cfg) == "sheet-settings" and Fake.find(cfg, function(n)
 		return n.k == "icon" and n.p.name == "sliders"
-	end) ~= nil and Fake.find(keys, function(n)
-		return n.k == "icon" and n.p.name == "keyboard"
-	end) ~= nil and top.c[#top.c].p.key == "tr" and Fake.by_key(top, "tr").c[3] == keys)
-	check("the icon buttons are named for screen readers", cfg.p.attrs["aria-label"] ~= nil and keys.p.attrs["aria-label"] ~= nil)
+	end) ~= nil and top.c[#top.c].p.key == "tr" and #Fake.by_key(top, "tr").c == 1 and Fake.by_key(top, "tr").c[1] == cfg)
+	check("the settings icon button is named for screen readers", cfg.p.attrs["aria-label"] ~= nil)
 
 	local loading = Top.render(ctx_of({ list = false }))
-	check("before the first list the bar says refreshing…", Fake.by_key(Fake.by_key(loading, "sync"), "t").p.text == "refreshing…" and #Fake.by_key(loading, "counts").c == 0)
-	local failed = ctx_of()
-	failed.list.facts.error = "gateway timed out"
-	local failed_sync = Fake.by_key(Top.render(failed), "sync")
-	check("a listing error shows refresh failed in red", Fake.by_key(failed_sync, "t").p.text == "refresh failed" and Fake.has_class(failed_sync, "is-bad"))
-	local stale = ctx_of({ stale = true })
-	check("a stale list keeps its time in red", Fake.has_class(Fake.by_key(Top.render(stale), "sync"), "is-bad"))
+	check("before the first list the bar shows the same controls and no sync words", Fake.by_key(loading, "cfg") ~= nil and Fake.by_key(loading, "v-agents") ~= nil
+		and string.find(text_of(loading), "refreshing", 1, true) == nil)
 end
 
--- The note, the banner and the tabs.
+-- The dock lists `?` keys: the bar has no keys icon.
+do
+	for _, ctx in { ctx_of(), ctx_of({ list = false }), ctx_of({ open = 102 }) } do
+		local hints = Fake.by_key(Dock.render(ctx), "hints")
+		local found = Fake.find(hints, function(n)
+			return n.k == "kbd" and n.p.keys[1] == "?"
+		end)
+		local row = nil
+		Fake.walk(hints, function(n)
+			if n.p ~= nil and n.p.actions ~= nil and n.p.actions.click == "sheet-keys" then
+				row = n
+			end
+		end)
+		check("the dock lists ? keys as a button that opens the keys sheet", found ~= nil and row ~= nil and not Fake.has_class(row, "is-low"))
+	end
+end
+
+-- The note and the lane tabs.
 do
 	local ctx = ctx_of()
 	local note = Top.note(ctx)
@@ -859,20 +862,9 @@ do
 	check("no other window, no note", Top.note(ctx) == nil)
 	check("no list, no note", Top.note(ctx_of({ list = false })) == nil)
 
-	check("a fresh list has no banner", Top.banner(ctx_of()) == nil)
-	local stale = ctx_of({ stale = true })
-	local banner = Top.banner(stale)
-	check("a stale list says not updating and that actions are off", banner ~= nil and banner.p.key == "banner" and string.find(text_of(banner), "not updating · actions are off", 1, true) ~= nil)
-	check("the loading state has no banner", Top.banner(ctx_of({ list = false, stale = true })) == nil)
-	local failed = ctx_of()
-	failed.list.facts.error = "gateway timed out"
-	local fail_banner = Top.banner(failed)
-	check("a listing error gives its cause, says it retries every second, and has a retry button", string.find(text_of(fail_banner), "refresh failed: gateway timed out", 1, true) ~= nil and Fake.by_key(fail_banner, "r").p.text == "retrying every second" and Fake.act(Fake.by_key(fail_banner, "retry")) == "refresh" and string.find(text_of(Fake.by_key(fail_banner, "retry")), "retry", 1, true) ~= nil)
-	check("the error banner has no stray separator", string.find(text_of(fail_banner), "·", 1, true) == nil)
-	local root = app_of(failed)
-	check("the error root class is set and the lanes stay", string.find(Fake.by_key(root, "app").p.class, "is-error", 1, true) ~= nil and Fake.path(root, C.path_card("needs", 101)) ~= nil)
-
 	local tabs = Top.tabs(ctx_of({ lane = "idle" }))
+	local root = app_of(ctx_of())
+	check("the lane tabs sit in the bar, after the view tabs", Fake.path(root, "main.app.top.tabs") == Fake.by_key(root, "top").c[2])
 	check("the tabs are keyed t-<lane> and act lane=<lane>", Fake.act(Fake.by_key(tabs, "t-needs")) == "lane=needs" and Fake.act(Fake.by_key(tabs, "t-fleet")) == "lane=fleet" and tabs.p.key == "tabs")
 	check("the active tab is ui.lane", Fake.has_class(Fake.by_key(tabs, "t-idle"), "is-on") and #Fake.by_class(tabs, "is-on") == 1)
 	check("the tab says the lane and its count", Fake.by_key(Fake.by_key(tabs, "t-needs"), "l").p.text == "needs you" and Fake.by_key(Fake.by_key(tabs, "t-idle"), "n").p.text == "2")
@@ -893,7 +885,7 @@ end
 
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
-	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, refresh = true, ["close-card"] = true }
+	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true }
 	local PANE = { card = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
@@ -923,10 +915,6 @@ do
 	end
 	local variants = {}
 	table.insert(variants, ctx_of())
-	table.insert(variants, ctx_of({ stale = true }))
-	local failed = ctx_of()
-	failed.list.facts.error = "gateway timed out"
-	table.insert(variants, failed)
 	table.insert(variants, ctx_of({ list = false }))
 	for _, agent in sample.list.agents do
 		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, detail = { pane = agent.pane, text = "text", cut = true, unavailable = false, pending = false, tasks = { { text = "a", status = "pending" } }, tools = { { name = "bash" } } } })
@@ -940,7 +928,7 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart", "sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send", "refresh" }
+	local wanted = { "card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then
@@ -1046,10 +1034,7 @@ do
 		end)
 	end
 
-	local variants = { ctx_of(), ctx_of({ stale = true }), ctx_of({ list = false }) }
-	local failed = ctx_of()
-	failed.list.facts.error = "gateway timed out"
-	table.insert(variants, failed)
+	local variants = { ctx_of(), ctx_of({ list = false }) }
 	local flows = { "sending", "queued", "confirming", "sent", "not_sent", "unconfirmed" }
 	for _, agent in sample.list.agents do
 		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, editing = agent.pane, detail = { pane = agent.pane, text = detail_text, cut = true, unavailable = false, pending = false, tasks = { { text = "Write the CSS", status = "in_progress" }, { text = "Read the sheet", status = "completed" } }, tools = { { name = "bash", target = "ls" } } } })

@@ -990,6 +990,16 @@ function radar.holds(claims: Claims, pane: number, kind: string, began: number, 
 	return held ~= nil and held.owner == owner and math.abs(held.began - began) <= CLAIM_SLACK
 end
 
+-- Refresh failures toast once for a run of failures, not once per poll.
+-- `open`: a failure run is under way; `failed`: the poll that just ended
+-- failed. Returns the new `open` and whether this poll starts a run (its
+-- toast is due): the first failure after a success, or after the start, does;
+-- failures while the run lasts do not, whatever their cause; a success ends
+-- the run, so the next failure starts a new one.
+function radar.episode(open: boolean, failed: boolean): (boolean, boolean)
+	return failed, failed and not open
+end
+
 -- The toast for agents that changed the same way in one poll (`kind` is
 -- "waiting", "finished" or "failed"): one agent is named with its project as
 -- the detail; several are counted and named in the detail.

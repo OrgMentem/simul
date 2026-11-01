@@ -63,8 +63,6 @@ local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?,
 		turns = turns,
 		latest = nil,
 		others = {},
-		error = nil,
-		synced = nil,
 	}
 	for key, value in extra or {} do
 		(input :: any)[key] = value
@@ -415,7 +413,7 @@ do
 		mk(6, "idle", NOW - 700, { project = "radar", launch = launch("18.2.0"), latest = "18.2.0" }),
 	}
 	local others: { C.Other } = { { window = "2", needs = 1, working = 0, idle = 2, bar = false } }
-	local list = build(agents, nil, { latest = "18.2.0", others = others, synced = NOW - 3, error = "listing failed" })
+	local list = build(agents, nil, { latest = "18.2.0", others = others })
 	local facts = list.facts
 	check("the counts per lane", facts.counts.needs == 1 and facts.counts.working == 1 and facts.counts.idle == 2 and facts.counts.fleet == 2)
 	check("next_cold_s is the queue head's time left", facts.next_cold_s == 200, tostring(facts.next_cold_s))
@@ -425,7 +423,7 @@ do
 	check("the newest omp", facts.latest == "18.2.0")
 	check("parked and exited", facts.parked == 1 and facts.exited == 1)
 	check("distinct projects count the unknown project once", facts.projects == 3, tostring(facts.projects))
-	check("the other window, the sync time and the error pass through", facts.others == others and facts.synced == NOW - 3 and facts.error == "listing failed")
+	check("the other window passes through", facts.others == others)
 
 	local cold = build({ finished(1, NOW - 100, { cache = { last = NOW - 1000, ttl = 300, source = "rule" } }) })
 	check("a cold queue head has no next_cold_s", cold.facts.next_cold_s == nil)
@@ -451,13 +449,12 @@ do
 			mk(2, "working", NOW - 50, { cache = cached }),
 			mk(3, "idle", NOW - 5000),
 		}
-		return build(agents, { [1] = tf({ turn_at = NOW - 100, reason = reason, progress = { done = if change == "progress" then 3 else 2, total = 6 } }) }, { synced = at - shift }, at)
+		return build(agents, { [1] = tf({ turn_at = NOW - 100, reason = reason, progress = { done = if change == "progress" then 3 else 2, total = 6 } }) }, nil, at)
 	end
 	local base = WModel.key(scene(0))
 	local later = scene(30)
 	check("the key ignores the clock", WModel.key(later) == base)
 	check("the clock does move the list's own fields", later.at == NOW + 30 and (later.agents[1].cache :: C.Cache).left_s == 170 and later.facts.next_cold_s == 170 and later.facts.oldest_idle_s == 5030)
-	check("the key ignores the sync time", WModel.key(build({ mk(1, "idle", NOW) }, nil, { synced = NOW })) == WModel.key(build({ mk(1, "idle", NOW) }, nil, { synced = NOW + 20 })))
 	check("the key changes on a tone change", WModel.key(scene(150)) ~= base)
 	check("the key is steady inside a tone", WModel.key(scene(100)) == base)
 	check("the key changes on a new reason", WModel.key(scene(0, "reason")) ~= base)
@@ -474,8 +471,6 @@ do
 	local loop_a = build({ finished(1, NOW - 100, { handoff = { to = 2, at = NOW - 30 } }), mk(2, "working", NOW - 100) })
 	local loop_b = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100) })
 	check("the key changes when a loop forms", WModel.key(loop_a) ~= WModel.key(loop_b))
-	local err_a = build({ finished(1, NOW - 100) }, nil, { error = "x" })
-	check("the key changes on an error", WModel.key(err_a) ~= WModel.key(queued))
 end
 
 -- The summary.

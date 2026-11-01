@@ -14,8 +14,8 @@
 --   roster_blocks         the open roster panes (this half writes it)
 --
 -- A 250 ms timer reads those keys and renders only when something visible
--- changed: a new list revision, an ack, the settings, an expired notice, the
--- list going stale, or the next minute (ages and cache clocks). Keys and clicks
+-- changed: a new list revision, an ack, the settings, an expired notice, or the
+-- next minute (ages and cache clocks). Keys and clicks
 -- render themselves. Key routing is lib/route.luau (pure); the views are
 -- lib/v_*.luau, built only through lib/ui.luau.
 
@@ -82,7 +82,6 @@ type Roster = {
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
 	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
-	stale: boolean,
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
@@ -339,7 +338,6 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		ui = roster.ui,
 		settings = roster.settings,
 		now = now,
-		stale = roster.list ~= nil and Model.stale(roster.list, now),
 		detail = nil,
 	}
 end
@@ -649,9 +647,9 @@ local function append(roster: Roster, record: C.Action): boolean
 end
 
 -- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
--- while the list is stale, except a retry.
+-- while the list is stale.
 local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?): C.Action?
-	if act ~= "refresh" and stale_now(roster) then
+	if stale_now(roster) then
 		notice(roster, "not updating, try again later")
 		return nil
 	end
@@ -951,11 +949,6 @@ local function look(roster: Roster): boolean
 	end
 	if roster.out_dirty then
 		flush_outbox(roster)
-	end
-	local stale = roster.list ~= nil and Model.stale(roster.list, now)
-	if stale ~= roster.stale then
-		roster.stale = stale
-		due = true
 	end
 	local minute = now // 60
 	if minute ~= roster.minute then
@@ -1717,8 +1710,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil then
 			make_action(roster, act :: C.ActKind, pane, nil, nil)
 		end
-	elseif act == "refresh" then
-		make_action(roster, "refresh", nil, nil, nil)
 	elseif act == "reply" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
@@ -1868,7 +1859,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		outbox = {},
 		out_dirty = false,
 		closing = {},
-		stale = false,
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,
@@ -1886,15 +1876,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if note ~= nil then
 		table.insert(children, note)
 	end
-	local banner = Top.banner(ctx)
-	if banner ~= nil then
-		table.insert(children, banner)
-	end
-	table.insert(children, Top.tabs(ctx))
 	table.insert(children, U.div("ar-body", { if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx) }, "body"))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	return U.node("col", nil, { U.div(C.root_class(ui, ctx.list, ctx.stale), children, "app") })
+	return U.node("col", nil, { U.div(C.root_class(ui, ctx.list), children, "app") })
 end
 
 tern.block.define("roster", {

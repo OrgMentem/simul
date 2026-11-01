@@ -4,7 +4,7 @@
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
 -- (cx.agents:ask; never to waiting_input), interrupt, close (cx.agents:stop),
 -- start (cx.agents:start, then cx.layout:move_to_new_tab into the project's
--- session without focus), unpark, restart, full text, settings, refresh.
+-- session without focus), unpark, restart, full text, settings.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
@@ -46,7 +46,6 @@ export type Ctx = {
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
-	refresh: (cx: any) -> (),
 }
 
 type Message = { role: string, text: string }
@@ -527,10 +526,6 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 	elseif kind == "close" then
 		return act_guarded(cx, record, ctx, ctx.verbs.stop)
-	elseif kind == "refresh" then
-		return call(ctx, function()
-			ctx.refresh(cx)
-		end)
 	elseif kind == "settings" then
 		local name = if payload ~= nil then payload.name else nil
 		if type(name) ~= "string" then

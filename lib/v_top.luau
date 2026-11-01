@@ -1,9 +1,9 @@
 --!strict
--- The top bar, the notes under it and the phone's lane tabs (wave 2, Agents
--- view slice; CSS in top.css). Both views show them.
+-- The header (key `top`) with the lane tabs inside it, and the note under it (CSS in
+-- top.css). Both views show them.
 --
--- Node keys under `main.app`: `top`, `note`, `banner`, `tabs` > `t-<lane>`
--- (Contracts.path_tab). roster.luau places them in that order above `body`.
+-- Node keys under `main.app`: `top` > `views`, `tabs` > `t-<lane>`, `tr`
+-- (Contracts.path_tab), then `note`; roster.luau places them above `body`.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -53,70 +53,24 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 	}, kids)
 end
 
--- A chip per lane, all alike (user, 2026-10-31: needs you is no alert colour
--- here), a zero count muted. A click selects its lane (from the projects view
--- too); on a short screen the chips are the lane tabs, so the agents view
--- marks its lane `is-on`.
-local function count_chip(ctx: C.ViewCtx, lane: C.Lane, n: number): any
-	local class = "ar-count is-" .. lane
-	if n == 0 then
-		class ..= " is-zero"
-	end
-	if ctx.ui.view == "agents" and ctx.ui.lane == lane then
-		class ..= " is-on"
-	end
-	return U.el("button", { key = "c-" .. lane, class = class, actions = { click = "lane=" .. lane } }, {
-		U.text("ar-count-n", tostring(n), "n"),
-		U.text("ar-count-l", Top.LABEL[lane], "l"),
-	})
-end
-
--- The sync status: green dot and `synced 11:52`; a stale list keeps its time
--- in red; `refreshing…` before the first list; `refresh failed` in red.
-local function sync_button(ctx: C.ViewCtx): any
-	local list = ctx.list
-	local class = "ar-sync"
-	local kids: { any }
-	if list ~= nil and list.facts.error ~= nil then
-		class ..= " is-bad"
-		kids = { U.icon("warning"), U.text("ar-sync-t", "refresh failed", "t") }
-	elseif list == nil or list.facts.synced == nil then
-		kids = { U.icon("refresh"), U.text("ar-sync-t", "refreshing…", "t") }
-	else
-		if ctx.stale then
-			class ..= " is-bad"
-		end
-		kids = { U.el("span", { class = "ar-sync-dot", key = "d" }), U.text("ar-sync-t", "synced " .. (os.date("%H:%M", list.facts.synced) :: string), "t") }
-	end
-	return U.el("button", { key = "sync", class = class, title = "refresh", actions = { click = "refresh" } }, kids)
-end
-
--- The bar (key `top`): the brand, the view tabs (1 agents · 2 projects), one
--- chip per lane with its count (the warning colour only for needs you; a zero count is
--- muted), the sync status (`synced 11:52`, `refreshing…`, `refresh failed`)
--- and the settings and keys icon buttons.
+-- The bar (key `top`), the only header row: the view tabs (1 agents · 2
+-- projects) and the settings icon button at the far right. The lane tabs are
+-- its last child: CSS draws them as the phone's second row (640 px or less)
+-- and, in a short window, in this row after the view tabs. No brand, count
+-- pills, sync status or keys icon (`?` opens the keys sheet; the dock lists
+-- it). A refresh that fails raises one toast from the window half.
 function Top.render(ctx: C.ViewCtx): any
 	local views: { any } = {}
 	for _, view in VIEWS do
 		table.insert(views, view_tab(ctx, view.id, view.act))
 	end
-	local chips: { any } = {}
-	if ctx.list ~= nil then
-		local counts = Top.counts(ctx.list)
-		for _, lane in Top.LANES do
-			table.insert(chips, count_chip(ctx, lane, counts[lane]))
-		end
-	end
 	return U.div("ar-top", {
-		U.div("ar-brand", { U.icon("app-omp"), U.text("ar-brand-t", "agent radar", "t") }, "brand"),
 		U.div("ar-views", views, "views"),
-		U.div("ar-counts", chips, "counts"),
+		Top.tabs(ctx),
 		U.div("ar-fill", {}, "fill"),
 		-- One right-hand group: Tern's flex ignores `margin-left: auto`.
 		U.div("ar-tr", {
-			sync_button(ctx),
 			U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "is-cfg"),
-			U.ibutton("keys", "keyboard", "keys (?)", "sheet-keys", "is-keys"),
 		}, "tr"),
 	}, "top")
 end
@@ -147,40 +101,16 @@ function Top.note(ctx: C.ViewCtx): any?
 	return U.div("ar-note", lines, "note")
 end
 
--- The banner (key `banner`) over the last good lanes: `not updating` when the
--- list is stale (actions off), or the listing error with retry; nil otherwise.
-function Top.banner(ctx: C.ViewCtx): any?
-	local list = ctx.list
-	if list == nil then
-		return nil
-	end
-	if ctx.stale then
-		return U.div("ar-banner is-stale", {
-			U.icon("warning"),
-			U.text("ar-banner-t", "not updating · actions are off", "t"),
-		}, "banner")
-	end
-	local err = list.facts.error
-	if err == nil then
-		return nil
-	end
-	return U.div("ar-banner is-error", {
-		U.icon("warning"),
-		U.text("ar-banner-t", "refresh failed: " .. err, "t"),
-		U.text("ar-banner-r", "retrying every second", "r"),
-		U.button("retry", "retry", "refresh"),
-	}, "banner")
-end
-
--- The lane tabs (key `tabs`, children `t-<lane>` with their counts); CSS shows
--- them only at 640 px or less, where one lane shows at a time.
+-- The lane tabs (key `tabs`, inside the bar; children `t-<lane>` with their
+-- counts); CSS shows them only at 640 px or less, where one lane shows at a
+-- time, and in a short window. The lane is marked in the agents view only.
 function Top.tabs(ctx: C.ViewCtx): any
 	local counts = Top.counts(ctx.list)
 	local tabs: { any } = {}
 	for _, lane in Top.LANES do
 		local n = counts[lane]
 		local class = "ar-tab is-" .. lane
-		if ctx.ui.lane == lane then
+		if ctx.ui.view == "agents" and ctx.ui.lane == lane then
 			class ..= " is-on"
 		end
 		if n == 0 then

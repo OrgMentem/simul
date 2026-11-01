@@ -196,14 +196,12 @@ local bound_since: radar.Since? = nil
 -- them, and their encoding, to refresh the status line only on a change.
 local segments: { StatusSegment }? = nil
 local segments_key = ""
--- The error the roster's dock shows; nil once a poll succeeds.
+-- The error of the last poll; nil once a poll succeeds. Commands that need a
+-- fresh list stop on it.
 local last_error: string? = nil
--- `os.time()` of the last poll that worked; the top bar shows it as the sync
--- state, or the error while one lasts.
-local synced_at: number? = nil
--- The last error toasted, so a repeating one toasts once; nil only after a
--- whole poll, publishing included, succeeds.
-local toasted_error: string? = nil
+-- Whether a run of failed polls is under way (`radar.episode`): its first
+-- failure toasts, the rest stay quiet until a poll succeeds.
+local outage_open = false
 -- tern.now() of the last poll.
 local last_poll = -math.huge
 -- The newest omp binary, as the host half last found it (`versions`).
@@ -300,9 +298,6 @@ local function roster_blocks(): { number }
 	return out
 end
 
--- The error a second roster in the same window shows: a window serves one.
-local EXTRA_ROSTER = "one roster per window"
-
 -- The open rosters this window is home to, lowest pane first: a roster is
 -- served by the window whose sessions hold its pane.
 local function home_rosters(cx: WindowCx): { number }
@@ -337,8 +332,6 @@ local function extra_list(list: Contracts.List): Contracts.List
 			exited = 0,
 			projects = 0,
 			others = facts.others,
-			synced = facts.synced,
-			error = EXTRA_ROSTER,
 		},
 	}
 end
@@ -374,8 +367,6 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		turns = turns_view,
 		latest = versions_latest,
 		others = others,
-		error = last_error,
-		synced = synced_at,
 	})
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
@@ -1018,10 +1009,13 @@ local function poll_fixture(cx: WindowCx)
 	agents = list
 	project_sessions = sessions_by_project(list)
 	others = read_others(Contracts.window_name(cx:window_key()), now)
-	last_error = fixture.error()
-	if last_error == nil then
-		synced_at = now
+	-- The `error` scenario fails the poll as a real one does: nothing is
+	-- published, the rosters keep their last list and the toast says why.
+	local failure = fixture.error()
+	if failure ~= nil then
+		error(failure, 0)
 	end
+	last_error = nil
 	publish_rosters(cx)
 	if tern.kv.get("fixture_stall") == true then
 		-- A stall of the app while this hook runs: Tern turns the hook off.
@@ -1142,14 +1136,15 @@ local function poll(cx: WindowCx)
 	phase_end()
 	others = read_others(Contracts.window_name(cx:window_key()), now)
 	last_error = nil
-	synced_at = now
 	publish_rosters(cx)
-	toasted_error = nil
 	phase_end()
 end
 
--- Polls. A failure is logged, toasted once until a poll succeeds or fails
--- differently, and shown in the roster's dock while it lasts.
+-- Polls. A failure is logged and toasted once when a run of failures starts
+-- (`radar.episode`); the retries are silent until a poll succeeds, and a later
+-- failure toasts again. The rosters keep their last good list and show no
+-- sync state: nothing is published while polls fail, so the list goes stale
+-- and the roster refuses actions until a poll works again.
 local SLOW_POLL_MS = 30
 local slow_logged = -math.huge
 
@@ -1168,6 +1163,8 @@ local function safe_poll(cx: WindowCx)
 		end
 		tern.log.warn("agent-radar poll slow", string.format("%d ms", took), table.concat(parts, ", "))
 	end
+	local open, begins = radar.episode(outage_open, not ok)
+	outage_open = open
 	if ok then
 		return
 	end
@@ -1176,11 +1173,10 @@ local function safe_poll(cx: WindowCx)
 	-- Drop the "path:line: " prefix Luau puts on runtime errors.
 	local message = plain_error(err)
 	last_error = message
-	if message ~= toasted_error then
-		toasted_error = message
-		cx:toast("error", "Agent Radar is not updating", message)
+	-- Every window polls and fails alike: the one that wins the claim toasts.
+	if begins and claim(0, "refresh", os.time()) then
+		cx:toast("error", "Agent Radar refresh failed", message)
 	end
-	pcall(publish_rosters, cx)
 end
 
 -- Three drivers of different hook kinds poll in a relay (see
@@ -2390,7 +2386,6 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 		restart = restart_agents,
 		unpark = unpark_agent,
 		settings = change_setting,
-		refresh = safe_poll,
 	}
 end
 

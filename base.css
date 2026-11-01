@@ -97,24 +97,26 @@
 /* Tern 0.9.9 draws every plugin button as one of its own chips:
    `button:where(.sf-el)`: inline-flex, centred, 28px high, no wrap, an 8px
    radius, a 1px ring (`inset 0 0 0 1px var(--l2)`) and a press scale. The
-   chip look stays (user, 2026-11-01: "the new chip style look better to
-   me"), and the roster draws its ring and radius itself, in Tern's values:
-   Tern's iPhone app can be a version behind the Mac (on 2026-11-01 it logged
-   in with handshake 4 to the Mac's 0.9.9 at 5) and then has no chip rule.
-   Tern's layout does not stay: a card's header and a lane header are buttons
-   that their classes lay out, and its centring, height and no-wrap collapse
-   them into one cut line. At (0,0,2): above Tern's (0,0,1) and below any
-   class rule, so a button's own radius, shadow or layout wins. */
+   roster's buttons stay borderless, as Tern drew them before 0.9.9 and as an
+   older Tern (the iPhone app, a version behind the Mac on 2026-11-01) still
+   does (user, 2026-11-01, of the ring drawn on the phone: "I think the
+   additional borders are worse"). A card's header and a lane header are
+   buttons that their classes lay out, and Tern's centring, height and no-wrap
+   would collapse them into one cut line. So this takes the whole chip back
+   off, at (0,0,2): above Tern's (0,0,1) and below any class rule, so a
+   button's own layout, radius or shadow wins. */
 div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	display: block;
 	align-items: stretch;
 	justify-content: flex-start;
 	gap: 0;
 	height: auto;
-	border-radius: 8px;
+	border-radius: 0;
 	white-space: normal;
 	letter-spacing: inherit;
-	box-shadow: inset 0 0 0 1px var(--ar-line2);
+	box-shadow: none;
+	transform: none;
+	transition: none;
 }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .sf-icon,

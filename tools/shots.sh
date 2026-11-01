@@ -2,7 +2,8 @@
 # Captures the roster from the synthetic fixture in one disposable /tmp
 # sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
 # and 874 x 402 (a phone on its side; dark). The projects view is one card per
-# project, its last line the project's last closed session; projects-older
+# project, its last line the project's last closed session, and the fixture's
+# Tern sessions add two cards with no agent (kiln-tools, orbit-maps); projects-older
 # shows a card's older sessions, and the last steps open a line in place, type
 # a new agent's first message after the plus, send it and resume a past session
 # (projects-open, projects-new-agent, projects-starting, projects-resuming and

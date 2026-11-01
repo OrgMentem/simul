@@ -57,6 +57,7 @@ local Contracts = require("./lib/contracts")
 local WModel = require("./lib/wmodel")
 local Actions = require("./lib/actions")
 local Jump = require("./lib/jump")
+local Places = require("./lib/places")
 
 local TIME = Contracts.TIME
 
@@ -184,6 +185,14 @@ local turns_view: Contracts.Turns? = nil
 local others: { Contracts.Other } = {}
 local versions_latest: string? = nil
 local project_sessions: { [string]: number } = {}
+-- The projects of this window's Tern sessions (lib/places.luau) as the last
+-- look found them, and when (`os.time()`); the memory the looks keep (nil
+-- until the first look reads it from kv) and its signature as stored.
+local places: { Contracts.Place } = {}
+local places_at = -math.huge
+local place_memory: Places.Memory? = nil
+local place_memory_sig = ""
+local places_warned = false
 -- What this window last stored: per roster pane its list's change key, its
 -- rev, and when (`tern.now()` and `os.time()`); and the same for its summary.
 local list_written: { [number]: { key: string, rev: number, ms: number, s: number } } = {}
@@ -336,6 +345,7 @@ local function extra_list(list: Contracts.List): Contracts.List
 			projects = 0,
 			others = facts.others,
 		},
+		places = {},
 	}
 end
 
@@ -370,6 +380,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		turns = turns_view,
 		latest = versions_latest,
 		others = others,
+		places = places,
 	})
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
@@ -871,6 +882,103 @@ local function sessions_by_project(list: { Agent }): { [string]: number }
 	return out
 end
 
+-- Session projects
+
+-- Every named session of this window with the directories of its shells and
+-- agents: the panes in a tab (a parked one has none), only local ones when
+-- Tern can say which are, in tab order. Plugin blocks are left out.
+local function session_rows(cx: WindowCx, locals: { [number]: boolean }?): { Places.Session }
+	local by_tab: { [number]: { string } } = {}
+	for _, pane in cx.session:panes() do
+		local tab, cwd = pane.tab, pane.cwd
+		if
+			tab ~= nil
+			and (pane.kind == "terminal" or pane.kind == "agent")
+			and type(cwd) == "string"
+			and cwd ~= ""
+			and (locals == nil or locals[pane.pane] == true)
+		then
+			local cwds = by_tab[tab]
+			if cwds == nil then
+				cwds = {}
+				by_tab[tab] = cwds
+			end
+			table.insert(cwds, cwd)
+		end
+	end
+	local out: { Places.Session } = {}
+	for _, info in cx.session:sessions() do
+		local cwds: { string } = {}
+		for _, tab in info.tabs do
+			for _, cwd in by_tab[tab] or {} do
+				table.insert(cwds, cwd)
+			end
+		end
+		table.insert(out, { id = info.id, name = info.name, cwds = cwds })
+	end
+	return out
+end
+
+-- The file checks of this machine for lib/places.luau.
+local PLACE_IO: Places.Io = {
+	home = tern.getenv("HOME"),
+	project = function(cwd: string): string
+		return project_of(cwd, true)
+	end,
+	folder = function(dir: string): boolean
+		local ok, yes = pcall(tern.fs.exists, dir .. "/.")
+		return ok and yes == true
+	end,
+	repo = has_git,
+}
+
+-- Looks at the projects of this window's sessions, at most every
+-- TIME.places_s, and stores the memory when it changed. A failed look keeps
+-- the last places and logs once.
+local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now: number)
+	if now - places_at < TIME.places_s then
+		return
+	end
+	places_at = now
+	local ok, rows = pcall(session_rows, cx, locals)
+	if not ok then
+		if not places_warned then
+			places_warned = true
+			tern.log.warn("agent-radar: cannot list the sessions", plain_error(rows))
+		end
+		return
+	end
+	if #rows == 0 then
+		return
+	end
+	local key = Contracts.places_key(cx:window_key())
+	local memory = place_memory
+	if memory == nil then
+		local read_ok, raw = pcall(tern.kv.get, key)
+		local stored = Places.read_memory(if read_ok then raw else nil)
+		place_memory_sig = Places.signature(stored)
+		memory = stored
+	end
+	local found, kept = Places.derive(rows, memory :: Places.Memory, PLACE_IO)
+	places, place_memory = found, kept
+	local sig = Places.signature(kept)
+	if sig ~= place_memory_sig then
+		place_memory_sig = sig
+		pcall(tern.kv.set, key, Places.memory_value(kept))
+	end
+end
+
+-- Where no agent decides a directory's session, a place's session does: a new
+-- or a resumed agent of a card with no agent goes into the session the card
+-- comes from.
+local function add_place_sessions()
+	for _, place in places do
+		if project_sessions[place.cwd] == nil then
+			project_sessions[place.cwd] = place.session
+		end
+	end
+end
+
 -- Export
 
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
@@ -1011,6 +1119,9 @@ local function poll_fixture(cx: WindowCx)
 	WModel.mark_reasons(list, turns_view)
 	agents = list
 	project_sessions = sessions_by_project(list)
+	-- The fixture's sessions (no real one is read) go through lib/places.luau.
+	places = Places.derive(fixture.sessions(), {}, fixture.PLACE_IO)
+	add_place_sessions()
 	others = read_others(Contracts.window_name(cx:window_key()), now)
 	-- The `error` scenario fails the poll as a real one does: nothing is
 	-- published, the rosters keep their last list and the toast says why.
@@ -1106,6 +1217,8 @@ local function poll(cx: WindowCx)
 	WModel.mark_reasons(list, turns_view)
 	agents = list
 	project_sessions = sessions_by_project(list)
+	refresh_places(cx, locals, now)
+	add_place_sessions()
 
 	if prev ~= nil then
 		-- A finished turn is not here: its event announces it.

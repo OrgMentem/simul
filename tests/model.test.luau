@@ -463,6 +463,59 @@ do
 	check("projects: an agent counts once for care", by["d"].care == 3 and by["d"].outdated == 2 and by["d"].parked == 1, string.format("%d %d %d", by["d"].care, by["d"].outdated, by["d"].parked))
 end
 
+-- places: the projects of Tern sessions (lib/places.luau) as the list carries them
+do
+	local raw = clone(sample.list)
+	raw.places = {
+		{ name = "zeta-site", cwd = "/work/zeta-site", session = 6 },
+		{ name = "ledger-app", cwd = "/elsewhere/ledger-app", session = 7 },
+		{ name = "alpha-tools", cwd = "/work/alpha-tools", session = 8 },
+		{ name = "", cwd = "/work/x", session = 9 },
+		{ name = "no-session", cwd = "/work/y", session = NULL },
+		{ name = "no-cwd", session = 10 },
+		"junk",
+	}
+	local list = Model.read(raw) :: C.List
+	local places = list.places or {}
+	check(
+		"read: places keep the named ones with a directory and a session, in order",
+		#places == 3 and places[1].name == "zeta-site" and places[2].cwd == "/elsewhere/ledger-app" and places[3].session == 8,
+		tostring(#places)
+	)
+	local projects = Model.projects(list, NOW)
+	check(
+		"projects: a place no agent's project names comes after the projects with agents, by name, and before the unknown",
+		names(projects) == "ledger-app,papyrus,radar-kit,browser-kit,homebase,alpha-tools,zeta-site,(unknown)",
+		names(projects)
+	)
+	local by: { [string]: Model.Project } = {}
+	for _, p in projects do
+		by[p.name] = p
+	end
+	local zeta = by["zeta-site"]
+	check("projects: a place is a project with no agent, at its directory", zeta.cwd == "/work/zeta-site" and #zeta.agents == 0 and zeta.needs == 0 and zeta.deadline == nil and zeta.care == 0)
+	local before: Model.Project? = nil
+	for _, p in Model.projects(sample.list, NOW) do
+		if p.name == "ledger-app" then
+			before = p
+		end
+	end
+	check(
+		"projects: a place named like an agents' project changes nothing in it",
+		before ~= nil and by["ledger-app"].cwd == before.cwd and #by["ledger-app"].agents == #before.agents
+	)
+	local old = clone(sample.list)
+	old.places = nil
+	local old_list = Model.read(old) :: C.List
+	local junk = clone(sample.list)
+	junk.places = "x"
+	local junk_list = Model.read(junk) :: C.List
+	check("read: a list without places, or with something else there, has none", #(old_list.places or {}) == 0 and #(junk_list.places or {}) == 0)
+	local only = list_of({})
+	only.places = { { name = "solo", cwd = "/work/solo", session = 3 } }
+	check("projects: places alone make projects", names(Model.projects(only, NOW)) == "solo")
+end
+
 do
 	local stable, in_range, never_slate, seen = true, true, true, {}
 	local count = 0

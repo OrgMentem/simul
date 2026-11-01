@@ -473,6 +473,39 @@ do
 	check("the key changes when a loop forms", WModel.key(loop_a) ~= WModel.key(loop_b))
 end
 
+-- The places: the projects of the window's Tern sessions.
+do
+	local long = string.rep("g", 50)
+	local places: { C.Place } = {
+		{ name = "alpha", cwd = "/work/alpha", session = 4 },
+		{ name = "beta", cwd = "/work/beta", session = 5 },
+		{ name = "beta", cwd = "/work/beta-2", session = 6 },
+		{ name = "", cwd = "/work/none", session = 7 },
+		{ name = long, cwd = "/work/g", session = 8 },
+		{ name = "deep", cwd = "/" .. string.rep("d", C.LIMIT.place_path), session = 9 },
+	}
+	local list = build({ mk(1, "idle", NOW - 100, { project = "alpha", cwd = "/work/alpha" }) }, nil, { places = places })
+	local names: { string } = {}
+	for _, place in list.places or {} do
+		table.insert(names, place.name .. "@" .. tostring(place.session))
+	end
+	local cut = radar.clip(long, C.LIMIT.project)
+	check(
+		"places: an agent's project, a second of one name, an unnamed one and a too long path drop out; names are cut as an agent's are",
+		table.concat(names, ",") == "beta@5," .. cut .. "@8",
+		table.concat(names, ",")
+	)
+	check("places: each card counts as a project", list.facts.projects == 3, tostring(list.facts.projects))
+	local many: { C.Place } = {}
+	for i = 1, C.LIMIT.places + 5 do
+		table.insert(many, { name = "p" .. i, cwd = "/work/p" .. i, session = i })
+	end
+	check("places: at most LIMIT.places", #(build({}, nil, { places = many }).places or {}) == C.LIMIT.places)
+	local base = build({}, nil, { places = { { name = "a", cwd = "/a", session = 1 } } })
+	local moved = build({}, nil, { places = { { name = "a", cwd = "/a", session = 2 } } })
+	check("the key changes when a place comes, goes or moves to another session", WModel.key(base) ~= WModel.key(moved) and WModel.key(base) ~= WModel.key(build({})))
+end
+
 -- The summary.
 do
 	local list = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100), mk(3, "working", NOW - 100), mk(4, "idle", NOW - 100), mk(5, "exited", NOW - 100) })

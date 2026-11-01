@@ -251,6 +251,26 @@ local function read_others(v: any): { C.Other }
 	return out
 end
 
+-- The places of a list (lib/places.luau): the named ones with a directory and
+-- a session, at most LIMIT.places; nil and anything else is none.
+local function read_places(raw: any): { C.Place }
+	local out: { C.Place } = {}
+	local t = tbl(raw)
+	if t == nil then
+		return out
+	end
+	for i = 1, math.min(#t, C.LIMIT.places) do
+		local place = tbl(t[i])
+		local name = if place ~= nil then str(place.name) else nil
+		local cwd = if place ~= nil then str(place.cwd) else nil
+		local session = if place ~= nil then num(place.session) else nil
+		if name ~= nil and name ~= "" and cwd ~= nil and cwd ~= "" and session ~= nil then
+			table.insert(out, { name = name, cwd = cwd, session = session })
+		end
+	end
+	return out
+end
+
 -- Reads a kv value as a List; nil when absent, malformed or another schema.
 -- An agent that fails its required fields is dropped, and the lane counts are
 -- counted again from the agents that stay, so they still add up.
@@ -296,6 +316,7 @@ function Model.read(raw: any): C.List?
 			projects = num(f.projects) or 0,
 			others = read_others(f.others),
 		},
+		places = read_places(t.places),
 	}
 end
 
@@ -596,11 +617,12 @@ local function common_cwd(agents: { C.Agent }): string?
 	return best
 end
 
-local function make_project(name: string, agents: { C.Agent }): Project
+-- `dir`: a place's directory, for a project with no agent.
+local function make_project(name: string, agents: { C.Agent }, dir: string?): Project
 	local project: Project = {
 		name = name,
 		color = Model.color(name),
-		cwd = if name == "" then nil else common_cwd(agents),
+		cwd = if name == "" then nil else common_cwd(agents) or dir,
 		agents = agents,
 		needs = 0,
 		working = 0,
@@ -638,10 +660,13 @@ end
 
 -- View 2's projects: needs-you projects first by their earliest deadline, then
 -- by agent count, then by name; the unknown project last. The deadline is the
--- cache's own, so the order does not depend on `now`.
+-- cache's own, so the order does not depend on `now`. A place (the project of a
+-- Tern session, lib/places.luau) that no agent's project names is a project
+-- with no agent, so it comes after those with agents, by name.
 function Model.projects(list: C.List, now: number): { Project }
 	local groups: { [string]: { C.Agent } } = {}
 	local names: { string } = {}
+	local dirs: { [string]: string } = {}
 	for _, agent in list.agents do
 		local group = groups[agent.project]
 		if group == nil then
@@ -651,9 +676,16 @@ function Model.projects(list: C.List, now: number): { Project }
 		end
 		table.insert(group, agent)
 	end
+	for _, place in list.places or {} do
+		if place.name ~= "" and groups[place.name] == nil then
+			groups[place.name] = {}
+			table.insert(names, place.name)
+			dirs[place.name] = place.cwd
+		end
+	end
 	local out: { Project } = {}
 	for _, name in names do
-		table.insert(out, make_project(name, groups[name]))
+		table.insert(out, make_project(name, groups[name], dirs[name]))
 	end
 	table.sort(out, function(a: Project, b: Project): boolean
 		if (a.name == "") ~= (b.name == "") then

@@ -14,6 +14,12 @@
 -- notes and no `+ new` button: each line says its own state. The unknown
 -- project has no directory, so no plus and no mark. No folding.
 --
+-- A Tern session's project with no agent is a card too (0.23.0; user,
+-- 2026-11-01: "what about projects with no active agents? perhaps derive from
+-- tern's own session list?", lib/places.luau): its header and its past
+-- sessions, after the cards with agents. Its plus and its resumes go into that
+-- session.
+--
 -- The plus's line is an input for the new agent's first message; no agent
 -- runs until it is sent (0.22.1; user, 2026-11-01: "it should only spawn the
 -- agent when the user sends the prompt"). The send starts the agent with that
@@ -499,7 +505,7 @@ end
 
 -- The view ---------------------------------------------------------------------------
 
--- The plan 3.8 states: no model yet, and no agent at all.
+-- The plan 3.8 states: no model yet, and no agent and no session project at all.
 local function empty_state(list: C.List?): any
 	if list == nil then
 		return U.div("ar-pempty", { U.text("ar-pempty-t", "loading agents…", "title") }, "empty")
@@ -520,7 +526,7 @@ end
 -- `main.app.body`.
 function Projects.render(ctx: C.ViewCtx): any
 	local list = ctx.list
-	if list == nil or #list.agents == 0 then
+	if list == nil or (#list.agents == 0 and #(list.places or {}) == 0) then
 		return U.div("ar-projects", { empty_state(list) }, "projects")
 	end
 	local columns: { { any } } = {}

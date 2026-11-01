@@ -4,9 +4,10 @@
 -- it was asked and changes the fixture's own state in kv.
 --
 -- Active only with AGENT_RADAR_FIXTURE=1 and a sandbox TERN_CONFIG_DIR. The
--- window half lists `fixture.agents(now)` instead of `cx.agents:list()` and
--- reads `fixture.turns(now)` instead of the host's `turns_v2`; the block's
--- full-text and to-do reads go to `fixture.final_text` and `fixture.tasks`.
+-- window half lists `fixture.agents(now)` instead of `cx.agents:list()`, takes
+-- `fixture.sessions()` for its Tern sessions and reads `fixture.turns(now)`
+-- instead of the host's `turns_v2`; the block's full-text and to-do reads go
+-- to `fixture.final_text` and `fixture.tasks`.
 --
 -- kv keys the fixture owns (a scenario switch touches only these):
 --   fixture_scenario   the scenario name
@@ -17,6 +18,7 @@
 --   fixture_delivered  { pane, text, at } of every text `ask` took
 
 local C = require("../lib/contracts")
+local Places = require("../lib/places")
 local cache = require("../cache")
 local radar = require("../radar")
 
@@ -221,6 +223,11 @@ local PAST: { [string]: { { title: string, age: number } } } = {
 		{ title = "Split the slow test job", age = 3 * 86400 },
 		{ title = "Cache the build tools", age = 10 * 86400 },
 	},
+	-- A project with a Tern session and no agent (fixture.sessions).
+	["orbit-maps"] = {
+		{ title = "\u{f0453} ORBIT: Redraw the tile cache", age = 20 * 3600 },
+		{ title = "Swap the geocoder", age = 4 * 86400 },
+	},
 }
 
 local function past_file(project: string, n: number): string
@@ -253,6 +260,41 @@ function fixture.past(now: number): { [string]: { C.PastSession } }
 	end
 	return out
 end
+
+-- The fixture window's Tern sessions, which the window hands to
+-- lib/places.luau as it hands a real window's: "Default" with a shell in the
+-- home folder (no card), ledger-app's (a project with agents, so no second
+-- card), orbit-maps with a shell and past sessions, and kiln-tools with a shell
+-- and no past session (a card that is its header alone). None in the `empty`
+-- scenario, so its projects view keeps the empty state.
+local FIXTURE_HOME = "/Users/fixture"
+
+function fixture.sessions(): { Places.Session }
+	if not enabled or fixture.scenario() == "empty" then
+		return {}
+	end
+	return {
+		{ id = 4, name = "Default", cwds = { FIXTURE_HOME } },
+		{ id = 5, name = "ledger-app", cwds = { "/work/ledger-app", "/work/ledger-app" } },
+		{ id = 6, name = "orbit-maps", cwds = { "/work/orbit-maps" } },
+		{ id = 7, name = "kiln-tools", cwds = { "/work/kiln-tools" } },
+	}
+end
+
+-- The fixture's directories are not on disk: a project is its folder's name,
+-- every folder is there and none holds `.git`.
+fixture.PLACE_IO = {
+	home = FIXTURE_HOME,
+	project = function(cwd: string): string
+		return string.match(cwd, "([^/]+)/*$") or cwd
+	end,
+	folder = function(_dir: string): boolean
+		return true
+	end,
+	repo = function(_dir: string): boolean
+		return false
+	end,
+} :: Places.Io
 
 -- The title of a fixture past session, by its file.
 local function past_title(file: string): string?

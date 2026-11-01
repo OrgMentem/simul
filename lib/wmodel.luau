@@ -26,6 +26,9 @@ export type Input = {
 	turns: C.Turns?, -- kv turns_v2 (host facts)
 	latest: string?, -- the newest omp
 	others: { C.Other },
+	-- The projects of this window's Tern sessions (lib/places.luau); the list
+	-- keeps those that no agent's project names.
+	places: { C.Place }?,
 }
 
 local LIMIT = C.LIMIT
@@ -422,6 +425,17 @@ function WModel.build(input: Input): C.List
 		table.insert(agents, row)
 	end
 
+	-- The places no agent's project names: cards with no agent line.
+	local places: { C.Place } = {}
+	for _, place in input.places or {} do
+		local name = radar.clip(place.name, LIMIT.project)
+		if name ~= "" and not named[name] and #place.cwd <= LIMIT.place_path and #places < LIMIT.places then
+			named[name] = true
+			projects += 1
+			table.insert(places, { name = name, cwd = place.cwd, session = place.session })
+		end
+	end
+
 	local next_cold: number? = nil
 	local head = input.queue[1]
 	if head ~= nil then
@@ -452,6 +466,7 @@ function WModel.build(input: Input): C.List
 			projects = projects,
 			others = input.others,
 		},
+		places = places,
 	}
 end
 
@@ -537,6 +552,11 @@ function WModel.key(list: C.List): string
 			table.concat(others, ";"),
 		}, "\t")
 	)
+	local places: { string } = {}
+	for _, place in list.places or {} do
+		table.insert(places, table.concat({ place.name, place.cwd, field(place.session) }, "\1"))
+	end
+	table.insert(lines, table.concat(places, "\t"))
 	return table.concat(lines, "\n")
 end
 

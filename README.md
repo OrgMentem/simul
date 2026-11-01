@@ -298,6 +298,23 @@ one SketchyBar item.
   cursor on a past line the dock names the session and how long ago it was
   written.
 
+  **Projects with no agent** (0.23.0; the user: "what about projects with no
+  active agents? perhaps derive from tern's own session list?"). Each named
+  Tern session gives its project a card, also while no agent runs there: the
+  header with the plus, then the last closed session and its older button; a
+  project with no past session is its header alone. These cards come after
+  the cards with agents, by name, and the projects count in the view tabs
+  counts them. A session's project comes from the directories of its shells
+  and agents (not its plugin blocks, the home folder or `/`): the project named
+  like the session, else the one most of its panes are in, at the directory
+  most of those panes are in. Agent Radar remembers each session's project, so
+  a session whose last pane closed keeps its card, also after a reload. A
+  session that never showed a pane in a project takes the folder named like it
+  beside a known project's folder, when that folder holds `.git` (a session
+  `orbit-maps-www` finds `~/@dev/orbit-maps-www` beside `~/@dev/orbit-maps`).
+  `Default` names no folder, so it has no card. The plus and a resume on such
+  a card open the agent in that Tern session.
+
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
   the glyph ⇄): it leaves the queue and shows in the working lane while the
@@ -721,7 +738,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.22.2 Agent Radar … ready`.
+   `agent-radar 0.23.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -868,6 +885,18 @@ sessions go to the roster through memory and to `tern.kv` (`past`, at most
 48 KiB), so a load shows the last look at once. Nothing is looked at while no
 roster is open. A session being resumed is claimed in memory: no card shows it
 until a look leaves it out as running, or for a minute at most.
+
+**Session projects.** Every five seconds the window half reads its Tern
+sessions (`cx.session:sessions()`) and its panes (`cx.session:panes()`: each
+pane's tab, kind and directory) and makes one project of each session
+(`lib/places.luau`): shells and agents only, local ones only, never the home
+folder or `/`. It keeps each session's project in `tern.kv`
+(`places_v1:<window>`, written only when it changes), so a session whose last
+pane closed, or a window half that loaded again, still has it. The list a
+roster shows carries the projects that no agent's project names (`places`),
+and the window sends a new or a resumed agent of such a card to that session.
+In a sandbox with two sessions each of the two calls took under 0.03 ms; a
+remembered or guessed folder costs one `exists` check per look.
 
 **A load keeps what the last run stored.** The host half loads again when a
 linked plugin changes on disk and when Tern reloads its settings (seen
@@ -1094,10 +1123,16 @@ every card itself, not with Tern's `agent` widget.
   session that an omp outside Tern still writes counts as closed, because only
   Tern's panes say which file they write; resuming it gives a second omp on it,
   and omp then moves the second one's turns to a new session file. A card shows
-  only while its project has an agent, so the last agent's close also takes the
-  project's past sessions off the view. The time on a line is when the session
-  was last written, which can be some minutes before it was closed. Resuming
-  on the phone opens the session on the Mac, as the plus does.
+  while its project has an agent or one of the window's Tern sessions holds
+  it; with neither, its past sessions are off the view. The time on a line is
+  when the session was last written, which can be some minutes before it was
+  closed. Resuming on the phone opens the session on the Mac, as the plus does.
+- **Projects with no agent** come from the Tern sessions of the window the
+  roster is in. A session that holds two projects gives a card to one of them
+  (the one named like it, else the one most of its panes are in). A session
+  that never showed a pane finds its folder only beside a known project's
+  folder, and only when that folder holds `.git`. A remote pane's directory is
+  left out. At most 32 sessions per window are remembered (`LIMIT.places`).
 - The host half has not been run on Linux (its `stat` and `tern` lookup have a
   Linux branch). It does not run on Windows.
 - `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
@@ -1204,15 +1239,15 @@ brew install luau
 bash tests/run.sh
 ```
 
-`tests/run.sh` runs 20 suites: every `tests/*.test.luau` with `luau` and every
+`tests/run.sh` runs 21 suites: every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
 the progress and transcript readers, the judge's parser and `tools/judge.sh`
 (with stubbed `omp`, `security` and `curl`), the editor and the reply states,
 the window half's actions (with a fake agents API), both views (with a fake
 `tern.ui` that records nodes), the queue logic in `radar.luau`, the past
 sessions' reader and its `sh` script (on session folders in a temporary
-directory), and the cache tones through Luau and through the bar script's
-`jq`.
+directory), the projects of Tern sessions and their memory, and the cache
+tones through Luau and through the bar script's `jq`.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -1226,11 +1261,12 @@ Enter in its terminal to close it. `prototype/run sync` reloads edits, and
 The scripts use `~/@dev/tern-plugins/tools/tern-sandbox`. Its configuration,
 daemon and plugin copy live under `/tmp/tern-sandbox/agent-radar/`. The fixture
 (`prototype/fixture.luau`) requires both `AGENT_RADAR_FIXTURE=1` and that
-isolated configuration path. It supplies synthetic agents and past sessions
-(titles and ages behind paths nothing opens) to the normal renderer and stubs
-every verb: a reply, interrupt, close, start, resume or restart only changes
-the fixture, never a real agent. It never launches real omp, never reads a
-session folder and never writes the export.
+isolated configuration path. It supplies synthetic agents, past sessions
+(titles and ages behind paths nothing opens) and Tern sessions (two of them
+projects with no agent: orbit-maps with past sessions, kiln-tools without) to
+the normal renderer and stubs every verb: a reply, interrupt, close, start,
+resume or restart only changes the fixture, never a real agent. It never
+launches real omp, never reads a session folder and never writes the export.
 
 `prototype/run scenario NAME` switches the open sandbox to a scenario
 (each is also the palette command `fixture-NAME`):

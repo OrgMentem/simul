@@ -4,8 +4,8 @@
 -- (plan 3.3), no strip, a line per agent in its card, the plus and the new
 -- agent's line (an input until its send, then `starting`), a card opened in
 -- place, the past sessions' lines (the last one, its `older` button, the older
--- ones, a session being resumed), the node paths j/k reveals, the acts and
--- lowercase labels.
+-- ones, a session being resumed), the cards of Tern sessions' projects with no
+-- agent, the node paths j/k reveals, the acts and lowercase labels.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
@@ -621,6 +621,47 @@ do
 	check("resume: another card has no resuming line", Fake.by_key(Fake.path(res_root, box_path(res_root, i_papyrus)) :: Fake.Node, "r1") == nil)
 end
 
+-- Cards with no agent: the projects of Tern sessions (lib/places.luau) that no
+-- agent's project names (0.23.0).
+local place_root: Fake.Node
+do
+	local list = list_of({ agent(1, "idle", "ledger-app") })
+	list.places = {
+		{ name = "zeta-site", cwd = "/work/zeta-site", session = 6 },
+		{ name = "alpha-tools", cwd = "/work/alpha-tools", session = 7 },
+	}
+	local ctx = ctx_of(list)
+	ctx.past = {
+		["/work/zeta-site"] = {
+			{ file = "/s/-work-zeta-site/2.jsonl", title = "Draw the map tiles", at = NOW - 7200 },
+			{ file = "/s/-work-zeta-site/1.jsonl", title = "Pick a geocoder", at = NOW - 86400 },
+		},
+	}
+	ctx.ui.older = {}
+	ctx.ui.resumes = {}
+	place_root = tree(ctx)
+	local names = table.concat(box_names(place_root), ",")
+	check("places: cards with no agent come after the cards with agents, by name", names == "ledger-app,alpha-tools,zeta-site", names)
+	local plus = Fake.path(place_root, box_path(place_root, 3) .. ".head.plus")
+	check("places: the header has the plus for a new agent in the place's directory", plus ~= nil and Fake.act(plus) == "new-here=/work/zeta-site")
+	local zeta = Fake.path(place_root, box_path(place_root, 3)) :: Fake.Node
+	local kids = zeta.c or {}
+	check(
+		"places: no agent line, then the last closed session with its older button",
+		#kids == 2 and kids[2].p.key == "past" and Fake.by_key(kids[2], "older") ~= nil and Fake.text(kids[2]):find("Draw the map tiles", 1, true) ~= nil
+	)
+	local alpha = Fake.path(place_root, box_path(place_root, 2)) :: Fake.Node
+	check("places: with no past session the card is its header alone", #(alpha.c or {}) == 1)
+	local order = Projects.order(ctx)
+	check("places: j/k reach a place's past line", #order == 2 and order[1].pane == 1 and order[2].file == "/s/-work-zeta-site/2.jsonl")
+	local alone = list_of({})
+	alone.places = list.places
+	local alone_root = tree(ctx_of(alone))
+	local alone_names = table.concat(box_names(alone_root), ",")
+	check("places: with no agent at all the places are cards, not the empty state", alone_names == "alpha-tools,zeta-site" and Fake.by_key(alone_root, "empty") == nil, alone_names)
+	check("places: neither agents nor places is the empty state", Fake.by_key(tree(ctx_of(list_of({}))), "empty") ~= nil)
+end
+
 -- Acts and labels over the whole tree.
 do
 	local ACTS: { [string]: boolean } = {}
@@ -633,7 +674,7 @@ do
 	end
 	local bad: { string } = {}
 	local seen = 0
-	for _, root in { sample_root, many_root, past_root } do
+	for _, root in { sample_root, many_root, past_root, place_root } do
 		Fake.walk(root, function(node)
 			local act = Fake.act(node)
 			if act ~= nil then
@@ -656,7 +697,7 @@ do
 			table.insert(upper, text)
 		end
 	end
-	for _, root in { sample_root, many_root, past_root } do
+	for _, root in { sample_root, many_root, past_root, place_root } do
 		for i = 1, box_count(root) do
 			local box = Fake.path(root, box_path(root, i))
 			for _, class in classes do

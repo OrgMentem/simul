@@ -49,6 +49,12 @@ function Contracts.win_key(window_key: string?): string
 	return "roster_win_v2:" .. Contracts.window_name(window_key)
 end
 
+-- What a window remembers of its Tern sessions' projects (lib/places.luau), so
+-- a session whose last pane closed keeps its card. Writer: that window.
+function Contracts.places_key(window_key: string?): string
+	return "places_v1:" .. Contracts.window_name(window_key)
+end
+
 -- The window keys a home window probes for summaries (no key listing exists).
 Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
@@ -129,6 +135,8 @@ Contracts.LIMIT = {
 	past = 10, -- past sessions per project directory: the last closed one and the nine before it
 	past_head = 4096, -- bytes read from the start of a session file for its title (omp's picker reads as many)
 	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
+	places = 32, -- Tern sessions whose project a window remembers and lists
+	place_path = 1024, -- a session project's directory
 }
 
 -- Times ----------------------------------------------------------------------
@@ -153,6 +161,7 @@ Contracts.TIME = {
 	past_claim_s = 60, -- a session being resumed stays off its card's last line this long, unless a look sees it run first
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	start_wait_s = 30, -- a new agent the window started but the list does not show by then loses its `starting` line
+	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 }
 
 -- Thresholds -----------------------------------------------------------------
@@ -282,9 +291,14 @@ export type Facts = {
 	latest: string?,
 	parked: number,
 	exited: number,
-	projects: number,
+	projects: number, -- the projects view's cards: the agents' projects and the places
 	others: { Other },
 }
+
+-- A Tern session's project (lib/places.luau) that no agent's project names: a
+-- card with no agent line. `session` is that Tern session, where a new or a
+-- resumed agent of the card goes.
+export type Place = { name: string, cwd: string, session: number }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token
 -- the export lease stores); `rev` grows on each semantic change; `at` beats.
@@ -296,6 +310,7 @@ export type List = {
 	at: number,
 	agents: { Agent },
 	facts: Facts,
+	places: { Place }?, -- nil in a list from before 0.23.0
 }
 
 export type Summary = { schema: number, window: string, gen: string, at: number, needs: number, working: number, idle: number }

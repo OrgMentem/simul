@@ -15,8 +15,10 @@
 --   first message) · card (a card is selected) · open (a card is open) · needs (a
 --   needs-you card) · can-send (the selected agent takes a reply: not working,
 --   not waiting_input, not exited) · draft (the draft has text) · working ·
---   parked · outdated (an agent runs an older omp) · sheet:<kind> ·
---   sheet:settings-field (a quick reply of the settings sheet is being edited)
+--   parked · outdated (an agent runs an older omp) · past (the projects cursor
+--   is on a past session's line) · older (the cursor's project card has older
+--   sessions) · sheet:<kind> · sheet:settings-field (a quick reply of the
+--   settings sheet is being edited)
 
 export type Key = {
 	scope: string,
@@ -50,10 +52,13 @@ local KEYS: { Key } = {
 	{ scope = "agents", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
 	{ scope = "agents", keys = { "n" }, label = "new agent", act = "sheet-new", when = "always" },
 
-	-- Projects view. A line opens its card in place; the plus starts an agent.
-	{ scope = "projects", keys = { "j", "k" }, label = "agent (also ↑ ↓)", when = "always" },
+	-- Projects view. A line opens its card in place; the plus starts an agent;
+	-- a past session's line resumes it.
+	{ scope = "projects", keys = { "j", "k" }, label = "line (also ↑ ↓)", when = "always" },
 	{ scope = "projects", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
+	{ scope = "projects", keys = { "⏎" }, label = "resume the session", act = "resume", when = "past" },
 	{ scope = "projects", keys = { "n" }, label = "new agent in this project", act = "new-here", when = "always" },
+	{ scope = "projects", keys = { "o" }, label = "older sessions of this project", act = "older", when = "older" },
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },

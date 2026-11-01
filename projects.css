@@ -1,8 +1,9 @@
 /* Agent Radar 0.20: view 2: one card per project (lib/v_projects.luau), a
    header (name, deadline, the plus that starts an agent there) over one line
-   per agent. Tokens and shared parts come from base.css; rules here use only
-   its `--ar-` tokens and `ar-` classes. Cards lay out with flex and
-   percentage widths (no grid): three columns, then two, then one. */
+   per agent and, last, the project's past sessions (0.22). Tokens and shared
+   parts come from base.css; rules here use only its `--ar-` tokens and `ar-`
+   classes. Cards lay out with flex and percentage widths (no grid): three
+   columns, then two, then one. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -242,6 +243,66 @@
 	font-size: 11.5px;
 }
 
+/* A session being resumed (0.22): the starting spinner, its title and
+   `resuming`, at the top of the lines until its agent is listed. */
+.ar-pres {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	min-height: 28px;
+	box-sizing: border-box;
+	padding: 3px 10px;
+	border-top: 1px solid var(--ar-line);
+	color: var(--ar-fg2);
+}
+.ar-pres .sf-spinner {
+	flex: none;
+}
+
+/* The last line: the project's last closed session (0.22; the user: "the last
+   line of each card show the last closed session ... and a button (same
+   line) to open older sessions"), then the older ones while its button is
+   on. A session, not an agent: the history icon where a lamp would be (a slot
+   as wide on the older lines), its title in the second text colour until the
+   pointer is on it. A tap resumes it. */
+.ar-ppast .ar-ptitle {
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ppast:hover .ar-ptitle {
+	color: var(--ar-fg);
+}
+.ar-picon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 14px;
+	height: 14px;
+	color: var(--ar-fg3);
+}
+/* The `older` button at the line's end: a small borderless chip, marked while
+   the older sessions show. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	height: 20px;
+	padding: 0 8px;
+	border-radius: 10px;
+	background: var(--ar-card2);
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold:hover {
+	color: var(--ar-fg);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold.is-on {
+	background: var(--ar-sel);
+	color: var(--ar-fg);
+}
+
 /* A card opened in place of its line, inside the project card. */
 .ar-pbox > .ar-card {
 	margin: 6px 8px;
@@ -302,6 +363,14 @@
 	.ar-pnew {
 		min-height: 40px;
 	}
+	.ar-pres {
+		min-height: 36px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 15px;
+	}
 	/* A card opened in place sits in a column that grows with it, so no share
 	   of its parent can cap it: its text box keeps the Mac's clamp. */
 	.ar-pbox > .ar-card.is-open {
@@ -328,6 +397,11 @@
 @media (max-height: 500px) {
 	.ar-phead {
 		min-height: 40px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 15px;
 	}
 	.ar-pbox > .ar-card.is-open {
 		max-height: none;

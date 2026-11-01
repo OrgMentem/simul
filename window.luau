@@ -2128,10 +2128,12 @@ local real_verbs: Actions.Verbs = {
 	-- you are in, without moving your focus (a project card's plus).
 	-- `cx.agents:start` refuses a blank prompt ("agent command, cwd and prompt
 	-- must not be blank", probed 2026-11-01); omp started in a new tab is
-	-- listed as an agent at its idle prompt, and `ask` reaches it.
-	open = function(cx: any, cwd: string): (number?, string?)
+	-- listed as an agent at its idle prompt, and `ask` reaches it. With `file`
+	-- (a project card's past session), omp resumes that session the same way.
+	open = function(cx: any, cwd: string, file: string?): (number?, string?)
+		local command = if file ~= nil then "omp --resume " .. radar.shell_quote(file) else "omp"
 		local ok, pane = pcall(function()
-			return cx.layout:new_tab({ cwd = cwd, command = "omp" }, { focus = false })
+			return cx.layout:new_tab({ cwd = cwd, command = command }, { focus = false })
 		end)
 		if not ok then
 			return nil, plain_error(pane)
@@ -2245,8 +2247,8 @@ local fixture_verbs: Actions.Verbs = {
 		end
 		return pane, nil
 	end,
-	open = function(_cx: any, cwd: string): (number?, string?)
-		local pane, err = fixture.verbs.open({ cwd = cwd })
+	open = function(_cx: any, cwd: string, file: string?): (number?, string?)
+		local pane, err = fixture.verbs.open({ cwd = cwd, file = file })
 		if pane == nil then
 			return nil, err or "the fixture cannot start more agents"
 		end

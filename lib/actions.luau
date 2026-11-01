@@ -5,7 +5,8 @@
 -- (cx.agents:ask; never to waiting_input), interrupt, close (cx.agents:stop),
 -- start (cx.agents:start, then cx.layout:move_to_new_tab into the project's
 -- session without focus), spawn (omp in a new tab with no prompt, moved the
--- same way), unpark, restart, full text, settings.
+-- same way), resume (omp on a past session in a new tab, moved the same way),
+-- unpark, restart, full text, settings.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
@@ -28,8 +29,9 @@ export type Verbs = {
 	stop: (cx: any, pane: number) -> (boolean, string?),
 	start: (cx: any, prompt: string, cwd: string) -> (number?, string?),
 	-- omp at its idle prompt in `cwd`, with no first message, as a new tab of
-	-- the session the user is in, without moving his focus.
-	open: (cx: any, cwd: string) -> (number?, string?),
+	-- the session the user is in, without moving his focus; with `file`, omp
+	-- resumes that session (`omp --resume <file>`).
+	open: (cx: any, cwd: string, file: string?) -> (number?, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
@@ -498,6 +500,39 @@ local function act_spawn(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
+-- A past session of a project card (its last line, or an older one): omp
+-- resumes it in a new tab (`open` with the file), which moves to the project's
+-- session as the plus's agent does, without a switch of the view. The block
+-- names a file it listed: an absolute path to a `.jsonl` file on one line.
+-- A failure is one error toast from here and an ack that gives the line back.
+local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local cwd = if payload ~= nil then payload.cwd else nil
+	local file = if payload ~= nil then payload.file else nil
+	if
+		type(cwd) ~= "string"
+		or cwd == ""
+		or type(file) ~= "string"
+		or string.sub(file, 1, 1) ~= "/"
+		or string.sub(file, -6) ~= ".jsonl"
+		or string.find(file, "[\r\n]") ~= nil
+	then
+		return make_ack(ctx, "failed", "needs a directory and a session file")
+	end
+	local pane, err = ctx.verbs.open(cx, cwd, file)
+	if pane == nil then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not resume a session", err or "could not start")
+		end
+		return make_ack(ctx, "failed", err or "could not start")
+	end
+	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
+	if session ~= nil then
+		ctx.verbs.move_to_new_tab(cx, pane, session)
+	end
+	return make_ack(ctx, "done", tostring(pane))
+end
+
 local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, number) -> (boolean, string?)): C.Ack
 	local identity = record.identity
 	if record.pane == nil or identity == nil or identity.pane ~= record.pane then
@@ -560,6 +595,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_start(cx, record, ctx)
 	elseif kind == "spawn" then
 		return act_spawn(cx, record, ctx)
+	elseif kind == "resume" then
+		return act_resume(cx, record, ctx)
 	elseif kind == "interrupt" then
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 	elseif kind == "close" then

@@ -2,8 +2,9 @@
 -- Run with: luau tests/view_projects.test.luau
 -- View 2 (lib/v_projects.luau) through the fake `tern.ui`: project card order
 -- (plan 3.3), no strip, a line per agent in its card, the plus and the new
--- agent's line, a card opened in place, the node paths j/k reveals, the acts
--- and lowercase labels.
+-- agent's line, a card opened in place, the past sessions' lines (the last
+-- one, its `older` button, the older ones, a session being resumed), the node
+-- paths j/k reveals, the acts and lowercase labels.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
@@ -470,19 +471,143 @@ do
 	check("no agents: nothing to move over", #Projects.order(empty_ctx) == 0)
 end
 
+-- The past sessions (0.22; the user: "the last line of each card show the last
+-- closed session ... and a button (same line) to open older sessions").
+local PAST: { [string]: { C.PastSession } } = {
+	["/work/ledger-app"] = {
+		{ file = "/s/-work-ledger-app/3.jsonl", title = "LEDGER: Split the import job", at = NOW - 3 * 3600 },
+		{ file = "/s/-work-ledger-app/2.jsonl", title = "Audit the ledger tables", at = NOW - 2 * 86400 },
+		{ file = "/s/-work-ledger-app/1.jsonl", title = "Rename the CSV columns", at = NOW - 9 * 86400 },
+	},
+	["/work/papyrus"] = {
+		{ file = "/s/-work-papyrus/1.jsonl", title = "Check the PDF fonts", at = NOW - 600 },
+	},
+	-- A directory no card shows.
+	["/work/elsewhere"] = {
+		{ file = "/s/-work-elsewhere/1.jsonl", title = "Not shown", at = NOW - 60 },
+	},
+}
+
+local function past_ctx(cursor: number?): C.ViewCtx
+	local ctx = ctx_of(sample.list, nil, cursor)
+	ctx.past = PAST
+	ctx.ui.older = {}
+	ctx.ui.resumes = {}
+	return ctx
+end
+
+local past_root = tree(past_ctx())
+do
+	local names = box_names(past_root)
+	local i_ledger = table.find(names, "ledger-app") :: number
+	local i_papyrus = table.find(names, "papyrus") :: number
+	local i_radar = table.find(names, "radar-kit") :: number
+	local ledger = Fake.path(past_root, box_path(past_root, i_ledger)) :: Fake.Node
+	local kids = ledger.c or {}
+	local last = kids[#kids]
+	check("past: the last line of a card is its newest past session", last ~= nil and last.p.key == "past" and Fake.has_class(last, "ar-ppast") and Fake.text(last):find("LEDGER: Split the import job", 1, true) ~= nil)
+	check("past: it resumes that session on a tap, as a button", last ~= nil and last.p.tag == "button" and Fake.act(last) == "resume=/s/-work-ledger-app/3.jsonl")
+	check("past: it shows how long ago the session was last written", last ~= nil and state_of(last) == "3h")
+	check("past: the history icon where a lamp would be, and no lamp", last ~= nil and Fake.find(last, function(n)
+		return n.k == "icon" and n.p.name == "history"
+	end) ~= nil and #Fake.by_class(last, "ar-lamp") == 0)
+	local older = if last ~= nil then Fake.by_key(last, "older") else nil
+	check("past: the older button is on the same line, at its end, and off", older ~= nil and last ~= nil and (last.c or {})[#(last.c or {})] == older and Fake.act(older :: Fake.Node) == "older=/work/ledger-app" and not Fake.has_class(older :: Fake.Node, "is-on"))
+	check("past: no older lines while the button is off", Fake.by_key(ledger, "o1") == nil)
+	local papyrus = Fake.path(past_root, box_path(past_root, i_papyrus)) :: Fake.Node
+	local only = Fake.by_key(papyrus, "past")
+	check("past: one past session, no older button", only ~= nil and Fake.by_key(only :: Fake.Node, "older") == nil and state_of(only :: Fake.Node) == "10m")
+	local radar = Fake.path(past_root, box_path(past_root, i_radar)) :: Fake.Node
+	check("past: a card whose directory has no past session has no last line", Fake.by_key(radar, "past") == nil)
+	check("past: a directory no card shows draws nothing", string.find(Fake.text(past_root), "Not shown", 1, true) == nil)
+	local unknown_box = Fake.find(past_root, function(n)
+		return Fake.has_class(n, "is-unknown")
+	end)
+	check("past: the unknown project has none", unknown_box ~= nil and Fake.by_key(unknown_box :: Fake.Node, "past") == nil)
+	check("past: no past sessions at all, no last line anywhere", #Fake.by_class(sample_root, "ar-ppast") == 0)
+
+	-- The older button on: the older sessions under the last line, each resumable.
+	local open_ctx = past_ctx()
+	open_ctx.ui.older = { ["/work/ledger-app"] = true }
+	local open_root = tree(open_ctx)
+	local open_box = Fake.path(open_root, box_path(open_root, i_ledger)) :: Fake.Node
+	local okids = open_box.c or {}
+	local o1, o2 = okids[#okids - 1], okids[#okids]
+	check("older: the older sessions follow the last line, newest first", o1 ~= nil and o2 ~= nil and o1.p.key == "o1" and o2.p.key == "o2" and okids[#okids - 2].p.key == "past")
+	check("older: each resumes its own session", Fake.act(o1) == "resume=/s/-work-ledger-app/2.jsonl" and Fake.act(o2) == "resume=/s/-work-ledger-app/1.jsonl" and state_of(o2) == "9d")
+	check("older: their lines have no button and no icon, only the slot", Fake.by_key(o1, "older") == nil and Fake.has_class(o1, "is-older") and #Fake.by_class(o1, "ar-picon") == 1 and Fake.find(o1, function(n)
+		return n.k == "icon"
+	end) == nil)
+	check("older: the button is on", Fake.has_class(Fake.by_key(open_box, "older") :: Fake.Node, "is-on"))
+	check("older: their paths, for the reveal", Fake.path(open_root, C.path_older(col_of(open_root, i_ledger), i_ledger, 2)) == o2 and Fake.path(open_root, C.path_past(col_of(open_root, i_ledger), i_ledger)) == okids[#okids - 2])
+
+	-- j/k: each card's agents, then its past lines on screen.
+	local order = Projects.order(open_ctx)
+	local files: { string } = {}
+	local after_agents = true
+	local box_now = 0
+	for _, entry in order do
+		if entry.box ~= box_now then
+			box_now, after_agents = entry.box, false
+		end
+		if entry.file ~= nil then
+			table.insert(files, entry.file)
+			after_agents = true
+		elseif after_agents then
+			files = { "an agent after a past line" }
+			break
+		end
+	end
+	check("order: a card's past lines come after its agents, the older ones too while on", table.concat(files, ",") == "/s/-work-ledger-app/3.jsonl,/s/-work-ledger-app/2.jsonl,/s/-work-ledger-app/1.jsonl,/s/-work-papyrus/1.jsonl" or table.concat(files, ",") == "/s/-work-papyrus/1.jsonl,/s/-work-ledger-app/3.jsonl,/s/-work-ledger-app/2.jsonl,/s/-work-ledger-app/1.jsonl", table.concat(files, ","))
+	local closed = Projects.order(past_ctx())
+	local closed_files = 0
+	for _, entry in closed do
+		if entry.file ~= nil then
+			closed_files += 1
+			check("order: a past line's entry has its path and no pane", entry.pane == nil and Fake.path(past_root, entry.path) ~= nil)
+		end
+	end
+	check("order: with the button off, only the last lines", closed_files == 2)
+
+	-- The cursor on a past line marks it, and only it.
+	local cursor_ctx = past_ctx()
+	cursor_ctx.ui.cursor_file = "/s/-work-ledger-app/3.jsonl"
+	local cursor_root = tree(cursor_ctx)
+	local marked = Fake.by_class(cursor_root, "is-cursor")
+	check("cursor: ui.cursor_file marks the past line", #marked == 1 and marked[1].p.key == "past")
+	local Dock = require("../lib/v_dock")
+	local summary = Fake.text(Fake.by_key(Dock.render(cursor_ctx) :: Fake.Node, "summary") :: Fake.Node)
+	check("dock: the past session under the cursor, and how long ago", string.find(summary, "LEDGER: Split the import job", 1, true) ~= nil and string.find(summary, "3h ago", 1, true) ~= nil, summary)
+
+	-- A session being resumed: a line with a spinner at the top of its card's
+	-- lines, until its agent is listed (lib/past.luau keeps it off the last line).
+	local resuming = past_ctx()
+	resuming.ui.resumes = {
+		["/s/-work-ledger-app/9.jsonl"] = { file = "/s/-work-ledger-app/9.jsonl", cwd = "/work/ledger-app", title = "LEDGER: Resume me", id = "1.g.1", at = NOW },
+	}
+	local res_root = tree(resuming)
+	local res_box = Fake.path(res_root, box_path(res_root, i_ledger)) :: Fake.Node
+	local first_line = (res_box.c or {})[2]
+	check("resume: a resuming line right after the header, with its title and `resuming`", first_line ~= nil and first_line.p.key == "r1" and Fake.has_class(first_line, "ar-pres") and Fake.text(first_line):find("LEDGER: Resume me", 1, true) ~= nil and state_of(first_line) == "resuming")
+	check("resume: it has Tern's spinner and no act", first_line ~= nil and Fake.find(first_line, function(n)
+		return n.k == "spinner"
+	end) ~= nil and Fake.act(first_line) == nil)
+	check("resume: another card has no resuming line", Fake.by_key(Fake.path(res_root, box_path(res_root, i_papyrus)) :: Fake.Node, "r1") == nil)
+end
+
 -- Acts and labels over the whole tree.
 do
 	local ACTS: { [string]: boolean } = {}
 	for _, name in {
 		"card", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel",
+		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel", "resume", "older",
 	} do
 		ACTS[name] = true
 	end
 	local bad: { string } = {}
 	local seen = 0
-	for _, root in { sample_root, many_root } do
+	for _, root in { sample_root, many_root, past_root } do
 		Fake.walk(root, function(node)
 			local act = Fake.act(node)
 			if act ~= nil then
@@ -505,7 +630,7 @@ do
 			table.insert(upper, text)
 		end
 	end
-	for _, root in { sample_root, many_root } do
+	for _, root in { sample_root, many_root, past_root } do
 		for i = 1, box_count(root) do
 			local box = Fake.path(root, box_path(root, i))
 			for _, class in classes do

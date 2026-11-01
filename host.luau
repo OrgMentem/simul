@@ -20,6 +20,11 @@
 --    question, the finished turn) go to `tern.kv` (`turns_v2`). A finished turn
 --    gets its reason from `tools/judge.sh`, else from phrase rules
 --    (`lib/reasons.luau`).
+-- 5. Past sessions. For the project directories the rosters show, the omp
+--    sessions of each directory's folder that no pane writes, newest first
+--    (`lib/past.luau`): the last line of each project card and its older ones.
+--    Kept in memory for the roster (it shares this VM) and in `tern.kv`
+--    (`past`), so a reload shows them at once.
 --
 -- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
 -- the session file an omp agent writes (`omp_session_file`). That is the exact
@@ -39,7 +44,9 @@
 -- here runs in a window.
 --
 -- Turn facts add one `sh` per changed transcript (2 s at most), one at a time,
--- and one judge call per finished turn.
+-- and one judge call per finished turn. Past sessions add one `sh` when the
+-- directories or the panes' session files change, and once a minute; it runs
+-- `stat` and `head` on at most LIMIT.past files per directory.
 
 -- The roster block draws what a window lists, on every platform.
 require("./roster")
@@ -56,6 +63,7 @@ local Contracts = require("./lib/contracts")
 local Reasons = require("./lib/reasons")
 local Transcript = require("./lib/transcript")
 local cache = require("./cache")
+local Past = require("./lib/past")
 local publish = require("./publish")
 local radar = require("./radar")
 
@@ -1282,6 +1290,108 @@ local function check_versions()
 	end
 end
 
+-- Past sessions -----------------------------------------------------------------------------
+
+local PAST_TIMEOUT_MS = 10000
+local past_busy = false
+local past_at = -math.huge
+-- The directories and live files of the last look, to notice a change.
+local past_seen = ""
+
+-- A reload starts from the last look stored, not from blank lines.
+if not fixture.enabled then
+	local ok, raw = pcall(tern.kv.get, Past.KEY)
+	if ok then
+		Past.set(Past.read(raw))
+	end
+end
+
+-- Keeps what a look found, and stores it when it changed (`Past.set` compares).
+local function publish_past(by_dir: { [string]: { Contracts.PastSession } })
+	if Past.set(by_dir) then
+		local value = Past.value(by_dir, os.time(), function(v: any): number
+			return #tern.json.encode(v)
+		end)
+		pcall(tern.kv.set, Past.KEY, value)
+	end
+end
+
+-- Looks at the past sessions of the directories the rosters show
+-- (`Past.wanted`): one `sh` (`Past.SCRIPT`) when the directories or the session
+-- files the panes write change, else every TIME.past_s. A file a pane writes (as
+-- `tern inspect` names it, or as the newest of its directory) is live and left
+-- out, so this waits for the first inspect: before it, any file could be live.
+-- With no roster open there is nothing to look at, and the last look stays.
+local function run_past(now: number)
+	if past_busy or not inspected then
+		return
+	end
+	local dirs = Past.wanted()
+	if #dirs == 0 then
+		return
+	end
+	local folders: { string } = {}
+	local cwd_of: { [string]: string } = {}
+	for _, cwd in dirs do
+		local folder = folder_of(cwd)
+		if folder ~= nil and cwd_of[folder] == nil then
+			cwd_of[folder] = cwd
+			table.insert(folders, folder)
+		end
+	end
+	local live: { string } = {}
+	for pane, path in exact do
+		if listed[pane] then
+			table.insert(live, path)
+		end
+	end
+	for pane, link in links do
+		if listed[pane] and link.path ~= nil and link.via ~= "exact" then
+			table.insert(live, link.path)
+		end
+	end
+	table.sort(live)
+	local key = table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
+	if key == past_seen and now - past_at < Contracts.TIME.past_s then
+		return
+	end
+	past_seen, past_at = key, now
+	if #folders == 0 then
+		publish_past({})
+		return
+	end
+	past_busy = true
+	local started, err = pcall(function()
+		tern.process.run(Past.argv(folders), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			past_busy = false
+			if result.status ~= 0 then
+				warn_once("past", "listing past sessions failed", result.status, result.stderr)
+				return
+			end
+			local ok, failure = pcall(function()
+				local by_dir: { [string]: { Contracts.PastSession } } = {}
+				for folder, sessions in Past.parse(result.stdout, tern.json.decode) do
+					local cwd = cwd_of[folder]
+					if cwd ~= nil and #sessions > 0 then
+						by_dir[cwd] = sessions
+					end
+				end
+				publish_past(by_dir)
+				-- A session being resumed that this look left out as running is
+				-- out of every later look too: its claim ends.
+				Past.running(live)
+			end)
+			if not ok then
+				warn_once("past-read", "cannot read the past sessions", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		past_busy = false
+		warn_once("past-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
 -- Whether a decoded `tern inspect` answer lists a window.
 local function has_window(info: any): boolean
 	if type(info) ~= "table" or type(info.clients) ~= "table" then
@@ -1394,6 +1504,11 @@ local function step()
 		watch_export(now)
 	end
 	check_versions()
+	local ok, failure = pcall(run_past, now)
+	if not ok then
+		past_busy = false
+		warn_once("past-step", "cannot look at the past sessions", tostring(failure))
+	end
 end
 
 local function tick()
@@ -1412,6 +1527,13 @@ if fixture.enabled then
 		local ok, err = pcall(fixture_step)
 		if not ok then
 			warn_once("fixture-step", "tick failed", tostring(err))
+		end
+		-- The fixture's past sessions stand in for the look (no real folder is read).
+		local ok_past, err_past = pcall(function()
+			Past.set(fixture.past(os.time()))
+		end)
+		if not ok_past then
+			warn_once("fixture-past", "cannot set the past sessions", tostring(err_past))
 		end
 	end
 	tern.timer(0, fixture_tick)

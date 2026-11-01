@@ -1,12 +1,13 @@
 --!strict
 -- The dock (CSS in sheets.css): only the keys valid for the current focus (the
 -- `when` of each lib/keys.luau row, decided by lib/route.luau), and a summary
--- of the selected agent with its cache deadline. `send` shows only while the
--- selected agent's draft has text. Settings never appears here: the header
--- holds it. A row with an act is a click target; a row without one is a cursor
--- hint. A touch screen (520 px wide or less, or 500 px high or less) has no
--- dock: each verb is on the card or the sheet, and the bar shows only while a
--- notice lasts (`has-notice`).
+-- of the selected agent with its cache deadline, or of the past session under
+-- the projects cursor with how long ago it was last written. `send` shows
+-- only while the selected agent's draft has text. Settings never appears here:
+-- the header holds it. A row with an act is a click target; a row without one
+-- is a cursor hint. A touch screen (520 px wide or less, or 500 px high or
+-- less) has no dock: each verb is on the card or the sheet, and the bar shows
+-- only while a notice lasts (`has-notice`).
 
 local C = require("./contracts")
 local Keys = require("./keys")
@@ -59,12 +60,37 @@ local function live_notice(ctx: C.ViewCtx): string?
 	return nil
 end
 
+-- The past session under the projects cursor (`ui.cursor_file`), or nil.
+local function past_selected(ctx: C.ViewCtx): C.PastSession?
+	local file = ctx.ui.cursor_file
+	if ctx.ui.view ~= "projects" or file == nil then
+		return nil
+	end
+	for _, sessions in ctx.past or {} do
+		for _, session in sessions do
+			if session.file == file then
+				return session
+			end
+		end
+	end
+	return nil
+end
+
 local function summary(ctx: C.ViewCtx, agent: C.Agent?, notice: string?): any
 	if notice ~= nil then
 		return U.div("ar-dock-summary is-notice", { U.text("ar-dock-notice", notice) }, "summary")
 	end
 	if ctx.list == nil then
 		return U.div("ar-dock-summary", { U.text("ar-faint", "loading agents…") }, "summary")
+	end
+	local past = if agent == nil then past_selected(ctx) else nil
+	if past ~= nil then
+		local age = Model.age(math.max(ctx.now - past.at, 0))
+		return U.div("ar-dock-summary", {
+			U.text("ar-dock-title", past.title),
+			U.text("ar-faint ar-dock-sep", "·"),
+			U.text("ar-dock-cache", if age == "now" then "now" else age .. " ago"),
+		}, "summary")
 	end
 	if agent == nil then
 		return U.div("ar-dock-summary", { U.text("ar-faint", if #ctx.list.agents == 0 then "no agents run" else "no card selected") }, "summary")
@@ -99,7 +125,7 @@ end
 -- The hints that stay when the row is narrow; every other hint is `is-low` and
 -- CSS hides it at 1100 px or less.
 local HIGH: { [string]: boolean } = {
-	send = true, jump = true, reply = true, dismiss = true, unpark = true, ["leave-editor"] = true,
+	send = true, jump = true, resume = true, reply = true, dismiss = true, unpark = true, ["leave-editor"] = true,
 	["sheet-confirm"] = true, ["sheet-cancel"] = true, ["sheet-change"] = true, ["close-card"] = true,
 	["sheet-keys"] = true, -- the header has no keys icon: `?` stays in the dock
 }

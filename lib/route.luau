@@ -67,6 +67,8 @@ export type State = {
 	parked: boolean,
 	outdated: boolean, -- some agent runs an older omp
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
+	past: boolean, -- the projects cursor is on a past session's line
+	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
 }
 
 local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true }
@@ -114,6 +116,34 @@ end
 
 function Route.selected(ctx: C.ViewCtx): C.Agent?
 	return find(ctx.list, Route.selected_pane(ctx.ui))
+end
+
+-- The directory of the project card that holds the projects cursor: the card
+-- of its past session's line, or of its agent's line. nil outside a card.
+function Route.cursor_cwd(ctx: C.ViewCtx): string?
+	local file = ctx.ui.cursor_file
+	if file ~= nil then
+		for cwd, sessions in ctx.past or {} do
+			for _, session in sessions do
+				if session.file == file then
+					return cwd
+				end
+			end
+		end
+		return nil
+	end
+	local agent = find(ctx.list, ctx.ui.cursor.projects)
+	if agent == nil or ctx.list == nil then
+		return nil
+	end
+	for _, project in Model.projects(ctx.list, ctx.now) do
+		for _, member in project.agents do
+			if member.pane == agent.pane then
+				return project.cwd
+			end
+		end
+	end
+	return nil
 end
 
 -- What the block saw of an agent; the window checks it again right before it acts.
@@ -193,6 +223,9 @@ function Route.state(ctx: C.ViewCtx): State
 	-- While an editor has the focus, its draft is the one that counts.
 	local focus = if editing then edited else verbs
 	local draft = if new ~= nil then new.draft elseif focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
+	local projects = ui.view == "projects"
+	local cwd = if projects then Route.cursor_cwd(ctx) else nil
+	local sessions = if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil
 	return {
 		view = ui.view,
 		sheet = if sheet ~= nil then sheet.kind else nil,
@@ -208,6 +241,8 @@ function Route.state(ctx: C.ViewCtx): State
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
 		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not (new ~= nil and new.queued),
+		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
+		older = sessions ~= nil and #sessions > 1,
 	}
 end
 
@@ -235,6 +270,10 @@ function Route.holds(state: State, when: string?): boolean
 		return state.parked
 	elseif when == "outdated" then
 		return state.outdated
+	elseif when == "past" then
+		return state.past
+	elseif when == "older" then
+		return state.older
 	end
 	local kind = string.match(when, "^sheet:(.+)$")
 	if kind == nil or state.sheet == nil then
@@ -452,11 +491,14 @@ local function view_key(state: State, key: any): Command?
 	elseif k == "k" or name == "up" then
 		return { act = "step-card", n = -1 }
 	elseif name == "enter" then
-		act = "jump"
+		-- On a past session's line ⏎ resumes it; on an agent's it jumps.
+		act = if state.past then "resume" else "jump"
 	elseif k == "n" then
 		-- A new agent: in the projects view the plus of the cursor's project card,
 		-- elsewhere the new-agent sheet.
 		act = if state.view == "projects" then "new-here" else "sheet-new"
+	elseif state.view == "projects" and k == "o" then
+		act = "older"
 	elseif state.view == "agents" and (k == "h" or name == "left") then
 		return { act = "step-lane", n = -1 }
 	elseif state.view == "agents" and (k == "l" or name == "right") then

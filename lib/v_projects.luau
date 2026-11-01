@@ -14,13 +14,24 @@
 -- `+ new` button: each line says its own state. The unknown project has no
 -- directory, so no plus and no mark. No folding.
 --
+-- The last line is the project's last closed session (0.22.0; the user: "the last
+-- line of each card show the last closed session (via omp session history?) and
+-- a button (same line) to open older sessions"): the newest omp session of the
+-- project's directory that no pane writes (ctx.past, lib/past.luau), with its
+-- age and the `older` button, which shows the older ones under it. A tap on
+-- either kind of line resumes that session (`resume=<file>`); a session being
+-- resumed is a line with a spinner at the top of the lines until its agent is
+-- listed.
+--
 -- Node keys: `projects` > `c<k>` (a column, Projects.COLUMNS of them) > `p<i>`
 -- (one per Model.projects entry) > `head` and then `new` (the line of an
--- agent being started: lamp, `editor`, `send`) and `a<pane>`
--- (Contracts.path_project_agent). A tap on a line (act `card=<pane>`) opens
--- the agent's full card in place of the line, under the same key
--- (Card.render); the view stays. A tap on the open card jumps. Needs-you
--- agents come first among the lines, as in the agents view's lanes.
+-- agent being started: lamp, `editor`, `send`), `r<n>` (a session being
+-- resumed), `a<pane>` (Contracts.path_project_agent), `past` (with its
+-- `older` button) and `o<n>` (Contracts.path_past, path_older). A tap on an
+-- agent's line (act `card=<pane>`) opens the agent's full card in place of the
+-- line, under the same key (Card.render); the view stays. A tap on the open
+-- card jumps. Needs-you agents come first among the lines, as in the agents
+-- view's lanes.
 
 local C = require("./contracts")
 local Card = require("./v_card")
@@ -45,6 +56,53 @@ type Box = { index: number, project: Model.Project, rows: { C.Agent }, col: numb
 Projects.COLUMNS = 3
 local HEIGHT = { head = 41, line = 28, new = 35, open = 330, gap = 14 }
 
+-- The past sessions a card shows: its directory's, newest first; none for the
+-- unknown project.
+local function past_of(project: Model.Project, ctx: C.ViewCtx): { C.PastSession }
+	local cwd = project.cwd
+	if cwd == nil or ctx.past == nil then
+		return {}
+	end
+	return ctx.past[cwd] or {}
+end
+
+-- Whether a card shows its older sessions (its `older` button is on).
+local function older_open(project: Model.Project, ctx: C.ViewCtx): boolean
+	local older = ctx.ui.older
+	return project.cwd ~= nil and older ~= nil and older[project.cwd] == true
+end
+
+-- The sessions being resumed in a project's directory, oldest first.
+local function resumes_of(project: Model.Project, ctx: C.ViewCtx): { C.Resume }
+	local out: { C.Resume } = {}
+	local cwd = project.cwd
+	if cwd == nil or ctx.ui.resumes == nil then
+		return out
+	end
+	for _, resume in ctx.ui.resumes do
+		if resume.cwd == cwd then
+			table.insert(out, resume)
+		end
+	end
+	table.sort(out, function(a: C.Resume, b: C.Resume): boolean
+		if a.at ~= b.at then
+			return a.at < b.at
+		end
+		return a.file < b.file
+	end)
+	return out
+end
+
+-- How many past-session lines a card shows: the last one, and the older ones
+-- while its button is on.
+local function past_count(project: Model.Project, ctx: C.ViewCtx): number
+	local sessions = past_of(project, ctx)
+	if #sessions == 0 then
+		return 0
+	end
+	return if older_open(project, ctx) then #sessions else 1
+end
+
 local function height_of(box: Box, ctx: C.ViewCtx): number
 	local h = HEIGHT.head + HEIGHT.gap
 	local cwd = box.project.cwd
@@ -54,6 +112,7 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	for _, agent in box.rows do
 		h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
 	end
+	h += (#resumes_of(box.project, ctx) + past_count(box.project, ctx)) * HEIGHT.line
 	return h
 end
 
@@ -302,6 +361,56 @@ local function new_line(start: C.Start, ctx: C.ViewCtx): any
 	return U.div(if editing then "ar-pnew is-active" else "ar-pnew", kids, "new")
 end
 
+-- Past sessions -----------------------------------------------------------------------
+
+-- The line of a session being resumed: Tern's spinner, its title and
+-- `resuming`, until its agent is listed (then the agent's own line takes over).
+local function resume_line(resume: C.Resume, key: string): any
+	return U.div("ar-pres", {
+		U.node("spinner", { style = "braille", tone = "accent" }),
+		U.text("ar-ptitle", resume.title),
+		U.text("ar-pstate", "resuming"),
+	}, key)
+end
+
+-- The `older` button at the end of the last line: shows or hides the older
+-- sessions under it.
+local function older_button(cwd: string, open: boolean): any
+	return U.el("button", {
+		key = "older",
+		class = if open then "ar-pold is-on" else "ar-pold",
+		text = "older",
+		title = if open then "hide the older sessions" else "show the older sessions",
+		actions = { click = "older=" .. cwd },
+	})
+end
+
+-- A past session's line: the history icon on the last one (a session, not an
+-- agent: no lamp) and a slot as wide on the older ones, the title, how long
+-- ago the session was last written and, on the last line, the `older` button
+-- when there are older sessions. A tap resumes the session.
+local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx, button: any?): any
+	local last = key == "past"
+	local class = if last then "ar-prow ar-ppast" else "ar-prow ar-ppast is-older"
+	if ctx.ui.cursor_file == session.file then
+		class ..= " is-cursor"
+	end
+	local kids: { any } = {
+		U.el("span", { class = "ar-picon" }, if last then { U.icon("history") } else nil),
+		U.text("ar-ptitle", session.title),
+		U.text("ar-pstate", Model.age(math.max(ctx.now - session.at, 0))),
+	}
+	if button ~= nil then
+		table.insert(kids, button)
+	end
+	return U.el("button", {
+		key = key,
+		class = class,
+		title = "resume this session",
+		actions = { click = "resume=" .. session.file },
+	}, kids)
+end
+
 -- A project card: the plain band of a card header and the plain line. Its
 -- class names its colour (`is-c<n>`, for the mark's tile) and its order
 -- (`ar-ord-<i>`, for the narrow layout where the columns dissolve).
@@ -318,6 +427,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	if start ~= nil then
 		table.insert(children, new_line(start, ctx))
 	end
+	for n, resume in resumes_of(project, ctx) do
+		table.insert(children, resume_line(resume, "r" .. tostring(n)))
+	end
 	for _, agent in box.rows do
 		-- The agent being started has its line above until the message is sent.
 		if start == nil or agent.pane ~= start.pane then
@@ -325,6 +437,17 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 				table.insert(children, Card.render(ctx, agent))
 			else
 				table.insert(children, row(agent, ctx))
+			end
+		end
+	end
+	local sessions = past_of(project, ctx)
+	local cwd = project.cwd
+	if #sessions > 0 and cwd ~= nil then
+		local open = older_open(project, ctx)
+		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil))
+		if open then
+			for i = 2, #sessions do
+				table.insert(children, session_line(sessions[i], "o" .. tostring(i - 1), ctx, nil))
 			end
 		end
 	end
@@ -371,13 +494,22 @@ function Projects.render(ctx: C.ViewCtx): any
 	return U.div("ar-projects", children, "projects")
 end
 
--- The panes in reading order (each box's lines) for j/k, with the node path of
--- each, so roster.luau can reveal the cursor.
-function Projects.order(ctx: C.ViewCtx): { { pane: number, path: string, box: number } }
-	local out: { { pane: number, path: string, box: number } } = {}
+-- A line j/k can move to: an agent's (`pane`) or a past session's (`file`),
+-- with its node path, so roster.luau can reveal the cursor, and its card.
+export type Entry = { pane: number?, file: string?, path: string, box: number }
+
+-- The lines in reading order: each card's agents, then its past sessions on
+-- screen (the last one, and the older ones while its button is on).
+function Projects.order(ctx: C.ViewCtx): { Entry }
+	local out: { Entry } = {}
 	for _, box in layout(ctx) do
 		for _, agent in box.rows do
 			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.col, box.index, agent.pane), box = box.index })
+		end
+		local sessions = past_of(box.project, ctx)
+		for i = 1, past_count(box.project, ctx) do
+			local path = if i == 1 then C.path_past(box.col, box.index) else C.path_older(box.col, box.index, i - 1)
+			table.insert(out, { file = sessions[i].file, path = path, box = box.index })
 		end
 	end
 	return out

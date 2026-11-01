@@ -2,11 +2,13 @@
 # Captures the roster from the synthetic fixture in one disposable /tmp
 # sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
 # and 874 x 402 (a phone on its side; dark). The projects view is one card per
-# project; the last steps open a line in place and start a stub agent with the
-# plus (projects-open, projects-new-agent and the phone-projects-* shots). The header is one row (view tabs
-# and the settings icon); the phone's lane tabs are its second row, and in the
-# 874 x 402 shots they sit in the one row. The names are the ones README.md
-# references under docs/.
+# project, its last line the project's last closed session; projects-older
+# shows a card's older sessions, and the last steps open a line in place, start
+# a stub agent with the plus and resume a past session (projects-open,
+# projects-new-agent, projects-resuming and the phone-projects-* shots). The
+# header is one row (view tabs and the settings icon); the phone's lane tabs are
+# its second row, and in the 874 x 402 shots they sit in the one row. The names
+# are the ones README.md references under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
 set -euo pipefail
@@ -37,6 +39,10 @@ t key 1
 shot agents-wide-dark
 t key 2
 shot projects-wide-dark
+# The older button of the first card's last line: its older sessions under it.
+t click '.ar-pold'
+shot projects-older
+t click '.ar-pold'
 t theme light
 shot projects-wide-light
 t key 1
@@ -168,7 +174,7 @@ t key tab
 t type 'yes, go ahead with the first path'
 shot reply-draft
 
-# --- Projects: a line opened in place, and a new agent's line (the plus) ---------
+# --- Projects: a line opened in place, a new agent's line (the plus), a resume --
 # These start a stub agent in the fixture (no real omp), so they come last.
 t key escape
 t key 2
@@ -185,6 +191,15 @@ shot projects-new-agent
 # the line becomes the agent's normal line.
 t key cmd+enter
 sleep 2
+# A tap on a past session's line resumes it: a line with a spinner and
+# `resuming` at the top of the card until the stub agent is listed (the fixture
+# lists it 5 s later), so this one is shot at once.
+t click '.ar-ppast'
+sleep 0.8
+t shot "$OUT/projects-resuming.png"
+sleep 0.3
+t shot "$OUT/projects-resuming.png"
+sleep 6
 t size 390 844
 t key 2
 t click '.ar-prow'

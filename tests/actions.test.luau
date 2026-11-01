@@ -129,8 +129,8 @@ local function make_verbs(world)
 			end
 			return world.start_pane, nil
 		end,
-		open = function(_cx, cwd)
-			log("open", nil, { cwd = cwd })
+		open = function(_cx, cwd, file)
+			log("open", nil, { cwd = cwd, file = file })
 			if world.open_error ~= nil then
 				return nil, world.open_error
 			end
@@ -645,7 +645,7 @@ do
 	local acks = cycle(box({ rec("900.b1.1", "spawn", { payload = { cwd = CWD } }) }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	check("spawn: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
-	check("spawn: opens omp in the directory, with no start call", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and count(world, "start") == 0)
+	check("spawn: opens omp in the directory, with no start call", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == nil and count(world, "start") == 0)
 	check("spawn: moved into the project's session, as the sheet's start is", count(world, "move") == 1 and last_call(world, "move").session == 60)
 	check("spawn: no toast when it works", #toasts == 0)
 
@@ -656,6 +656,49 @@ do
 	acks = cycle(box({ rec("900.b1.3", "spawn", { payload = { cwd = CWD } }) }), acks, ctx)
 	check("spawn: a failing open gives failed and one error toast with the cause", ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Agent Radar could not start an agent" and toasts[1].detail == "no such directory")
 	check("spawn: a failed open moves nothing", count(world, "move") == 1)
+end
+
+-- Resume (a project card's past session): omp on that session in a new tab of the
+-- project's directory, moved as the plus's agent is; a failure is one toast.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	ctx.project_sessions = { [CWD] = 60 }
+	local toasts = {}
+	ctx.toast = function(_cx, text, detail)
+		table.insert(toasts, { text = text, detail = detail })
+	end
+	local FILE = "/s/-work-ledger/2026-10-01T00-00-00-000Z_a b.jsonl"
+	local acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), nil, ctx)
+	local ack = ack_of(acks, "900.b1.1")
+	check("resume: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
+	check("resume: opens omp on that session file, in the directory", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == FILE and count(world, "start") == 0)
+	check("resume: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").session == 60)
+	check("resume: no toast when it works", #toasts == 0)
+	acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)
+	check("resume: the same record never opens twice", count(world, "open") == 1)
+
+	for i, payload in {
+		{ cwd = CWD },
+		{ file = FILE },
+		{ cwd = CWD, file = "relative.jsonl" },
+		{ cwd = CWD, file = "/s/notes.txt" },
+		{ cwd = CWD, file = "/s/a\nrm -rf x.jsonl" },
+		{ cwd = "", file = FILE },
+	} do
+		local id = "900.b1." .. tostring(10 + i)
+		acks = cycle(box({ rec(id, "resume", { payload = payload }) }), acks, ctx)
+		check("resume: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(acks, id).status == "failed" and count(world, "open") == 1 and #toasts == 0, show(ack_of(acks, id)))
+	end
+
+	world.open_error = "no such directory"
+	acks = cycle(box({ rec("900.b1.3", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)
+	check(
+		"resume: a failing open gives failed and one error toast with the cause",
+		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Agent Radar could not resume a session" and toasts[1].detail == "no such directory"
+	)
+	check("resume: a failed open moves nothing", count(world, "move") == 1)
 end
 
 -- Full text: the last assistant message, cut at the limit.

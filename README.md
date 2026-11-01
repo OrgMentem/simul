@@ -264,6 +264,37 @@ one SketchyBar item.
   view `n` still opens the new agent sheet (which also opens when nothing
   gives `n` a project).
 
+  **Past sessions** (0.22.0; the user: "the last line of each card show the last
+  closed session (via omp session history?) and a button (same line) to open
+  older sessions"). A card's last line is the project's last closed session:
+  the newest omp session of the project's directory that no pane writes now,
+  from the same folder omp's own picker (`omp --resume`) lists. It shows the
+  history icon where a lamp would be, the session's title in the second text
+  colour, and how long ago the session was last written (`3h`). The title is
+  the one omp's picker shows: the session's title, else the first line of its
+  first message; a session with neither never had a turn and is left out. At
+  the end of the line, the **older** button shows the older sessions under it,
+  one line each, newest first, nine at most (`LIMIT.past`); the button stays
+  marked while they show, and a second tap hides them. A card whose directory
+  has one past session has no button; one with none has no last line, and the
+  `unknown project` card never has one.
+
+  A tap on the last line, or on an older one, **resumes** that session: Agent
+  Radar runs `omp --resume <file>` in a new tab of the session you are in, without
+  moving your focus, then moves into the project's session, as the plus's agent
+  does. At the same moment the session leaves the lines and the card gets a
+  line at the top with a spinner, its title and `resuming`, until Tern lists
+  the agent; then the agent has its own line, and the last line shows the
+  session before it. If omp cannot be opened, one error toast (`Agent Radar
+  could not resume a session`, with the cause) and the session is back on its
+  line; if no agent shows up within 30 s, the dock says `the session did not
+  resume` and the session is back too. When you close a resumed agent again,
+  its session is the last line again within a few seconds. `j` and `k` move
+  over the past lines as well (after each card's agents), `⏎` on one resumes
+  it, and `o` shows or hides the older sessions of the cursor's card; with the
+  cursor on a past line the dock names the session and how long ago it was
+  written.
+
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
   the glyph ⇄): it leaves the queue and shows in the working lane while the
@@ -458,9 +489,11 @@ what a click does. An uppercase letter means Shift plus that letter.
 | agents | `j` `k` | card (also ↑ ↓) |
 | agents | `⏎` | jump to the agent |
 | agents | `n` | new agent |
-| projects | `j` `k` | agent (also ↑ ↓) |
+| projects | `j` `k` | line (also ↑ ↓) |
 | projects | `⏎` | jump to the agent |
+| projects | `⏎` | resume the session (on a past session's line) |
 | projects | `n` | new agent in this project (the plus of the cursor's project card) |
+| projects | `o` | older sessions of this project (the card's `older` button) |
 | open card, both views | `⇥` | reply |
 | open card, both views | `⌥1–4` | send a quick reply |
 | open card, both views | `x` | dismiss |
@@ -676,7 +709,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.21.0 Agent Radar … ready`.
+   `agent-radar 0.22.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -808,6 +841,21 @@ the omp ones among them (`parked`: the pane's id, title, directory and session
 file), for the roster's fleet lane. Tails are applied for at most 20 ms per
 read: right after a load every tail is new, and the host half's own Lua gets
 only 2 s per call before Tern pauses the hook.
+
+**Past sessions.** The roster tells the host half which project directories its
+cards show; the host half shares the roster's VM, so this goes through memory
+(`lib/past.luau`). For each directory with an omp folder (`cache.slugs`), one
+`sh` lists the folder newest first by modification time, skips the session
+files the panes write (each pane's file from `tern inspect`, and a directory
+match's newest transcript), and prints the first 4 KB of the next ten: omp
+keeps a session's title in its first line, and its picker reads as many bytes.
+It runs when the directories or the panes' session files change, and once a
+minute; on the user's ten project folders (up to 408 sessions each) it took
+0.78 s and printed 360 KB, which the host half reads in a few milliseconds. The
+sessions go to the roster through memory and to `tern.kv` (`past`, at most
+48 KiB), so a load shows the last look at once. Nothing is looked at while no
+roster is open. A session being resumed is claimed in memory: no card shows it
+until a look leaves it out as running, or for a minute at most.
 
 **A load keeps what the last run stored.** The host half loads again when a
 linked plugin changes on disk and when Tern reloads its settings (seen
@@ -1028,6 +1076,16 @@ every card itself, not with Tern's `agent` widget.
   [Which transcript](#the-prompt-cache) for the failure cases: an agent without
   Tern's session link that shares its directory is `unknown`; an omp outside Tern
   can fool the directory match; the host half reads only the local machine.
+- **Past sessions** are the files of omp's own folder for the project's
+  directory, as `omp --resume` lists them: sessions started in a subfolder of
+  the project, or in a worktree, are in other folders and do not show. A
+  session that an omp outside Tern still writes counts as closed, because only
+  Tern's panes say which file they write; resuming it gives a second omp on it,
+  and omp then moves the second one's turns to a new session file. A card shows
+  only while its project has an agent, so the last agent's close also takes the
+  project's past sessions off the view. The time on a line is when the session
+  was last written, which can be some minutes before it was closed. Resuming
+  on the phone opens the session on the Mac, as the plus does.
 - The host half has not been run on Linux (its `stat` and `tern` lookup have a
   Linux branch). It does not run on Windows.
 - `title`, `session`, `focused`, `alert` and `program` in `cx.agents:list()`
@@ -1134,13 +1192,15 @@ brew install luau
 bash tests/run.sh
 ```
 
-`tests/run.sh` runs 17 suites: every `tests/*.test.luau` with `luau` and every
+`tests/run.sh` runs 20 suites: every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
 the progress and transcript readers, the judge's parser and `tools/judge.sh`
 (with stubbed `omp`, `security` and `curl`), the editor and the reply states,
 the window half's actions (with a fake agents API), both views (with a fake
-`tern.ui` that records nodes), the queue logic in `radar.luau`, and the cache
-tones through Luau and through the bar script's `jq`.
+`tern.ui` that records nodes), the queue logic in `radar.luau`, the past
+sessions' reader and its `sh` script (on session folders in a temporary
+directory), and the cache tones through Luau and through the bar script's
+`jq`.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -1154,10 +1214,11 @@ Enter in its terminal to close it. `prototype/run sync` reloads edits, and
 The scripts use `~/@dev/tern-plugins/tools/tern-sandbox`. Its configuration,
 daemon and plugin copy live under `/tmp/tern-sandbox/agent-radar/`. The fixture
 (`prototype/fixture.luau`) requires both `AGENT_RADAR_FIXTURE=1` and that
-isolated configuration path. It supplies synthetic agents to the normal
-renderer and stubs every verb: a reply, interrupt, close, start or restart
-only changes the fixture, never a real agent. It never launches real omp or
-writes the export.
+isolated configuration path. It supplies synthetic agents and past sessions
+(titles and ages behind paths nothing opens) to the normal renderer and stubs
+every verb: a reply, interrupt, close, start, resume or restart only changes
+the fixture, never a real agent. It never launches real omp, never reads a
+session folder and never writes the export.
 
 `prototype/run scenario NAME` switches the open sandbox to a scenario
 (each is also the palette command `fixture-NAME`):
@@ -1200,6 +1261,8 @@ appear until that script runs.
 | Projects, 1728 × 1050, light | ![Projects, light](docs/projects-wide-light.png) |
 | Projects, a line opened in place | ![Projects, open](docs/projects-open.png) |
 | Projects, a new agent's line (the plus) | ![Projects, new agent](docs/projects-new-agent.png) |
+| Projects, the older sessions of a card shown (its last line's `older` button) | ![Projects, older sessions](docs/projects-older.png) |
+| Projects, a past session being resumed | ![Projects, resuming](docs/projects-resuming.png) |
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
 | Long question | ![Long question](docs/long-question.png) |
 | Three need you | ![Three](docs/busy-3.png) |
@@ -1262,7 +1325,10 @@ header is the one row.
   card's text box keeps the Mac's clamp and a tap on the open card jumps. The
   plus is 40 × 36 and starts an agent in the project (see **View 2**): its new
   line's input opens the keyboard and is kept in view as it opens and as the
-  text grows. The empty view's `start one with n` is the Mac's.
+  text grows. The empty view's `start one with n` is the Mac's. A card's last
+  line is its last closed session, as on the Mac, 36 px high with a 30 px
+  **older** button; a tap on a session's line resumes it on the Mac, and its
+  agent shows as a new line in the card.
 - **No dock:** the card does what the dock did. A tap opens it with its top
   near the top of the lane, under the header of the card before it; a tap on
   the open card, or a double tap on any card, opens the agent's pane in the

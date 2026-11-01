@@ -126,6 +126,9 @@ Contracts.LIMIT = {
 	logo_path = 1024, -- a logo path's characters
 	logo_bytes = 262144, -- a logo PNG read from disk
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
+	past = 10, -- past sessions per project directory: the last closed one and the nine before it
+	past_head = 4096, -- bytes read from the start of a session file for its title (omp's picker reads as many)
+	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
 }
 
 -- Times ----------------------------------------------------------------------
@@ -146,6 +149,9 @@ Contracts.TIME = {
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
 	progress_process_s = 2,
+	past_s = 60, -- the past sessions are looked at again at least this often
+	past_claim_s = 60, -- a session being resumed stays off its card's last line this long, unless a look sees it run first
+	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 }
 
 -- Thresholds -----------------------------------------------------------------
@@ -305,6 +311,7 @@ export type ActKind =
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
 	| "spawn" -- start an agent in payload.cwd with no prompt (a project card's plus)
+	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -314,7 +321,7 @@ export type Action = {
 	act: ActKind,
 	pane: number?,
 	identity: Identity?, -- required for send, interrupt, close
-	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; settings: { name, value }
+	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; spawn: { cwd }; resume: { cwd, file }; settings: { name, value }
 	at: number,
 }
 
@@ -390,10 +397,21 @@ export type Draft = {
 -- in `Ui.drafts`: the agent has no pane yet). `queued`: sent, waiting for the
 -- agent to reach its idle prompt.
 export type Start = { cwd: string, id: string, pane: number?, seen: boolean, draft: Draft, queued: boolean }
+-- A past session of a project directory (lib/past.luau): an omp session file
+-- that no pane writes, its title as omp's own picker shows it, and when it was
+-- last written (epoch s).
+export type PastSession = { file: string, title: string, at: number }
+-- A past session being resumed (`resume`): its record, its pane once the
+-- window answers. A line with a spinner at the top of its project card until
+-- its agent is listed.
+export type Resume = { file: string, cwd: string, title: string, id: string, pane: number?, at: number }
 export type Ui = {
 	view: View,
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
 	cursor: { [string]: number }, -- lane -> selected pane
+	-- The projects view's cursor on a past session's line (its file): then
+	-- `cursor.projects` is nil. Not saved.
+	cursor_file: string?,
 	open: number?, -- the pane whose card is open
 	-- Whether the projects view opened that card, in place of the agent's line
 	-- in its project card. nil: the agents view opened it, so the projects view
@@ -402,6 +420,11 @@ export type Ui = {
 	-- The new agents started from a project card's plus, by project directory:
 	-- each is a line with an input box until its first message is sent.
 	starts: { [string]: Start },
+	-- The project directories whose cards show their older sessions (the
+	-- `older` button of the last line). Not saved.
+	older: { [string]: boolean }?,
+	-- The past sessions being resumed, by session file.
+	resumes: { [string]: Resume }?,
 	editing_new: string?, -- the directory whose new-agent line has the focus
 	editing: number?, -- the pane whose editor has the focus
 	drafts: { [string]: Draft }, -- by pane
@@ -536,7 +559,17 @@ export type Detail = {
 -- The context every view module receives.
 -- `logos`: the projects' logo PNGs as image blob ids by project name, made by
 -- the roster (BlockCx:blob) from Settings.logos for the projects view.
-export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, detail: Detail?, logos: { [string]: string }? }
+-- `past`: the past sessions by project directory, newest first, without the
+-- ones being resumed (lib/past.luau `Past.view`).
+export type ViewCtx = {
+	list: List?,
+	ui: Ui,
+	settings: Settings,
+	now: number,
+	detail: Detail?,
+	logos: { [string]: string }?,
+	past: { [string]: { PastSession } }?,
+}
 
 -- Node paths ------------------------------------------------------------------
 
@@ -545,8 +578,9 @@ export type ViewCtx = { list: List?, ui: Ui, settings: Settings, now: number, de
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
 -- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
 -- > a<pane>; the projects view: main > app > body > projects > c<k> (a
--- column) > p<i> > new | a<pane> (a card open in place has the key of its
--- line, `a<pane>`, in the same parent).
+-- column) > p<i> > new | r<n> (a session being resumed) | a<pane> | past (the
+-- last past session, with its `older` button) | o<n> (the older ones) (a card
+-- open in place has the key of its line, `a<pane>`, in the same parent).
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
@@ -570,6 +604,16 @@ end
 -- `send` button are children.
 function Contracts.path_new_line(col: number, index: number): string
 	return string.format("main.app.body.projects.c%d.p%d.new", col, index)
+end
+
+-- A project card's last line: its newest past session and the `older` button.
+function Contracts.path_past(col: number, index: number): string
+	return string.format("main.app.body.projects.c%d.p%d.past", col, index)
+end
+
+-- The `n`th older session's line, under the last line while `older` is on.
+function Contracts.path_older(col: number, index: number, n: number): string
+	return string.format("main.app.body.projects.c%d.p%d.o%d", col, index, n)
 end
 
 -- The pane whose card is open in the view on screen: the agents view shows

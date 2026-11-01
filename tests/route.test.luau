@@ -189,6 +189,43 @@ do
 	check("the projects view's rows hold the open card's keys and no lane keys", acts["reply"] and acts["close-card"] and acts["dismiss"] and not acts["lane (also ← →)"])
 end
 
+-- Past sessions in the projects view (0.22): ⏎ on a past line resumes it, o shows
+-- the older ones of the cursor's card ------------------------------------------------------------
+do
+	local PAST = {
+		["/work/ledger-app"] = {
+			{ file = "/s/l3.jsonl", title = "three", at = 3 },
+			{ file = "/s/l2.jsonl", title = "two", at = 2 },
+		},
+		["/work/papyrus"] = { { file = "/s/p1.jsonl", title = "one", at = 1 } },
+	}
+	local function past(over)
+		local ctx = make(over)
+		ctx.past = PAST
+		ctx.ui.cursor_file = over.cursor_file
+		return ctx
+	end
+	local on_line = past({ view = "projects", cursor = {}, cursor_file = "/s/l3.jsonl" })
+	check("⏎ on a past session's line resumes it", act_of(route(on_line, { name = "enter" })) == "resume")
+	check("the cursor's card is the past line's", Route.cursor_cwd(on_line) == "/work/ledger-app")
+	check("o shows the older sessions of the cursor's card", act_of(route(on_line, { name = "o", text = "o" })) == "older")
+	local on_agent = past({ view = "projects", cursor = { projects = 101 } })
+	check(
+		"on an agent's line ⏎ still jumps, and o is for its card",
+		act_of(route(on_agent, { name = "enter" })) == "jump" and Route.cursor_cwd(on_agent) == "/work/ledger-app" and act_of(route(on_agent, { name = "o", text = "o" })) == "older"
+	)
+	local single = past({ view = "projects", cursor = {}, cursor_file = "/s/p1.jsonl" })
+	check("a card with one past session has no older ones: o is not the block's", route(single, { name = "o", text = "o" }) == nil and act_of(route(single, { name = "enter" })) == "resume")
+	local gone = past({ view = "projects", cursor = {}, cursor_file = "/s/claimed.jsonl" })
+	check("a cursor on a line no longer shown: ⏎ does nothing", route(gone, { name = "enter" }) == nil and Route.cursor_cwd(gone) == nil)
+	check("o is the projects view's only", route(past({ cursor = { needs = 101 } }), { name = "o", text = "o" }) == nil)
+	local rows = {}
+	for _, row in Route.rows(Route.state(on_line)) do
+		rows[row.act or row.label] = true
+	end
+	check("dock: on a past line ⏎ resumes and o is listed, no jump", rows["resume"] == true and rows["older"] == true and rows["jump"] == nil)
+end
+
 -- The first-message input of a new agent's line (the projects view's plus) -------------------------
 do
 	local function line(text: string, queued: boolean?)
@@ -422,7 +459,7 @@ do
 		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new" } do
 			local full = {
 				view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
-				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true,
+				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true, past = true, older = true,
 			}
 			if Route.holds(full, row.when) then
 				seen = true

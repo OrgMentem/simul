@@ -12,10 +12,13 @@
 --   roster_ack_v2:<pane>  the acks (the home window writes them)
 --   settings              the shared settings (the window writes them)
 --   roster_blocks         the open roster panes (this half writes it)
+-- The past sessions of the project cards come from the host half's look in
+-- memory (lib/past.luau; the block shares the host VM): the block tells it which
+-- directories it shows and which sessions it is resuming.
 --
 -- A 250 ms timer reads those keys and renders only when something visible
--- changed: a new list revision, an ack, the settings, an expired notice, or the
--- next minute (ages and cache clocks). Keys and clicks
+-- changed: a new list revision, an ack, the settings, the past sessions, an
+-- expired notice, or the next minute (ages and cache clocks). Keys and clicks
 -- render themselves. Key routing is lib/route.luau (pure); the views are
 -- lib/v_*.luau, built only through lib/ui.luau.
 
@@ -23,6 +26,7 @@ local C = require("./lib/contracts")
 local Dock = require("./lib/v_dock")
 local Lanes = require("./lib/v_lanes")
 local Model = require("./lib/model")
+local Past = require("./lib/past")
 local Projects = require("./lib/v_projects")
 local Reply = require("./lib/reply")
 local Route = require("./lib/route")
@@ -90,6 +94,7 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	past_rev: number, -- the Past revision last rendered
 }
 
 local rosters: { [number]: Roster } = {}
@@ -357,6 +362,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		settings = roster.settings,
 		now = now,
 		detail = nil,
+		past = Past.view(now),
 	}
 end
 
@@ -402,15 +408,16 @@ local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
 end
 
 -- The paths that bring the selection into sight: its card (or its row in the
--- projects view) and, for the phone, its lane's tab.
+-- projects view, or the past session's line under the cursor) and, for the
+-- phone, its lane's tab.
 local function reveal_paths(roster: Roster): { string }
 	local ui = roster.ui
 	local paths: { string } = {}
 	if ui.view == "projects" then
-		local pane = ui.cursor.projects
-		if pane ~= nil and roster.list ~= nil then
+		local pane, file = ui.cursor.projects, ui.cursor_file
+		if (pane ~= nil or file ~= nil) and roster.list ~= nil then
 			for _, entry in Projects.order(ctx_of(roster)) do
-				if entry.pane == pane then
+				if (file ~= nil and entry.file == file) or (file == nil and entry.pane == pane) then
 					table.insert(paths, entry.path)
 				end
 			end
@@ -512,6 +519,7 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
+		ui.cursor_file = nil
 		ui.open, ui.open_in_projects = pane, true
 		local reveals: { string } = {}
 		if roster.list ~= nil then
@@ -542,6 +550,19 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 	if ui.editing ~= nil and ui.editing ~= pane then
 		leave_editor(roster)
 	end
+end
+
+-- Puts the projects cursor on a past session's line: a card open in place
+-- closes (the cursor has left it), and the line comes into sight.
+local function select_file(roster: Roster, file: string)
+	local ui = roster.ui
+	ui.cursor_file = file
+	ui.cursor.projects = nil
+	if ui.open_in_projects == true then
+		ui.open, ui.open_in_projects = nil, nil
+	end
+	leave_editor(roster)
+	queue_frame(roster, reveal_paths(roster), nil, nil)
 end
 
 -- The pane under the cursor, in either view.
@@ -634,18 +655,58 @@ local function repair_projects(roster: Roster)
 		return
 	end
 	local order = Projects.order(ctx_of(roster))
-	local pane = ui.cursor.projects
+	local pane, file = ui.cursor.projects, ui.cursor_file
 	for _, entry in order do
-		if entry.pane == pane then
+		if (file ~= nil and entry.file == file) or (file == nil and pane ~= nil and entry.pane == pane) then
 			return
 		end
 	end
-	set_cursor(ui, "projects", if order[1] ~= nil then order[1].pane else nil)
+	local first = order[1]
+	ui.cursor_file = if first ~= nil then first.file else nil
+	set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
 end
 
 -- Sends the first message of each new agent's line once the agent is at its
 -- idle prompt (defined with the sends, below).
 local advance_starts: (roster: Roster) -> ()
+
+-- The project directories of a list's cards: the past sessions the host looks
+-- at for this roster.
+local function project_dirs(list: C.List, now: number): { string }
+	local out: { string } = {}
+	for _, project in Model.projects(list, now) do
+		if project.cwd ~= nil and project.cwd ~= "" then
+			table.insert(out, project.cwd)
+		end
+	end
+	return out
+end
+
+-- A session being resumed gives way to its agent's own line once the list
+-- holds its pane; the claim then keeps the session off the card's last line
+-- until the host's look sees it run. A session with no agent after
+-- TIME.resume_wait_s gives its line back and shows again. Returns whether
+-- anything changed.
+local function advance_resumes(roster: Roster, now: number): boolean
+	local resumes = roster.ui.resumes
+	if resumes == nil then
+		return false
+	end
+	local changed = false
+	for file, resume in table.clone(resumes) do
+		if resume.pane ~= nil and find_agent(roster.list, resume.pane) ~= nil then
+			resumes[file] = nil
+			Past.claim(file, now + C.TIME.past_claim_s)
+			changed = true
+		elseif now - resume.at > C.TIME.resume_wait_s then
+			resumes[file] = nil
+			Past.release(file)
+			notice(roster, "the session did not resume")
+			changed = true
+		end
+	end
+	return changed
+end
 
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
@@ -677,6 +738,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	repair_projects(roster)
 	check_editing(roster)
 	advance_starts(roster)
+	advance_resumes(roster, now)
+	Past.want(roster.pane, project_dirs(list, now))
 	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
 		queue_frame(roster, reveal_paths(roster), nil)
 	end
@@ -840,7 +903,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "spawn" then
+		if record.act ~= "send" and record.act ~= "spawn" and record.act ~= "resume" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "not done: " .. (detail or status))
 			elseif record.act == "start" and status == "done" then
@@ -872,6 +935,21 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					if ui.editing_new == start.cwd then
 						leave_editor(roster)
 					end
+				end
+			end
+		elseif record.act == "resume" then
+			-- A past session being resumed: the agent's pane, or the session's
+			-- line back when it did not open (the window raised the toast).
+			local file = if record.payload ~= nil then record.payload.file else nil
+			local resumes = ui.resumes
+			local resume = if type(file) == "string" and resumes ~= nil then resumes[file] else nil
+			if resumes ~= nil and resume ~= nil and resume.id == id then
+				if status == "done" and tonumber(detail) ~= nil then
+					resume.pane = tonumber(detail)
+					advance_resumes(roster, os.time())
+				else
+					resumes[resume.file] = nil
+					Past.release(resume.file)
 				end
 			end
 		elseif record.act == "start" then
@@ -1072,6 +1150,18 @@ local function look(roster: Roster): boolean
 	if sync_settings(roster, now) then
 		due = true
 	end
+	-- The host's look at the past sessions, or a claim, changed the cards' last
+	-- lines; a session being resumed may have run out of time.
+	local resumes = roster.ui.resumes
+	if resumes ~= nil and next(resumes) ~= nil and advance_resumes(roster, now) then
+		due = true
+	end
+	local rev = Past.rev()
+	if rev ~= roster.past_rev then
+		roster.past_rev = rev
+		repair_projects(roster)
+		due = true
+	end
 	if roster.out_dirty then
 		flush_outbox(roster)
 	end
@@ -1101,6 +1191,7 @@ local function publish_blocks()
 			table.insert(ordered, roster)
 		else
 			rosters[pane] = nil
+			Past.want(pane, nil)
 		end
 	end
 	table.sort(ordered, function(a: Roster, b: Roster): boolean
@@ -1209,17 +1300,28 @@ end
 
 local function step_card(roster: Roster, step: number)
 	local ui = roster.ui
-	local panes: { number } = {}
-	local current: number?
 	if ui.view == "projects" then
-		for _, entry in Projects.order(ctx_of(roster)) do
-			table.insert(panes, entry.pane)
+		-- Agents' lines and past sessions' lines, card by card.
+		local order = Projects.order(ctx_of(roster))
+		if #order == 0 then
+			return
 		end
-		current = ui.cursor.projects
-	else
-		panes = roster.order[ui.lane] or {}
-		current = ui.cursor[ui.lane]
+		local at: number? = nil
+		for i, entry in order do
+			if (ui.cursor_file ~= nil and entry.file == ui.cursor_file) or (ui.cursor_file == nil and entry.pane ~= nil and entry.pane == ui.cursor.projects) then
+				at = i
+			end
+		end
+		local entry = order[if at == nil then (if step > 0 then 1 else #order) else math.clamp(at + step, 1, #order)]
+		if entry.file ~= nil then
+			select_file(roster, entry.file)
+		elseif entry.pane ~= nil then
+			select_pane(roster, entry.pane)
+		end
+		return
 	end
+	local panes = roster.order[ui.lane] or {}
+	local current = ui.cursor[ui.lane]
 	if #panes == 0 then
 		return
 	end
@@ -1276,11 +1378,12 @@ local function set_view(roster: Roster, view: C.View)
 	leave_editor(roster)
 	local pane = Route.selected_pane(ui)
 	ui.view = view
+	ui.cursor_file = nil
 	if view == "projects" then
 		local order = Projects.order(ctx_of(roster))
 		local found = false
 		for _, entry in order do
-			if entry.pane == pane then
+			if pane ~= nil and entry.pane == pane then
 				found = true
 			end
 		end
@@ -1311,20 +1414,106 @@ local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
 	roster.ui.sheet = sheet
 end
 
--- The directory of the project the selection belongs to (the projects view's `n`).
+-- The directory of the project the selection belongs to (the projects view's
+-- `n` and `o`): the card of the cursor's agent or past session.
 local function selection_cwd(roster: Roster): string?
-	local agent = selected(roster)
-	if agent == nil or roster.list == nil then
-		return nil
-	end
-	for _, project in Model.projects(roster.list, os.time()) do
-		for _, member in project.agents do
-			if member.pane == agent.pane then
-				return project.cwd
+	return Route.cursor_cwd(ctx_of(roster))
+end
+
+-- Past sessions --------------------------------------------------------------------------------------
+
+-- A past session on a card's lines (claims left out), with its directory.
+local function past_session(file: string): (C.PastSession?, string?)
+	for cwd, sessions in Past.view(os.time()) do
+		for _, session in sessions do
+			if session.file == file then
+				return session, cwd
 			end
 		end
 	end
-	return nil
+	return nil, nil
+end
+
+-- Brings the lines of these sessions into sight, in order ("nearest").
+local function reveal_files(roster: Roster, files: { string })
+	local paths: { string } = {}
+	local order = Projects.order(ctx_of(roster))
+	for _, file in files do
+		for _, entry in order do
+			if entry.file == file then
+				table.insert(paths, entry.path)
+			end
+		end
+	end
+	if #paths > 0 then
+		queue_frame(roster, paths, nil, "nearest")
+	end
+end
+
+-- Resumes a past session (a tap on its line, ⏎ on it): the window opens omp on
+-- it in a new tab of the project's session (`resume`), and its card shows a
+-- line with a spinner at the top until the agent is listed. The session is
+-- claimed, so it leaves the card's last line at once and a second tap cannot
+-- resume it twice. The cursor on it moves to the line that takes its place.
+local function resume_session(roster: Roster, file: string?)
+	local ui = roster.ui
+	if file == nil or file == "" then
+		return
+	end
+	local resumes = ui.resumes or {}
+	ui.resumes = resumes
+	if resumes[file] ~= nil then
+		return
+	end
+	local session, cwd = past_session(file)
+	if session == nil or cwd == nil then
+		return
+	end
+	local record = make_action(roster, "resume", nil, nil, { cwd = cwd, file = file })
+	if record == nil then
+		return
+	end
+	local now = os.time()
+	resumes[file] = { file = file, cwd = cwd, title = session.title, id = record.id, pane = nil, at = now }
+	if ui.cursor_file == file then
+		local sessions = Past.view(now)[cwd] or {}
+		local next_file: string? = nil
+		for i, other in sessions do
+			if other.file == file then
+				local after = sessions[i + 1] or sessions[i - 1]
+				next_file = if after ~= nil then after.file else nil
+			end
+		end
+		ui.cursor_file = next_file
+	end
+	Past.claim(file, now + C.TIME.past_claim_s)
+end
+
+-- Shows or hides a card's older sessions (its `older` button; `o` for the
+-- cursor's card). Shown, the last of them comes into sight with the last line
+-- above it; hidden, a cursor on one of them moves to the last line.
+local function toggle_older(roster: Roster, value: string?)
+	local ui = roster.ui
+	local cwd = if value ~= nil and value ~= "" then value else selection_cwd(roster)
+	if cwd == nil then
+		return
+	end
+	local older = ui.older or {}
+	ui.older = older
+	local sessions = Past.view(os.time())[cwd] or {}
+	if older[cwd] == true then
+		older[cwd] = nil
+		local last = sessions[1]
+		for i = 2, #sessions do
+			if last ~= nil and sessions[i].file == ui.cursor_file then
+				ui.cursor_file = last.file
+				queue_frame(roster, reveal_paths(roster), nil, "nearest")
+			end
+		end
+	elseif #sessions > 1 then
+		older[cwd] = true
+		reveal_files(roster, { sessions[#sessions].file, sessions[1].file })
+	end
 end
 
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
@@ -2021,6 +2210,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		else
 			start_here(roster, cwd)
 		end
+	elseif act == "resume" then
+		-- A past session's line (`resume=<file>`), or ⏎ with the cursor on one.
+		resume_session(roster, if value ~= nil and value ~= "" then value else ui.cursor_file)
+	elseif act == "older" then
+		-- The `older` button (`older=<directory>`), or `o` for the cursor's card.
+		toggle_older(roster, value)
 	elseif act == "send-new" then
 		if value ~= nil then
 			send_new(roster, value)
@@ -2170,6 +2365,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		sheet = nil,
 		full = nil,
 		starts = {},
+		older = {},
+		resumes = {},
 		notice = nil,
 		gen = new_gen(),
 		counter = 1,
@@ -2201,6 +2398,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		failed_full = nil,
 		logo_blobs = {},
 		full_since = nil,
+		past_rev = -1,
 	}
 end
 

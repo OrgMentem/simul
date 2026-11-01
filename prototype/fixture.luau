@@ -11,7 +11,7 @@
 -- kv keys the fixture owns (a scenario switch touches only these):
 --   fixture_scenario   the scenario name
 --   fixture_t0         epoch s the scenario began; ages and cache clocks count from it
---   fixture_mut        what the verbs changed: states, restarts, started agents, sessions
+--   fixture_mut        what the verbs changed: states, restarts, started (and resumed) agents, sessions
 --   fixture_calls      { verb, pane, at } of every verb call, newest last
 --   fixture_send       the outcome the next `ask` follows (SENDS)
 --   fixture_delivered  { pane, text, at } of every text `ask` took
@@ -57,6 +57,9 @@ local LATEST = "0.70.0"
 local OLD = "0.69.0"
 local DEFAULT_DIR = "/tmp/agent-radar-fixture"
 local DELIVER_AFTER_S = 1.5
+-- A resumed session's agent is listed this long after the resume, so a shot
+-- can catch its `resuming` line.
+local RESUME_AFTER_S = 5
 local MAX_CALLS = 100
 local MAX_DELIVERED = 40
 local MAX_STARTED = 20
@@ -105,7 +108,8 @@ end
 
 -- What the verbs changed since the scenario began. Keys are `tostring(pane)` so
 -- the maps encode as JSON objects.
-type Started = { pane: number, cwd: string, prompt: string, at: number }
+-- A resumed session (`file`) keeps its title; a plain start or plus has none.
+type Started = { pane: number, cwd: string, prompt: string, at: number, file: string?, title: string? }
 type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
 	restarted: { [string]: { at: number, turn: boolean } },
@@ -174,6 +178,91 @@ function fixture.logos(): { [string]: string }
 		mailroom = dir .. "mailroom.png",
 		["pixel-forge"] = dir .. "pixel-forge.png",
 	}
+end
+
+-- The past sessions of the fixture's project directories (`/work/<project>`):
+-- titles and ages only, behind paths nothing opens. pixel-forge has none (its
+-- card has no last line) and mailroom one (no `older` button). A session a
+-- stub agent resumed is live, so it is left out, as the host's look would.
+local PAST: { [string]: { { title: string, age: number } } } = {
+	["ledger-app"] = {
+		{ title = "\u{eafe} LEDGER: Split the import job", age = 3 * 3600 },
+		{ title = "Audit the ledger tables", age = 26 * 3600 },
+		{ title = "\u{eafe} LEDGER: Fix the rounding in the exports", age = 2 * 86400 },
+		{ title = "Move the nightly job to the queue", age = 4 * 86400 },
+		{ title = "Draft the schema notes for the review", age = 6 * 86400 },
+		{ title = "Rename the CSV columns", age = 9 * 86400 },
+	},
+	papyrus = {
+		{ title = "\u{f0453} SHIP: Tag the 2.4 release", age = 5 * 3600 },
+		{ title = "Write the changelog for 2.4", age = 2 * 86400 },
+		{ title = "Check the PDF fonts", age = 8 * 86400 },
+	},
+	mailroom = {
+		{ title = "\u{f0237} PILOT: Rotate the old keys", age = 2 * 86400 },
+	},
+	["radar-kit"] = {
+		{ title = "Tidy the lane tabs", age = 40 * 60 },
+		{ title = "Probe the spinner icons", age = 30 * 3600 },
+		{ title = "Port the cache rules", age = 3 * 86400 },
+		{ title = "Write the phone layout notes", age = 12 * 86400 },
+	},
+	["atlas-docs"] = {
+		{ title = "\u{f0453} ATLAS: Fix the broken anchors", age = 7 * 3600 },
+		{ title = "Sort the glossary", age = 5 * 86400 },
+	},
+	["quill-notes"] = {
+		{ title = "Import the old notes", age = 2 * 86400 },
+		{ title = "Pick a sync format", age = 6 * 86400 },
+	},
+	["harbor-ci"] = {
+		{ title = "Pin the runner image", age = 9 * 3600 },
+		{ title = "Split the slow test job", age = 3 * 86400 },
+		{ title = "Cache the build tools", age = 10 * 86400 },
+	},
+}
+
+local function past_file(project: string, n: number): string
+	return DEFAULT_DIR .. "/past/" .. project .. "/" .. tostring(n) .. ".jsonl"
+end
+
+function fixture.past(now: number): { [string]: { C.PastSession } }
+	local out: { [string]: { C.PastSession } } = {}
+	if not enabled then
+		return out
+	end
+	local t0 = epoch(now)
+	local live: { [string]: boolean } = {}
+	for _, started in mutations().started do
+		if type(started.file) == "string" then
+			live[started.file] = true
+		end
+	end
+	for project, sessions in PAST do
+		local list: { C.PastSession } = {}
+		for i, session in sessions do
+			local file = past_file(project, i)
+			if not live[file] then
+				table.insert(list, { file = file, title = session.title, at = t0 - session.age })
+			end
+		end
+		if #list > 0 then
+			out["/work/" .. project] = list
+		end
+	end
+	return out
+end
+
+-- The title of a fixture past session, by its file.
+local function past_title(file: string): string?
+	for project, sessions in PAST do
+		for i, session in sessions do
+			if past_file(project, i) == file then
+				return session.title
+			end
+		end
+	end
+	return nil
 end
 
 function fixture.send_outcome(): string
@@ -749,19 +838,23 @@ local function views(now: number): { View }
 		add(spec)
 	end
 	for _, started in m.started do
-		-- A start with no prompt (a project card's plus) is an omp at its idle prompt.
+		-- A start with no prompt (a project card's plus) is an omp at its idle
+		-- prompt; a resumed session too, under its own title, once omp has had
+		-- RESUME_AFTER_S to start (its card shows `resuming` meanwhile).
 		local bare = started.prompt == ""
-		add({
-			pane = started.pane,
-			state = if bare then "idle" else "working",
-			title = if bare then "omp" else radar.clip(started.prompt, C.LIMIT.title),
-			project = basename(started.cwd),
-			age = t0 - started.at,
-			model = "Opus 5.5",
-			version = LATEST,
-			text = nil,
-		})
-		out[#out].started = true
+		if started.file == nil or now - started.at >= RESUME_AFTER_S then
+			add({
+				pane = started.pane,
+				state = if bare then "idle" else "working",
+				title = started.title or (if bare then "omp" else radar.clip(started.prompt, C.LIMIT.title)),
+				project = basename(started.cwd),
+				age = t0 - started.at,
+				model = "Opus 5.5",
+				version = LATEST,
+				text = nil,
+			})
+			out[#out].started = true
+		end
 	end
 	return out
 end
@@ -1169,8 +1262,9 @@ function verbs.stop(pane: number)
 end
 
 -- A started agent: `prompt` is its first message ("" for omp at its idle
--- prompt, as a project card's plus opens it).
-local function add_started(cwd: string, prompt: string, verb: string): (number?, string?)
+-- prompt, as a project card's plus opens it); a resumed past session gives its
+-- `file` and `title`.
+local function add_started(cwd: string, prompt: string, verb: string, file: string?, title: string?): (number?, string?)
 	if not enabled then
 		return nil, "the fixture is off"
 	end
@@ -1180,7 +1274,7 @@ local function add_started(cwd: string, prompt: string, verb: string): (number?,
 	end
 	local pane = m.next_pane
 	m.next_pane = pane + 1
-	table.insert(m.started, { pane = pane, cwd = cwd, prompt = prompt, at = os.time() })
+	table.insert(m.started, { pane = pane, cwd = cwd, prompt = prompt, at = os.time(), file = file, title = title })
 	put(K.mut, m)
 	record(verb, pane)
 	return pane, nil
@@ -1195,9 +1289,20 @@ function verbs.start(opts: { prompt: string, cwd: string, command: string?, how:
 	return add_started(opts.cwd, opts.prompt, "start")
 end
 
--- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd`.
-function verbs.open(opts: { cwd: string }): (number?, string?)
-	return add_started(opts.cwd, "", "open")
+-- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd`;
+-- with `opts.file`, omp resumes that past session (one of `fixture.past`; any
+-- other file fails, as omp does on a session it cannot find).
+function verbs.open(opts: { cwd: string, file: string? }): (number?, string?)
+	local file = opts.file
+	if file == nil then
+		return add_started(opts.cwd, "", "open")
+	end
+	local title = past_title(file)
+	if title == nil then
+		record("open", 0)
+		return nil, "no session " .. file
+	end
+	return add_started(opts.cwd, "", "resume", file, title)
 end
 
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.

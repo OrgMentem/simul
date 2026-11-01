@@ -2113,25 +2113,21 @@ local real_verbs: Actions.Verbs = {
 			cx.agents:stop(pane)
 		end)
 	end,
-	-- A new agent opens as a tab of the session you are in; the caller then
-	-- moves it to its project's session.
-	start = function(cx: any, prompt: string, cwd: string): (number?, string?)
-		local ok, pane = pcall(function()
-			return cx.agents:start({ prompt = prompt, cwd = cwd, how = "tab" })
-		end)
-		if not ok then
-			return nil, plain_error(pane)
-		end
-		return pane, nil
-	end,
 	-- omp at its idle prompt, with no first message, as a tab of the session
-	-- you are in, without moving your focus (a project card's plus, on the
-	-- send: `spawn` then gives it the message through `ask` at once, and Tern
-	-- holds it until omp can take it). `cx.agents:start` takes a prompt too,
+	-- you are in, without moving your focus; `start` (the new-agent sheet, a
+	-- project card's line) then gives it the message through `ask` at once, and
+	-- Tern holds it until omp can take it. `cx.agents:start` takes a prompt too,
 	-- but it shows the new tab (probed 2026-11-01), so the roster would leave
 	-- the view. With `file` (a project card's past session), omp resumes that
-	-- session the same way.
+	-- session the same way. `cwd` must be a folder: Tern opens a tab whose
+	-- folder is missing or not a full path in the home folder instead, with no
+	-- error (probed 2026-11-01), and `exists` of `<dir>/.` is true only for a
+	-- folder.
 	open = function(cx: any, cwd: string, file: string?): (number?, string?)
+		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
+		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
+			return nil, "no such directory: " .. cwd
+		end
 		local command = if file ~= nil then "omp --resume " .. radar.shell_quote(file) else "omp"
 		local ok, pane = pcall(function()
 			return cx.layout:new_tab({ cwd = cwd, command = command }, { focus = false })
@@ -2240,13 +2236,6 @@ local fixture_verbs: Actions.Verbs = {
 	stop = function(_cx: any, pane: number): (boolean, string?)
 		fixture.verbs.stop(pane)
 		return true, nil
-	end,
-	start = function(_cx: any, prompt: string, cwd: string): (number?, string?)
-		local pane, err = fixture.verbs.start({ prompt = prompt, cwd = cwd, how = "tab" })
-		if pane == nil then
-			return nil, err or "the fixture cannot start more agents"
-		end
-		return pane, nil
 	end,
 	open = function(_cx: any, cwd: string, file: string?): (number?, string?)
 		local pane, err = fixture.verbs.open({ cwd = cwd, file = file })
@@ -2425,6 +2414,7 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 		roster_pane = pane,
 		agents = agents,
 		project_sessions = project_sessions,
+		home = tern.getenv("HOME"),
 		verbs = active_verbs,
 		dismiss = dismiss_agent,
 		restart = restart_agents,

@@ -251,24 +251,21 @@ one SketchyBar item.
   the plus icon where a lamp would be and an input box, focused, `first message
   to the new agent…`. No agent runs yet (0.22.1; the user: "it should only spawn
   the agent when the user sends the prompt"). The input types and sends like
-  the reply field (`⌘⏎`, the send button), and the send starts the agent: omp
-  opens in the project's directory, in a new tab of the session you are in,
-  without moving your focus, and gets the message at once through
-  `cx.agents:ask` (Tern holds it until omp can take it); then the tab moves
-  into the project's session, as the new agent sheet's start does.
-  (`cx.agents:start` also takes a prompt, but Tern shows its new tab, so the
-  roster would leave your view.) The line becomes a `starting` line, with a
-  spinner and the message's first line, until Tern lists the agent; then the
-  agent has its own line. If the start fails, one error toast (`Agent Radar
-  could not start an agent`, with the cause) and the message is back in the
-  input, marked `not started`; when omp refuses the message, its tab is closed
-  again, so no agent runs without it. A started agent that Tern does not list
-  within 30 s loses its line, and the dock says `the new agent is not in the
-  list`. `esc` on an empty input drops the line; with text it only leaves the
-  input, and the text stays. A second plus focuses the card's input; one while
-  an agent is starting opens a new input. `n` in the projects view is the plus
-  of the cursor's project; in the agents view `n` still opens the new agent
-  sheet (which also opens when nothing gives `n` a project).
+  the reply field (`⌘⏎`, the send button), and the send starts the agent the
+  way the new agent sheet does (see **Sheets**): omp opens in the project's
+  directory, in a new tab, without moving your focus, gets the message at once,
+  and moves into the project's session. The line becomes a `starting` line,
+  with a spinner and the message's first line, until Tern lists the agent;
+  then the agent has its own line. If the start fails, one error toast (`Agent
+  Radar could not start an agent`, with the cause) and the message is back in
+  the input, marked `not started`; when omp refuses the message, its tab is
+  closed again, so no agent runs without it. A started agent that Tern does not
+  list within 30 s loses its line, and the dock says `the new agent is not in
+  the list`. `esc` on an empty input drops the line; with text it only leaves
+  the input, and the text stays. A second plus focuses the card's input; one
+  while an agent is starting opens a new input. `n` in the projects view is the
+  plus of the cursor's project; in the agents view `n` still opens the new
+  agent sheet (which also opens when nothing gives `n` a project).
 
   **Past sessions** (0.22.0; the user: "the last line of each card show the last
   closed session (via omp session history?) and a button (same line) to open
@@ -395,11 +392,20 @@ one SketchyBar item.
     and state right before the call.
   - *new agent* (`n` in the agents view; the plus of a project card adds a
     line for one instead, see **View 2**): a project (a folder of a known
-    agent, or a typed path) and a prompt. `cx.agents:start` opens a tab in your
-    current session, then the window moves it into the project's session (the
-    one with most agents in that directory) without switching your view; with
-    none, it stays in the current session, and Tern shows it (seen on
-    2026-11-01). On the phone the sheet says `start agents on the Mac`.
+    agent, or a typed path) and a prompt. The start keeps the roster in view
+    (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
+    tab of the session you are in, without moving your focus, and gets the
+    prompt at once through `cx.agents:ask` (Tern holds it until omp can take
+    it); then the window moves the tab into the project's session (the one with
+    most agents in that directory) without switching your view, and with none
+    it stays in the current session. The sheet closes, and the dock says `agent
+    started`. (Tern's `cx.agents:start` also takes a prompt, but Tern shows its
+    new tab.) A typed path may start with `~/` (your home folder); it must be a
+    full path to a folder that exists, else nothing starts, and the sheet and
+    one error toast say why (`not a full path: …`, `no such directory: …`):
+    Tern would open the tab in your home folder instead. If omp refuses the
+    prompt, its tab is closed again. On the phone the sheet says `start agents
+    on the Mac`.
 - **Responsive** (CSS `max-width` and `max-height`; Tern measures the window,
   not the pane):
   - above 1100 px: four lanes; the needs you lane is 1.5 times wider (3 : 2 : 2
@@ -715,7 +721,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.22.1 Agent Radar … ready`.
+   `agent-radar 0.22.2 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1246,8 +1252,8 @@ The palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed` and
 `fixture-send-unreadable` choose what the stubbed `ask` does, so each receipt
 state can be seen; `changed` also refuses the first message of a new agent
-from the plus, so its `not started` line can be seen. `fixture-stall` makes
-the next poll run past the hook budget.
+(the plus's line or the new agent sheet), so its failure can be seen.
+`fixture-stall` makes the next poll run past the hook budget.
 
 `prototype/run perf` starts the perf scenario. It copies the synthetic
 transcripts of `prototype/transcripts/` to a folder under /tmp

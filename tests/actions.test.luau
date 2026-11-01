@@ -60,7 +60,6 @@ local function new_world()
 		agent_error = nil,
 		rows = {},
 		start_pane = 7001,
-		start_error = nil,
 		open_error = nil,
 	}
 end
@@ -121,13 +120,6 @@ local function make_verbs(world)
 		stop = function(_cx, pane)
 			log("stop", pane)
 			return true, nil
-		end,
-		start = function(_cx, prompt, cwd)
-			log("start", nil, { prompt = prompt, cwd = cwd })
-			if world.start_error ~= nil then
-				return nil, world.start_error
-			end
-			return world.start_pane, nil
 		end,
 		open = function(_cx, cwd, file)
 			log("open", nil, { cwd = cwd, file = file })
@@ -604,55 +596,40 @@ do
 	check("close: a failing stop gives failed", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "pane is gone")
 end
 
--- Start: the new pane in the detail, moved when the project lives in a session.
+-- Start (the new-agent sheet, a project card's line on the send): omp in a
+-- new tab of the directory, its first message through `ask` at once, moved
+-- into the project's session; never `cx.agents:start`, which shows the new
+-- tab. A refused message closes the new pane; a typed `~/…` is under the home
+-- folder, and a path that is not full opens nothing.
 do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
 	ctx.project_sessions = { [CWD] = 60 }
-	local acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), nil, ctx)
-	local ack = ack_of(acks, "900.b1.1")
-	check("start: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
-	check("start: prompt and directory reach the verb", last_call(world, "start").prompt == "build the importer" and last_call(world, "start").cwd == CWD)
-	check("start: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
-
-	Actions.reset()
-	world = new_world()
-	ctx = make_ctx(world)
-	ctx.project_sessions = { ["/work/other"] = 60 }
-	acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build" } }) }), nil, ctx)
-	check("start: no session for the directory, no move", ack_of(acks, "900.b1.1").status == "done" and count(world, "move") == 0)
-
-	world.start_error = "no such directory"
-	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = CWD, prompt = "build" } }) }), acks, ctx)
-	check("start: a failing start gives failed", ack_of(acks, "900.b1.2").status == "failed" and ack_of(acks, "900.b1.2").detail == "no such directory" and count(world, "move") == 0)
-
-	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "" } }) }), acks, ctx)
-	check("start: no prompt gives failed and no call", ack_of(acks, "900.b1.3").status == "failed" and count(world, "start") == 2)
-end
-
--- Spawn (a project card's plus, on the send): omp in a new tab of the
--- project's directory, its first message through `ask` at once; never `start`,
--- which shows the new tab. A refused message closes the new pane.
-do
-	Actions.reset()
-	local world = new_world()
-	local ctx = make_ctx(world)
-	ctx.project_sessions = { [CWD] = 60 }
+	ctx.home = "/Users/e"
 	local toasts = {}
 	ctx.toast = function(_cx, text, detail)
 		table.insert(toasts, { text = text, detail = detail })
 	end
-	local acks = cycle(box({ rec("900.b1.1", "spawn", { payload = { cwd = CWD, prompt = "build the importer" } }) }), nil, ctx)
+	local acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
-	check("spawn: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
-	check("spawn: opens omp in the directory, with no session file and no start call", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == nil and count(world, "start") == 0)
-	check("spawn: the first message goes to the new pane at once", count(world, "ask") == 1 and last_call(world, "ask").pane == 7001 and last_call(world, "ask").text == "build the importer")
-	check("spawn: moved into the project's session, as the sheet's start is", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
-	check("spawn: no toast and nothing closed when it works", #toasts == 0 and count(world, "stop") == 0)
-	acks = cycle(box({ rec("900.b1.1", "spawn", { payload = { cwd = CWD, prompt = "build the importer" } }) }), acks, ctx)
-	check("spawn: the same record never opens twice", count(world, "open") == 1 and count(world, "ask") == 1)
+	check("start: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
+	check("start: opens omp in the directory, with no session file", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == nil)
+	check("start: the first message goes to the new pane at once", count(world, "ask") == 1 and last_call(world, "ask").pane == 7001 and last_call(world, "ask").text == "build the importer")
+	check("start: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
+	check("start: no toast and nothing closed when it works", #toasts == 0 and count(world, "stop") == 0)
+	acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), acks, ctx)
+	check("start: the same record never opens twice", count(world, "open") == 1 and count(world, "ask") == 1)
 
+	-- A typed directory as Tern's own start took it.
+	acks = cycle(box({ rec("900.b1.4", "start", { payload = { cwd = "~/x y", prompt = "go" } }) }), acks, ctx)
+	check("start: a typed ~/ directory is under the home folder, and no session moves it", last_call(world, "open").cwd == "/Users/e/x y" and ack_of(acks, "900.b1.4").status == "done" and count(world, "move") == 1)
+	acks = cycle(box({ rec("900.b1.5", "start", { payload = { cwd = "~", prompt = "go" } }) }), acks, ctx)
+	check("start: a typed ~ is the home folder", last_call(world, "open").cwd == "/Users/e")
+	acks = cycle(box({ rec("900.b1.6", "start", { payload = { cwd = CWD .. "//", prompt = "go" } }) }), acks, ctx)
+	check("start: a trailing slash goes, so the project's session still takes it", last_call(world, "open").cwd == CWD and count(world, "move") == 2 and last_call(world, "move").session == 60)
+
+	local opened = count(world, "open")
 	for i, payload in {
 		{ cwd = CWD },
 		{ prompt = "go" },
@@ -660,31 +637,46 @@ do
 		{ cwd = "", prompt = "go" },
 	} do
 		local id = "900.b1." .. tostring(10 + i)
-		acks = cycle(box({ rec(id, "spawn", { payload = payload }) }), acks, ctx)
-		check("spawn: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(acks, id).status == "failed" and count(world, "open") == 1 and #toasts == 0, show(ack_of(acks, id)))
+		acks = cycle(box({ rec(id, "start", { payload = payload }) }), acks, ctx)
+		check("start: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(acks, id).status == "failed" and count(world, "open") == opened and #toasts == 0, show(ack_of(acks, id)))
 	end
+	for i, typed in { "work/x", "./x", "~user/x" } do
+		local id = "900.b1." .. tostring(20 + i)
+		acks = cycle(box({ rec(id, "start", { payload = { cwd = typed, prompt = "go" } }) }), acks, ctx)
+		check(
+			"start: a typed directory that is not a full path (" .. typed .. ") opens nothing and says so in one toast",
+			ack_of(acks, id).status == "failed" and ack_of(acks, id).detail == "not a full path: " .. typed and count(world, "open") == opened and #toasts == i and toasts[i].detail == "not a full path: " .. typed,
+			show(ack_of(acks, id))
+		)
+	end
+	ctx.home = nil
+	acks = cycle(box({ rec("900.b1.30", "start", { payload = { cwd = "~/x", prompt = "go" } }) }), acks, ctx)
+	check("start: with no home folder, ~/ is not a full path", ack_of(acks, "900.b1.30").status == "failed" and count(world, "open") == opened)
+	ctx.home = "/Users/e"
+	local before = #toasts
 
 	world.ask_error = "native omp does not support prompt send"
-	acks = cycle(box({ rec("900.b1.2", "spawn", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
+	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
 	local refused = ack_of(acks, "900.b1.2")
-	check("spawn: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "move") == 1)
+	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "move") == 2)
 	check(
-		"spawn: a refused first message gives failed and one error toast, both with the cause",
-		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == 1 and toasts[1].text == "Agent Radar could not start an agent" and toasts[1].detail == "native omp does not support prompt send"
+		"start: a refused first message gives failed and one error toast, both with the cause",
+		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before + 1 and toasts[#toasts].text == "Agent Radar could not start an agent" and toasts[#toasts].detail == "native omp does not support prompt send"
 	)
 	world.ask_error = nil
 
-	world.open_error = "no such directory"
-	acks = cycle(box({ rec("900.b1.3", "spawn", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
+	local asked = count(world, "ask")
+	world.open_error = "no such directory: " .. CWD
+	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
 	check(
-		"spawn: a failing open gives failed and one error toast with the cause, and asks nothing",
-		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 2 and toasts[2].detail == "no such directory" and count(world, "ask") == 2
+		"start: a failing open gives failed and one error toast with the cause, and asks nothing",
+		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory: " .. CWD and #toasts == before + 2 and toasts[#toasts].detail == "no such directory: " .. CWD and count(world, "ask") == asked
 	)
-	check("spawn: a failed open moves nothing", count(world, "move") == 1)
+	check("start: a failed open moves nothing", count(world, "move") == 2)
 end
 
 -- Resume (a project card's past session): omp on that session in a new tab of the
--- project's directory, moved as the plus's agent is; a failure is one toast.
+-- project's directory, moved as a started agent is; a failure is one toast.
 do
 	Actions.reset()
 	local world = new_world()
@@ -698,7 +690,7 @@ do
 	local acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	check("resume: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
-	check("resume: opens omp on that session file, in the directory", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == FILE and count(world, "start") == 0)
+	check("resume: opens omp on that session file, in the directory", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == FILE)
 	check("resume: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").session == 60)
 	check("resume: no toast when it works", #toasts == 0)
 	acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)

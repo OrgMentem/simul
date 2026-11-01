@@ -952,11 +952,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "spawn" and record.act ~= "resume" then
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "not done: " .. (detail or status))
-			elseif record.act == "start" and status == "done" then
-				notice(roster, "agent started")
 			end
 		end
 		if record.act == "close" then
@@ -970,10 +968,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					ui.open, ui.open_in_projects = nil, nil
 				end
 			end
-		elseif record.act == "spawn" then
-			-- A new agent's sent first message: the agent's pane, or the message
-			-- back in its line when nothing started. A failure has the window's
-			-- toast; a refusal (an expired record) only this notice.
+		elseif record.act == "start" then
+			-- A new agent. From a project card's line (`ui.starting`): its pane,
+			-- or the message back in its line when nothing started. From the
+			-- new-agent sheet: `done` closes it and the dock says so; otherwise
+			-- both fields stay and the sheet shows why. A failure has the
+			-- window's toast; a refusal (an expired record) only the notice here.
 			local starting = ui.starting
 			local entry = if starting ~= nil then starting[id] else nil
 			if starting ~= nil and entry ~= nil then
@@ -983,10 +983,24 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				else
 					starting[id] = nil
 					give_back(roster, entry, detail or status)
-					if status ~= "failed" then
-						notice(roster, "not started: " .. (detail or status))
+				end
+			else
+				local sheet = ui.sheet
+				local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+				if extra ~= nil and extra.pending == id then
+					if status == "done" then
+						queue_frame(roster, nil, "main.app")
+						ui.sheet = nil
+					else
+						extra.pending, extra.error = nil, detail or status
 					end
 				end
+				if status == "done" then
+					notice(roster, "agent started")
+				end
+			end
+			if status == "refused" then
+				notice(roster, "not started: " .. (detail or status))
 			end
 		elseif record.act == "resume" then
 			-- A past session being resumed: the agent's pane, or the session's
@@ -1001,18 +1015,6 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				else
 					resumes[resume.file] = nil
 					Past.release(resume.file)
-				end
-			end
-		elseif record.act == "start" then
-			local sheet = ui.sheet
-			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
-			if extra ~= nil and extra.pending == id then
-				if status == "done" then
-					queue_frame(roster, nil, "main.app")
-					ui.sheet = nil
-				else
-					-- Both fields stay; the sheet shows why nothing started.
-					extra.pending, extra.error = nil, detail or status
 				end
 			end
 		end
@@ -1989,7 +1991,7 @@ local function start_here(roster: Roster, cwd: string?)
 	queue_frame(roster, { path .. ".editor" }, path .. ".editor", "start")
 end
 
--- Sends the typed first message (⌘⏎, the send button): one `spawn` record,
+-- Sends the typed first message (⌘⏎, the send button): one `start` record,
 -- whose window opens omp in the project's directory with that message, without
 -- moving the focus. The input line becomes a `starting` line until the agent
 -- is listed; when nothing starts, the message comes back into the input. Busy
@@ -2001,7 +2003,7 @@ local function send_new(roster: Roster, cwd: string)
 		return
 	end
 	local text = start.draft.buf.text
-	local record = make_action(roster, "spawn", nil, nil, { cwd = cwd, prompt = text })
+	local record = make_action(roster, "start", nil, nil, { cwd = cwd, prompt = text })
 	if record == nil then
 		return
 	end

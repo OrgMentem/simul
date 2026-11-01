@@ -57,9 +57,9 @@ local LATEST = "0.70.0"
 local OLD = "0.69.0"
 local DEFAULT_DIR = "/tmp/agent-radar-fixture"
 local DELIVER_AFTER_S = 1.5
--- A started agent (the plus's, the sheet's, a resumed session's) is listed this
--- long after its start, as omp takes a moment to start, so a shot can catch
--- its `starting` or `resuming` line.
+-- A started agent (a new one, or a resumed session's) is listed this long
+-- after its start, as omp takes a moment to start, so a shot can catch its
+-- `starting` or `resuming` line.
 local LISTED_AFTER_S = 5
 local MAX_CALLS = 100
 local MAX_DELIVERED = 40
@@ -839,10 +839,9 @@ local function views(now: number): { View }
 		add(spec)
 	end
 	for _, started in m.started do
-		-- omp at its idle prompt until `ask` gives it its first message (the
-		-- plus's `spawn` asks at once), then working on it; a start with a
-		-- prompt works on it; a resumed session is idle under its own title.
-		-- Each is listed LISTED_AFTER_S after its start.
+		-- omp at its idle prompt until `ask` gives it its first message (`start`
+		-- asks at once), then working on it; a resumed session is idle under its
+		-- own title. Each is listed LISTED_AFTER_S after its start.
 		local bare = started.prompt == ""
 		if now - started.at >= LISTED_AFTER_S then
 			add({
@@ -1177,7 +1176,7 @@ local function deliver(pane: number, text: string, now: number)
 	put(K.delivered, items)
 end
 
--- The first message of an omp the plus opened (`spawn` asks at once): taken
+-- The first message of an omp `start` opened (it asks at once): taken
 -- before the agent is listed, as Tern holds a prompt until omp can take it;
 -- the agent then works on it, under its text. The `changed` outcome refuses
 -- it, as Tern refuses an omp without prompt send. Nil when `pane` is not such
@@ -1284,8 +1283,8 @@ function verbs.interrupt(pane: number)
 	end
 end
 
--- `cx.agents:stop`: the agent is exited. An omp the plus opened that never
--- took its first message (`spawn` closes it when `ask` refuses) closes at
+-- `cx.agents:stop`: the agent is exited. An omp `start` opened that never
+-- took its first message (`start` closes it when `ask` refuses) closes at
 -- once, as Tern closes the pane.
 function verbs.stop(pane: number)
 	local now = os.time()
@@ -1307,10 +1306,10 @@ function verbs.stop(pane: number)
 	end
 end
 
--- A started agent: `prompt` is its first message ("" for omp at its idle
--- prompt, as the plus's `spawn` opens it before it asks); a resumed past
--- session gives its `file` and `title`.
-local function add_started(cwd: string, prompt: string, verb: string, file: string?, title: string?): (number?, string?)
+-- A started agent: omp at its idle prompt, as `start` opens it before it asks
+-- (its first message sets `prompt`); a resumed past session gives its `file`
+-- and `title`.
+local function add_started(cwd: string, verb: string, file: string?, title: string?): (number?, string?)
 	if not enabled then
 		return nil, "the fixture is off"
 	end
@@ -1320,36 +1319,28 @@ local function add_started(cwd: string, prompt: string, verb: string, file: stri
 	end
 	local pane = m.next_pane
 	m.next_pane = pane + 1
-	table.insert(m.started, { pane = pane, cwd = cwd, prompt = prompt, at = os.time(), file = file, title = title })
+	table.insert(m.started, { pane = pane, cwd = cwd, prompt = "", at = os.time(), file = file, title = title })
 	put(K.mut, m)
 	record(verb, pane)
 	return pane, nil
 end
 
--- `cx.agents:start`: a new working agent in `opts.cwd`, in a new pane. Like
--- Tern, it refuses a blank prompt.
-function verbs.start(opts: { prompt: string, cwd: string, command: string?, how: string? }): (number?, string?)
-	if opts.prompt == nil or opts.prompt == "" then
-		return nil, "agent command, cwd and prompt must not be blank"
-	end
-	return add_started(opts.cwd, opts.prompt, "start")
-end
-
--- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd` (the
--- plus's `spawn` then gives it its first message); with `opts.file`, omp
--- resumes that past session (one of `fixture.past`; any other file fails, as
--- omp does on a session it cannot find).
+-- `cx.layout:new_tab` running omp: an omp at its idle prompt in `opts.cwd`
+-- (`start` then gives it its first message); with `opts.file`, omp resumes
+-- that past session (one of `fixture.past`; any other file fails, as omp does
+-- on a session it cannot find). The fixture's directories are not on disk, so
+-- it never refuses one, unlike the window's own `open`.
 function verbs.open(opts: { cwd: string, file: string? }): (number?, string?)
 	local file = opts.file
 	if file == nil then
-		return add_started(opts.cwd, "", "open")
+		return add_started(opts.cwd, "open")
 	end
 	local title = past_title(file)
 	if title == nil then
 		record("open", 0)
 		return nil, "no session " .. file
 	end
-	return add_started(opts.cwd, "", "resume", file, title)
+	return add_started(opts.cwd, "resume", file, title)
 end
 
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.

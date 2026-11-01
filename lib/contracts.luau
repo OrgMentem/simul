@@ -305,13 +305,12 @@ export type ActKind =
 	| "send"
 	| "interrupt"
 	| "close"
-	| "start"
+	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
 	| "restart"
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
-	| "spawn" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (a project card's plus, on the send)
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
@@ -322,7 +321,7 @@ export type Action = {
 	act: ActKind,
 	pane: number?,
 	identity: Identity?, -- required for send, interrupt, close
-	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; spawn: { cwd, prompt }; resume: { cwd, file }; settings: { name, value }
+	payload: { [string]: any }?, -- send: { text, draft }; start: { cwd, prompt }; resume: { cwd, file }; settings: { name, value }
 	at: number,
 }
 
@@ -399,10 +398,10 @@ export type Draft = {
 -- (user, 2026-11-01: "it should only spawn the agent when the user sends the
 -- prompt").
 export type Start = { cwd: string, draft: Draft, error: string? }
--- A new agent whose first message was sent (`spawn`): its record, the message
--- (given back to the line when nothing started), when it was sent (epoch s)
--- and its pane once the window answers. A `starting` line until its agent is
--- listed.
+-- A new agent whose first message was sent from its line (`start`): its
+-- record, the message (given back to the line when nothing started), when it
+-- was sent (epoch s) and its pane once the window answers. A `starting` line
+-- until its agent is listed.
 export type Starting = { id: string, cwd: string, text: string, at: number, pane: number? }
 -- A past session of a project directory (lib/past.luau): an omp session file
 -- that no pane writes, its title as omp's own picker shows it, and when it was

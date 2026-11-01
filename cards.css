@@ -186,20 +186,22 @@
 	mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
 }
 /* The context line (U.context_line) and the cache line (U.cache_line), drawn
-   the way omp draws the line along its composer (user, 2026-10-31): a 1px
-   rail across the whole card, filled to a share, with a label at the end of
-   the fill and a total at the right, in 10px mono at 45%. The context line
-   is the open card's alone (user, 2026-11-01: "the ctx window indicator
-   between the content and response buttons of the active card only"): the
+   the way omp draws the line along its composer (user, 2026-10-31): a rail
+   across the whole card, filled to a share, with a label at the end of the
+   fill and a total at the right, in 10px mono at 45%. The context line is the
+   open card's alone (user, 2026-11-01: "the ctx window indicator between the
+   content and response buttons of the active card only"): a 1px rail, the
    share of the context window in use, the percent and the window ("41%",
    "1M") above the rail, red from the bad level; it ends the text box and
    comes before the quick replies, or ends a card that has none. The cache
    line is a needs-you card's top edge (user, 2026-11-01: "make the cache ttl
-   indicator the top border of the card"): its rail takes the place of the
-   card's top border and its labels sit under the rail, on the header band:
-   the share of the cache's lifetime left, the time left and the lifetime
-   ("46m", "1h"), red in the last quarter and dimmer once the agent was seen.
-   Near the right end the total gives way, so the two labels never overlap.
+   indicator the top border of the card", then "make the cache ttl line
+   thick"): a 4px rail, as thick as Tern's own meter bar, in place of the
+   card's top border, its labels under the rail on the header band: the share
+   of the cache's lifetime left, the time left and the lifetime ("46m", "1h"),
+   red in the last quarter and dimmer once the agent was seen. The card's
+   rounded corners clip the rail's ends. Near the right end the total gives
+   way, so the two labels never overlap.
    Tern draws each as a `meter` node (style `bar`) and sets `--sf-meter` to
    its value; its own bar look (a 4px accent bar, `flex: 1 1 60px`, a dashed
    unknown track) is undone here. */
@@ -210,6 +212,9 @@
 	flex: none;
 	height: 14px;
 	gap: 0;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
+	height: 17px;
 }
 [data-surface^='plugin.agent-radar.'] .ar-card > .sf-meter[data-role='ar.context'] {
 	margin-bottom: 10px;
@@ -234,6 +239,7 @@
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	top: 0;
 	bottom: auto;
+	height: 4px;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-fill,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
@@ -256,7 +262,7 @@
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
-	top: 3px;
+	top: 6px;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {

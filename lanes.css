@@ -62,7 +62,10 @@
    column (user, 2026-10-31: the old header was a tinted band wider than the
    cards; of three styles he chose the caption). No band and no rule: its
    margins are the lane body's padding, so it lines up with the cards, and the
-   cursor lane's name (or a hovered one) is in the accent colour. */
+   cursor lane's name (or a hovered one) is in the accent colour. The fact
+   sits at the right end of the name's row (user, 2026-11-01: "make the
+   dividers right aligned"), so every header is one row high and the lanes'
+   first cards line up. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 	display: flex;
 	flex: none;
@@ -96,16 +99,20 @@
 .ar-lhead-t {
 	display: flex;
 	flex: 1 1 auto;
-	flex-direction: column;
-	gap: 1px;
+	align-items: baseline;
+	gap: 10px;
 	min-width: 0;
 }
 .ar-lhead-name {
+	flex: none;
 	font-weight: 600;
 }
 .ar-lhead-fact {
+	flex: 1 1 auto;
+	min-width: 0;
 	font-size: 11.5px;
 	color: var(--ar-fg2);
+	text-align: right;
 	overflow-wrap: anywhere;
 }
 
@@ -326,8 +333,8 @@
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
 	}
-	/* The tabs name the lane and count it; the header keeps only its fact, and
-	   a lane with none has no header. */
+	/* The tabs name the lane and count it; the header keeps only its fact, at
+	   the right over the cards, and a lane with none has no header. */
 	.ar-lhead-n,
 	.ar-lhead-name {
 		display: none;

@@ -94,6 +94,28 @@
 	cursor: pointer;
 	text-align: left;
 }
+/* Tern 0.9.9 draws every plugin button as one of its own chips:
+   `button:where(.sf-el)` (inline-flex, centred, 28px high, no wrap, a radius,
+   a press scale), plus a 1px ring from `button.sf-el`. The roster's buttons
+   are bare boxes that their classes lay out (a card's header is a button), so
+   these take that look back off: the first at (0,0,2), above Tern's (0,0,1)
+   and below any class rule; the ring at (0,1,2), above Tern's (0,1,1) and
+   below a two-class rule such as the projects row's cursor bar. */
+div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
+	display: block;
+	align-items: stretch;
+	justify-content: flex-start;
+	gap: 0;
+	height: auto;
+	border-radius: 0;
+	white-space: normal;
+	letter-spacing: inherit;
+	transform: none;
+	transition: none;
+}
+div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button.sf-el {
+	box-shadow: none;
+}
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .sf-icon,
 .sf-region[data-surface='plugin.agent-radar.roster'] svg.ico {

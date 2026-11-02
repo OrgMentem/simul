@@ -633,7 +633,7 @@ that card, project or session, never the cursor's selection. Tern adds its own
 | Where | Entries |
 | --- | --- |
 | An agent's card or line | jump to the agent `⏎`, reply `⇥` (an idle agent), dismiss (a needs-you card), bring back (a parked agent), interrupt (a working agent), new agent in this project (the agents view's sheet; the projects view's plus line), review the restart (an idle agent on an older omp: that agent alone), copy the path, close the agent (red; its Cancel-first sheet) |
-| A project card (its header and the space between its lines) | new agent in this project, resume the last session, show or hide the older sessions, review the restart (the card's cold agents on an older omp), copy the path |
+| A project card (its header and the space between its lines) | new agent in this project, resume the last session, show or hide the older sessions, review the restart (the card's cold agents on an older omp), copy the path, then collapse or expand the card (as a tap on its header does) |
 | A past session's line | resume the session `⏎`, copy the session file's path, then the card's new agent, older sessions, restart review and copy path |
 
 Every label is this plugin's own text. An agent's, a project's or a session's
@@ -642,9 +642,13 @@ most), which Tern draws as plain text. Only the keys that are not letters show
 their caps: Tern draws a menu outside the plugin's stylesheet and writes a
 letter in capitals (`x` as X, shift+x as ⇧X), which breaks the no-caps rule,
 so `x`, `n`, `o` and `X` show none. Copy the path puts a folder (or a
-session file) on the clipboard and says `path copied` in the dock. The menu
-changes nothing on the phone: a right-click is a Mac pointer gesture, and the
-phone layout draws nothing new.
+session file) on the clipboard and says `path copied` in the dock. On a touch
+screen a **touch and hold** opens the same menu, and the hold does not also
+tap what is under it (Tern 0.9.9; proven in a sandbox with Tern's simulated
+touch, on a card and on a project card's header, not on the iPhone). The
+iPhone app must run Tern 0.9.9 for it: on 2026-11-02 it still spoke the older
+handshake (`client=4 ours=5` in `tern-remote.log`), and Tern serves such an
+app only what both versions know.
 
 ## The prompt cache
 

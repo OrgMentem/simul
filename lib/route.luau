@@ -603,13 +603,14 @@ end
 
 -- Taps ------------------------------------------------------------------------------
 
--- How long after a tap opened a card a second tap still belongs to it (ms), so
--- a double tap on an inactive card jumps to its agent (macOS waits 500 ms for
--- a double click by default, iOS about 300 ms).
+-- How long after a tap opened or closed a card a second tap still belongs to
+-- it (ms), so a double tap on a card jumps to its agent (macOS waits 500 ms
+-- for a double click by default, iOS about 300 ms).
 Route.DOUBLE_MS = 450
 
--- The card a tap just opened (or jumped from: `jumped`), and when (`tern.now()`).
-export type Tap = { pane: number, at: number, jumped: boolean? }
+-- The card a tap just opened, closed (`closed`) or jumped from (`jumped`), and
+-- when (`tern.now()`).
+export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean? }
 
 -- What a new agent's `starting` line (its first message sent) does with the
 -- agent list: "drop" it once its agent is listed (the agent's own line takes
@@ -627,28 +628,37 @@ function Route.start_step(starting: C.Starting, agent: C.Agent?, now: number): s
 	return "wait"
 end
 
--- What a tap on the card or row of `pane` does, in the view on screen:
--- "jump" on the open card; "leave" on the open card while its reply field has
--- the focus (`typing`: the first tap only leaves the field, on the phone it
--- puts the keyboard away); "open" on any other (the card opens, in place in the
--- projects view, and the view stays).
-function Route.tap(ui: C.Ui, pane: number, typing: number?): string
+-- What a tap on the card or row of `pane` does, in the view on screen. `head`:
+-- the tap landed on the header of a card that has an open form (act `head`);
+-- else on the open card's text, a parked or exited agent's row (no open form)
+-- or a line of the projects view (act `card`).
+-- "open" on any card but the open one (it opens, in place in the projects
+-- view, and the view stays). On the open card: "leave" while its reply field
+-- has the focus (`typing`: the first tap only leaves the field, on the phone
+-- it puts the keyboard away); else "close" on its header, as esc does (user,
+-- 2026-11-02: "make tapping an agent card header collapse the card"), and
+-- "jump" anywhere else.
+function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): string
 	if C.open_pane(ui) ~= pane then
 		return "open"
 	end
-	return if typing == pane then "leave" else "jump"
+	if typing == pane then
+		return "leave"
+	end
+	return if head == true then "close" else "jump"
 end
 
 -- The pane a click jumps to as the second tap of a double tap, or nil. The
 -- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it
--- to the top), so the second tap lands on whatever slid under the finger:
--- another card's tap area, or a button or field of the opened card. Both
--- count, so a double tap never presses a button that moved there.
+-- to the top) or closed it (the cards under it move up), so the second tap
+-- lands on whatever slid under the finger: another card's tap area, or a
+-- button or field of that card. Both count, so a double tap never presses a
+-- button that moved there.
 function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
 	if tap == nil or now - tap.at > Route.DOUBLE_MS then
 		return nil
 	end
-	if act == "card" then
+	if act == "card" or act == "head" then
 		return tap.pane
 	end
 	-- Acts on one agent carry its pane first: `dismiss=7`, `quick=7:2`.

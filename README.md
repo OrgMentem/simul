@@ -120,8 +120,11 @@ one SketchyBar item.
   name is in the accent colour, and a click moves the cursor to the lane. A click (or a
   tap) on a card opens it and scrolls its top to the top of its lane (on the
   phone, under the header of the card before it; see [Phone](#phone)). A click
-  on the open card jumps to the agent, and so does a double click on any card;
-  `esc` closes the card. The ✓ at the top right of a needs you card dismisses
+  on the open card's header closes it again, as `esc` does (user, 2026-11-02:
+  "make tapping an agent card header collapse the card"); a click on its text
+  jumps to the agent, and so do `⏎` and a double click on any card (an open
+  card stays open). A parked or exited agent's row has nothing to close, so a
+  click on the open one jumps. The ✓ at the top right of a needs you card dismisses
   it (as `x` does): the agent leaves the queue until its state changes, and its
   pane stays open. It moves to idle (fleet when it is parked), where a check
   before its age marks it, and the dock (the bar on a phone) says
@@ -242,8 +245,9 @@ one SketchyBar item.
   the agent's state (needs you: cache line, header, text box, context line,
   quick replies, reply field, ✓; working: to-dos and tools, stop and ×; idle:
   message, quick replies, reply field, ×; parked and exited as in the lanes). A
-  tap on the open card, or a second tap on any line within a moment, jumps to
-  the agent; `esc` closes the card in place. One card is open at a time
+  tap on the open card's header closes it back to its line, as `esc` does; a
+  tap on its text, or a second tap on any line within a moment, jumps to the
+  agent. One card is open at a time
   (`ui.open`); its top is scrolled to the top of the view. The agents view
   shows a card opened in the projects view as the open card of its lane, and
   the projects view shows none for a card the agents view opened.
@@ -530,7 +534,9 @@ sheet built from `KEYS` in `lib/keys.luau`; the dock and this table come from th
 first to the open sheet, then to the focused editor, then to the `⌥` chords
 (the quick replies `⌥1` to `⌥4`, a dialog's `⌥1` to `⌥8` and `⌥⏎`), then to
 the current view; a modifier chord nobody owns goes back to Tern. The cursor
-follows the same agent across updates; Enter does what a click does. An
+follows the same agent across updates; Enter jumps to that agent, as a click
+on the open card's text does (on a past session's line it resumes that
+session). An
 uppercase letter means Shift plus that letter. Tern 0.9.9 takes `⌥1` to `⌥9`
 of the Option key that acts as Alt (`option_as_alt`; the left one on the user's
 Mac) for its own tabs (`goto_tab`), so the digit chords reach the roster from
@@ -778,7 +784,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.24.1 Agent Radar … ready`.
+   `agent-radar 0.24.2 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1455,7 +1461,8 @@ header is the one row.
   message is sent there.
 - **Projects:** one column of project cards, each with its lines, none folded.
   A tap on a line opens that agent's card in the card, and the view stays; the
-  card's text box keeps the Mac's clamp and a tap on the open card jumps. The
+  card's text box keeps the Mac's clamp, and a tap on the open card's header
+  closes it back to its line. The
   plus is 40 × 36 and adds a new agent's line (see **View 2**): its input opens
   the keyboard and is kept in view as it opens and as the text grows, and the
   send starts the agent on the Mac. The empty view's `start one with n` is the
@@ -1463,8 +1470,9 @@ header is the one row.
   high with a 30 px **older** button; a tap on a session's line resumes it on
   the Mac, and its agent shows as a new line in the card.
 - **No dock:** the card does what the dock did. A tap opens it with its top
-  near the top of the lane, under the header of the card before it; a tap on
-  the open card, or a double tap on any card, opens the agent's pane in the
+  near the top of the lane, under the header of the card before it, and a tap
+  on the open card's header closes it again (the phone has no `esc`); a tap on
+  its text, or a double tap on any card, opens the agent's pane in the
   Mac's window, not on the phone (see *The jump*
   in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
   and the bar says where it went;
@@ -1495,7 +1503,7 @@ header is the one row.
   the card. **Other…** opens the card with its field in focus, and a tap on
   the field brings up the keyboard. A dialog the roster cannot read in the
   pane shows its question and options as text and says `answer in its pane`;
-  a tap on the open card goes there.
+  a double tap on the card opens that pane in the Mac's window.
 
 **On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
 is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
@@ -1526,7 +1534,9 @@ the desktop renderer at 390 × 844, with the keyboard as 390 × 464, and on its
 side at 874 × 402, 667 × 375 and 956 × 440 (and at 1101, 1100, 641, 640, 521
 and 520 px in wave 0), with fixture clicks. In 0.16 a tap, a double tap and a
 drag in a card's text box were played as touch events in the sandbox (`tern
-ctl touch`), not on the iPhone.
+ctl touch`), not on the iPhone; in 0.24.2 so were a tap on an open card's
+header (it closes), a double tap there (it jumps, and the card stays open) and
+a tap on its text (it jumps).
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

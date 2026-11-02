@@ -666,7 +666,7 @@ end
 do
 	local ACTS: { [string]: boolean } = {}
 	for _, name in {
-		"card", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
+		"card", "head", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
 		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel", "resume", "older",
 	} do
@@ -732,7 +732,7 @@ do
 	check("place: the card has the line's key and its place; the other line stays a line", Fake.has_class(row_at(root, i_radar, 104) :: Fake.Node, "ar-prow") and #Fake.by_class(radar, "ar-prow") == 1)
 	check("place: only that card is open, the view is the projects view", #Fake.by_class(root, "is-open") == 1 and root.p.key == "main")
 	check("place: the open working card has its stop and close icons", #Fake.by_class(card, "ar-card-x") == 2)
-	check("place: its header taps the agent, and a tap on it jumps (Route.tap)", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "card=105" and Route.tap(open_ctx(105, true).ui, 105, nil) == "jump")
+	check("place: its header closes it back to its line (Route.tap)", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "head=105" and Route.tap(open_ctx(105, true).ui, 105, nil, true) == "close")
 
 	-- A needs-you agent: cache line, header, text box, context line, quick replies, reply field.
 	local needs_root = tree(open_ctx(101, true))

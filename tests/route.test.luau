@@ -346,12 +346,28 @@ do
 	local none = make({ view = "projects", cursor = { projects = 101 } })
 	check("a tap on an agent with no open card opens it", Route.tap(none.ui, 101, nil) == "open" and Route.tap(none.ui, 105, nil) == "open")
 	local open = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
-	check("a tap on the open card jumps, a tap on another agent opens it", Route.tap(open.ui, 101, nil) == "jump" and Route.tap(open.ui, 105, nil) == "open")
+	check("a tap on the open card's text jumps, a tap on another agent opens it", Route.tap(open.ui, 101, nil) == "jump" and Route.tap(open.ui, 105, nil) == "open")
 	check("with the reply field focused the first tap only leaves it", Route.tap(open.ui, 101, 101) == "leave" and Route.tap(open.ui, 105, 101) == "open")
 	local agents_opened = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
 	check("a card the agents view opened is not jumped from in the projects view", Route.tap(agents_opened.ui, 101, nil) == "open")
-	check("in the agents view the open card jumps as before", Route.tap(make({ cursor = { needs = 101 }, open = 101 }).ui, 101, nil) == "jump")
+	check("in the agents view a tap on the open card's text jumps", Route.tap(make({ cursor = { needs = 101 }, open = 101 }).ui, 101, nil) == "jump")
 	check("a row's act counts as the second tap", Route.second_tap({ pane = 105, at = 1000 }, "card", "105:box", 1200) == 105 and Route.second_tap({ pane = 105, at = 1000 }, "card", "105:box", 1500) == nil)
+end
+
+-- A tap on the open card's header closes it (user, 2026-11-02) ----------------------------------
+do
+	local agents = make({ cursor = { needs = 101 }, open = 101 })
+	check("a tap on the open card's header closes it", Route.tap(agents.ui, 101, nil, true) == "close")
+	check("a tap on a closed card's header opens it", Route.tap(agents.ui, 105, nil, true) == "open" and Route.tap(make({ cursor = { needs = 101 } }).ui, 101, nil, true) == "open")
+	check("with its reply field focused the first tap on the header only leaves the field", Route.tap(agents.ui, 101, 101, true) == "leave")
+	local in_place = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
+	check("the header of a card open in place closes it back to its line", Route.tap(in_place.ui, 101, nil, true) == "close")
+	check("a card the agents view opened is not closed from the projects view", Route.tap(make({ view = "projects", cursor = { projects = 101 }, open = 101 }).ui, 101, nil, true) == "open")
+	-- A double tap on the open card's header: the first tap closed it, and the
+	-- second, on the same header or on a card that moved under the finger, jumps.
+	local closed = { pane = 101, at = 1000, closed = true }
+	check("a header tap soon after a header tap closed a card is the second tap", Route.second_tap(closed, "head", "101", 1200) == 101 and Route.second_tap(closed, "head", "104", 1200) == 101 and Route.second_tap(closed, "card", "104", 1200) == 101)
+	check("a header tap after the window is a tap of its own", Route.second_tap(closed, "head", "101", 1000 + Route.DOUBLE_MS + 1) == nil)
 end
 
 -- Unowned chords go back to Tern -------------------------------------------------------------

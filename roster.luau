@@ -90,7 +90,7 @@ type Roster = {
 	frame: Frame,
 	frame_timer: any,
 	armed: { [number]: string }, -- pane -> the text whose resend was warned about
-	tap: Route.Tap?, -- the card a tap just opened: a second tap within Route.DOUBLE_MS jumps
+	tap: Route.Tap?, -- the card a tap just opened or closed: a second tap within Route.DOUBLE_MS jumps
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
@@ -2318,26 +2318,28 @@ local function jump_to(roster: Roster, pane: number)
 	end
 end
 
--- A tap on a card or a row. On the open card it jumps to the agent, and the
--- second click of a double tap there does nothing more; while that card's
--- reply field has the focus, the first tap only leaves the field (on the
--- phone it puts the keyboard away). Any other card opens in the view on
--- screen with its top at the top of its scroller: in the agents view in its
--- lane, in the projects view in place of its line,
--- and the view stays. A second tap within Route.DOUBLE_MS jumps (the event
--- hook, Route.second_tap).
-local function tap_card(roster: Roster, pane: number, typing: number?)
+-- A tap on a card or a row (Route.tap; `head`: on a card's header). On the
+-- open card's header it closes the card, as esc does; on its text, or on the
+-- row of a parked or exited agent, it jumps to the agent, and the second click
+-- of a double tap there does nothing more. While that card's reply field has
+-- the focus, the first tap only leaves the field (on the phone it puts the
+-- keyboard away). Any other card opens in the view on screen with its top at
+-- the top of its scroller: in the agents view in its lane, in the projects
+-- view in place of its line, and the view stays. A second tap within
+-- Route.DOUBLE_MS jumps (the event hook, Route.second_tap).
+local function tap_card(roster: Roster, pane: number, typing: number?, head: boolean)
 	local ui = roster.ui
-	local what = Route.tap(ui, pane, typing)
-	if what ~= "open" then
-		if what == "jump" then
-			jump_to(roster, pane)
-			roster.tap = { pane = pane, at = tern.now() :: number, jumped = true }
-		end
-		return
+	local what = Route.tap(ui, pane, typing, head)
+	if what == "jump" then
+		jump_to(roster, pane)
+		roster.tap = { pane = pane, at = tern.now() :: number, jumped = true }
+	elseif what == "close" then
+		ui.open, ui.open_in_projects = nil, nil
+		roster.tap = { pane = pane, at = tern.now() :: number, closed = true }
+	elseif what == "open" then
+		select_pane(roster, pane, "start")
+		roster.tap = { pane = pane, at = tern.now() :: number }
 	end
-	select_pane(roster, pane, "start")
-	roster.tap = { pane = pane, at = tern.now() :: number }
 end
 
 -- One act: a key's command, a click's act, or a dock tap. An act without a
@@ -2356,10 +2358,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		step_card(roster, n or 1)
 	elseif act == "step-lane" then
 		step_lane(roster, n or 1)
-	elseif act == "card" then
+	elseif act == "card" or act == "head" then
 		local pane = tonumber(value)
 		if pane ~= nil then
-			tap_card(roster, pane, typing)
+			tap_card(roster, pane, typing, act == "head")
 		end
 	elseif act == "lane" then
 		if value ~= nil then
@@ -2787,13 +2789,17 @@ tern.block.define("roster", {
 				end
 			end
 			-- A click soon after a tap on a card is the second tap of a double
-			-- tap (Route.second_tap): it jumps to the card the first tap opened,
+			-- tap (Route.second_tap): it jumps to the card the first tap opened
+			-- or closed (a closed one opens again: the double tap only jumps),
 			-- or does nothing when the first tap jumped already. Any click ends
 			-- the window; a tap on a card starts a new one.
 			local tap = roster.tap
 			local second = Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
 			if second ~= nil then
+				if tap ~= nil and tap.closed then
+					select_pane(roster, second, nil)
+				end
 				if tap ~= nil and not tap.jumped then
 					perform(roster, "jump", tostring(second), nil, nil)
 				end

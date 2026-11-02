@@ -194,7 +194,7 @@ scenario busy6
 t key 1
 t click '.ar-tab.is-needs'
 # The click must land before esc closes the card it opens; a click on an open
-# card's header would jump to its agent.
+# card's header would close it.
 sleep 1
 t key escape
 shot phone-side-needs

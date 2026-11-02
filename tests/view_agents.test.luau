@@ -285,7 +285,7 @@ do
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
 		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
 		check(label .. " says to answer in its pane", string.find(text_of(card), "answer in its pane", 1, true) ~= nil)
-		check(label .. " has the dismiss icon", Fake.act(Fake.by_key(card, "dismiss")) == "dismiss=102" and Fake.act(Fake.by_key(card, "main")) == "card=102")
+		check(label .. " has the dismiss icon", Fake.act(Fake.by_key(card, "dismiss")) == "dismiss=102" and Fake.act(Fake.by_key(card, "main")) == "head=102")
 		check(label .. " has no md body", #Fake.all(card, function(n)
 			return n.k == "md"
 		end) == 0)
@@ -595,7 +595,7 @@ do
 	check("the dismiss icon is a check, not the × that closes, and a needs card has no close", Fake.find(head.c[#head.c], function(n)
 		return n.k == "icon" and n.p.name == "check"
 	end) ~= nil and Fake.by_key(open_card, "close") == nil)
-	check("an open needs card's header and text are its tap area", Fake.act(Fake.by_key(open_card, "main")) == "card=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
+	check("an open needs card's header closes it and its text jumps (their acts)", Fake.act(Fake.by_key(open_card, "main")) == "head=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
 	check("no card offers a jump button", not has_act(open_card, "jump=101"))
 
 	-- A turn with no text (one you stopped) still shows where the agent was.
@@ -818,18 +818,21 @@ do
 	check("the full form of the same card is open", Fake.has_class(full, "is-open"))
 end
 
--- Every card's main area acts on card=<pane>.
+-- Every card's main area is its header (head=<pane>: a tap on the open one
+-- closes it); a parked or exited agent's row has no open form and keeps
+-- card=<pane> (a tap on the open one jumps).
 do
 	local ctx = ctx_of()
 	local root = app_of(ctx)
 	local all_ok, detail = true, ""
 	for _, agent in ctx.list.agents do
 		local main = Fake.by_key(card_of(root, agent), "main")
-		if main == nil or Fake.act(main) ~= "card=" .. agent.pane then
+		local want = (if agent.lane == "fleet" then "card=" else "head=") .. agent.pane
+		if main == nil or Fake.act(main) ~= want then
 			all_ok, detail = false, detail .. " " .. agent.pane
 		end
 	end
-	check("every card's main area acts on card=<pane>", all_ok, detail)
+	check("every card's main area acts head=<pane>, a fleet row's card=<pane>", all_ok, detail)
 	local cursor = ctx_of({ lane = "working", cursor = { needs = 104, working = 106, idle = 109, fleet = 111 } })
 	local cursor_root = app_of(cursor)
 	local marked, remembered = {}, {}
@@ -1002,7 +1005,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true }
-	local PANE = { card = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")
@@ -1044,7 +1047,7 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send" }
+	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then

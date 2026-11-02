@@ -7,8 +7,11 @@
 -- header), `ask` (a dialog's rows and buttons), `body` (the open card's text,
 -- its height clamped in CSS so it scrolls on its own), `ctx` (the open card's
 -- context line), `quick` and `reply` > `editor`. `main` and `body` are the
--- card's tap area (act `card=<pane>`): a tap on an inactive card opens it, a
--- tap on the open one (or a double tap) jumps to the agent; the buttons inside
+-- card's tap area: a tap on an inactive card opens it; on the open card a tap
+-- on its header (`main`, act `head=<pane>`) closes it, and a tap on its text
+-- (`body`, act `card=<pane>`) jumps to the agent, as does a double tap on any
+-- card (Route.tap). A parked or exited agent's row has no open form: its
+-- `main` acts `card=<pane>`, so a tap on the open one jumps. The buttons inside
 -- keep their own acts. The title is the omp session title as omp names it.
 -- Only the open card shows the context line, between its content and its
 -- answer area (user, 2026-11-01). The form follows `agent.lane`:
@@ -220,21 +223,30 @@ local function project_node(agent: C.Agent): any?
 	return U.text("ar-card-project", agent.project, "project")
 end
 
--- The card's tap area: the header (`main`) and the open card's text (`body`)
--- share the act `card=<pane>`. The buttons, links and fields inside keep
--- their own: Tern gives a click to the innermost element with an act.
-local function tap_area(tag: string, agent: C.Agent, key: string, class: string, kids: { any }): any
+-- The card's tap area (Route.tap): the header (`main`) of a card with an open
+-- form acts `head=<pane>`, so a tap on the open card's header closes it; the
+-- open card's text (`body`) and a parked or exited agent's row act
+-- `card=<pane>`, so a tap on the open card there jumps. The buttons, links and
+-- fields inside keep their own acts: Tern gives a click to the innermost
+-- element with an act.
+local function tap_area(tag: string, act: string, agent: C.Agent, key: string, class: string, kids: { any }): any
 	return U.el(tag, {
 		key = key,
 		class = class,
-		actions = { click = "card=" .. agent.pane },
+		actions = { click = act .. "=" .. agent.pane },
 	}, kids)
 end
 
 -- The header is a button: Tern sends both clicks of a mouse double click on
 -- a button, which a double tap needs (Route.second_tap).
 local function main_area(agent: C.Agent, class: string, kids: { any }): any
-	return tap_area("button", agent, "main", "ar-card-main " .. class, kids)
+	return tap_area("button", "head", agent, "main", "ar-card-main " .. class, kids)
+end
+
+-- A parked or exited agent's row: nothing to close, so a tap on the open one
+-- jumps.
+local function row_area(agent: C.Agent, kids: { any }): any
+	return tap_area("button", "card", agent, "main", "ar-card-main is-row", kids)
 end
 
 -- The open card's text, its height clamped (cards.css) so it scrolls on its
@@ -242,7 +254,7 @@ end
 -- double click there selects a word and sends one click (a touch double tap
 -- sends two).
 local function body_area(agent: C.Agent, kids: { any }): any
-	return tap_area("div", agent, "body", "ar-card-body", kids)
+	return tap_area("div", "card", agent, "body", "ar-card-body", kids)
 end
 
 -- The dialog -------------------------------------------------------------------
@@ -808,11 +820,11 @@ local function fleet_card(agent: C.Agent, now: number): { any }
 			table.insert(row, project)
 		end
 		table.insert(row, unpark_icon(agent))
-		return { main_area(agent, "is-row", row) }
+		return { row_area(agent, row) }
 	end
 	table.insert(row, U.text("ar-card-time", "exited", "time"))
 	table.insert(row, close_icon(agent))
-	return { main_area(agent, "is-row", row) }
+	return { row_area(agent, row) }
 end
 
 -- One card. Each lane remembers its own cursor card

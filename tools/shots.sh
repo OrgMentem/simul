@@ -54,12 +54,27 @@ t key 1
 shot agents-wide-light
 t theme dark
 
+# --- Right-click menus (Tern draws them; `ctl click SEL right` opens one) ------
+# A needs-you card's, then the projects view's agent line, project card and
+# past session's line. A menu stays open for the shot; esc closes it.
+menu_shot() { t ctl click "$1" right >/dev/null; sleep 0.5; shot "$2"; t key escape; sleep 0.3; }
+t key 1
+menu_shot '.ar-lane.is-needs .ar-card-meta' menu-card
+t key 2
+menu_shot '.ar-prow' menu-project-line
+menu_shot '.ar-pbox .ar-pname' menu-project-card
+menu_shot '.ar-pbox .ar-ppast' menu-past-line
+t key 1
+
 # --- Sheets (baseline, dark) ----------------------------------------------------
 t key '?'
 shot keys-sheet
 t key escape
 t key ,
 shot settings-sheet
+t theme light
+shot settings-sheet-light
+t theme dark
 # Quick reply 2 (row 7): its button text and its prompt, the prompt focused.
 for _ in 1 2 3 4 5 6; do t key down; done
 t key enter
@@ -202,6 +217,9 @@ t click '.ar-lane.is-needs .ar-card-main'
 shot phone-side-open
 t click '.ar-tab.is-fleet'
 shot phone-side-fleet
+t key ,
+shot phone-side-settings
+t key escape
 scenario baseline
 
 # --- A reply draft (last: the draft stays in the block) -------------------------

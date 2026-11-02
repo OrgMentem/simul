@@ -50,6 +50,7 @@ local C = require("./contracts")
 local Card = require("./v_card")
 local Model = require("./model")
 local Keys = require("./keys")
+local Menus = require("./menus")
 local U = require("./ui")
 
 local Projects = {}
@@ -236,7 +237,9 @@ end
 -- cache is cold (the card pill's rule, Card's omp_pill) and, from two on, how
 -- many. A tap opens the restart review for those agents alone
 -- (`sheet-restart=p:<project>`, Route.targets).
-local function project_pill(box: Box, ctx: C.ViewCtx): any?
+-- How many agents of a card run an older omp with a cold cache, and the
+-- oldest version among them (nil when none names one).
+local function outdated_of(box: Box, ctx: C.ViewCtx): (number, string?)
 	local count = 0
 	local oldest: string? = nil
 	for _, agent in box.rows do
@@ -252,6 +255,11 @@ local function project_pill(box: Box, ctx: C.ViewCtx): any?
 			end
 		end
 	end
+	return count, oldest
+end
+
+local function project_pill(box: Box, ctx: C.ViewCtx): any?
+	local count, oldest = outdated_of(box, ctx)
 	if count == 0 then
 		return nil
 	end
@@ -262,6 +270,20 @@ local function project_pill(box: Box, ctx: C.ViewCtx): any?
 		title = string.format("%d agent%s on an older omp with a cold cache: review the restart", count, if count == 1 then "" else "s"),
 		actions = { click = "sheet-restart=p:" .. box.project.name },
 	})
+end
+
+-- What the project's right-click menus (menus.luau) offer.
+local function facts_of(box: Box, ctx: C.ViewCtx): Menus.ProjectFacts
+	local sessions = past_of(box.project, ctx)
+	local outdated = outdated_of(box, ctx)
+	return {
+		name = box.project.name,
+		cwd = box.project.cwd,
+		last_file = if sessions[1] ~= nil then sessions[1].file else nil,
+		older = #sessions > 1,
+		older_open = older_open(box.project, ctx),
+		outdated = outdated,
+	}
 end
 
 local function header(box: Box, ctx: C.ViewCtx): any
@@ -363,7 +385,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,
-		actions = { click = "card=" .. tostring(agent.pane) },
+		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", Model.can_send(agent)) },
 	}, kids)
 end
 
@@ -439,7 +461,7 @@ end
 -- agent: no lamp) and a slot as wide on the older ones, the title, how long
 -- ago the session was last written and, on the last line, the `older` button
 -- when there are older sessions. A tap resumes the session.
-local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx, button: any?): any
+local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx, button: any?, facts: Menus.ProjectFacts): any
 	local last = key == "past"
 	local class = if last then "ar-prow ar-ppast" else "ar-prow ar-ppast is-older"
 	if ctx.ui.cursor_file == session.file then
@@ -457,7 +479,7 @@ local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx,
 		key = key,
 		class = class,
 		title = "resume this session",
-		actions = { click = "resume=" .. session.file },
+		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts) },
 	}, kids)
 end
 
@@ -492,16 +514,18 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	end
 	local sessions = past_of(project, ctx)
 	local cwd = project.cwd
+	local facts = facts_of(box, ctx)
 	if #sessions > 0 and cwd ~= nil then
 		local open = older_open(project, ctx)
-		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil))
+		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil, facts))
 		if open then
 			for i = 2, #sessions do
-				table.insert(children, session_line(sessions[i], "o" .. tostring(i - 1), ctx, nil))
+				table.insert(children, session_line(sessions[i], "o" .. tostring(i - 1), ctx, nil, facts))
 			end
 		end
 	end
-	return U.div(class, children, "p" .. tostring(box.index))
+	-- A right-click on the card outside a line (a line has its own menu).
+	return U.el("div", { class = class, key = "p" .. tostring(box.index), actions = { menu = Menus.project(facts) } }, children)
 end
 
 -- The view ---------------------------------------------------------------------------

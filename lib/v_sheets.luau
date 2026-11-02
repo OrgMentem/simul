@@ -210,6 +210,16 @@ function Sheets.parse_focus(id: string): (string?, number?, string?)
 	return nil, nil, nil
 end
 
+-- A change event's node id: the settings row (an index into Sheets.SETTINGS)
+-- whose switch it names, or nil for any other node.
+function Sheets.parse_switch(id: string): number?
+	local row = tonumber(string.match(id, "%.body%.row%-(%d+)%.r%.sw$"))
+	if row ~= nil and row >= 1 and row <= #Sheets.SETTINGS then
+		return row
+	end
+	return nil
+end
+
 -- Parts ---------------------------------------------------------------------------------
 
 local function head(icon: string, title: string, sub: string): any
@@ -284,8 +294,12 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local body: { any } = { U.text("ar-sheet-group", "settings", "g-toggles") }
 	for i, field in Sheets.SETTINGS do
 		local on = values[field.name] == true
+		-- Tern's own switch (a pointer-only control: its click sends `change`,
+		-- roster.luau reads the row from the id, `Sheets.parse_switch`; ↑↓ ⏎
+		-- and a click on the row's text flip the same setting and this `on`
+		-- follows). No label of its own: the row's text is the label.
 		local right: { any } = {
-			U.text("ar-chip ar-set-v" .. (if on then " is-on" else ""), if on then "on" else "off"),
+			U.node("switch", { key = "sw", on = on, aria = field.label }),
 		}
 		local marker = default_marker(on == field.default)
 		if marker ~= nil then

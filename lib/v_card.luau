@@ -42,6 +42,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
+local Menus = require("./menus")
 local Model = require("./model")
 local Reply = require("./reply")
 local U = require("./ui")
@@ -894,7 +895,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
 	end
-	return U.el("div", { class = class, key = "a" .. agent.pane }, kids)
+	-- A right-click anywhere on the card (menus.luau); the buttons inside have none.
+	return U.el("div", {
+		class = class,
+		key = "a" .. agent.pane,
+		actions = { menu = Menus.agent(agent, ctx.ui.view, Model.can_send(agent)) },
+	}, kids)
 end
 
 function Card.render(ctx: C.ViewCtx, agent: C.Agent): any

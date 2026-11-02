@@ -276,10 +276,6 @@
 	min-width: 0;
 	justify-content: flex-end;
 }
-.ar-set-v.is-on {
-	border-color: var(--ar-cursor);
-	color: var(--ar-fg);
-}
 .ar-set-d {
 	font: 11.5px var(--sans);
 }

@@ -415,6 +415,12 @@ one SketchyBar item.
   the agent.
 - **Sheets:** each opens over the roster; `esc` or a click outside closes it.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
+    The five on/off settings are Tern's own switches (0.25.0), the same look
+    as Tern's settings, with the dim `(default)` beside them where the value
+    is the default. A click on the switch, a click on the row's text, and
+    `⏎` on the cursor's row flip the same setting and save it the same way;
+    the switch has no focus of its own (Tern's switch is pointer-only), so the
+    keys stay the sheet's.
     A click on a quick reply opens its two fields in its row, the button text
     and the prompt (`⇥` goes between them), with **cancel** and **save** under
     the list. A field left empty takes the other's text; two empty fields
@@ -591,6 +597,32 @@ the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 | new agent sheet | `⇥` | next field |
 | new agent sheet | `⌘⏎` | start the agent |
 | new agent sheet | `esc` | cancel |
+
+### Right-click menus
+
+A right-click on an agent's card (every lane, and the card opened in place in
+the projects view), on an agent's line in the projects view, on a project card
+and on a past session's line opens a menu (0.25.0, Tern 0.9.9 `actions.menu`).
+It adds a pointer route to verbs the keys and the buttons already have: a
+choice sends the same action a click on that verb sends, and its value names
+that card, project or session, never the cursor's selection. Tern adds its own
+**Copy** at the end of every menu (the text of the node you clicked).
+
+| Where | Entries |
+| --- | --- |
+| An agent's card or line | jump to the agent `⏎`, reply `⇥` (an idle agent), dismiss (a needs-you card), bring back (a parked agent), interrupt (a working agent), new agent in this project (the agents view's sheet; the projects view's plus line), review the restart (an idle agent on an older omp: that agent alone), copy the path, close the agent (red; its Cancel-first sheet) |
+| A project card (its header and the space between its lines) | new agent in this project, resume the last session, show or hide the older sessions, review the restart (the card's cold agents on an older omp), copy the path |
+| A past session's line | resume the session `⏎`, copy the session file's path, then the card's new agent, older sessions, restart review and copy path |
+
+Every label is this plugin's own text. An agent's, a project's or a session's
+name appears only in the menu's dim header (the first line, 40 characters at
+most), which Tern draws as plain text. Only the keys that are not letters show
+their caps: Tern draws a menu outside the plugin's stylesheet and writes a
+letter in capitals (`x` as X, shift+x as ⇧X), which breaks the no-caps rule,
+so `x`, `n`, `o` and `X` show none. Copy the path puts a folder (or a
+session file) on the clipboard and says `path copied` in the dock. The menu
+changes nothing on the phone: a right-click is a Mac pointer gesture, and the
+phone layout draws nothing new.
 
 ## The prompt cache
 
@@ -784,7 +816,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.24.2 Agent Radar … ready`.
+   `agent-radar 0.25.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1316,7 +1348,7 @@ brew install luau
 bash tests/run.sh
 ```
 
-`tests/run.sh` runs 22 suites: every `tests/*.test.luau` with `luau` and every
+`tests/run.sh` runs 23 suites: every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
 the progress and transcript readers, the judge's parser and `tools/judge.sh`
 (with stubbed `omp`, `security` and `curl`), the editor and the reply states,
@@ -1325,7 +1357,9 @@ the window half's actions (with a fake agents API), both views (with a fake
 sessions' reader and its `sh` script (on session folders in a temporary
 directory), the projects of Tern sessions and their memory, omp's ask dialog
 as the window reads it and the events that answer it (on docks captured from
-real omps, `tests/samples/surfaces.luau`), and the cache tones through Luau
+real omps, `tests/samples/surfaces.luau`), the right-click menus (which entries
+each card, line and card offers, that every entry is an act the roster
+runs, that no label holds agent text) and the settings switches, and the cache tones through Luau
 and through the bar script's `jq`.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
@@ -1411,7 +1445,12 @@ appear until that script runs.
 | Question unavailable | ![No question](docs/no-question.png) |
 | Another window | ![Other window](docs/other-window.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
-| Settings sheet | ![Settings](docs/settings-sheet.png) |
+| Settings sheet (native switches) | ![Settings](docs/settings-sheet.png) |
+| Settings sheet, light | ![Settings, light](docs/settings-sheet-light.png) |
+| Right-click menu on a needs-you card | ![Menu, card](docs/menu-card.png) |
+| Right-click menu on an agent's line in the projects view | ![Menu, line](docs/menu-project-line.png) |
+| Right-click menu on a project card | ![Menu, project](docs/menu-project-card.png) |
+| Right-click menu on a past session's line | ![Menu, past session](docs/menu-past-line.png) |
 | A quick reply being edited | ![Quick reply](docs/settings-quick.png) |
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
@@ -1432,6 +1471,7 @@ appear until that script runs.
 | Phone, projects, a new agent's line (the plus) | ![Phone, projects, new agent](docs/phone-projects-new.png) |
 | Phone on its side, projects, a line opened in place | ![Phone on its side, projects](docs/phone-side-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
+| Phone on its side, settings | ![Phone on its side, settings](docs/phone-side-settings.png) |
 | Phone, refresh failed (one toast) | ![Phone, error](docs/phone-error.png) |
 | Phone on its side, needs you | ![Phone on its side, needs you](docs/phone-side-needs.png) |
 | Phone on its side, an open card | ![Phone on its side, open card](docs/phone-side-open.png) |
@@ -1537,6 +1577,21 @@ drag in a card's text box were played as touch events in the sandbox (`tern
 ctl touch`), not on the iPhone; in 0.24.2 so were a tap on an open card's
 header (it closes), a double tap there (it jumps, and the card stays open) and
 a tap on its text (it jumps).
+
+0.25.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
+right-click (`ctl click SEL right`) opens each menu, and the menu's entries
+are `.pop button.mi` in the DOM. Proven by clicking an entry: reply on the
+first needs-you card put the cursor in that card's reply field; close the
+agent on an idle card that was not selected opened the close sheet for that
+agent, on Cancel; new agent in this project on a project line opened the new
+agent's line in that card; show the older sessions opened that card's. The
+switches were flipped by a click on the switch, by `↓` and `⏎`, and by a click
+on a row's text; each flipped the same setting and `settings` in `kv.json`
+followed within the window's poll. Not proven: a right-click or a switch tap
+on the iPhone (it follows the Mac's Tern, which runs the block; touch was not
+played), the menu in Tern's light theme, and a refused settings write (when
+`make_action` refuses, the switch Tern flipped stays flipped until the next
+change of the setting: no case was seen).
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

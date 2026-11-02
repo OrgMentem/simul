@@ -2431,6 +2431,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				toggle_setting(roster, value)
 			end
 		end
+	elseif act == "copy-path" then
+		-- A right-click entry (lib/menus.luau): a folder or a session file's path.
+		if value ~= nil and value ~= "" then
+			copy_text(roster, value)
+			notice(roster, "path copied")
+		end
 	elseif act == "jump" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
@@ -2806,6 +2812,16 @@ tern.block.define("roster", {
 			else
 				perform(roster, act, value, nil, nil)
 			end
+		elseif ev.ev == "change" and type(ev.id) == "string" then
+			-- The switch of a settings row (Tern 0.9.9) sends the state it drew:
+			-- the setting takes it, as ⏎ and a click on the row's text flip it.
+			local row = Sheets.parse_switch(ev.id)
+			local field = if row ~= nil then Sheets.SETTINGS[row] else nil
+			local values: any = roster.settings
+			if field == nil or values[field.name] == nil or (type(ev.value) == "boolean" and values[field.name] == ev.value) then
+				return
+			end
+			toggle_setting(roster, field.name)
 		else
 			return
 		end

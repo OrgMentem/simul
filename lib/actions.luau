@@ -4,7 +4,8 @@
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
 -- (cx.agents:ask; never to waiting_input), answer (the ask dialog open in the
 -- agent's pane, through lib/ask.luau's events), interrupt, close
--- (cx.agents:stop), start (omp in a new tab without focus, its first message
+-- (cx.agents:stop; a parked agent through `tern close`, which reaches a pane
+-- in no tab that no window call does), start (omp in a new tab without focus, its first message
 -- through `ask` at once, then cx.layout:move_to_new_tab into the project's
 -- session without focus), resume (omp on a past session in a new tab, moved
 -- the same way), unpark, restart, full text, settings.
@@ -29,6 +30,13 @@ export type Verbs = {
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
+	-- Closes a pane in no tab through the Tern CLI (`tern close`), which acts
+	-- in the session daemon and so reaches a pane that Tern lists in no tab
+	-- but no window call reaches (move, unpark, arrange, close and the agents
+	-- API all refuse one another window parked, and Tern can leave one so
+	-- after a daemon replacement). It starts the close and returns at once;
+	-- a close that then fails says so in a toast.
+	close_parked: (cx: any, pane: number) -> (boolean, string?),
 	-- omp at its idle prompt in `cwd`, a full path to a folder, with no first
 	-- message, as a new tab of the session the user is in, without moving his
 	-- focus (`start` then gives it its first message); with `file`, omp
@@ -610,6 +618,27 @@ local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, numb
 	return verb_ack(ctx, worked, err)
 end
 
+-- Close for a parked agent. The window cannot read a pane in no tab that
+-- another window parked (`cx.agents:get` raises), so there is no fresh read:
+-- the agent must still be in the list as parked, in the directory the block
+-- saw. The host half lists parked panes again within seconds, and `tern close`
+-- itself fails on a pane that is gone.
+local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local identity = record.identity :: C.Identity
+	local agent = find_agent(ctx, record.pane)
+	if agent == nil then
+		return make_ack(ctx, "refused", "the agent is gone")
+	end
+	if agent.state ~= "parked" then
+		return make_ack(ctx, "refused", "its state changed")
+	end
+	if agent.cwd ~= identity.cwd then
+		return make_ack(ctx, "refused", "its directory changed")
+	end
+	local worked, err = ctx.verbs.close_parked(cx, record.pane :: number)
+	return verb_ack(ctx, worked, err)
+end
+
 -- An answer to the ask dialog open in the agent's pane (lib/ask.luau): to an
 -- agent that still waits for input as the block saw it, and only while a
 -- fresh read of the dialog shows the question the card showed. Its events go
@@ -692,6 +721,10 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	elseif kind == "interrupt" then
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 	elseif kind == "close" then
+		local identity = record.identity
+		if record.pane ~= nil and identity ~= nil and identity.pane == record.pane and identity.state == "parked" then
+			return act_close_parked(cx, record, ctx)
+		end
 		return act_guarded(cx, record, ctx, ctx.verbs.stop)
 	elseif kind == "settings" then
 		local name = if payload ~= nil then payload.name else nil

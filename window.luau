@@ -221,7 +221,7 @@ local outage_open = false
 local last_poll = -math.huge
 -- The newest omp binary, as the host half last found it (`versions`).
 local versions_bin: string? = nil
--- The parked panes this window brought back: when.
+-- The parked panes this window brought back or closed: when.
 local unparked: { [number]: number } = {}
 -- The panes being restarted now: a second restart of one is refused until it ends.
 local restarting: { [number]: boolean } = {}
@@ -1574,7 +1574,8 @@ end
 -- them ("unknown block/session, sole block already there, or another host"). A
 -- sandbox gets that answer for a pane that another window parked, then "block
 -- is not parked" from unpark and "unknown block" from arrange: no window API
--- reaches such a pane.
+-- reaches such a pane. Its close still works: it goes through `tern close`
+-- (CLOSE_PARKED_SCRIPT), and the notice says so.
 local function bring_back(cx: WindowCx, pane: number): boolean
 	local session = cx.sessions:current().id
 	local function worked(how: string, fn: () -> (any, any)): boolean
@@ -1604,7 +1605,8 @@ local function bring_back(cx: WindowCx, pane: number): boolean
 		end)
 	end
 	if not moved then
-		error("tern cannot reach this pane from this window", 0)
+		-- Short: the dock's summary gives way to the key hints on a narrow window.
+		error("out of reach · X closes it", 0)
 	end
 	unparked[pane] = os.time()
 	reveal(cx, pane)
@@ -1794,6 +1796,24 @@ local function tern_cli(): string?
 	end
 	return nil
 end
+
+-- Closes a pane in no tab through the Tern CLI, which acts in the session
+-- daemon: it reaches a pane that Tern lists in no tab but that every window
+-- call refuses (proven in a 0.9.9 sandbox and on two of the user's panes,
+-- 2026-11-02). Arguments: the Tern CLI and the id of the pane. The first try
+-- runs in this window's sessions (Tern gives the process TERN_WINDOW_KEY), the
+-- second in the first window's, where the host half's `tern inspect` found
+-- the parked panes. A failure prints Tern's answer on stderr.
+local CLOSE_PARKED_SCRIPT = [==[
+PATH=/usr/bin:/bin
+"$1" close "$2" --json >/dev/null 2>&1 && exit 0
+out=$("$1" close "$2" --window "" --json 2>&1) && exit 0
+printf '%s\n' "$out" >&2
+exit 1
+]==]
+
+-- How long `tern close` may take, in milliseconds.
+local CLOSE_TIMEOUT_MS = 10000
 
 -- One restart, in the pane's shell. Arguments: the Tern CLI, the id
 -- of the pane, omp's pid, its session file and the line to type. It checks that
@@ -2263,6 +2283,38 @@ local real_verbs: Actions.Verbs = {
 			cx.agents:stop(pane)
 		end)
 	end,
+	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
+	-- until the host half lists the parked panes again, or toasts why not.
+	close_parked = function(_cx: any, pane: number): (boolean, string?)
+		local cli = tern_cli()
+		if cli == nil then
+			return false, "the host half has not found the Tern CLI"
+		end
+		local known = find(pane)
+		local name = if known ~= nil then known.name else tostring(pane)
+		local args = { "/bin/sh", "-c", CLOSE_PARKED_SCRIPT, "sh", cli, tostring(pane) }
+		local started, err = pcall(tern.process.run, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+			if result.status == 0 then
+				unparked[pane] = os.time()
+				dirty = true
+				return
+			end
+			local reason = radar.clip(result.stderr or "", 120)
+			if result.timed_out then
+				reason = "tern close took longer than 10 s"
+			elseif reason == "" then
+				reason = string.format("exit %d", result.status)
+			end
+			tern.log.warn("agent-radar: cannot close a parked pane", tostring(pane), reason)
+			if now_cx then
+				now_cx:toast("error", "Agent Radar could not close " .. name, reason)
+			end
+		end)
+		if not started then
+			return false, "cannot run /bin/sh: " .. plain_error(err)
+		end
+		return true, nil
+	end,
 	-- omp at its idle prompt, with no first message, as a tab of the session
 	-- you are in, without moving your focus; `start` (the new-agent sheet, a
 	-- project card's line) then gives it the message through `ask` at once, and
@@ -2413,6 +2465,11 @@ local fixture_verbs: Actions.Verbs = {
 		return true, nil
 	end,
 	stop = function(_cx: any, pane: number): (boolean, string?)
+		fixture.verbs.stop(pane)
+		return true, nil
+	end,
+	-- The fixture has no `tern close`: the parked agent exits, as a stop does.
+	close_parked = function(_cx: any, pane: number): (boolean, string?)
 		fixture.verbs.stop(pane)
 		return true, nil
 	end,

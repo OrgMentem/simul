@@ -128,6 +128,13 @@ local function make_verbs(world)
 			log("stop", pane)
 			return true, nil
 		end,
+		close_parked = function(_cx, pane)
+			log("close_parked", pane)
+			if world.close_error ~= nil then
+				return false, world.close_error
+			end
+			return true, nil
+		end,
 		open = function(_cx, cwd, file)
 			log("open", nil, { cwd = cwd, file = file })
 			if world.open_error ~= nil then
@@ -616,6 +623,39 @@ do
 	end
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 6, identity = identity(6) }) }), nil, ctx)
 	check("close: a failing stop gives failed", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "pane is gone")
+
+	-- A parked agent: no fresh read (the window may not reach the pane), the
+	-- list must still show it parked in the same directory, and the close goes
+	-- through `tern close`, never `cx.agents:stop`.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5), row(9, "parked", 300) })
+	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
+	check("close parked: done through tern close", ack_of(acks, "900.b1.1").status == "done" and count(world, "close_parked", 9) == 1, show(acks))
+	check("close parked: no fresh read and no stop", count(world, "agent") == 0 and count(world, "stop") == 0, show(world.calls))
+	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), acks, ctx)
+	check("close parked: a handled record is not run again", count(world, "close_parked") == 1)
+
+	local cases = {
+		{ "brought back meanwhile", { row(9, "idle", 300) }, "its state changed" },
+		{ "gone", { row(5) }, "the agent is gone" },
+		{ "moved directory", { row(9, "parked", 300, { cwd = "/work/other" }) }, "its directory changed" },
+	}
+	for _, case in cases do
+		Actions.reset()
+		world = new_world()
+		ctx = make_ctx(world, case[2])
+		acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
+		check("close parked: " .. case[1] .. " is refused", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == case[3], show(ack_of(acks, "900.b1.1")))
+		check("close parked: " .. case[1] .. " calls nothing", #world.calls == 0, show(world.calls))
+	end
+
+	Actions.reset()
+	world = new_world()
+	world.close_error = "the host half has not found the Tern CLI"
+	ctx = make_ctx(world, { row(9, "parked", 300) })
+	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
+	check("close parked: a close that cannot start gives failed with why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == world.close_error)
 end
 
 -- Answer: the dialog open in the agent's pane, as the card showed it. The

@@ -455,11 +455,13 @@ one SketchyBar item.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
     **omp versions and restart**. Cancel starts selected.
   - *close* (`X`, or the × of an open card): ends the agent's program (`cx.agents:stop`, with no question
-    from Tern), so it always goes through a sheet that names the agent and
+    from Tern; a parked agent through `tern close`, see **Closing a parked
+    pane**), so it always goes through a sheet that names the agent and
     starts on cancel.
   - *interrupt* (`i` on a working card): sends Ctrl-C (`cx.agents:interrupt`)
     after its own confirmation. Close and interrupt check the agent's identity
-    and state right before the call.
+    and state right before the call (a parked agent's close checks the list
+    only: the window cannot read such a pane).
   - *new agent* (`n` in the agents view; the plus of a project card adds a
     line for one instead, see **View 2**): a project (a folder of a known
     agent, or a typed path) and a prompt. The start keeps the roster in view
@@ -531,7 +533,8 @@ one SketchyBar item.
   parks a pane; closing a tab or a session can also leave its agents so). They
   show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
   row (**bring back**) moves one into the current session as a new tab and
-  focuses it.
+  focuses it. `X` or the row's right-click menu (**close the agent**) closes
+  one through its Cancel-first sheet, also one that bring back cannot reach.
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
   export setting on.
@@ -1065,9 +1068,19 @@ the new pane's id and the mark moves to that pane.
 current session with `cx.layout:move_to_new_tab`, as a new tab at the end, then
 focuses the pane. When Tern refuses, it deals the pane into the current tab
 (`cx.layout:unpark`) and gives it its own tab, else into a new tab through
-`cx.layout:arrange`. When all three fail, the roster's notice says `tern cannot
-reach this pane from this window`, and the log keeps each of Tern's answers.
-The roster itself comes back the same way when it is parked.
+`cx.layout:arrange`. When all three fail, the roster's notice says `out of
+reach · X closes it`, and the log keeps each of Tern's answers. The roster
+itself comes back the same way when it is parked.
+
+**Closing a parked pane.** The window closes a parked agent with the Tern CLI,
+`tern close PANE`, not with `cx.agents:stop`: the CLI acts in the session
+daemon, so it also closes a pane that Tern lists in no tab but that no window
+call reaches. It tries this window's sessions first, then the first window's
+(`--window ""`), where the host half's `tern inspect` found the pane. There is
+no fresh read before it (the window cannot read such a pane): the pane must
+still be in the list as parked, in the directory the sheet showed. A close that
+fails toasts `Agent Radar could not close …` with Tern's answer and logs it;
+one that worked hides the row until the host half lists the parked panes again.
 
 **The export.** One window writes `attention.json`: the one that holds the
 lease (`export_lease` in `tern.kv`, renewed every 3 seconds, stale after 9).
@@ -1320,7 +1333,12 @@ every card itself, not with Tern's `agent` widget.
   there, or another host"). A sandbox gives the same answers for a pane that
   another window parked, and no plugin call (move, unpark, float, arrange,
   close) reaches it: only that window, or Tern itself, can bring it back.
-  Agent Radar then shows its notice and keeps the row in the fleet lane.
+  Agent Radar then shows its notice and keeps the row in the fleet lane; its
+  close still works, through `tern close` (proven 2026-11-02 in a 0.9.9 sandbox
+  with a real omp parked by window "" and closed from a roster in window 2, and
+  on the user's two panes by hand). A close of a parked agent does not check it
+  again through the window first, so it relies on the host half's list, which
+  is a few seconds old at most.
 - For an agent that is not omp, a time that Agent Radar first saw after a Tern
   or plugin start is when it first saw it, not when the state began.
 - A restart keeps the flags, the directory and the shell's environment, but
@@ -1647,6 +1665,17 @@ not played), the menu in Tern's light theme, and a refused settings write
 (when `make_action` refuses, the switch Tern flipped stays flipped until the
 next change of the setting: no case was seen). A right-click on the unknown
 project's header opened only Tern's own pane menu.
+
+0.28.0 (Tern 0.9.9 sandbox, real haiku omps, not the fixture): an omp parked
+by window "" and listed in the fleet lane of a roster in a second window
+(`--control control2.sock`) got the same three refusals as the user's live panes
+(`move`, `unpark`, `arrange`) on `b`, and the notice `not done: out of reach ·
+X closes it` fit the dock at 1280 px. `X`, then the sheet's close agent,
+closed it there (the first `tern close` try failed in window 2's sessions,
+the `--window ""` try worked): `tern ls` lost the pane, omp's process ended,
+kv `parked` became empty and the row left the lane. A second omp parked in
+window "" closed from its own roster through the row's right-click menu, on
+the first try. Not run: a `tern close` that fails (its toast), and the phone.
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

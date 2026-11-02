@@ -259,8 +259,8 @@ do
 		end
 	end
 	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
-	check("no fold, no counts, no care notes, no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and #Fake.by_class(many_root, "ar-pcare") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
-	check("no fold: the header is not a button", head1.k ~= "button" and Fake.act(head1) == nil)
+	check("an unfolded card: no counts, no care notes, no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and #Fake.by_class(many_root, "ar-pcare") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
+	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
 
 -- The new agent's line (the plus pressed): an input at the top of the card's
@@ -662,19 +662,61 @@ do
 	check("places: neither agents nor places is the empty state", Fake.by_key(tree(ctx_of(list_of({}))), "empty") ~= nil)
 end
 
+-- Folding: a tap on a card's header folds it to the header (user, 2026-11-02:
+-- "I'd also like to collapse a project card by tapping its header").
+local fold_root: Fake.Node
+do
+	local list = list_of({
+		needs(1, "alpha", 1, 300),
+		agent(2, "working", "alpha"),
+		agent(3, "idle", "alpha"),
+		agent(4, "idle", "beta"),
+	})
+	local ctx = ctx_of(list, nil, 4)
+	ctx.ui.folded = { alpha = true }
+	fold_root = tree(ctx)
+	local names = box_names(fold_root)
+	local i_alpha, i_beta = table.find(names, "alpha") :: number, table.find(names, "beta") :: number
+	local alpha = Fake.path(fold_root, box_path(fold_root, i_alpha)) :: Fake.Node
+	local head = Fake.by_key(alpha, "head") :: Fake.Node
+	check("fold: a folded card is its header alone", Fake.has_class(alpha, "is-folded") and #(alpha.c or {}) == 1 and (alpha.c or {})[1] == head)
+	local said = Fake.text(Fake.by_key(head, "fold"))
+	check("fold: its header counts the agents it hides and those that need you", string.find(said, "3 agents", 1, true) ~= nil and string.find(said, "1 needs you", 1, true) ~= nil, said)
+	check("fold: the warning colour is the need's alone", #Fake.by_class(head, "ar-pfold-need") == 1 and Fake.text(Fake.by_class(head, "ar-pfold-need")[1]) == "1 needs you")
+	check("fold: a tap on the folded header unfolds it; the plus and the deadline stay", Fake.act(head) == "fold=p:alpha" and Fake.by_key(head, "plus") ~= nil and Fake.by_key(head, "deadline") ~= nil)
+	check("fold: the folded card's menu offers to expand it", (function(): boolean
+		for _, entry in alpha.p.actions.menu do
+			if type(entry) == "table" and entry.id == "fold=p:alpha" then
+				return entry.label == "expand the card"
+			end
+		end
+		return false
+	end)())
+	local beta = Fake.path(fold_root, box_path(fold_root, i_beta)) :: Fake.Node
+	check("fold: another card keeps its lines and says no count", not Fake.has_class(beta, "is-folded") and row_at(fold_root, i_beta, 4) ~= nil and Fake.by_key(beta, "fold") == nil)
+	local order = Projects.order(ctx)
+	check("fold: j/k skip a folded card's lines", #order == 1 and order[1].pane == 4)
+	local quiet = list_of({ agent(5, "idle", "gamma") })
+	quiet.places = { { name = "zeta", cwd = "/work/zeta", session = 7 } }
+	local quiet_ctx = ctx_of(quiet)
+	quiet_ctx.ui.folded = { zeta = true, gamma = true }
+	local quiet_root = tree(quiet_ctx)
+	check("fold: one agent reads `1 agent`; a card with no agent counts nothing", string.find(Fake.text(quiet_root), "1 agent", 1, true) ~= nil and #Fake.by_class(quiet_root, "ar-pfold") == 1)
+end
+
 -- Acts and labels over the whole tree.
 do
 	local ACTS: { [string]: boolean } = {}
 	for _, name in {
 		"card", "head", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel", "resume", "older",
+		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel", "resume", "older", "fold",
 	} do
 		ACTS[name] = true
 	end
 	local bad: { string } = {}
 	local seen = 0
-	for _, root in { sample_root, many_root, past_root, place_root } do
+	for _, root in { sample_root, many_root, past_root, place_root, fold_root } do
 		Fake.walk(root, function(node)
 			local act = Fake.act(node)
 			if act ~= nil then

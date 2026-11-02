@@ -73,6 +73,13 @@ Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the
 -- The open roster panes (kept from 0.13). Writer: the block (host VM).
 Contracts.BLOCKS_KEY = "roster_blocks"
 
+-- The roster's last reload of Agent Radar for a window half that stopped
+-- (`Model.revive_next`): `{ schema, at, list_at, tries }`, the time of the
+-- reload, of the list that had stopped, and the reloads in that stale spell.
+-- Writer: the block (host VM).
+Contracts.REVIVE_KEY = "revive_v1"
+export type Revive = { at: number, list_at: number, tries: number }
+
 -- The jump link -----------------------------------------------------------------
 
 -- A block cannot move a window's view, so the roster jumps by opening this link
@@ -139,6 +146,8 @@ Contracts.LIMIT = {
 	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
 	places = 32, -- Tern sessions whose project a window remembers and lists
 	place_path = 1024, -- a session project's directory
+	revive_tries = 3, -- reloads of the plugin for one stale list (Model.revive_next)
+	folded = 64, -- folded project cards a roster remembers
 }
 
 -- Times ----------------------------------------------------------------------
@@ -165,6 +174,11 @@ Contracts.TIME = {
 	start_wait_s = 30, -- a new agent the window started but the list does not show by then loses its `starting` line
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
+	-- A window half that stopped: Tern drops one whose load runs past its
+	-- budget and loads it again only at the next reload (Model.revive_next).
+	revive_after_s = 30, -- a list this old, from a window that stopped writing it
+	revive_watch_s = 10, -- and seen stale this long, without a gap, by this host run
+	revive_gap_s = 120, -- between two reloads of the plugin; four times as long for each further one in a stale spell
 }
 
 -- Thresholds -----------------------------------------------------------------
@@ -495,6 +509,9 @@ export type Ui = {
 	-- The project directories whose cards show their older sessions (the
 	-- `older` button of the last line). Not saved.
 	older: { [string]: boolean }?,
+	-- The projects whose cards are folded to their header (a tap on it), by
+	-- project name ("" for the unknown project). Saved.
+	folded: { [string]: boolean }?,
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
 	editing_new: string?, -- the directory whose new-agent line has the focus

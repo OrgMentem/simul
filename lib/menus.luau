@@ -139,6 +139,8 @@ export type ProjectFacts = {
 	older_open: boolean,
 	-- How many agents with a cold cache run an older omp.
 	outdated: number,
+	-- Whether the card is folded to its header (a tap on the header).
+	folded: boolean?,
 }
 
 local function project_entries(facts: ProjectFacts, with_last: boolean): { Entry }
@@ -163,12 +165,18 @@ local function project_entries(facts: ProjectFacts, with_last: boolean): { Entry
 	return out
 end
 
--- A project card, on its header and its free space.
+-- A project card, on its header and its free space; last, the header's own
+-- tap: fold the card or unfold it.
 function Menus.project(facts: ProjectFacts): { Entry }
 	local out: { Entry } = { { header = Menus.clip(facts.name, "unknown project") } }
-	for _, entry in project_entries(facts, true) do
+	local entries = project_entries(facts, true)
+	for _, entry in entries do
 		table.insert(out, entry)
 	end
+	if #entries > 0 then
+		table.insert(out, "-")
+	end
+	table.insert(out, item("fold=p:" .. facts.name, if facts.folded then "expand the card" else "collapse the card"))
 	return tidy(out)
 end
 

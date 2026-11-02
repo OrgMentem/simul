@@ -203,6 +203,18 @@ local function restore(saved: any, ui: C.Ui)
 			end
 		end
 	end
+	-- The folded project cards, by project name.
+	if type(saved.folded) == "table" then
+		local set: { [string]: boolean } = {}
+		local n = 0
+		for _, name in saved.folded do
+			if type(name) == "string" and #name <= 4 * C.LIMIT.project and n < C.LIMIT.folded then
+				set[name] = true
+				n += 1
+			end
+		end
+		ui.folded = set
+	end
 end
 
 local function lane_orders(list: C.List?): { [string]: { number } }
@@ -1394,6 +1406,77 @@ local function consume_settings_open()
 	end
 end
 
+-- Revive --------------------------------------------------------------------------------------------------------
+-- Tern drops a window half whose load runs past its budget (500 ms of wall
+-- time on a busy Mac) and loads it again only at the next plugin reload, with
+-- no retry (Tern 0.9.9; the user's Tern, 2026-11-02 10:22:10 to 10:24:44): its
+-- rosters keep their last list, every send says `not updating`, and the bar
+-- and the toasts stop. When this host run has watched a roster's list stay
+-- stale (Model.revive_next), the block reloads Agent Radar with the Tern CLI
+-- the host half publishes (kv `cli`), says so in a toast and writes kv
+-- `revive_v1`, so a stale spell gets only a few reloads, further and further
+-- apart, and a window half that cannot load is not reloaded in a loop.
+local revive_watched: { [number]: number } = {} -- roster pane -> os.time() its list was first seen stale
+local revive_beat = os.time() -- the last tick's time: a longer gap (a sleep) restarts the watch
+local REVIVE_BEAT_S = 5
+
+local function revive(roster: Roster, record: C.Revive)
+	local now = record.at
+	tern.kv.set(C.REVIVE_KEY, { schema = C.SCHEMA, at = now, list_at = record.list_at, tries = record.tries })
+	local raw = tern.kv.get("cli")
+	local cli = if type(raw) == "table" and type(raw.path) == "string" and raw.path ~= "" then raw.path else nil
+	if cli == nil then
+		warn_once("revive", "the window half stopped writing the list; no Tern CLI to reload the plugin with")
+		return
+	end
+	tern.log.warn("agent-radar roster: the window half stopped writing the list; reloading the plugin", string.format("list %d s old, reload %d", now - record.list_at, record.tries))
+	pcall(function()
+		roster.cx:toast("info", "Agent Radar stopped updating", "reloading it")
+	end)
+	local started, err = pcall(tern.process.run, { cli, "plugin", "reload", tern.plugin.id }, { timeout_ms = 30000 }, function(result: ProcessResult, _cx: any)
+		if result.status ~= 0 then
+			tern.log.warn("agent-radar roster: the reload failed", result.status, result.stderr)
+		end
+	end)
+	if not started then
+		warn_once("revive-run", "cannot run", cli, tostring(err))
+	end
+end
+
+-- One look per tick at every roster's list age (Model.revive_next).
+local function watch_windows()
+	local now = os.time()
+	local gap = now - revive_beat > REVIVE_BEAT_S
+	revive_beat = now
+	local due: Roster?, record: C.Revive? = nil, nil
+	local last: C.Revive? = nil
+	local read = false
+	for pane, roster in rosters do
+		local list = roster.list
+		if gap or roster.excess or list == nil or not Model.stale(list, now) then
+			revive_watched[pane] = nil
+		elseif revive_watched[pane] == nil then
+			revive_watched[pane] = now
+		elseif due == nil then
+			if not read then
+				read, last = true, Model.read_revive(tern.kv.get(C.REVIVE_KEY))
+			end
+			record = Model.revive_next(list, revive_watched[pane], last, now)
+			if record ~= nil then
+				due = roster
+			end
+		end
+	end
+	for pane in revive_watched do
+		if rosters[pane] == nil then
+			revive_watched[pane] = nil
+		end
+	end
+	if due ~= nil and record ~= nil then
+		revive(due, record)
+	end
+end
+
 local function tick()
 	-- Armed first, so an error below never stops the loop.
 	tern.timer(LOOK_MS, tick)
@@ -1419,6 +1502,10 @@ local function tick()
 				end)
 			end
 		end
+	end
+	local ok_watch, err_watch = pcall(watch_windows)
+	if not ok_watch then
+		warn_once("revive-watch", "cannot watch the lists' age", tostring(err_watch))
 	end
 end
 
@@ -1613,6 +1700,64 @@ local function resume_session(roster: Roster, file: string?)
 		ui.cursor_file = next_file
 	end
 	Past.claim(file, now + C.TIME.past_claim_s)
+end
+
+-- Folds a project card to its header, or unfolds it (a tap on the header,
+-- `fold=p:<project name>`; user, 2026-11-02: "I'd also like to collapse a
+-- project card by tapping its header"). Its lines leave the screen and j/k
+-- (Projects.order): a cursor on one goes to the next line below the card,
+-- else the one above, and an agent's card open in place in it closes.
+local function toggle_fold(roster: Roster, value: string?)
+	local ui = roster.ui
+	local name = string.match(value or "", "^p:(.*)$")
+	if name == nil or roster.list == nil then
+		return
+	end
+	local set = ui.folded or {}
+	ui.folded = set
+	if set[name] then
+		set[name] = nil
+		return
+	end
+	local index: number? = nil
+	for i, project in Model.projects(roster.list, os.time()) do
+		if project.name == name then
+			index = i
+		end
+	end
+	if index == nil then
+		return
+	end
+	local order = Projects.order(ctx_of(roster))
+	local at: number? = nil
+	for i, entry in order do
+		if entry.box == index and entry.pane ~= nil and entry.pane == ui.open and ui.open_in_projects == true then
+			ui.open, ui.open_in_projects = nil, nil
+		end
+		if (ui.cursor_file ~= nil and entry.file == ui.cursor_file) or (ui.cursor_file == nil and entry.pane ~= nil and entry.pane == ui.cursor.projects) then
+			at = i
+		end
+	end
+	if at ~= nil and order[at].box == index then
+		local pick: Projects.Entry? = nil
+		for i = at + 1, #order do
+			if order[i].box ~= index then
+				pick = order[i]
+				break
+			end
+		end
+		if pick == nil then
+			for i = at - 1, 1, -1 do
+				if order[i].box ~= index then
+					pick = order[i]
+					break
+				end
+			end
+		end
+		ui.cursor_file = if pick ~= nil then pick.file else nil
+		set_cursor(ui, "projects", if pick ~= nil then pick.pane else nil)
+	end
+	set[name] = true
 end
 
 -- Shows or hides a card's older sessions (its `older` button; `o` for the
@@ -2187,7 +2332,8 @@ end
 -- The plus of a project card: a line with an input box, focused, for a new
 -- agent's first message. No agent starts until it is sent (user, 2026-11-01:
 -- "it should only spawn the agent when the user sends the prompt"). One line
--- per project: a second plus focuses the first. The roster keeps the view.
+-- per project: a second plus focuses the first. The roster keeps the view; a
+-- folded card unfolds, so its new line shows.
 local function start_here(roster: Roster, cwd: string?)
 	local ui = roster.ui
 	if cwd == nil or cwd == "" then
@@ -2196,6 +2342,10 @@ local function start_here(roster: Roster, cwd: string?)
 	local index = project_index(roster, cwd)
 	if index == nil then
 		return
+	end
+	local project = Model.projects(roster.list :: C.List, os.time())[index]
+	if project ~= nil and ui.folded ~= nil then
+		ui.folded[project.name] = nil
 	end
 	if ui.starts[cwd] == nil then
 		ui.starts[cwd] = new_start(cwd, "")
@@ -2476,6 +2626,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "older" then
 		-- The `older` button (`older=<directory>`), or `o` for the cursor's card.
 		toggle_older(roster, value)
+	elseif act == "fold" then
+		-- A project card's header (`fold=p:<project name>`).
+		toggle_fold(roster, value)
 	elseif act == "send-new" then
 		if value ~= nil then
 			send_new(roster, value)
@@ -2583,12 +2736,23 @@ local function dump(roster: Roster): any
 			table.insert(drafts, Reply.dump(draft))
 		end
 	end
+	-- The folded project cards, by name (at most LIMIT.folded, in name order).
+	local names: { string } = {}
+	for name in ui.folded or {} do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	local folded = tern.json.array()
+	for i = 1, math.min(#names, C.LIMIT.folded) do
+		table.insert(folded, names[i])
+	end
 	return {
 		view = ui.view,
 		lane = ui.lane,
 		cursor = table.clone(ui.cursor),
 		counter = ui.counter,
 		drafts = drafts,
+		folded = folded,
 	}
 end
 
@@ -2636,6 +2800,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		starts = {},
 		starting = {},
 		older = {},
+		folded = {},
 		resumes = {},
 		notice = nil,
 		gen = new_gen(),

@@ -12,7 +12,14 @@
 -- project's directory) over one line per agent: the lamp or spinner, the
 -- title, and the state, progress or why it needs you. No state counts, no care
 -- notes and no `+ new` button: each line says its own state. The unknown
--- project has no directory, so no plus and no mark. No folding.
+-- project has no directory, so no plus and no mark.
+--
+-- A tap on a card's header (act `fold=p:<project name>`, not on its buttons)
+-- folds the card to its header, and a tap on the folded header unfolds it
+-- (0.25.0; user, 2026-11-02: "I'd also like to collapse a project card by
+-- tapping its header"; `ui.folded`, saved). A folded card's header says what
+-- it hides: how many agents and, in the warning colour, how many need you.
+-- Its lines leave j/k (Projects.order).
 --
 -- A Tern session's project with no agent is a card too (0.23.0; user,
 -- 2026-11-01: "what about projects with no active agents? perhaps derive from
@@ -39,7 +46,8 @@
 -- (one per Model.projects entry) > `head` and then `new` (the new agent's
 -- input line: `editor`, `send`), `s<n>` (a new agent starting), `r<n>` (a
 -- session being resumed), `a<pane>` (Contracts.path_project_agent), `past`
--- (with its `older` button) and `o<n>` (Contracts.path_past, path_older). A tap
+-- (with its `older` button) and `o<n>` (Contracts.path_past, path_older); a
+-- folded card has `head` alone, with `fold` (what it hides) in it. A tap
 -- on an agent's line (act `card=<pane>`) opens the agent's full card in place
 -- of the line, under the same key (Card.render); the view stays. A tap on the
 -- open card's header closes it back to its line, a tap on its text jumps
@@ -84,6 +92,12 @@ end
 local function older_open(project: Model.Project, ctx: C.ViewCtx): boolean
 	local older = ctx.ui.older
 	return project.cwd ~= nil and older ~= nil and older[project.cwd] == true
+end
+
+-- Whether a card is folded to its header (`ui.folded`, by project name).
+local function folded(project: Model.Project, ctx: C.ViewCtx): boolean
+	local set = ctx.ui.folded
+	return set ~= nil and set[project.name] == true
 end
 
 -- The sessions being resumed in a project's directory, oldest first.
@@ -141,6 +155,9 @@ end
 
 local function height_of(box: Box, ctx: C.ViewCtx): number
 	local h = HEIGHT.head + HEIGHT.gap
+	if folded(box.project, ctx) then
+		return h
+	end
 	local cwd = box.project.cwd
 	if cwd ~= nil and ctx.ui.starts ~= nil and ctx.ui.starts[cwd] ~= nil then
 		h += HEIGHT.new
@@ -283,17 +300,51 @@ local function facts_of(box: Box, ctx: C.ViewCtx): Menus.ProjectFacts
 		older = #sessions > 1,
 		older_open = older_open(box.project, ctx),
 		outdated = outdated,
+		folded = folded(box.project, ctx),
 	}
 end
 
-local function header(box: Box, ctx: C.ViewCtx): any
+-- What a folded card hides, after its name: how many agents and, in the
+-- warning colour, how many of them need you. A card with no agent says
+-- nothing (only its past sessions are folded away).
+local function fold_summary(box: Box): any?
+	local n = #box.rows
+	if n == 0 then
+		return nil
+	end
+	local needs = 0
+	for _, agent in box.rows do
+		if agent.lane == "needs" then
+			needs += 1
+		end
+	end
+	local kids: { any } = { U.text("ar-pfold-n", string.format("%d agent%s", n, if n == 1 then "" else "s"), "n") }
+	if needs > 0 then
+		table.insert(kids, U.text("ar-pfold-sep", "·", "sep"))
+		table.insert(kids, U.text("ar-pfold-need", string.format("%d need%s you", needs, if needs == 1 then "s" else ""), "need"))
+	end
+	return U.el("span", { class = "ar-pfold", key = "fold" }, kids)
+end
+
+-- The header folds the card to itself and unfolds it again: a tap anywhere
+-- on it but its buttons (the pill and the plus keep their own acts). It
+-- carries the card's right-click menu too (`menu`), so a right-click on it
+-- never meets the fold alone.
+local function header(box: Box, ctx: C.ViewCtx, menu: { any }): any
 	local project = box.project
+	local fold = folded(project, ctx)
 	local children: { any } = {}
 	local mark = tile(project, ctx)
 	if mark ~= nil then
 		table.insert(children, mark)
 	end
 	table.insert(children, U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name"))
+	if fold then
+		local summary = fold_summary(box)
+		if summary ~= nil then
+			table.insert(children, summary)
+		end
+	end
 	local left = if project.deadline ~= nil then deadline_label(project.deadline, ctx.now) else nil
 	if left ~= nil then
 		table.insert(children, U.text("ar-pdl", left, "deadline"))
@@ -311,7 +362,13 @@ local function header(box: Box, ctx: C.ViewCtx): any
 			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. project.cwd, "is-plus")
 		)
 	end
-	return U.div("ar-phead", children, "head")
+	return U.el("div", {
+		class = "ar-phead",
+		key = "head",
+		title = if fold then "expand the card" else "collapse the card",
+		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
+		actions = { click = "fold=p:" .. project.name, menu = menu },
+	}, children)
 end
 
 -- Lines ---------------------------------------------------------------------------
@@ -485,7 +542,8 @@ end
 
 -- A project card: the plain band of a card header and the plain line. Its
 -- class names its colour (`is-c<n>`, for the mark's tile) and its order
--- (`ar-ord-<i>`, for the narrow layout where the columns dissolve).
+-- (`ar-ord-<i>`, for the narrow layout where the columns dissolve); a folded
+-- card is its header alone (`is-folded`).
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
 	local class = "ar-pbox ar-ord-" .. tostring(box.index)
@@ -494,7 +552,12 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	else
 		class ..= " is-c" .. tostring(project.color)
 	end
-	local children: { any } = { header(box, ctx) }
+	local facts = facts_of(box, ctx)
+	local menu = Menus.project(facts)
+	local children: { any } = { header(box, ctx, menu) }
+	if facts.folded then
+		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index), actions = { menu = menu } }, children)
+	end
 	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil
 	if start ~= nil then
 		table.insert(children, new_line(start, ctx))
@@ -514,7 +577,6 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	end
 	local sessions = past_of(project, ctx)
 	local cwd = project.cwd
-	local facts = facts_of(box, ctx)
 	if #sessions > 0 and cwd ~= nil then
 		local open = older_open(project, ctx)
 		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil, facts))
@@ -525,7 +587,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 		end
 	end
 	-- A right-click on the card outside a line (a line has its own menu).
-	return U.el("div", { class = class, key = "p" .. tostring(box.index), actions = { menu = Menus.project(facts) } }, children)
+	return U.el("div", { class = class, key = "p" .. tostring(box.index), actions = { menu = menu } }, children)
 end
 
 -- The view ---------------------------------------------------------------------------
@@ -573,10 +635,14 @@ end
 export type Entry = { pane: number?, file: string?, path: string, box: number }
 
 -- The lines in reading order: each card's agents, then its past sessions on
--- screen (the last one, and the older ones while its button is on).
+-- screen (the last one, and the older ones while its button is on). A folded
+-- card has none.
 function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
 	for _, box in layout(ctx) do
+		if folded(box.project, ctx) then
+			continue
+		end
 		for _, agent in box.rows do
 			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.col, box.index, agent.pane), box = box.index })
 		end

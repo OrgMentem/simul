@@ -215,7 +215,7 @@ one SketchyBar item.
 
   **View 2, projects** (0.20.0; the user: "the cards should be projects, with a
   line for each agent in that project, and a plus icon on top right of each
-  project card"). One card per project, no strip and no folding; on a wide
+  project card"). One card per project, no strip; on a wide
   window the cards fill three columns, each card in the shortest one (0.21.0;
   the user: rows of cards left holes under the short ones), 14 px apart. Each
   header starts with the project's **mark**: its logo, a PNG whose path you
@@ -319,6 +319,18 @@ one SketchyBar item.
   `orbit-maps-www` finds `~/@dev/orbit-maps-www` beside `~/@dev/orbit-maps`).
   `Default` names no folder, so it has no card. The plus and a resume on such
   a card open the agent in that Tern session.
+
+  **Folding** (0.26.0; the user: "I'd also like to collapse a project card by
+  tapping its header"). A tap or click on a card's header, anywhere but its
+  buttons, folds the card to its header; a second one unfolds it. A folded
+  header says what it hides after the name: how many agents (`3 agents`) and,
+  in the warning colour, how many of them need you (`1 needs you`); a card with
+  no agent says nothing more. The deadline, the pill and the plus stay. `j` and
+  `k` skip a folded card's lines: a cursor on one goes to the next line below
+  the card, and an agent's card open in it closes. The plus on a folded card
+  unfolds it, so its new line shows. The card's right-click menu ends with
+  `collapse the card` or `expand the card`. The roster remembers the folded
+  cards by project name, also after a reload.
 
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
@@ -532,6 +544,16 @@ one SketchyBar item.
   about it (no banner, no status in the header) and keeps the last good lanes;
   a list that stays stale for 15 s turns the roster's actions off, and a try
   says `not updating, try again later` in the notice.
+- **A stopped window half:** Tern drops a plugin's window half whose load runs
+  past its 500 ms limit (a busy Mac), and loads it again only at the next
+  reload of the plugin. On 2026-11-02 that stopped Agent Radar's list for 2.5
+  minutes (10:22:10 to 10:24:44): every send said `not updating`, and the bar
+  and the toasts stopped. Now the roster reloads Agent Radar when its list has
+  not changed for 30 s and it watched it stale for 10 s with no gap (a sleep
+  restarts the watch), with a toast `Agent Radar stopped updating` /
+  `reloading it`. A reload that does not bring the list back gets two more
+  tries, 2 and then 8 minutes later, and none after that until a list comes
+  again (`revive_v1` in `tern.kv`; `Model.revive_next`).
 
 ### Roster keys
 
@@ -816,7 +838,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.25.0 Agent Radar … ready`.
+   `agent-radar 0.26.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1359,8 +1381,9 @@ directory), the projects of Tern sessions and their memory, omp's ask dialog
 as the window reads it and the events that answer it (on docks captured from
 real omps, `tests/samples/surfaces.luau`), the right-click menus (which entries
 each card, line and card offers, that every entry is an act the roster
-runs, that no label holds agent text) and the settings switches, and the cache tones through Luau
-and through the bar script's `jq`.
+runs, that no label holds agent text) and the settings switches, folded
+project cards, when the roster reloads a stopped window half, and the cache
+tones through Luau and through the bar script's `jq`.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -1430,6 +1453,7 @@ appear until that script runs.
 | Projects, a new agent's line (the plus) | ![Projects, new agent](docs/projects-new-agent.png) |
 | Projects, a new agent starting (its first message sent) | ![Projects, starting](docs/projects-starting.png) |
 | Projects, the older sessions of a card shown (its last line's `older` button) | ![Projects, older sessions](docs/projects-older.png) |
+| Projects, a card folded to its header (a click on it) | ![Projects, a folded card](docs/projects-folded.png) |
 | Projects, a past session being resumed | ![Projects, resuming](docs/projects-resuming.png) |
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
 | A dialog's options on its card | ![Dialog](docs/dialog-card.png) |
@@ -1467,6 +1491,7 @@ appear until that script runs.
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
+| Phone, projects, a card folded to its header (a tap on it) | ![Phone, projects, a folded card](docs/phone-projects-folded.png) |
 | Phone, projects, a line opened in place | ![Phone, projects, open](docs/phone-projects-open.png) |
 | Phone, projects, a new agent's line (the plus) | ![Phone, projects, new agent](docs/phone-projects-new.png) |
 | Phone on its side, projects, a line opened in place | ![Phone on its side, projects](docs/phone-side-projects.png) |
@@ -1499,7 +1524,8 @@ header is the one row.
   the new agent sheet say `start agents on the Mac`. The plus of a project card
   is the phone's way: it adds the new line, and the agent starts when its first
   message is sent there.
-- **Projects:** one column of project cards, each with its lines, none folded.
+- **Projects:** one column of project cards, each with its lines; a tap on a
+  card's header folds it to the header (see **Folding**).
   A tap on a line opens that agent's card in the card, and the view stays; the
   card's text box keeps the Mac's clamp, and a tap on the open card's header
   closes it back to its line. The

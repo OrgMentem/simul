@@ -45,6 +45,7 @@ local ACTS: { [string]: boolean } = {
 	resume = true,
 	older = true,
 	["copy-path"] = true,
+	fold = true,
 }
 
 local function agent(pane: number, lane: C.Lane, state: string, extra: { [string]: any }?): C.Agent
@@ -169,15 +170,16 @@ check("a blank title falls back to a plain word", Menus.agent(agent(14, "idle", 
 local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", last_file = "/s/a.jsonl", older = true, older_open = false, outdated = 2 }
 local pmenu = Menus.project(facts)
 check(
-	"project card: new agent, resume the last, older sessions, restart review, copy path",
-	table.concat(ids(pmenu), " ") == "new-here=/work/ledger resume=/s/a.jsonl older=/work/ledger sheet-restart=p:ledger copy-path=/work/ledger",
+	"project card: new agent, resume the last, older sessions, restart review, copy path, then fold",
+	table.concat(ids(pmenu), " ") == "new-here=/work/ledger resume=/s/a.jsonl older=/work/ledger sheet-restart=p:ledger copy-path=/work/ledger fold=p:ledger",
 	table.concat(ids(pmenu), " ")
 )
 check("the project header names it; ids are acts; separators tidy", pmenu[1].header == "ledger" and wellformed(pmenu) and tidy(pmenu))
-local opened = Menus.project({ name = "ledger", cwd = "/work/ledger", older = true, older_open = true, outdated = 0 })
+local opened = Menus.project({ name = "ledger", cwd = "/work/ledger", older = true, older_open = true, outdated = 0, folded = true })
 check("the older entry says what it does next", entry(pmenu, "older=/work/ledger").label == "show the older sessions" and entry(opened, "older=/work/ledger").label == "hide the older sessions")
+check("the fold entry says what it does next", entry(pmenu, "fold=p:ledger").label == "collapse the card" and entry(opened, "fold=p:ledger").label == "expand the card")
 local bare = Menus.project({ name = "", cwd = nil, older = false, older_open = false, outdated = 0 })
-check("the unknown project has no directory: its header alone", #bare == 1 and bare[1].header == "unknown project")
+check("the unknown project has no directory: its header and the fold alone", #bare == 2 and bare[1].header == "unknown project" and bare[2].id == "fold=p:")
 local past: C.PastSession = { file = "/s/b.jsonl", title = "an older chat", at = NOW - 99 } :: any
 local past_menu = Menus.past(past, facts)
 check(

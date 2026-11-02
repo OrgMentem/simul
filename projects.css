@@ -94,7 +94,9 @@
 .ar-ord-40 { order: 40; }
 
 /* Header: the project's mark, its name, the deadline while warm, the card's
-   older omp pill, and the plus at the top right, on the plain band. */
+   older omp pill, and the plus at the top right, on the plain band. A tap on
+   it (not on its buttons) folds the card to it and unfolds it again (user,
+   2026-11-02), so it takes a pointer's hover as a card's header does. */
 .ar-phead {
 	display: flex;
 	align-items: center;
@@ -105,6 +107,9 @@
 	box-sizing: border-box;
 	padding: 6px 8px 6px 10px;
 	background: var(--ar-head);
+}
+.ar-phead:hover {
+	background: color-mix(in srgb, var(--ar-fg) 10%, transparent);
 }
 /* The mark: the project's logo (a PNG from the settings), else the first
    letter of its name on a tile in the project's colour at 32% (user,
@@ -169,6 +174,28 @@
 .ar-phead .ar-ibtn.is-plus:hover {
 	background: var(--ar-card2);
 	color: var(--ar-fg);
+}
+/* What a folded card hides, after the name: its agents in the second text
+   colour, and those that need you in the theme's warning colour. The name
+   keeps its own width and this line takes what is left, cut short first on a
+   narrow screen (the name stays whole while it fits). */
+.ar-pbox.is-folded .ar-pname {
+	flex: 0 1 auto;
+}
+.ar-pfold {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.ar-pfold-sep {
+	margin: 0 4px;
+}
+.ar-pfold-need {
+	color: var(--ar-warn-t);
 }
 
 /* One line per agent. */

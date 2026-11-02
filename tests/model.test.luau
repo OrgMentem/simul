@@ -262,6 +262,35 @@ do
 	check("stale: one second later it is", Model.stale(list, list.at + C.TIME.list_stale_s + 1))
 end
 
+-- revive: a window half that stopped writing the list ------------------------------
+
+do
+	local list = sample.list
+	local at = list.at
+	local T = C.TIME
+	local late = at + T.revive_after_s
+	local watched = late - T.revive_watch_s
+	check("revive: a list the window still writes is no reason", Model.revive_next(list, nil, nil, at + 5) == nil)
+	local first = Model.revive_next(list, watched, nil, late)
+	check("revive: a list revive_after_s old, watched revive_watch_s, reloads once", first ~= nil and first.at == late and first.list_at == at and first.tries == 1)
+	check("revive: one second younger, or watched one second less, does not", Model.revive_next(list, watched, nil, late - 1) == nil and Model.revive_next(list, watched + 1, nil, late) == nil)
+	check("revive: no list, nothing to revive", Model.revive_next(nil, watched, nil, late) == nil)
+	-- The same stale spell (a reload after the list was written): a few
+	-- reloads, each wait four times the one before, then none.
+	local one = { at = late, list_at = at, tries = 1 }
+	check("revive: a second reload in the spell waits revive_gap_s", Model.revive_next(list, watched, one, late + T.revive_gap_s - 1) == nil and (Model.revive_next(list, watched, one, late + T.revive_gap_s) :: any).tries == 2)
+	local two = { at = late + T.revive_gap_s, list_at = at, tries = 2 }
+	check("revive: the third waits four times as long", Model.revive_next(list, watched, two, two.at + 4 * T.revive_gap_s - 1) == nil and (Model.revive_next(list, watched, two, two.at + 4 * T.revive_gap_s) :: any).tries == 3)
+	local spent = { at = late + 5 * T.revive_gap_s, list_at = at, tries = C.LIMIT.revive_tries }
+	check("revive: after LIMIT.revive_tries reloads the spell gets no more", Model.revive_next(list, watched, spent, spent.at + 86400) == nil)
+	-- A new spell: a list was written after the last reload.
+	local earlier = { at = at - T.revive_gap_s, list_at = at - T.revive_gap_s - 40, tries = C.LIMIT.revive_tries }
+	check("revive: a new spell starts over at one reload", (Model.revive_next(list, watched, earlier, late) :: any).tries == 1)
+	local recent = { at = at - 1, list_at = at - 60, tries = 1 }
+	check("revive: never two reloads within revive_gap_s", Model.revive_next(list, watched, recent, late) == nil and Model.revive_next(list, watched, recent, at - 1 + T.revive_gap_s) ~= nil)
+	check("revive: kv values are checked", (Model.read_revive({ schema = C.SCHEMA, at = 5, list_at = 2 }) :: any).tries == 1 and Model.read_revive({ schema = C.SCHEMA, at = "5", list_at = 2 }) == nil and Model.read_revive({ at = 5, list_at = 2 }) == nil and Model.read_revive(nil) == nil)
+end
+
 -- lane -----------------------------------------------------------------------------
 
 do

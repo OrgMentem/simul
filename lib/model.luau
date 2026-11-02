@@ -375,6 +375,48 @@ function Model.stale(list: C.List?, now: number): boolean
 	return list == nil or now - list.at > C.TIME.list_stale_s
 end
 
+-- The last revive from kv (Contracts.REVIVE_KEY), or nil.
+function Model.read_revive(raw: any): C.Revive?
+	if type(raw) ~= "table" or raw.schema ~= C.SCHEMA or type(raw.at) ~= "number" or type(raw.list_at) ~= "number" then
+		return nil
+	end
+	local tries = if type(raw.tries) == "number" and raw.tries >= 1 then math.floor(raw.tries) else 1
+	return { at = raw.at, list_at = raw.list_at, tries = tries }
+end
+
+-- The reload of Agent Radar the roster makes now because the window half that
+-- writes `list` stopped, or nil: Tern drops a window half whose load runs past
+-- its budget (500 ms of wall time on a busy Mac) and loads it again only at
+-- the next reload (2026-11-02, 10:22 to 10:24 in the user's Tern: no list, no
+-- sends, no bar). `watched`: when this host run first saw the list stale, if
+-- it has seen it stale on every tick since (nil: fresh, or a gap such as a
+-- sleep). `last`: the last reload. A reload made after the list was written
+-- belongs to the same stale spell: the spell gets LIMIT.revive_tries reloads,
+-- each after four times the wait of the one before (TIME.revive_gap_s first),
+-- so a window half that cannot load is not reloaded in a loop. A new spell
+-- waits TIME.revive_gap_s after the last reload.
+function Model.revive_next(list: C.List?, watched: number?, last: C.Revive?, now: number): C.Revive?
+	if list == nil or watched == nil then
+		return nil
+	end
+	if now - list.at < C.TIME.revive_after_s or now - watched < C.TIME.revive_watch_s then
+		return nil
+	end
+	if last == nil then
+		return { at = now, list_at = list.at, tries = 1 }
+	end
+	if last.at >= list.at then
+		if last.tries >= C.LIMIT.revive_tries or now - last.at < C.TIME.revive_gap_s * 4 ^ (last.tries - 1) then
+			return nil
+		end
+		return { at = now, list_at = list.at, tries = last.tries + 1 }
+	end
+	if now - last.at < C.TIME.revive_gap_s then
+		return nil
+	end
+	return { at = now, list_at = list.at, tries = 1 }
+end
+
 -- Lanes ------------------------------------------------------------------------
 
 -- A stable sort: table.sort is not, so ties keep the order of `items`.

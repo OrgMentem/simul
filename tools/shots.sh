@@ -4,10 +4,11 @@
 # and 874 x 402 (a phone on its side; dark). The projects view is one card per
 # project, its last line the project's last closed session, and the fixture's
 # Tern sessions add two cards with no agent (kiln-tools, orbit-maps); projects-older
-# shows a card's older sessions, and the last steps open a line in place, type
-# a new agent's first message after the plus, send it and resume a past session
-# (projects-open, projects-new-agent, projects-starting, projects-resuming and
-# the phone-projects-* shots). The dialog-* shots answer an agent's ask dialog
+# shows a card's older sessions, projects-folded and phone-projects-folded the
+# second card folded to its header (a click on it), and the last steps open a
+# line in place, type a new agent's first message after the plus, send it and
+# resume a past session (projects-open, projects-new-agent, projects-starting,
+# projects-resuming and the phone-projects-* shots). The dialog-* shots answer an agent's ask dialog
 # on its card (the fixture's dock, answered by its stub): busy6's two
 # questions (the second multi-select, then the review) and the baseline's
 # Other… with an answer typed in the card. The header is one row (view tabs
@@ -66,6 +67,15 @@ menu_shot '.ar-pbox .ar-pname' menu-project-card
 menu_shot '.ar-pbox .ar-ppast' menu-past-line
 t key 1
 
+# --- A folded project card (dark): a click on the second card's header folds it
+# to the header, which counts what it hides; a second click unfolds it. Not
+# the first card: the cursor is on its first line, and a fold would move it.
+t key 2
+t click '.ar-pbox.ar-ord-2 .ar-pname'
+shot projects-folded
+t click '.ar-pbox.ar-ord-2 .ar-pname'
+t key 1
+
 # --- Sheets (baseline, dark) ----------------------------------------------------
 t key '?'
 shot keys-sheet
@@ -122,8 +132,11 @@ shot other-window
 # busy6's SHIP asks two questions, the second multi-select. Answers change only
 # the fixture, and a scenario switch forgets them. The digit chords come as the
 # characters the right Option key types (Tern takes ⌥1–⌥9 for its tabs).
+# A click on an open card's header closes it (0.24.2), so `esc` first: then
+# the click on the dialog card's header opens it whatever was open before.
 scenario busy6
 t key 1
+t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot dialog-card
 # ⌥2 answers the first question; the second, a multi-select one, shows.
@@ -138,6 +151,7 @@ shot dialog-review
 # The baseline's SHIP: Other… opens omp's field and the card's own field.
 scenario baseline
 t key 1
+t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 sleep 1.5
 t click '.ar-card.is-dialog .ar-ask-opt.is-other'
@@ -187,6 +201,7 @@ t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-second
 # busy6's dialog card: its first question's options as 40 px buttons.
 scenario busy6
+t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-dialog
 scenario baseline
@@ -194,6 +209,9 @@ t click '.ar-tab.is-working'
 shot phone-working
 t key 2
 shot phone-projects
+t click '.ar-pbox.ar-ord-2 .ar-pname'
+shot phone-projects-folded
+t click '.ar-pbox.ar-ord-2 .ar-pname'
 t key 1
 t key ,
 shot phone-settings

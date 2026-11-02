@@ -117,14 +117,19 @@ end
 type Started = { pane: number, cwd: string, prompt: string, at: number, file: string?, title: string? }
 -- An agent's ask dialog as the events left it: the tab shown (the questions,
 -- then the review at #questions + 1), the options picked by question ("1",
--- "2": option numbers as keys), the answers of your own by question, whether
--- omp's own field is open (and its text), hidden, and done (answered or
--- skipped: the dialog is gone).
+-- "2": option numbers as keys), the answers of your own by question, the
+-- highlighted row by question (1-based over the options, then Other…), the
+-- note by question (`at`: the option it is on), whether omp's own field is
+-- open (and its text; `note_for`: the option whose note it takes), hidden,
+-- and done (answered or skipped: the dialog is gone).
 type AskState = {
 	tab: number,
 	picked: { [string]: { [string]: boolean } },
 	own: { [string]: string },
+	cursor: { [string]: number },
+	notes: { [string]: { at: string, text: string } },
 	field: boolean,
+	note_for: string?,
 	text: string,
 	hidden: boolean,
 	done: boolean,
@@ -1253,7 +1258,7 @@ end
 
 -- The pane's dialog state, copied out of kv (kv hands back read-only tables).
 local function ask_state(m: Mut, pane: number): AskState
-	local state: AskState = { tab = 1, picked = {}, own = {}, field = false, text = "", hidden = false, done = false }
+	local state: AskState = { tab = 1, picked = {}, own = {}, cursor = {}, notes = {}, field = false, text = "", hidden = false, done = false }
 	local held: any = m.asks[tostring(pane)]
 	if type(held) ~= "table" then
 		return state
@@ -1271,7 +1276,18 @@ local function ask_state(m: Mut, pane: number): AskState
 			state.own[q] = text
 		end
 	end
+	for q, row in (if type(held.cursor) == "table" then held.cursor else {}) :: { [string]: any } do
+		if type(row) == "number" then
+			state.cursor[q] = row
+		end
+	end
+	for q, note in (if type(held.notes) == "table" then held.notes else {}) :: { [string]: any } do
+		if type(note) == "table" and type(note.at) == "string" and type(note.text) == "string" then
+			state.notes[q] = { at = note.at, text = note.text }
+		end
+	end
 	state.field = held.field == true
+	state.note_for = if type(held.note_for) == "string" then held.note_for else nil
 	state.text = if type(held.text) == "string" then held.text else ""
 	state.hidden = held.hidden == true
 	state.done = held.done == true
@@ -1323,7 +1339,8 @@ local function any_multi(questions: { AskQuestion }): boolean
 	return false
 end
 
--- The answer a review row shows for question `q`.
+-- The answer a review row shows for question `q`, with its note at the end,
+-- as omp writes it.
 local function review_answer(questions: { AskQuestion }, state: AskState, q: number): string
 	local key = tostring(q)
 	local parts: { string } = {}
@@ -1335,7 +1352,15 @@ local function review_answer(questions: { AskQuestion }, state: AskState, q: num
 	if state.own[key] ~= nil then
 		table.insert(parts, "“" .. state.own[key] .. "”")
 	end
-	return if #parts > 0 then table.concat(parts, ", ") else "unanswered"
+	if #parts == 0 then
+		return "unanswered"
+	end
+	local answer = table.concat(parts, ", ")
+	local note = state.notes[key]
+	if note ~= nil and (state.picked[key] or {})[note.at] == true then
+		answer ..= "  ✎ " .. note.text
+	end
+	return answer
 end
 
 -- The dock omp 18.15 draws for the pane's open ask (lib/ask.luau names the
@@ -1355,9 +1380,11 @@ local function ask_dock(pane: number, questions: { AskQuestion }, state: AskStat
 		} }
 	elseif state.field then
 		local field = "f" .. tostring(pane)
+		local noted = if state.note_for ~= nil then question.options[tonumber(state.note_for) or 0] else nil
+		local eyebrow = if noted ~= nil then "Note for " .. noted else "Custom answer"
 		node = { id = field, k = "col", p = { role = "omp.overlay.hook-editor" }, c = {
 			{ id = field .. ".head", k = "col", p = { role = "omp.hook-editor.head" }, c = {
-				{ id = field .. ".head/eyebrow", k = "text", p = { role = "omp.hook-editor.eyebrow", spans = { span("Custom answer") } } },
+				{ id = field .. ".head/eyebrow", k = "text", p = { role = "omp.hook-editor.eyebrow", spans = { span(eyebrow) } } },
 				{ id = field .. ".head/question", k = "md", p = { role = "omp.ask.question", text = question.question } },
 			} },
 			{ id = field .. "e", k = "col", p = { role = "omp.hook-editor.line" }, c = {
@@ -1403,11 +1430,14 @@ local function ask_dock(pane: number, questions: { AskQuestion }, state: AskStat
 			local list = root .. ".q" .. tostring(state.tab - 1)
 			local multi = question.multi == true
 			local items: { any } = {}
+			local note = state.notes[key]
 			for i, label in question.options do
 				local picked = (state.picked[key] or {})[tostring(i)] == true
+				local noted = note ~= nil and note.at == tostring(i)
 				table.insert(items, { id = list .. "/option:" .. tostring(i - 1), k = "item", p = {
 					role = if multi then "omp.ask.check" else "omp.ask.option",
 					label = { span(label) },
+					detail = if noted and note ~= nil then { span("✎ ", "dim"), span(note.text, "em") } else nil,
 					value = if question.recommended == i then { span("Recommended") } else nil,
 					tone = if picked then "accent" else nil,
 					icon = if picked and multi then "check" else nil,
@@ -1421,7 +1451,9 @@ local function ask_dock(pane: number, questions: { AskQuestion }, state: AskStat
 				tone = if own ~= nil then "accent" else nil,
 			} })
 			table.insert(kids, { id = root .. ".question", k = "md", p = { role = "omp.ask.question", text = question.question } })
-			table.insert(kids, { id = list, k = "list", p = { role = "omp.ask.options", selected = list .. "/option:0" }, c = items })
+			local row = math.clamp(state.cursor[key] or 1, 1, #question.options + 1)
+			local selected = if row > #question.options then list .. "/other" else list .. "/option:" .. tostring(row - 1)
+			table.insert(kids, { id = list, k = "list", p = { role = "omp.ask.options", selected = selected }, c = items })
 			table.insert(kids, { id = root .. ".actions", k = "row", p = { role = "omp.actions" }, c = {
 				ask_button(root, "hide", "Hide"),
 				ask_button(root, "note", "Note"),
@@ -1687,10 +1719,12 @@ end
 -- `cx.session:event` on the pane's dialog, applied as omp 18.15 applies it: a
 -- single-select option answers its question and goes on (the last one sends
 -- the dialog), a check toggles, Other… opens omp's own field, whose submit
--- keeps the text as the answer, Next goes on, the review's Submit sends, Skip
--- ends the dialog unanswered. A sent dialog is gone and its agent works. Like
--- Tern, it takes any event; one that names no node of the open dialog changes
--- nothing.
+-- keeps the text as the answer (or, opened by Note, as the note on its
+-- option), Next goes on, the review's Submit sends, Skip ends the dialog
+-- unanswered. A select also highlights its row; an answer on another option
+-- drops the question's note, as an unchecked option drops its own. A sent
+-- dialog is gone and its agent works. Like Tern, it takes any event; one that
+-- names no node of the open dialog changes nothing.
 function verbs.event(pane: number, ev: any): (boolean, string?)
 	local now = os.time()
 	record("event", pane)
@@ -1718,8 +1752,13 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 		if ev.ev == "edit" and ev.id == field .. "e.input" and type(ev.text) == "string" then
 			state.text = ev.text
 		elseif ev.ev == "action" and ev.id == field .. ".actions/" .. tostring(ev.act) then
+			local note_for = state.note_for
+			state.note_for = nil
 			if ev.act == "cancel" then
 				state.field = false
+			elseif ev.act == "submit" and note_for ~= nil then
+				state.field = false
+				state.notes[key] = { at = note_for, text = state.text }
 			elseif ev.act == "submit" then
 				state.field = false
 				if string.find(state.text, "%S") == nil then
@@ -1728,6 +1767,7 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 					state.own[key] = state.text
 					if question.multi ~= true then
 						state.picked[key] = nil
+						state.notes[key] = nil
 					end
 					if question.multi == true and n == 1 then
 						state.tab = n + 1
@@ -1746,8 +1786,11 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 			state.done = true
 		elseif ev.act == "submit" and not state.hidden then
 			if state.tab <= n and question.multi ~= true and not answered(state, state.tab) then
-				-- Submit answers the highlighted option: the first one here.
-				state.picked[key] = { ["1"] = true }
+				-- Submit answers the highlighted option.
+				local row = state.cursor[key] or 1
+				if question.options[row] ~= nil then
+					state.picked[key] = { [tostring(row)] = true }
+				end
 			end
 			advance()
 		end
@@ -1758,6 +1801,7 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 		end
 	elseif ev.ev == "select" and ev.id == list and not state.hidden and state.tab <= n then
 		if ev.item == list .. "/other" then
+			state.cursor[key] = #question.options + 1
 			state.field, state.text = true, state.own[key] or ""
 		else
 			local item = tostring(ev.item)
@@ -1766,13 +1810,21 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 			local index = if string.match(digits, "^%d+$") ~= nil then tonumber(digits) else nil
 			if index ~= nil and question.options[index + 1] ~= nil then
 				local option = tostring(index + 1)
+				local note = state.notes[key]
+				state.cursor[key] = index + 1
 				if question.multi == true then
 					local picks = state.picked[key] or {}
 					picks[option] = if picks[option] == true then nil else true
 					state.picked[key] = picks
+					if picks[option] == nil and note ~= nil and note.at == option then
+						state.notes[key] = nil
+					end
 				else
 					state.picked[key] = { [option] = true }
 					state.own[key] = nil
+					if note ~= nil and note.at ~= option then
+						state.notes[key] = nil
+					end
 					advance()
 				end
 			end
@@ -1782,6 +1834,45 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 	if state.done then
 		change(pane, "working", "waiting_input", nil, now)
 	end
+	return true, nil
+end
+
+-- `cx:run` into the pane: omp's open dialog reads the keys. The arrows move
+-- the highlight over the question's rows (they stop at the ends), and `n`
+-- opens omp's field for a note on the highlighted option (on Other… it
+-- does nothing here). Anything else changes nothing.
+function verbs.keys(pane: number, text: string): (boolean, string?)
+	local now = os.time()
+	record("keys", pane)
+	if not enabled then
+		return false, "the fixture is off"
+	end
+	local questions, state, m = open_ask(pane, now)
+	if questions == nil or state == nil or m == nil or state.field or state.hidden or state.tab > #questions then
+		return true, nil
+	end
+	local key = tostring(state.tab)
+	local question = questions[state.tab]
+	local rows = #question.options + 1
+	local i = 1
+	while i <= #text do
+		local arrow = string.sub(text, i, i + 2)
+		if arrow == "\27[A" or arrow == "\27[B" then
+			local row = state.cursor[key] or 1
+			state.cursor[key] = math.clamp(row + (if arrow == "\27[A" then -1 else 1), 1, rows)
+			i += 3
+		else
+			local row = state.cursor[key] or 1
+			if string.sub(text, i, i) == "n" and question.options[row] ~= nil then
+				local note = state.notes[key]
+				state.field, state.note_for = true, tostring(row)
+				state.text = if note ~= nil and note.at == tostring(row) then note.text else ""
+				break
+			end
+			i += 1
+		end
+	end
+	store_ask(m, pane, state)
 	return true, nil
 end
 

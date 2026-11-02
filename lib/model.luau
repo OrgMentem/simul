@@ -81,7 +81,7 @@ local function read_reason(v: any): C.Reason?
 	}
 end
 
-local STEPS: { [string]: boolean } = { question = true, custom = true, review = true, hidden = true }
+local STEPS: { [string]: boolean } = { question = true, custom = true, note = true, review = true, hidden = true }
 
 -- A dialog's live part (C.Live): nil unless its step and flags are sound.
 local function read_live(v: any): C.Live?
@@ -113,6 +113,11 @@ local function read_live(v: any): C.Live?
 		end
 		answers = out
 	end
+	local note: { n: number, text: string }? = nil
+	local held = tbl(t.note)
+	if held ~= nil and num(held.n) ~= nil and str(held.text) ~= nil then
+		note = { n = num(held.n) :: number, text = str(held.text) :: string }
+	end
 	return {
 		step = step :: C.AskStep,
 		multi = t.multi,
@@ -120,6 +125,8 @@ local function read_live(v: any): C.Live?
 		recommended = num(t.recommended),
 		other = t.other,
 		own = str(t.own),
+		note = note,
+		note_for = str(t.note_for),
 		at = num(t.at),
 		of = num(t.of),
 		tab = str(t.tab),
@@ -877,19 +884,36 @@ function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 	return answer
 end
 
--- Whether the card's field takes an answer of your own for the agent's
--- dialog: omp's own field is open, or Other… was just chosen and the list has
--- not shown it open yet.
+-- Whether the card's field takes an answer of your own or a note for the
+-- agent's dialog: omp's own field is open, or Other… or a note was just chosen
+-- and the list has not shown the field open yet.
 function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	local _, live = Model.live(agent)
 	if live == nil then
 		return false
 	end
-	if live.step == "custom" then
+	if live.step == "custom" or live.step == "note" then
 		return true
 	end
 	local answer = Model.answering(ui, agent)
-	return live.step == "question" and answer ~= nil and answer.pick == "other"
+	return live.step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note")
+end
+
+-- The option label the card's field takes a note for (Model.answer_field),
+-- or nil when it takes an answer of your own.
+function Model.note_for(ui: C.Ui, agent: C.Agent): string?
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
+		return nil
+	end
+	if live.step == "note" then
+		return live.note_for or ""
+	end
+	local answer = Model.answering(ui, agent)
+	if live.step == "question" and answer ~= nil and answer.pick == "note" and answer.note ~= nil then
+		return dialog.options[answer.note] or ""
+	end
+	return nil
 end
 
 -- Whether the card's field takes text: a reply to an idle agent, or an answer

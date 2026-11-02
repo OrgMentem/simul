@@ -773,8 +773,9 @@ end
 -- waits until the list shows its agent's dialog at another question or step
 -- (or none), or TIME.answer_wait_s passed; one still on its way goes when its
 -- agent no longer shows a dialog, or after TIME.receipt_timeout_s. A
--- multi-select question's checks go once the list shows another question.
--- Returns whether anything went.
+-- multi-select question's checks go once the list shows another question (they
+-- stay while omp's own field is open on it, for an answer of your own or a
+-- note). Returns whether anything went.
 local function advance_answers(roster: Roster, now: number): boolean
 	local ui = roster.ui
 	local changed = false
@@ -804,7 +805,8 @@ local function advance_answers(roster: Roster, now: number): boolean
 			if agent ~= nil then
 				dialog, live = Model.live(agent)
 			end
-			if dialog == nil or live == nil or live.step ~= "question" or dialog.question ~= held.question then
+			local asking = live ~= nil and (live.step == "question" or live.step == "custom" or live.step == "note")
+			if dialog == nil or live == nil or not asking or dialog.question ~= held.question then
 				checks[key] = nil
 				changed = true
 			end
@@ -2217,7 +2219,7 @@ end
 
 -- One answer for the window (act `answer`): the payload names the question
 -- and step the card shows, and the card marks it on its way.
-local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?)
+local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?, note: number?)
 	payload.question, payload.step = dialog.question, live.step
 	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload)
 	if record == nil then
@@ -2225,7 +2227,7 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	end
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
-	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, done = false, at = os.time() }
+	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, note = note, done = false, at = os.time() }
 end
 
 -- A multi-select question's checks as the card shows them, kept for the
@@ -2286,9 +2288,20 @@ local function answer_go(roster: Roster, value: string?)
 	end
 end
 
+-- The card opens with its field in focus, for the text omp's own field takes.
+local function open_field(roster: Roster, agent: C.Agent)
+	local ui = roster.ui
+	select_pane(roster, agent.pane)
+	Reply.draft(ui, agent, os.time())
+	ui.editing = agent.pane
+	local editor = card_path(roster, agent) .. ".reply.editor"
+	queue_frame(roster, { editor }, editor)
+end
+
 -- Other… (`answer-other=<pane>`, ⇥): omp opens its own field (a pick of
 -- `other`) and the card opens with its field in focus for the answer; when
--- omp's field is open already, only the card's field.
+-- omp's field is open already (for an answer of your own or a note), only the
+-- card's field.
 local function answer_other(roster: Roster, value: string?)
 	local pane = tonumber(string.match(value or "", "^(%d+)")) or Route.selected_pane(roster.ui)
 	local agent = find_agent(roster.list, pane)
@@ -2312,21 +2325,39 @@ local function answer_other(roster: Roster, value: string?)
 		if Model.answering(roster.ui, agent) == nil then
 			return
 		end
-	elseif live.step ~= "custom" then
+	elseif live.step ~= "custom" and live.step ~= "note" then
 		return
 	end
-	local ui = roster.ui
-	select_pane(roster, agent.pane)
-	Reply.draft(ui, agent, os.time())
-	ui.editing = agent.pane
-	local editor = card_path(roster, agent) .. ".reply.editor"
-	queue_frame(roster, { editor }, editor)
+	open_field(roster, agent)
+end
+
+-- A note on an option (`answer-note=<pane>:<n>`, the pencil on its row): omp
+-- opens its field for the note on that option, and the card opens with its
+-- field in focus for it. omp sends a note only with its option picked, so a
+-- note on a multi-select question also checks the option on the card.
+local function answer_note(roster: Roster, value: string?)
+	local agent, dialog, live = dialog_target(roster, value)
+	if agent == nil or dialog == nil or live == nil or live.step ~= "question" then
+		return
+	end
+	local at = tonumber(string.match(value or "", "^%d+:(%d+)$"))
+	if at == nil or dialog.options[at] == nil then
+		return
+	end
+	send_answer(roster, agent, dialog, live, { note = at, label = dialog.options[at] }, "note", at)
+	if Model.answering(roster.ui, agent) == nil then
+		return
+	end
+	if live.multi then
+		checks_for(roster, agent, dialog, live)[at] = true
+	end
+	open_field(roster, agent)
 end
 
 -- Back to the options (`answer-back=<pane>`): omp's own field closes.
 local function answer_back(roster: Roster, value: string?)
 	local agent, dialog, live = dialog_target(roster, value)
-	if agent == nil or dialog == nil or live == nil or live.step ~= "custom" then
+	if agent == nil or dialog == nil or live == nil or (live.step ~= "custom" and live.step ~= "note") then
 		return
 	end
 	if roster.ui.editing == agent.pane then
@@ -2719,6 +2750,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_other(roster, value)
 	elseif act == "answer-back" then
 		answer_back(roster, value)
+	elseif act == "answer-note" then
+		answer_note(roster, value)
 	end
 	ensure_full(roster)
 end

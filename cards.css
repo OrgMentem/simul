@@ -603,6 +603,42 @@
 	color: var(--ar-fg2);
 	overflow-wrap: anywhere;
 }
+/* An option's label and, under it, the question's note on it (omp's ✎). */
+.ar-ask-txt {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+.ar-ask-noted {
+	font-size: 12px;
+	font-style: italic;
+	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
+}
+/* The pencil at an option's end: a note on that option. Quiet until the
+   pointer is on it; the accent once the option has the note. A button inside
+   the option's button, so it takes its own taps. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-pen {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	margin: -4px -2px;
+	border-radius: 6px;
+	color: var(--ar-fg3);
+	background: transparent;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-pen:hover {
+	color: var(--ar-fg);
+	background: color-mix(in srgb, var(--ar-fg) 12%, transparent);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-pen.is-noted {
+	color: var(--ar-accent);
+}
 .ar-ask-rec {
 	flex: none;
 	font-size: 11px;
@@ -794,6 +830,12 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
 		min-height: 40px;
 		padding: 8px 12px;
+	}
+	/* The pencil fills the option's height at its end, a 32 px target. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-pen {
+		width: 32px;
+		height: 32px;
+		margin: -6px -8px -6px 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
 		align-self: stretch;

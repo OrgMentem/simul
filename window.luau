@@ -2450,6 +2450,14 @@ local real_verbs: Actions.Verbs = {
 			cx.session:event(pane, ev)
 		end)
 	end,
+	-- Keys typed into the pane's terminal: omp's open dialog reads the arrows
+	-- and `n` as keys (proven in a 0.9.9 sandbox with real omps 18.15,
+	-- 2026-11-02, also with the agent's tab in the background).
+	keys = function(cx: any, pane: number, text: string): (boolean, string?)
+		return attempt(function()
+			cx:run(pane, text)
+		end)
+	end,
 }
 
 -- The same calls over the fixture's stubs, which touch no real pane.
@@ -2503,6 +2511,9 @@ local fixture_verbs: Actions.Verbs = {
 	end,
 	event = function(_cx: any, pane: number, ev: Ask.Event): (boolean, string?)
 		return fixture.verbs.event(pane, ev)
+	end,
+	keys = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.keys(pane, text)
 	end,
 }
 

@@ -74,11 +74,13 @@ export type State = {
 	-- The dialog of the selected agent's pane (Model.live), with no answer to
 	-- it on its way: its options take ⌥1..⌥8 (`dialog`), its button ⌥⏎ (a
 	-- multi-select question or the review: `dialog_go`; a hidden question:
-	-- `dialog_hidden`), and ⇥ an answer of your own (`dialog_other`).
+	-- `dialog_hidden`), and ⇥ an answer of your own (`dialog_other`) or, while
+	-- omp's field is open for a note, the note (`dialog_note`).
 	dialog: boolean,
 	dialog_go: boolean,
 	dialog_hidden: boolean,
 	dialog_other: boolean,
+	dialog_note: boolean,
 }
 
 local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true }
@@ -268,6 +270,7 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog_go = (step == "question" and live ~= nil and live.multi) or step == "review",
 		dialog_hidden = step == "hidden",
 		dialog_other = (step == "question" and live ~= nil and live.other) or step == "custom",
+		dialog_note = step == "note",
 	}
 end
 
@@ -307,6 +310,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.dialog_hidden
 	elseif when == "dialog-other" then
 		return state.dialog_other
+	elseif when == "dialog-note" then
+		return state.dialog_note
 	end
 	local kind = string.match(when, "^sheet:(.+)$")
 	if kind == nil or state.sheet == nil then
@@ -543,8 +548,9 @@ local function view_key(state: State, key: any): Command?
 		return { act = "step-lane", n = 1 }
 	-- The verbs of a card work in both views, on the card that is open.
 	elseif name == "tab" then
-		-- A dialog's card takes an answer of your own; any other a reply.
-		if state.dialog_other then
+		-- A dialog's card takes an answer of your own (or the note omp's field
+		-- is open for); any other a reply.
+		if state.dialog_other or state.dialog_note then
 			act = "answer-other"
 		else
 			act = "reply"

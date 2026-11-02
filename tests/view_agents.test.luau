@@ -401,6 +401,32 @@ do
 	root = app_of(ctx)
 	check("Other… on its way shows the field at once", Fake.path(root, C.path_editor("needs", 102)) ~= nil)
 	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
+
+	-- Notes: the pencil on each option, the note under its option, omp's field
+	-- open for a note.
+	ctx, agent = live_ctx(question({ note = { n = 2, text = "after the tag" } }))
+	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
+	check("each option's pencil asks for a note on it", Fake.act(Fake.by_key(Fake.by_key(ask, "o1"), "pen")) == "answer-note=102:1" and Fake.act(Fake.by_key(Fake.by_key(ask, "o2"), "pen")) == "answer-note=102:2")
+	check("the pencil is not the option: the option still answers", Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("the note shows under its option, and only there", string.find(text_of(Fake.by_key(ask, "o2")), "✎ after the tag", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "✎", 1, true) == nil)
+	check("the noted option's pencil is marked", Fake.has_class(Fake.by_key(Fake.by_key(ask, "o2"), "pen"), "is-noted") and not Fake.has_class(Fake.by_key(Fake.by_key(ask, "o1"), "pen"), "is-noted"))
+	local noting = { ["102"] = { id = "900.g1.6", question = QUESTION, step = "question", pick = "note", note = 2, done = false, at = NOW } }
+	ctx, agent = live_ctx(question(), { open = 102, answers = noting })
+	root = app_of(ctx)
+	card = card_of(root, agent)
+	check("a note on its way spins on its pencil, and nothing else takes a tap", spinners(Fake.by_key(card, "o2")) == 1 and #answer_acts(card) == 0 and not Fake.has_class(Fake.by_key(card, "o2"), "is-off") and Fake.has_class(Fake.by_key(card, "o1"), "is-off"))
+	editor = Fake.path(root, C.path_editor("needs", 102))
+	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "your note on Not yet…")
+	local field = { step = "note", multi = false, picked = {}, other = false, text = "", note_for = "Not yet" }
+	ctx, agent = live_ctx(field, { options = {} })
+	card = card_of(app_of(ctx), agent)
+	check("omp's field open for a note says which option", string.find(text_of(card), "a note on Not yet", 1, true) ~= nil)
+	check("a closed card offers the note's field and back", Fake.act(Fake.by_key(card, "own")) == "answer-other=102" and string.find(text_of(Fake.by_key(card, "own")), "type your note", 1, true) ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
+	ctx, agent = live_ctx(field, { options = {}, open = 102 })
+	draft = Reply.draft(ctx.ui, agent, NOW)
+	fill(draft, "after the tag")
+	card = card_of(app_of(ctx), agent)
+	check("the open card's field adds the note", Fake.act(Fake.by_key(Fake.by_key(card, "reply"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "reply")), "add note", 1, true) ~= nil)
 end
 
 -- A sendable card: the editor at path_editor, the draft states and the send button.

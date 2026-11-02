@@ -184,6 +184,10 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		keys = function(_cx, pane, text)
+			log("keys", pane, { text = text })
+			return true, nil
+		end,
 	}
 end
 
@@ -742,6 +746,24 @@ do
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should the radar answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
 	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "done" and events(world) == "edit nil | action submit", events(world))
 	check("answer: own text is never sent with ask", count(world, "ask") == 0)
+
+	-- A note: the keys that highlight its option and press Note go to the
+	-- pane's terminal, never as a surface event or a prompt.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = read("single")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", note = 2, label = "Public crate now (B)" }) }), nil, ctx)
+	local typed = nil
+	for _, call in world.calls do
+		if call.verb == "keys" then
+			typed = call.text
+		end
+	end
+	check(
+		"answer: a note types its keys into the pane and acks done",
+		ack_of(acks, "900.b1.1").status == "done" and typed == string.rep("\27[A", 5) .. "\27[Bn" and count(world, "event") == 0 and count(world, "ask") == 0
+	)
 end
 
 -- Start (the new-agent sheet, a project card's line on the send): omp in a

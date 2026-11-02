@@ -267,13 +267,17 @@ end
 --             single-select question at once, as omp's own dialog does
 --             (`answer=<pane>:<n>`); on a multi-select one it checks the
 --             option (`answer-check`) and the button under them sends the
---             checks (`answer-go`). Other… (`answer-other`)
---             opens omp's own field and the open card's field for an answer
---             of your own. With several questions the question's place and
+--             checks (`answer-go`). The pencil at a row's end
+--             (`answer-note=<pane>:<n>`) opens omp's field for a note on
+--             that option and the open card's field for it; the question's
+--             note shows under its option. Other… (`answer-other`) opens
+--             omp's own field and the open card's field for an answer of
+--             your own. With several questions the question's place and
 --             name come first; options the list left out are counted.
 --   custom    omp's own field is open: the open card's field sends your
---             answer (a closed card offers it), and back returns to the
---             options (`answer-back`).
+--   note      answer, or the note on the option it names (a closed card
+--             offers the field), and back returns to the options
+--             (`answer-back`).
 --   review    the answers and Submit (`answer-go`).
 --   hidden    the question, `hidden in its pane`, and Show (`answer-go`).
 -- An answer on its way (Model.answering) marks the option or button it chose
@@ -309,23 +313,45 @@ local function mark(picked: boolean, answer: C.Answering?, chosen: boolean): any
 	return U.el("span", { class = if picked then "ar-ask-mark is-on" else "ar-ask-mark" })
 end
 
+-- The pencil at the end of an option's row: a note on that option. A button
+-- inside the row's button, so a tap on it is not a tap on the option. Tern's
+-- spinner while the note's field is on its way.
+local function note_button(agent: C.Agent, n: number, label: string, noted: boolean, answer: C.Answering?): any
+	if answer ~= nil and answer.pick == "note" and answer.note == n and not answer.done then
+		return U.el("span", { key = "pen", class = "ar-ask-pen is-busy" }, { U.node("spinner", { style = "braille", tone = "accent" }) })
+	end
+	return U.el("button", {
+		key = "pen",
+		class = if noted then "ar-ask-pen is-noted" else "ar-ask-pen",
+		title = (if noted then "change the note on: " else "add a note to: ") .. label,
+		actions = if answer == nil then { click = string.format("answer-note=%d:%d", agent.pane, n) } else nil,
+	}, { U.icon("pencil") })
+end
+
 local function option_row(agent: C.Agent, n: number, label: string, live: C.Live, picked: boolean, answer: C.Answering?): any
 	local chosen = answer ~= nil and answer.pick == n
+	local noting = answer ~= nil and answer.pick == "note" and answer.note == n
 	local class = "ar-ask-opt"
 	if picked then
 		class ..= " is-picked"
 	end
-	if answer ~= nil and not chosen then
+	if answer ~= nil and not chosen and not noting then
 		class ..= " is-off"
 	end
 	local act: string? = nil
 	if answer == nil then
 		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
 	end
-	local kids: { any } = { mark(picked, answer, chosen), U.text("ar-ask-label", label, "label") }
+	local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
+	local text: { any } = { U.text("ar-ask-label", label, "label") }
+	if note ~= nil then
+		table.insert(text, U.text("ar-ask-noted", "✎ " .. note, "note"))
+	end
+	local kids: { any } = { mark(picked, answer, chosen), U.el("span", { key = "txt", class = "ar-ask-txt" }, text) }
 	if live.recommended == n then
 		table.insert(kids, U.text("ar-ask-rec", "recommended", "rec"))
 	end
+	table.insert(kids, note_button(agent, n, label, note ~= nil, answer))
 	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌥", tostring(n) }, label = "option " .. n }))
 	return U.el("button", {
 		key = "o" .. n,
@@ -410,10 +436,12 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			table.insert(head, U.text("ar-ask-of", place, "of"))
 		end
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
-		if step == "custom" then
-			table.insert(head, U.text("ar-card-note", "your own answer", "custom"))
+		if step == "custom" or step == "note" then
+			local note = step == "note"
+			local what = if note then "a note on " .. (live.note_for or "the answer") else "your own answer"
+			table.insert(head, U.text("ar-card-note", what, "custom"))
 			if not open then
-				table.insert(rows, U.button("own", "type your answer", "answer-other=" .. agent.pane, {
+				table.insert(rows, U.button("own", if note then "type your note" else "type your answer", "answer-other=" .. agent.pane, {
 					class = "is-primary",
 					caps = Card.key("answer-other", "cards"),
 				}))
@@ -562,7 +590,8 @@ end
 -- The reply area: the editor, the state, the duplicate warning and the send
 -- button. The phone shows the editor too: a tap on it opens the keyboard. For
 -- an answer of your own to the agent's dialog (`answering`) the same field
--- takes the answer, and its button answers.
+-- takes the answer, and its button answers; for a note on an option it takes
+-- the note, and its button adds it.
 local function reply_area(ctx: C.ViewCtx, agent: C.Agent, answering: boolean): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local text = Reply.text(draft)
@@ -571,6 +600,13 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, answering: boolean): a
 	local editing = ctx.ui.editing == agent.pane
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-primary is-off" else "is-primary"
+	local note_for = if answering then Model.note_for(ctx.ui, agent) else nil
+	local placeholder = "reply to this agent…"
+	if note_for ~= nil then
+		placeholder = if note_for ~= "" then "your note on " .. note_for .. "…" else "your note…"
+	elseif answering then
+		placeholder = "your answer…"
+	end
 	local kids: { any } = {
 		-- One line when empty; it grows a line at a time with the text.
 		U.node("editor", {
@@ -579,7 +615,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, answering: boolean): a
 			text = text,
 			cursor = draft.buf.cursor,
 			anchor = draft.buf.anchor,
-			placeholder = if answering then "your answer…" else "reply to this agent…",
+			placeholder = placeholder,
 		}),
 	}
 	local state = state_node(draft)
@@ -590,7 +626,8 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, answering: boolean): a
 		table.insert(kids, U.text("ar-draft-state is-bad", "you sent this text before", "dup"))
 	end
 	if filled then
-		table.insert(kids, U.button("send", if answering then "answer" else "send", send_act, { class = send_class, caps = Card.key("send", "editor") }))
+		local label = if note_for ~= nil then "add note" elseif answering then "answer" else "send"
+		table.insert(kids, U.button("send", label, send_act, { class = send_class, caps = Card.key("send", "editor") }))
 	end
 	return U.div(if editing then "ar-reply is-active" else "ar-reply", kids, "reply")
 end

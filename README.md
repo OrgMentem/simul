@@ -409,6 +409,19 @@ one SketchyBar item.
     card's field, in focus; ⌘⏎ or **answer** sends the text into omp's field
     and submits it. **back to the options** closes omp's field again. When
     you open omp's field in the pane yourself, the card offers its field too.
+  - *A note on an option* (0.29.0; the user: "I don't think the radar ask
+    feature allows me to add notes to response options"): the pencil at the
+    end of each option opens omp's field for a note on that option, as omp's
+    **Note** does, and the card's field, in focus; ⌘⏎ or **add note** sends
+    the note, and the card shows it under its option (`✎ with oat milk`).
+    Then answer as usual: omp keeps one note per question and sends it only
+    with its option picked, so a tap on another option drops it. On a
+    multi-select question the pencil also checks its option on the card.
+    **back to the options** closes the field without a note. omp's Note
+    button notes the highlighted row, and no click moves the highlight
+    without answering, so the window types the arrow keys and `n` into the
+    agent's pane (`cx:run`); this works with the agent's tab in the
+    background.
   - *The review:* with several questions omp shows the answers before it
     sends them; the card lists them, and **submit** sends them.
   - *Hidden:* a dialog hidden in its pane (omp's Hide) shows its question,
@@ -418,7 +431,8 @@ one SketchyBar item.
   other options fade; once omp took it the option shows a check until the card
   shows the next question, or the agent works again. Keys on the selected
   card: `⌥1` to `⌥8` answer (or check) that option, `⌥⏎` presses the button,
-  `⇥` opens your own answer. Before each answer the window checks the agent's
+  `⇥` opens your own answer (or, while omp's field is open for a note, the
+  note). Before each answer the window checks the agent's
   identity, reads the dialog in the pane again and sends only to the question
   the card showed; another question, a changed option or a closed dialog
   refuses, and the dock says why (`not answered: the question changed`). A
@@ -607,6 +621,7 @@ the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
 | open card, both views | `⌥⏎` | show the question (a dialog hidden in its pane) |
 | open card, both views | `⇥` | your own answer (a dialog that takes one) |
+| open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
 | editor | `⌘⏎` | send |
 | editor | `⌥1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own) |
 | editor | `esc` | leave the editor; the draft stays |
@@ -1157,18 +1172,26 @@ the state is `delivery not confirmed`. Whole texts for an open card (up to
 Tern surface nodes. Each poll the window reads the dock of every agent that
 waits for input (`cx.session:surface(pane, { root = "dock" })`, under 0.2 ms
 a read) and `lib/ask.luau` finds the dialog: its step (a question, omp's own
-field for an answer of your own, the review, or hidden), the question, the
-options with their keys (`option:<n>`, `other`), what is picked, the
-recommended option, the place among several questions and the button. The
-list carries that as the card's dialog. An answer is an outbox record (act
-`answer`) that names the question and step the card showed; the home window
-checks the agent as for a send, reads the dock again, and refuses when the
-pane shows another question. Then it sends omp the events a click in its
-dialog sends (`cx.session:event`): a `select` on an option's row, toggles and
-the button for checks, an `edit` of omp's field and its submit for your own
-answer, the review's submit, or Show. omp routes them by node id and answers
-as for a click. A dialog the window cannot read (no omp surface, or another
-prompt in the dock) keeps the transcript's question and options as text.
+field for an answer of your own or for a note, the review, or hidden), the
+question, the options with their keys (`option:<n>`, `other`), what is
+picked, the recommended option, the question's note and its option (the
+row's `detail` after omp's dim `✎ ` span), the place among several questions
+and the button. The list carries that as the card's dialog. An answer is an
+outbox record (act `answer`) that names the question and step the card
+showed; the home window checks the agent as for a send, reads the dock
+again, and refuses when the pane shows another question. Then it sends omp
+the events a click in its dialog sends (`cx.session:event`): a `select` on an
+option's row, toggles and the button for checks, an `edit` of omp's field and
+its submit for your own answer or a note, the review's submit, or Show. omp
+routes them by node id and answers as for a click. A note is the one step
+with no event: omp's Note notes the highlighted row, and a `select` on a
+single-select row answers it, so the window types the keys omp reads instead
+(`cx:run(pane, keys)`, one write so they arrive in order): `↑` once per row
+(the highlight stops at the first), `↓` down to the option, then `n`. It
+does that only while the dock shows the Note button, which omp leaves out
+while a typed prompt holds the dialog's keys. A dialog the window cannot read
+(no omp surface, or another prompt in the dock) keeps the transcript's
+question and options as text.
 
 **Budgets.** The list is at most 48 KiB, the acks 32 KiB plus one full text,
 `turns_v2` 24 KiB. Field limits cut the title (120 characters), the card text
@@ -1374,7 +1397,9 @@ every card itself, not with Tern's `agent` widget.
   tested with a fake agents API; it was not run against your own agents.
 - **Answers depend on omp's dialog as omp 18.15 draws it** (Tern 0.9.9,
   2026-11-02): the node roles (`omp.editor.ask`, `omp.ask.options`, …), the
-  row keys and the `Custom answer` label of its own field. A later omp that
+  row keys, the `Custom answer` and `Note for …` labels of its own field, the
+  `✎ ` span of a note, and the keys of its Note (`n`) and highlight (the
+  arrows). A later omp that
   draws the dialog another way gives cards with the question and options as
   text and `answer in its pane`, as before 0.24.0, until `lib/ask.luau`
   follows it. Proven in a sandbox with real haiku omps, from a probe plugin and
@@ -1382,10 +1407,17 @@ every card itself, not with Tern's `agent` widget.
   card, checks with Next, the review's Submit, two questions in one dialog,
   and a pane in a background tab and in another Tern session; each answer
   reached omp, which replied with it. Hide and Show, and back from omp's own
-  field, were proven with the probe only. omp gives an answer no receipt: the
-  card shows a check once the events went, and omp's next question (or its
-  reply) is the proof. Not tried: your own agents, a phone tap on a real
-  dialog, and a parked agent's dialog.
+  field, were proven with the probe only. Notes (0.29.0): from the roster, a
+  note on the third option of a single-select question and on a check of a
+  multi-select one, with omp's tab in the background, reached omp's result
+  (`note`, `noteOption`); from the probe, a note on the second question's
+  check after the first question was answered (the arrows clear omp's "the
+  one just picked"), and a note's text after an option's description. omp
+  gives an answer no receipt: the card shows a check once the events went,
+  and omp's next question (or its reply) is the proof. Not tried: your own
+  agents, a phone tap on a real dialog, a parked agent's dialog, and a note
+  while you type in omp's composer (the card then refuses: `the question
+  takes no note now`).
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, never the place in the queue. A
   kind below 0.35 shows as `unsure`.
@@ -1503,6 +1535,7 @@ appear until that script runs.
 | A dialog's second question, multi-select, with checks | ![Dialog checks](docs/dialog-checks.png) |
 | A dialog's review before Submit | ![Dialog review](docs/dialog-review.png) |
 | An answer of your own in the card's field (omp's own field is open) | ![Dialog, your own answer](docs/dialog-own.png) |
+| A note added to an option (the pencil, then the card's field) | ![Dialog, a note](docs/dialog-note.png) |
 | Long question | ![Long question](docs/long-question.png) |
 | Three need you | ![Three](docs/busy-3.png) |
 | Six need you | ![Six](docs/busy-6.png) |
@@ -1677,6 +1710,15 @@ kv `parked` became empty and the row left the lane. A second omp parked in
 window "" closed from its own roster through the row's right-click menu, on
 the first try. Not run: a `tern close` that fails (its toast), and the phone.
 `tools/shots.sh` never confirms a real restart or send.
+
+0.29.0 (Tern 0.9.9, omp 18.15.0): notes on a dialog's options. In a sandbox
+roster with a real haiku omp in a background tab, the pencil on Coffee, the
+note typed in the card and a tap on Coffee gave omp's result `selectedOptions:
+["Coffee"], note: "with oat milk", noteOption: "Coffee"`; on a multi-select
+question, Cheese checked, the pencil on Olives (which checked it on the card)
+and **submit** gave `["Cheese", "Olives"]` with the note on Olives. A tap that
+landed on another option dropped the note, as omp does. The fixture's dock
+follows the same steps for the shots (`dialog-note`). Not run: the phone.
 
 ## Credits
 

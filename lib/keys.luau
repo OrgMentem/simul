@@ -78,6 +78,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "send the answers", act = "answer-go", when = "dialog-go" },
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "show the question", act = "answer-go", when = "dialog-hidden" },
 	{ scope = "cards", keys = { "⇥" }, label = "your own answer", act = "answer-other", when = "dialog-other" },
+	{ scope = "cards", keys = { "⇥" }, label = "your note", act = "answer-other", when = "dialog-note" },
 
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },

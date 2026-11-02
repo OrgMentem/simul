@@ -27,7 +27,12 @@
 --         buttons cancel and show
 --   col  role omp.overlay.hook-editor     Other… opened omp's own field: head >
 --         text eyebrow "Custom answer" and md role omp.ask.question; col >
---         editor (`text`); row omp.actions > buttons external, cancel, submit
+--         editor (`text`); row omp.actions > buttons external, cancel, submit.
+--         Note opens the same field with the eyebrow "Note for <label>"
+-- A note shows in its row's `detail`, after the option's description: a dim
+-- "✎ " span (with two spaces before it after a description), then the note in
+-- an em span. omp keeps one note per question and sends it only while its
+-- option is picked.
 -- The events, which omp routes by node id (also to a node a hidden dialog left
 -- out: a show and a select in one call both worked):
 --   select { id = list, item = item id }   a single-select option answers its
@@ -38,9 +43,15 @@
 --   edit { id = editor, from, to, text, cursor, len }   replaces the field's
 --       text (`len`: its length now, in UTF-16 units); the field's submit then
 --       sends it as the answer
+--   keys { text }                          typed into the pane (`cx:run`), as
+--       keys on omp's dialog: the Note button notes the highlighted row, and
+--       no event moves the highlight without answering a single-select
+--       question, so the arrow keys move it (they stop at the ends) and `n`
+--       opens the note's field. One write, so the keys arrive in order.
 -- Each answer is one call of one to a few events: omp opens its own field
--- only after the select of `other` arrived, so an answer of your own takes two
--- answers from the card (`pick = "other"`, then `text`).
+-- only after the select of `other` (or the keys of a note) arrived, so an
+-- answer of your own or a note takes two answers from the card (`pick =
+-- "other"` or `note = n`, then `text`).
 
 local C = require("./contracts")
 local radar = require("../radar")
@@ -60,12 +71,14 @@ export type Item = {
 	label: string,
 	picked: boolean,
 	recommended: boolean,
-	detail: string?,
+	detail: string?, -- the description, or the answer of your own given
+	note: string?, -- the question's note, on this row
 }
 
 -- One read of the dialog, with the node ids an answer needs. `question` is the
 -- whole text (the review: the questions' names joined with " · ");
--- `buttons` and `labels` are by act (the dialog's, or omp's own field's).
+-- `buttons` and `labels` are by act (the dialog's, or omp's own field's);
+-- `note_for`: the label of the option whose note omp's field takes.
 export type Read = {
 	step: C.AskStep,
 	question: string,
@@ -80,6 +93,7 @@ export type Read = {
 	labels: { [string]: string },
 	field: string?,
 	text: string?,
+	note_for: string?,
 }
 
 export type Event = { [string]: any }
@@ -186,6 +200,32 @@ local function button(read: Read, node: any)
 	end
 end
 
+-- A row's detail split at omp's note mark: the description (or the answer of
+-- your own) before it, the note after it.
+local function detail_and_note(spans: any): (string?, string?)
+	if type(spans) ~= "table" then
+		local whole = trim(spans_text(spans))
+		return if whole ~= "" then whole else nil, nil
+	end
+	local before: { string } = {}
+	local after: { string }? = nil
+	for _, span in spans do
+		if type(span) ~= "table" or type(span.t) ~= "string" then
+			continue
+		end
+		if after == nil and span.s == "dim" and trim(span.t) == "✎" then
+			after = {}
+		elseif after ~= nil then
+			table.insert(after, span.t)
+		else
+			table.insert(before, span.t)
+		end
+	end
+	local detail = trim(table.concat(before))
+	local note = if after ~= nil then trim(table.concat(after)) else ""
+	return if detail ~= "" then detail else nil, if note ~= "" then note else nil
+end
+
 local function read_items(read: Read, list: any)
 	for _, node in children(list) do
 		if type(node) ~= "table" or node.k ~= "item" or type(node.id) ~= "string" or type(node.p) ~= "table" then
@@ -202,7 +242,7 @@ local function read_items(read: Read, list: any)
 		if not other and n == nil then
 			continue
 		end
-		local detail = trim(spans_text(p.detail))
+		local detail, note = detail_and_note(p.detail)
 		table.insert(read.items, {
 			id = node.id,
 			kind = (if other then "other" else "option") :: "option" | "other",
@@ -210,7 +250,8 @@ local function read_items(read: Read, list: any)
 			label = trim(spans_text(p.label)),
 			picked = p.tone == "accent" or p.icon == "check",
 			recommended = string.find(spans_text(p.value), "Recommended", 1, true) ~= nil,
-			detail = if detail ~= "" then detail else nil,
+			detail = detail,
+			note = note,
 		})
 	end
 end
@@ -288,12 +329,12 @@ local function read_hidden(root: any, budget: { n: number }): Read?
 	return read
 end
 
--- omp's own field for an answer of your own. The same field also takes a
--- note on an answer ("Note for …") and other prompts: only the one whose
--- eyebrow says "Custom answer" and that shows the ask's question counts.
+-- omp's own field, for an answer of your own (eyebrow "Custom answer") or a
+-- note on an answer ("Note for <label>"). It also takes other prompts: only one
+-- with either eyebrow that shows the ask's question counts.
 local function read_custom(root: any, budget: { n: number }): Read?
 	local read = new_read("custom")
-	local custom = false
+	local known = false
 	each(root, budget, function(node: any): boolean?
 		local p = node.p
 		if type(p) ~= "table" then
@@ -301,7 +342,13 @@ local function read_custom(root: any, budget: { n: number }): Read?
 		end
 		local role = str(p.role) or ""
 		if string.sub(role, -8) == ".eyebrow" then
-			custom = trim(spans_text(p.spans)) == "Custom answer"
+			local eyebrow = trim(spans_text(p.spans))
+			local label = string.match(eyebrow, "^Note for (.+)$")
+			if label ~= nil then
+				read.step, read.note_for, known = "note", label, true
+			else
+				read.step, read.note_for, known = "custom", nil, eyebrow == "Custom answer"
+			end
 		elseif node.k == "md" and role == "omp.ask.question" then
 			read.question = str(p.text) or ""
 		elseif node.k == "editor" and read.field == nil then
@@ -312,7 +359,7 @@ local function read_custom(root: any, budget: { n: number }): Read?
 		end
 		return nil
 	end)
-	if not custom or read.question == "" or read.field == nil or read.buttons.submit == nil then
+	if not known or read.question == "" or read.field == nil or read.buttons.submit == nil then
 		return nil
 	end
 	return read
@@ -341,6 +388,7 @@ function Ask.dialog(read: Read): C.Dialog
 	local options: { string } = {}
 	local picked: { boolean } = {}
 	local recommended: number? = nil
+	local note: { n: number, text: string }? = nil
 	local other, own, more = false, nil :: string?, 0
 	for _, item in read.items do
 		if item.kind == "other" then
@@ -354,6 +402,9 @@ function Ask.dialog(read: Read): C.Dialog
 			if item.recommended then
 				recommended = #options
 			end
+			if item.note ~= nil then
+				note = { n = #options, text = radar.clip(item.note, LIMIT.question) }
+			end
 		else
 			more += 1
 		end
@@ -365,6 +416,7 @@ function Ask.dialog(read: Read): C.Dialog
 		recommended = recommended,
 		other = other,
 		own = own,
+		note = note,
 		more = if more > 0 then more else nil,
 	}
 	if read.step == "question" then
@@ -386,15 +438,18 @@ function Ask.dialog(read: Read): C.Dialog
 			table.insert(answers, { k = radar.clip(row.k, LIMIT.answer), v = radar.clip(row.v, LIMIT.answer) })
 		end
 		live.answers = answers
-	elseif read.step == "custom" then
+	elseif read.step == "custom" or read.step == "note" then
 		live.text = radar.clip(read.text or "", LIMIT.question)
+		if read.note_for ~= nil then
+			live.note_for = radar.clip(read.note_for, LIMIT.option)
+		end
 	end
 	return { question = radar.clip(read.question, LIMIT.question), options = options, live = live }
 end
 
 -- The steps that show the same question: an answer made on one may find the
--- other (Other… opened omp's own field in between).
-local FAMILY: { [string]: string } = { question = "q", custom = "q", review = "r", hidden = "h" }
+-- other (Other… or a note opened omp's own field in between).
+local FAMILY: { [string]: string } = { question = "q", custom = "q", note = "q", review = "r", hidden = "h" }
 
 -- Whether the pane still shows the question a card showed (as the list
 -- clipped it) in a step of the same family.
@@ -458,19 +513,41 @@ local function action(read: Read, act: string): Event?
 	return { ev = "action", id = id, act = act }
 end
 
+-- The keys omp reads from a terminal: the arrows that move its dialog's
+-- highlight, and Note.
+local UP, DOWN, NOTE = "\27[A", "\27[B", "n"
+
+-- The keys that highlight `item` and open omp's field for its note: up past
+-- the first row (the highlight stops there), down to the row, then Note.
+local function note_keys(read: Read, item: Item): Event?
+	local at: number? = nil
+	for i, row in read.items do
+		if row.id == item.id then
+			at = i
+			break
+		end
+	end
+	if at == nil then
+		return nil
+	end
+	return { ev = "keys", text = string.rep(UP, #read.items) .. string.rep(DOWN, at - 1) .. NOTE }
+end
+
 -- The events that answer the dialog of `read` as the card asked, or nil and
 -- why not. The payload names the question and step the card showed, and one
 -- of:
 --   pick = n       option n of a single-select question: it answers it
 --   pick = "other" opens omp's own field for an answer of your own
+--   note = n       opens omp's field for a note on option n (keys, see above)
 --   picks = { n }  the options a multi-select question should have checked
 --                  (`count`: how many options the card showed): the checks
 --                  that differ are toggled, then its button (Next, Submit)
---   text           the answer of your own, into omp's open field, then sent
+--   text           the answer of your own or the note, into omp's open
+--                  field, then sent
 --   submit = true  the review's Submit
 --   show = true    a hidden dialog back into view
 --   back = true    omp's own field closed, back to the options
--- `label` names the option a pick saw; a different label refuses.
+-- `label` names the option a pick or a note saw; a different label refuses.
 function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
@@ -479,6 +556,7 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 		return nil, "the question changed"
 	end
 	local step = read.step
+	local field_open = step == "custom" or step == "note"
 	if payload.show == true then
 		local show = if step == "hidden" then action(read, "show") else nil
 		if show == nil then
@@ -490,14 +568,14 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 		return nil, "the question is hidden in its pane"
 	end
 	if payload.back == true then
-		local back = if step == "custom" then action(read, "cancel") else nil
+		local back = if field_open then action(read, "cancel") else nil
 		if back == nil then
 			return nil, "omp's own field is not open"
 		end
 		return { back }, nil
 	end
 	if type(payload.text) == "string" then
-		if step ~= "custom" or read.field == nil then
+		if not field_open or read.field == nil then
 			return nil, "omp's own field is not open"
 		end
 		if string.find(payload.text, "%S") == nil then
@@ -522,6 +600,19 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	end
 	if step ~= "question" or read.list == nil then
 		return nil, "omp's own field is open"
+	end
+	if type(payload.note) == "number" then
+		local item = option(read, payload.note)
+		if item == nil or radar.clip(item.label, LIMIT.option) ~= payload.label then
+			return nil, "the options changed"
+		end
+		-- The Note button shows only while the dialog takes keys for its
+		-- options (not while a typed prompt holds them).
+		local keys = if read.buttons.note ~= nil then note_keys(read, item) else nil
+		if keys == nil then
+			return nil, "the question takes no note now"
+		end
+		return { keys }, nil
 	end
 	if type(payload.picks) == "table" then
 		if not read.multi then

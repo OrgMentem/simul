@@ -29,7 +29,8 @@ local function must(name: string): Ask.Read
 end
 
 -- Events as one comparable line each: "select <list> <item>", "action <id> <act>",
--- "edit <id> <from>-<to>/<len> <cursor> <text>".
+-- "edit <id> <from>-<to>/<len> <cursor> <text>", "keys <text>" (↑ and ↓ for
+-- the arrows).
 local function show(events: { Ask.Event }?): string
 	if events == nil then
 		return "nil"
@@ -42,6 +43,8 @@ local function show(events: { Ask.Event }?): string
 			table.insert(out, string.format("action %s %s", ev.id, ev.act))
 		elseif ev.ev == "edit" then
 			table.insert(out, string.format("edit %s %d-%d/%d %d %s", ev.id, ev.from, ev.to, ev.len, ev.cursor, ev.text))
+		elseif ev.ev == "keys" then
+			table.insert(out, "keys " .. string.gsub(string.gsub(ev.text, "\27%[A", "↑"), "\27%[B", "↓"))
 		else
 			table.insert(out, "? " .. tostring(ev.ev))
 		end
@@ -171,21 +174,64 @@ do
 	events = plan(typed, { question = q0.question, step = "custom", text = "x" })
 	check("an edit replaces the field's text, counted in UTF-16", events == "edit 1r.input 0-4/4 1 x | action 1q.actions/submit submit", events)
 
-	-- The same field for a note on an answer is not an ask's own answer.
+	-- The same field shows other prompts too: only an ask's own answer or a
+	-- note on one counts.
 	local raw = json.decode(samples.custom)
 	local function rename(node: any)
 		if type(node) ~= "table" then
 			return
 		end
 		if type(node.p) == "table" and node.p.role == "omp.hook-editor.eyebrow" then
-			node.p.spans = { { t = "Note for Direct tap" } }
+			node.p.spans = { { t = "Rename session" } }
 		end
 		for _, kid in (if type(node.c) == "table" then node.c else {}) :: { any } do
 			rename(kid)
 		end
 	end
 	rename(raw.main)
-	check("a note's field is no dialog", Ask.read(raw) == nil)
+	check("omp's field for another prompt is no dialog", Ask.read(raw) == nil)
+end
+
+-- A note on an option: omp's Note notes the highlighted row, so the keys
+-- highlight it first; omp's field then takes the note.
+do
+	local noted = must("noted")
+	local dialog = Ask.dialog(noted)
+	local live = dialog.live :: C.Live
+	check(
+		"a note shows on its option, apart from the option's description",
+		live.note ~= nil and live.note.n == 2 and live.note.text == "ripe, not hard" and noted.items[2].detail == "Soft and juicy" and noted.items[1].note == nil,
+		if live.note ~= nil then live.note.text else "no note"
+	)
+	local base = { question = dialog.question, step = "question" }
+	local events = plan(noted, { question = base.question, step = base.step, note = 1, label = "Apple" })
+	check("a note goes up past the first row, down to its option, then Note", events == "keys ↑↑↑n", events)
+	events = plan(noted, { question = base.question, step = base.step, note = 2, label = "Pear" })
+	check("the second option is one row down", events == "keys ↑↑↑↓n", events)
+	local _, why = plan(noted, { question = base.question, step = base.step, note = 2, label = "Apple" })
+	check("a note whose option moved is refused", why == "the options changed", why)
+	local guarded = table.clone(noted)
+	guarded.buttons = table.clone(noted.buttons)
+	guarded.buttons.note = nil
+	_, why = plan(guarded, { question = base.question, step = base.step, note = 2, label = "Pear" })
+	check("a dialog that shows no Note button takes no note", why == "the question takes no note now", why)
+	local q1 = must("multi_q1")
+	events = plan(q1, { question = Ask.dialog(q1).question, step = "question", note = 3, label = "Docs" })
+	check("a check takes a note the same way", events == "keys ↑↑↑↑↓↓n", events)
+	check("the first question's dialog has no note yet", Ask.dialog(must("single")).live.note == nil)
+
+	local field = must("note")
+	check("omp's field for a note is the note step, with its option", field.step == "note" and field.note_for == "Pear" and field.question == "Pick a fruit" and field.field == "1d.input")
+	local fl = Ask.dialog(field).live :: C.Live
+	check("the card gets the option the note is for and the field's text", fl.step == "note" and fl.note_for == "Pear" and fl.text == "")
+	events = plan(field, { question = "Pick a fruit", step = "note", text = "ripe ✓" })
+	check("the note goes into the field, then its Submit", events == "edit 1d.input 0-0/0 6 ripe ✓ | action 1c.actions/submit submit", events)
+	events = plan(field, { question = "Pick a fruit", step = "question", text = "ripe" })
+	check("a note typed while the card still showed the question goes in too", events == "edit 1d.input 0-0/0 4 ripe | action 1c.actions/submit submit", events)
+	events = plan(field, { question = "Pick a fruit", step = "note", back = true })
+	check("back closes the note's field", events == "action 1c.actions/cancel cancel", events)
+	_, why = plan(field, { question = "Pick a fruit", step = "question", note = 1, label = "Apple" })
+	check("a note while omp's field is open is refused", why == "omp's own field is open", why)
 end
 
 -- Hide in the pane.

@@ -539,7 +539,7 @@ do
 			local full = {
 				view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true, past = true, older = true,
-				dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true,
+				dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
 			}
 			if Route.holds(full, row.when) then
 				seen = true

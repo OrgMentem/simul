@@ -517,10 +517,11 @@ function WModel.key(list: C.List): string
 				for _, row in live.answers or {} do
 					table.insert(answers, row.k .. "\2" .. row.v)
 				end
+				local note = live.note
 				table.insert(parts, table.concat({
 					live.step, field(live.multi), table.concat(picked), field(live.recommended), field(live.other), field(live.own),
 					field(live.at), field(live.of), field(live.tab), field(live.submit), field(live.notice), table.concat(answers, "\3"),
-					field(live.text), field(live.more),
+					field(live.text), field(live.more), if note ~= nil then note.n .. "\2" .. note.text else "", field(live.note_for),
 				}, "\1"))
 			else
 				table.insert(parts, "")

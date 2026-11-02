@@ -247,18 +247,21 @@ export type Dialog = { question: string, options: { string }, live: Live? }
 
 -- What the dialog in the pane shows now (omp 18.15, read through
 -- `cx.session:surface`). `step`: question (its options), custom (omp's own
--- field for an answer of your own is open), review (several questions: the
+-- field for an answer of your own is open), note (the same field, open for a
+-- note on the option named `note_for`), review (several questions: the
 -- answers before Submit; `question` then holds the questions' names joined
 -- with " · "), hidden (Hide in the pane: the question only). `picked` follows
 -- `options` (the checks, or the single answer given); `other`: the dialog
 -- takes an answer of your own (`Other…`), `own` that answer once given;
--- `at` and `of`: the question's place when there are several, `tab` its
--- name; `submit`: the label of the button that sends (Next or Submit), set
--- when a tap does not send by itself (a multi-select question, the review);
--- `notice` and `answers`: the review's line and its question names and
--- answers; `text`: what omp's own field holds; `more`: options the list left
--- out (LIMIT.options).
-export type AskStep = "question" | "custom" | "review" | "hidden"
+-- `note`: the question's note and the option it is on (omp keeps one note
+-- per question, and it goes with the answer only while that option is
+-- picked); `at` and `of`: the question's place when there are several, `tab`
+-- its name; `submit`: the label of the button that sends (Next or Submit),
+-- set when a tap does not send by itself (a multi-select question, the
+-- review); `notice` and `answers`: the review's line and its question names
+-- and answers; `text`: what omp's own field holds; `more`: options the list
+-- left out (LIMIT.options).
+export type AskStep = "question" | "custom" | "note" | "review" | "hidden"
 export type Live = {
 	step: AskStep,
 	multi: boolean,
@@ -266,6 +269,8 @@ export type Live = {
 	recommended: number?,
 	other: boolean,
 	own: string?,
+	note: { n: number, text: string }?,
+	note_for: string?,
 	at: number?,
 	of: number?,
 	tab: string?,
@@ -483,12 +488,13 @@ export type PastSession = { file: string, title: string, at: number }
 -- its agent is listed.
 export type Resume = { file: string, cwd: string, title: string, id: string, pane: number?, at: number }
 -- An answer to the dialog of an agent's pane (act `answer`): its record, the
--- question and step it answers, and what it chose (`pick`: an option number or
--- "other"; nil for a submit, a show, a back and an answer of your own). While
--- its ack is not final the card shows it on its way and takes no other answer;
--- after `done` it waits (`done`) until the list shows another question or step,
--- or TIME.answer_wait_s passed.
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, done: boolean, at: number }
+-- question and step it answers, and what it chose (`pick`: an option number,
+-- "other", or "note" with `note` the option the note is for; nil for a
+-- submit, a show, a back and an answer of your own). While its ack is not
+-- final the card shows it on its way and takes no other answer; after `done`
+-- it waits (`done`) until the list shows another question or step, or
+-- TIME.answer_wait_s passed.
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number }
 export type Ui = {
 	view: View,
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane

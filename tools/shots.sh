@@ -10,8 +10,9 @@
 # resume a past session (projects-open, projects-new-agent, projects-starting,
 # projects-resuming and the phone-projects-* shots). The dialog-* shots answer an agent's ask dialog
 # on its card (the fixture's dock, answered by its stub): busy6's two
-# questions (the second multi-select, then the review) and the baseline's
-# Other… with an answer typed in the card. The header is one row (view tabs
+# questions (the second multi-select, then the review), the baseline's
+# Other… with an answer typed in the card, and a note added to one of its
+# options (dialog-note). The header is one row (view tabs
 # and the settings icon); the phone's lane tabs are its second row, and in the
 # 874 x 402 shots they sit in the one row. The names are the ones README.md
 # references under docs/.
@@ -161,6 +162,20 @@ shot dialog-own
 # The draft goes, so no later shot shows it.
 t key cmd+a
 t key backspace
+t key escape
+# A note: the pencil on SHIP's second option opens omp's field for a note on
+# it (keys typed into the pane) and the card's field; the note it adds shows
+# under the option.
+scenario baseline
+t key 1
+t key escape
+t click '.ar-card.is-needs.is-dialog .ar-card-main'
+sleep 1.5
+t click '.ar-card.is-dialog .ar-ask-opt:nth-child(2) .ar-ask-pen'
+sleep 2.5
+t type 'tag after the notes are merged'
+t key cmd+enter
+shot dialog-note
 t key escape
 
 # --- 1000 x 800: two stacks ------------------------------------------------------

@@ -57,6 +57,9 @@ export type Verbs = {
 	dialog: (cx: any, pane: number) -> Ask.Read?,
 	-- One TSP event to the pane's surface (`cx.session:event`).
 	event: (cx: any, pane: number, ev: Ask.Event) -> (boolean, string?),
+	-- Keys typed into the pane (`cx:run`): omp's dialog reads them as keys
+	-- (lib/ask.luau `keys` events).
+	keys: (cx: any, pane: number, text: string) -> (boolean, string?),
 }
 
 export type Ctx = {
@@ -661,7 +664,12 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "refused", why)
 	end
 	for _, ev in events do
-		local sent, err = ctx.verbs.event(cx, pane, ev)
+		local sent, err
+		if ev.ev == "keys" then
+			sent, err = ctx.verbs.keys(cx, pane, ev.text)
+		else
+			sent, err = ctx.verbs.event(cx, pane, ev)
+		end
 		if not sent then
 			return make_ack(ctx, "failed", err or "omp did not take the answer")
 		end

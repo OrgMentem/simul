@@ -1076,6 +1076,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status == "refused" then
 				notice(roster, "not started: " .. (detail or status))
 			end
+		elseif record.act == "terminal" then
+			if status == "done" then
+				notice(roster, "terminal opened")
+			else
+				notice(roster, "no terminal: " .. (detail or status))
+			end
 		elseif record.act == "resume" then
 			-- A past session being resumed: the agent's pane, or the session's
 			-- line back when it did not open (the window raised the toast).
@@ -2586,6 +2592,56 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if value ~= nil and value ~= "" then
 			copy_text(roster, value)
 			notice(roster, "path copied")
+		end
+	elseif act == "copy-text" then
+		-- A right-click entry: the agent's last message, whole when the roster
+		-- can read it (an idle agent's transcript, or the full text the open
+		-- card asked for), else the list's own text, cut at LIMIT.text.
+		local agent = find_agent(roster.list, tonumber(value))
+		if agent ~= nil then
+			local text: string? = nil
+			local shortened = false
+			if agent.state == "idle" then
+				text = local_text(agent.pane)
+				if text == nil and ui.full ~= nil and ui.full.pane == agent.pane then
+					text = ui.full.text
+				end
+				if text ~= nil then
+					text, shortened = cut_text(text)
+				end
+			end
+			if text == nil and agent.text ~= nil then
+				text = agent.text
+				shortened = (utf8.len(text) or #text) >= C.LIMIT.text
+			end
+			if text ~= nil and text ~= "" then
+				copy_text(roster, text)
+				notice(roster, if shortened then "message copied (shortened)" else "message copied")
+			end
+		end
+	elseif act == "copy-resume" then
+		-- A right-click entry on a past session's line: the shell command that
+		-- resumes it (`value` is its file), as the resume tab runs it.
+		local session, cwd = past_session(value or "")
+		if session ~= nil and cwd ~= nil then
+			copy_text(roster, "cd -- " .. radar.shell_quote(cwd) .. " && omp --resume " .. radar.shell_quote(session.file))
+			notice(roster, "resume command copied")
+		end
+	elseif act == "terminal" then
+		-- A right-click entry: a shell tab in the folder (the window opens it).
+		if value ~= nil and value ~= "" then
+			make_action(roster, "terminal", nil, nil, { cwd = value })
+		end
+	elseif act == "dismiss-all" then
+		-- A right-click entry on a project card (`dismiss-all=p:<name>`): the
+		-- check of every card in its needs-you lane.
+		local name = if value ~= nil and string.sub(value, 1, 2) == "p:" then string.sub(value, 3) else nil
+		if name ~= nil and roster.list ~= nil then
+			for _, agent in roster.list.agents do
+				if agent.lane == "needs" and agent.project == name then
+					make_action(roster, "dismiss", agent.pane, nil, nil)
+				end
+			end
 		end
 	elseif act == "jump" then
 		local pane = target_pane(roster, value)

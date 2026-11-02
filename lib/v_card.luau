@@ -899,7 +899,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	return U.el("div", {
 		class = class,
 		key = "a" .. agent.pane,
-		actions = { menu = Menus.agent(agent, ctx.ui.view, Model.can_send(agent)) },
+		actions = { menu = Menus.agent(agent, ctx.ui.view, ctx.now) },
 	}, kids)
 end
 

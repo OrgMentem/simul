@@ -35,6 +35,9 @@ export type Verbs = {
 	-- resumes that session (`omp --resume <file>`). Fails when `cwd` is not a
 	-- folder.
 	open: (cx: any, cwd: string, file: string?) -> (number?, string?),
+	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
+	-- it. Fails when `cwd` is not a folder.
+	shell: (cx: any, cwd: string) -> (number?, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
@@ -561,6 +564,24 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
+-- A shell tab in a folder (the right-click entry "open a terminal here"). The
+-- block names a folder it listed: an absolute path on one line.
+local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local cwd = if payload ~= nil then payload.cwd else nil
+	if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" or string.find(cwd, "[\r\n]") ~= nil then
+		return make_ack(ctx, "failed", "needs a directory")
+	end
+	local pane, err = ctx.verbs.shell(cx, cwd)
+	if pane == nil then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not open a terminal", err or "could not start")
+		end
+		return make_ack(ctx, "failed", err or "could not start")
+	end
+	return make_ack(ctx, "done", tostring(pane))
+end
+
 -- The checks before a verb on one agent: the record names it with the identity
 -- the block saw, and both the list and a fresh read still match it. Nil when
 -- the verb may run, else the refusal.
@@ -666,6 +687,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_start(cx, record, ctx)
 	elseif kind == "resume" then
 		return act_resume(cx, record, ctx)
+	elseif kind == "terminal" then
+		return act_terminal(cx, record, ctx)
 	elseif kind == "interrupt" then
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 	elseif kind == "close" then

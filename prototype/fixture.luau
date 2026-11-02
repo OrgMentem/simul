@@ -1612,6 +1612,15 @@ function verbs.open(opts: { cwd: string, file: string? }): (number?, string?)
 	return add_started(opts.cwd, "resume", file, title)
 end
 
+-- `cx.layout:new_tab({ cwd })`: a shell tab, shown; the fixture only records it.
+function verbs.shell(cwd: string): (number?, string?)
+	record("shell", 0)
+	if not enabled then
+		return nil, "the fixture is off"
+	end
+	return 5001, nil
+end
+
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.
 function verbs.move_to_new_tab(pane: number, session: number?, reveal: any?): (number?, string?)
 	record("move_to_new_tab", pane)

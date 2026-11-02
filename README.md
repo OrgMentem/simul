@@ -328,8 +328,7 @@ one SketchyBar item.
   no agent says nothing more. The deadline, the pill and the plus stay. `j` and
   `k` skip a folded card's lines: a cursor on one goes to the next line below
   the card, and an agent's card open in it closes. The plus on a folded card
-  unfolds it, so its new line shows. The card's right-click menu ends with
-  `collapse the card` or `expand the card`. The roster remembers the folded
+  unfolds it, so its new line shows. The roster remembers the folded
   cards by project name, also after a reload.
 
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
@@ -625,30 +624,51 @@ the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 A right-click on an agent's card (every lane, and the card opened in place in
 the projects view), on an agent's line in the projects view, on a project card
 and on a past session's line opens a menu (0.25.0, Tern 0.9.9 `actions.menu`).
-It adds a pointer route to verbs the keys and the buttons already have: a
-choice sends the same action a click on that verb sends, and its value names
-that card, project or session, never the cursor's selection. Tern adds its own
-**Copy** at the end of every menu (the text of the node you clicked).
+Since 0.27.0 a menu holds only what a click or a tap on the card, line or card
+header does not already do (user, 2026-11-02: "I don't want menu items for
+functions that are already easily accessible in the UI"): jump, reply, dismiss,
+bring back, interrupt, resume, the plus, the older button, the restart pill and
+folding are all one click, so they have no entry. A choice sends the same
+action a click sends; its value names that card, project or session, never the
+cursor's selection. Tern adds its own **Copy** at the end of every menu (the
+text of the node you clicked).
 
 | Where | Entries |
 | --- | --- |
-| An agent's card or line | jump to the agent `⏎`, reply `⇥` (an idle agent), dismiss (a needs-you card), bring back (a parked agent), interrupt (a working agent), new agent in this project (the agents view's sheet; the projects view's plus line), review the restart (an idle agent on an older omp: that agent alone), copy the path, close the agent (red; its Cancel-first sheet) |
-| A project card (its header and the space between its lines) | new agent in this project, resume the last session, show or hide the older sessions, review the restart (the card's cold agents on an older omp), copy the path, then collapse or expand the card (as a tap on its header does) |
-| A past session's line | resume the session `⏎`, copy the session file's path, then the card's new agent, older sessions, restart review and copy path |
+| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp whose cache is not cold: a cold one has the pill on its card), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its Cancel-first sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
+| A project card (its header and the space between its lines) | copy the path, open a terminal here, dismiss all that need you (two or more agents in its needs-you lane) |
+| A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
+
+A menu that would hold only its header is not attached (a working agent with no
+folder; the unknown project with fewer than two agents that need you).
+
+- **open a terminal here** opens a shell tab in the agent's, project's or
+  session's folder (`cx.layout:new_tab({ cwd })`, by the window half as the
+  `terminal` action). The focus moves to the new tab, and the dock says
+  `terminal opened`. A folder that is gone gives an error toast.
+- **dismiss all that need you** runs the ✓ of each needs-you card of the
+  project (the agents leave the queue until their state changes; the panes
+  stay open).
+- **copy the last message** copies the whole message when the roster can read
+  it (an idle agent's transcript, or the full text an open card asked for),
+  else the list's own copy, which is cut at 600 characters, and the dock says
+  `message copied (shortened)`.
+- **copy the resume command** copies `cd -- <folder> && omp --resume <file>`,
+  quoted for a POSIX shell (the command the resume tab runs). A live agent has
+  no entry: the roster does not hold its session file.
 
 Every label is this plugin's own text. An agent's, a project's or a session's
 name appears only in the menu's dim header (the first line, 40 characters at
-most), which Tern draws as plain text. Only the keys that are not letters show
-their caps: Tern draws a menu outside the plugin's stylesheet and writes a
-letter in capitals (`x` as X, shift+x as ⇧X), which breaks the no-caps rule,
-so `x`, `n`, `o` and `X` show none. Copy the path puts a folder (or a
-session file) on the clipboard and says `path copied` in the dock. On a touch
-screen a **touch and hold** opens the same menu, and the hold does not also
-tap what is under it (Tern 0.9.9; proven in a sandbox with Tern's simulated
-touch, on a card and on a project card's header, not on the iPhone). The
-iPhone app must run Tern 0.9.9 for it: on 2026-11-02 it still spoke the older
-handshake (`client=4 ours=5` in `tern-remote.log`), and Tern serves such an
-app only what both versions know.
+most), which Tern draws as plain text. No entry shows a key cap: the letter
+verbs of the keys have none to show, since Tern draws a menu outside the
+plugin's stylesheet and writes a letter in capitals. The copy entries put text
+on the clipboard and say so in the dock (`path copied`, `message copied`,
+`resume command copied`). On a touch screen a **touch and hold** opens the same
+menu, and the hold does not also tap what is under it (Tern 0.9.9; proven in a
+sandbox with Tern's simulated touch, on a card and on a project card's header,
+not on the iPhone). The iPhone app must run Tern 0.9.9 for it: on 2026-11-02 it
+still spoke the older handshake (`client=4 ours=5` in `tern-remote.log`), and
+Tern serves such an app only what both versions know.
 
 ## The prompt cache
 
@@ -1384,8 +1404,9 @@ sessions' reader and its `sh` script (on session folders in a temporary
 directory), the projects of Tern sessions and their memory, omp's ask dialog
 as the window reads it and the events that answer it (on docks captured from
 real omps, `tests/samples/surfaces.luau`), the right-click menus (which entries
-each card, line and card offers, that every entry is an act the roster
-runs, that no label holds agent text) and the settings switches, folded
+each card, line and card offers and in which states, that no entry repeats a
+click, that every entry is an act the roster runs, that no label holds agent
+text) and the settings switches, folded
 project cards, when the roster reloads a stopped window half, and the cache
 tones through Luau and through the bar script's `jq`.
 
@@ -1608,20 +1629,24 @@ ctl touch`), not on the iPhone; in 0.24.2 so were a tap on an open card's
 header (it closes), a double tap there (it jumps, and the card stays open) and
 a tap on its text (it jumps).
 
-0.25.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
+0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries
-are `.pop button.mi` in the DOM. Proven by clicking an entry: reply on the
-first needs-you card put the cursor in that card's reply field; close the
-agent on an idle card that was not selected opened the close sheet for that
-agent, on Cancel; new agent in this project on a project line opened the new
-agent's line in that card; show the older sessions opened that card's. The
-switches were flipped by a click on the switch, by `↓` and `⏎`, and by a click
-on a row's text; each flipped the same setting and `settings` in `kv.json`
-followed within the window's poll. Not proven: a right-click or a switch tap
-on the iPhone (it follows the Mac's Tern, which runs the block; touch was not
-played), the menu in Tern's light theme, and a refused settings write (when
-`make_action` refuses, the switch Tern flipped stays flipped until the next
-change of the setting: no case was seen).
+are `.pop button.mi` in the DOM. Proven by clicking an entry: copy the last
+message put the whole message on the clipboard and the dock said `message
+copied`; copy the resume command on a past line put
+`cd -- /work/ledger-app && omp --resume <file>` on it; dismiss all that need
+you on a project card (fixture patched for the run so two needs-you agents
+shared a project) moved both agents out of the needs-you lane; open a terminal
+here, with the window half's fixture verb pointed at a real folder for the run
+(the fixture's folders do not exist), opened a new active tab whose focused
+pane had that folder as its cwd, so the focus moves to it. Not proven: the
+real (not fixture) `terminal` verb with the fixture's own folders, `message
+copied (shortened)` (read from the code, not run), a right-click or a switch
+tap on the iPhone (it follows the Mac's Tern, which runs the block; touch was
+not played), the menu in Tern's light theme, and a refused settings write
+(when `make_action` refuses, the switch Tern flipped stays flipped until the
+next change of the setting: no case was seen). A right-click on the unknown
+project's header opened only Tern's own pane menu.
 `tools/shots.sh` never confirms a real restart or send.
 
 ## Credits

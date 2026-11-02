@@ -290,18 +290,14 @@ local function project_pill(box: Box, ctx: C.ViewCtx): any?
 end
 
 -- What the project's right-click menus (menus.luau) offer.
-local function facts_of(box: Box, ctx: C.ViewCtx): Menus.ProjectFacts
-	local sessions = past_of(box.project, ctx)
-	local outdated = outdated_of(box, ctx)
-	return {
-		name = box.project.name,
-		cwd = box.project.cwd,
-		last_file = if sessions[1] ~= nil then sessions[1].file else nil,
-		older = #sessions > 1,
-		older_open = older_open(box.project, ctx),
-		outdated = outdated,
-		folded = folded(box.project, ctx),
-	}
+local function facts_of(box: Box): Menus.ProjectFacts
+	local needs = 0
+	for _, agent in box.rows do
+		if agent.lane == "needs" then
+			needs += 1
+		end
+	end
+	return { name = box.project.name, cwd = box.project.cwd, needs = needs }
 end
 
 -- What a folded card hides, after its name: how many agents and, in the
@@ -330,7 +326,7 @@ end
 -- on it but its buttons (the pill and the plus keep their own acts). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
 -- never meets the fold alone.
-local function header(box: Box, ctx: C.ViewCtx, menu: { any }): any
+local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
@@ -442,7 +438,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx): any
 	return U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,
-		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", Model.can_send(agent)) },
+		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now) },
 	}, kids)
 end
 
@@ -552,10 +548,10 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	else
 		class ..= " is-c" .. tostring(project.color)
 	end
-	local facts = facts_of(box, ctx)
+	local facts = facts_of(box)
 	local menu = Menus.project(facts)
 	local children: { any } = { header(box, ctx, menu) }
-	if facts.folded then
+	if folded(project, ctx) then
 		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index), actions = { menu = menu } }, children)
 	end
 	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil

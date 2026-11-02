@@ -1,10 +1,10 @@
 --!strict
--- The right-click menus (Tern 0.9.9 `actions.menu`): a pointer route to the
--- verbs the keys and the card buttons already have. A choice arrives as the
--- same action event a click of that verb sends (`<act>=<value>`), so every
--- entry runs an act `perform` in roster.luau already handles; the value names
--- the card, the project or the session, never the selection. The caps shown
--- are the KEYS table's own, for display only.
+-- The right-click menus (Tern 0.9.9 `actions.menu`). The user (2026-11-02): no
+-- entry for what one click or tap already does, so a menu holds only what the
+-- cards and lines do not reach. A choice arrives as the same action event a
+-- click sends (`<act>=<value>`); the value names the card, the project or the
+-- session, never the selection. The caps shown are the KEYS table's own, for
+-- display only.
 --
 -- Agent and project text is untrusted: every label here is this file's own
 -- string. A name appears only in a `header`, which Tern draws as dim text,
@@ -13,6 +13,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
+local Model = require("./model")
 
 local Menus = {}
 
@@ -87,107 +88,80 @@ local function tidy(entries: { Entry }): { Entry }
 	return out
 end
 
--- An agent's card or line. `view` decides where "new agent here" goes: the
--- projects view's plus line, or the new-agent sheet in the agents view. Each
--- entry shows only where its key would act on that agent: dismiss on a
--- needs-you card, bring back on a parked agent, stop on a working one, reply
--- on one that takes a reply (Model.can_send's rule, passed as `can_send`).
-function Menus.agent(agent: C.Agent, view: string, can_send: boolean): { Entry }
+-- An agent's card or line. Only what no click or tap on the card reaches:
+-- the new-agent sheet for this project (agents view; the projects view's plus
+-- is on the project header), the restart review while the card shows no
+-- older omp pill (the pill shows only on a cold cache), copy the path, a
+-- shell tab in its folder, copy its last message, and close the agent where
+-- the card has no x (a needs-you card, a parked agent's row). Nil when only
+-- the header would be left.
+function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "agent") } }
-	table.insert(out, item("jump=" .. pane, "jump to the agent", "jump"))
-	if can_send then
-		table.insert(out, item("reply=" .. pane, "reply", "reply"))
-	end
-	if agent.lane == "needs" then
-		table.insert(out, item("dismiss=" .. pane, "dismiss", "dismiss"))
-	end
-	if agent.state == "parked" then
-		table.insert(out, item("unpark=" .. pane, "bring back", "unpark"))
-	end
-	if agent.state == "working" then
-		table.insert(out, item("sheet-interrupt=" .. pane, "interrupt", "sheet-interrupt"))
-	end
-	table.insert(out, "-")
-	if agent.cwd ~= "" then
-		if view == "projects" then
-			table.insert(out, item("new-here=" .. agent.cwd, "new agent in this project", "new-here"))
-		else
-			table.insert(out, item("sheet-new=" .. agent.cwd, "new agent in this project", "sheet-new"))
-		end
+	if agent.cwd ~= "" and view ~= "projects" then
+		table.insert(out, item("sheet-new=" .. agent.cwd, "new agent in this project", "sheet-new"))
 	end
 	-- The restart review lists idle agents on an older omp (Route.restartable).
 	local omp = agent.omp
 	if omp ~= nil and omp.outdated and agent.state == "idle" then
-		table.insert(out, item("sheet-restart=" .. pane, "review the restart"))
+		local _, tone = Model.clock(agent.cache, now)
+		if tone ~= "cold" then
+			table.insert(out, item("sheet-restart=" .. pane, "review the restart"))
+		end
 	end
 	if agent.cwd ~= "" then
 		table.insert(out, item("copy-path=" .. agent.cwd, "copy the path"))
+		table.insert(out, item("terminal=" .. agent.cwd, "open a terminal here"))
 	end
-	table.insert(out, "-")
-	table.insert(out, item("sheet-close=" .. pane, "close the agent", "sheet-close", { danger = true }))
-	return tidy(out)
+	if agent.text ~= nil and agent.text ~= "" then
+		table.insert(out, item("copy-text=" .. pane, "copy the last message"))
+	end
+	-- The x is on a working card, an open idle card and an exited row.
+	if agent.lane == "needs" or (agent.lane == "fleet" and agent.state == "parked") then
+		table.insert(out, "-")
+		table.insert(out, item("sheet-close=" .. pane, "close the agent", "sheet-close", { danger = true }))
+	end
+	out = tidy(out)
+	return if #out > 1 then out else nil
 end
 
 export type ProjectFacts = {
 	name: string,
 	cwd: string?,
-	-- The newest past session's file, if the project has any.
-	last_file: string?,
-	-- Whether it has older sessions than the last one, and whether they show.
-	older: boolean,
-	older_open: boolean,
-	-- How many agents with a cold cache run an older omp.
-	outdated: number,
-	-- Whether the card is folded to its header (a tap on the header).
-	folded: boolean?,
+	-- How many of its agents are in the needs lane.
+	needs: number,
 }
 
-local function project_entries(facts: ProjectFacts, with_last: boolean): { Entry }
-	local out: { Entry } = {}
+-- A project card, on its header and its free space: copy the path, a shell tab
+-- in its folder and, with two or more agents that need you, dismiss them all
+-- (the check of each card, one by one). Nil when only the header would be left.
+function Menus.project(facts: ProjectFacts): { Entry }?
+	local out: { Entry } = { { header = Menus.clip(facts.name, "unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("new-here=" .. cwd, "new agent in this project", "new-here"))
-	end
-	if with_last and facts.last_file ~= nil then
-		table.insert(out, item("resume=" .. facts.last_file, "resume the last session"))
-	end
-	if cwd ~= nil and facts.older then
-		table.insert(out, item("older=" .. cwd, if facts.older_open then "hide the older sessions" else "show the older sessions", "older"))
-	end
-	if facts.outdated > 0 then
-		table.insert(out, item("sheet-restart=p:" .. facts.name, "review the restart"))
-	end
-	if cwd ~= nil then
-		table.insert(out, "-")
 		table.insert(out, item("copy-path=" .. cwd, "copy the path"))
+		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
 	end
-	return out
+	if facts.needs >= 2 then
+		table.insert(out, item("dismiss-all=p:" .. facts.name, "dismiss all that need you"))
+	end
+	out = tidy(out)
+	return if #out > 1 then out else nil
 end
 
--- A project card, on its header and its free space; last, the header's own
--- tap: fold the card or unfold it.
-function Menus.project(facts: ProjectFacts): { Entry }
-	local out: { Entry } = { { header = Menus.clip(facts.name, "unknown project") } }
-	local entries = project_entries(facts, true)
-	for _, entry in entries do
-		table.insert(out, entry)
-	end
-	if #entries > 0 then
-		table.insert(out, "-")
-	end
-	table.insert(out, item("fold=p:" .. facts.name, if facts.folded then "expand the card" else "collapse the card"))
-	return tidy(out)
-end
-
--- A past session's line: resume it, copy its file's path, then the card's.
+-- A past session's line: copy its file's path, the project's, then a shell tab
+-- in the project's folder and the command that resumes the session.
 function Menus.past(session: C.PastSession, facts: ProjectFacts): { Entry }
 	local out: { Entry } = { { header = Menus.clip(session.title, "past session") } }
-	table.insert(out, item("resume=" .. session.file, "resume the session", "resume"))
 	table.insert(out, item("copy-path=" .. session.file, "copy the session file's path"))
+	local cwd = facts.cwd
+	if cwd ~= nil then
+		table.insert(out, item("copy-path=" .. cwd, "copy the path"))
+	end
 	table.insert(out, "-")
-	for _, entry in project_entries(facts, false) do
-		table.insert(out, entry)
+	table.insert(out, item("copy-resume=" .. session.file, "copy the resume command"))
+	if cwd ~= nil then
+		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
 	end
 	return tidy(out)
 end

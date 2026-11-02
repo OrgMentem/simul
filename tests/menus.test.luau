@@ -33,19 +33,14 @@ local NOW: number = sample.now
 
 -- The acts roster.luau's `perform` runs for a click; a menu entry's id must be one.
 local ACTS: { [string]: boolean } = {
-	jump = true,
-	reply = true,
-	dismiss = true,
-	unpark = true,
-	["sheet-interrupt"] = true,
 	["sheet-close"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
-	["new-here"] = true,
-	resume = true,
-	older = true,
 	["copy-path"] = true,
-	fold = true,
+	["copy-text"] = true,
+	["copy-resume"] = true,
+	terminal = true,
+	["dismiss-all"] = true,
 }
 
 local function agent(pane: number, lane: C.Lane, state: string, extra: { [string]: any }?): C.Agent
@@ -116,43 +111,51 @@ end
 
 -- Agent menus ------------------------------------------------------------------
 
-local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "judge" } })
-local menu = Menus.agent(needs, "agents", true)
+local function agent_menu(a: C.Agent, view: string): { any }
+	return Menus.agent(a, view, NOW) or {}
+end
+
+local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "judge" }, text = "what do you think?" })
+local menu = agent_menu(needs, "agents")
 check(
-	"needs-you card: jump, reply, dismiss, new agent, copy path and close",
-	table.concat(ids(menu), " ") == "jump=7 reply=7 dismiss=7 sheet-new=/work/ledger copy-path=/work/ledger sheet-close=7",
+	"needs-you card: new agent, copy path, terminal, copy message, close (no jump, reply or dismiss: a click reaches them)",
+	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=/work/ledger terminal=/work/ledger copy-text=7 sheet-close=7",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
-check("the header names the agent; separators sit only between groups", menu[1].header == "agent 7" and tidy(menu))
+check("the header names the agent; the separator sits only before close", menu[1].header == "agent 7" and tidy(menu) and menu[#menu - 1] == "-")
 check("close the agent is danger (its act opens the Cancel-first sheet)", entry(menu, "sheet-close=7").danger == true)
-check("only ⏎ and ⇥ show caps; letter verbs show none (Tern writes letters in capitals)", (function(): boolean
+check("no entry shows a letter cap (Tern writes letters in capitals)", (function(): boolean
 	for _, e in menu do
 		if type(e) == "table" and e.keys ~= nil then
-			for _, key in e.keys do
-				if string.match(key, "^%a$") ~= nil then
-					return false
-				end
-			end
+			return false
 		end
 	end
-	return entry(menu, "jump=7").keys[1] == "⏎" and entry(menu, "reply=7").keys[1] == "⇥" and entry(menu, "dismiss=7").keys == nil
+	return true
 end)())
-local in_projects = Menus.agent(needs, "projects", true)
-check("the projects view starts the new agent on its card's plus line", has(in_projects, "new-here=/work/ledger") and not has(in_projects, "sheet-new=/work/ledger"))
+check("the projects view leaves out the new agent entry (the header's plus does it)", not has(agent_menu(needs, "projects"), "sheet-new=/work/ledger") and not has(agent_menu(needs, "projects"), "new-here=/work/ledger"))
 
-local working_menu = Menus.agent(agent(8, "working", "working"), "agents", false)
-check("a working agent: interrupt, no reply, no dismiss, no bring back", has(working_menu, "sheet-interrupt=8") and not has(working_menu, "reply=8") and not has(working_menu, "dismiss=8") and not has(working_menu, "unpark=8"))
-check("a parked agent: bring back", has(Menus.agent(agent(9, "fleet", "parked"), "agents", false), "unpark=9"))
+local working = agent(8, "working", "working")
+local working_menu = agent_menu(working, "agents")
+check("a working agent has no close, interrupt, reply or dismiss entry (its card has the buttons)", not has(working_menu, "sheet-close=8") and not has(working_menu, "sheet-interrupt=8") and not has(working_menu, "reply=8") and not has(working_menu, "dismiss=8"))
+check("no message, no copy-message entry", not has(working_menu, "copy-text=8") and has(working_menu, "terminal=/work/ledger"))
+check("a parked agent keeps close (its row has only bring back) and has no bring back entry", has(agent_menu(agent(9, "fleet", "parked"), "agents"), "sheet-close=9") and not has(agent_menu(agent(9, "fleet", "parked"), "agents"), "unpark=9"))
+check("an exited agent has no close entry (its row has the x)", not has(agent_menu(agent(15, "fleet", "exited"), "agents"), "sheet-close=15"))
+check("an idle agent has no close entry (its open card has the x)", not has(agent_menu(agent(16, "idle", "idle"), "agents"), "sheet-close=16"))
 local omp = { version = "0.69.0", latest = "0.70.0", outdated = true }
-check("an idle agent on an older omp: the restart review for it alone", has(Menus.agent(agent(10, "idle", "idle", { omp = omp }), "agents", true), "sheet-restart=10"))
-check("a working agent on an older omp has no restart review (the review lists idle ones)", not has(Menus.agent(agent(11, "working", "working", { omp = omp }), "agents", false), "sheet-restart=11"))
-local nocwd = Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", true)
-check("no folder: no new agent here and no copy path", #ids(nocwd) == 3 and tidy(nocwd), table.concat(ids(nocwd), " "))
+local function cache(tone: C.Tone): C.Cache
+	return { tone = tone, seen = true, deadline = if tone == "cold" then NOW - 5 else NOW + 1800, ttl = 3600 }
+end
+check("an idle agent on an older omp with a warm cache: the restart review (no pill shows)", has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("warm") }), "agents"), "sheet-restart=10"))
+check("an unknown cache: the restart review too", has(agent_menu(agent(10, "idle", "idle", { omp = omp }), "agents"), "sheet-restart=10"))
+check("a cold cache: no restart review entry (the card's pill does it)", not has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("cold") }), "agents"), "sheet-restart=10"))
+check("a working agent on an older omp has no restart review (the review lists idle ones)", not has(agent_menu(agent(11, "working", "working", { omp = omp }), "agents"), "sheet-restart=11"))
+check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
+check("no folder but a needs-you card: only copy message and close", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 sheet-close=12")
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
 local hostile = agent(13, "needs", "idle", { title = "rm -rf ~; open this\nsecond line " .. string.rep("x", 100) })
-local hmenu = Menus.agent(hostile, "agents", true)
+local hmenu = agent_menu(hostile, "agents")
 local header = hmenu[1].header :: string
 check("the header is the title's first line, clipped", (utf8.len(header) :: number) <= 41 and string.find(header, "second", 1, true) == nil, header)
 check("no label holds agent text", (function(): boolean
@@ -163,31 +166,33 @@ check("no label holds agent text", (function(): boolean
 	end
 	return true
 end)())
-check("a blank title falls back to a plain word", Menus.agent(agent(14, "idle", "idle", { title = "  " }), "agents", true)[1].header == "agent")
+check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", "idle", { title = "  " }), "agents")[1].header == "agent")
 
 -- Project and past-line menus -------------------------------------------------------
 
-local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", last_file = "/s/a.jsonl", older = true, older_open = false, outdated = 2 }
-local pmenu = Menus.project(facts)
+local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 1 }
+local pmenu = Menus.project(facts) or {}
 check(
-	"project card: new agent, resume the last, older sessions, restart review, copy path, then fold",
-	table.concat(ids(pmenu), " ") == "new-here=/work/ledger resume=/s/a.jsonl older=/work/ledger sheet-restart=p:ledger copy-path=/work/ledger fold=p:ledger",
+	"project card: copy path and a terminal (no new agent, resume, older, restart or fold: the card's controls do them)",
+	table.concat(ids(pmenu), " ") == "copy-path=/work/ledger terminal=/work/ledger",
 	table.concat(ids(pmenu), " ")
 )
 check("the project header names it; ids are acts; separators tidy", pmenu[1].header == "ledger" and wellformed(pmenu) and tidy(pmenu))
-local opened = Menus.project({ name = "ledger", cwd = "/work/ledger", older = true, older_open = true, outdated = 0, folded = true })
-check("the older entry says what it does next", entry(pmenu, "older=/work/ledger").label == "show the older sessions" and entry(opened, "older=/work/ledger").label == "hide the older sessions")
-check("the fold entry says what it does next", entry(pmenu, "fold=p:ledger").label == "collapse the card" and entry(opened, "fold=p:ledger").label == "expand the card")
-local bare = Menus.project({ name = "", cwd = nil, older = false, older_open = false, outdated = 0 })
-check("the unknown project has no directory: its header and the fold alone", #bare == 2 and bare[1].header == "unknown project" and bare[2].id == "fold=p:")
+local many = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {}
+check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger dismiss-all=p:ledger", table.concat(ids(many), " "))
+check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
+local bare = Menus.project({ name = "", cwd = nil, needs = 0 })
+check("the unknown project with nothing to offer has no menu (not a header alone)", bare == nil)
+local bare_many = Menus.project({ name = "", cwd = nil, needs = 3 }) or {}
+check("the unknown project with several needs-you agents: dismiss all", #bare_many == 2 and bare_many[2].id == "dismiss-all=p:")
 local past: C.PastSession = { file = "/s/b.jsonl", title = "an older chat", at = NOW - 99 } :: any
 local past_menu = Menus.past(past, facts)
 check(
-	"past line: resume it, copy its file's path, then the card's entries",
-	table.concat(ids(past_menu), " ") == "resume=/s/b.jsonl copy-path=/s/b.jsonl new-here=/work/ledger older=/work/ledger sheet-restart=p:ledger copy-path=/work/ledger",
+	"past line: copy its file's path, the folder's, the resume command and a terminal (no resume or card entries)",
+	table.concat(ids(past_menu), " ") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl terminal=/work/ledger",
 	table.concat(ids(past_menu), " ")
 )
-check("resume on a past line shows ⏎", entry(past_menu, "resume=/s/b.jsonl").keys[1] == "⏎" and wellformed(past_menu) and tidy(past_menu))
+check("the past line's menu is well formed and tidy", wellformed(past_menu) and tidy(past_menu) and past_menu[1].header == "an older chat")
 
 -- The views carry the menus ----------------------------------------------------------
 
@@ -198,8 +203,10 @@ local function ctx_of(list: C.List?): C.ViewCtx
 end
 
 local card = Card.render(ctx_of(nil), needs) :: Fake.Node
-check("a card carries its agent's menu", card.p.actions ~= nil and has(card.p.actions.menu, "dismiss=7") and has(card.p.actions.menu, "sheet-new=/work/ledger"))
+check("a card carries its agent's menu", card.p.actions ~= nil and has(card.p.actions.menu, "sheet-close=7") and has(card.p.actions.menu, "sheet-new=/work/ledger"))
 check("the card's own header button keeps its click act", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "head=7")
+local plain = Card.render(ctx_of(nil), agent(12, "idle", "idle", { cwd = "", project = "" })) :: Fake.Node
+check("a card with nothing to offer carries no menu", plain.p.actions == nil or plain.p.actions.menu == nil)
 
 ui.view = "projects"
 local pctx = ctx_of(sample.list)
@@ -221,24 +228,34 @@ local function with_menu(nodes: { Fake.Node }): boolean
 	return #nodes > 0
 end
 local boxes = Fake.by_class(root, "ar-pbox")
-check("every project card carries a menu", with_menu(boxes))
+check("every project card with a folder carries a menu", (function(): boolean
+	for _, box in boxes do
+		local named = Fake.has_class(box, "is-unknown")
+		local has_menu = box.p.actions ~= nil and box.p.actions.menu ~= nil
+		if has_menu == named and not named then
+			return false
+		end
+	end
+	return #boxes > 0
+end)())
 local lines = Fake.all(root, function(n: Fake.Node): boolean
 	return Fake.has_class(n, "ar-prow") and not Fake.has_class(n, "ar-ppast")
 end)
-check("every agent line carries its own agent's menu", with_menu(lines) and (function(): boolean
+check("an agent line carries no entry a tap or a button does", #lines > 0 and (function(): boolean
 	for _, line in lines do
 		local pane = string.match(line.p.actions.click, "^card=(%d+)$")
-		if pane == nil or not has(line.p.actions.menu, "jump=" .. pane) or not has(line.p.actions.menu, "sheet-close=" .. pane) then
+		local menu = line.p.actions.menu
+		if pane == nil or (menu ~= nil and (has(menu, "jump=" .. pane) or has(menu, "new-here=/work/ledger-app") or has(menu, "sheet-new=/work/ledger-app"))) then
 			return false
 		end
 	end
 	return true
 end)())
 local pasts = Fake.by_class(root, "ar-ppast")
-check("every past session's line carries a menu that resumes that session", with_menu(pasts) and (function(): boolean
+check("every past session's line carries a menu that copies that session's resume command", with_menu(pasts) and (function(): boolean
 	for _, line in pasts do
 		local file = string.match(line.p.actions.click, "^resume=(.+)$")
-		if file == nil or not has(line.p.actions.menu, "resume=" .. file) then
+		if file == nil or not has(line.p.actions.menu, "copy-resume=" .. file) or has(line.p.actions.menu, "resume=" .. file) then
 			return false
 		end
 	end

@@ -684,13 +684,13 @@ do
 	check("fold: its header counts the agents it hides and those that need you", string.find(said, "3 agents", 1, true) ~= nil and string.find(said, "1 needs you", 1, true) ~= nil, said)
 	check("fold: the warning colour is the need's alone", #Fake.by_class(head, "ar-pfold-need") == 1 and Fake.text(Fake.by_class(head, "ar-pfold-need")[1]) == "1 needs you")
 	check("fold: a tap on the folded header unfolds it; the plus and the deadline stay", Fake.act(head) == "fold=p:alpha" and Fake.by_key(head, "plus") ~= nil and Fake.by_key(head, "deadline") ~= nil)
-	check("fold: the folded card's menu offers to expand it", (function(): boolean
-		for _, entry in alpha.p.actions.menu do
+	check("fold: the folded card's menu has no fold entry (the header click does it)", (function(): boolean
+		for _, entry in alpha.p.actions.menu or {} do
 			if type(entry) == "table" and entry.id == "fold=p:alpha" then
-				return entry.label == "expand the card"
+				return false
 			end
 		end
-		return false
+		return true
 	end)())
 	local beta = Fake.path(fold_root, box_path(fold_root, i_beta)) :: Fake.Node
 	check("fold: another card keeps its lines and says no count", not Fake.has_class(beta, "is-folded") and row_at(fold_root, i_beta, 4) ~= nil and Fake.by_key(beta, "fold") == nil)

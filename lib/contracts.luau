@@ -377,6 +377,7 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
+	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 

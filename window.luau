@@ -2290,6 +2290,24 @@ local real_verbs: Actions.Verbs = {
 		end
 		return pane, nil
 	end,
+	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
+	-- for the terminal, so the focus moves to it).
+	shell = function(cx: any, cwd: string): (number?, string?)
+		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
+		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
+			return nil, "no such directory: " .. cwd
+		end
+		local ok, pane = pcall(function()
+			return cx.layout:new_tab({ cwd = cwd })
+		end)
+		if not ok then
+			return nil, plain_error(pane)
+		end
+		if pane == nil then
+			return nil, "Tern did not open the tab"
+		end
+		return pane, nil
+	end,
 	-- Moves the pane to a new tab of `session` without switching your view.
 	move_to_new_tab = function(cx: any, pane: number, session: number?): (boolean, string?)
 		local ok, tab, err = pcall(function()
@@ -2404,6 +2422,9 @@ local fixture_verbs: Actions.Verbs = {
 			return nil, err or "the fixture cannot start more agents"
 		end
 		return pane, nil
+	end,
+	shell = function(_cx: any, cwd: string): (number?, string?)
+		return fixture.verbs.shell(cwd)
 	end,
 	move_to_new_tab = function(_cx: any, pane: number, session: number?): (boolean, string?)
 		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })

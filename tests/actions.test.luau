@@ -135,6 +135,10 @@ local function make_verbs(world)
 			end
 			return world.start_pane, nil
 		end,
+		shell = function(_cx, cwd)
+			log("shell", nil, { cwd = cwd })
+			return world.start_pane, nil
+		end,
 		move_to_new_tab = function(_cx, pane, session)
 			log("move", pane, { session = session })
 			return true, nil
@@ -820,6 +824,21 @@ do
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Agent Radar could not resume a session" and toasts[1].detail == "no such directory"
 	)
 	check("resume: a failed open moves nothing", count(world, "move") == 1)
+	-- terminal: a shell tab in a folder, no first message, no move.
+	local shells = new_world()
+	local shell_ctx = make_ctx(shells)
+	local shell_toasts = {}
+	shell_ctx.toast = function(_cx, text, detail)
+		table.insert(shell_toasts, { text = text, detail = detail })
+	end
+	local sacks = cycle(box({ rec("900.b1.1", "terminal", { payload = { cwd = CWD } }) }), nil, shell_ctx)
+	check("terminal: done with the new pane, a shell in that directory", ack_of(sacks, "900.b1.1").status == "done" and count(shells, "shell") == 1 and last_call(shells, "shell").cwd == CWD, show(ack_of(sacks, "900.b1.1")))
+	check("terminal: opens no omp and moves nothing", count(shells, "open") == 0 and count(shells, "move") == 0)
+	for i, payload in { {}, { cwd = "" }, { cwd = "relative" }, { cwd = "/a\nb" } } do
+		local id = "900.b1." .. tostring(10 + i)
+		sacks = cycle(box({ rec(id, "terminal", { payload = payload }) }), sacks, shell_ctx)
+		check("terminal: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(sacks, id).status == "failed" and count(shells, "shell") == 1 and #shell_toasts == 0, show(ack_of(sacks, id)))
+	end
 end
 
 -- Full text: the last assistant message, cut at the limit.

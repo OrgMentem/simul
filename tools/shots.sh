@@ -198,7 +198,8 @@ t size 390 844
 t key 1
 t key escape
 shot phone-needs
-# A tap opens the head card with its top at the top of the lane.
+# A tap opens the head card in the carousel's place: the lane's first card
+# keeps the room of a header empty above it.
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-open
 # The iOS keyboard leaves about 390 x 460: the reply field and its send button
@@ -219,6 +220,11 @@ scenario busy6
 t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-dialog
+# The carousel: busy6's fourth card open, the header of the third at the
+# lane's top edge and the header of the fifth right above the fade.
+t key escape
+t click '.ar-lane.is-needs .ar-card:nth-child(4) .ar-card-main'
+shot phone-carousel
 scenario baseline
 t click '.ar-tab.is-working'
 shot phone-working

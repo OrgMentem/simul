@@ -927,6 +927,27 @@ do
 	check("the card above the open one is marked, and no other", above_of(needs[3].pane) == tostring(needs[2].pane), above_of(needs[3].pane))
 	check("the first card of a lane open: no card is marked", above_of(needs[1].pane) == "", above_of(needs[1].pane))
 	check("the mark stays in the open card's lane", above_of(working[2].pane) == tostring(working[1].pane), above_of(working[2].pane))
+	-- The open card names the lane edge it stands on (on the phone it then
+	-- keeps the missing neighbour's room empty, cards.css); a card that is
+	-- not open carries neither, whatever its place.
+	local function edges_of(open: number): string
+		local ctx = ctx_of({ open = open })
+		local root = app_of(ctx)
+		local marked = {}
+		for _, agent in ctx.list.agents do
+			local card = card_of(root, agent)
+			if Fake.has_class(card, "is-first") then
+				table.insert(marked, "first " .. agent.pane)
+			end
+			if Fake.has_class(card, "is-last") then
+				table.insert(marked, "last " .. agent.pane)
+			end
+		end
+		return table.concat(marked, ",")
+	end
+	check("the open first card of a lane is marked first", edges_of(needs[1].pane) == "first " .. needs[1].pane, edges_of(needs[1].pane))
+	check("the open last card of a lane is marked last", edges_of(needs[#needs].pane) == "last " .. needs[#needs].pane, edges_of(needs[#needs].pane))
+	check("an open card between two others is marked neither", #needs >= 3 and edges_of(needs[2].pane) == "", edges_of(needs[2].pane))
 end
 
 -- Zero counts are muted; amber is for needs you only.

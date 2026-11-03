@@ -150,9 +150,10 @@ end
 -- state (cards.css); from FULL_LINE on, the time left sits where the lifetime
 -- would, so the lifetime gives way (`is-full`), as the context line's window
 -- does at its bad level. Nil while the cache is unknown or cold
--- (`Model.cache_line`).
+-- (`Model.cache_line`). `act` makes the line part of its card's tap area (the
+-- header's act), so a tap on a card's top edge is never lost.
 local FULL_LINE = 0.85
-function U.cache_line(cache: C.Cache?, now: number): any?
+function U.cache_line(cache: C.Cache?, now: number, act: string?): any?
 	local line = Model.cache_line(cache, now)
 	if line == nil then
 		return nil
@@ -170,7 +171,7 @@ function U.cache_line(cache: C.Cache?, now: number): any?
 	local title = if line.lifetime ~= nil
 		then string.format("prompt cache: %s left of %s", line.left, line.lifetime)
 		else string.format("prompt cache: %s left", line.left)
-	return U.el("div", { class = class, key = "cache" }, {
+	return U.el("div", { class = class, key = "cache", actions = if act ~= nil then { click = act } else nil }, {
 		U.node("meter", { key = "line", role = "ar.cache", style = "bar", value = line.value, label = line.left, total = line.lifetime, title = title }),
 	})
 end

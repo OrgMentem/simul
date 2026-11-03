@@ -552,10 +552,14 @@ do
 	check("every `when` of the KEYS table is understood", #unknown == 0, table.concat(unknown, "; "))
 end
 
--- A double tap: a click soon after a tap opened a card jumps to that card ------------------
+-- A double tap: a click soon after a tap opened a card jumps to that card; a
+-- tap on another card is the carousel's next or previous card ------------------
 do
 	local tap = { pane = 7, at = 1000 }
-	check("a card tap soon after jumps to the opened card, wherever it lands", Route.second_tap(tap, "card", "9", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
+	check("the opened card's own header or text soon after jumps to it", Route.second_tap(tap, "head", "7", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
+	check("another card's header or text soon after an open is a step, not a jump", Route.second_tap(tap, "head", "9", 1200) == nil and Route.second_tap(tap, "card", "9", 1200) == nil and Route.second_tap(tap, "head", "70", 1200) == nil)
+	local jumped = { pane = 7, at = 1000, jumped = true }
+	check("after a tap that jumped, any card's tap area soon after is still swallowed", Route.second_tap(jumped, "head", "9", 1200) == 7 and Route.second_tap(jumped, "card", "7", 1200) == 7)
 	check("a button of the opened card soon after jumps instead of acting", Route.second_tap(tap, "quick", "7:2", 1200) == 7 and Route.second_tap(tap, "dismiss", "7", 1200) == 7 and Route.second_tap(tap, "sheet-close", "7", 1200) == 7)
 	check("a button of another card is no second tap", Route.second_tap(tap, "quick", "8:2", 1200) == nil and Route.second_tap(tap, "dismiss", "70", 1200) == nil)
 	check("a tab or a bar button is no second tap", Route.second_tap(tap, "lane", "working", 1200) == nil and Route.second_tap(tap, "sheet-settings", nil, 1200) == nil)

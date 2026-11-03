@@ -317,20 +317,23 @@ end
 -- Sent after the render that follows the handler, so the node exists (the
 -- Desk lesson). Reveals use DOT paths of keyed nodes; a slash path does
 -- nothing and still succeeds. `align` (default "nearest") applies to every
--- path of this call; a path queued again takes the newer alignment.
+-- path of this call. A path queued again moves to the end of the queue and
+-- keeps a "start" it had: a later "nearest" for the same card would undo the
+-- place a tap gave it (the carousel).
 local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?)
 	if reveals ~= nil then
 		for _, path in reveals do
-			local found = false
-			for _, queued in roster.frame.reveals do
+			local keep = align or "nearest"
+			for i = #roster.frame.reveals, 1, -1 do
+				local queued = roster.frame.reveals[i]
 				if queued.path == path then
-					queued.align = align or "nearest"
-					found = true
+					if queued.align == "start" then
+						keep = "start"
+					end
+					table.remove(roster.frame.reveals, i)
 				end
 			end
-			if not found then
-				table.insert(roster.frame.reveals, { path = path, align = align or "nearest" })
-			end
+			table.insert(roster.frame.reveals, { path = path, align = keep })
 		end
 	end
 	if focus ~= nil then
@@ -341,8 +344,10 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 	end
 	-- Tern applies one reveal per frame: a second in the same frame replaces
 	-- the first (a lane tab after its card left the card unrevealed until
-	-- 0.16). So the reveals go out one per timer tick, in the order queued (the
-	-- target first), the focus with the first.
+	-- 0.16). So the reveals go out one per timer tick, in the order queued,
+	-- the focus with the first. Callers queue the reveal that matters most
+	-- last (a card after its lane's tab): the phone gets the frames over the
+	-- network, and when two arrive together only the later one applies.
 	local function flush()
 		roster.frame_timer = nil
 		local ops: { any } = {}
@@ -421,7 +426,7 @@ end
 
 -- The paths that bring the selection into sight: its card (or its row in the
 -- projects view, or the past session's line under the cursor) and, for the
--- phone, its lane's tab.
+-- phone, its lane's tab. The card comes last (see queue_frame).
 local function reveal_paths(roster: Roster): { string }
 	local ui = roster.ui
 	local paths: { string } = {}
@@ -436,13 +441,42 @@ local function reveal_paths(roster: Roster): { string }
 		end
 		return paths
 	end
+	table.insert(paths, C.path_tab(ui.lane))
 	local pane = ui.cursor[ui.lane]
 	local agent = find_agent(roster.list, pane)
 	if pane ~= nil and agent ~= nil then
 		table.insert(paths, C.path_card(agent.lane, pane))
 	end
-	table.insert(paths, C.path_tab(ui.lane))
 	return paths
+end
+
+-- The pane right before the open card in its lane, by `orders` (lane_orders):
+-- 0 when the open card is its lane's first, nil when no lane holds it.
+local function before_open(roster: Roster, orders: { [string]: { number } }): number?
+	local pane = roster.ui.open
+	if pane == nil then
+		return nil
+	end
+	for _, lane in LANES do
+		local order = orders[lane] or {}
+		local at = table.find(order, pane)
+		if at ~= nil then
+			return if at > 1 then order[at - 1] else 0
+		end
+	end
+	return nil
+end
+
+-- Brings the open card of the agents view to its place in its lane: "start",
+-- so on the phone it sits between the header of the card before it and the
+-- header of the card after it (the carousel, cards.css), and alone, so no
+-- other reveal replaces it.
+local function place_open(roster: Roster)
+	local ui = roster.ui
+	local agent = find_agent(roster.list, ui.open)
+	if ui.view ~= "projects" and agent ~= nil then
+		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start")
+	end
 end
 
 local function leave_editor(roster: Roster)
@@ -525,9 +559,11 @@ end
 -- Selecting a card opens it (the keyboard cursor and a click are the same). In
 -- the projects view the card opens in place of the agent's line in its
 -- project card, and the view stays. `align` "start" (a tap) scrolls the card's
--- top to the top of its scroller (the lane, or the projects view); keys keep
--- "nearest".
-local function select_pane(roster: Roster, pane: number, align: string?)
+-- top to the top of its scroller (the lane, or the projects view; on the
+-- phone the lane keeps the header of the card before it in sight, the
+-- carousel); keys keep "nearest". `tab` (the lane changed) also brings the
+-- phone's lane tab into sight in its own row, before the card.
+local function select_pane(roster: Roster, pane: number, align: string?, tab: boolean?)
 	local ui = roster.ui
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
@@ -554,9 +590,10 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 		end
 		ui.lane = agent.lane
 		ui.cursor[agent.lane] = pane
+		if tab then
+			queue_frame(roster, { C.path_tab(ui.lane) }, nil, nil)
+		end
 		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, align)
-		-- The phone's lane tab stays in sight in its own row.
-		queue_frame(roster, { C.path_tab(ui.lane) }, nil, nil)
 	end
 	ui.open, ui.open_in_projects = pane, nil
 	if ui.editing ~= nil and ui.editing ~= pane then
@@ -818,6 +855,7 @@ end
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
+	local open_was, before_was = ui.open, before_open(roster, prev)
 	-- A dismissed card leaves the lane in front of the user: the dock (the bar on
 	-- a phone) says where it went.
 	local note = Model.dismissed_note(roster.list, list)
@@ -850,6 +888,17 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	Past.want(roster.pane, project_dirs(list, now))
 	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
 		queue_frame(roster, reveal_paths(roster), nil)
+	end
+	-- Scrolling stays anchored while cards above come and go, but the open
+	-- card must take its place again when it is another card (its agent left
+	-- and the next one opened) or the card right before it changed (that
+	-- header comes or goes at the lane's top edge on the phone). The first
+	-- list after a load counts as a change: a reload of the plugin (the host
+	-- half also loads again whenever Tern reloads its settings, see README "A
+	-- load keeps what the last run stored") draws the lanes anew, scrolled to
+	-- the top (seen in a sandbox, 2026-11-03).
+	if ui.open ~= nil and (ui.open ~= open_was or before_open(roster, roster.order) ~= before_was) then
+		place_open(roster)
 	end
 end
 
@@ -1573,13 +1622,15 @@ local function step_lane(roster: Roster, step: number)
 				pane = panes[1]
 			end
 			ui.lane = lane
-			select_pane(roster, pane)
+			select_pane(roster, pane, nil, true)
 			return
 		end
 		to += step
 	end
 end
 
+-- A tap on a lane's tab (the phone) or header: the lane's card opens in its
+-- place, as a tapped card does (the carousel), after the tab comes into sight.
 local function set_lane(roster: Roster, lane: string)
 	if not LANE_SET[lane] then
 		return
@@ -1593,7 +1644,7 @@ local function set_lane(roster: Roster, lane: string)
 		set_cursor(ui, lane, pane)
 	end
 	if pane ~= nil then
-		select_pane(roster, pane)
+		select_pane(roster, pane, "start", true)
 	else
 		queue_frame(roster, { C.path_tab(ui.lane) }, nil)
 	end
@@ -1625,6 +1676,9 @@ local function set_view(roster: Roster, view: C.View)
 		end
 	end
 	queue_frame(roster, reveal_paths(roster), nil)
+	-- The lanes are drawn anew, scrolled to the top: the open card takes its
+	-- place (the carousel).
+	place_open(roster)
 end
 
 local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
@@ -2491,6 +2545,9 @@ local function edit_key(roster: Roster, key: any)
 		end
 	elseif result == "leave" then
 		leave_editor(roster)
+		-- The keyboard goes down: the open card takes its place again (the
+		-- resize hook does too, but it does not always come).
+		place_open(roster)
 	elseif result == "cut" then
 		copy_text(roster, payload)
 	elseif result == nil then
@@ -2534,6 +2591,10 @@ local function tap_card(roster: Roster, pane: number, typing: number?, head: boo
 	elseif what == "open" then
 		select_pane(roster, pane, "start")
 		roster.tap = { pane = pane, at = tern.now() :: number }
+	elseif what == "leave" then
+		-- The first tap only left the reply field (perform did): the keyboard
+		-- goes down, and the card takes its place again.
+		place_open(roster)
 	end
 end
 
@@ -2703,6 +2764,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local cwd = ui.editing_new
 		local start = if cwd ~= nil then ui.starts[cwd] else nil
 		leave_editor(roster)
+		place_open(roster)
 		if cwd ~= nil and start ~= nil and blank(start.draft.buf.text) then
 			ui.starts[cwd] = nil
 		end
@@ -2993,7 +3055,11 @@ tern.block.define("roster", {
 
 	-- The phone's keyboard makes the window short as it opens (and a phone
 	-- turns): the text field being typed in, a reply or a sheet's, is brought
-	-- back into view in the new layout.
+	-- back into view in the new layout. With no field in use, the open card
+	-- takes its place again (the keyboard went down, the phone turned back,
+	-- or the pane took the size of the other device's window). Tern 0.9.10
+	-- did not always call this hook on a window resize in a sandbox (a
+	-- window behind others), so leaving the field places the card too.
 	resize = function(roster: Roster, _cols: number, _rows: number, cx: BlockCx)
 		roster.cx = cx
 		local ui = roster.ui
@@ -3009,6 +3075,8 @@ tern.block.define("roster", {
 			if agent ~= nil then
 				reveal_reply(roster, agent)
 			end
+		else
+			place_open(roster)
 		end
 	end,
 
@@ -3058,15 +3126,17 @@ tern.block.define("roster", {
 			end
 			-- A click soon after a tap on a card is the second tap of a double
 			-- tap (Route.second_tap): it jumps to the card the first tap opened
-			-- or closed (a closed one opens again: the double tap only jumps),
-			-- or does nothing when the first tap jumped already. Any click ends
-			-- the window; a tap on a card starts a new one.
+			-- or closed (a closed one opens again in its place: the double tap
+			-- only jumps), or does nothing when the first tap jumped already. A
+			-- tap on another card after an open is a tap of its own (the
+			-- carousel's next or previous card). Any click ends the window; a
+			-- tap on a card starts a new one.
 			local tap = roster.tap
 			local second = Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
 			if second ~= nil then
 				if tap ~= nil and tap.closed then
-					select_pane(roster, second, nil)
+					select_pane(roster, second, "start")
 				end
 				if tap ~= nil and not tap.jumped then
 					perform(roster, "jump", tostring(second), nil, nil)

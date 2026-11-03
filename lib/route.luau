@@ -656,19 +656,24 @@ end
 
 -- The pane a click jumps to as the second tap of a double tap, or nil. The
 -- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it
--- to the top) or closed it (the cards under it move up), so the second tap
--- lands on whatever slid under the finger: another card's tap area, or a
--- button or field of that card. Both count, so a double tap never presses a
--- button that moved there.
+-- into place) or closed it (the cards under it move up), so the second tap
+-- lands on whatever slid under the finger. After a close, any card's tap area
+-- counts. After an open, only the opened card's own tap area and buttons
+-- count, so a double tap never presses a button that moved there: on the
+-- phone the opened card sits between the header of the card before it and
+-- the header of the card after it (the carousel), and a quick tap on one of
+-- those headers steps to that card (user, 2026-11-03: "allows user quick
+-- prev/next taps like a carousel").
 function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
 	if tap == nil or now - tap.at > Route.DOUBLE_MS then
 		return nil
 	end
-	if act == "card" or act == "head" then
+	-- Acts on one agent carry its pane first: `head=7`, `dismiss=7`, `quick=7:2`.
+	local pane = tonumber(string.match(value or "", "^(%d+)"))
+	if (act == "card" or act == "head") and (tap.closed or tap.jumped) then
 		return tap.pane
 	end
-	-- Acts on one agent carry its pane first: `dismiss=7`, `quick=7:2`.
-	if tonumber(string.match(value or "", "^(%d+)")) == tap.pane then
+	if pane == tap.pane then
 		return tap.pane
 	end
 	return nil

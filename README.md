@@ -119,11 +119,14 @@ one SketchyBar item.
   facts in a column"). Only the fleet lane can have two. The cursor lane's
   name is in the accent colour, and a click moves the cursor to the lane. A click (or a
   tap) on a card opens it and scrolls its top to the top of its lane (on the
-  phone, under the header of the card before it; see [Phone](#phone)). A click
+  phone, into the middle of the lane, between the header of the card before
+  it and the header of the card after it; see [Phone](#phone)). A click
   on the open card's header closes it again, as `esc` does (user, 2026-11-02:
   "make tapping an agent card header collapse the card"); a click on its text
-  jumps to the agent, and so do `⏎` and a double click on any card (an open
-  card stays open). A parked or exited agent's row has nothing to close, so a
+  jumps to the agent, and so do `⏎` and a double click on a card (an open
+  card stays open; a quick second tap that lands on another card opens that
+  card instead, so quick taps step through the cards). A parked or exited
+  agent's row has nothing to close, so a
   click on the open one jumps. The ✓ at the top right of a needs you card dismisses
   it (as `x` does): the agent leaves the queue until its state changes, and its
   pane stays open. It moves to idle (fleet when it is parked), where a check
@@ -246,8 +249,8 @@ one SketchyBar item.
   quick replies, reply field, ✓; working: to-dos and tools, stop and ×; idle:
   message, quick replies, reply field, ×; parked and exited as in the lanes). A
   tap on the open card's header closes it back to its line, as `esc` does; a
-  tap on its text, or a second tap on any line within a moment, jumps to the
-  agent. One card is open at a time
+  tap on its text, or a second tap on the same card within a moment, jumps to
+  the agent (a quick tap on another line opens that one). One card is open at a time
   (`ui.open`); its top is scrolled to the top of the view. The agents view
   shows a card opened in the projects view as the open card of its lane, and
   the projects view shows none for a card the agents view opened.
@@ -526,8 +529,9 @@ one SketchyBar item.
   while the pointer is over its box, so a lane whose cards go on below fades
   them out at its bottom edge, and the thumb is drawn in a text colour that
   reads on a lane and on a card. A tap scrolls the card's top to the top of
-  the lane (on the phone, 67 px down, under the header of the card before
-  it); the cursor and `⇥` scroll their target into view.
+  the lane (on the phone, 67 px down, 38 px in the idle lane, under the header
+  of the card before it: the carousel, see [Phone](#phone)); the cursor and
+  `⇥` scroll their target into view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
@@ -1574,7 +1578,8 @@ appear until that script runs.
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
 | Phone, a dialog's options | ![Phone, dialog](docs/phone-dialog.png) |
-| Phone, a tapped card | ![Phone, open card](docs/phone-open.png) |
+| Phone, a tapped card (the lane's first: the room above it stays empty) | ![Phone, open card](docs/phone-open.png) |
+| Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](docs/phone-carousel.png) |
 | Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
@@ -1623,10 +1628,11 @@ header is the one row.
   Mac's. A card's last line is its last closed session, as on the Mac, 36 px
   high with a 30 px **older** button; a tap on a session's line resumes it on
   the Mac, and its agent shows as a new line in the card.
-- **No dock:** the card does what the dock did. A tap opens it with its top
-  near the top of the lane, under the header of the card before it, and a tap
-  on the open card's header closes it again (the phone has no `esc`); a tap on
-  its text, or a double tap on any card, opens the agent's pane in the
+- **No dock:** the card does what the dock did. A tap opens it in the middle
+  of the lane, between the header of the card before it and the header of the
+  card after it (see **The open card**), and a tap on the open card's header
+  closes it again (the phone has no `esc`); a tap on its text, or a double tap
+  on its header, opens the agent's pane in the
   Mac's window, not on the phone (see *The jump*
   in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
   and the bar says where it went;
@@ -1638,16 +1644,29 @@ header is the one row.
   Sheets have their own buttons, and a tap outside one closes it. A notice
   (for example `busy, try again`) shows at the bottom for a few seconds.
   Settings stay in the header.
-- **The open card** sits between two headers, so the cards on both sides are
-  one tap away (user, 2026-10-31 and 2026-11-01): the card before it shows
-  its header alone (its cache line and the title on one line, 59 px high,
-  its content hidden) at the top of the lane, and the open card ends where
-  the next card's header shows as high above the lane's fade, whatever it
-  holds. Its text box takes the room that the header, the context line, the
-  answer area and the cache line leave, and scrolls. The cap comes from the
-  lane's height, not the window's: on the iPhone Tern's `100vh` is about
-  105 px taller than the roster (measured on a screenshot, 2026-10-31). With
-  the keyboard up the text box is sized to the window instead, as on its side.
+- **The open card** is a carousel (user, 2026-11-03: "the active card shows
+  fully, centred vertically, with the headers of the surrounding cards top
+  and bottom. allows user quick prev/next taps like a carousel"): it always
+  has the same place and height in its lane, whatever it holds, with the
+  header of the card before it at the lane's top edge (that card shows its
+  header alone: its cache line and the title on one line, 59 px high) and the
+  header of the card after it right above the lane's fade. A tap on the top
+  header opens the previous card and a tap on the bottom one the next, and the
+  new open card takes the same place, so a finger that stays put steps
+  through the cards; quick taps step too (only a second tap on the same card
+  is a double tap). In the idle lane the rows above and below are 36 px. The
+  lane's first card keeps the room above it empty and the last card the room
+  below it, so a tap past either end lands on the lane, not on the card. The
+  open card's text box takes the room that the header, the context line, the
+  answer area and the cache line leave, and scrolls; a short message leaves
+  room in it, and the answer area stays at the card's bottom. The height comes
+  from the lane's height, not the window's: on the iPhone Tern's `100vh` is
+  about 105 px taller than the roster (measured on a screenshot, 2026-10-31).
+  The card takes its place again when it is replaced (its agent left the lane
+  and the next card opened), when the card before it changes, and when the
+  window resizes (the keyboard going down, the phone turning back). With the
+  keyboard up the card keeps its own height and the text box is sized to the
+  window instead, as on its side.
 - **The lane runs to the bottom** of the roster: the 12 px that the lanes
   and Tern's region kept under it go (user, 2026-11-01). The band that stays
   under it is Tern's: the pane's 10 px inset and the iPhone's home bar
@@ -1691,6 +1710,37 @@ drag in a card's text box were played as touch events in the sandbox (`tern
 ctl touch`), not on the iPhone; in 0.24.2 so were a tap on an open card's
 header (it closes), a double tap there (it jumps, and the card stays open) and
 a tap on its text (it jumps).
+
+0.31.0, the carousel (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop
+renderer at 390 × 844, taps as `tern ctl touch` events, positions read from
+`ctl tree`): in the needs-you lane (busy6, six cards) every step forward and
+back, one tap at a time, quick taps 0.12 to 0.25 s apart (three and five at a
+time) and taps past either end kept the open card at 67 px from the lane's top
+and 491 px high (the lane's 625 px less 2 × 67), the card before it as a 59 px
+header from 0 to 59 and the next card's header from 566 to 625; a tap past an
+end changed nothing and sent nothing. The same held in the idle lane (38 px,
+12 rows), the working lane (a loop pair's head joins its open tail as a 67 px
+header) and on a dialog card (its options and context line inside the card);
+fleet rows and the projects view's open card keep their own height. The card
+stayed in place for four minutes while the fixture re-sorted the lane (Tern
+keeps the scroll anchored), after a dismissal of the card before it or of
+the open card itself (the next one took its place), after three plugin
+reloads (a reload draws the lanes anew, scrolled to the top), after a switch
+to the projects view and back, and after a lane tab. A quick second tap on
+the next card's header stepped to it; one on a quick reply that slid under
+the finger sent nothing and jumped. In those sandboxes Tern did not always
+call the block's `resize` hook when the window was resized (a window behind
+others); when it did, the open card came back to its place after the
+keyboard (390 × 464), on its side (874 × 402) and at Mac sizes, and leaving
+the reply field (esc, or a tap on its card) places the card too. Not tested
+on the iPhone; on 2026-11-03 the iPhone app still spoke an older handshake
+than the Mac (`client=4 ours=6` in `tern-remote.log`), so the CSS uses plain
+lengths. Before 0.31.0 an open card had only a cap, so a short card sat at
+the top with whole cards under it and a card near the end of the lane
+could not reach its place; a quick tap on the next header counted as the
+second tap of a double tap and jumped; and each tap sent two reveals (the
+card, then its lane's tab), of which Tern applies only the later one when
+both arrive together.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

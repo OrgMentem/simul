@@ -738,9 +738,11 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- has none), the header and need sentence, a dialog's rows, the whole
 	-- message, the context line, then the quick replies and the reply field
 	-- (or a dialog's field). Only the child order matters to the paths: every
-	-- node keeps its key.
+	-- node keeps its key. The cache line acts as the header does: on the
+	-- phone it is the top of the header that peeks above or below the open
+	-- card (cards.css, the carousel).
 	local out: { any } = {}
-	local cache = U.cache_line(agent.cache, ctx.now)
+	local cache = U.cache_line(agent.cache, ctx.now, "head=" .. agent.pane)
 	if cache ~= nil then
 		table.insert(out, cache)
 	end
@@ -905,8 +907,11 @@ end
 -- them side by side and CSS joins them): the tail shows only its title, its
 -- state and `waits on it`. Both keep their own `a<pane>` key.
 -- `above` marks the card right above the open one in its lane (`is-above-open`):
--- on the phone it shows its header alone (cards.css).
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boolean?): any
+-- on the phone it shows its header alone (cards.css). `first` and `last` say
+-- the card is its lane's first or last; the open one carries them
+-- (`is-first`, `is-last`), so on the phone it keeps the room of the header it
+-- has no neighbour for empty and stays in the middle (cards.css, the carousel).
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boolean?, first: boolean?, last: boolean?): any
 	local open = ctx.ui.open == agent.pane
 	local remembered: boolean, cursor: boolean
 	if ctx.ui.view == "projects" then
@@ -948,6 +953,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	end
 	if open then
 		class ..= " is-open"
+		if first then
+			class ..= " is-first"
+		end
+		if last then
+			class ..= " is-last"
+		end
 	end
 	if cached then
 		class ..= " has-cache"

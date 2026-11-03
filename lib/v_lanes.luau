@@ -45,18 +45,6 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	})
 end
 
-local function start_nodes(): { any }
-	local row: { any } = { U.icon("plus"), U.text("ar-start-l", "start an agent", "l") }
-	local cap = Card.key("sheet-new", "agents")
-	if cap ~= nil then
-		table.insert(row, U.keycap(cap))
-	end
-	return {
-		U.el("button", { key = "start", class = "ar-start", actions = { click = "sheet-new" } }, row),
-		-- Starting an agent needs typed text: the phone shows this line instead.
-		U.text("ar-start-phone", "start agents on the Mac", "start-phone"),
-	}
-end
 
 -- The version the older agents run: one when they agree, else a plain word.
 local function outdated_on(list: C.List): string
@@ -173,11 +161,6 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	for i, agent in agents do
 		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], agent.pane == above, i == 1, i == #agents))
 	end
-	if lane == "fleet" then
-		for _, node in start_nodes() do
-			table.insert(kids, node)
-		end
-	end
 	return U.div("ar-lane-body", kids, "body")
 end
 
@@ -199,9 +182,6 @@ function Lanes.render(ctx: C.ViewCtx): any
 	end
 	if #list.agents == 0 then
 		local kids: { any } = { U.text("ar-empty-t", "no agents run · start one with n", "t") }
-		for _, node in start_nodes() do
-			table.insert(kids, node)
-		end
 		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
 	end
 	return U.div("ar-lanes", {

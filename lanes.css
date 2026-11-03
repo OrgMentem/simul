@@ -225,31 +225,6 @@
 	color: var(--ar-bad-t);
 }
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 8px;
-	min-height: 40px;
-	padding: 0 12px;
-	box-sizing: border-box;
-	border: 1px dashed var(--ar-line2);
-	border-radius: 8px;
-	color: var(--ar-fg2);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start:hover {
-	background: var(--ar-card);
-	color: var(--ar-fg);
-}
-.ar-start .kbds {
-	color: var(--ar-fg3);
-}
-.ar-start-phone {
-	display: none;
-	flex: none;
-	padding: 6px 4px;
-	color: var(--ar-fg3);
-}
 
 /* Loading and no agents: one centred line. */
 .ar-lanes.is-loading,
@@ -358,12 +333,6 @@
 	.ar-lanes {
 		padding: 6px 6px 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
-		display: none;
-	}
-	.ar-start-phone {
-		display: block;
-	}
 	/* The bottom padding stays as tall as the fade, and the right one keeps
 	   the scrollbar's gutter (see .ar-lane-body). A reveal keeps 67px above
 	   the card it brings to the top: the header of the card before it (59px,
@@ -449,15 +418,8 @@
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
 	.ar-clear,
-	.ar-lane-empty,
-	.ar-start-phone {
+	.ar-lane-empty {
 		flex: 1 1 100%;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-start {
-		display: none;
-	}
-	.ar-start-phone {
-		display: block;
 	}
 }
 
@@ -480,8 +442,7 @@
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
 	.ar-clear,
-	.ar-lane-empty,
-	.ar-start-phone {
+	.ar-lane-empty {
 		flex: none;
 	}
 	/* One column: a fleet row takes the full width again. */

@@ -11,9 +11,9 @@
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
 -- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
 -- reply's button text and prompt in settings), `body.row-<n>.r.logo.editor`
--- (a project's logo path in settings), `body.path.editor` and
--- `body.prompt.editor` (the new-agent sheet). `Sheets.field_path` names the
--- node to focus and `Sheets.parse_focus` reads a focus event's id back.
+-- (a project's logo path in settings). The inline new-agent form uses
+-- `main.app.new.body.path.editor` and `main.app.new.body.prompt.editor`.
+-- `Sheets.field_path` names the focus target; `parse_focus` reads its event.
 
 local C = require("./contracts")
 local Keys = require("./keys")
@@ -185,9 +185,9 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	elseif field == "logo" then
 		return C.path_sheet_row(sheet.sel) .. ".r.logo.editor"
 	elseif field == "path" then
-		return "layer.scrim.sheet.body.path.editor"
+		return "main.app.new.body.path.editor"
 	elseif field == "prompt" then
-		return "layer.scrim.sheet.body.prompt.editor"
+		return "main.app.new.body.prompt.editor"
 	end
 	return nil
 end
@@ -278,13 +278,12 @@ local function default_marker(is_default: boolean): any?
 	return if is_default then U.text("ar-faint ar-set-d", "(default)") else nil
 end
 
--- One of a quick reply's two fields while it is edited, as the new-agent
--- sheet's fields. Every editor draws a caret; CSS shows it only in the field
--- with the focus (`is-active`).
+-- Quick-reply and logo fields stay tappable before editing. The active field
+-- alone shows its caret; its stable wrapper survives cancel and save.
 local function quick_field(part: string, label: string, buf: any, active: boolean, placeholder: string): any
 	return U.div("ar-field" .. (if active then " is-active" else ""), {
 		U.text("ar-field-l", label),
-		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, placeholder = placeholder }),
+		U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = buf.cursor, placeholder = placeholder }),
 	}, part)
 end
 
@@ -319,18 +318,15 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		local i = #Sheets.SETTINGS + n
 		local slot = ctx.settings.quick[n] or C.QUICK[n]
 		local editing = extra.field == "quick" and sheet.sel == i and extra.edit ~= nil
-		local right: { any }
-		if editing then
-			local part = extra.part or "label"
-			right = {
-				quick_field("label", "button", extra.edit.label, part == "label", "button text"),
-				quick_field("prompt", "sends", extra.edit.prompt, part == "prompt", "the prompt it sends"),
-			}
-		elseif C.quick_used(slot) then
-			right = { U.text("ar-set-q is-label", slot.label), U.text("ar-faint ar-set-d", "sends"), U.text("ar-set-p", slot.prompt) }
-		else
-			right = { U.text("ar-faint ar-set-d", "no button") }
-		end
+		local part = extra.part or "label"
+		local edit = if editing then extra.edit else {
+			label = { text = slot.label, cursor = 0 },
+			prompt = { text = slot.prompt, cursor = 0 },
+		}
+		local right: { any } = {
+			quick_field("label", "button", edit.label, editing and part == "label", "button text"),
+			quick_field("prompt", "sends", edit.prompt, editing and part == "prompt", "the prompt it sends"),
+		}
 		local base = C.QUICK[n]
 		local marker = if editing then nil else default_marker(base ~= nil and slot.label == base.label and slot.prompt == base.prompt)
 		if marker ~= nil then
@@ -339,13 +335,12 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
 			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
-			actions = if editing then nil else { click = "set=quick:" .. n },
 		}, {
 			U.div("ar-set-b", {
 				U.text("ar-set-l", "quick reply " .. n),
 				U.text("ar-set-h", if editing then "empty both fields to remove the button" else "its button or ⌥" .. n .. " sends the prompt at once"),
 			}, "b"),
-			U.div("ar-set-r is-wide" .. (if editing then " is-fields" else ""), right, "r"),
+			U.div("ar-set-r is-wide is-fields", right, "r"),
 		}))
 	end
 	-- Project logos: a PNG path per project, shown as the mark on its card in
@@ -359,24 +354,17 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		local i = Sheets.LOGO_ROW + k
 		local editing = extra.field == "logo" and extra.logo == name and extra.edit ~= nil
 		local path = logos[name]
-		local right: { any }
-		if editing then
-			right = { quick_field("logo", "png", extra.edit, true, "the path of a png file") }
-		elseif path ~= nil then
-			right = { U.text("ar-set-p", path :: string) }
-		else
-			right = { U.text("ar-faint ar-set-d", "its first letter") }
-		end
+		local edit = if editing then extra.edit else { text = path or "", cursor = 0 }
+		local right: { any } = { quick_field("logo", "png", edit, editing, "the path of a png file") }
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
 			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
-			actions = if editing then nil else { click = "set=logo:" .. name },
 		}, {
 			U.div("ar-set-b", {
 				U.text("ar-set-l", name),
 				U.text("ar-set-h", if editing then "empty the field to show its first letter again" else "a png shown on its card in the projects view"),
 			}, "b"),
-			U.div("ar-set-r is-wide" .. (if editing then " is-fields" else ""), right, "r"),
+			U.div("ar-set-r is-wide is-fields", right, "r"),
 		}))
 	end
 	-- While a quick reply or a logo path is edited the footer stops or saves
@@ -538,40 +526,41 @@ local function field_node(key: string, label: string, buf: any, placeholder: str
 	}, key)
 end
 
-local function new_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
-	local extra = Route.extra(sheet)
+-- The launcher and the open form share this prompt node. Moving it into the
+-- layer would lose the phone's tap focus, so the form expands inline.
+function Sheets.new_form(ctx: C.ViewCtx): any
+	local sheet = ctx.ui.sheet
+	local open = sheet ~= nil and sheet.kind == "new"
+	local extra = if open then Route.extra(sheet :: C.Sheet) else {}
 	local form: Route.Form = extra.form or { path = { text = "", cursor = 0 }, prompt = { text = "", cursor = 0 } }
-	local dirs = Sheets.dirs(ctx.list)
-	local body: { any } = { U.text("ar-new-note", "start agents on the Mac", "note") }
-	table.insert(body, U.text("ar-sheet-group ar-new-form", "project", "g-project"))
-	if #dirs == 0 then
-		table.insert(body, U.text("ar-sheet-p ar-new-form", "no agent runs in a project directory yet; type one below", "no-dirs"))
+	local body: { any } = {}
+	if open then
+		table.insert(body, U.text("ar-sheet-group", "project", "g-project"))
+		for i, dir in Sheets.dirs(ctx.list) do
+			local class = "ar-pick" .. (if extra.field == nil and (sheet :: C.Sheet).sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
+			table.insert(body, U.el("div", { key = "row-" .. i, class = class, actions = { click = "pick=" .. i } }, {
+				U.text("ar-pick-n", dir.project),
+				U.text("ar-pick-p", dir.cwd),
+			}))
+		end
+		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
 	end
-	for i, dir in dirs do
-		local class = "ar-pick ar-new-form" .. (if extra.field == nil and sheet.sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
-		table.insert(body, U.el("div", { key = "row-" .. i, class = class, actions = { click = "pick=" .. i } }, {
-			U.text("ar-pick-n", dir.project),
-			U.text("ar-pick-p", dir.cwd),
-		}))
-	end
-	table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
-	table.insert(body, field_node("prompt", "prompt", form.prompt, "what should it do?", extra.field == "prompt"))
+	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", open and extra.field == "prompt"))
 	if extra.error ~= nil then
-		table.insert(body, U.text("ar-sheet-err ar-new-form", "could not start: " .. extra.error, "error"))
+		table.insert(body, U.text("ar-sheet-err", "could not start: " .. extra.error, "error"))
 	end
-	local ready = Route.outcome(sheet, ctx.list) ~= nil
-	local starting = extra.pending ~= nil
-	return sheet_node("new", {
-		head("plus", "new agent", "pick a project or type a directory, then say what it should do"),
-		U.div("ar-sheet-b", body, "body"),
-		foot({
+	local kids = { U.div("ar-new-body", body, "body") }
+	if open then
+		local ready = Route.outcome(sheet :: C.Sheet, ctx.list) ~= nil
+		table.insert(kids, foot({
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:new") }),
-			U.button("confirm", if starting then "starting…" else "start", if ready then "sheet-do" else nil, {
+			U.button("confirm", if extra.pending ~= nil then "starting…" else "start", if ready then "sheet-do" else nil, {
 				class = if ready then "is-primary" else "is-primary is-off",
 				caps = row_for("sheet-confirm", "sheet:new"),
 			}),
-		}, "⇥ next field"),
-	})
+		}, "⇥ next field"))
+	end
+	return U.div("ar-new-panel" .. (if open then " is-open" else " is-closed"), kids, "new")
 end
 
 -- The layer ---------------------------------------------------------------------------------
@@ -579,7 +568,7 @@ end
 -- The layer node; nil when no sheet is open.
 function Sheets.render(ctx: C.ViewCtx): any?
 	local sheet = ctx.ui.sheet
-	if sheet == nil then
+	if sheet == nil or sheet.kind == "new" then
 		return nil
 	end
 	local content: any
@@ -594,17 +583,14 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	elseif sheet.kind == "interrupt" then
 		content = interrupt_sheet(ctx, sheet)
 	else
-		content = new_sheet(ctx, sheet)
+		return nil
 	end
-	-- A click on the scrim closes the sheet, except a new-agent sheet that
-	-- holds typed text: a stray click must not throw a prompt away.
-	local form = Route.extra(sheet).form
-	local typed = sheet.kind == "new" and form ~= nil and (string.find(form.path.text .. form.prompt.text, "%S") ~= nil)
+	-- The inline new-agent form has its own cancel button, not a scrim.
 	local backdrop = U.el("button", {
 		key = "backdrop",
 		class = "ar-backdrop",
 		attrs = { ["aria-label"] = "close" },
-		actions = if typed then nil else { click = "sheet-cancel" },
+		actions = { click = "sheet-cancel" },
 	})
 	-- "layer" is the region's name in the path; the col carries no key.
 	return U.node("col", nil, { U.div("ar-scrim is-" .. sheet.kind, { backdrop, content }, "scrim") })

@@ -141,7 +141,7 @@ one SketchyBar item.
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | none |
   | idle | One-line rows: the idle lamp, title, age. A check before the age marks an agent you dismissed. | none |
-  | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. A card at the bottom starts an agent (`n`). | `2 parked · 1 exited`, only with both |
+  | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. The common field below both views starts an agent (`n`). | `2 parked · 1 exited`, only with both |
 
   With nothing in needs you, the lane shrinks to a small `all clear · nothing
   waits on you` panel and working and idle take its width. With no agent at all
@@ -255,12 +255,12 @@ one SketchyBar item.
   shows a card opened in the projects view as the open card of its lane, and
   the projects view shows none for a card the agents view opened.
 
-  **The plus.** It adds a line at the top of the card's lines for a new agent:
-  the plus icon where a lamp would be and an input box, focused, `first message
-  to the new agent…`. No agent runs yet (0.22.1; the user: "it should only spawn
-  the agent when the user sends the prompt"). The input types and sends like
-  the reply field (`⌘⏎`, the send button), and the send starts the agent the
-  way the new agent sheet does (see **Sheets**): omp opens in the project's
+  **The plus.** A transparent editor covers the plus while its line is closed,
+  so the tap itself focuses the field and opens the phone keyboard. The same
+  editor expands into the first-message line. No agent runs yet (0.22.1; the user:
+  "it should only spawn the agent when the user sends the prompt"). The input
+  types and sends like the reply field (`⌘⏎`, the send button). Sending starts
+  the agent as the inline new-agent form does (see **Sheets**): omp opens in the project's
   directory, in a new tab, without moving your focus, gets the message at once,
   and moves into the project's session. The line becomes a `starting` line,
   with a spinner and the message's first line, until Tern lists the agent;
@@ -270,10 +270,10 @@ one SketchyBar item.
   closed again, so no agent runs without it. A started agent that Tern does not
   list within 30 s loses its line, and the dock says `the new agent is not in
   the list`. `esc` on an empty input drops the line; with text it only leaves
-  the input, and the text stays. A second plus focuses the card's input; one
-  while an agent is starting opens a new input. `n` in the projects view is the
-  plus of the cursor's project; in the agents view `n` still opens the new
-  agent sheet (which also opens when nothing gives `n` a project).
+  the input, and the text stays. While its line shows, tap the input to resume;
+  the plus returns when the line closes or the card folds. While an agent is
+  starting, the plus opens another input. `n` uses the cursor's project in
+  the projects view; otherwise it opens the common inline form.
 
   **Past sessions** (0.22.0; the user: "the last line of each card show the last
   closed session (via omp session history?) and a button (same line) to open
@@ -415,23 +415,23 @@ one SketchyBar item.
   - *Checks:* on a multi-select question a tap checks or unchecks an option,
     and the button (**next**, or **submit** on the last question) sends the
     checks.
-  - *Your own answer:* **Other…** opens omp's own field in the pane and the
-    card's field, in focus; ⌘⏎ or **answer** sends the text into omp's field
-    and submits it. **back to the options** closes omp's field again. When
-    you open omp's field in the pane yourself, the card offers its field too.
+  - *Your own answer:* tap the visible **your own answer…** field. The same
+    editor stays in place while omp opens its own field in the pane; ⌘⏎ or
+    **answer** sends and submits the text. **back to the options** closes
+    omp's field again. A field opened directly in omp also shows on the card.
     The tap turns the card into the field's step at once (the question,
     `your own answer`, **back to the options** and the field), before omp's
     field opens, so the card takes its final height in one change (0.29.1;
     the user: "the input field appears, then the card contracts to a smaller
-    height"); the pencil does the same for a note.
+    height"); the note field does the same.
   - *A note on an option* (0.29.0; the user: "I don't think the radar ask
-    feature allows me to add notes to response options"): the pencil at the
-    end of each option opens omp's field for a note on that option, as omp's
-    **Note** does, and the card's field, in focus; ⌘⏎ or **add note** sends
-    the note, and the card shows it under its option (`✎ with oat milk`).
+    feature allows me to add notes to response options"): tap the pencil at
+    the end of the option. A transparent editor covers it, then grows into
+    the note field without changing its path. ⌘⏎ or **add note** sends the note,
+    and the card shows it under its option (`✎ with oat milk`).
     Then answer as usual: omp keeps one note per question and sends it only
     with its option picked, so a tap on another option drops it. On a
-    multi-select question the pencil also checks its option on the card.
+    multi-select question the note field also checks its option on the card.
     **back to the options** closes the field without a note. omp's Note
     button notes the highlighted row, and no click moves the highlight
     without answering, so the window types the arrow keys and `n` into the
@@ -453,7 +453,7 @@ one SketchyBar item.
   refuses, and the dock says why (`not answered: the question changed`). A
   second tap of a double tap that opened the card never answers: it jumps to
   the agent.
-- **Sheets:** each opens over the roster; `esc` or a click outside closes it.
+- **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
     The five on/off settings are Tern's own switches (0.25.0), the same look
     as Tern's settings, with the dim `(default)` beside them where the value
@@ -461,14 +461,13 @@ one SketchyBar item.
     `⏎` on the cursor's row flip the same setting and save it the same way;
     the switch has no focus of its own (Tern's switch is pointer-only), so the
     keys stay the sheet's.
-    A click on a quick reply opens its two fields in its row, the button text
-    and the prompt (`⇥` goes between them), with **cancel** and **save** under
-    the list. A field left empty takes the other's text; two empty fields
-    remove the button. Under *project logos* each project with agents, and
-    each one with a path saved, has a row: a click opens one field, the path
-    of a PNG for its mark in the projects view (`~/` works); **save** (or ⏎)
-    keeps it, and an empty field brings the first letter back. A file that is
-    not a PNG, or that cannot be read, shows the letter and logs one warning.
+    Each quick reply already shows two tappable fields: the button text and
+    the prompt. A tap starts editing that field (`⇥` moves between them),
+    with **cancel** and **save** under the list. A field left empty takes the
+    other's text; two empty fields remove the button. Under *project logos*
+    each project has a directly tappable PNG path field (`~/` works).
+    **save** (or ⏎) keeps it; an empty field brings the first letter back.
+    A file that is not a PNG, or cannot be read, shows the letter and logs one warning.
     The rows, saved for every window (`tern.kv`), and the four quick reply
     slots (yes, continue and explain, and an empty fourth):
 
@@ -491,22 +490,24 @@ one SketchyBar item.
     after its own confirmation. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
-  - *new agent* (`n` in the agents view; the plus of a project card adds a
-    line for one instead, see **View 2**): a project (a folder of a known
-    agent, or a typed path) and a prompt. The start keeps the roster in view
+  - *new agent* (`n` in the agents view; the project plus adds its own line):
+    the **start an agent…** field below both views expands into an inline
+    form that temporarily replaces the list. Its prompt keeps the same node
+    path, so the tap opens the keyboard. Pick a project or type a directory.
+    The start keeps the roster in view
     (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
     tab of the session you are in, without moving your focus, and gets the
     prompt at once through `cx.agents:ask` (Tern holds it until omp can take
     it); then the window moves the tab into the project's session (the one with
     most agents in that directory) without switching your view, and with none
-    it stays in the current session. The sheet closes, and the dock says `agent
+    it stays in the current session. The form closes, and the dock says `agent
     started`. (Tern's `cx.agents:start` also takes a prompt, but Tern shows its
     new tab.) A typed path may start with `~/` (your home folder); it must be a
-    full path to a folder that exists, else nothing starts, and the sheet and
+    full path to a folder that exists, else nothing starts, and the form and
     one error toast say why (`not a full path: …`, `no such directory: …`):
     Tern would open the tab in your home folder instead. If omp refuses the
-    prompt, its tab is closed again. On the phone the sheet says `start agents
-    on the Mac`.
+    prompt, its tab is closed again. The phone shows the same form; agents
+    still run on the Mac.
 - **Responsive** (CSS `max-width` and `max-height`; Tern measures the window,
   not the pane):
   - above 1100 px: four lanes; the needs you lane is 1.5 times wider (3 : 2 : 2
@@ -1612,20 +1613,19 @@ header is the one row.
   row of lane tabs, one column). The field and its send button stay in view as the
   keyboard opens and as the text grows a line at a time, clear of the lane's
   bottom fade.
-- **Starting an agent with a prompt needs typed text**, so at 520 px or less the
-  start card and the `new` verbs of the lanes are hidden. The fleet lane and
-  the new agent sheet say `start agents on the Mac`. The plus of a project card
-  is the phone's way: it adds the new line, and the agent starts when its first
-  message is sent there.
+- **Starting an agent:** tap **start an agent…** below either view. That
+  editor expands into the inline form without changing its path. Pick a
+  project or tap the directory field, then send the prompt. The project plus
+  also opens the keyboard in the same tap through its transparent editor.
 - **Projects:** one column of project cards, each with its lines; a tap on a
   card's header folds it to the header (see **Folding**).
   A tap on a line opens that agent's card in the card, and the view stays; the
   card's text box keeps the Mac's clamp, and a tap on the open card's header
   closes it back to its line. The
-  plus is 40 × 36 and adds a new agent's line (see **View 2**): its input opens
-  the keyboard and is kept in view as it opens and as the text grows, and the
-  send starts the agent on the Mac. The empty view's `start one with n` is the
-  Mac's. A card's last line is its last closed session, as on the Mac, 36 px
+  plus adds a new agent's line (see **View 2**). Its closed editor covers the
+  whole icon at each screen size, then grows into the input line. The send
+  starts the agent on the Mac. The common start field also works when no
+  project exists. A card's last line is its last closed session, 36 px
   high with a 30 px **older** button; a tap on a session's line resumes it on
   the Mac, and its agent shows as a new line in the card.
 - **No dock:** the card does what the dock did. A tap opens it in the middle
@@ -1673,10 +1673,19 @@ header is the one row.
   clearance, which a plugin cannot draw into.
 - **Dialog cards** show the question with its options as 40 px buttons: a tap
   answers (or checks), and the button sends the checks or the review across
-  the card. **Other…** opens the card with its field in focus, and a tap on
-  the field brings up the keyboard. A dialog the roster cannot read in the
+  the card. The own-answer field stays visible; each option's pencil has a
+  transparent editor over it. Their first tap opens the keyboard. A dialog the roster cannot read in the
   pane shows its question and options as text and says `answer in its pane`;
   a double tap on the card opens that pane in the Mac's window.
+
+**Keyboard rule (2026-11-03):** a user-opened field must receive the tap
+itself. Timer focus operations keep keyboard shortcuts working but cannot
+open the iPhone keyboard alone. Project plus and option-note pencils use
+transparent editors; settings, own answers and the general launcher use visible fields.
+Closing or submitting returns focus to `main.app`; deleting the last
+character does not close a field. The pattern is proven on the user's iPhone
+with Rumen 0.5.2. Agent Radar's own phone check for these changes is pending.
+The screenshots above still show the earlier launchers and dialog controls.
 
 **On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
 is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:

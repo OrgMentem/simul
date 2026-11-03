@@ -303,6 +303,7 @@ do
 		agent.dialog = { question = over.question or QUESTION, options = over.options or { "Push it now", "Not yet" }, live = live }
 		ctx.ui.answers = over.answers
 		ctx.ui.checks = over.checks
+		ctx.ui.answer_input = over.answer_input
 		return ctx, agent
 	end
 	local function question(extra)
@@ -332,7 +333,7 @@ do
 	local ask = Fake.by_key(card, "ask")
 	check("a live dialog's rows sit under the header, out of its tap area", ask ~= nil and Fake.by_key(Fake.by_key(card, "main"), "o1") == nil)
 	check("a tap on an option answers with it", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
-	check("Other… asks for an answer of your own", Fake.act(Fake.by_key(ask, "other")) == "answer-other=102")
+	check("the own-answer trigger is already an editor", Fake.by_key(Fake.by_key(ask, "other"), "editor").p.placeholder == "your own answer…")
 	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "recommended", 1, true) == nil)
 	check("a live dialog does not send you to its pane", string.find(text_of(card), "answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
 	check("a single-select question has no button: a tap sends", not has_act(card, "answer-go=102"))
@@ -381,18 +382,15 @@ do
 	local custom = { step = "custom", multi = false, picked = {}, other = false, text = "" }
 	ctx, agent = live_ctx(custom, { options = {} })
 	card = card_of(app_of(ctx), agent)
-	check("a closed card offers the field and back", Fake.act(Fake.by_key(card, "own")) == "answer-other=102" and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
-	check("a closed card has no field", #Fake.all(card, function(n)
-		return n.k == "editor"
-	end) == 0)
+	check("a closed card offers a tappable field and back", Fake.by_key(Fake.by_key(card, "other"), "editor") ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	ctx, agent = live_ctx(custom, { options = {}, open = 102 })
 	local draft = Reply.draft(ctx.ui, agent, NOW)
 	fill(draft, "after the merge")
 	local root = app_of(ctx)
-	local editor = Fake.path(root, C.path_editor("needs", 102))
+	local editor = Fake.path(root, C.path_card("needs", 102) .. ".ask.other.editor")
 	check("the open card's field takes your answer", editor ~= nil and editor.p.placeholder == "your answer…")
 	card = card_of(root, agent)
-	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "reply"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "reply")), "answer", 1, true) ~= nil)
+	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "answer", 1, true) ~= nil)
 	check("the open card offers no field button, only back", Fake.by_key(card, "own") == nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	check("an answer's field offers no quick replies", Fake.by_key(card, "quick") == nil)
 
@@ -401,8 +399,8 @@ do
 	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }), { open = 102, answers = { ["102"] = { id = "900.g1.5", question = QUESTION, step = "question", pick = "other", done = false, at = NOW } } })
 	root = app_of(ctx)
 	card = card_of(root, agent)
-	check("Other… on its way shows the field at once", Fake.path(root, C.path_editor("needs", 102)) ~= nil)
-	check("Other… on its way drops the options for the field's step", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") == nil and string.find(text_of(card), "your own answer", 1, true) ~= nil)
+	check("Other… on its way keeps the same editor path", Fake.path(root, C.path_card("needs", 102) .. ".ask.other.editor") ~= nil)
+	check("Other… on its way drops the options, not its field", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") ~= nil and string.find(text_of(card), "your own answer", 1, true) ~= nil)
 	check("the field's step has no place line, as omp's field has none", Fake.by_key(card, "of") == nil and string.find(text_of(card), "question 2 of 3", 1, true) == nil)
 	check("back waits until omp's field is open", Fake.by_key(card, "back") ~= nil and Fake.act(Fake.by_key(card, "back")) == nil)
 	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
@@ -428,31 +426,34 @@ do
 	card = card_of(app_of(ctx), agent)
 	check("before the message is read the question stays under the header, with no text box", Fake.by_key(card, "askhead") == nil and Fake.by_key(card, "body") == nil)
 
-	-- Notes: the pencil on each option, the note under its option, omp's field
-	-- open for a note.
+	-- Notes: a transparent editor over each pencil, stable through omp's step.
 	ctx, agent = live_ctx(question({ note = { n = 2, text = "after the tag" } }))
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
-	check("each option's pencil asks for a note on it", Fake.act(Fake.by_key(Fake.by_key(ask, "o1"), "pen")) == "answer-note=102:1" and Fake.act(Fake.by_key(Fake.by_key(ask, "o2"), "pen")) == "answer-note=102:2")
-	check("the pencil is not the option: the option still answers", Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("each option has a note editor", Fake.by_key(Fake.by_key(ask, "note1"), "editor") ~= nil and Fake.by_key(Fake.by_key(ask, "note2"), "editor") ~= nil)
+	check("the note field is not the option: the option still answers", Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
 	check("the note shows under its option, and only there", string.find(text_of(Fake.by_key(ask, "o2")), "✎ after the tag", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "✎", 1, true) == nil)
-	check("the noted option's pencil is marked", Fake.has_class(Fake.by_key(Fake.by_key(ask, "o2"), "pen"), "is-noted") and not Fake.has_class(Fake.by_key(Fake.by_key(ask, "o1"), "pen"), "is-noted"))
+	local note_target = Fake.by_key(Fake.by_key(ask, "note2"), "target")
+	check("the closed note editor covers a pencil and keeps an empty placeholder", Fake.by_key(note_target, "editor").p.placeholder == "" and Fake.by_key(note_target, "pen").p.title == "add a note on Not yet…" and Fake.has_class(Fake.by_key(note_target, "pen"), "is-noted"))
+	check("notes do not add rows between the options", #(ask.c or {}) == 3 and Fake.by_key(ask.c[1], "o1") ~= nil and Fake.by_key(ask.c[2], "o2") ~= nil)
 	local noting = { ["102"] = { id = "900.g1.6", question = QUESTION, step = "question", pick = "note", note = 2, done = false, at = NOW } }
-	ctx, agent = live_ctx(question(), { open = 102, answers = noting })
+	ctx, agent = live_ctx(question(), { open = 102, answers = noting, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	root = app_of(ctx)
 	card = card_of(root, agent)
 	check("a note on its way shows the note's step at once, naming the option", Fake.by_key(card, "o2") == nil and string.find(text_of(card), "a note on Not yet", 1, true) ~= nil and #answer_acts(card) == 0)
-	editor = Fake.path(root, C.path_editor("needs", 102))
+	editor = Fake.path(root, C.path_card("needs", 102) .. ".ask.note2.target.editor")
+	check("the note focus operation uses the persistent pencil wrapper", Model.editor_suffix(ctx.ui, agent) == ".ask.note2.target")
 	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "your note on Not yet…")
 	local field = { step = "note", multi = false, picked = {}, other = false, text = "", note_for = "Not yet" }
-	ctx, agent = live_ctx(field, { options = {} })
+	ctx, agent = live_ctx(field, { options = {}, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	card = card_of(app_of(ctx), agent)
 	check("omp's field open for a note says which option", string.find(text_of(card), "a note on Not yet", 1, true) ~= nil)
-	check("a closed card offers the note's field and back", Fake.act(Fake.by_key(card, "own")) == "answer-other=102" and string.find(text_of(Fake.by_key(card, "own")), "type your note", 1, true) ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
-	ctx, agent = live_ctx(field, { options = {}, open = 102 })
+	check("the note path survives the asynchronous pane update", Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".ask.note2.target.editor") ~= nil and Model.editor_suffix(ctx.ui, agent) == ".ask.note2.target")
+	check("a closed card keeps the note field and back", Fake.by_key(Fake.by_key(card, "note2"), "editor") ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
+	ctx, agent = live_ctx(field, { options = {}, open = 102, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	draft = Reply.draft(ctx.ui, agent, NOW)
 	fill(draft, "after the tag")
 	card = card_of(app_of(ctx), agent)
-	check("the open card's field adds the note", Fake.act(Fake.by_key(Fake.by_key(card, "reply"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "reply")), "add note", 1, true) ~= nil)
+	check("the open card's field adds the note", Fake.act(Fake.by_key(Fake.by_key(card, "note2"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "note2")), "add note", 1, true) ~= nil)
 end
 
 -- A sendable card: the editor at path_editor, the draft states and the send button.
@@ -827,7 +828,7 @@ do
 	for _, child in body.c do
 		table.insert(order, child.p.key)
 	end
-	check("fleet lists care cards, then its agents, then the start card", table.concat(order, ",") == "care-omp,care-context,a110,a111,start,start-phone", table.concat(order, ","))
+	check("fleet lists care cards, then its agents", table.concat(order, ",") == "care-omp,care-context,a110,a111", table.concat(order, ","))
 	local omp = Fake.by_key(body, "care-omp")
 	check("the older omp card names the agents and what can restart", string.find(text_of(omp), "1 agent on 0.69.0 · 1 idle can restart now", 1, true) ~= nil)
 	local review = Fake.by_key(omp, "restart")
@@ -837,12 +838,7 @@ do
 	check("the older omp card offers review restart with the cap r", Fake.act(review) == "sheet-restart" and cap_r ~= nil and cap_r.p.keys[1] == "r" and string.find(text_of(review), "review restart", 1, true) ~= nil)
 	local context = Fake.by_key(body, "care-context")
 	check("the context card counts agents at 85%+ and names each with its own jump", string.find(text_of(context), "1 agent at 85%+ context", 1, true) ~= nil and Fake.act(Fake.by_key(Fake.by_key(context, "r109"), "jump")) == "jump=109" and Fake.by_key(Fake.by_key(context, "r109"), "p").p.text == "88%")
-	local start = Fake.by_key(body, "start")
-	local cap_n = Fake.find(start, function(n)
-		return n.k == "kbd"
-	end)
-	check("the start card offers start an agent with the cap n", Fake.act(start) == "sheet-new" and string.find(text_of(start), "start an agent", 1, true) ~= nil and cap_n.p.keys[1] == "n")
-	check("the phone line says start agents on the Mac", Fake.by_key(body, "start-phone").p.text == "start agents on the Mac")
+	check("the launcher no longer moves with fleet or hides on phones", Fake.by_key(body, "start") == nil and Fake.by_key(body, "start-phone") == nil)
 	check("care cards do not count", Fake.path(root, "main.app.body.lanes.b.fleet.head.n").p.text == "2")
 
 	local calm = ctx_of()
@@ -1071,7 +1067,7 @@ do
 	empty.list.agents = {}
 	empty.list.facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	local none = Lanes.render(empty)
-	check("with no agents the lanes say how to start one", string.find(text_of(none), "no agents run · start one with n", 1, true) ~= nil and has_act(none, "sheet-new") and Fake.by_key(none, "start-phone") ~= nil)
+	check("with no agents the lanes say how to start one", string.find(text_of(none), "no agents run · start one with n", 1, true) ~= nil)
 	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
 end
 
@@ -1120,7 +1116,7 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send" }
+	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then

@@ -489,8 +489,8 @@ local function leave_editor(roster: Roster)
 end
 
 -- The node path of an agent's card in the view on screen: its lane's card in
--- the agents view, its line in the projects view. The editor
--- and the send button live under it (`.reply.editor`, `.reply.send`).
+-- the agents view, its line in the projects view. Model.editor_suffix names
+-- its reply or dialog field; editor and send are children of that wrapper.
 local function card_path(roster: Roster, agent: C.Agent): string
 	if roster.ui.view == "projects" then
 		for _, entry in Projects.order(ctx_of(roster)) do
@@ -533,8 +533,8 @@ end
 -- The phone's keyboard leaves the lane short, and the field grows as text
 -- comes in, so the button and the field's last line stay in reach.
 local function reveal_reply(roster: Roster, agent: C.Agent)
-	local path = card_path(roster, agent)
-	queue_frame(roster, { path .. ".reply.editor", path .. ".reply.send" }, nil, "nearest")
+	local path = card_path(roster, agent) .. Model.editor_suffix(roster.ui, agent)
+	queue_frame(roster, { path .. ".editor", path .. ".send" }, nil, "nearest")
 end
 
 -- An editor takes keys only while it is rendered: the agent still takes a
@@ -1886,10 +1886,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 end
 
 local function close_sheet(roster: Roster)
-	local sheet = roster.ui.sheet
-	if sheet ~= nil and Route.extra(sheet).field ~= nil then
-		queue_frame(roster, nil, "main.app")
-	end
+	queue_frame(roster, nil, "main.app")
 	roster.ui.sheet = nil
 end
 
@@ -2356,7 +2353,7 @@ local function open_field(roster: Roster, agent: C.Agent)
 	select_pane(roster, agent.pane)
 	Reply.draft(ui, agent, os.time())
 	ui.editing = agent.pane
-	local editor = card_path(roster, agent) .. ".reply.editor"
+	local editor = card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
 	queue_frame(roster, { editor }, editor)
 end
 
@@ -2387,13 +2384,14 @@ local function answer_other(roster: Roster, value: string?)
 		if Model.answering(roster.ui, agent) == nil then
 			return
 		end
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "other" }
 	elseif live.step ~= "custom" and live.step ~= "note" then
 		return
 	end
 	open_field(roster, agent)
 end
 
--- A note on an option (`answer-note=<pane>:<n>`, the pencil on its row): omp
+-- A note on an option (`answer-note=<pane>:<n>`, its note field): omp
 -- opens its field for the note on that option, and the card opens with its
 -- field in focus for it. omp sends a note only with its option picked, so a
 -- note on a multi-select question also checks the option on the card.
@@ -2410,6 +2408,7 @@ local function answer_note(roster: Roster, value: string?)
 	if Model.answering(roster.ui, agent) == nil then
 		return
 	end
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at }
 	if live.multi then
 		checks_for(roster, agent, dialog, live)[at] = true
 	end
@@ -2660,7 +2659,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if ui.sheet ~= nil then
 			Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
 			-- The cursor row stays in sight inside the sheet's own scroller.
-			queue_frame(roster, { C.path_sheet_row(ui.sheet.sel) }, nil)
+			local path = if ui.sheet.kind == "new" then "main.app.new.body.row-" .. ui.sheet.sel else C.path_sheet_row(ui.sheet.sel)
+			queue_frame(roster, { path }, nil)
 		end
 	elseif act == "sheet-toggle" then
 		if ui.sheet ~= nil then
@@ -2830,6 +2830,11 @@ end
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
 	local box = tonumber(string.match(id, "%.p(%d+)%.new%.editor$"))
+	if id == "main.app.new.body.prompt.editor" and ui.sheet == nil then
+		open_sheet(roster, "new", nil)
+		focus_field(roster, ui.sheet :: C.Sheet, "prompt")
+		return
+	end
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local field, n, part = Sheets.parse_focus(id)
@@ -2855,10 +2860,33 @@ local function on_focus(roster: Roster, id: string)
 	if box ~= nil then
 		-- A tap on a new agent's input: it takes the keys.
 		local cwd = Projects.cwd_of(roster.list, box, os.time())
-		local start = if cwd ~= nil then ui.starts[cwd] else nil
-		if cwd ~= nil and start ~= nil and ui.editing_new ~= cwd then
-			ui.editing, ui.editing_new = nil, cwd
-			reveal_new(roster, cwd)
+		if cwd ~= nil and ui.editing_new ~= cwd then
+			start_here(roster, cwd)
+		end
+		return
+	end
+	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.ask%.(%w+)%.editor$")
+	if dialog_pane == nil then
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.ask%.(note%d+)%.target%.editor$")
+	end
+	if dialog_pane ~= nil then
+		local pane = tonumber(dialog_pane) :: number
+		local agent = find_agent(roster.list, pane)
+		if agent == nil or ui.editing == pane then
+			return
+		end
+		if Model.answer_field(ui, agent) then
+			open_field(roster, agent)
+		elseif field_key == "other" then
+			answer_other(roster, dialog_pane)
+		else
+			local note = string.match(field_key, "^note(%d+)$")
+			if note ~= nil then
+				answer_note(roster, dialog_pane .. ":" .. note)
+			end
+		end
+		if ui.editing ~= pane then
+			queue_frame(roster, nil, "main.app")
 		end
 		return
 	end
@@ -3004,9 +3032,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		table.insert(children, note)
 	end
 	table.insert(children, U.div("ar-body", { if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx) }, "body"))
+	table.insert(children, Sheets.new_form(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	return U.node("col", nil, { U.div(C.root_class(ui, ctx.list), children, "app") })
+	local class = C.root_class(ui, ctx.list) .. (if ui.sheet ~= nil and ui.sheet.kind == "new" then " has-new-form" else "")
+	return U.node("col", nil, { U.div(class, children, "app") })
 end
 
 tern.block.define("roster", {

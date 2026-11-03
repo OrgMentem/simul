@@ -529,6 +529,9 @@ export type Ui = {
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
+	-- The tapped dialog field keeps its key while omp changes dialog steps.
+	-- One active field is enough: the roster has one text cursor. Not saved.
+	answer_input: { pane: number, question: string, key: string }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Not saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

@@ -37,6 +37,7 @@
    (user, 2026-11-01, of the project colour on band and edge: "not sure if
    i'm sold on the colour"). */
 .ar-pbox {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	flex: none;
@@ -263,6 +264,35 @@
 	flex: 1 1 0;
 	min-width: 0;
 }
+/* The same editor sits over the plus while closed, so the finger focuses it
+   before the host opens the line. Its keyed path never changes. */
+.ar-pnew.is-closed {
+	position: absolute;
+	top: 6px;
+	right: 8px;
+	width: 28px;
+	height: 28px;
+	min-height: 0;
+	padding: 0;
+	border: none;
+	opacity: 0;
+	cursor: pointer;
+}
+.ar-pnew.is-closed .ar-picon,
+.ar-pnew.is-closed .ar-btn,
+.ar-pnew.is-closed .ar-draft-state {
+	display: none;
+}
+.ar-pnew.is-closed .sf-editor {
+	position: absolute;
+	inset: 0;
+	width: auto;
+	height: auto;
+	min-height: 0;
+	padding: 0;
+	background: none;
+	cursor: pointer;
+}
 .ar-pnew .ar-draft-state {
 	flex: none;
 	color: var(--ar-bad-t);
@@ -384,6 +414,12 @@
 		min-height: 44px;
 		padding: 4px 4px 4px 10px;
 	}
+	.ar-pnew.is-closed {
+		top: 4px;
+		right: 4px;
+		width: 40px;
+		height: 36px;
+	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
 		min-height: 36px;
 	}
@@ -405,11 +441,6 @@
 	}
 	.ar-pbox > .ar-card .ar-card-body {
 		max-height: 260px;
-	}
-	/* Starting an agent from the empty view needs the sheet's text fields: the
-	   Mac's. The plus on a project card is the phone's way. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pempty .ar-btn {
-		display: none;
 	}
 	.ar-pstate,
 	.ar-prow .ar-reason {
@@ -435,5 +466,12 @@
 	}
 	.ar-pbox > .ar-card .ar-card-body {
 		max-height: calc(100vh - 300px);
+	}
+}
+
+@media (max-height: 500px) {
+	.ar-pnew.is-closed {
+		width: 36px;
+		height: 32px;
 	}
 }

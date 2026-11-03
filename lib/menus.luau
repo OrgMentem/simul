@@ -89,7 +89,7 @@ local function tidy(entries: { Entry }): { Entry }
 end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
--- the new-agent sheet for this project (agents view; the projects view's plus
+-- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), the restart review while the card shows no
 -- older omp pill (the pill shows only on a cold cache), copy the path, a
 -- shell tab in its folder, copy its last message, and close the agent where

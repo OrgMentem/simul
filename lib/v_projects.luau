@@ -57,7 +57,6 @@
 local C = require("./contracts")
 local Card = require("./v_card")
 local Model = require("./model")
-local Keys = require("./keys")
 local Menus = require("./menus")
 local U = require("./ui")
 
@@ -352,7 +351,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	-- The plus adds a line for a new agent in the project's directory; the
 	-- unknown project has none, so no plus (the new agent would not know where
 	-- to run).
-	if project.cwd ~= nil then
+	if project.cwd ~= nil and (fold or ctx.ui.starts == nil or ctx.ui.starts[project.cwd] == nil) then
 		table.insert(
 			children,
 			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. project.cwd, "is-plus")
@@ -446,31 +445,31 @@ end
 -- agent runs yet), the first-message input (focused as it opens) and, once it
 -- has text, the send button (the reply field's, with its key cap). After a send
 -- that started nothing, `not started` (the cause is its title and the toast's).
-local function new_line(start: C.Start, ctx: C.ViewCtx): any
-	local draft = start.draft
-	local text = draft.buf.text
-	local editing = ctx.ui.editing_new == start.cwd
+local function new_line(cwd: string, start: C.Start?, ctx: C.ViewCtx, closed: boolean): any
+	local draft = if start ~= nil then start.draft else nil
+	local text = if draft ~= nil then draft.buf.text else ""
+	local editing = not closed and ctx.ui.editing_new == cwd
 	local kids: { any } = {
 		U.el("span", { class = "ar-picon" }, { U.icon("plus") }),
 		U.node("editor", {
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",
 			text = text,
-			cursor = draft.buf.cursor,
-			anchor = draft.buf.anchor,
-			placeholder = "first message to the new agent…",
+			cursor = if draft ~= nil then draft.buf.cursor else 0,
+			anchor = if draft ~= nil then draft.buf.anchor else nil,
+			placeholder = if closed then "" else "first message to the new agent…",
 		}),
 	}
-	if start.error ~= nil then
+	if start ~= nil and start.error ~= nil then
 		table.insert(kids, U.el("span", { key = "error", class = "ar-draft-state", text = "not started", title = start.error }))
 	end
 	if string.find(text, "%S") ~= nil then
 		table.insert(
 			kids,
-			U.button("send", "send", "send-new=" .. start.cwd, { class = "is-primary", caps = Card.key("send", "editor") })
+			U.button("send", "send", "send-new=" .. cwd, { class = "is-primary", caps = Card.key("send", "editor") })
 		)
 	end
-	return U.div(if editing then "ar-pnew is-active" else "ar-pnew", kids, "new")
+	return U.div("ar-pnew" .. (if closed then " is-closed" elseif editing then " is-active" else ""), kids, "new")
 end
 
 -- A line that waits for its agent: Tern's spinner, a title and a state
@@ -551,18 +550,22 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local facts = facts_of(box)
 	local menu = Menus.project(facts)
 	local children: { any } = { header(box, ctx, menu) }
+	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil
+	-- Pending agents stay directly below the header. The persistent plus
+	-- editor follows them, even while its closed overlay has no layout height.
+	if not folded(project, ctx) then
+		for n, starting in starting_of(project, ctx) do
+			table.insert(children, pending_line(first_line(starting.text), "starting", "s" .. tostring(n)))
+		end
+		for n, resume in resumes_of(project, ctx) do
+			table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
+		end
+	end
+	if project.cwd ~= nil then
+		table.insert(children, new_line(project.cwd, start, ctx, start == nil or folded(project, ctx)))
+	end
 	if folded(project, ctx) then
 		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index), actions = { menu = menu } }, children)
-	end
-	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil
-	if start ~= nil then
-		table.insert(children, new_line(start, ctx))
-	end
-	for n, starting in starting_of(project, ctx) do
-		table.insert(children, pending_line(first_line(starting.text), "starting", "s" .. tostring(n)))
-	end
-	for n, resume in resumes_of(project, ctx) do
-		table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
 	end
 	for _, agent in box.rows do
 		if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
@@ -593,15 +596,8 @@ local function empty_state(list: C.List?): any
 	if list == nil then
 		return U.div("ar-pempty", { U.text("ar-pempty-t", "loading agents…", "title") }, "empty")
 	end
-	local caps: Keys.Key? = nil
-	for _, row in Keys do
-		if row.scope == "projects" and row.act == "new-here" then
-			caps = row
-		end
-	end
 	return U.div("ar-pempty", {
 		U.text("ar-pempty-t", "no agents run", "title"),
-		U.button("start", "start one with", "sheet-new", { caps = caps }),
 	}, "empty")
 end
 

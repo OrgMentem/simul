@@ -898,6 +898,23 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	local answer = Model.answering(ui, agent)
 	return live.step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note")
 end
+-- The trigger and its expanded dialog editor use the same keyed node.
+function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
+	local held = ui.answer_input
+	local dialog = Model.live(agent)
+	if held ~= nil and held.pane == agent.pane and dialog ~= nil and held.question == dialog.question then
+		return held.key
+	end
+	return "other"
+end
+
+function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
+	if not Model.answer_field(ui, agent) then
+		return ".reply"
+	end
+	local key = Model.answer_input_key(ui, agent)
+	return ".ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
+end
 
 -- The option label the card's field takes a note for (Model.answer_field),
 -- or nil when it takes an answer of your own.

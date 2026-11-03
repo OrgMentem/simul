@@ -239,7 +239,7 @@ do
 	for _, child in radar.c do
 		table.insert(keys, child.p.key)
 	end
-	check("lines: the head, then needs you, working, idle in the lane order of the agents view", table.concat(keys, ",") == "head,a104,a105", table.concat(keys, ","))
+	check("lines: the head and closed editor, then agents in lane order", table.concat(keys, ",") == "head,new,a104,a105", table.concat(keys, ","))
 end
 
 -- The plus: it starts an agent in the project's directory; the unknown project has none.
@@ -259,6 +259,8 @@ do
 		end
 	end
 	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
+	local closed = Fake.path(many_root, box_path(many_root, 1) .. ".new") :: Fake.Node
+	check("plus: the closed editor already exists at the line's path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
 	check("an unfolded card: no counts, no care notes, no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and #Fake.by_class(many_root, "ar-pcare") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
@@ -299,7 +301,7 @@ do
 		"new line: after a send that started nothing, `not started` with the cause as its title, and the text back with its send button",
 		err ~= nil and Fake.text(err) == "not started" and err.p.title == "no such directory" and (Fake.by_key(failed, "editor") :: Fake.Node).p.text == "go on" and Fake.by_key(failed, "send") ~= nil
 	)
-	check("new line: no other card has one", Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "new") == nil)
+	check("new line: other cards retain their closed fields", Fake.has_class(Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "new"), "is-closed"))
 
 	-- Sent: a `starting` line per message until its agent is listed.
 	local ctx = ctx_of(sample.list)
@@ -311,7 +313,7 @@ do
 	local s_root = tree(ctx)
 	local s_box = Fake.path(s_root, box_path(s_root, 3)) :: Fake.Node
 	local s1 = Fake.by_key(s_box, "s1") :: Fake.Node
-	check("starting: a line per sent message, oldest first, after the header and before the agents", s_box.c[2].p.key == "s1" and s_box.c[3].p.key == "s2" and s_box.c[4].p.key == "a104")
+	check("starting: a line per sent message, oldest first, after the header and before the agents", s_box.c[2].p.key == "s1" and s_box.c[3].p.key == "s2" and s_box.c[4].p.key == "new" and Fake.has_class(s_box.c[4], "is-closed") and s_box.c[5].p.key == "a104")
 	check(
 		"starting: Tern's spinner, the message's first line with text, `starting`, and no input or act",
 		Fake.find(s1, function(n)
@@ -487,13 +489,7 @@ do
 	check("no agents: the projects node stays", Fake.path(empty, "main.app.body.projects") ~= nil and box_count(empty) == 0)
 	local title = Fake.path(empty, "main.app.body.projects.empty.title")
 	check("no agents: the copy", title ~= nil and title.p.text == "no agents run")
-	local start = Fake.path(empty, "main.app.body.projects.empty.start")
-	check("no agents: start one with n, act sheet-new", start ~= nil and Fake.act(start) == "sheet-new" and string.find(Fake.text(start), "start one with", 1, true) ~= nil)
-	local cap = if start then Fake.find(start, function(n)
-		return n.k == "kbd"
-	end) else nil
-	local keys: any = if cap ~= nil then cap.p.keys else nil
-	check("no agents: the n cap", type(keys) == "table" and keys[1] == "n")
+	check("no agents: the common inline form owns the launcher", Fake.path(empty, "main.app.body.projects.empty.start") == nil)
 	check("no agents: nothing to move over", #Projects.order(empty_ctx) == 0)
 end
 
@@ -648,10 +644,10 @@ do
 	local kids = zeta.c or {}
 	check(
 		"places: no agent line, then the last closed session with its older button",
-		#kids == 2 and kids[2].p.key == "past" and Fake.by_key(kids[2], "older") ~= nil and Fake.text(kids[2]):find("Draw the map tiles", 1, true) ~= nil
+		#kids == 3 and kids[3].p.key == "past" and Fake.by_key(kids[3], "older") ~= nil and Fake.text(kids[3]):find("Draw the map tiles", 1, true) ~= nil
 	)
 	local alpha = Fake.path(place_root, box_path(place_root, 2)) :: Fake.Node
-	check("places: with no past session the card is its header alone", #(alpha.c or {}) == 1)
+	check("places: with no past session the card has its header and closed editor", #(alpha.c or {}) == 2 and Fake.has_class(Fake.by_key(alpha, "new"), "is-closed"))
 	local order = Projects.order(ctx)
 	check("places: j/k reach a place's past line", #order == 2 and order[1].pane == 1 and order[2].file == "/s/-work-zeta-site/2.jsonl")
 	local alone = list_of({})
@@ -679,7 +675,7 @@ do
 	local i_alpha, i_beta = table.find(names, "alpha") :: number, table.find(names, "beta") :: number
 	local alpha = Fake.path(fold_root, box_path(fold_root, i_alpha)) :: Fake.Node
 	local head = Fake.by_key(alpha, "head") :: Fake.Node
-	check("fold: a folded card is its header alone", Fake.has_class(alpha, "is-folded") and #(alpha.c or {}) == 1 and (alpha.c or {})[1] == head)
+	check("fold: a folded card keeps its header and closed plus field", Fake.has_class(alpha, "is-folded") and #(alpha.c or {}) == 2 and (alpha.c or {})[1] == head and Fake.has_class(Fake.by_key(alpha, "new"), "is-closed"))
 	local said = Fake.text(Fake.by_key(head, "fold"))
 	check("fold: its header counts the agents it hides and those that need you", string.find(said, "3 agents", 1, true) ~= nil and string.find(said, "1 needs you", 1, true) ~= nil, said)
 	check("fold: the warning colour is the need's alone", #Fake.by_class(head, "ar-pfold-need") == 1 and Fake.text(Fake.by_class(head, "ar-pfold-need")[1]) == "1 needs you")
@@ -820,7 +816,7 @@ do
 	local home = Fake.by_key(layer, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node
 	local ledger = Fake.by_key(layer, "row-" .. (Sheets.LOGO_ROW + 3)) :: Fake.Node
 	check("logos: a saved path shows on its project's row", string.find(Fake.text(home), "~/logos/home.png", 1, true) ~= nil)
-	check("logos: a project without one shows its first letter, and a tap edits it", string.find(Fake.text(ledger), "its first letter", 1, true) ~= nil and Fake.act(ledger) == "set=logo:ledger-app")
+	check("logos: an unset path is already a tappable editor", Fake.by_key(ledger, "editor").p.text == "" and Fake.act(ledger) == nil)
 	local extra = Route.extra(sheet)
 	sheet.sel, extra.field, extra.logo, extra.edit = Sheets.LOGO_ROW + 2, "logo", "homebase", { text = "~/logos/home.png", cursor = 16 }
 	local editing = Sheets.render(ctx) :: Fake.Node
@@ -828,6 +824,29 @@ do
 	local field, row = Sheets.parse_focus(path or "")
 	check("logos: the edited row holds an editor at the field's path", path == C.path_sheet_row(Sheets.LOGO_ROW + 2) .. ".r.logo.editor" and Fake.by_key(Fake.by_key(editing, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node, "editor") ~= nil)
 	check("logos: a focus on that editor names the logo field and its row", field == "logo" and row == Sheets.LOGO_ROW + 2)
+end
+
+-- The launcher is the same editor before and after the inline form opens.
+do
+	local Sheets = require("../lib/v_sheets")
+	local ctx = ctx_of(sample.list)
+	local function form_tree()
+		return U.div("", { U.div("ar-app", { Sheets.new_form(ctx) }, "app") }, "main")
+	end
+	local path = "main.app.new.body.prompt.editor"
+	local closed = Fake.path(form_tree(), path)
+	check("new form: its launcher is a visible editor", closed ~= nil and closed.k == "editor" and closed.p.placeholder == "start an agent…")
+	ctx.ui.sheet = Sheets.new_sheet(ctx.list, "/work/ledger-app")
+	local open = Fake.path(form_tree(), path)
+	check("new form: the prompt keeps the launcher's path", open ~= nil and Sheets.field_path(ctx.ui.sheet) == path and open.p.placeholder == "what should it do?")
+	check("new form: it stays out of the layer", Sheets.render(ctx) == nil)
+	check("new form: its directory is directly tappable", Fake.path(form_tree(), "main.app.new.body.path.editor") ~= nil)
+	ctx.ui.sheet = nil
+	check("new form: closing restores the same launcher", Fake.path(form_tree(), path).p.placeholder == "start an agent…")
+	ctx.ui.sheet = Route.sheet("settings")
+	local settings = Sheets.render(ctx)
+	local row = Fake.by_key(settings, "row-" .. (#Sheets.SETTINGS + 1))
+	check("quick replies: both fields exist before editing", Fake.by_key(Fake.by_key(row, "label"), "editor") ~= nil and Fake.by_key(Fake.by_key(row, "prompt"), "editor") ~= nil and Fake.act(row) == nil)
 end
 
 if failures > 0 then

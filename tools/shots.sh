@@ -155,7 +155,7 @@ t key 1
 t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 sleep 1.5
-t click '.ar-card.is-dialog .ar-ask-opt.is-other'
+t click '.ar-card.is-dialog .ar-ask-field.is-other .sf-editor'
 sleep 1.5
 t type 'after the release notes are merged'
 shot dialog-own
@@ -163,15 +163,14 @@ shot dialog-own
 t key cmd+a
 t key backspace
 t key escape
-# A note: the pencil on SHIP's second option opens omp's field for a note on
-# it (keys typed into the pane) and the card's field; the note it adds shows
-# under the option.
+# The editor over SHIP's second pencil opens omp's field for that note.
+# The same card field keeps focus while the pane changes its dialog step.
 scenario baseline
 t key 1
 t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 sleep 1.5
-t click '.ar-card.is-dialog .ar-ask-opt:nth-child(2) .ar-ask-pen'
+t click '.ar-card.is-dialog .ar-ask-field.is-note2 .sf-editor'
 sleep 2.5
 t type 'tag after the notes are merged'
 t key cmd+enter

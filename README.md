@@ -409,6 +409,11 @@ one SketchyBar item.
     card's field, in focus; ⌘⏎ or **answer** sends the text into omp's field
     and submits it. **back to the options** closes omp's field again. When
     you open omp's field in the pane yourself, the card offers its field too.
+    The tap turns the card into the field's step at once (the question,
+    `your own answer`, **back to the options** and the field), before omp's
+    field opens, so the card takes its final height in one change (0.29.1;
+    the user: "the input field appears, then the card contracts to a smaller
+    height"); the pencil does the same for a note.
   - *A note on an option* (0.29.0; the user: "I don't think the radar ask
     feature allows me to add notes to response options"): the pencil at the
     end of each option opens omp's field for a note on that option, as omp's

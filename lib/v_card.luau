@@ -314,12 +314,8 @@ local function mark(picked: boolean, answer: C.Answering?, chosen: boolean): any
 end
 
 -- The pencil at the end of an option's row: a note on that option. A button
--- inside the row's button, so a tap on it is not a tap on the option. Tern's
--- spinner while the note's field is on its way.
+-- inside the row's button, so a tap on it is not a tap on the option.
 local function note_button(agent: C.Agent, n: number, label: string, noted: boolean, answer: C.Answering?): any
-	if answer ~= nil and answer.pick == "note" and answer.note == n and not answer.done then
-		return U.el("span", { key = "pen", class = "ar-ask-pen is-busy" }, { U.node("spinner", { style = "braille", tone = "accent" }) })
-	end
 	return U.el("button", {
 		key = "pen",
 		class = if noted then "ar-ask-pen is-noted" else "ar-ask-pen",
@@ -330,12 +326,11 @@ end
 
 local function option_row(agent: C.Agent, n: number, label: string, live: C.Live, picked: boolean, answer: C.Answering?): any
 	local chosen = answer ~= nil and answer.pick == n
-	local noting = answer ~= nil and answer.pick == "note" and answer.note == n
 	local class = "ar-ask-opt"
 	if picked then
 		class ..= " is-picked"
 	end
-	if answer ~= nil and not chosen and not noting then
+	if answer ~= nil and not chosen then
 		class ..= " is-off"
 	end
 	local act: string? = nil
@@ -361,19 +356,19 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	}, kids)
 end
 
--- Other…: an answer of your own, with the one already given.
+-- Other…: an answer of your own, with the one already given. Once tapped the
+-- card shows the field's step instead (live_nodes), so this row never spins.
 local function other_row(agent: C.Agent, live: C.Live, answer: C.Answering?): any
-	local chosen = answer ~= nil and answer.pick == "other"
 	local own = live.own
 	local class = "ar-ask-opt is-other"
 	if own ~= nil then
 		class ..= " is-picked"
 	end
-	if answer ~= nil and not chosen then
+	if answer ~= nil then
 		class ..= " is-off"
 	end
 	local kids: { any } = {
-		mark(own ~= nil, answer, chosen),
+		mark(own ~= nil, answer, false),
 		U.text("ar-ask-label", "Other…", "label"),
 		U.text("ar-ask-own", own or "your own answer", "own"),
 	}
@@ -411,12 +406,19 @@ local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live:
 end
 
 -- A dialog read from the pane: the nodes for the header (under the reason
--- line) and the area of rows and buttons under it.
+-- line) and the area of rows and buttons under it. Other… or a pencil just
+-- tapped shows the field's step at once, before the list has omp's field
+-- open: the card takes its final height in the tap's own frame, so nothing
+-- moves when omp's field opens (user, 2026-11-03: "the input field appears,
+-- then the card contracts to a smaller height").
 local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, open: boolean): ({ any }, any)
 	local answer = Model.answering(ctx.ui, agent)
 	local head: { any } = {}
 	local rows: { any } = {}
 	local step = live.step
+	if step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") then
+		step = if answer.pick == "note" then "note" else "custom"
+	end
 	if step == "review" then
 		table.insert(head, U.text("ar-card-text", live.notice or "the answers", "question"))
 		for i, row in live.answers or {} do
@@ -428,7 +430,9 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		table.insert(head, U.text("ar-card-note", "hidden in its pane", "hidden"))
 		table.insert(rows, go_button(agent, "show", answer))
 	else
-		if live.at ~= nil and live.of ~= nil and live.of > 1 then
+		-- omp's field shows no place line, so the card's field step shows none.
+		local field_step = step == "custom" or step == "note"
+		if not field_step and live.at ~= nil and live.of ~= nil and live.of > 1 then
 			local place = string.format("question %d of %d", live.at, live.of)
 			if live.tab ~= nil and live.tab ~= "" then
 				place ..= " · " .. live.tab
@@ -436,9 +440,10 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			table.insert(head, U.text("ar-ask-of", place, "of"))
 		end
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
-		if step == "custom" or step == "note" then
+		if field_step then
 			local note = step == "note"
-			local what = if note then "a note on " .. (live.note_for or "the answer") else "your own answer"
+			local option = Model.note_for(ctx.ui, agent)
+			local what = if note then "a note on " .. (if option ~= nil and option ~= "" then option else "the answer") else "your own answer"
 			table.insert(head, U.text("ar-card-note", what, "custom"))
 			if not open then
 				table.insert(rows, U.button("own", if note then "type your note" else "type your answer", "answer-other=" .. agent.pane, {

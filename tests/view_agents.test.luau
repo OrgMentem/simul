@@ -396,10 +396,15 @@ do
 	check("the open card offers no field button, only back", Fake.by_key(card, "own") == nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	check("an answer's field offers no quick replies", Fake.by_key(card, "quick") == nil)
 
-	-- Other… just chosen: the field shows before the list has omp's field open.
-	ctx, agent = live_ctx(question(), { open = 102, answers = { ["102"] = { id = "900.g1.5", question = QUESTION, step = "question", pick = "other", done = false, at = NOW } } })
+	-- Other… just chosen: the card shows the field's step at once, before the
+	-- list has omp's field open, so its height changes once.
+	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }), { open = 102, answers = { ["102"] = { id = "900.g1.5", question = QUESTION, step = "question", pick = "other", done = false, at = NOW } } })
 	root = app_of(ctx)
+	card = card_of(root, agent)
 	check("Other… on its way shows the field at once", Fake.path(root, C.path_editor("needs", 102)) ~= nil)
+	check("Other… on its way drops the options for the field's step", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") == nil and string.find(text_of(card), "your own answer", 1, true) ~= nil)
+	check("the field's step has no place line, as omp's field has none", Fake.by_key(card, "of") == nil and string.find(text_of(card), "question 2 of 3", 1, true) == nil)
+	check("back waits until omp's field is open", Fake.by_key(card, "back") ~= nil and Fake.act(Fake.by_key(card, "back")) == nil)
 	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
 
 	-- Notes: the pencil on each option, the note under its option, omp's field
@@ -414,7 +419,7 @@ do
 	ctx, agent = live_ctx(question(), { open = 102, answers = noting })
 	root = app_of(ctx)
 	card = card_of(root, agent)
-	check("a note on its way spins on its pencil, and nothing else takes a tap", spinners(Fake.by_key(card, "o2")) == 1 and #answer_acts(card) == 0 and not Fake.has_class(Fake.by_key(card, "o2"), "is-off") and Fake.has_class(Fake.by_key(card, "o1"), "is-off"))
+	check("a note on its way shows the note's step at once, naming the option", Fake.by_key(card, "o2") == nil and string.find(text_of(card), "a note on Not yet", 1, true) ~= nil and #answer_acts(card) == 0)
 	editor = Fake.path(root, C.path_editor("needs", 102))
 	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "your note on Not yet…")
 	local field = { step = "note", multi = false, picked = {}, other = false, text = "", note_for = "Not yet" }

@@ -328,10 +328,15 @@ local function usage(map: { [string]: C.Ack }): (number, number, number)
 end
 
 -- Splits a message list into the last assistant message's text, cut at the
--- limit, past omp's resume notice (Contracts.OMP_RESUME_NOTICE).
-local function last_assistant(messages: { Message }): (string?, boolean)
+-- limit, past omp's resume notice (Contracts.OMP_RESUME_NOTICE). With
+-- `newest`, only the newest assistant message counts (an agent that waits on
+-- a dialog: the text it asked with, or none).
+local function last_assistant(messages: { Message }, newest: boolean?): (string?, boolean)
 	for i = #messages, 1, -1 do
 		local message = messages[i]
+		if newest and message.role == "assistant" and (type(message.text) ~= "string" or trim(message.text) == "") then
+			return nil, false
+		end
 		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" and trim(message.text) ~= C.OMP_RESUME_NOTICE then
 			local text = message.text
 			local limit = C.LIMIT.full_text
@@ -464,7 +469,7 @@ local function act_text(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local messages = ctx.verbs.transcript(cx, record.pane, C.TIME.receipt_last)
 	local text: string?, was_cut: boolean = nil, false
 	if messages ~= nil then
-		text, was_cut = last_assistant(messages)
+		text, was_cut = last_assistant(messages, type(record.payload) == "table" and record.payload.newest == true)
 	end
 	if text == nil then
 		return make_ack(ctx, "failed", "unavailable")

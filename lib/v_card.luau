@@ -497,6 +497,18 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	return {}
 end
 
+-- The message an agent that waits on a dialog wrote with its question (the
+-- text before its ask call), from the detail the block read for the open
+-- card. Nothing until it is read: the list's text is Tern's last message,
+-- which can be an older turn's.
+local function said_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane or detail.text == nil or detail.text == "" then
+		return {}
+	end
+	return open_text(ctx, agent)
+end
+
 -- The to-do marks of the open working card.
 local MARK: { [string]: string } = {
 	completed = "✓",
@@ -676,17 +688,29 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	}
 	local body: { any } = {}
 	-- The rows and buttons of a dialog read from the pane, under the header.
+	-- On the open card the message the agent wrote with the question (its
+	-- text before the ask call) comes first, in the text box, and the question
+	-- and its rows follow it (user, 2026-11-03: "the card should also show the
+	-- pre-question response").
 	local ask: any? = nil
+	local ask_head: { any }? = nil
 	local now_dialog, live = Model.live(agent)
-	if now_dialog ~= nil and live ~= nil then
-		local head
-		head, ask = live_nodes(ctx, agent, now_dialog, live, open)
-		for _, node in head do
-			table.insert(main_kids, node)
+	if now_dialog ~= nil or dialog then
+		local head: { any }
+		if now_dialog ~= nil and live ~= nil then
+			head, ask = live_nodes(ctx, agent, now_dialog, live, open)
+		else
+			head = dialog_nodes(agent)
 		end
-	elseif dialog then
-		for _, node in dialog_nodes(agent) do
-			table.insert(main_kids, node)
+		if open then
+			body = said_text(ctx, agent)
+		end
+		if #body > 0 then
+			ask_head = head
+		else
+			for _, node in head do
+				table.insert(main_kids, node)
+			end
 		end
 	else
 		-- An empty string counts as none, so the checks below narrow the types.
@@ -721,11 +745,14 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(out, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
-	if ask ~= nil then
-		table.insert(out, ask)
-	end
 	if #body > 0 then
 		table.insert(out, body_area(agent, body))
+	end
+	if ask_head ~= nil then
+		table.insert(out, U.div("ar-ask-head", ask_head, "askhead"))
+	end
+	if ask ~= nil then
+		table.insert(out, ask)
 	end
 	if open then
 		table.insert(out, U.context_line(agent.context, agent.context_total))

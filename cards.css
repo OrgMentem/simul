@@ -548,6 +548,17 @@
 	min-width: 0;
 	padding: 2px 12px 12px;
 }
+/* The question under the agent's message on an open dialog card: the text
+   box ends with its rule, the question then starts the dialog's block. */
+.ar-ask-head {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 10px 12px 6px;
+	border-top: 1px solid var(--ar-line);
+}
+
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
 	display: flex;
 	align-items: center;
@@ -698,6 +709,7 @@
 	.ar-tools,
 	.ar-quicks,
 	.ar-reply,
+	.ar-ask-head,
 	.ar-ask {
 		padding-left: 10px;
 		padding-right: 10px;

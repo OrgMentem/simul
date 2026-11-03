@@ -1180,13 +1180,19 @@ local function text_request_pending(roster: Roster): boolean
 	return false
 end
 
+-- Whether the open card shows the agent's whole message: an idle agent's last
+-- turn, or the message an agent that waits on a dialog wrote with its question.
+local function shows_full(agent: C.Agent): boolean
+	return agent.state == "idle" or (agent.state == "waiting_input" and agent.dialog ~= nil)
+end
+
 -- Asks the home window for the open card's whole message when the host holds
 -- none (one `text` request at a time). Called after the list or the
 -- selection changes, never from a render.
 local function ensure_full(roster: Roster)
 	local ui = roster.ui
 	local agent = find_agent(roster.list, C.open_pane(ui))
-	if agent == nil or agent.state ~= "idle" or fixture.enabled or local_text(agent.pane) ~= nil or stale_now(roster) then
+	if agent == nil or not shows_full(agent) or fixture.enabled or local_text(agent.pane) ~= nil or stale_now(roster) then
 		return
 	end
 	local full = ui.full
@@ -1205,7 +1211,9 @@ local function ensure_full(roster: Roster)
 	if text_request_pending(roster) then
 		return
 	end
-	local record = make_action(roster, "text", agent.pane, nil, nil)
+	-- For a dialog only the newest message counts: one that asked with no text
+	-- has none, and an older turn's text is not what it asked with.
+	local record = make_action(roster, "text", agent.pane, nil, if agent.state == "waiting_input" then { newest = true } else nil)
 	if record ~= nil then
 		ui.full = { pane = agent.pane, id = record.id, text = nil }
 		roster.full_since = agent.since
@@ -1221,7 +1229,7 @@ local function build_detail(roster: Roster): C.Detail?
 	local pane = agent.pane
 	local text: string? = nil
 	local pending, unavailable = false, false
-	if agent.state == "idle" then
+	if shows_full(agent) then
 		text = local_text(pane)
 		if text == nil and not fixture.enabled then
 			local full = ui.full

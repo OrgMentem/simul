@@ -407,6 +407,27 @@ do
 	check("back waits until omp's field is open", Fake.by_key(card, "back") ~= nil and Fake.act(Fake.by_key(card, "back")) == nil)
 	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
 
+	-- The message the agent asked with: in the open card's text box, before
+	-- the question and its rows; nothing until the block read it.
+	ctx, agent = live_ctx(question(), { open = 102 })
+	ctx.detail = { pane = 102, text = "Both ideas are good.", cut = false, unavailable = false, pending = false }
+	card = card_of(app_of(ctx), agent)
+	local kids = card.c or {}
+	local function at_of(key: string): number?
+		for i, kid in kids do
+			if kid.key == key or (kid.p ~= nil and kid.p.key == key) then
+				return i
+			end
+		end
+		return nil
+	end
+	local said_at, head_at, ask_at = at_of("body"), at_of("askhead"), at_of("ask")
+	check("the open dialog card shows the message it asked with, then the question, then the rows", said_at ~= nil and head_at ~= nil and ask_at ~= nil and said_at < head_at and head_at < ask_at and string.find(text_of(kids[said_at]), "Both ideas are good.", 1, true) ~= nil and string.find(text_of(kids[head_at]), QUESTION, 1, true) ~= nil)
+	ctx, agent = live_ctx(question(), { open = 102 })
+	ctx.detail = { pane = 102, pending = true, cut = false, unavailable = false }
+	card = card_of(app_of(ctx), agent)
+	check("before the message is read the question stays under the header, with no text box", Fake.by_key(card, "askhead") == nil and Fake.by_key(card, "body") == nil)
+
 	-- Notes: the pencil on each option, the note under its option, omp's field
 	-- open for a note.
 	ctx, agent = live_ctx(question({ note = { n = 2, text = "after the tag" } }))

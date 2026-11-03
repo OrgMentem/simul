@@ -398,6 +398,13 @@ one SketchyBar item.
   ask tool in agent radar"). An agent that waits on omp's `ask` dialog shows
   that dialog on its card, read from its pane each second, and the card
   answers it in place, on the Mac and on the phone:
+  - *What it asked with* (0.30.0; the user: "the card should also show the
+    pre-question response"): the open card shows the message the agent wrote
+    with its question, the text before its `ask` call, in the card's text
+    box, and the question and its options follow it. The window reads it
+    from the transcript, as it reads an idle agent's whole message, and
+    takes only the newest message: an ask with no text shows none, never an
+    older turn's. Until it is read the question sits under the header.
   - *One answer:* the options are buttons under the question, with omp's
     ring, the recommended one marked; a tap on one answers at once, as a click
     in omp's own dialog does. With several questions the card says which one

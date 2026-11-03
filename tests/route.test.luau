@@ -333,6 +333,7 @@ do
 				return a
 			end
 		end
+		return nil
 	end
 	local late = 1000 + C.TIME.start_wait_s
 	check("a starting line waits while the window has not answered, however long", Route.start_step(starting(), nil, late + 600) == "wait")
@@ -540,6 +541,7 @@ do
 				view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true, past = true, older = true,
 				dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
+				search = kind == "keys",
 			}
 			if Route.holds(full, row.when) then
 				seen = true

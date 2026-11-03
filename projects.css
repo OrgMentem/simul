@@ -435,12 +435,16 @@
 		border-radius: 15px;
 	}
 	/* A card opened in place sits in a column that grows with it, so no share
-	   of its parent can cap it: its text box keeps the Mac's clamp. */
+	   of its parent can cap it: its text box (a dialog's scroller) keeps the
+	   Mac's clamp. */
 	.ar-pbox > .ar-card.is-open {
 		max-height: none;
 	}
 	.ar-pbox > .ar-card .ar-card-body {
 		max-height: 260px;
+	}
+	.ar-pbox > .ar-card > .ar-card-scroll {
+		max-height: 440px;
 	}
 	.ar-pstate,
 	.ar-prow .ar-reason {
@@ -464,7 +468,8 @@
 	.ar-pbox > .ar-card.is-open {
 		max-height: none;
 	}
-	.ar-pbox > .ar-card .ar-card-body {
+	.ar-pbox > .ar-card .ar-card-body,
+	.ar-pbox > .ar-card > .ar-card-scroll {
 		max-height: calc(100vh - 300px);
 	}
 }

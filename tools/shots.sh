@@ -56,6 +56,23 @@ t key 1
 shot agents-wide-light
 t theme dark
 
+# --- Search: the kept filter, phone field, and projects without lane pills ----
+t size 1280 860
+t key /
+t type ledger
+t key enter
+shot search-wide
+t size 390 844
+t key /
+shot phone-search
+t key enter
+t key 2
+t key /
+shot phone-projects-search
+t key escape
+t key 1
+t size 1728 1050
+
 # --- Right-click menus (Tern draws them; `ctl click SEL right` opens one) ------
 # A needs-you card's, then the projects view's agent line, project card and
 # past session's line. A menu stays open for the shot; esc closes it.
@@ -198,7 +215,7 @@ t key 1
 t key escape
 shot phone-needs
 # A tap opens the head card in the carousel's place: the lane's first card
-# keeps the room of a header empty above it.
+# starts at the lane's top edge and takes the room no card before it needs.
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-open
 # The iOS keyboard leaves about 390 x 460: the reply field and its send button
@@ -214,11 +231,18 @@ t size 390 844
 # A tap on the second card: the first shows its header alone above it.
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-second
-# busy6's dialog card: its first question's options as 40 px buttons.
+# busy6's dialog card: the message it asked with, its first question and the
+# options as 40 px buttons, all in the card's one scroller; then the scroller
+# moved down to the options (the lane stays where it is).
 scenario busy6
 t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-dialog
+t ctl move 190 520
+t ctl wheel 0 600
+# The pointer leaves the card, so no option shows its hover.
+t ctl move 380 830
+shot phone-dialog-options
 # The carousel: busy6's fourth card open, the header of the third at the
 # lane's top edge and the header of the fifth right above the fade.
 t key escape

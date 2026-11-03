@@ -497,6 +497,8 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number }
 export type Ui = {
 	view: View,
+	search: any?, -- UTF-8 text buffer; shared by both views, not saved
+	search_open: boolean?, -- the search editor owns the keys
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
 	cursor: { [string]: number }, -- lane -> selected pane
 	-- The projects view's cursor on a past session's line (its file): then
@@ -667,6 +669,8 @@ export type Detail = {
 -- ones being resumed (lib/past.luau `Past.view`).
 export type ViewCtx = {
 	list: List?,
+	visible: List?, -- one derived list for filtered lanes and their counts
+	matched_projects: { [string]: { Agent } }?, -- nil means no search filter
 	ui: Ui,
 	settings: Settings,
 	now: number,

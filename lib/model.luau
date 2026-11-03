@@ -908,12 +908,15 @@ function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
 	return "other"
 end
 
+-- The path under a card of the wrapper that holds its field's `editor` (and
+-- `send`): the reply's, or a dialog's field in the card's scroller (v_card.luau,
+-- `scroll` > `ask` > the field's key, a note's under its `target`).
 function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	if not Model.answer_field(ui, agent) then
 		return ".reply"
 	end
 	local key = Model.answer_input_key(ui, agent)
-	return ".ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
+	return ".scroll.ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end
 
 -- The option label the card's field takes a note for (Model.answer_field),

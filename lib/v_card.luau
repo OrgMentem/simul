@@ -669,10 +669,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	}
 	local body: { any } = {}
 	-- The rows and buttons of a dialog read from the pane, under the header.
-	-- On the open card the message the agent wrote with the question (its
-	-- text before the ask call) comes first, in the text box, and the question
-	-- and its rows follow it (user, 2026-11-03: "the card should also show the
-	-- pre-question response").
+	-- The open card shows the message the agent wrote with the question (its
+	-- text before the ask call), then the question and its rows (user,
+	-- 2026-11-03: "the card should also show the pre-question response"), all
+	-- in one scroller (`scroll`, the user the same day: "can this be a single
+	-- section/scroller"), so a long message never squeezes the options into a
+	-- box of their own. A closed card keeps the question under its header.
 	local ask: any? = nil
 	local ask_head: { any }? = nil
 	local now_dialog, live = Model.live(agent)
@@ -685,8 +687,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		end
 		if open then
 			body = said_text(ctx, agent)
-		end
-		if #body > 0 then
 			ask_head = head
 		else
 			for _, node in head do
@@ -716,26 +716,36 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		end
 	end
 	-- Top to bottom: the cache line (its top edge; an unknown or cold cache
-	-- has none), the header and need sentence, a dialog's rows, the whole
-	-- message, the context line, then the quick replies and the reply field
-	-- (or a dialog's field). Only the child order matters to the paths: every
-	-- node keeps its key. The cache line acts as the header does: on the
-	-- phone it is the top of the header that peeks above or below the open
-	-- card (cards.css, the carousel).
+	-- has none), the header and need sentence, the whole message (a dialog's
+	-- in the scroller with its question and rows), the context line, then the
+	-- quick replies and the reply field. Only the child order matters to the
+	-- paths: every node keeps its key. A dialog card always draws its rows in
+	-- `scroll`, open or closed, so a field's path (Model.editor_suffix) stays
+	-- the same when a tap on it opens the card. The cache line acts as the
+	-- header does: on the phone it is the top of the header that peeks above
+	-- or below the open card (cards.css, the carousel).
 	local out: { any } = {}
 	local cache = U.cache_line(agent.cache, ctx.now, "head=" .. agent.pane)
 	if cache ~= nil then
 		table.insert(out, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
-	if #body > 0 then
+	if now_dialog ~= nil or dialog then
+		local scroll: { any } = {}
+		if #body > 0 then
+			table.insert(scroll, body_area(agent, body))
+		end
+		if ask_head ~= nil and #ask_head > 0 then
+			table.insert(scroll, U.div("ar-ask-head", ask_head, "askhead"))
+		end
+		if ask ~= nil then
+			table.insert(scroll, ask)
+		end
+		if #scroll > 0 then
+			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
+		end
+	elseif #body > 0 then
 		table.insert(out, body_area(agent, body))
-	end
-	if ask_head ~= nil then
-		table.insert(out, U.div("ar-ask-head", ask_head, "askhead"))
-	end
-	if ask ~= nil then
-		table.insert(out, ask)
 	end
 	if open then
 		table.insert(out, U.context_line(agent.context, agent.context_total))

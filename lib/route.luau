@@ -59,6 +59,7 @@ export type State = {
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
 	editing: boolean,
+	search: boolean?,
 	new_line: boolean, -- the editor is a new agent's first-message input (no quick replies)
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
 	card: boolean, -- an agent is selected
@@ -229,7 +230,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local replying = ui.editing ~= nil and edited ~= nil and Model.takes_text(ui, edited) and open == ui.editing
 	-- The first-message input of a new agent's line (the projects view's plus).
 	local new = if ui.editing_new ~= nil and ui.starts ~= nil and ui.view == "projects" then ui.starts[ui.editing_new] else nil
-	local editing = replying or new ~= nil
+	local editing = replying or new ~= nil or ui.search_open == true
 	-- The verbs of a card (reply, dismiss, stop, close, quick replies) act on
 	-- the card that is open: the projects view's cursor row may have none.
 	local verbs = if agent ~= nil and (ui.view == "agents" or open == agent.pane) then agent else nil
@@ -254,6 +255,7 @@ function Route.state(ctx: C.ViewCtx): State
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		editing = editing,
+		search = ui.search_open == true,
 		new_line = new ~= nil,
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
 		card = agent ~= nil,
@@ -263,7 +265,7 @@ function Route.state(ctx: C.ViewCtx): State
 		working = verbs ~= nil and verbs.state == "working",
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
-		draft = draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
+		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
 		dialog = step == "question",
@@ -280,12 +282,16 @@ end
 function Route.holds(state: State, when: string?): boolean
 	if when == nil or when == "always" then
 		return true
+	elseif when == "search" then
+		return state.search == true
+	elseif when == "not-search" then
+		return state.search ~= true
 	elseif when == "card" then
 		return state.card
 	elseif when == "open" then
 		return state.open
 	elseif when == "reply" then
-		return not state.new_line and not state.answer_line
+		return not state.search and not state.new_line and not state.answer_line
 	elseif when == "needs" then
 		return state.needs
 	elseif when == "can-send" then
@@ -501,6 +507,12 @@ local function sheet_key(state: State, key: any): Command?
 end
 
 local function editor_key(state: State, key: any): Command?
+	if state.search then
+		if is_escape(key) then return { act = "search-clear" } end
+		if key.name == "enter" and plain(key) then return { act = "search-keep" } end
+		if editor_owns(key) then return { act = "search-edit", key = key } end
+		return nil
+	end
 	if is_escape(key) then
 		return { act = "leave-editor" }
 	end
@@ -525,6 +537,8 @@ local function view_key(state: State, key: any): Command?
 		act = "view-agents"
 	elseif k == "2" then
 		act = "view-projects"
+	elseif k == "/" then
+		act = "search"
 	elseif k == "," then
 		act = "sheet-settings"
 	elseif k == "?" then

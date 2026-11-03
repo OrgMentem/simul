@@ -1,0 +1,85 @@
+--!strict
+-- One derived roster for lanes, navigation and project lines. Actions retain
+-- the source list. Project indices always come from that source list.
+local C = require("./contracts")
+local Model = require("./model")
+local TextEdit = require("./textedit")
+
+local Search = {}
+Search.PATH = "main.app.top.tabs.search.field.editor"
+Search.REVEAL = "main.app.top.tabs.search"
+export type Result = { list: C.List, projects: { [string]: { C.Agent } }, past: { [string]: { C.PastSession } } }
+
+function Search.buffer(ui: C.Ui): any
+	if ui.search == nil then
+		ui.search = { text = "", cursor = 0 }
+	end
+	return ui.search
+end
+
+function Search.words(query: string): { string }
+	local words = {}
+	for word in string.gmatch(string.lower(query), "%S+") do
+		table.insert(words, word)
+	end
+	return words
+end
+
+function Search.matches(words: { string }, title: string, project: string?, cwd: string?): boolean
+	local fields = { string.lower(title), string.lower(project or ""), string.lower(cwd or "") }
+	for _, word in words do
+		local found = false
+		for _, field in fields do
+			if string.find(field, word, 1, true) ~= nil then
+				found = true
+				break
+			end
+		end
+		if not found then return false end
+	end
+	return true
+end
+
+function Search.active(ui: C.Ui): boolean
+	return ui.search ~= nil and string.find(ui.search.text, "%S") ~= nil
+end
+
+-- Icon toggles only an open, empty field; keyboard and focus always open it.
+function Search.toggle(ui: C.Ui): boolean
+	ui.search_open = not (ui.search_open == true and Search.buffer(ui).text == "")
+	return ui.search_open == true
+end
+
+function Search.close(ui: C.Ui, clear: boolean)
+	ui.search_open = false
+	if clear then TextEdit.set(Search.buffer(ui), "") end
+end
+
+function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number): Result?
+	if list == nil or not Search.active(ui) then return nil end
+	local words = Search.words(Search.buffer(ui).text)
+	local visible = table.clone(list)
+	visible.agents = {}
+	local projects: { [string]: { C.Agent } } = {}
+	local sessions: { [string]: { C.PastSession } } = {}
+	for _, project in Model.projects(list, now) do
+		local whole = Search.matches(words, project.name, nil, project.cwd)
+		local rows: { C.Agent } = {}
+		for _, agent in project.agents do
+			local match = Search.matches(words, agent.title, agent.project, agent.cwd)
+			if match then table.insert(visible.agents, agent) end
+			if whole or match then table.insert(rows, agent) end
+		end
+		local kept: { C.PastSession } = {}
+		for _, session in (if project.cwd ~= nil then past[project.cwd] or {} else {}) do
+			if whole or Search.matches(words, session.title, project.name, project.cwd) then
+				table.insert(kept, session)
+			end
+		end
+		if project.cwd ~= nil then sessions[project.cwd] = kept end
+		if whole or #rows > 0 or #kept > 0 then projects[project.name] = rows end
+	end
+	return { list = visible, projects = projects, past = sessions }
+end
+
+return Search

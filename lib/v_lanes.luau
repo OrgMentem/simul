@@ -22,7 +22,7 @@ local Lanes = {}
 -- facts, those facts at the right (Model.fact). A click moves the cursor to
 -- the lane (the phone shows that lane).
 local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
-	local fact = Model.fact(list, lane)
+	local fact = if ctx.matched_projects == nil then Model.fact(list, lane) else nil
 	local class = "ar-lhead is-" .. lane
 	if ctx.ui.lane == lane then
 		class ..= " is-active"
@@ -117,13 +117,15 @@ local EMPTY_TEXT: { [string]: string } = {
 
 local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
 	local kids: { any } = {}
-	if lane == "fleet" then
+	if lane == "fleet" and ctx.matched_projects == nil then
 		for _, node in care_nodes(list) do
 			table.insert(kids, node)
 		end
 	end
 	if #agents == 0 then
-		if lane == "needs" then
+		if ctx.matched_projects ~= nil then
+			table.insert(kids, U.text("ar-lane-empty", "the filter hides this lane's cards", "empty"))
+		elseif lane == "needs" then
 			table.insert(kids, U.div("ar-clear", { U.text("ar-clear-t", "all clear · nothing waits on you", "t") }, "clear"))
 		elseif EMPTY_TEXT[lane] ~= nil then
 			table.insert(kids, U.text("ar-lane-empty", EMPTY_TEXT[lane], "empty"))
@@ -176,11 +178,11 @@ end
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
 -- first list it says `loading agents…`; with no agent at all, how to start one.
 function Lanes.render(ctx: C.ViewCtx): any
-	local list = ctx.list
+	local list = ctx.visible or ctx.list
 	if list == nil then
 		return U.div("ar-lanes is-loading", { U.text("ar-empty-t", "loading agents…", "empty") }, "lanes")
 	end
-	if #list.agents == 0 then
+	if #list.agents == 0 and ctx.matched_projects == nil then
 		local kids: { any } = { U.text("ar-empty-t", "no agents run · start one with n", "t") }
 		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
 	end

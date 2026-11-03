@@ -186,7 +186,9 @@ local function layout(ctx: C.ViewCtx): { Box }
 	end
 	local boxes: { Box } = {}
 	for i, project in Model.projects(list, ctx.now) do
-		local rows = table.clone(project.agents)
+		local matched = if ctx.matched_projects ~= nil then ctx.matched_projects[project.name] else project.agents
+		if matched == nil then continue end
+		local rows = table.clone(matched)
 		table.sort(rows, function(a: C.Agent, b: C.Agent): boolean
 			return (rank[a] or math.huge) < (rank[b] or math.huge)
 		end)
@@ -608,11 +610,15 @@ function Projects.render(ctx: C.ViewCtx): any
 	if list == nil or (#list.agents == 0 and #(list.places or {}) == 0) then
 		return U.div("ar-projects", { empty_state(list) }, "projects")
 	end
+	local boxes = layout(ctx)
+	if #boxes == 0 then
+		return U.div("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "the filter hides projects", "title") }, "empty") }, "projects")
+	end
 	local columns: { { any } } = {}
 	for k = 1, Projects.COLUMNS do
 		columns[k] = {}
 	end
-	for _, box in layout(ctx) do
+	for _, box in boxes do
 		table.insert(columns[box.col], box_node(box, ctx))
 	end
 	local children: { any } = {}

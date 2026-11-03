@@ -128,6 +128,7 @@ local HIGH: { [string]: boolean } = {
 	send = true, jump = true, resume = true, reply = true, dismiss = true, unpark = true, ["leave-editor"] = true,
 	["sheet-confirm"] = true, ["sheet-cancel"] = true, ["sheet-change"] = true, ["close-card"] = true,
 	["sheet-keys"] = true, -- the header has no keys icon: `?` stays in the dock
+	["search-keep"] = true, ["search-clear"] = true,
 }
 
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works

@@ -334,6 +334,12 @@ do
 	check("a live dialog's rows sit under the header, out of its tap area", ask ~= nil and Fake.by_key(Fake.by_key(card, "main"), "o1") == nil)
 	check("a tap on an option answers with it", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
 	check("the own-answer trigger is already an editor", Fake.by_key(Fake.by_key(ask, "other"), "editor").p.placeholder == "your own answer…")
+	-- A tap on a closed card's field focuses it and opens the card: the field
+	-- must keep its node, or the focus (and the phone's keyboard) is lost.
+	local closed_path = Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.ask.other.editor")
+	ctx.ui.open = 102
+	check("a dialog field keeps its path when its card opens", closed_path ~= nil and Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.ask.other.editor") ~= nil)
+	ctx.ui.open = nil
 	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "recommended", 1, true) == nil)
 	check("a live dialog does not send you to its pane", string.find(text_of(card), "answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
 	check("a single-select question has no button: a tap sends", not has_act(card, "answer-go=102"))
@@ -387,7 +393,7 @@ do
 	local draft = Reply.draft(ctx.ui, agent, NOW)
 	fill(draft, "after the merge")
 	local root = app_of(ctx)
-	local editor = Fake.path(root, C.path_card("needs", 102) .. ".ask.other.editor")
+	local editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.ask.other.editor")
 	check("the open card's field takes your answer", editor ~= nil and editor.p.placeholder == "your answer…")
 	card = card_of(root, agent)
 	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "answer", 1, true) ~= nil)
@@ -399,18 +405,19 @@ do
 	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }), { open = 102, answers = { ["102"] = { id = "900.g1.5", question = QUESTION, step = "question", pick = "other", done = false, at = NOW } } })
 	root = app_of(ctx)
 	card = card_of(root, agent)
-	check("Other… on its way keeps the same editor path", Fake.path(root, C.path_card("needs", 102) .. ".ask.other.editor") ~= nil)
+	check("Other… on its way keeps the same editor path", Fake.path(root, C.path_card("needs", 102) .. ".scroll.ask.other.editor") ~= nil)
 	check("Other… on its way drops the options, not its field", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") ~= nil and string.find(text_of(card), "your own answer", 1, true) ~= nil)
 	check("the field's step has no place line, as omp's field has none", Fake.by_key(card, "of") == nil and string.find(text_of(card), "question 2 of 3", 1, true) == nil)
 	check("back waits until omp's field is open", Fake.by_key(card, "back") ~= nil and Fake.act(Fake.by_key(card, "back")) == nil)
 	check("Model.answer_field follows it", Model.answer_field(ctx.ui, agent) and not Model.can_send(agent) and Model.takes_text(ctx.ui, agent))
 
-	-- The message the agent asked with: in the open card's text box, before
-	-- the question and its rows; nothing until the block read it.
+	-- The message the agent asked with, then the question and its rows, all
+	-- in the open card's one scroller; no message until the block read it.
 	ctx, agent = live_ctx(question(), { open = 102 })
 	ctx.detail = { pane = 102, text = "Both ideas are good.", cut = false, unavailable = false, pending = false }
 	card = card_of(app_of(ctx), agent)
-	local kids = card.c or {}
+	local scroll = Fake.by_key(card, "scroll")
+	local kids = if scroll ~= nil then scroll.c or {} else {}
 	local function at_of(key: string): number?
 		for i, kid in kids do
 			if kid.key == key or (kid.p ~= nil and kid.p.key == key) then
@@ -420,11 +427,17 @@ do
 		return nil
 	end
 	local said_at, head_at, ask_at = at_of("body"), at_of("askhead"), at_of("ask")
-	check("the open dialog card shows the message it asked with, then the question, then the rows", said_at ~= nil and head_at ~= nil and ask_at ~= nil and said_at < head_at and head_at < ask_at and string.find(text_of(kids[said_at]), "Both ideas are good.", 1, true) ~= nil and string.find(text_of(kids[head_at]), QUESTION, 1, true) ~= nil)
+	check("the open dialog card's one scroller holds the message it asked with, then the question, then the rows", said_at ~= nil and head_at ~= nil and ask_at ~= nil and said_at < head_at and head_at < ask_at and string.find(text_of(kids[said_at]), "Both ideas are good.", 1, true) ~= nil and string.find(text_of(kids[head_at]), QUESTION, 1, true) ~= nil)
+	check("the open dialog card has no second scroller", Fake.by_key(card, "body") == kids[said_at] and #Fake.all(card, function(n)
+		return Fake.has_class(n, "ar-card-body") or Fake.has_class(n, "ar-card-scroll")
+	end) == 2)
 	ctx, agent = live_ctx(question(), { open = 102 })
 	ctx.detail = { pane = 102, pending = true, cut = false, unavailable = false }
 	card = card_of(app_of(ctx), agent)
-	check("before the message is read the question stays under the header, with no text box", Fake.by_key(card, "askhead") == nil and Fake.by_key(card, "body") == nil)
+	check("before the message is read the scroller starts with the question, with no text box", Fake.by_key(Fake.by_key(card, "scroll"), "askhead") ~= nil and Fake.by_key(card, "body") == nil and string.find(text_of(Fake.by_key(card, "main")), QUESTION, 1, true) == nil)
+	ctx, agent = live_ctx(question())
+	card = card_of(app_of(ctx), agent)
+	check("a closed dialog card keeps the question under its header", string.find(text_of(Fake.by_key(card, "main")), QUESTION, 1, true) ~= nil and Fake.by_key(card, "askhead") == nil)
 
 	-- Notes: a transparent editor over each pencil, stable through omp's step.
 	ctx, agent = live_ctx(question({ note = { n = 2, text = "after the tag" } }))
@@ -440,14 +453,14 @@ do
 	root = app_of(ctx)
 	card = card_of(root, agent)
 	check("a note on its way shows the note's step at once, naming the option", Fake.by_key(card, "o2") == nil and string.find(text_of(card), "a note on Not yet", 1, true) ~= nil and #answer_acts(card) == 0)
-	editor = Fake.path(root, C.path_card("needs", 102) .. ".ask.note2.target.editor")
-	check("the note focus operation uses the persistent pencil wrapper", Model.editor_suffix(ctx.ui, agent) == ".ask.note2.target")
+	editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.ask.note2.target.editor")
+	check("the note focus operation uses the persistent pencil wrapper", Model.editor_suffix(ctx.ui, agent) == ".scroll.ask.note2.target")
 	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "your note on Not yet…")
 	local field = { step = "note", multi = false, picked = {}, other = false, text = "", note_for = "Not yet" }
 	ctx, agent = live_ctx(field, { options = {}, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	card = card_of(app_of(ctx), agent)
 	check("omp's field open for a note says which option", string.find(text_of(card), "a note on Not yet", 1, true) ~= nil)
-	check("the note path survives the asynchronous pane update", Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".ask.note2.target.editor") ~= nil and Model.editor_suffix(ctx.ui, agent) == ".ask.note2.target")
+	check("the note path survives the asynchronous pane update", Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.ask.note2.target.editor") ~= nil and Model.editor_suffix(ctx.ui, agent) == ".scroll.ask.note2.target")
 	check("a closed card keeps the note field and back", Fake.by_key(Fake.by_key(card, "note2"), "editor") ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	ctx, agent = live_ctx(field, { options = {}, open = 102, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	draft = Reply.draft(ctx.ui, agent, NOW)
@@ -744,8 +757,8 @@ do
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
-	local plain = card_of(app_of(ctx), by_pane(ctx.list, 105))
-	check("a closed working card has its stop and close but no to-dos", Fake.by_key(plain, "todos") == nil and Fake.act(Fake.by_key(plain, "close")) == "sheet-close=105")
+	local closed_working = card_of(app_of(ctx), by_pane(ctx.list, 105))
+	check("a closed working card has its stop and close but no to-dos", Fake.by_key(closed_working, "todos") == nil and Fake.act(Fake.by_key(closed_working, "close")) == "sheet-close=105")
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
@@ -996,7 +1009,7 @@ do
 			table.insert(icons, n.p.name)
 		end
 	end)
-	check("the only icon in the bar is the settings sliders", #icons == 1 and icons[1] == "sliders", table.concat(icons, ","))
+	check("the bar has search and settings icons", #icons == 2 and icons[1] == "search" and icons[2] == "sliders", table.concat(icons, ","))
 	local texts = text_of(top)
 	check("the bar says no plugin name and no sync words", string.find(texts, "agent radar", 1, true) == nil and string.find(texts, "synced", 1, true) == nil
 		and string.find(texts, "refresh", 1, true) == nil)
@@ -1073,7 +1086,7 @@ end
 
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
-	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true }
+	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
 	local PANE = { card = true, head = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)

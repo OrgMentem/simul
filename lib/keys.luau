@@ -23,6 +23,7 @@
 --   dialog-hidden (the question is hidden in its pane) · dialog-other (it
 --   takes an answer of your own) · sheet:<kind> · sheet:settings-field (a
 --   quick reply of the settings sheet is being edited)
+--   · search (the search editor) · not-search (any other editor)
 
 export type Key = {
 	scope: string,
@@ -47,6 +48,7 @@ local KEYS: { Key } = {
 	-- Both views.
 	{ scope = "views", keys = { "1" }, label = "agents", act = "view-agents", when = "always" },
 	{ scope = "views", keys = { "2" }, label = "projects", act = "view-projects", when = "always" },
+	{ scope = "views", keys = { "/" }, label = "search", act = "search", when = "always" },
 	{ scope = "views", keys = { "," }, label = "settings", act = "sheet-settings", when = "always" },
 	{ scope = "views", keys = { "?" }, label = "keys", act = "sheet-keys", when = "always" },
 
@@ -83,7 +85,9 @@ local KEYS: { Key } = {
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
 	{ scope = "editor", keys = { "⌥", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
-	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "always" },
+	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "not-search" },
+	{ scope = "editor", keys = { "⏎" }, label = "keep the filter", act = "search-keep", when = "search" },
+	{ scope = "editor", keys = { "esc" }, label = "clear and close search", act = "search-clear", when = "search" },
 
 	-- Sheets.
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },

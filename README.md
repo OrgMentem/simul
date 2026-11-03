@@ -99,9 +99,9 @@ one SketchyBar item.
   `plugin.agent-radar.next-waiting`, it still does what it did.
 - **Roster:** one tab with two views. Press `1` or `2`, or click the two tabs
   at the top, to switch; the tabs show the agent count and the project count.
-  The header is one fixed row (0.19.0; user, 2026-11-01: "1 row … no generic
-  plugin icon, no status icon (sync issues reported by toast only)"): the two
-  view tabs at the left and the settings icon (`,`) at the far right. It has no
+  The wide header is one fixed row: the search icon (`/`), the two view tabs,
+  and the settings icon (`,`) at the far right. An open search field follows
+  its icon inline; the view tabs follow the field. It has no
   plugin icon or name (Tern's tab title names the plugin), no count chips (each
   lane header shows its count), no sync status and no keys icon. Under it
   comes a note when another Tern window has agents (`window 2: 1 needs you ·
@@ -111,8 +111,22 @@ one SketchyBar item.
   them; every chip does what its key does. A touch screen has no dock (see
   [Phone](#phone)).
 
-  **View 1, agents.** Four lanes. Every agent is in exactly one lane, so the
-  lane counts add up to the number of agents. Each lane header shows the count
+  **Search:** tap the search icon or press `/` in either view. Each typed key
+  filters the roster. Search ignores case and splits the query into words;
+  every word must occur in the card title, project name or folder. Message
+  text does not match. The lane counts show matches; the agents tab keeps the
+  total. A lane without matches says the filter hides its cards.
+  `⏎` leaves the field, keeps the filter and selects the first match.
+  A tap elsewhere also leaves the field and keeps the filter.
+  `esc` or × clears the query and closes the field. The icon closes an open
+  empty field; otherwise it opens or keeps the field. Backspace never closes
+  it. An active icon marks a query even when its field is closed.
+  Projects whose name or folder matches stay whole. Otherwise their matching
+  agent and past-session lines stay, with the plus and new-agent line.
+  A project with no match disappears. Both views share the query.
+
+  **View 1, agents.** Four lanes. Every agent is in exactly one lane.
+  Without a search filter, the lane counts add up to the number of agents. Each lane header shows the count
   and the name as text that lines up with the cards (no band). A lane with two
   or more facts shows them at the right end of the row; one fact alone shows
   nothing (user, 2026-11-01: "only show those facts when there are multiple
@@ -403,11 +417,15 @@ one SketchyBar item.
   answers it in place, on the Mac and on the phone:
   - *What it asked with* (0.30.0; the user: "the card should also show the
     pre-question response"): the open card shows the message the agent wrote
-    with its question, the text before its `ask` call, in the card's text
-    box, and the question and its options follow it. The window reads it
-    from the transcript, as it reads an idle agent's whole message, and
-    takes only the newest message: an ask with no text shows none, never an
-    older turn's. Until it is read the question sits under the header.
+    with its question, the text before its `ask` call, and the question and
+    its options follow it, all in one scroller (0.32.0; the user: "can this be a
+    single section/scroller (currently there's too little vertical space for
+    the ask)"): a long message no longer squeezes the options into a box of
+    their own; scroll the card's text down to the options. The window reads
+    the message from the transcript, as it reads an idle agent's whole
+    message, and takes only the newest message: an ask with no text shows
+    none, never an older turn's. A closed card keeps the question under its
+    header.
   - *One answer:* the options are buttons under the question, with omp's
     ring, the recommended one marked; a tap on one answers at once, as a click
     in omp's own dialog does. With several questions the card says which one
@@ -531,8 +549,9 @@ one SketchyBar item.
   them out at its bottom edge, and the thumb is drawn in a text colour that
   reads on a lane and on a card. A tap scrolls the card's top to the top of
   the lane (on the phone, 67 px down, 38 px in the idle lane, under the header
-  of the card before it: the carousel, see [Phone](#phone)); the cursor and
-  `⇥` scroll their target into view.
+  of the card before it, or to the very top for the lane's first card: the
+  carousel, see [Phone](#phone)); the cursor and `⇥` scroll their target into
+  view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
@@ -615,6 +634,7 @@ the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 | global | `⌥⌘J` | back to the pane before the jump |
 | views | `1` | agents |
 | views | `2` | projects |
+| views | `/` | search |
 | views | `,` | settings |
 | views | `?` | keys |
 | agents | `h` `l` | lane (also ← →) |
@@ -642,6 +662,8 @@ the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 | editor | `⌘⏎` | send |
 | editor | `⌥1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own) |
 | editor | `esc` | leave the editor; the draft stays |
+| editor, search | `⏎` | keep the filter |
+| editor, search | `esc` | clear and close search |
 | settings sheet | `↑` `↓` | choose a row |
 | settings sheet | `⏎` | change it |
 | settings sheet | `esc` | close |
@@ -1541,6 +1563,9 @@ appear until that script runs.
 | Agents, 1728 × 1050, light | ![Agents, light](docs/agents-wide-light.png) |
 | Projects, 1728 × 1050, dark | ![Projects, dark](docs/projects-wide-dark.png) |
 | Projects, 1728 × 1050, light | ![Projects, light](docs/projects-wide-light.png) |
+| Search, 1280 × 860, kept query and active icon | ![Kept search filter](docs/search-wide.png) |
+| Phone, agents search | ![Phone search](docs/phone-search.png) |
+| Phone, projects search | ![Phone projects search](docs/phone-projects-search.png) |
 | Projects, a line opened in place | ![Projects, open](docs/projects-open.png) |
 | Projects, a new agent's line (the plus) | ![Projects, new agent](docs/projects-new-agent.png) |
 | Projects, a new agent starting (its first message sent) | ![Projects, starting](docs/projects-starting.png) |
@@ -1578,8 +1603,9 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
-| Phone, a dialog's options | ![Phone, dialog](docs/phone-dialog.png) |
-| Phone, a tapped card (the lane's first: the room above it stays empty) | ![Phone, open card](docs/phone-open.png) |
+| Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](docs/phone-dialog.png) |
+| Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
+| Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](docs/phone-carousel.png) |
 | Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
@@ -1598,12 +1624,26 @@ appear until that script runs.
 
 ## Phone
 
-At 520 px or less the roster is one lane at a time. The header is two rows:
-the view tabs (without number caps) and the settings icon, then the row of
-lane tabs (needs you, working, idle, fleet, each with its count), one line
-that scrolls sideways. Every tap target is at least 34 px high; the header's
-controls are 36 to 40 px high (CSS `min-height`). Projects has no lanes, so its
-header is the one row.
+At 640 px or less the agents view has two header rows. The first holds the
+view tabs and settings; the second starts with the search icon, then the lane
+tabs (needs you, working, idle, fleet, each with its match count).
+The open field follows the icon, and the pills follow the field on the same
+sideways-scrolling row. At phone width, the view tabs lose their number caps.
+Projects has no lane pills: its closed search icon sits before the view tabs.
+Opening search in projects gives it a full row below the view tabs.
+In a short window the view tabs, search and lane pills share one row.
+At 520 px or less with the keyboard up, the second row returns.
+
+The closed search field lies transparent over the icon, so a tap lands on
+the field itself. Its node path stays unchanged when it opens; every close
+hands focus back to the block. This follows Rumen's iPhone keyboard pattern.
+Sandbox touch checks do not prove the software keyboard on a real iPhone.
+
+Search checks use the `baseline` and `busy6` fixtures in a dark sandbox at
+390 × 844, 1280 × 860, 760 × 900, 874 × 402 and 390 × 464.
+Simulated touches at the icon open the focused field, including a second
+open after closing it. Checks also cover live counts, empty results, the
+kept filter, icon toggling, and focus moving between search and reply.
 
 - **Replies:** the reply field shows as on the Mac, and a tap on it opens the
   iPhone keyboard (checked on the user's iPhone on 2026-10-31). A tapped quick
@@ -1655,11 +1695,18 @@ header is the one row.
   new open card takes the same place, so a finger that stays put steps
   through the cards; quick taps step too (only a second tap on the same card
   is a double tap). In the idle lane the rows above and below are 36 px. The
-  lane's first card keeps the room above it empty and the last card the room
-  below it, so a tap past either end lands on the lane, not on the card. The
-  open card's text box takes the room that the header, the context line, the
-  answer area and the cache line leave, and scrolls; a short message leaves
-  room in it, and the answer area stays at the card's bottom. The height comes
+  lane's first card has no card before it, so it starts at the lane's top
+  edge and takes that room too (0.32.0; the user: "if the first card is active
+  there's a blank space under the header"); the next card's header stays in
+  its usual place. So a tap past the start lands on the first card's own
+  header, which closes it as on any open card (a quick double tap there
+  jumps). The last card keeps the room below it empty, so a tap past the end
+  lands on the lane, not on its quick replies. The open card's text
+  box (a dialog card's one scroller) takes the room that the header, the
+  context line, the answer area and the cache line leave, and scrolls; a
+  short message leaves room in it, and the answer area stays at the card's
+  bottom. A finger that scrolls the text past its end does not move the lane
+  (`overscroll-behavior: contain`), so the card keeps its place. The height comes
   from the lane's height, not the window's: on the iPhone Tern's `100vh` is
   about 105 px taller than the roster (measured on a screenshot, 2026-10-31).
   The card takes its place again when it is replaced (its agent left the lane
@@ -1671,12 +1718,14 @@ header is the one row.
   and Tern's region kept under it go (user, 2026-11-01). The band that stays
   under it is Tern's: the pane's 10 px inset and the iPhone's home bar
   clearance, which a plugin cannot draw into.
-- **Dialog cards** show the question with its options as 40 px buttons: a tap
-  answers (or checks), and the button sends the checks or the review across
-  the card. The own-answer field stays visible; each option's pencil has a
-  transparent editor over it. Their first tap opens the keyboard. A dialog the roster cannot read in the
-  pane shows its question and options as text and says `answer in its pane`;
-  a double tap on the card opens that pane in the Mac's window.
+- **Dialog cards** show the message the agent asked with, then the question
+  with its options as 40 px buttons, in one scroller: a tap answers (or
+  checks), and the button sends the checks or the review across the card.
+  The own-answer field stays visible; each option's pencil has a transparent
+  editor over it. Their first tap opens the keyboard. A dialog the roster
+  cannot read in the pane shows its question and options as text and says
+  `answer in its pane`; a double tap on the card opens that pane in the Mac's
+  window.
 
 **Keyboard rule (2026-11-03):** a user-opened field must receive the tap
 itself. Timer focus operations keep keyboard shortcuts working but cannot
@@ -1685,13 +1734,12 @@ transparent editors; settings, own answers and the general launcher use visible 
 Closing or submitting returns focus to `main.app`; deleting the last
 character does not close a field. The pattern is proven on the user's iPhone
 with Rumen 0.5.2. Agent Radar's own phone check for these changes is pending.
-The screenshots above still show the earlier launchers and dialog controls.
 
 **On its side** (500 px high or less, wider than 520 px: an iPhone in landscape
 is about 874 × 402) the roster keeps the phone's touch sizes but uses the width:
 
-- **One header row:** the view tabs, the four lane tabs (`needs you 6`,
-  `working 1`, …) and settings at the right. The lane tabs are the second row
+- **One header row:** the view tabs, the search icon, the four lane tabs
+  (`needs you 6`, `working 1`, …) and settings at the right. The lane tabs are the second row
   of the portrait phone moved into the one row; the tab of the lane you see is
   marked. A lane tab opens its lane, from the projects view too.
 - **One lane at a time** with the whole height and no lane header. Needs-you,
@@ -1750,6 +1798,27 @@ could not reach its place; a quick tap on the next header counted as the
 second tap of a double tap and jumped; and each tap sent two reveals (the
 card, then its lane's tab), of which Tern applies only the later one when
 both arrive together.
+
+0.32.0 (the same sandbox, four test agents with a scripted harness): the
+lane's first open card starts at the lane's top edge with the next card's
+header above the fade, in the needs-you (busy6: top 0, 507 px of a 574 px
+lane), working and idle lanes (idle: top 0, 536 px), and in a lane of one
+card; stepping through every card and back, one tap at a time and in quick
+taps, kept that place with no message sent. The open dialog card holds the
+message, the question and the options in one scroller (`.ar-card-scroll`,
+the only scroller inside the card): a wheel or a finger drag of 400 to
+600 px inside it scrolled the options into view while the card stayed at
+67 px; an option answered (`question 2 of 2` followed), and the own-answer
+field and an option's note field took the focus. On the Mac the scroller is
+at most 440 px; at 874 × 402 and 390 × 464 it is the window's height less
+300 px (102 and 164 px). The search: a simulated tap on the icon focused the
+field (also after a close), typing filtered the lanes and projects and the
+pill counts (`ledger`: 1, 0, 1, 1 in baseline), backspace to empty kept the
+field open, esc and × cleared it, ⏎ kept the filter with the icon lit, `/`
+opened it, a reply draft survived a switch to search and back, and the icon
+sat where C1 puts it at 390 × 844, 1280 × 860, 760 × 900, 874 × 402 and
+390 × 464. Not proven: the iPhone's own keyboard and scrolling; a plugin
+reload clears the query.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

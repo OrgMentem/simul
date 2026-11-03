@@ -723,6 +723,9 @@ local function busy6(): { Spec }
 			pane = 9205, state = "waiting_input", title = "\u{f0453} SHIP: Choose the release channel", project = "papyrus", age = 600,
 			model = "Opus 5.5", alert = true, session = 2,
 			text = "Choose the next task: lint, docs or release.", context = 0.45, version = LATEST,
+			-- The message it asked with is long, so the open card's one scroller
+			-- (cards.css, `.ar-card-scroll`) has the message and the options to show.
+			turn_text = "The release build passed on all three platforms, and the notes draft is in `docs/release-2.5.md`.\n\nTwo things are still open before it can ship:\n\n- The beta testers reported one crash on the login screen. I fixed it in `auth/session.ts` and added a test, but nobody has checked the fix on a real device yet.\n- The stable channel still points at 2.4.1. If it ships to stable first, the fix reaches everyone at once; if it ships to beta first, it gets a day of real use before stable.\n\nI need two answers from you: the channel, and the checks to run before it ships.",
 			cache = { age = 300, ttl = 3600 },
 			ask = {
 				{ name = "channel", question = "Which channel gets the release first?", options = { "Beta", "Stable", "Both at once" }, recommended = 1 },

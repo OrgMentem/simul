@@ -30,6 +30,7 @@ local Past = require("./lib/past")
 local Projects = require("./lib/v_projects")
 local Reply = require("./lib/reply")
 local Route = require("./lib/route")
+local Search = require("./lib/search")
 local Sheets = require("./lib/v_sheets")
 local TextEdit = require("./lib/textedit")
 local Top = require("./lib/v_top")
@@ -76,6 +77,7 @@ type Roster = {
 	excess: boolean,
 	ui: C.Ui,
 	list: C.List?,
+	filtered: Search.Result?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
 	started: boolean, -- the first list was handled
 	order: { [string]: { number } }, -- lane -> panes in display order
@@ -373,13 +375,16 @@ end
 
 local function ctx_of(roster: Roster): C.ViewCtx
 	local now = os.time()
+	local filtered = roster.filtered
 	return {
 		list = roster.list,
+		visible = if filtered ~= nil then filtered.list else nil,
+		matched_projects = if filtered ~= nil then filtered.projects else nil,
 		ui = roster.ui,
 		settings = roster.settings,
 		now = now,
 		detail = nil,
-		past = Past.view(now),
+		past = if filtered ~= nil then filtered.past else Past.view(now),
 	}
 end
 
@@ -479,7 +484,19 @@ local function place_open(roster: Roster)
 	end
 end
 
-local function leave_editor(roster: Roster)
+local function blur_search(roster: Roster)
+	roster.frame.focus = nil
+	pcall(function()
+		roster.cx:frame({ { "focus", "main.app" } })
+	end)
+	queue_frame(roster, { Search.REVEAL }, nil)
+end
+
+local function leave_editor(roster: Roster, keep_search: boolean?)
+	if roster.ui.search_open and not keep_search then
+		Search.close(roster.ui, false)
+		blur_search(roster)
+	end
 	if roster.ui.editing ~= nil or roster.ui.editing_new ~= nil then
 		roster.ui.editing, roster.ui.editing_new = nil, nil
 		-- Tern keeps its own focus on the editor node, so the next click would
@@ -715,6 +732,38 @@ local function repair_projects(roster: Roster)
 	set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
 end
 
+local function derive_search(roster: Roster)
+	roster.filtered = Search.derive(roster.list, Past.view(os.time()), roster.ui, os.time())
+	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else roster.list)
+end
+
+local function refilter(roster: Roster)
+	local prev, open = roster.order, roster.ui.open
+	derive_search(roster)
+	repair(roster, prev)
+	-- A filtered-out card closes rather than opening a different agent.
+	if open ~= nil and roster.filtered ~= nil and find_agent(roster.filtered.list, open) == nil then
+		roster.ui.open, roster.ui.open_in_projects = nil, nil
+	end
+	repair_projects(roster)
+	check_editing(roster)
+	place_open(roster)
+end
+
+local function focus_search(roster: Roster)
+	leave_editor(roster, true)
+	roster.ui.search_open = true
+	Search.buffer(roster.ui)
+	queue_frame(roster, { Search.REVEAL }, Search.PATH)
+end
+
+local function close_search(roster: Roster, clear: boolean)
+	Search.close(roster.ui, clear)
+	blur_search(roster)
+	if clear then refilter(roster) end
+	place_open(roster)
+end
+
 -- A new agent's line (the plus) with `text` in its input, the cursor at its
 -- end. No agent runs until the text is sent.
 local function new_start(cwd: string, text: string): C.Start
@@ -863,7 +912,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		notice(roster, note)
 	end
 	roster.list = list
-	roster.order = lane_orders(list)
+	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
 		local agent = find_agent(list, draft.pane)
@@ -880,6 +929,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		first_select(roster)
 	else
 		repair(roster, prev)
+	end
+	if open_was ~= nil and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
+		ui.open, ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
 	check_editing(roster)
@@ -1362,6 +1414,7 @@ local function look(roster: Roster): boolean
 	local rev = Past.rev()
 	if rev ~= roster.past_rev then
 		roster.past_rev = rev
+		derive_search(roster)
 		repair_projects(roster)
 		due = true
 	end
@@ -2601,12 +2654,41 @@ end
 -- value works on the current selection.
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
-	local typing = ui.editing
+	local typing = if ui.search_open then C.open_pane(ui) else ui.editing
+	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
+		close_search(roster, false)
+	end
 	if (ui.editing ~= nil or ui.editing_new ~= nil) and not KEEPS_EDITOR[act] then
 		leave_editor(roster)
 	end
 	if act == "none" then
 		return
+	elseif act == "search" then
+		focus_search(roster)
+	elseif act == "search-toggle" then
+		if Search.toggle(ui) then focus_search(roster) else close_search(roster, false) end
+	elseif act == "search-clear" then
+		close_search(roster, true)
+	elseif act == "search-keep" then
+		close_search(roster, false)
+		if ui.view == "projects" then
+			local first = Projects.order(ctx_of(roster))[1]
+			ui.cursor_file = if first ~= nil then first.file else nil
+			set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
+		else
+			for _, lane in LANES do
+				if #roster.order[lane] > 0 then
+					ui.lane, ui.cursor[lane] = lane, roster.order[lane][1]
+					break
+				end
+			end
+		end
+		queue_frame(roster, reveal_paths(roster), nil)
+	elseif act == "search-edit" then
+		local result, cut = TextEdit.key(Search.buffer(ui), key, false)
+		if result == "cut" then copy_text(roster, cut) end
+		if result == "changed" or result == "cut" then refilter(roster) end
+		queue_frame(roster, { Search.REVEAL }, nil)
 	elseif act == "edit" then
 		edit_key(roster, key)
 	elseif act == "step-card" then
@@ -2829,6 +2911,15 @@ end
 -- A click on an editor arrives as a focus event: the editor is now active.
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
+	if id == Search.PATH then
+		if ui.sheet == nil then focus_search(roster) end
+		return
+	elseif ui.search_open then
+		close_search(roster, false)
+		-- The close frees search's focus; the field the finger just touched
+		-- must then retain the caret, even when its handler needs no focus op.
+		queue_frame(roster, nil, id)
+	end
 	local box = tonumber(string.match(id, "%.p(%d+)%.new%.editor$"))
 	if id == "main.app.new.body.prompt.editor" and ui.sheet == nil then
 		open_sheet(roster, "new", nil)
@@ -2865,9 +2956,11 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
-	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.ask%.(%w+)%.editor$")
+	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
+	-- `ask`; Model.editor_suffix).
+	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.ask%.(%w+)%.editor$")
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.ask%.(note%d+)%.target%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.ask%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
 		local pane = tonumber(dialog_pane) :: number
@@ -3093,6 +3186,10 @@ tern.block.define("roster", {
 	resize = function(roster: Roster, _cols: number, _rows: number, cx: BlockCx)
 		roster.cx = cx
 		local ui = roster.ui
+		if ui.search_open then
+			queue_frame(roster, { Search.REVEAL }, nil)
+			return
+		end
 		if ui.sheet ~= nil then
 			local path = Sheets.field_path(ui.sheet)
 			if path ~= nil then

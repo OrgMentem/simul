@@ -2,12 +2,13 @@
 -- The header (key `top`) with the lane tabs inside it, and the note under it (CSS in
 -- top.css). Both views show them.
 --
--- Node keys under `main.app`: `top` > `views`, `tabs` > `t-<lane>`, `tr`
--- (Contracts.path_tab), then `note`; roster.luau places them above `body`.
+-- Node keys under `main.app`: `top` > `views`, `tabs` > `search` >
+-- `field` > `editor`, `t-<lane>` (Contracts.path_tab), and `tr`; then `note`.
 
 local C = require("./contracts")
 local U = require("./ui")
 local Card = require("./v_card")
+local Search = require("./search")
 
 local Top = {}
 
@@ -53,18 +54,15 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 	}, kids)
 end
 
--- The bar (key `top`), the only header row: the view tabs (1 agents · 2
--- projects) and the settings icon button at the far right. The lane tabs are
--- its last child: CSS draws them as the phone's second row (640 px or less)
--- and, in a short window, in this row after the view tabs. No brand, count
--- pills, sync status or keys icon (`?` opens the keys sheet; the dock lists
--- it). A refresh that fails raises one toast from the window half.
+-- The keyed search stays inside tabs in every layout; CSS moves the group,
+-- never its field, so a phone tap keeps its keyboard through the open.
 function Top.render(ctx: C.ViewCtx): any
 	local views: { any } = {}
 	for _, view in VIEWS do
 		table.insert(views, view_tab(ctx, view.id, view.act))
 	end
-	return U.div("ar-top", {
+	local searching = ctx.ui.search_open == true
+	return U.div("ar-top" .. (if searching then " is-searching" else ""), {
 		U.div("ar-views", views, "views"),
 		Top.tabs(ctx),
 		U.div("ar-fill", {}, "fill"),
@@ -101,12 +99,25 @@ function Top.note(ctx: C.ViewCtx): any?
 	return U.div("ar-note", lines, "note")
 end
 
--- The lane tabs (key `tabs`, inside the bar; children `t-<lane>` with their
--- counts); CSS shows them only at 640 px or less, where one lane shows at a
--- time, and in a short window. The lane is marked in the agents view only.
+-- Search is always the first child of `tabs`. CSS hides only the lane pills
+-- on wide windows and in the phone's projects view. It never moves the field
+-- to another parent. The lane is marked in the agents view only.
 function Top.tabs(ctx: C.ViewCtx): any
-	local counts = Top.counts(ctx.list)
-	local tabs: { any } = {}
+	local counts = Top.counts(ctx.visible or ctx.list)
+	local open = ctx.ui.search_open == true
+	local buf = Search.buffer(ctx.ui)
+	local field: { any } = {
+		U.node("input", { key = "editor", text = buf.text, cursor = buf.cursor, placeholder = if open then "search agents and projects…" else "" }),
+	}
+	if open then
+		table.insert(field, U.ibutton("close", "x", "clear search (esc)", "search-clear", "ar-sx"))
+	end
+	local tabs: { any } = {
+		U.div("ar-search", {
+			U.ibutton("icon", "search", "search (/)", "search-toggle", "ar-sico" .. (if Search.active(ctx.ui) then " is-on" else "")),
+			U.div("ar-sfield" .. (if open then "" else " is-closed"), field, "field"),
+		}, "search"),
+	}
 	for _, lane in Top.LANES do
 		local n = counts[lane]
 		local class = "ar-tab is-" .. lane

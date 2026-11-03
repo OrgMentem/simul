@@ -334,7 +334,7 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	if live.recommended == n then
 		table.insert(kids, U.text("ar-ask-rec", "recommended", "rec"))
 	end
-	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌥", tostring(n) }, label = "option " .. n }))
+	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌃", tostring(n) }, label = "option " .. n }))
 	return U.el("button", {
 		key = "o" .. n,
 		class = class,
@@ -574,7 +574,7 @@ local function state_node(draft: C.Draft): any?
 end
 
 -- The quick reply buttons: one per used slot, its label shown, its prompt
--- sent at once (act `quick=<pane>:<slot>`); ⌥<slot> sends it from the keys.
+-- sent at once (act `quick=<pane>:<slot>`); ⌃<slot> sends it from the keys.
 local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
 	local chips: { any } = {}
 	for n, slot in quick do
@@ -582,7 +582,7 @@ local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
 			break
 		end
 		if C.quick_used(slot) then
-			local row: Keys.Key = { scope = "agents", keys = { "⌥", tostring(n) }, label = "quick reply " .. n }
+			local row: Keys.Key = { scope = "agents", keys = { "⌃", tostring(n) }, label = "quick reply " .. n }
 			table.insert(chips, U.el("button", {
 				key = "q" .. n,
 				class = "ar-quick",

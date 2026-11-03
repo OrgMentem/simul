@@ -706,7 +706,7 @@
 	font-size: 11px;
 	color: var(--ar-fg3);
 }
-/* The ⌥ caps show on the card the keys reach. */
+/* The ⌃ caps show on the card the keys reach. */
 .ar-card:not(.is-cursor) .ar-ask .kbds {
 	display: none;
 }

@@ -2,8 +2,8 @@
 -- Key routing for the roster block, pure (no `tern`): roster.luau, the dock and
 -- the keys sheet all ask it, so the KEYS table's `when` decides everything.
 --
--- Input order (plan 3.9): the open sheet, then the focused editor, then the ⌥
--- chords (quick replies, a dialog's options and button), then the current view.
+-- Input order (plan 3.9): the open sheet, then the focused editor, then the
+-- ⌃digit chords (quick replies, a dialog's options) and ⌥⏎, then the current view.
 -- `Route.key` returns the command the block runs, or nil when the key is not
 -- the block's: the block's `key` hook then returns false, so the chord goes
 -- back to Tern. A plain key that a sheet or an editor owns but does nothing
@@ -73,7 +73,7 @@ export type State = {
 	past: boolean, -- the projects cursor is on a past session's line
 	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
 	-- The dialog of the selected agent's pane (Model.live), with no answer to
-	-- it on its way: its options take ⌥1..⌥8 (`dialog`), its button ⌥⏎ (a
+	-- it on its way: its options take ⌃1..⌃8 (`dialog`), its button ⌥⏎ (a
 	-- multi-select question or the review: `dialog_go`; a hidden question:
 	-- `dialog_hidden`), and ⇥ an answer of your own (`dialog_other`) or, while
 	-- omp's field is open for a note, the note (`dialog_note`).
@@ -89,9 +89,8 @@ local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart
 -- Draft states in which a send is on its way (lib/reply.luau).
 local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
--- ⌥1..⌥8 type these characters on a Mac layout when Tern sends them as text
--- (lib/reply.luau keeps a private copy of the first four for the editor).
-local OPTION_DIGIT: { [string]: number } = { ["¡"] = 1, ["™"] = 2, ["£"] = 3, ["¢"] = 4, ["∞"] = 5, ["§"] = 6, ["¶"] = 7, ["•"] = 8 }
+-- ⌃1..⌃8 carry the block's digit chords: Tern binds ⌥1..⌥9 and ⌘1..⌘9 to
+-- its tabs (`goto_tab`), and a plugin cannot take a chord Tern binds.
 
 -- What the editor itself does with a chord (lib/textedit.luau): every other
 -- ⌘, ⌥ or ⌃ chord is not the editor's and goes back to Tern.
@@ -391,22 +390,19 @@ local function is_escape(key: any): boolean
 	return plain(key) and (key.name == "escape" or key.name == "esc")
 end
 
--- The number a ⌥digit key asks for (⌥1..⌥`max`), or nil.
+-- The number a ⌃digit key asks for (⌃1..⌃`max`), or nil.
 local function option_number(key: any, max: number): number?
-	local text = key.text
-	local n: number? = nil
-	if type(text) == "string" and OPTION_DIGIT[text] ~= nil then
-		n = OPTION_DIGIT[text]
-	elseif key.alt == true and key.meta ~= true and key.ctrl ~= true then
-		n = tonumber(key.name)
+	if key.ctrl ~= true or key.alt == true or key.meta == true then
+		return nil
 	end
+	local n = tonumber(key.name)
 	if n ~= nil and n >= 1 and n <= max and n == math.floor(n) then
 		return n
 	end
 	return nil
 end
 
--- The quick reply a key asks for (⌥1..⌥4), or nil.
+-- The quick reply a key asks for (⌃1..⌃4), or nil.
 local function quick_number(key: any): number?
 	return option_number(key, C.LIMIT.quick)
 end
@@ -423,11 +419,11 @@ local function editor_owns(key: any): boolean
 	if not (ctrl or alt or meta) then
 		return true
 	elseif ctrl and not alt and not meta then
-		return EDIT_CTRL[name] == true
+		return EDIT_CTRL[name] == true or quick_number(key) ~= nil
 	elseif meta and not alt and not ctrl then
 		return EDIT_META[name] == true
 	elseif alt and not meta and not ctrl then
-		if quick_number(key) ~= nil or EDIT_ALT[name] == true then
+		if EDIT_ALT[name] == true then
 			return true
 		end
 		-- An Option character types its text.
@@ -599,7 +595,7 @@ function Route.key(state: State, key: any): Command?
 	if state.editing then
 		return editor_key(state, key)
 	end
-	-- ⌥1..⌥4 send a quick reply to an agent that takes one; ⌥1..⌥8 answer the
+	-- ⌃1..⌃4 send a quick reply to an agent that takes one; ⌃1..⌃8 answer the
 	-- dialog of one that asks (a check on a multi-select question).
 	local n = option_number(key, C.LIMIT.options)
 	if n ~= nil then

@@ -569,7 +569,7 @@ do
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
 	end)
-	check("each quick button shows the caps ⌥ and its slot", #caps == 3 and caps[3].p.keys[1] == "⌥" and caps[3].p.keys[2] == "3")
+	check("each quick button shows the caps ⌃ and its slot", #caps == 3 and caps[3].p.keys[1] == "⌃" and caps[3].p.keys[2] == "3")
 
 	local _, gap_acts, gap_labels = buttons(ctx_of({ open = 101, settings = with_quick({
 		{ label = "ok", prompt = "ok" },

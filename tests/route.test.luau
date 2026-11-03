@@ -64,7 +64,7 @@ do
 	local others = {
 		{ name = "enter" }, { name = "enter", shift = true }, { name = "enter", alt = true }, { name = "enter", ctrl = true },
 		{ name = "tab" }, { name = "tab", shift = true }, { name = "escape" }, { name = "space", text = " " },
-		{ name = "1", alt = true }, { name = "2", alt = true }, { name = "3", alt = true }, { name = "4", alt = true },
+		{ name = "1", ctrl = true }, { name = "2", ctrl = true }, { name = "3", ctrl = true }, { name = "4", ctrl = true },
 		{ name = "1", alt = true, text = "¡" }, { name = "4", text = "¢" },
 		{ name = "a", text = "a" }, { name = "x", text = "X", shift = true }, { name = "left" }, { name = "backspace" },
 		{ name = "a", meta = true }, { name = "x", meta = true }, { name = "z", meta = true }, { name = "paste", text = "pasted" },
@@ -79,7 +79,7 @@ do
 	check("no other key in the editor sends", #sent == 0, table.concat(sent, ", "))
 	check("esc leaves the editor", act_of(Route.key(state, { name = "escape" })) == "leave-editor")
 	check("⇥ in the editor goes to the editor", act_of(Route.key(state, { name = "tab" })) == "edit")
-	check("⌥n in the editor goes to the editor", act_of(Route.key(state, { name = "2", alt = true })) == "edit")
+	check("⌃n in the editor goes to the editor", act_of(Route.key(state, { name = "2", ctrl = true })) == "edit")
 	check("a letter types", act_of(Route.key(state, { name = "x", text = "x" })) == "edit")
 
 	local empty = make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "   ") } })
@@ -94,7 +94,7 @@ end
 do
 	local ctx = make({ open = 101, drafts = { ["101"] = draft(101, "hi there") } })
 	local sent = false
-	for _, key in { { name = "enter" }, { name = "enter", meta = true }, { name = "tab" }, { name = "1", alt = true }, { name = "s", text = "s" } } do
+	for _, key in { { name = "enter" }, { name = "enter", meta = true }, { name = "tab" }, { name = "1", ctrl = true }, { name = "s", text = "s" } } do
 		if act_of(route(ctx, key)) == "send" then
 			sent = true
 		end
@@ -126,15 +126,16 @@ do
 	check("⇥ is not the block's for a working agent", route(make({ lane = "working", cursor = { working = 105 } }), { name = "tab" }) == nil)
 	check("⇥ is not the block's for a parked agent", route(make({ lane = "fleet", cursor = { fleet = 110 } }), { name = "tab" }) == nil)
 	check("⇥ is not the block's for an exited agent", route(make({ lane = "fleet", cursor = { fleet = 111 } }), { name = "tab" }) == nil)
-	check("⌥1 sends a quick reply to an idle agent", route(make(), { name = "1", alt = true }).act == "quick" and route(make(), { name = "3", alt = true }).n == 3)
-	check("⌥1 on a working agent goes back to Tern", route(make({ lane = "working", cursor = { working = 105 } }), { name = "1", alt = true }) == nil)
-	check("⌥1 in the projects view with no open card goes back to Tern", route(make({ view = "projects", cursor = { projects = 101 } }), { name = "1", alt = true }) == nil)
-	check("⌥1 sends a quick reply on a card open in place in the projects view", act_of(route(make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true }), { name = "1", alt = true })) == "quick")
-	check("⌥1 in the projects view goes back to Tern when the agents view opened the card", route(make({ view = "projects", cursor = { projects = 101 }, open = 101 }), { name = "1", alt = true }) == nil)
-	check("⌥5 is not a quick reply", route(make(), { name = "5", alt = true }) == nil)
+	check("⌃1 sends a quick reply to an idle agent", route(make(), { name = "1", ctrl = true }).act == "quick" and route(make(), { name = "3", ctrl = true }).n == 3)
+	check("⌃1 on a working agent goes back to Tern", route(make({ lane = "working", cursor = { working = 105 } }), { name = "1", ctrl = true }) == nil)
+	check("⌃1 in the projects view with no open card goes back to Tern", route(make({ view = "projects", cursor = { projects = 101 } }), { name = "1", ctrl = true }) == nil)
+	check("⌃1 sends a quick reply on a card open in place in the projects view", act_of(route(make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true }), { name = "1", ctrl = true })) == "quick")
+	check("⌃1 in the projects view goes back to Tern when the agents view opened the card", route(make({ view = "projects", cursor = { projects = 101 }, open = 101 }), { name = "1", ctrl = true }) == nil)
+	check("⌃5 is not a quick reply", route(make(), { name = "5", ctrl = true }) == nil)
+	check("⌥1 goes back to Tern, whose tabs take it", route(make(), { name = "1", alt = true }) == nil and route(make(), { name = "1", alt = true, text = "¡" }) == nil)
 end
 
--- A dialog read from the selected agent's pane: ⌥1..⌥8 answer, ⌥⏎ sends, ⇥ your own ---
+-- A dialog read from the selected agent's pane: ⌃1..⌃8 answer, ⌥⏎ sends, ⇥ your own ---
 do
 	local function copy(value)
 		if type(value) ~= "table" then
@@ -168,19 +169,20 @@ do
 		end
 		return make(over)
 	end
-	local two = route(at(single), { name = "2", alt = true })
-	check("⌥2 answers a dialog's second option", act_of(two) == "answer" and two.n == 2)
-	local five = route(at(single), { name = "5", text = "∞" })
-	check("⌥5 types ∞ and answers the fifth option", act_of(five) == "answer" and five.n == 5)
-	check("⌥9 is no option", route(at(single), { name = "9", alt = true }) == nil)
-	check("a transcript's dialog takes no ⌥ answer", route(make(on), { name = "1", alt = true }) == nil)
-	check("⌥1 checks on a multi-select question too", act_of(route(at(multi), { name = "1", alt = true })) == "answer")
+	local two = route(at(single), { name = "2", ctrl = true })
+	check("⌃2 answers a dialog's second option", act_of(two) == "answer" and two.n == 2)
+	local eight = route(at(single), { name = "8", ctrl = true })
+	check("⌃8 answers the eighth option", act_of(eight) == "answer" and eight.n == 8)
+	check("⌃9 is no option", route(at(single), { name = "9", ctrl = true }) == nil)
+	check("⌥2 is not a dialog answer", route(at(single), { name = "2", alt = true }) == nil)
+	check("a transcript's dialog takes no ⌃ answer", route(make(on), { name = "1", ctrl = true }) == nil)
+	check("⌃1 checks on a multi-select question too", act_of(route(at(multi), { name = "1", ctrl = true })) == "answer")
 	check("⌥⏎ sends the checks", act_of(route(at(multi), { name = "enter", alt = true })) == "answer-go")
 	check("⌥⏎ submits the review", act_of(route(at(review), { name = "enter", alt = true })) == "answer-go")
 	check("⌥⏎ shows a hidden question", act_of(route(at(hidden), { name = "enter", alt = true })) == "answer-go")
 	check("⌥⏎ on a single-select question goes back to Tern", route(at(single), { name = "enter", alt = true }) == nil)
 	check("⇥ asks for your own answer", act_of(route(at(single), { name = "tab" })) == "answer-other" and act_of(route(at(custom), { name = "tab" })) == "answer-other")
-	check("⌥ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", alt = true }) == nil)
+	check("⌃ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", ctrl = true }) == nil)
 	-- The field for your own answer is an editor without quick replies.
 	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
 	local state = Route.state(typing)

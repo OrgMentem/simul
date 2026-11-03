@@ -35,9 +35,9 @@ do
 	local keys = {
 		{ name = "enter" }, { name = "enter", shift = true }, { name = "enter", alt = true }, { name = "enter", ctrl = true },
 		{ name = "tab" }, { name = "tab", shift = true }, { name = "escape" },
-		{ name = "1", alt = true }, { name = "2", alt = true }, { name = "3", alt = true }, { name = "4", alt = true },
+		{ name = "1", ctrl = true }, { name = "2", ctrl = true }, { name = "3", ctrl = true }, { name = "4", ctrl = true },
 		{ name = "1", alt = true, text = "¡" }, { name = "x", text = "x" }, { name = "left" },
-		{ name = "a", meta = true }, { name = "z", meta = true }, { name = "backspace" }, { name = "5", alt = true },
+		{ name = "a", meta = true }, { name = "z", meta = true }, { name = "backspace" }, { name = "5", ctrl = true },
 		{ name = "space", text = " " }, { name = "paste", text = "pasted" },
 	}
 	local sent = {}
@@ -78,19 +78,19 @@ do
 	check("enter types a newline", Reply.key(draft, { name = "enter" }) == nil and Reply.text(draft) == "ab\n")
 end
 
--- ⌥1..⌥4 ask the block to send that quick reply at once; the typed text stays.
+-- ⌃1..⌃4 ask the block to send that quick reply at once; the typed text stays.
 do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(5), 1000)
 	typed(draft, "my own words")
 	local asked = {
-		Reply.key(draft, { name = "1", alt = true }) or "-",
-		Reply.key(draft, { name = "3", alt = true }) or "-",
-		Reply.key(draft, { name = "unknown", text = "™" }) or "-",
-		Reply.key(draft, { name = "unknown", text = "¢" }) or "-",
+		Reply.key(draft, { name = "1", ctrl = true }) or "-",
+		Reply.key(draft, { name = "3", ctrl = true }) or "-",
+		Reply.key(draft, { name = "4", ctrl = true }) or "-",
 	}
-	check("alt+1..4 and their option characters ask for that quick reply", table.concat(asked, ",") == "quick:1,quick:3,quick:2,quick:4", table.concat(asked, ","))
-	check("alt+5 is not a quick reply", Reply.key(draft, { name = "5", alt = true }) == nil)
+	check("ctrl+1..4 ask for that quick reply", table.concat(asked, ",") == "quick:1,quick:3,quick:4", table.concat(asked, ","))
+	check("ctrl+5 is not a quick reply", Reply.key(draft, { name = "5", ctrl = true }) == nil)
+	check("alt+1 is not a quick reply", Reply.key(draft, { name = "1", alt = true }) == nil)
 	check("asking for a quick reply leaves the typed text and makes no action", Reply.text(draft) == "my own words" and draft.state == "draft" and ui.counter == 1)
 	check("tab types nothing", Reply.key(draft, { name = "tab" }) == nil and Reply.key(draft, { name = "tab", shift = true }) == nil and Reply.text(draft) == "my own words")
 end

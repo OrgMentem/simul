@@ -387,7 +387,7 @@ one SketchyBar item.
   only `⌘⏎` or the **send** button sends the typed text. The quick reply
   buttons send their own prompt at once: by default **yes** (`yes`),
   **continue** (`.`, which omp reads as "go on") and **explain** (`/btw give a
-  concise plain language explanation`, a side question). `⌥1` to `⌥4` press
+  concise plain language explanation`, a side question). `⌃1` to `⌃4` press
   them from the keys, also while you type, and a typed draft stays in the
   editor. Each button's text and prompt are set in the settings sheet. There
   is one draft per agent, kept while you move between agents; an agent with a
@@ -463,7 +463,7 @@ one SketchyBar item.
   While an answer is on its way the chosen option shows a spinner and the
   other options fade; once omp took it the option shows a check until the card
   shows the next question, or the agent works again. Keys on the selected
-  card: `⌥1` to `⌥8` answer (or check) that option, `⌥⏎` presses the button,
+  card: `⌃1` to `⌃8` answer (or check) that option, `⌥⏎` presses the button,
   `⇥` opens your own answer (or, while omp's field is open for a note, the
   note). Before each answer the window checks the agent's
   identity, reads the dialog in the pane again and sends only to the question
@@ -611,16 +611,18 @@ one SketchyBar item.
 
 Press `?` (the header has no keys icon; click `? keys` in the dock) for the
 sheet built from `KEYS` in `lib/keys.luau`; the dock and this table come from the same list. Input goes
-first to the open sheet, then to the focused editor, then to the `⌥` chords
-(the quick replies `⌥1` to `⌥4`, a dialog's `⌥1` to `⌥8` and `⌥⏎`), then to
+first to the open sheet, then to the focused editor, then to the digit chords
+(the quick replies `⌃1` to `⌃4`, a dialog's `⌃1` to `⌃8`) and `⌥⏎`, then to
 the current view; a modifier chord nobody owns goes back to Tern. The cursor
 follows the same agent across updates; Enter jumps to that agent, as a click
 on the open card's text does (on a past session's line it resumes that
 session). An
-uppercase letter means Shift plus that letter. Tern 0.9.9 takes `⌥1` to `⌥9`
-of the Option key that acts as Alt (`option_as_alt`; the left one on the user's
-Mac) for its own tabs (`goto_tab`), so the digit chords reach the roster from
-the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
+uppercase letter means Shift plus that letter. The digit chords use Control
+(0.33.0): Tern binds `⌥1` to `⌥9` and `⌘1` to `⌘9` to its own tabs
+(`goto_tab`), and a plugin's key hook never sees a chord Tern binds. A
+command's `available` does not hand such a chord back to Tern either: a
+keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
+2026-11-03).
 
 | Scope | Keys | Does |
 | --- | --- | --- |
@@ -647,20 +649,20 @@ the other Option key, which types `¡ ™ £ ¢ ∞ § ¶ •`.
 | projects | `n` | new agent in this project (the plus of the cursor's project card) |
 | projects | `o` | older sessions of this project (the card's `older` button) |
 | open card, both views | `⇥` | reply |
-| open card, both views | `⌥1–4` | send a quick reply |
+| open card, both views | `⌃1–4` | send a quick reply |
 | open card, both views | `x` | dismiss |
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
 | open card, both views | `X` | close the agent |
 | open card, both views | `r` | restart review |
 | open card, both views | `esc` | close the card |
-| open card, both views | `⌥1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
+| open card, both views | `⌃1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
 | open card, both views | `⌥⏎` | show the question (a dialog hidden in its pane) |
 | open card, both views | `⇥` | your own answer (a dialog that takes one) |
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
 | editor | `⌘⏎` | send |
-| editor | `⌥1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own) |
+| editor | `⌃1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own) |
 | editor | `esc` | leave the editor; the draft stays |
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |

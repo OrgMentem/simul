@@ -148,8 +148,8 @@ shot other-window
 
 # --- A dialog answered on its card (1728 x 1050, dark) ---------------------------
 # busy6's SHIP asks two questions, the second multi-select. Answers change only
-# the fixture, and a scenario switch forgets them. The digit chords come as the
-# characters the right Option key types (Tern takes ⌥1–⌥9 for its tabs).
+# the fixture, and a scenario switch forgets them. The digit chords are ⌃1–⌃8
+# (Tern takes ⌥1–⌥9 and ⌘1–⌘9 for its tabs).
 # A click on an open card's header closes it (0.24.2), so `esc` first: then
 # the click on the dialog card's header opens it whatever was open before.
 scenario busy6
@@ -157,11 +157,12 @@ t key 1
 t key escape
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot dialog-card
-# ⌥2 answers the first question; the second, a multi-select one, shows.
-t type '™'
+# ⌃2 answers the first question; the second, a multi-select one, shows.
+t key ctrl+2
 sleep 2
-# ⌥1 and ⌥3 check two rows; nothing goes until the button.
-t type '¡£'
+# ⌃1 and ⌃3 check two rows; nothing goes until the button.
+t key ctrl+1
+t key ctrl+3
 shot dialog-checks
 # ⌥⏎ presses next: the review lists the answers before Submit.
 t ctl key Alt+Enter >/dev/null

@@ -338,7 +338,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}, {
 			U.div("ar-set-b", {
 				U.text("ar-set-l", "quick reply " .. n),
-				U.text("ar-set-h", if editing then "empty both fields to remove the button" else "its button or ⌥" .. n .. " sends the prompt at once"),
+				U.text("ar-set-h", if editing then "empty both fields to remove the button" else "its button or ⌃" .. n .. " sends the prompt at once"),
 			}, "b"),
 			U.div("ar-set-r is-wide is-fields", right, "r"),
 		}))

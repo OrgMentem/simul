@@ -2,7 +2,7 @@
 -- Drafts and the reply editor, block side. One draft per agent in the roster's
 -- UI state (lib/contracts.luau `Draft`), edited with lib/textedit.luau. Only
 -- ⌘⏎ (or the send button) sends the typed text. A quick reply button (or
--- ⌥1..⌥4) sends its own prompt at once through the same draft: the send
+-- ⌃1..⌃4) sends its own prompt at once through the same draft: the send
 -- takes the draft's place in flight, and the typed text stays. A failed send
 -- keeps the text.
 
@@ -27,9 +27,6 @@ local STATES: { [string]: boolean } = { draft = true, sent = true, not_sent = tr
 for state in IN_FLIGHT do
 	STATES[state] = true
 end
-
--- ⌥1..⌥4 type these characters on a Mac layout when Tern sends them as text.
-local OPTION_DIGIT: { [string]: number } = { ["¡"] = 1, ["™"] = 2, ["£"] = 3, ["¢"] = 4 }
 
 local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
@@ -66,18 +63,16 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	return draft
 end
 
--- The quick reply number a key asks for (⌥1..⌥4), or nil.
+-- The quick reply number a key asks for (⌃1..⌃4), or nil.
 local function quick_number(key: any): number?
-	local text = key.text
-	if type(text) == "string" and OPTION_DIGIT[text] then return OPTION_DIGIT[text] end
-	if key.alt and not key.meta and not key.ctrl then
+	if key.ctrl and not key.meta and not key.alt then
 		local n = tonumber(key.name)
 		if n and n >= 1 and n <= C.LIMIT.quick and n == math.floor(n) then return n end
 	end
 	return nil
 end
 
--- An editor key. Returns "send", "leave", "quick:<n>" (⌥1..⌥4: the block
+-- An editor key. Returns "send", "leave", "quick:<n>" (⌃1..⌃4: the block
 -- sends that quick reply and the draft stays), "cut" (⌘X; the second value is
 -- the cut text, for the clipboard), or nil when the editor handled the key itself.
 function Reply.key(draft: C.Draft, key: any): (string?, string?)

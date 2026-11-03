@@ -2356,7 +2356,7 @@ local function checks_for(roster: Roster, agent: C.Agent, dialog: C.Dialog, live
 	return held.picked
 end
 
--- A tap on an option (`answer=<pane>:<n>`, `answer-check=<pane>:<n>`, ⌥n): a
+-- A tap on an option (`answer=<pane>:<n>`, `answer-check=<pane>:<n>`, ⌃n): a
 -- single-select question takes it as its answer at once; on a multi-select
 -- one it checks or unchecks the option, and the button sends the checks.
 local function answer_option(roster: Roster, value: string?, n: number?)
@@ -2549,7 +2549,7 @@ local function do_reply(roster: Roster, pane: number)
 	queue_frame(roster, { editor }, editor)
 end
 
--- A quick reply button (or ⌥n) sends its slot's prompt at once.
+-- A quick reply button (or ⌃n) sends its slot's prompt at once.
 local function do_quick(roster: Roster, pane: number, n: number)
 	local slot = roster.settings.quick[n]
 	if slot == nil or not C.quick_used(slot) then
@@ -2883,7 +2883,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			do_send(roster, pane, nil)
 		end
 	elseif act == "quick" then
-		-- A button names its card and slot (`quick=7:2`); ⌥n names the slot.
+		-- A button names its card and slot (`quick=7:2`); ⌃n names the slot.
 		local pane_text, n_text = string.match(value or "", "^(%d+):(%d+)$")
 		if pane_text ~= nil then
 			do_quick(roster, tonumber(pane_text) :: number, tonumber(n_text) :: number)
@@ -2894,7 +2894,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "answer" or act == "answer-check" then
-		-- An option of a dialog: `answer=7:2` (a tap), or ⌥n on the card in focus.
+		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.
 		answer_option(roster, value, n)
 	elseif act == "answer-go" then
 		answer_go(roster, value)

@@ -3,8 +3,9 @@
 -- keys table all come from it.
 --
 -- Input order in the block: the open sheet, then the focused editor, then the
--- ⌥ quick-reply chords, then the current view; a modifier chord nobody owns
--- goes back to Tern.
+-- ⌃digit chords (quick replies, a dialog's options) and ⌥⏎, then the current
+-- view; a modifier chord nobody owns goes back to Tern. The digit chords use ⌃
+-- because Tern binds ⌥1..⌥9 and ⌘1..⌘9 to its tabs.
 --
 -- `keys` are shown one cap each (Tern's kbd node); `upper` marks a
 -- shift+letter key, shown as one capital cap (C9). `act` is the block's action
@@ -68,7 +69,7 @@ local KEYS: { Key } = {
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
-	{ scope = "cards", keys = { "⌥", "1–4" }, label = "send a quick reply", when = "can-send" },
+	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-send" },
 	{ scope = "cards", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
 	{ scope = "cards", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
@@ -76,7 +77,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
 	-- A dialog read from the agent's pane: the card answers it (lib/ask.luau).
-	{ scope = "cards", keys = { "⌥", "1–8" }, label = "answer with that option", when = "dialog" },
+	{ scope = "cards", keys = { "⌃", "1–8" }, label = "answer with that option", when = "dialog" },
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "send the answers", act = "answer-go", when = "dialog-go" },
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "show the question", act = "answer-go", when = "dialog-hidden" },
 	{ scope = "cards", keys = { "⇥" }, label = "your own answer", act = "answer-other", when = "dialog-other" },
@@ -84,7 +85,7 @@ local KEYS: { Key } = {
 
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
-	{ scope = "editor", keys = { "⌥", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
+	{ scope = "editor", keys = { "⌃", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
 	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "not-search" },
 	{ scope = "editor", keys = { "⏎" }, label = "keep the filter", act = "search-keep", when = "search" },
 	{ scope = "editor", keys = { "esc" }, label = "clear and close search", act = "search-clear", when = "search" },

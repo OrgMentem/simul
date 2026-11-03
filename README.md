@@ -986,7 +986,15 @@ entered its state, the state it left and whether any window has had its pane
 focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
 reloads show the same durations and agree on which finished turns are still
 unseen (the **finished** badge). An entry that no window has listed
-for two minutes is dropped. The first poll after a window opens or the plugin
+for two minutes is dropped; a window that has just opened also keeps every
+entry for its first two minutes (0.33.1). When no window ran for a while,
+every entry's last listing is old, and a window that opens again lists the
+agents of some sessions only from its second poll on (a sandbox window listed
+2 of 5 omps at its first poll). Before 0.33.1 the first poll dropped the
+others, and they came back with no state: their finished turns left the queue
+and the bar (the user's `since` on 2026-11-03: 14 of 16 agents began a new spell
+with no `from` in the second the relaunched window opened).
+The first poll after a window opens or the plugin
 reloads compares with the states `since` holds, so a wait that began during the
 reload toasts once, and one that was already toasted does not. The jump history
 (**Jump back** and **Previous agent**) is kept in `tern.kv` (`history`) too, so a
@@ -1316,6 +1324,11 @@ every card itself, not with Tern's `agent` widget.
 - Tern's alert stands until you look at the pane, and Tern raises no second
   alert while it stands. Agent Radar follows the same rule, so a pane that
   finished twice without you looking at it is announced once.
+- Tern clears every alert when its window opens again (a sandbox omp that
+  finished behind the roster had `alert = true` before the window closed and
+  `false` after it reopened, 2026-11-03). After a relaunch an agent's finished
+  turn therefore rests on `since` alone: one Tern lists more than two minutes
+  after the window opened has lost it.
 - For agents on a remote host (a pane that `cx.hosts:list()` does not place
   on the local machine), the project is the directory name: the `.git` check
   reads only this machine; the cache state is not read (the host half sees the

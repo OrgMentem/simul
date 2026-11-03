@@ -217,13 +217,19 @@ end
 -- left. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
--- may still list a pane this one does not). Returns the new map and whether it
--- changed. The `result` of a finished turn stays while the pane is idle or
--- exited and goes when it works or waits for input.
+-- may still list a pane this one does not). `watching` is when this window
+-- began to list panes: an entry also stays `KEEP_UNSEEN` seconds past it, as
+-- a window that opens after none ran finds every `seen` old and lists some
+-- agents only from its second poll on (a relaunched sandbox window listed 2
+-- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
+-- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. Returns the
+-- new map and whether it changed. The `result` of a finished turn stays while
+-- the pane is idle or exited and goes when it works or waits for input.
 function radar.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean? } },
-	now: number
+	now: number,
+	watching: number?
 ): (Since, boolean)
 	local out: Since = {}
 	local changed = false
@@ -264,7 +270,8 @@ function radar.track(
 	end
 	for key, entry in since do
 		if out[key] == nil then
-			if now - entry.seen < KEEP_UNSEEN then
+			local last = if watching ~= nil and watching > entry.seen then watching else entry.seen
+			if now - last < KEEP_UNSEEN then
 				out[key] = entry
 			else
 				changed = true

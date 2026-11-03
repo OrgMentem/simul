@@ -93,6 +93,30 @@ do
 	check("track drops the unlisted pane once stale", later["8"] == nil)
 end
 
+-- track: a window that opens after none ran finds every `seen` old, and Tern
+-- lists some agents only after its first polls. Their spells stay until the
+-- window has watched as long as an unlisted pane is kept, so a finished turn
+-- (from, a restart's turn, a dismissal) survives the relaunch.
+do
+	local since: radar.Since = {
+		["1"] = { state = "idle", at = 900, seen = 1000, from = "working" },
+		["2"] = { state = "idle", at = 800, seen = 1000, from = "working", restarted = true, turn = true },
+		["3"] = { state = "idle", at = 700, seen = 1000, from = "working", dismissed = true },
+	}
+	local first = radar.track(since, { { pane = 1, state = "idle" } }, 3600, 3600)
+	check("a window's first poll keeps the spells of agents it does not list yet", first["2"] == since["2"] and first["3"] == since["3"])
+	local second = radar.track(first, { { pane = 1, state = "idle" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 3601, 3600)
+	local late = second["2"]
+	check(
+		"an agent listed late keeps its finished turn",
+		late.at == 800 and radar.needs_you(agent(2, "idle", late.at, { from = late.from, restarted = late.restarted, turn = late.turn }))
+	)
+	check("an agent listed late keeps its dismissal", second["3"].dismissed == true and second["3"].at == 700)
+	check("a spell the window never lists stays two minutes past its start", radar.track(first, { { pane = 1, state = "idle" } }, 3719, 3600)["2"] ~= nil)
+	local gone = radar.track(first, { { pane = 1, state = "idle" } }, 3720, 3600)
+	check("then it goes", gone["2"] == nil and gone["3"] == nil)
+end
+
 -- track: remembers the state a pane left, and that a window had it focused.
 do
 	local first = radar.track({}, { { pane = 1, state = "working" } }, 100)

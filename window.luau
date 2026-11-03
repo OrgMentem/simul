@@ -219,6 +219,9 @@ local last_error: string? = nil
 local outage_open = false
 -- tern.now() of the last poll.
 local last_poll = -math.huge
+-- os.time() of this window half's first poll: `radar.track` keeps the spells
+-- of panes not listed yet for a while past it.
+local watching: number? = nil
 -- The newest omp binary, as the host half last found it (`versions`).
 local versions_bin: string? = nil
 -- The parked panes this window brought back or closed: when.
@@ -1196,7 +1199,8 @@ local function poll(cx: WindowCx)
 	if prev == nil then
 		prev = radar.stored_states(stored)
 	end
-	local times, changed = radar.track(stored, states, now)
+	watching = watching or now
+	local times, changed = radar.track(stored, states, now, watching)
 	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
 	local pending_restarts = radar.restarts(if ok_restarts then raw_restarts else nil)
 	if next(pending_restarts) ~= nil then

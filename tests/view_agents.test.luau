@@ -566,6 +566,7 @@ do
 	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
 	check("the default buttons are yes, continue and explain", labels == "yes|continue|explain", labels)
 	check("quick buttons use quick=<pane>:<slot>", acts == "quick=101:1,quick=101:2,quick=101:3", acts)
+	check("the quick buttons go while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
 	end)

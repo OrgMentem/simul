@@ -370,10 +370,16 @@
 		scroll-padding-top: 38px;
 	}
 	/* While a reply is typed the card's own header is the lane's top: the
-	   card before it goes out of sight (cards.css `is-replying`). */
+	   card before it goes out of sight (cards.css `is-replying`). The lane
+	   ends at the next card's header: no faded band below it shows the card
+	   after that (user, 2026-11-04: "still a little too much of the
+	   subsequent card above the keyboard"). */
 	.ar-app.is-replying .ar-lane-body,
 	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body {
+		padding-bottom: 0;
 		scroll-padding-top: 0;
+		scroll-padding-bottom: 0;
+		mask-image: none;
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {

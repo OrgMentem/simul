@@ -680,9 +680,6 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
 		table.insert(kids, U.ibutton("clear", "x", label, "clear=" .. agent.pane, "ar-reply-clear"))
 	end
-	if predicted then
-		table.insert(kids, U.text("ar-draft-state is-guess", "omp's guess at your reply", "guess"))
-	end
 	local state = state_node(draft)
 	if state ~= nil then
 		table.insert(kids, state)
@@ -732,7 +729,10 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if not Model.can_send(agent) then
 		return
 	end
-	if not Model.steers(agent) then
+	-- The quick replies go while the field has the keys (user, 2026-11-04:
+	-- "when the input field is active, hide the quick response buttons");
+	-- ⌃1–⌃4 still send them.
+	if not Model.steers(agent) and ctx.ui.editing ~= agent.pane then
 		local quick = quick_row(agent, ctx.settings.quick)
 		if quick ~= nil then
 			table.insert(out, quick)

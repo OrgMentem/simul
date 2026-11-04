@@ -422,7 +422,7 @@ one SketchyBar item.
     its composer after a turn. The window reads it from the composer with the
     context meter (every 3 s), while the agent is idle and omp's field is
     empty, and it fills the card's empty field: in italics, muted, in a
-    dashed field, with `omp's guess at your reply` under it. `⌘⏎` or **send**
+    dashed field (0.37.2: no line under it says so). `⌘⏎` or **send**
     sends it as it is. It is text in the field like any other: type to edit
     it or add to it (0.34.1; the user: "the user may want to edit or append the
     guess and send it"), and the edit makes it your own text, in the normal
@@ -1843,7 +1843,9 @@ kept filter, icon toggling, and focus moving between search and reply.
   field the card should be taller (no need to show details of the subsequent
   agent, just its title, and no new agent input field"): its own header is
   the lane's top edge, it ends where the next card's header still shows, that
-  card shows its header alone (as the card above an open card does), and
+  card shows its header alone (as the card above an open card does), the
+  lane ends right under that header with no faded band, the quick replies
+  go (`⌃1`–`⌃4` still send them; 0.37.2), and
   the **start an agent…** field goes until you leave the field. With the
   keyboard up the card keeps that height, and its text box gives way first;
   on a very short lane the card's own top scrolls out of it. An image

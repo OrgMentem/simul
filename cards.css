@@ -580,9 +580,6 @@
 .ar-draft-state.is-bad {
 	color: var(--ar-bad-t);
 }
-.ar-draft-state.is-guess {
-	color: var(--ar-fg3);
-}
 /* Pasted images (lib/images.luau): a thumbnail for each image the field's
    text mentions, each with a round × on its corner that takes the mention
    out. */

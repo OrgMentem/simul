@@ -24,6 +24,7 @@
 
 local C = require("./lib/contracts")
 local Dock = require("./lib/v_dock")
+local Images = require("./lib/images")
 local Lanes = require("./lib/v_lanes")
 local Model = require("./lib/model")
 local Past = require("./lib/past")
@@ -66,7 +67,7 @@ local FINAL: { [string]: boolean } = {
 -- Acts that keep a focused editor: a click on anything else leaves it first.
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
-	["send-mode"] = true, unchoose = true, clear = true,
+	["send-mode"] = true, unchoose = true, clear = true, unattach = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -102,6 +103,8 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	image_blobs: { [string]: string | false }, -- image path a field mentions -> its blob id; false: it could not be read
+	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
 }
 
@@ -435,6 +438,55 @@ local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
 	return out
 end
 
+-- Blob ids for the images the text fields mention (lib/images.luau): the
+-- drafts, the projects' first messages and the new-agent prompt. Each file is
+-- read once.
+local function image_ids(roster: Roster, cx: BlockCx): { [string]: string }?
+	local ui = roster.ui
+	local texts: { string } = {}
+	for _, draft in ui.drafts do
+		table.insert(texts, draft.buf.text)
+	end
+	for _, start in ui.starts do
+		table.insert(texts, start.draft.buf.text)
+	end
+	local sheet = ui.sheet
+	if sheet ~= nil and sheet.kind == "new" then
+		local form = Route.extra(sheet).form
+		if form ~= nil then
+			table.insert(texts, form.prompt.text)
+		end
+	end
+	local out: { [string]: string }? = nil
+	for _, text in texts do
+		if string.find(text, "@", 1, true) ~= nil then
+			for _, path in Images.mentioned(text) do
+				local id = roster.image_blobs[path]
+				if id == nil then
+					id = false
+					local mime = Images.mime(path)
+					local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
+					if ok and type(bytes) == "string" and bytes ~= "" and mime ~= nil then
+						local made, blob = pcall(function()
+							return cx:blob(bytes, mime)
+						end)
+						if made and type(blob) == "string" then
+							id = blob
+						end
+					end
+					roster.image_blobs[path] = id
+				end
+				if type(id) == "string" then
+					local found = out or {}
+					found[path] = id
+					out = found
+				end
+			end
+		end
+	end
+	return out
+end
+
 -- The paths that bring the selection into sight: its card (or its row in the
 -- projects view, or the past session's line under the cursor) and, for the
 -- phone, its lane's tab. The card comes last (see queue_frame).
@@ -554,8 +606,16 @@ end
 -- Keeps a reply in view: the field, then its send button (drawn while the
 -- draft has text; a missing node is no reveal), each "nearest", in that order.
 -- The phone's keyboard leaves the lane short, and the field grows as text
--- comes in, so the button and the field's last line stay in reach.
-local function reveal_reply(roster: Roster, agent: C.Agent)
+-- comes in, so the button and the field's last line stay in reach. `place`
+-- (the field just took the keys, or the window changed size) brings the
+-- agents view's card to the lane's top first: on the phone the card then
+-- takes the lane but the next card's header while you type (user,
+-- 2026-11-04: "when I tap the response field the card should be taller",
+-- cards.css `is-replying`), and on the Mac a tapped card sits there already.
+local function reveal_reply(roster: Roster, agent: C.Agent, place: boolean?)
+	if place and roster.ui.view ~= "projects" then
+		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start")
+	end
 	local path = card_path(roster, agent) .. Model.editor_suffix(roster.ui, agent)
 	-- A working agent's send shows its modes in the send button's place.
 	local last = if roster.ui.choosing == agent.pane then ".modes" else ".send"
@@ -698,6 +758,23 @@ local function first_select(roster: Roster)
 	end
 end
 
+-- In the agents view the open card is its lane's selected card too. Two
+-- paths kept `open` while its lane's cursor moved on: `set_view` takes the
+-- projects cursor, which is the first line when the open card's project is
+-- folded, and `repair` leaves a card opened in the projects view open. Its
+-- lane then drew two accented cards, one open, one only selected (the user's
+-- phone, 2026-11-04: "somehow two cards became active").
+local function keep_open_selected(roster: Roster)
+	local ui = roster.ui
+	if ui.view == "projects" then
+		return
+	end
+	local agent = find_agent(roster.list, ui.open)
+	if agent ~= nil and contains(roster.order[agent.lane], agent.pane) then
+		ui.cursor[agent.lane] = agent.pane
+	end
+end
+
 -- A later list: a selected agent that left (or moved to another lane) hands
 -- the cursor to its lane's nearest card, and the open card follows it.
 local function repair(roster: Roster, prev: { [string]: { number } })
@@ -721,6 +798,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 	if ui.editing ~= nil and find_agent(roster.list, ui.editing) == nil then
 		leave_editor(roster)
 	end
+	keep_open_selected(roster)
 end
 
 local function repair_projects(roster: Roster)
@@ -1747,6 +1825,7 @@ local function set_view(roster: Roster, view: C.View)
 			ui.lane = agent.lane
 			ui.cursor[agent.lane] = agent.pane
 		end
+		keep_open_selected(roster)
 	end
 	queue_frame(roster, reveal_paths(roster), nil)
 	-- The lanes are drawn anew, scrolled to the top: the open card takes its
@@ -2705,6 +2784,130 @@ local function edit_key(roster: Roster, key: any)
 	end
 end
 
+-- The text field a pasted image goes into, while one takes text: the
+-- new-agent form's prompt, a project's first-message field, or the reply (or
+-- a dialog's own answer) being typed. The draft, when the field has one.
+local function paste_target(roster: Roster): (any?, C.Draft?)
+	local ui = roster.ui
+	local sheet = ui.sheet
+	if sheet ~= nil then
+		local extra = Route.extra(sheet)
+		if sheet.kind == "new" and extra.field == "prompt" and extra.form ~= nil then
+			return extra.form.prompt, nil
+		end
+		return nil, nil
+	end
+	if ui.editing_new ~= nil then
+		local start = ui.starts[ui.editing_new]
+		if start == nil then
+			return nil, nil
+		end
+		return start.draft.buf, start.draft
+	end
+	local agent = find_agent(roster.list, ui.editing)
+	if agent == nil then
+		return nil, nil
+	end
+	local draft = Reply.draft(ui, agent, os.time())
+	return draft.buf, draft
+end
+
+-- Puts an image's mention at the field's cursor (lib/images.luau).
+local function attach_image(buf: any, draft: C.Draft?, path: string)
+	local text = Images.mention(TextEdit.before(buf), path)
+	if draft ~= nil then
+		Reply.insert(draft, text)
+	else
+		TextEdit.insert(buf, text)
+	end
+end
+
+-- A paste of an image into a text field: Tern gives the block no image, only
+-- a paste with no text (or a copied file's path), so the Mac's clipboard
+-- image is saved to a file (tools/clip-image.sh) and the field mentions it.
+-- False for a paste of text, or when no field takes it: the paste goes on as
+-- a key.
+local function paste_image(roster: Roster, key: any): boolean
+	if key.name ~= "paste" then
+		return false
+	end
+	local text = if type(key.text) == "string" then key.text else ""
+	local path = Images.pasted_path(text)
+	if text ~= "" and path == nil then
+		return false
+	end
+	local buf, draft = paste_target(roster)
+	if buf == nil then
+		return false
+	end
+	if path ~= nil then
+		attach_image(buf, draft, path)
+		return true
+	end
+	roster.pastes += 1
+	local base = Images.base_for(os.time(), roster.pastes)
+	local argv = { "/bin/bash", tern.plugin.dir .. "/tools/clip-image.sh", base }
+	local started, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result: ProcessResult, _cx: any)
+		local saved = string.match(result.stdout, "^(/[^\n]+)")
+		if result.status == 0 and saved ~= nil then
+			attach_image(buf, draft, saved)
+		elseif result.status == 2 then
+			notice(roster, "the clipboard holds no image")
+		else
+			notice(roster, "could not save the clipboard's image")
+			tern.log.warn("agent-radar roster: clip-image.sh failed", result.status, result.stderr)
+		end
+		pcall(function()
+			roster.cx:render()
+			roster.cx:save()
+		end)
+	end)
+	if not started then
+		notice(roster, "could not save the clipboard's image")
+		warn_once("clip-image", "cannot run clip-image.sh", tostring(err))
+	end
+	return true
+end
+
+-- The × on a field's image: its mention leaves the text. `value` is
+-- "<field>|<n>" (lib/images.luau `strip`): the field is `r<pane>` (a reply),
+-- `s<cwd>` (a project's first message) or `f` (the new-agent prompt).
+local function unattach(roster: Roster, value: string?)
+	local field, n_text = string.match(value or "", "^(.*)|(%d+)$")
+	if field == nil then
+		return
+	end
+	local ui = roster.ui
+	local buf: any, draft: C.Draft? = nil, nil
+	local kind, rest = string.sub(field, 1, 1), string.sub(field, 2)
+	if kind == "f" then
+		local sheet = ui.sheet
+		local form = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet).form else nil
+		buf = if form ~= nil then form.prompt else nil
+	elseif kind == "s" then
+		local start = ui.starts[rest]
+		draft = if start ~= nil then start.draft else nil
+	elseif kind == "r" then
+		draft = ui.drafts[rest]
+	end
+	if draft ~= nil then
+		buf = draft.buf
+	end
+	if buf == nil then
+		return
+	end
+	local path = Images.mentioned(buf.text)[tonumber(n_text) or 0]
+	if path == nil then
+		return
+	end
+	local text = Images.without(buf.text, path)
+	if draft ~= nil then
+		Reply.replace(draft, text)
+	else
+		TextEdit.set(buf, text)
+	end
+end
+
 -- Jumps to an agent by opening the jump link (`C.jump_url`): the windows of
 -- this roster's pane show the agent (lib/jump.luau). For a roster that runs on
 -- the Mac that is the Mac's window, also for a tap on the phone.
@@ -3003,6 +3206,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "unchoose" then
 		-- Back to the text: the modes give way to the send button.
 		ui.choosing = nil
+	elseif act == "unattach" then
+		unattach(roster, value)
 	elseif act == "clear" then
 		-- The × in the reply field empties it; a prediction there stays out.
 		local pane = tonumber(value) or ui.editing
@@ -3129,10 +3334,11 @@ local function on_focus(roster: Roster, id: string)
 		ui.cursor[agent.lane] = pane
 		ui.open, ui.open_in_projects = pane, nil
 	end
-	-- The field, not the card: a card taller than its lane would bring its
-	-- top into view and push the field out (the phone's keyboard makes the
-	-- lane short; the `resize` hook keeps the field in view as it opens).
-	reveal_reply(roster, agent)
+	-- The card's top, then the field: a card taller than its lane would keep
+	-- its top in view and push the field out, so the field's reveal comes
+	-- last (the phone's keyboard makes the lane short; the `resize` hook
+	-- keeps the field in view as it opens).
+	reveal_reply(roster, agent, true)
 	Reply.draft(ui, agent, os.time())
 	ui.editing = pane
 end
@@ -3243,6 +3449,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		tap = nil,
 		failed_full = nil,
 		logo_blobs = {},
+		image_blobs = {},
+		pastes = 0,
 		full_since = nil,
 		past_rev = -1,
 	}
@@ -3299,6 +3507,7 @@ tern.block.define("roster", {
 		end
 		local ctx = ctx_of(roster)
 		ctx.logos = logo_ids(roster, cx)
+		ctx.images = image_ids(roster, cx)
 		ctx.detail = build_detail(roster)
 		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,
@@ -3331,7 +3540,7 @@ tern.block.define("roster", {
 		elseif ui.editing ~= nil then
 			local agent = find_agent(roster.list, ui.editing)
 			if agent ~= nil then
-				reveal_reply(roster, agent)
+				reveal_reply(roster, agent, true)
 			end
 		else
 			place_open(roster)
@@ -3344,6 +3553,9 @@ tern.block.define("roster", {
 			return false
 		end
 		check_editing(roster)
+		if paste_image(roster, key) then
+			return true
+		end
 		local command = Route.key(Route.state(ctx_of(roster)), key)
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.

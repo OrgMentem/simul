@@ -84,6 +84,18 @@ function Reply.clear(draft: C.Draft)
 	touched(draft)
 end
 
+-- Puts `text` at the cursor (a pasted image's mention): an edit like typing.
+function Reply.insert(draft: C.Draft, text: string)
+	TextEdit.insert(draft.buf, text)
+	touched(draft)
+end
+
+-- Replaces the whole text (an image's mention taken out by its ×).
+function Reply.replace(draft: C.Draft, text: string)
+	TextEdit.set(draft.buf, text)
+	touched(draft)
+end
+
 -- The text you typed: none while the field holds only the prediction.
 function Reply.typed(draft: C.Draft): string
 	return if draft.predicted ~= nil then "" else draft.buf.text

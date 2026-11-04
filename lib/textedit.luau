@@ -87,6 +87,14 @@ function TextEdit.set(buf, text)
 	buf.undo, buf.redo, buf._column, buf._typing = nil, nil, nil, nil
 end
 
+-- The text before the cursor (before the selection, when there is one).
+function TextEdit.before(buf)
+	local chars = chars_of(buf.text)
+	normalize(buf, #chars)
+	local first = TextEdit.selection(buf) or buf.cursor
+	return table.concat(chars, "", 1, first)
+end
+
 -- Text structure -----------------------------------------------------------------------------
 
 local function line_start(chars, cursor)

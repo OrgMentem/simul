@@ -716,6 +716,8 @@ export type Detail = {
 -- the roster (BlockCx:blob) from Settings.logos for the projects view.
 -- `past`: the past sessions by project directory, newest first, without the
 -- ones being resumed (lib/past.luau `Past.view`).
+-- `images`: image blob ids by file path, for the images the text fields
+-- mention (lib/images.luau), made by the roster (BlockCx:blob).
 export type ViewCtx = {
 	list: List?,
 	visible: List?, -- one derived list for filtered lanes and their counts
@@ -726,6 +728,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	past: { [string]: { PastSession } }?,
+	images: { [string]: string }?,
 }
 
 -- Node paths ------------------------------------------------------------------
@@ -793,11 +796,15 @@ function Contracts.path_sheet_row(n: number): string
 end
 
 -- Root classes on `ar-app` (CSS decides the layout; the phone shares the state):
--- `is-view-agents` | `is-view-projects`, `is-lane-<lane>`, `is-all-clear`.
+-- `is-view-agents` | `is-view-projects`, `is-lane-<lane>`, `is-all-clear`,
+-- `is-replying` (an agent's reply or dialog field takes the keys).
 function Contracts.root_class(ui: Ui, list: List?): string
 	local parts = { "ar-app", "is-view-" .. ui.view, "is-lane-" .. ui.lane }
 	if list ~= nil and list.facts.counts.needs == 0 then
 		table.insert(parts, "is-all-clear")
+	end
+	if ui.editing ~= nil then
+		table.insert(parts, "is-replying")
 	end
 	return table.concat(parts, " ")
 end

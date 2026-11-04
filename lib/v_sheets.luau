@@ -18,6 +18,7 @@
 local C = require("./contracts")
 local Keys = require("./keys")
 local Dock = require("./v_dock")
+local Images = require("./images")
 local Model = require("./model")
 local Route = require("./route")
 local TextEdit = require("./textedit")
@@ -621,6 +622,10 @@ function Sheets.new_form(ctx: C.ViewCtx): any
 		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
 	end
 	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", open and extra.field == "prompt"))
+	local images = Images.strip(ctx, form.prompt.text, "f")
+	if images ~= nil then
+		table.insert(body, images)
+	end
 	if extra.error ~= nil then
 		table.insert(body, U.text("ar-sheet-err", "could not start: " .. extra.error, "error"))
 	end

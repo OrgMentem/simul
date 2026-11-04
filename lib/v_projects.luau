@@ -55,6 +55,7 @@
 -- agents view's lanes.
 
 local C = require("./contracts")
+local Images = require("./images")
 local Card = require("./v_card")
 local Model = require("./model")
 local Menus = require("./menus")
@@ -462,6 +463,12 @@ local function new_line(cwd: string, start: C.Start?, ctx: C.ViewCtx, closed: bo
 			placeholder = if closed then "" else "first message to the new agent…",
 		}),
 	}
+	if not closed then
+		local images = Images.strip(ctx, text, "s" .. cwd)
+		if images ~= nil then
+			table.insert(kids, images)
+		end
+	end
 	if start ~= nil and start.error ~= nil then
 		table.insert(kids, U.el("span", { key = "error", class = "ar-draft-state", text = "not started", title = start.error }))
 	end

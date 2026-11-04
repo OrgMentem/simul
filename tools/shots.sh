@@ -251,9 +251,12 @@ shot phone-needs
 # starts at the lane's top edge and takes the room no card before it needs.
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-open
+# A tap on the reply field: the card takes the lane but the next card's
+# header, and the start-an-agent field goes while the field has the keys.
+t click '.ar-card.is-open .ar-reply .sf-editor'
+shot phone-reply
 # The iOS keyboard leaves about 390 x 460: the reply field and its send button
 # stay in view as it opens and as text comes in (the draft is cleared after).
-t click '.ar-card.is-open .ar-reply .sf-editor'
 t size 390 464
 # The field holds omp's guess: the × clears it before the draft is typed.
 t click '.ar-card.is-open .ar-reply-clear'
@@ -346,6 +349,13 @@ shot reply-guess
 t click '.ar-card.is-open .ar-reply-clear'
 t type 'yes, go ahead with the first path'
 shot reply-draft
+# An image in the draft: a pasted one is saved under /tmp/agent-radar and
+# named with an `@` mention (a paste needs the Mac's clipboard, so the shot
+# types the mention of a copy of a fixture logo instead).
+mkdir -p /tmp/agent-radar
+cp "$here/prototype/logos/ledger-app.png" /tmp/agent-radar/shot-ledger.png
+t type ' @/tmp/agent-radar/shot-ledger.png'
+shot reply-image
 # A working agent's send asks how omp takes the text.
 t key escape
 t key l

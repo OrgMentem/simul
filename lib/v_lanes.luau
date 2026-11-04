@@ -177,18 +177,21 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	end
 	-- The card right above the open one (user, 2026-11-01): on the phone it
 	-- shows its header alone, so the lane reads that header, the open card,
-	-- then the next card's header (cards.css). The lane's first and last
-	-- cards are marked for the open one, which on the phone keeps a missing
-	-- neighbour's room empty, so it stays in the middle (cards.css, the
-	-- carousel).
-	local above: number? = nil
+	-- then the next card's header (cards.css). The card right below it shows
+	-- its header alone while a reply is typed (user, 2026-11-04: "no need to
+	-- show details of the subsequent agent, just its title"). The lane's
+	-- first and last cards are marked for the open one, which on the phone
+	-- keeps a missing neighbour's room empty, so it stays in the middle
+	-- (cards.css, the carousel).
+	local above: number?, below: number? = nil, nil
 	for i, agent in agents do
-		if agent.pane == ctx.ui.open and i > 1 then
-			above = agents[i - 1].pane
+		if agent.pane == ctx.ui.open then
+			above = if i > 1 then agents[i - 1].pane else nil
+			below = if i < #agents then agents[i + 1].pane else nil
 		end
 	end
 	for i, agent in agents do
-		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], agent.pane == above, i == 1, i == #agents))
+		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], agent.pane == above, i == 1, i == #agents, agent.pane == below))
 	end
 	if lane == "fleet" then
 		for _, node in background_nodes(ctx, list) do

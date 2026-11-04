@@ -369,6 +369,12 @@
 	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 38px;
 	}
+	/* While a reply is typed the card's own header is the lane's top: the
+	   card before it goes out of sight (cards.css `is-replying`). */
+	.ar-app.is-replying .ar-lane-body,
+	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body {
+		scroll-padding-top: 0;
+	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 		margin: 0 12px 0 4px;

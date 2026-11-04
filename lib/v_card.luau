@@ -43,6 +43,7 @@
 
 local C = require("./contracts")
 local Keys = require("./keys")
+local Images = require("./images")
 local Menus = require("./menus")
 local Model = require("./model")
 local Reply = require("./reply")
@@ -671,6 +672,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
 		}),
 	}
+	local images = Images.strip(ctx, text, "r" .. agent.pane)
+	if images ~= nil then
+		table.insert(kids, images)
+	end
 	if filled and not flying then
 		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
 		table.insert(kids, U.ibutton("clear", "x", label, "clear=" .. agent.pane, "ar-reply-clear"))
@@ -992,11 +997,13 @@ end
 -- them side by side and CSS joins them): the tail shows only its title, its
 -- state and `waits on it`. Both keep their own `a<pane>` key.
 -- `above` marks the card right above the open one in its lane (`is-above-open`):
--- on the phone it shows its header alone (cards.css). `first` and `last` say
+-- on the phone it shows its header alone (cards.css); `below` the card right
+-- under it (`is-below-open`), which shows its header alone while a reply is
+-- typed. `first` and `last` say
 -- the card is its lane's first or last; the open one carries them
 -- (`is-first`, `is-last`), so on the phone it keeps the room of the header it
 -- has no neighbour for empty and stays in the middle (cards.css, the carousel).
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boolean?, first: boolean?, last: boolean?): any
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boolean?, first: boolean?, last: boolean?, below: boolean?): any
 	local open = ctx.ui.open == agent.pane
 	local remembered: boolean, cursor: boolean
 	if ctx.ui.view == "projects" then
@@ -1056,6 +1063,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	end
 	if above then
 		class ..= " is-above-open"
+	end
+	if below then
+		class ..= " is-below-open"
 	end
 	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"

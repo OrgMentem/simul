@@ -565,6 +565,11 @@
 		display: flex;
 		padding: 8px 12px;
 	}
+	/* While a reply is typed the start-an-agent field goes: the open card
+	   takes its room (cards.css `is-replying`). */
+	.ar-app.is-replying > .ar-new-panel.is-closed {
+		display: none;
+	}
 	.ar-dock.has-notice .ar-fill,
 	.ar-dock.has-notice .ar-hints {
 		display: none;

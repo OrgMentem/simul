@@ -235,6 +235,21 @@ one SketchyBar item.
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
 
+  **Pasted images** (0.37.0; user, 2026-11-04: "I'd like to be able to paste
+  images into the response and new agent fields, including iOS"). `⌘V` with an
+  image on the clipboard, in the reply field (or a dialog's own answer), a
+  project's first-message field or the new-agent prompt, saves the image to
+  `/tmp/agent-radar/<month><day>-<time>-<n>.png` (`.jpg` for a JPEG) and puts
+  `@<path>` at the cursor: omp attaches an image file that a prompt names
+  after an `@`, and an agent that gets the text as a steer can still read the
+  file. A copied image file (Finder pastes its path) becomes the same mention
+  of the file itself, and a mention typed by hand counts too. Under the field
+  each mentioned image shows as a 64 px thumbnail with a round × that takes
+  its mention out of the text. Tern gives a block no image, only a paste with
+  no text, so the roster reads the Mac's clipboard (`tools/clip-image.sh`,
+  AppleScript and `sips`); with no image there the dock says `the clipboard
+  holds no image`.
+
   **View 2, projects** (0.20.0; the user: "the cards should be projects, with a
   line for each agent in that project, and a plus icon on top right of each
   project card"). One card per project, no strip; on a wide
@@ -1411,6 +1426,17 @@ every card itself, not with Tern's `agent` widget.
   `blocked` kind, the question or error text (`msg`), the progress or the
   program name, and no pane that Tern does not list as an agent block.
   Agent Radar reads omp's transcript for those instead (checked 2026-10-31).
+- The text fields get no autocorrect, suggestions or dictation on the iPhone.
+  Tern turns those on for its chat and Carly fields only, and a plugin's field
+  has no prop that asks for them. The plugin cannot do it with native editing
+  either: in a Tern 0.9.11 sandbox the text system's correction (`ctl
+  select-text`, then `ctl commit`) replaced a word in omp's composer, but in a
+  plugin field, with or without the `edit` feature, it only typed the word
+  after the old one (2026-11-04).
+- A pasted image reaches the roster as a paste with no text (Tern 0.9.11):
+  the roster reads the Mac's clipboard, so on the phone the image comes only
+  through Universal Clipboard, and a stale image on the Mac's clipboard would
+  come instead (its thumbnail shows which one came).
 - A window that is hidden runs its timers only when something wakes it. Agent
   output wakes it, so toasts and the export can come late while the window is out
   of sight. The bar item does not depend on it for time: it computes colours from
@@ -1712,6 +1738,7 @@ appear until that script runs.
 | Projects, a card folded to its header (a click on it) | ![Projects, a folded card](docs/projects-folded.png) |
 | Projects, a past session being resumed | ![Projects, resuming](docs/projects-resuming.png) |
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
+| An image pasted into the reply draft: its `@` mention and thumbnail | ![Reply image](docs/reply-image.png) |
 | omp's guess in the reply field | ![omp's guess](docs/reply-guess.png) |
 | A working agent's send: how omp takes it | ![Delivery modes](docs/reply-modes.png) |
 | A dialog's options on its card | ![Dialog](docs/dialog-card.png) |
@@ -1755,6 +1782,7 @@ appear until that script runs.
 | Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](docs/phone-undrawn.png) |
 | Phone, the fleet lane with two agents in the background | ![Phone, background](docs/phone-background.png) |
 | Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
+| Phone, the reply field tapped: the card takes the lane but the next card's header, and the start-an-agent field goes | ![Phone, reply](docs/phone-reply.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
@@ -1799,7 +1827,17 @@ kept filter, icon toggling, and focus moving between search and reply.
   its side, so at 520 px wide or less the phone layout stays (the second
   row of lane tabs, one column). The field and its send button stay in view as the
   keyboard opens and as the text grows a line at a time, clear of the lane's
-  bottom fade.
+  bottom fade. While the field (or a dialog's own answer) has the keys, the
+  open card is taller (0.37.0; user, 2026-11-04: "when I tap the response
+  field the card should be taller (no need to show details of the subsequent
+  agent, just its title, and no new agent input field"): its own header is
+  the lane's top edge, it ends where the next card's header still shows, that
+  card shows its header alone (as the card above an open card does), and
+  the **start an agent…** field goes until you leave the field. With the
+  keyboard up the card keeps that height, and its text box gives way first;
+  on a very short lane the card's own top scrolls out of it. An image
+  pasted on the phone is read from the Mac's clipboard (see **Pasted
+  images**), so it needs Universal Clipboard to carry it there.
 - **Starting an agent:** tap **start an agent…** below either view. That
   editor expands into the inline form without changing its path. Pick a
   project or tap the directory field, then send the prompt. The project plus
@@ -2010,6 +2048,28 @@ empty scenarios showed no background part; on the phone (390 × 844, light,
 lane, finger taps opened and confirmed both sheets, and the projects view
 and the other lanes were unchanged. Not proven: the user's Tern (its daemon
 kept no closed window that day) and the iPhone.
+
+0.37.0, pasted images, the taller reply card and one accented card (Tern
+0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04): `⌘V` with a PNG on
+the sandbox's clipboard (`ctl clipboard flavor public.png`) put
+`@/tmp/agent-radar/…png` in an idle card's reply field, the file held the
+PNG, and a 64 px thumbnail with its × showed under the field; the same
+worked in the new-agent prompt (1280 × 860) and a project's first-message
+line. A copied file (`ctl clipboard file`) became a mention of its own path,
+a text paste stayed text, a paste with no image said `the clipboard holds no
+image`, and the × took only its own mention out and kept the field active.
+At 390 × 844 a tap on the reply field put the card's header at the lane's
+top edge, the card ended where the next card's header showed alone (idle:
+the next row), and the start-an-agent field went; at 390 × 464 the card kept
+that height, its text box went down to one line, and the field and send
+stayed in view (the card's header scrolled out of it there).
+On the Mac (1280 × 860) the tap moved nothing when the card fitted. Two
+accented cards: with LEDGER open, folding its project card in the projects
+view and going back left SHIP selected and LEDGER open in the needs-you lane
+(0.36.0); now the open card takes its lane's cursor, and only LEDGER is
+accented. Not proven: the iPhone (a paste there, Universal Clipboard, the
+keyboard's own height), and the other way to the same state (a card opened
+in the projects view whose lane's cursor moves on), read from the code.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

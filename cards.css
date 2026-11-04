@@ -583,6 +583,41 @@
 .ar-draft-state.is-guess {
 	color: var(--ar-fg3);
 }
+/* Pasted images (lib/images.luau): a thumbnail for each image the field's
+   text mentions, each with a round × on its corner that takes the mention
+   out. */
+.ar-attachments {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-self: stretch;
+	min-width: 0;
+}
+.ar-attach {
+	position: relative;
+	flex: none;
+}
+.ar-attach .sf-image,
+.ar-attach .sf-img-frame {
+	width: 64px;
+	height: 64px;
+	border-radius: 6px;
+	box-shadow: none;
+}
+.ar-attach .sf-img-frame {
+	border: 1px solid var(--ar-line2);
+	box-sizing: border-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach > .ar-attach-x {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 22px;
+	height: 22px;
+	border-radius: 11px;
+	background: rgb(0 0 0 / 62%);
+	color: #fff;
+}
 /* A working agent's send: how omp takes the text, in place of send. */
 .ar-modes {
 	display: flex;
@@ -903,6 +938,18 @@
 	.ar-lane .ar-lane-body > .ar-card.is-open.is-last:not(.is-fleet) {
 		margin-bottom: 67px;
 	}
+	/* While a reply (or a dialog's own answer) is typed, the open card takes
+	   the lane but for the next card's header: the card before it scrolls
+	   out of sight (lanes.css), and the start-an-agent field goes
+	   (sheets.css). User, 2026-11-04: "when I tap the response field the
+	   card should be taller (no need to show details of the subsequent
+	   agent, just its title, and no new agent input field". */
+	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-card.is-open:not(.is-fleet) {
+		height: calc(100% - 67px);
+	}
+	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-card.is-open {
+		height: calc(100% - 38px);
+	}
 	.ar-lane.is-idle .ar-lane-body > .ar-card.is-open.is-last {
 		margin-bottom: 38px;
 	}
@@ -958,6 +1005,35 @@
 		background: none;
 	}
 	.ar-card.is-above-open .ar-card-title {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	/* While a reply is typed the card under the open one shows its header
+	   alone too, as the card above does (user, 2026-11-04: "no need to show
+	   details of the subsequent agent, just its title"). */
+	.ar-app.is-replying .ar-card.is-needs.is-below-open,
+	.ar-app.is-replying .ar-card.is-working.is-below-open {
+		height: 59px;
+	}
+	.ar-app.is-replying .ar-card.is-below-open > :not(.ar-card-main):not(.ar-card-cache),
+	.ar-app.is-replying .ar-card.is-below-open > .ar-card-main:not(.is-row) > :not(.ar-card-head) {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-card.is-below-open > .ar-card-main:not(.is-row) {
+		flex: 1 1 auto;
+		justify-content: center;
+		padding-top: 0;
+		padding-bottom: 0;
+		background: var(--ar-head);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-card.is-below-open > .ar-card-main > .ar-card-head {
+		margin-top: 0;
+		padding-top: 0;
+		padding-bottom: 0;
+		background: none;
+	}
+	.ar-app.is-replying .ar-card.is-below-open .ar-card-title {
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1109,5 +1185,37 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;
+	}
+}
+
+/* ------------------------------ phone with its keyboard up (520 × 500 or less) */
+/* The keyboard leaves a portrait iPhone about 390 × 460, where an open card
+   keeps its own height (above). While a reply is typed the card takes the
+   lane but the next card's header here too (user, 2026-11-04, see
+   `is-replying` in the phone block), and the text box gives way, not the
+   header: it takes what the header, the answer area and the context line
+   leave, down to nothing on a very short lane. The last card keeps the band
+   below it, so its header can still reach the lane's top edge. */
+@media (max-width: 520px) and (max-height: 500px) {
+	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-card.is-open:not(.is-fleet) {
+		height: calc(100% - 67px);
+	}
+	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-card.is-open {
+		height: calc(100% - 38px);
+	}
+	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-card.is-open.is-last:not(.is-fleet) {
+		margin-bottom: 67px;
+	}
+	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-card.is-open.is-last {
+		margin-bottom: 38px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-card.is-open > .ar-card-main {
+		flex: none;
+	}
+	.ar-app.is-replying .ar-card.is-open > .ar-card-body,
+	.ar-app.is-replying .ar-card.is-open > .ar-card-scroll {
+		flex: 1 1 auto;
+		min-height: 0;
+		max-height: none;
 	}
 }

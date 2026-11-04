@@ -251,6 +251,7 @@
    nothing, `not started` in the error colour. */
 .ar-pnew {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	width: 100%;
@@ -259,6 +260,11 @@
 	box-sizing: border-box;
 	padding: 4px 10px;
 	border-top: 1px solid var(--ar-line);
+}
+/* Its pasted images take a row of their own under the field. */
+.ar-pnew > .ar-attachments {
+	order: 1;
+	flex-basis: 100%;
 }
 .ar-pnew .sf-editor {
 	flex: 1 1 0;

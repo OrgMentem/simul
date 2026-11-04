@@ -229,6 +229,22 @@
 	}
 	.ar-app.is-view-projects .is-searching .ar-search { flex: 1 1 0; }
 	.ar-app.is-view-projects .is-searching .ar-sfield { flex: 1 1 0; width: auto; }
+	/* The keyboard is up (a portrait phone, under 500 px high): in the agents
+	   view the view tabs, settings, lane pills, the other-window note and
+	   the lane's facts go at once, as the phone itself sees its window get
+	   short, before the roster on the Mac hears that a field took the keys
+	   and sets `is-replying` (user, 2026-11-04: "the hide occurs a little
+	   slowly though. esp when remote"). The search icon and field stay, as
+	   the field may be the one typing, and the pills come back while a
+	   search is open. */
+	.ar-app.is-view-agents > .ar-top > .ar-views,
+	.ar-app.is-view-agents > .ar-top > .ar-fill,
+	.ar-app.is-view-agents > .ar-top > .ar-tr,
+	.ar-app.is-view-agents > .ar-top:not(.is-searching) .ar-tab,
+	.ar-app.is-view-agents > .ar-note,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead {
+		display: none;
+	}
 }
 
 /* ------------------------------------------------ phone (max-width 520px) */
@@ -331,4 +347,20 @@
 	.ar-app.is-view-projects .is-searching .ar-tabs { order: 3; flex: 0 0 100%; }
 	.ar-app.is-view-projects .is-searching .ar-search { flex: 1 1 0; }
 	.ar-app.is-view-projects .is-searching .ar-sfield { flex: 1 1 0; width: auto; }
+	/* The keyboard is up (a portrait phone, under 500 px high): in the agents
+	   view the view tabs, settings, lane pills, the other-window note and
+	   the lane's facts go at once, as the phone itself sees its window get
+	   short, before the roster on the Mac hears that a field took the keys
+	   and sets `is-replying` (user, 2026-11-04: "the hide occurs a little
+	   slowly though. esp when remote"). The search icon and field stay, as
+	   the field may be the one typing, and the pills come back while a
+	   search is open. */
+	.ar-app.is-view-agents > .ar-top > .ar-views,
+	.ar-app.is-view-agents > .ar-top > .ar-fill,
+	.ar-app.is-view-agents > .ar-top > .ar-tr,
+	.ar-app.is-view-agents > .ar-top:not(.is-searching) .ar-tab,
+	.ar-app.is-view-agents > .ar-note,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead {
+		display: none;
+	}
 }

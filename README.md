@@ -1881,7 +1881,8 @@ kept filter, icon toggling, and focus moving between search and reply.
   card shows its header alone (as the card above an open card does), the
   lane ends right under that header with no faded band, the quick replies
   go (`⌃1`–`⌃4` still send them; 0.37.2), the header rows, the other-window
-  note and the lane's facts go (0.37.5), and
+  note and the lane's facts go (0.37.5; with the keyboard up, the phone hides
+  all but the search icon at once, before the Mac hears of the field, 0.38.1), and
   the **start an agent…** field goes until you leave the field. With the
   keyboard up the card keeps that height, and its text box gives way first;
   on a very short lane the card's own top scrolls out of it. An image

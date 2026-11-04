@@ -842,6 +842,15 @@ do
 	check("new form: the prompt keeps the launcher's path", open ~= nil and Sheets.field_path(ctx.ui.sheet) == path and open.p.placeholder == "what should it do?")
 	check("new form: it stays out of the layer", Sheets.render(ctx) == nil)
 	check("new form: its directory is directly tappable", Fake.path(form_tree(), "main.app.new.body.path.editor") ~= nil)
+	local prompt = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
+	local send = Fake.by_key(prompt, "send") :: Fake.Node
+	check("new form: × and start sit in the prompt, and no button row is left", Fake.act(Fake.by_key(prompt, "cancel")) == "sheet-cancel" and Fake.has_class(send, "ar-reply-send") and Fake.by_key(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "foot") == nil)
+	check("new form: the start waits for a prompt", Fake.act(send) == nil and Fake.has_class(send, "is-off"))
+	require("../lib/textedit").set(Route.extra(ctx.ui.sheet).form.prompt, "tidy the notes")
+	send = Fake.path(form_tree(), "main.app.new.body.prompt.send") :: Fake.Node
+	check("new form: with a directory and a prompt, the start starts", Fake.act(send) == "sheet-do" and Fake.has_class(send, "is-on"))
+	local card = Fake.path(form_tree(), "main.app.new.body.row-1") :: Fake.Node
+	check("new form: a project is a card with its mark, name, agent count and directory", Fake.act(card) == "pick=1" and Fake.by_key(card, "tile") ~= nil and Fake.by_key(card, "fold") ~= nil and Fake.by_key(card, "path") ~= nil)
 	ctx.ui.sheet = nil
 	check("new form: closing restores the same launcher", Fake.path(form_tree(), path).p.placeholder == "start an agent…")
 	ctx.ui.sheet = Route.sheet("settings")

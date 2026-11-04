@@ -153,6 +153,9 @@ shot interrupt-sheet
 t key escape
 t key h
 t key n
+# A project card chosen and a prompt typed: the arrow in the field is lit.
+t click '[title="start in /work/radar-kit"]'
+t type 'Tidy the release notes'
 shot new-agent-sheet
 t key escape
 
@@ -292,6 +295,12 @@ t size 390 844
 t key 1
 t key escape
 shot phone-needs
+# The new-agent form: two project cards to a row, the arrow in the prompt.
+t key n
+t click '[title="start in /work/radar-kit"]'
+t type 'Tidy the release notes'
+shot phone-new-agent
+t key escape
 # A tap opens the head card in the carousel's place: the lane's first card
 # starts at the lane's top edge and takes the room no card before it needs.
 t click '.ar-lane.is-needs .ar-card-main'

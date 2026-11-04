@@ -352,15 +352,16 @@ end
 -- settings give for the project (ctx.logos holds the blob ids the roster
 -- made), else the first letter or digit of its name as written. Never a dot:
 -- a dot is an agent's lamp. The unknown project has none.
-local function tile(project: Model.Project, ctx: C.ViewCtx): any?
-	if project.name == "" then
+-- `Projects.tile` also marks the new-agent form's project cards.
+function Projects.tile(name: string, ctx: C.ViewCtx): any?
+	if name == "" then
 		return nil
 	end
-	local blob = if ctx.logos ~= nil then ctx.logos[project.name] else nil
+	local blob = if ctx.logos ~= nil then ctx.logos[name] else nil
 	if blob ~= nil then
 		return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
 	end
-	return U.text("ar-ptile", string.match(project.name, "%w") or string.sub(project.name, 1, 1), "tile")
+	return U.text("ar-ptile", string.match(name, "%w") or string.sub(name, 1, 1), "tile")
 end
 
 -- Whether version `a` is older than `b` ("18.13.3" before "18.14.0"):
@@ -429,14 +430,15 @@ end
 
 -- What a folded card hides, after its name: how many agents and, in the
 -- warning colour, how many of them need you. A card with no agent says
--- nothing (only its past sessions are folded away).
-local function fold_summary(box: Box): any?
-	local n = #box.rows
+-- nothing (only its past sessions are folded away). The new-agent form's
+-- project cards say the same (`Projects.summary`).
+function Projects.summary(agents: { C.Agent }): any?
+	local n = #agents
 	if n == 0 then
 		return nil
 	end
 	local needs = 0
-	for _, agent in box.rows do
+	for _, agent in agents do
 		if agent.lane == "needs" then
 			needs += 1
 		end
@@ -457,7 +459,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
-	local mark = tile(project, ctx)
+	local mark = Projects.tile(project.name, ctx)
 	if mark ~= nil then
 		table.insert(children, mark)
 	end
@@ -465,7 +467,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	local git = header_facts(project.cwd, project.working, ctx)
 	if git ~= nil then table.insert(children, git) end
 	if fold then
-		local summary = fold_summary(box)
+		local summary = Projects.summary(box.rows)
 		if summary ~= nil then
 			table.insert(children, summary)
 		end

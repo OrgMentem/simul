@@ -20,6 +20,7 @@ local Keys = require("./keys")
 local Dock = require("./v_dock")
 local Images = require("./images")
 local Model = require("./model")
+local Projects = require("./v_projects")
 local Route = require("./route")
 local TextEdit = require("./textedit")
 local U = require("./ui")
@@ -109,7 +110,7 @@ local function row_for(act: string, when: string): Keys.Key?
 	return nil
 end
 
-export type Dir = { cwd: string, project: string, count: number }
+export type Dir = { cwd: string, project: string, count: number, agents: { C.Agent } }
 
 -- The project directories of the list's agents, most agents first.
 function Sheets.dirs(list: C.List?): { Dir }
@@ -122,11 +123,12 @@ function Sheets.dirs(list: C.List?): { Dir }
 		if agent.cwd ~= "" then
 			local entry = by_cwd[agent.cwd]
 			if entry == nil then
-				local created: Dir = { cwd = agent.cwd, project = if agent.project ~= "" then agent.project else basename(agent.cwd), count = 1 }
+				local created: Dir = { cwd = agent.cwd, project = if agent.project ~= "" then agent.project else basename(agent.cwd), count = 1, agents = { agent } }
 				by_cwd[agent.cwd] = created
 				table.insert(out, created)
 			else
 				entry.count += 1
+				table.insert(entry.agents, agent)
 			end
 		end
 	end
@@ -597,52 +599,75 @@ end
 
 -- New agent --------------------------------------------------------------------------------
 
-local function field_node(key: string, label: string, buf: any, placeholder: string, active: boolean): any
-	return U.div("ar-field ar-new-form is-" .. key .. (if active then " is-active" else ""), {
+local function field_node(key: string, label: string, buf: any, placeholder: string, active: boolean, extra: { any }?): any
+	local kids: { any } = {
 		U.text("ar-field-l", label),
 		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, decor = Images.decor(buf.text), placeholder = placeholder }),
-	}, key)
+	}
+	for _, node in extra or {} do
+		table.insert(kids, node)
+	end
+	return U.div("ar-field ar-new-form is-" .. key .. (if active then " is-active" else ""), kids, key)
+end
+
+-- A project to start in, as a folded project card of the projects view: the
+-- mark in the project's colour, the name, its agents and how many need you,
+-- and the directory under them.
+local function pick_card(ctx: C.ViewCtx, dir: Dir, i: number, class: string): any
+	local head: { any } = {}
+	local mark = Projects.tile(dir.project, ctx)
+	if mark ~= nil then
+		table.insert(head, mark)
+	end
+	table.insert(head, U.text("ar-pick-n", dir.project, "name"))
+	local summary = Projects.summary(dir.agents)
+	if summary ~= nil then
+		table.insert(head, summary)
+	end
+	return U.el("div", { key = "row-" .. i, class = class .. " is-c" .. Model.color(dir.project), title = "start in " .. dir.cwd, actions = { click = "pick=" .. i } }, {
+		U.div("ar-pick-h", head, "head"),
+		U.text("ar-pick-p", dir.cwd, "path"),
+	})
 end
 
 -- The launcher and the open form share this prompt node. Moving it into the
--- layer would lose the phone's tap focus, so the form expands inline.
+-- layer would lose the phone's tap focus, so the form expands inline. The
+-- open prompt holds its × (cancel) inside its left border and the start, a
+-- round accent arrow, inside its right border, as a card's reply does
+-- (0.44.0; user, 2026-11-04: "the start is an in-composer button like the
+-- recent addition to the card replies"), so the form has no button row.
 function Sheets.new_form(ctx: C.ViewCtx): any
 	local sheet = ctx.ui.sheet
 	local open = sheet ~= nil and sheet.kind == "new"
 	local extra = if open then Route.extra(sheet :: C.Sheet) else {}
 	local form: Route.Form = extra.form or { path = { text = "", cursor = 0 }, prompt = { text = "", cursor = 0 } }
 	local body: { any } = {}
+	local buttons: { any }? = nil
 	if open then
 		table.insert(body, U.text("ar-sheet-group", "project", "g-project"))
 		for i, dir in Sheets.dirs(ctx.list) do
 			local class = "ar-pick" .. (if extra.field == nil and (sheet :: C.Sheet).sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
-			table.insert(body, U.el("div", { key = "row-" .. i, class = class, actions = { click = "pick=" .. i } }, {
-				U.text("ar-pick-n", dir.project),
-				U.text("ar-pick-p", dir.cwd),
-			}))
+			table.insert(body, pick_card(ctx, dir, i, class))
 		end
 		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
+		local ready = extra.pending == nil and Route.outcome(sheet :: C.Sheet, ctx.list) ~= nil
+		buttons = {
+			U.ibutton("cancel", "x", "cancel (esc)", "sheet-cancel", "ar-reply-clear"),
+			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting…" else "start the agent (⌘⏎)", if ready then "sheet-do" else nil, "ar-reply-send " .. (if ready then "is-on" else "is-off")),
+		}
 	end
-	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", open and extra.field == "prompt"))
+	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", open and extra.field == "prompt", buttons))
 	local images = Images.strip(ctx, form.prompt, "f")
 	if images ~= nil then
 		table.insert(body, images)
 	end
+	if extra.pending ~= nil then
+		table.insert(body, U.text("ar-new-state", "starting…", "state"))
+	end
 	if extra.error ~= nil then
 		table.insert(body, U.text("ar-sheet-err", "could not start: " .. extra.error, "error"))
 	end
-	local kids = { U.div("ar-new-body", body, "body") }
-	if open then
-		local ready = Route.outcome(sheet :: C.Sheet, ctx.list) ~= nil
-		table.insert(kids, foot({
-			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:new") }),
-			U.button("confirm", if extra.pending ~= nil then "starting…" else "start", if ready then "sheet-do" else nil, {
-				class = if ready then "is-primary" else "is-primary is-off",
-				caps = row_for("sheet-confirm", "sheet:new"),
-			}),
-		}, "⇥ next field"))
-	end
-	return U.div("ar-new-panel" .. (if open then " is-open" else " is-closed"), kids, "new")
+	return U.div("ar-new-panel" .. (if open then " is-open" else " is-closed"), { U.div("ar-new-body", body, "body") }, "new")
 end
 
 -- The layer ---------------------------------------------------------------------------------

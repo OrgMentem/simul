@@ -338,9 +338,6 @@
 .ar-field .sf-editor {
 	min-height: 34px;
 }
-.ar-field.is-prompt .sf-editor {
-	min-height: 84px;
-}
 .ar-field.is-active .sf-editor {
 	border-color: var(--ar-cursor);
 }
@@ -413,12 +410,6 @@
 .ar-new-panel.is-closed .ar-field-l {
 	display: none;
 }
-.ar-new-panel.is-closed .ar-field.is-prompt .sf-editor {
-	min-height: 34px;
-}
-.ar-new-panel .ar-sheet-f {
-	flex: none;
-}
 .ar-app.has-new-form > .ar-body {
 	display: none;
 }
@@ -426,41 +417,99 @@
 	flex: 1 1 auto;
 	max-height: 100%;
 }
+/* The open form wraps: the project cards three to a row, everything else
+   on a row of its own. */
+.ar-new-panel.is-open > .ar-new-body {
+	flex-flow: row wrap;
+	align-content: flex-start;
+	align-items: stretch;
+	gap: 8px;
+	padding: 10px 12px 12px;
+}
+.ar-new-panel.is-open > .ar-new-body > :not(.ar-pick) {
+	flex: 0 0 100%;
+	min-width: 0;
+}
+.ar-new-panel.is-open > .ar-new-body > .ar-field {
+	margin-top: 4px;
+}
 
-/* The new-agent sheet: project rows, then the directory and the prompt. */
+/* A project to start in: a folded project card of the projects view (its
+   mark, name and agent count on the header band, projects.css), with the
+   directory under the name. The chosen one has the accent edge. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pick {
 	display: flex;
-	align-items: center;
-	gap: 8px;
+	flex-direction: column;
+	gap: 2px;
+	flex: 0 0 calc(33.333% - 6px);
 	min-width: 0;
-	padding: 6px 10px;
-	border-radius: 8px;
-	border: 1px solid transparent;
+	box-sizing: border-box;
+	padding: 8px 10px;
 	cursor: pointer;
 }
+.ar-pick {
+	border: 1px solid var(--ar-line);
+	border-radius: 8px;
+	background: var(--ar-head);
+}
 .ar-pick:hover {
-	background: var(--ar-card);
+	background: color-mix(in srgb, var(--ar-fg) 10%, transparent);
 }
 .ar-pick.is-cur {
 	background: var(--ar-sel);
 	border-color: var(--ar-cursor);
 }
 .ar-pick.is-chosen {
-	border-color: var(--ar-line2);
-	background: var(--ar-card);
+	border-color: var(--ar-accent);
+}
+.ar-pick-h {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.ar-pick-h > .ar-pfold {
+	text-align: right;
 }
 .ar-pick-n {
-	flex: none;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font: 600 13px var(--sans);
 }
 .ar-pick-p {
-	flex: 1 1 auto;
 	min-width: 0;
-	font: 12px var(--sans);
+	padding-left: 28px;
+	font: 11.5px var(--sans);
 	color: var(--ar-fg3);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The prompt: one line until text is typed, with the × and the start
+   inside its borders on its middle, as a card's reply (cards.css). Its
+   placeholder names it, so it has no label row. */
+.ar-new-panel .ar-field.is-prompt > .ar-field-l {
+	display: none;
+}
+.ar-new-panel.is-open .ar-field.is-prompt {
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 0;
+}
+.ar-new-panel.is-open .ar-field.is-prompt .sf-editor {
+	align-self: auto;
+	flex: 1 1 auto;
+	width: auto;
+	padding: 6px 36px;
+}
+.ar-new-state {
+	font: 12px var(--sans);
+	color: var(--ar-fg2);
 }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
@@ -512,6 +561,24 @@
 	}
 	.ar-dock {
 		gap: 4px 10px;
+	}
+	/* Two project cards to a row: the agent count goes under the name, in
+	   place of the directory. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pick {
+		flex-basis: calc(50% - 4px);
+	}
+	.ar-pick-h {
+		flex-wrap: wrap;
+		row-gap: 2px;
+	}
+	.ar-pick-h > .ar-pfold {
+		flex: 0 0 100%;
+		padding-left: 28px;
+		box-sizing: border-box;
+		text-align: left;
+	}
+	.ar-pick-p {
+		display: none;
 	}
 }
 
@@ -569,6 +636,10 @@
 	   takes its room (cards.css `is-replying`). */
 	.ar-app.is-replying > .ar-new-panel.is-closed {
 		display: none;
+	}
+	.ar-new-panel.is-open .ar-field.is-prompt .sf-editor {
+		min-height: 40px;
+		padding: 8px 42px;
 	}
 	/* The header rows (view tabs, search, lane pills), the other-window note
 	   and the lane's facts go too, so the card being answered takes the whole

@@ -568,21 +568,26 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply:not(.is-active) .sf-caret {
 	visibility: hidden;
 }
-/* The × that empties the field: inside its left border. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+/* The × that empties the field: inside its left border. The new-agent
+   form's prompt has the same two buttons (sheets.css): × cancels, the arrow
+   starts the agent. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-clear {
 	order: -1;
 	position: relative;
 	z-index: 1;
 	margin: 0 -32px 0 4px;
 	color: var(--ar-fg3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-clear:hover {
 	background: var(--ar-hover);
 	color: var(--ar-fg);
 }
 /* Send: a round accent arrow inside the field's right border, so it takes
    no row of its own (user, 2026-11-04). */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send {
 	order: 1;
 	position: relative;
 	z-index: 1;
@@ -593,10 +598,12 @@
 	background: var(--ar-accent);
 	color: #fff;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send:hover {
 	background: rgb(from var(--ar-accent) r g b / 85%);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
 /* The reply's field fills its row; the two buttons take no width. */
@@ -1229,13 +1236,16 @@
 		width: 34px;
 		height: 34px;
 	}
-	/* 34 px touch targets inside the 40 px one-line field. */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+	/* 34 px touch targets inside the 40 px one-line field (the new-agent
+	   prompt's too). */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
 		margin: 0 -37px 0 3px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;

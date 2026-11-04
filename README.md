@@ -679,6 +679,15 @@ one SketchyBar item.
     the **start an agent…** field below both views expands into an inline
     form that temporarily replaces the list. Its prompt keeps the same node
     path, so the tap opens the keyboard. Pick a project or type a directory.
+    Each project is a small card, like a folded card of the projects view
+    (0.44.0): its mark in the project's colour, its name, its agents and how
+    many need you, and its directory; three to a row, two at 640 px and less,
+    where the agent count takes the directory's line. The chosen card has the
+    accent edge. The prompt is one line that grows with the text, with its ×
+    (cancel) inside its left border and the start, a round accent arrow,
+    inside its right border, as on a card's reply; there is no button row.
+    The arrow is dim until the form has a directory and a prompt, and while
+    the agent starts the form says `starting…` under the prompt.
     The start keeps the roster in view
     (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
     tab of the session you are in, without moving your focus, and gets the
@@ -1968,7 +1977,7 @@ appear until that script runs.
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
-| New agent sheet | ![New agent](docs/new-agent-sheet.png) |
+| New agent form: project cards, a card chosen, the start inside the prompt | ![New agent](docs/new-agent-sheet.png) |
 | Agents, 1200 × 860 (four lanes, idle above fleet) | ![Agents, 1200](docs/agents-1200.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
 | Agents, 1000 × 800, only needs you and working (`pair`: a column each) | ![Pair, 1000](docs/pair-1000.png) |
@@ -1977,6 +1986,7 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
+| Phone, the new agent form (two project cards to a row) | ![Phone, new agent](docs/phone-new-agent.png) |
 | Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](docs/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
 | Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |
@@ -2049,8 +2059,8 @@ kept filter, icon toggling, and focus moving between search and reply.
   pasted on the phone is read from the Mac's clipboard (see **Pasted
   images**), so it needs Universal Clipboard to carry it there.
 - **Starting an agent:** tap **start an agent…** below either view. That
-  editor expands into the inline form without changing its path. Pick a
-  project or tap the directory field, then send the prompt. The project plus
+  editor expands into the inline form without changing its path. Tap a
+  project card or the directory field, then the arrow in the prompt. The project plus
   also opens the keyboard in the same tap through its transparent editor.
 - **Projects:** one column of project cards, each with its lines; a tap on a
   card's header folds it to the header (see **Folding**).

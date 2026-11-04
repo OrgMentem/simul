@@ -1327,6 +1327,15 @@
 		max-height: none;
 		min-height: 96px;
 	}
+	/* A long answer scrolls in its own box (user, 2026-11-04: "can the btw
+	   answer also be scrollable on the phone if it's long?"): the answer
+	   takes the height it needs, and the message gives way down to a few
+	   lines, so each keeps a scroller a finger can use. */
+	.ar-card.is-open.has-btw > .ar-card-body,
+	.ar-card.is-open.has-btw > .ar-card-scroll {
+		flex: 1 1 0;
+		min-height: 96px;
+	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw-x {
 		width: 34px;
 		height: 34px;

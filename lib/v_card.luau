@@ -1207,6 +1207,11 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	if cached then
 		class ..= " has-cache"
 	end
+	-- Its side question's answer shows (btw_box): on the phone the answer
+	-- takes the card's height before the message does (cards.css).
+	if open and ctx.btw ~= nil and ctx.btw.pane == agent.pane then
+		class ..= " has-btw"
+	end
 	if is_dialog(agent) then
 		class ..= " is-dialog"
 	end

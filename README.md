@@ -578,8 +578,9 @@ one SketchyBar item.
     question, omp's answer as Markdown, growing while omp writes it
     (`answering…`), and a × that closes it for good (kept in the block's
     save). A question asked in the pane shows too; one unchanged for an hour
-    goes. On the phone the answer takes the card's free height; on the Mac it
-    scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
+    goes. On the phone the answer takes the height it needs and the message gives
+    way to a few lines (0.46.2), each scrolling on its own under a finger;
+    on the Mac the answer scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
     `/model`'s picker was open joined omp's queue. A word omp does not know as
     a command is sent like any text by omp itself.
   Before each send the window checks the agent's identity (see

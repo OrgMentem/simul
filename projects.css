@@ -598,11 +598,24 @@
 	justify-content: center;
 	color: var(--ar-fg2);
 }
+/* Tern's git block opens only in a Mac window (its git API is desktop only),
+   so on the phone the git facts and a repo's line take no tap; the line's
+   plus still does. The phone has only its window size to go by, so a Mac
+   window this small behaves the same (user, 2026-11-04: "I'd probably
+   rather hide it on iOS, if it only works on Mac"). */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
+	.ar-pfacts-go,
+	.ar-prepo { pointer-events: none; cursor: default; }
+	.ar-pfacts-go:hover { background: none; }
+	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }
 @media (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
+	.ar-pfacts-go,
+	.ar-prepo { pointer-events: none; cursor: default; }
+	.ar-pfacts-go:hover { background: none; }
+	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }

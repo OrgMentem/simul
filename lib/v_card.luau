@@ -221,7 +221,7 @@ local function git_icon(agent: C.Agent): any?
 	if string.sub(agent.cwd, 1, 1) ~= "/" then
 		return nil
 	end
-	return U.ibutton("git", "branch", "its folder in the git block (g)", "git-agent=" .. agent.pane, "ar-card-x")
+	return U.ibutton("git", "branch", "its folder in the git block (g)", "git-agent=" .. agent.pane, "ar-card-x is-git")
 end
 
 -- The corner of an open card starts with its branch icon.

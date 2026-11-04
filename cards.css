@@ -1391,3 +1391,12 @@
 		max-height: none;
 	}
 }
+
+/* The branch icon opens Tern's git block, which only a Mac window has (its git
+   API is desktop only): the phone, known only by its window size, hides it. */
+@media (max-width: 520px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-git { display: none; }
+}
+@media (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-git { display: none; }
+}

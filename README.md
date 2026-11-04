@@ -452,12 +452,20 @@ one SketchyBar item.
 
   A git block of the window whose root holds the folder comes forward
   instead of a second one (Tern's own `open` reuses a block only in the
-  current tab). The window half does the open (the `git` action), so a tap
-  on the phone opens the block in the Mac's window: Tern's git API is
-  desktop only. A failure is an error toast. Radar reads its git facts with
-  `tools/layers.sh`, not the git block: the block's API runs only in a
-  desktop window half, one call per repo, and the host half reads all the
-  cards in one process.
+  current tab). The window half does the open (the `git` action). Tern's git
+  API is desktop only, so the phone hides it (0.45.2; user, 2026-11-04: "I'd
+  probably rather hide it on iOS, if it only works on Mac"): at 520 px wide
+  or less, or 500 px high or less, the branch icon is gone and the git facts
+  and repo lines take no tap (`pointer-events: none`; a repo's plus still
+  works, and a tap on a header's facts folds the card as the rest of the
+  header does). The roster runs on the Mac and cannot tell which device drew
+  it, so the window size is the only sign, and a Mac window that small
+  behaves the same. The right-click entry and `g` stay: Tern draws the menu
+  itself and a key carries no device, so a touch and hold there still opens
+  the block in the Mac's window. A failure is an error toast. Radar reads its
+  git facts with `tools/layers.sh`, not the git block: the block's API runs
+  only in a desktop window half, one call per repo, and the host half reads
+  all the cards in one process.
 
   ### Why an agent needs you
 
@@ -2418,6 +2426,14 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.45.2, the git block hidden on the phone (Tern 0.9.11 sandbox,
+`AGENT_RADAR_FIXTURE=1`, `AGENT_RADAR_LAYERS=real`, 2026-11-04): at 390 × 844
+an open needs-you card's corner held only its check, and `ctl touch` taps on a
+repo line's name and on its git facts opened no tab, while a tap on its plus
+opened the first-message line. At 1280 × 860 the same touch on a repo line
+opened its git block as a tab, and an open working card showed the branch
+icon, stop and ×.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

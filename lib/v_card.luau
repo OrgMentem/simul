@@ -669,10 +669,11 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 			text = text,
 			cursor = draft.buf.cursor,
 			anchor = draft.buf.anchor,
+			decor = Images.decor(text),
 			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
 		}),
 	}
-	local images = Images.strip(ctx, text, "r" .. agent.pane)
+	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)
 	end

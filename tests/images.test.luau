@@ -26,11 +26,22 @@ check("a path that is no image is text", Images.pasted_path("/tmp/notes.txt") ==
 check("two paths are text", Images.pasted_path("/tmp/a.png\n/tmp/b.png") == nil)
 check("a sentence with a path is text", Images.pasted_path("see /tmp/a.png") == nil)
 
--- The mention stands alone: omp reads `@` only at a word's start.
-check("a mention after a word gets a space", Images.mention("look at", "/tmp/a.png") == " @/tmp/a.png ")
-check("a mention after a space or at the start does not", Images.mention("look ", "/tmp/a.png") == "@/tmp/a.png " and Images.mention("", "/tmp/a.png") == "@/tmp/a.png ")
-check("a mention after a line break does not", Images.mention("look\n", "/tmp/a.png") == "@/tmp/a.png ")
-check("a path with a space is quoted", Images.mention("", "/Users/me/Shot 1.png") == '@"/Users/me/Shot 1.png" ')
+-- A pasted image is a token in the field: the glyph and its number.
+local I = Images.ICON
+local buf: any = { text = "", cursor = 0 }
+check("a token after a word gets a space", Images.attach(buf, "look at", "/tmp/a.png") == " " .. I .. "#1 ")
+check("a token at the start or after a space does not", Images.attach(buf, "", "/tmp/b.png") == I .. "#2 " and Images.attach(buf, "x\n", "/tmp/c.png") == I .. "#3 ")
+check("the same image pasted again keeps its number", Images.attach(buf, "", "/tmp/a.png") == I .. "#1 " and #buf.images == 3)
+local typed = "see " .. I .. "#1 and " .. I .. "#3, not " .. I .. "#9 or #2"
+check("the tokens a text holds, in order, each once", table.concat(Images.tokens(typed .. " " .. I .. "#1"), ",") == "1,3,9")
+check("the sent text names each known image as omp's mention", Images.expand(typed, buf.images) == "see @/tmp/a.png and @/tmp/c.png, not " .. I .. "#9 or #2", Images.expand(typed, buf.images))
+check("a path with a space is quoted when sent", Images.expand(I .. "#1", { "/Users/me/Shot 1.png" }) == '@"/Users/me/Shot 1.png"')
+check("a text without images is sent as it is", Images.expand(typed, nil) == typed)
+check("#1 typed by hand is no token", Images.expand("issue #1", buf.images) == "issue #1")
+check("the × takes its token and the space after it out", Images.without_token("a " .. I .. "#1 b " .. I .. "#12 c", 1) == "a b " .. I .. "#12 c")
+local decor = Images.decor("é😀 " .. I .. "#2 x")
+check("a token is drawn in the accent colour at its UTF-16 offsets", decor ~= nil and #decor == 1 and decor[1].from == 4 and decor[1].to == 7 and decor[1].s == "accent", decor and (decor[1].from .. "-" .. decor[1].to) or "nil")
+check("a PNG's size comes from its header", Images.size("\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\2\209\0\0\6\32") == "721x1568")
 
 -- Which images a text mentions.
 local text = "fix @/tmp/a.png and @/tmp/b.jpg, also @/tmp/a.png mail@/tmp/c.png @/tmp/d.txt @\"/Users/me/Shot 1.png\" end"
@@ -44,12 +55,11 @@ check("a file that is no image is no image mention", table.find(found, "/tmp/d.t
 check("without drops the mention and its space", Images.without("see @/tmp/a.png now @/tmp/a.png", "/tmp/a.png") == "see now ", Images.without("see @/tmp/a.png now @/tmp/a.png", "/tmp/a.png"))
 check("without keeps other images", Images.without("@/tmp/a.png @/tmp/b.png", "/tmp/a.png") == "@/tmp/b.png")
 check("without takes a quoted mention out", Images.without('x @"/Users/me/Shot 1.png" y', "/Users/me/Shot 1.png") == "x y")
-local pasted = "hi" .. Images.mention("hi", "/tmp/a.png")
-check("a pasted mention comes out whole", Images.without(pasted, "/tmp/a.png") == "hi ", Images.without(pasted, "/tmp/a.png"))
 
--- The thumbnails: only images with a blob, each × naming its field and place.
-local ctx: any = { images = { ["/tmp/b.jpg"] = "blob-b", ["/tmp/a.png"] = "blob-a" } }
-local strip = Images.strip(ctx, "@/tmp/a.png @/tmp/gone.png @/tmp/b.jpg", "r42")
+-- The tiles: the tokens' images, then the mentions', only those with a blob,
+-- each × naming its field and its kind and number.
+local ctx: any = { images = { ["/tmp/b.jpg"] = { blob = "blob-b" }, ["/tmp/a.png"] = { blob = "blob-a", size = "721x1568" } } }
+local strip = Images.strip(ctx, { text = I .. "#1 " .. I .. "#2 @/tmp/b.jpg", images = { "/tmp/a.png", "/tmp/gone.png" } }, "r42")
 local acts: { string } = {}
 local blobs: { string } = {}
 Fake.walk(strip, function(n)
@@ -61,9 +71,10 @@ Fake.walk(strip, function(n)
 		table.insert(blobs, n.p.blob)
 	end
 end)
-check("a thumbnail for each image with a blob", list(blobs) == "[blob-a, blob-b]", list(blobs))
-check("each × names its field and its place among the mentions", list(acts) == "[unattach=r42|1, unattach=r42|3]", list(acts))
-check("no strip without images", Images.strip(ctx, "plain text", "f") == nil and Images.strip({}, "@/tmp/a.png", "f") == nil)
+check("a tile for each image with a blob", list(blobs) == "[blob-a, blob-b]", list(blobs))
+check("each × names its field, kind and number", list(acts) == "[unattach=r42|t1, unattach=r42|m1]", list(acts))
+check("a token's tile shows its number and the PNG's size", string.find(Fake.text(strip), "#1", 1, true) ~= nil and string.find(Fake.text(strip), "721x1568", 1, true) ~= nil, Fake.text(strip))
+check("no strip without images", Images.strip(ctx, { text = "plain text" }, "f") == nil and Images.strip({}, { text = I .. "#1", images = { "/tmp/a.png" } }, "f") == nil)
 
 if failures > 0 then
 	print(string.format("%d failure(s)", failures))

@@ -716,8 +716,8 @@ export type Detail = {
 -- the roster (BlockCx:blob) from Settings.logos for the projects view.
 -- `past`: the past sessions by project directory, newest first, without the
 -- ones being resumed (lib/past.luau `Past.view`).
--- `images`: image blob ids by file path, for the images the text fields
--- mention (lib/images.luau), made by the roster (BlockCx:blob).
+-- `images`: image blob ids (and a PNG's size) by file path, for the images
+-- the text fields hold (lib/images.luau), made by the roster (BlockCx:blob).
 export type ViewCtx = {
 	list: List?,
 	visible: List?, -- one derived list for filtered lanes and their counts
@@ -728,7 +728,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	past: { [string]: { PastSession } }?,
-	images: { [string]: string }?,
+	images: { [string]: { blob: string, size: string? } }?,
 }
 
 -- Node paths ------------------------------------------------------------------

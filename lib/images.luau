@@ -4,10 +4,12 @@
 -- including iOS"). Tern hands a block no image: a paste of one arrives as a
 -- `paste` key with empty text, and a copied file as its path (Tern 0.9.11,
 -- probed in a sandbox). So the roster saves the Mac's clipboard image to a
--- file (tools/clip-image.sh) and the field gets an `@<path>` mention: omp
+-- file (tools/clip-image.sh), the field gets a token, and the text sent
+-- names the file with an `@<path>` mention: omp
 -- attaches an image file that a prompt names after an `@` (its file
 -- mentions), and an agent that gets the text another way can still read the
--- file. The field shows each image it names as a thumbnail with an ×.
+-- file. The field shows a token in place of the path and each image as a
+-- tile with an ×.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -49,16 +51,6 @@ end
 -- pastes in a second do not meet, short enough for a phone's field.
 function Images.base_for(now: number, n: number): string
 	return string.format("%s/%s-%d", Images.DIR, os.date("%m%d-%H%M%S", now), n)
-end
-
--- The text that mentions `path` at the cursor, given the text before it: a
--- space first unless the cursor starts a word, and a space after, so the
--- mention stands alone (omp reads `@` only at a word's start).
--- A path with a space is quoted, as omp's mentions allow.
-function Images.mention(before: string, path: string): string
-	local lead = if before == "" or string.match(before, "%s$") ~= nil then "" else " "
-	local named = if string.find(path, "%s") ~= nil then '"' .. path .. '"' else path
-	return lead .. "@" .. named .. " "
 end
 
 -- Each image mention in a text: its path and where the mention starts and
@@ -124,28 +116,164 @@ function Images.without(text: string, path: string): string
 	return table.concat(parts)
 end
 
--- The thumbnails of the images a field's text mentions, those with a blob in
--- `ctx.images`; nil when there are none. `field` names the field in the ×'s
--- action: `unattach=<field>|<n>` drops the n-th mentioned image.
-function Images.strip(ctx: C.ViewCtx, text: string, field: string): any?
-	local blobs = ctx.images
-	if blobs == nil then
+-- Pasted images as tokens (user, 2026-11-04: "can you replace the image link
+-- like Tern does in its own composer?"): the field holds an image glyph and
+-- `#<n>` in place of the path, `buf.images[n]` holds the path, and the text
+-- that is sent names each image as omp's mention (`Images.expand`). A token
+-- that loses a character is plain text again and sends no image.
+Images.ICON = "\u{f03e}"
+
+local function token(n: number): string
+	return Images.ICON .. "#" .. tostring(n)
+end
+
+-- The text to put at the cursor for an image pasted into `buf` (its number
+-- once per path), given the text before the cursor: a space first unless
+-- the cursor starts a word, and a space after.
+function Images.attach(buf: any, before: string, path: string): string
+	local images = buf.images or {}
+	buf.images = images
+	local n = table.find(images, path)
+	if n == nil then
+		table.insert(images, path)
+		n = #images
+	end
+	local lead = if before == "" or string.match(before, "%s$") ~= nil then "" else " "
+	return lead .. token(n :: number) .. " "
+end
+
+-- The image numbers a text's tokens name, in order, each once.
+function Images.tokens(text: string): { number }
+	local out: { number } = {}
+	for digits in string.gmatch(text, Images.ICON .. "#(%d+)") do
+		local n = tonumber(digits) :: number
+		if not table.find(out, n) then
+			table.insert(out, n)
+		end
+	end
+	return out
+end
+
+-- `text` as it is sent: each token of a known image becomes its mention.
+function Images.expand(text: string, images: { string }?): string
+	if images == nil or #images == 0 then
+		return text
+	end
+	-- A callback that returns nil keeps the match (an unknown number).
+	local out = (string.gsub :: any)(text, Images.ICON .. "#(%d+)", function(digits: string): string?
+		local path = images[tonumber(digits) :: number]
+		if path == nil then
+			return nil
+		end
+		return "@" .. (if string.find(path, "%s") ~= nil then '"' .. path .. '"' else path)
+	end)
+	return out
+end
+
+-- `text` without the tokens of image `n` (and the space after each).
+function Images.without_token(text: string, n: number): string
+	local out = string.gsub(text, Images.ICON .. "#" .. tostring(n) .. "%f[%D] ?", "")
+	return out
+end
+
+local function utf16(text: string): number
+	local count = 0
+	for _, code in utf8.codes(text) do
+		count += if code > 0xFFFF then 2 else 1
+	end
+	return count
+end
+
+-- The editor decorations that draw each token in the accent colour (UTF-16
+-- offsets, as the editor's `decor` takes them).
+function Images.decor(text: string): { any }?
+	local out: { any }? = nil
+	local at = 1
+	while true do
+		local first, last = string.find(text, Images.ICON .. "#%d+", at)
+		if first == nil then
+			break
+		end
+		local from = utf16(string.sub(text, 1, first - 1))
+		local list = out or {}
+		table.insert(list, { from = from, to = from + utf16(string.sub(text, first, last :: number)), s = "accent" })
+		out = list
+		at = (last :: number) + 1
+	end
+	return out
+end
+
+-- A PNG's size from its header ("721x1568"), or nil.
+function Images.size(bytes: string): string?
+	if string.sub(bytes, 1, 8) ~= "\137PNG\r\n\26\n" or #bytes < 24 then
 		return nil
 	end
+	local w, h = (string.unpack :: any)(">I4>I4", bytes, 17)
+	return string.format("%dx%d", w :: number, h :: number)
+end
+
+local function tile(ctx: C.ViewCtx, path: string, label: string, act: string, key: string): any?
+	local shown = if ctx.images ~= nil then ctx.images[path] else nil
+	if shown == nil then
+		return nil
+	end
+	local meta: { any } = { U.text("ar-attach-n", label, "n") }
+	if shown.size ~= nil then
+		table.insert(meta, U.text("ar-attach-size", shown.size, "size"))
+	end
+	return U.div("ar-attach", {
+		U.node("image", { blob = shown.blob, aria = path }),
+		U.div("ar-attach-meta", meta, "meta"),
+		U.ibutton("x", "x", "remove this image", act, "ar-attach-x"),
+	}, key)
+end
+
+-- The tiles of the images a field holds, as Tern's composer shows them: a
+-- thumbnail, the image's number and its size. Its tokens' images first
+-- (`unattach=<field>|t<n>` drops one), then the image files its text names
+-- with `@` (`|m<n>`, the n-th mention). `field` names the field; nil when
+-- there are none.
+function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
+	if ctx.images == nil then
+		return nil
+	end
+	local text: string = buf.text
 	local tiles: { any } = {}
+	local images = buf.images or {}
+	for _, n in Images.tokens(text) do
+		local path = images[n]
+		local node = if path ~= nil then tile(ctx, path, "#" .. n, "unattach=" .. field .. "|t" .. n, "t" .. n) else nil
+		if node ~= nil then
+			table.insert(tiles, node)
+		end
+	end
 	for n, path in Images.mentioned(text) do
-		local blob = blobs[path]
-		if blob ~= nil then
-			table.insert(tiles, U.div("ar-attach", {
-				U.node("image", { blob = blob, aria = path }),
-				U.ibutton("x", "x", "remove this image", "unattach=" .. field .. "|" .. n, "ar-attach-x"),
-			}, "i" .. n))
+		local node = tile(ctx, path, "@" .. (string.match(path, "[^/]+$") or path), "unattach=" .. field .. "|m" .. n, "m" .. n)
+		if node ~= nil then
+			table.insert(tiles, node)
 		end
 	end
 	if #tiles == 0 then
 		return nil
 	end
 	return U.div("ar-attachments", tiles, "images")
+end
+
+-- Every image path a field's buffer holds (its tokens' and its mentions').
+function Images.paths(buf: any): { string }
+	local out: { string } = {}
+	local images = buf.images or {}
+	for _, n in Images.tokens(buf.text) do
+		if images[n] ~= nil and not table.find(out, images[n]) then
+			table.insert(out, images[n])
+		end
+	end
+	for _, path in Images.mentioned(buf.text) do
+		if not table.find(out, path) then
+			table.insert(out, path)
+		end
+	end
+	return out
 end
 
 return Images

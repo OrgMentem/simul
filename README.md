@@ -240,12 +240,15 @@ one SketchyBar item.
   image on the clipboard, in the reply field (or a dialog's own answer), a
   project's first-message field or the new-agent prompt, saves the image to
   `/tmp/agent-radar/<month><day>-<time>-<n>.png` (`.jpg` for a JPEG) and puts
-  `@<path>` at the cursor: omp attaches an image file that a prompt names
-  after an `@`, and an agent that gets the text as a steer can still read the
-  file. A copied image file (Finder pastes its path) becomes the same mention
-  of the file itself, and a mention typed by hand counts too. Under the field
-  each mentioned image shows as a 64 px thumbnail with a round × that takes
-  its mention out of the text. Tern gives a block no image, only a paste with
+  a token at the cursor, as Tern's own composer does (0.37.3): an image glyph
+  and `#1` in the accent colour, and under the field a tile with the
+  thumbnail, `#1` and the image's size, and a round × that takes the token
+  out. The text that is sent names each image as `@<path>`: omp attaches an
+  image file that a prompt names after an `@`, and an agent that gets the text
+  as a steer can still read the file. A token you break (delete a character
+  of) is plain text and sends no image. A copied image file (Finder pastes its
+  path) becomes a token too, and an `@<path>` mention typed by hand gets a
+  tile of its own. Tern gives a block no image, only a paste with
   no text, so the roster reads the Mac's clipboard (`tools/clip-image.sh`,
   AppleScript and `sips`); with no image there the dock says `the clipboard
   holds no image`.

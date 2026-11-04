@@ -417,6 +417,20 @@ do
 	check("a saved send in flight keeps its mode", back ~= nil and back.mode == "follow_up")
 end
 
+-- A pasted image's token: the agent gets omp's mention, the field keeps its token
+do
+	local Images = require("../lib/images")
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(7), 1000)
+	Reply.insert(draft, "look " .. Images.attach(draft.buf, "look ", "/tmp/agent-radar/a.png"))
+	local back = Reply.restore(Reply.dump(draft))
+	check("a saved draft keeps its images", back ~= nil and back.buf.images ~= nil and back.buf.images[1] == "/tmp/agent-radar/a.png")
+	local action = Reply.action(ui, draft, 1, 1001)
+	check("the send names the image as omp's mention", action ~= nil and action.payload.text == "look @/tmp/agent-radar/a.png ", action and action.payload.text)
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1002 })
+	check("a sent reply empties the field and its images", draft.buf.text == "" and draft.buf.images == nil)
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

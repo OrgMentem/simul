@@ -103,7 +103,7 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
-	image_blobs: { [string]: string | false }, -- image path a field mentions -> its blob id; false: it could not be read
+	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
 }
@@ -441,46 +441,44 @@ end
 -- Blob ids for the images the text fields mention (lib/images.luau): the
 -- drafts, the projects' first messages and the new-agent prompt. Each file is
 -- read once.
-local function image_ids(roster: Roster, cx: BlockCx): { [string]: string }?
+local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string? } }?
 	local ui = roster.ui
-	local texts: { string } = {}
+	local bufs: { any } = {}
 	for _, draft in ui.drafts do
-		table.insert(texts, draft.buf.text)
+		table.insert(bufs, draft.buf)
 	end
 	for _, start in ui.starts do
-		table.insert(texts, start.draft.buf.text)
+		table.insert(bufs, start.draft.buf)
 	end
 	local sheet = ui.sheet
 	if sheet ~= nil and sheet.kind == "new" then
 		local form = Route.extra(sheet).form
 		if form ~= nil then
-			table.insert(texts, form.prompt.text)
+			table.insert(bufs, form.prompt)
 		end
 	end
-	local out: { [string]: string }? = nil
-	for _, text in texts do
-		if string.find(text, "@", 1, true) ~= nil then
-			for _, path in Images.mentioned(text) do
-				local id = roster.image_blobs[path]
-				if id == nil then
-					id = false
-					local mime = Images.mime(path)
-					local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
-					if ok and type(bytes) == "string" and bytes ~= "" and mime ~= nil then
-						local made, blob = pcall(function()
-							return cx:blob(bytes, mime)
-						end)
-						if made and type(blob) == "string" then
-							id = blob
-						end
+	local out: { [string]: { blob: string, size: string? } }? = nil
+	for _, buf in bufs do
+		for _, path in Images.paths(buf) do
+			local shown = roster.image_blobs[path]
+			if shown == nil then
+				shown = false
+				local mime = Images.mime(path)
+				local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
+				if ok and type(bytes) == "string" and bytes ~= "" and mime ~= nil then
+					local made, blob = pcall(function()
+						return cx:blob(bytes, mime)
+					end)
+					if made and type(blob) == "string" then
+						shown = { blob = blob, size = Images.size(bytes) }
 					end
-					roster.image_blobs[path] = id
 				end
-				if type(id) == "string" then
-					local found = out or {}
-					found[path] = id
-					out = found
-				end
+				roster.image_blobs[path] = shown
+			end
+			if shown then
+				local found = out or {}
+				found[path] = shown
+				out = found
 			end
 		end
 	end
@@ -2694,7 +2692,7 @@ local function send_new(roster: Roster, cwd: string)
 	if start == nil or blank(start.draft.buf.text) then
 		return
 	end
-	local text = start.draft.buf.text
+	local text = Images.expand(start.draft.buf.text, start.draft.buf.images)
 	local record = make_action(roster, "start", nil, nil, { cwd = cwd, prompt = text })
 	if record == nil then
 		return
@@ -2812,9 +2810,9 @@ local function paste_target(roster: Roster): (any?, C.Draft?)
 	return draft.buf, draft
 end
 
--- Puts an image's mention at the field's cursor (lib/images.luau).
+-- Puts an image's token at the field's cursor (lib/images.luau).
 local function attach_image(buf: any, draft: C.Draft?, path: string)
-	local text = Images.mention(TextEdit.before(buf), path)
+	local text = Images.attach(buf, TextEdit.before(buf), path)
 	if draft ~= nil then
 		Reply.insert(draft, text)
 	else
@@ -2869,11 +2867,11 @@ local function paste_image(roster: Roster, key: any): boolean
 	return true
 end
 
--- The × on a field's image: its mention leaves the text. `value` is
--- "<field>|<n>" (lib/images.luau `strip`): the field is `r<pane>` (a reply),
+-- The × on a field's image: its token (`t<n>`) or mention (`m<n>`) leaves the
+-- text. `value` is "<field>|<t|m><n>" (lib/images.luau `strip`): the field is `r<pane>` (a reply),
 -- `s<cwd>` (a project's first message) or `f` (the new-agent prompt).
 local function unattach(roster: Roster, value: string?)
-	local field, n_text = string.match(value or "", "^(.*)|(%d+)$")
+	local field, n_text = string.match(value or "", "^(.*)|([tm]%d+)$")
 	if field == nil then
 		return
 	end
@@ -2896,11 +2894,17 @@ local function unattach(roster: Roster, value: string?)
 	if buf == nil then
 		return
 	end
-	local path = Images.mentioned(buf.text)[tonumber(n_text) or 0]
-	if path == nil then
+	local kind_n, n = string.match(n_text, "^([tm])(%d+)$")
+	local text: string? = nil
+	if kind_n == "t" then
+		text = Images.without_token(buf.text, tonumber(n) :: number)
+	elseif kind_n == "m" then
+		local path = Images.mentioned(buf.text)[tonumber(n) :: number]
+		text = if path ~= nil then Images.without(buf.text, path) else nil
+	end
+	if text == nil then
 		return
 	end
-	local text = Images.without(buf.text, path)
 	if draft ~= nil then
 		Reply.replace(draft, text)
 	else

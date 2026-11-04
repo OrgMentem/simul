@@ -7,6 +7,7 @@
 -- keeps the text.
 
 local C = require("./contracts")
+local Images = require("./images")
 local TextEdit = require("./textedit")
 
 local Reply = {}
@@ -81,6 +82,7 @@ function Reply.clear(draft: C.Draft)
 	end
 	draft.stopping = nil
 	TextEdit.set(draft.buf, "")
+	draft.buf.images = nil
 	touched(draft)
 end
 
@@ -181,15 +183,18 @@ end
 -- `mode` is how a working agent takes it (C.Mode). A prediction sent from
 -- the field does not fill it again.
 function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string }?, mode: C.Mode?): C.Action?
+	-- `sent_text` is the field's own text (its image tokens), which `sent`
+	-- clears; the payload names the images as omp's mentions (Images.expand).
 	local sent = text or draft.buf.text
 	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
+	local wire = if text == nil then Images.expand(sent, draft.buf.images) else sent
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
-	local payload: { [string]: any } = { text = sent, draft = id, mode = mode }
+	local payload: { [string]: any } = { text = wire, draft = id, mode = mode }
 	if answer ~= nil then
 		payload.question, payload.step = answer.question, answer.step
 	end
@@ -216,7 +221,10 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
 		-- Text typed while the send was in flight stays.
-		if draft.buf.text == sent then TextEdit.set(draft.buf, "") end
+		if draft.buf.text == sent then
+			TextEdit.set(draft.buf, "")
+			draft.buf.images = nil
+		end
 		draft.last_sent, draft.state, draft.detail = sent, "sent", nil
 	elseif status == "not_delivered" then
 		draft.state = status
@@ -239,6 +247,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		pane = draft.pane,
 		text = draft.buf.text,
 		cursor = draft.buf.cursor,
+		images = draft.buf.images,
 		identity = { pane = id.pane, cwd = id.cwd, session = id.session, state = id.state, since = id.since },
 		id = draft.id,
 		state = draft.state,
@@ -251,6 +260,17 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		stopping = draft.stopping,
 		at = draft.at,
 	}
+end
+
+-- The paths of a saved draft's images (lib/images.luau), or nil.
+local function read_images(raw: any): { string }?
+	if type(raw) ~= "table" then return nil end
+	local out: { string } = {}
+	for i, path in raw do
+		if type(i) ~= "number" or type(path) ~= "string" then return nil end
+		out[i] = path
+	end
+	return if #out > 0 then out else nil
 end
 
 -- Validates a saved value; nil when it is not a draft. A draft saved in
@@ -269,7 +289,7 @@ function Reply.restore(raw: any): C.Draft?
 	local restored: C.Draft = {
 		pane = raw.pane,
 		identity = { pane = id.pane, cwd = id.cwd, session = if type(id.session) == "number" then id.session else nil, state = id.state, since = id.since },
-		buf = { text = raw.text, cursor = cursor },
+		buf = { text = raw.text, cursor = cursor, images = read_images(raw.images) },
 		id = raw.id,
 		state = raw.state,
 		detail = if type(raw.detail) == "string" then raw.detail else nil,

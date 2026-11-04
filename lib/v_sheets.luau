@@ -598,7 +598,7 @@ end
 local function field_node(key: string, label: string, buf: any, placeholder: string, active: boolean): any
 	return U.div("ar-field ar-new-form is-" .. key .. (if active then " is-active" else ""), {
 		U.text("ar-field-l", label),
-		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, placeholder = placeholder }),
+		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, decor = Images.decor(buf.text), placeholder = placeholder }),
 	}, key)
 end
 
@@ -622,7 +622,7 @@ function Sheets.new_form(ctx: C.ViewCtx): any
 		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
 	end
 	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", open and extra.field == "prompt"))
-	local images = Images.strip(ctx, form.prompt.text, "f")
+	local images = Images.strip(ctx, form.prompt, "f")
 	if images ~= nil then
 		table.insert(body, images)
 	end

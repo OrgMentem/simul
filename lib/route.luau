@@ -10,6 +10,7 @@
 -- with is `none` (consumed).
 
 local C = require("./contracts")
+local Images = require("./images")
 local Keys = require("./keys")
 local Model = require("./model")
 
@@ -820,7 +821,7 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if cwd == "" or prompt == "" then
 			return nil
 		end
-		return { act = "start", payload = { cwd = cwd, prompt = prompt } }
+		return { act = "start", payload = { cwd = cwd, prompt = Images.expand(prompt, form.prompt.images) } }
 	end
 	return nil
 end

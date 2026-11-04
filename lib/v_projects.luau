@@ -460,11 +460,12 @@ local function new_line(cwd: string, start: C.Start?, ctx: C.ViewCtx, closed: bo
 			text = text,
 			cursor = if draft ~= nil then draft.buf.cursor else 0,
 			anchor = if draft ~= nil then draft.buf.anchor else nil,
+			decor = Images.decor(text),
 			placeholder = if closed then "" else "first message to the new agent…",
 		}),
 	}
 	if not closed then
-		local images = Images.strip(ctx, text, "s" .. cwd)
+		local images = Images.strip(ctx, if draft ~= nil then draft.buf else { text = text }, "s" .. cwd)
 		if images ~= nil then
 			table.insert(kids, images)
 		end

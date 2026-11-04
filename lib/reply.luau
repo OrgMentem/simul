@@ -138,23 +138,11 @@ function Reply.key(draft: C.Draft, key: any): (string?, string?)
 		return "quick:" .. n, nil
 	end
 
-	-- omp's guess, unedited, acts like omp's ghost text: → or End takes it as
-	-- your text to edit, and any key that changes the text starts from an empty
-	-- field (typing replaces the guess, ⌫ removes it). ⌘⏎ sends it as it is.
-	local guess = if draft.predicted ~= nil and draft.buf.text == draft.predicted then draft.predicted else nil
-	if guess ~= nil and (name == "right" or name == "end") and not key.alt and not key.ctrl then
-		draft.predicted = nil
-		draft.dropped = guess
-	end
-	local function replace_guess()
-		if guess ~= nil then
-			TextEdit.set(draft.buf, "")
-			draft.dropped = guess
-		end
-	end
-
+	-- omp's guess is text in the field like any other: typing edits or adds
+	-- to it, and the edit makes it your own text (`touched`). The × clears it
+	-- (user, 2026-11-04: "the user may want to edit or append the guess and
+	-- send it").
 	if name == "enter" and not key.ctrl and not key.alt then
-		replace_guess()
 		TextEdit.insert(draft.buf, "\n")
 		touched(draft)
 		return nil, nil
@@ -163,12 +151,7 @@ function Reply.key(draft: C.Draft, key: any): (string?, string?)
 	local before = draft.buf.text
 	-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 	local result, payload = (TextEdit.key :: any)(draft.buf, key, true)
-	if guess ~= nil and draft.buf.text ~= before and result ~= "cut" then
-		-- The key changed the guess: it applies to an empty field instead.
-		replace_guess()
-		result, payload = (TextEdit.key :: any)(draft.buf, key, true)
-	end
-	if draft.buf.text ~= before or guess ~= nil and draft.predicted == nil then touched(draft) end
+	if draft.buf.text ~= before then touched(draft) end
 	if result == "cut" then return "cut", payload end
 	return nil, nil
 end

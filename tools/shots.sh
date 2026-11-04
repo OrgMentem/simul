@@ -223,6 +223,8 @@ shot phone-open
 # stay in view as it opens and as text comes in (the draft is cleared after).
 t click '.ar-card.is-open .ar-reply .sf-editor'
 t size 390 464
+# The field holds omp's guess: the × clears it before the draft is typed.
+t click '.ar-card.is-open .ar-reply-clear'
 t type 'migrate tonight, after the export'
 shot phone-keyboard
 t key cmd+a

@@ -405,9 +405,10 @@ one SketchyBar item.
     context meter (every 3 s), while the agent is idle and omp's field is
     empty, and it fills the card's empty field: in italics, muted, in a
     dashed field, with `omp's guess at your reply` under it. `⌘⏎` or **send**
-    sends it as it is. It acts as omp's own ghost text does: typing replaces
-    it, `⌫` removes it, and `→` or End takes it as your text to edit. The
-    **×** empties the field, and the same guess does not come back (a new one
+    sends it as it is. It is text in the field like any other: type to edit
+    it or add to it (0.34.1; the user: "the user may want to edit or append the
+    guess and send it"), and the edit makes it your own text, in the normal
+    style. The **×** empties the field, and the same guess does not come back (a new one
     does). The guess follows omp while you leave it alone and goes when the
     agent works again. A guess longer than 600 characters is left out, never
     cut.

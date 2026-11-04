@@ -38,6 +38,7 @@ local Sheets = require("./lib/v_sheets")
 local TextEdit = require("./lib/textedit")
 local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
+local Subagents = require("./lib/subagents")
 local U = require("./lib/ui")
 local fixture = require("./prototype/fixture")
 local radar = require("./radar")
@@ -1913,48 +1914,73 @@ local BTW_EVERY = 4
 local btw_cache: { [string]: Btw.Record } = {}
 local btw_cached = 0
 
--- The open working card's subagents (user, 2026-11-05: "subagents"): the
--- `task` calls of its turn (lib/transcript.luau), each done once omp wrote its
--- `<name>.md`, else running with the last tool call of its `<name>.jsonl`,
--- read from the file's tail by one process at a time. Returns whether the
--- rows changed.
+-- The open card's subagents (lib/subagents.luau): every agent its agent
+-- started, from the session folder (`task` and eval subagents, their own
+-- subagents and `/tan` background agents), listed by one `stat` process per
+-- look; the tail of one running agent's file per look gives its last tool
+-- call and whether its turn ended. Returns whether the rows changed.
 local SUB_TAIL_BYTES = 65536
 local sub_tools: { [string]: C.Tool } = {}
-local sub_reading = false
+local sub_ended: { [string]: boolean } = {}
+local sub_files: { dir: string, files: { [string]: number } }? = nil
+local sub_listing, sub_reading = false, false
+local sub_turn = 0
 local function look_subs(roster: Roster): boolean
 	local pane = C.open_pane(roster.ui)
-	local subs = if pane ~= nil then Transcript.subagents(pane) else nil
+	local agent = if pane ~= nil then find_agent(roster.list, pane) else nil
 	local dir = if pane ~= nil then Transcript.sub_dir(Transcript.session(pane)) else nil
 	local before = tern.json.encode(roster.subs or {})
-	if pane == nil or subs == nil then
+	if pane == nil or agent == nil or dir == nil then
 		roster.subs = nil
-		return before ~= tern.json.encode({})
+		return before ~= "[]" and before ~= "{}"
 	end
-	local present: { [string]: boolean } = {}
-	if dir ~= nil then
-		local ok, names = pcall(tern.fs.list, dir)
-		if ok and type(names) == "table" then
-			for _, name in names do
-				present[name] = true
+	local here = dir :: string
+	if not sub_listing then
+		sub_listing = true
+		local started = pcall(tern.process.run, Subagents.argv(here), { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
+			sub_listing = false
+			if result.status == 0 then
+				sub_files = { dir = here, files = Subagents.parse_stat(result.stdout) }
 			end
+		end)
+		if not started then
+			sub_listing = false
 		end
 	end
-	local rows: { C.Subagent } = {}
-	local next_read: string? = nil
-	for _, sub in subs do
-		local row: C.Subagent = { name = sub.name, task = sub.task, state = sub.state }
-		if present[sub.name .. ".md"] then
-			row.state = "done"
-		elseif dir ~= nil and present[sub.name .. ".jsonl"] then
-			local path = dir .. "/" .. sub.name .. ".jsonl"
-			row.tool = sub_tools[path]
-			next_read = next_read or path
+	local listed = if sub_files ~= nil and sub_files.dir == here then sub_files.files else {}
+	local tasks: { [string]: string } = {}
+	for _, sub in Transcript.subagents(pane) or {} do
+		if sub.task ~= nil then
+			tasks[sub.name] = sub.task
 		end
-		table.insert(rows, row)
 	end
-	roster.subs = { pane = pane, rows = rows }
-	if next_read ~= nil and not sub_reading then
-		local path = next_read
+	local ended: { [string]: boolean } = {}
+	local tools: { [string]: C.Tool } = {}
+	for path in listed do
+		local full = here .. "/" .. path
+		ended[path] = sub_ended[full]
+		tools[path] = sub_tools[full]
+	end
+	local rows = Subagents.rows({
+		files = listed,
+		now = os.time(),
+		started = Transcript.turn_start(pane),
+		working = agent.state == "working",
+		tasks = tasks,
+		ended = ended,
+		tools = tools,
+	})
+	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
+	-- One running agent's tail per look, in turn.
+	local running: { string } = {}
+	for _, row in rows do
+		if row.state == "running" and row.path ~= nil then
+			table.insert(running, here .. "/" .. row.path)
+		end
+	end
+	if #running > 0 and not sub_reading then
+		sub_turn += 1
+		local path = running[(sub_turn - 1) % #running + 1]
 		sub_reading = true
 		local started = pcall(tern.process.run, { "/usr/bin/tail", "-c", tostring(SUB_TAIL_BYTES), path }, { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
 			sub_reading = false
@@ -1970,16 +1996,17 @@ local function look_subs(roster: Roster): boolean
 					end
 				end
 			end
-			local tool = Transcript.last_tool(entries)
+			local tool, done = Transcript.last_tool(entries)
 			if tool ~= nil then
 				sub_tools[path] = tool
 			end
+			sub_ended[path] = done or nil
 		end)
 		if not started then
 			sub_reading = false
 		end
 	end
-	return tern.json.encode(roster.subs) ~= before
+	return tern.json.encode(roster.subs or {}) ~= before
 end
 
 local function look_btw(roster: Roster): boolean

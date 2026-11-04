@@ -517,6 +517,14 @@
 	flex: none;
 	font-weight: 600;
 }
+.ar-sub-k {
+	flex: none;
+	padding: 0 6px;
+	border-radius: 8px;
+	background: rgb(from var(--ar-accent) r g b / 14%);
+	color: var(--ar-info-t);
+	font-size: 11px;
+}
 .ar-sub-t {
 	flex: 1 1 auto;
 	min-width: 0;

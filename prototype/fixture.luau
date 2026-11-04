@@ -1390,15 +1390,18 @@ function fixture.tools(pane: number): { C.Tool }?
 	}
 end
 
--- Two subagents of a working fixture agent: one done, one running.
+-- The agents a working fixture agent started: a task subagent, its own
+-- subagent, a /tan background agent and a done one.
 function fixture.subagents(pane: number): { C.Subagent }?
 	local spec = spec_of(pane)
 	if not enabled or spec == nil or spec.state ~= "working" or spec.progress == nil then
 		return nil
 	end
 	return {
-		{ name = "MapReader", task = "Find where the reader drops tool results", state = "done" },
-		{ name = "FixTotals", task = "Change the rounding mode and rerun the suite", state = "running", tool = { name = "bash", target = "npm test -- totals" } },
+		{ name = "FixTotals", kind = "agent", task = "Change the rounding mode and rerun the suite", state = "running", tool = { name = "bash", target = "npm test -- totals" } },
+		{ name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/work/ledger-app/README.md" } },
+		{ name = "FixTotals › Scout", kind = "nested", state = "running", tool = { name = "grep", target = "roundCents" } },
+		{ name = "MapReader", kind = "agent", task = "Find where the reader drops tool results", state = "done" },
 	}
 end
 

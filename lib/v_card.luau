@@ -719,8 +719,10 @@ local function say_node(say: string): any
 	}, "say")
 end
 
--- The turn's subagents: name, what it was asked, and while it runs its last
--- tool call; a done one is dimmed with a check.
+-- The agents it started (lib/subagents.luau): name, what it was asked, and
+-- while one runs its last tool call; a done one is dimmed with a check, a
+-- `/tan` agent says `background`.
+local KIND_TAG: { [string]: string } = { tan = "background" }
 local function sub_nodes(subs: { C.Subagent }): any
 	local rows: { any } = {}
 	for i, sub in subs do
@@ -729,6 +731,10 @@ local function sub_nodes(subs: { C.Subagent }): any
 			U.text("ar-todo-m", if running then "▸" else "✓", "m"),
 			U.text("ar-sub-n", sub.name, "n"),
 		}
+		local tag = if sub.kind ~= nil then KIND_TAG[sub.kind] else nil
+		if tag ~= nil then
+			table.insert(kids, U.text("ar-sub-k", tag, "k"))
+		end
 		local line: string? = sub.task
 		if running and sub.tool ~= nil then
 			local _, summary = Card.tool_summary(sub.tool)
@@ -743,6 +749,17 @@ local function sub_nodes(subs: { C.Subagent }): any
 		U.text("ar-card-sec", "subagents", "label"),
 		U.div("ar-sub-list", rows, "list"),
 	}, "subs")
+end
+
+-- An idle or needs-you card's agents still at work (a `/tan` agent outlives
+-- the turn that started it), above its text.
+local function with_subs(ctx: C.ViewCtx, agent: C.Agent, body: { any }): { any }
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane or detail.subagents == nil or #detail.subagents == 0 then
+		return body
+	end
+	table.insert(body, 1, sub_nodes(detail.subagents))
+	return body
 end
 
 -- Reply: quick replies, the editor, the draft state --------------------------------
@@ -1130,7 +1147,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			table.insert(main_kids, U.text("ar-card-todo", "to-do: " .. current, "todo"))
 		end
 		if open then
-			body = open_text(ctx, agent)
+			body = with_subs(ctx, agent, open_text(ctx, agent))
 			-- An agent Tern no longer draws may be mid-turn, with no final
 			-- message to read: Tern's last message stands in, so its open card
 			-- is not blank (its current to-do is in the header already).
@@ -1312,7 +1329,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		local body: { any } = {
 			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
 		}
-		for _, node in open_text(ctx, agent) do
+		for _, node in with_subs(ctx, agent, open_text(ctx, agent)) do
 			table.insert(body, node)
 		end
 		table.insert(out, body_area(agent, body))

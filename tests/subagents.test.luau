@@ -1,0 +1,77 @@
+--!nonstrict
+-- Run with: luau tests/subagents.test.luau
+local Subagents = require("../lib/subagents")
+local C = require("../lib/contracts")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function names(rows: { any }): string
+	local out = {}
+	for _, row in rows do
+		table.insert(out, row.name .. ":" .. row.state)
+	end
+	return table.concat(out, ",")
+end
+
+local files = Subagents.parse_stat(table.concat({
+	"1000 MapReader.jsonl",
+	"1100 MapReader.md",
+	"1200 FixTotals.jsonl",
+	"1190 Probe.jsonl",
+	"1150 FixTotals/FixTotals.Scout.jsonl",
+	"1210 Tan-15c15297f0fdbcac.jsonl",
+	"100 Old.jsonl",
+	"120 Old.md",
+	"500 Ancient.jsonl",
+	"garbage line",
+}, "\n"))
+check("parse_stat: mtime and path per line, other lines dropped", files["MapReader.jsonl"] == 1000 and files["FixTotals/FixTotals.Scout.jsonl"] == 1150 and files["garbage line"] == nil)
+
+local k1, n1 = Subagents.label("Tan-15c15297f0fdbcac.jsonl")
+local k2, n2 = Subagents.label("FixTotals/FixTotals.Scout.jsonl")
+local k3, n3 = Subagents.label("Probe.jsonl")
+check("label: a /tan agent, a nested one and a plain one", k1 == "tan" and n1 == "tan bcac" and k2 == "nested" and n2 == "FixTotals › Scout" and k3 == "agent" and n3 == "Probe")
+
+local rows = Subagents.rows({
+	files = files,
+	now = 1220,
+	started = 900,
+	working = true,
+	tasks = { MapReader = "Find where the reader drops results" },
+	ended = { ["Probe.jsonl"] = true },
+	tools = { ["FixTotals.jsonl"] = { name = "bash", target = "npm test" }, ["MapReader.jsonl"] = { name = "read", target = "a.ts" } },
+})
+check("rows: this turn's agents of every kind, running first and newest first, old turns left out", names(rows) == "tan bcac:running,FixTotals:running,FixTotals › Scout:running,Probe:done,MapReader:done", names(rows))
+local by: { [string]: any } = {}
+for _, row in rows do
+	by[row.name] = row
+end
+check("rows: a done agent keeps its task and drops its tool", by.MapReader.task == "Find where the reader drops results" and by.MapReader.tool == nil)
+check("rows: a running agent shows its last tool", by.FixTotals.tool ~= nil and by.FixTotals.tool.target == "npm test" and by["tan bcac"].kind == "tan")
+
+local idle = Subagents.rows({ files = files, now = 1220, started = 900, working = false })
+check("rows: an idle agent's card keeps only agents still at work", names(idle) == "tan bcac:running,FixTotals:running,Probe:running,FixTotals › Scout:running", names(idle))
+local later = Subagents.rows({ files = files, now = 1220 + Subagents.RECENT_S + 60, started = 900, working = false })
+check("rows: an agent quiet past RECENT_S leaves an idle card", #later == 0)
+
+local many: { [string]: number } = {}
+for i = 1, C.LIMIT.subagents + 3 do
+	many["A" .. i .. ".jsonl"] = 1000 + i
+end
+check("rows: at most LIMIT.subagents", #Subagents.rows({ files = many, now = 1100, started = 900, working = true }) == C.LIMIT.subagents)
+
+local argv = Subagents.argv("/s/x")
+check("argv: sh with the folder as its argument", argv[1] == "/bin/sh" and argv[5] == "/s/x")
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

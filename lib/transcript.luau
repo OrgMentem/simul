@@ -489,6 +489,7 @@ type Memo = {
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
 	say: string?, -- omp's newest text of the current turn, while it works
 	subs: { C.Subagent }, -- the `task` subagents of the current turn
+	started: number?, -- epoch s of the current turn's prompt, when its line was read
 }
 
 local memos: { [number]: Memo } = {}
@@ -556,6 +557,13 @@ function Transcript.say(pane: number): string?
 	return if memo ~= nil and memo.working then memo.say else nil
 end
 
+-- When `pane`'s current turn began (its prompt's time, epoch s); nil when
+-- that line was not read.
+function Transcript.turn_start(pane: number): number?
+	local memo = memos[pane]
+	return if memo ~= nil then memo.started else nil
+end
+
 -- The `task` subagents `pane`'s current turn started, in order (at most
 -- Contracts.LIMIT.subagents); nil when there are none. Their state here is
 -- "running"; the roster reads their files for the rest (lib/subagents.luau).
@@ -577,22 +585,29 @@ function Transcript.sub_dir(session: string?): string?
 	return string.match(session, "^(.+)%.jsonl$")
 end
 
--- The last tool call in decoded transcript entries (a subagent's file tail),
--- built like `facts.tool`; nil when there is none.
-function Transcript.last_tool(entries: { any }): C.Tool?
+-- From decoded entries of a subagent's file tail: its last tool call (built
+-- like `facts.tool`, nil when there is none) and whether its turn ended (its
+-- newest assistant message stopped with no tool call, as `parse` reads a
+-- turn's end).
+function Transcript.last_tool(entries: { any }): (C.Tool?, boolean)
+	local ended: boolean? = nil
 	for i = #entries, 1, -1 do
 		local entry = entries[i]
 		local message = if type(entry) == "table" then entry.message else nil
 		if type(message) == "table" and message.role == "assistant" and type(message.content) == "table" then
+			local stop = message.stopReason
 			for k = #message.content, 1, -1 do
 				local part = message.content[k]
 				if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
-					return { name = Progress.line(part.name, C.LIMIT.tool), target = target_of(part.arguments), full = full_of(part.arguments) }
+					return { name = Progress.line(part.name, C.LIMIT.tool), target = target_of(part.arguments), full = full_of(part.arguments) }, ended == true
 				end
+			end
+			if ended == nil then
+				ended = stop ~= "toolUse" and type(stop) == "string"
 			end
 		end
 	end
-	return nil
+	return nil, ended == true
 end
 
 -- The omp session file of each linked pane, set by the host half whenever it
@@ -665,7 +680,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	local added: { number } = {}
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
-	local function prompted(text: string?)
+	local function prompted(text: string?, at: number?)
+		memo.started = at
 		facts.handoff = nil
 		facts.dialog = nil
 		memo.ask = nil
@@ -718,7 +734,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		local at = entry_time(entry, message) or now
 		if role == "user" then
 			if message.synthetic ~= true and message.attribution ~= "agent" then
-				prompted(text_of(message.content))
+				prompted(text_of(message.content), at)
 			end
 		elseif role == "assistant" then
 			local stop = message.stopReason

@@ -1,0 +1,124 @@
+--!strict
+-- The open card's subagents (user, 2026-11-05: "only task subagents? what
+-- about other types?"). omp 18.16 writes every agent it starts beside the
+-- session file, in the folder of the same name (Transcript.sub_dir):
+--   <name>.jsonl, <name>.md          a `task` subagent, or one an eval cell
+--                                    started (`agent()`, `workpool`); the .md
+--                                    is its result, written when it is done
+--   <parent>/<parent>.<name>.jsonl   a subagent's own subagent
+--   Tan-<id>.jsonl                   a `/tan` background agent (a hex id) (a fork of the
+--                                    session; it writes no .md, its turn's end
+--                                    in the file says it is done)
+-- So the folder, not the `task` calls, says which agents there are. The
+-- roster lists the folder with one `stat` process (`Subagents.ARGV`) and
+-- reads the tail of a running one's file for its last tool call and whether
+-- its turn ended. Pure: no `tern` here.
+
+local C = require("./contracts")
+
+local Subagents = {}
+
+-- A file that changed within this many seconds counts as running even when
+-- it began before the current turn (a background agent outlives the turn
+-- that started it).
+Subagents.RECENT_S = 180
+
+-- Lists the session folder's agent files with their change times, one
+-- `<mtime> <path>` line each, paths relative to the folder.
+Subagents.ARGV_SCRIPT = [==[
+cd "$1" 2>/dev/null || exit 0
+for f in *.jsonl *.md */*.jsonl */*.md; do
+  [ -f "$f" ] || continue
+  if [ "$(uname)" = Darwin ]; then stat -f '%m %N' -- "$f"; else stat -c '%Y %n' -- "$f"; fi
+done
+exit 0
+]==]
+
+function Subagents.argv(dir: string): { string }
+	return { "/bin/sh", "-c", Subagents.ARGV_SCRIPT, "sh", dir }
+end
+
+export type File = { path: string, mtime: number }
+
+-- The stat lines as files, by path.
+function Subagents.parse_stat(stdout: string): { [string]: number }
+	local out: { [string]: number } = {}
+	for line in string.gmatch(stdout, "[^\n]+") do
+		local mtime, path = string.match(line, "^(%d+) (.+)$")
+		if mtime ~= nil and path ~= nil then
+			out[path] = tonumber(mtime) :: number
+		end
+	end
+	return out
+end
+
+-- An agent file's kind and the name the card shows: a `/tan` agent as
+-- `tan` and the last four of its id, a nested one as `Parent › Child`.
+function Subagents.label(path: string): (string, string)
+	local base = string.match(path, "([^/]+)%.jsonl$") or path
+	local id = string.match(base, "^Tan%-(%w+)$")
+	if id ~= nil then
+		return "tan", "tan " .. string.sub(id, -4)
+	end
+	if string.find(path, "/", 1, true) ~= nil then
+		return "nested", (string.gsub(base, "%.", " › "))
+	end
+	return "agent", base
+end
+
+export type Look = {
+	files: { [string]: number }, -- path -> mtime (parse_stat)
+	now: number,
+	started: number?, -- the parent's current turn began (Transcript.turn_start)
+	working: boolean, -- the parent works now
+	tasks: { [string]: string }?, -- name -> what a `task` call asked of it
+	ended: { [string]: boolean }?, -- path -> its turn ended (from its tail)
+	tools: { [string]: C.Tool }?, -- path -> its last tool call (from its tail)
+}
+
+-- The rows: the agents of the parent's current turn (while it works) and any
+-- agent whose file changed in the last RECENT_S. Running first, then the
+-- newest; at most LIMIT.subagents. A row is done once its .md is as new as
+-- its file, or its own turn ended.
+function Subagents.rows(look: Look): { C.Subagent }
+	type Pick = { row: C.Subagent, mtime: number, running: boolean, path: string }
+	local picked: { Pick } = {}
+	for path, mtime in look.files do
+		if string.sub(path, -6) ~= ".jsonl" then
+			continue
+		end
+		local md = look.files[string.sub(path, 1, -7) .. ".md"]
+		local done = (md ~= nil and md >= mtime - 5) or (look.ended ~= nil and look.ended[path] == true)
+		local recent = look.now - mtime <= Subagents.RECENT_S
+		local this_turn = look.working and look.started ~= nil and mtime >= look.started
+		if not (this_turn or (recent and not done)) then
+			continue
+		end
+		local kind, name = Subagents.label(path)
+		local row: C.Subagent = {
+			name = name,
+			kind = kind,
+			path = path,
+			state = if done then "done" else "running",
+			task = if look.tasks ~= nil and kind == "agent" then look.tasks[name] else nil,
+			tool = if not done and look.tools ~= nil then look.tools[path] else nil,
+		}
+		table.insert(picked, { row = row, mtime = mtime, running = not done, path = path })
+	end
+	table.sort(picked, function(a: Pick, b: Pick): boolean
+		if a.running ~= b.running then
+			return a.running
+		end
+		if a.mtime ~= b.mtime then
+			return a.mtime > b.mtime
+		end
+		return a.path < b.path
+	end)
+	local out: { C.Subagent } = {}
+	for i = 1, math.min(#picked, C.LIMIT.subagents) do
+		table.insert(out, picked[i].row)
+	end
+	return out
+end
+
+return Subagents

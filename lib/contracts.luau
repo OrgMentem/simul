@@ -330,9 +330,12 @@ export type Tool = { name: string, target: string?, id: string?, full: string?, 
 -- A to-do of the open card, with the name of its phase.
 export type Task = { text: string, status: string, phase: string? }
 
--- A `task` subagent of the current turn: its name, what it was asked (one
--- line), "running" or "done", and while it runs its last tool call.
-export type Subagent = { name: string, task: string?, state: string, tool: Tool? }
+-- An agent the open card's agent started (lib/subagents.luau): the name the
+-- card shows, its kind ("agent": a `task` or eval subagent, "nested": a
+-- subagent's own, "tan": a `/tan` background agent), its file (relative to
+-- the session folder), what a `task` call asked of it (one line), "running"
+-- or "done", and while it runs its last tool call.
+export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool? }
 
 -- Two agents that hand work to each other. `holds`: this agent holds the
 -- turn and the partner waits on it; false: this agent waits on the partner.

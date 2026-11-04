@@ -218,10 +218,18 @@ one SketchyBar item.
     bottom:
     - **now:** omp's newest words in the turn, what it wrote before its last
       tool calls (up to four lines; gone when the turn ends).
-    - **subagents:** each `task` subagent of the turn by name, done (✓, with
-      what it was asked) once omp wrote its `<name>.md` beside the session
-      file, else running (▸) with its last tool call, read from the tail of
-      its `<name>.jsonl`.
+    - **subagents:** every agent it started this turn, of every kind
+      (0.48.1; the user: "only task subagents? what about other types?"): a
+      `task` subagent, one an eval cell started (`agent()`, `workpool`), a
+      subagent's own (`Parent › Child`) and a `/tan` background agent
+      (`tan bcac`, tagged `background`). omp writes each beside the session
+      file, in the folder of its name: `<name>.jsonl`, then `<name>.md` when
+      it is done; `Tan-<id>.jsonl` with no `.md` (its turn's end in the file
+      says it is done). Running ones (▸, with the last tool call from the
+      tail of the file) come first, then done ones (✓, with what a `task` call
+      asked of them). An idle or needs-you card lists the agents still at
+      work (a `/tan` agent outlives its turn), until one is quiet for 3
+      minutes.
     - **to-dos** by phase: a phase that is done or has not begun is one line
       with its count; the phase at work lists its to-dos.
     - **tool calls**, newest first, the last eight: an icon by kind and a
@@ -2500,6 +2508,15 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.48.1, subagents of every kind (Tern 0.9.11 sandbox, 2026-11-05): a real
+omp 18.16 (haiku) ran `/tan run bash \`sleep 45\` then reply ok`; its idle
+card listed `tan bcac` tagged `background`, running with `sleep 45`, and
+dropped it once the tan agent's turn ended. The user's session folders showed
+the same `<name>.jsonl`/`<name>.md` pair for agents an eval cell started
+(22 of 400 recent subagent files had no `task` call naming them) and
+`<parent>/<parent>.<child>.jsonl` for nested ones; those two kinds were
+checked with tests on the folder listing, not live.
 
 0.48.0, working cards (Tern 0.9.11 sandbox, 2026-11-05): with a real omp
 18.16 (haiku) told to say a sentence, run `ls /no/such/dir`, write a

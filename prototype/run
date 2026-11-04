@@ -36,7 +36,7 @@ SCENARIOS="baseline empty calm busy3 busy6 stale undrawn background error noques
 FIRST_PANE=9001
 LAST_PANE=9020
 FEED_PANE=9007
-t() { "$SB" --plugin "$here" "$NAME" "$@"; }
+t() { "$SB" --front --plugin "$here" "$NAME" "$@"; }
 usage() {
   echo 'Usage: prototype/run [start|sync|stop|scenario NAME|perf]' >&2
   echo "Scenarios: $SCENARIOS" >&2

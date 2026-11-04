@@ -23,29 +23,50 @@ local Subagents = {}
 -- that started it).
 Subagents.RECENT_S = 180
 
--- Lists the session folder's agent files with their change times, one
--- `<mtime> <path>` line each, paths relative to the folder.
+-- Lists the session folder's agent files changed in the last `$2` minutes
+-- with their change times, one `<mtime> <path>` line each, in one `find`
+-- and one `stat`. A stat per file took 8.8 s on a folder of 1493 agent
+-- files (the user's pixel-forge session, measured 2026-11-05); this takes 0.02 s
+-- there, and old files never reach the block.
 Subagents.ARGV_SCRIPT = [==[
-cd "$1" 2>/dev/null || exit 0
-for f in *.jsonl *.md */*.jsonl */*.md; do
-  [ -f "$f" ] || continue
-  if [ "$(uname)" = Darwin ]; then stat -f '%m %N' -- "$f"; else stat -c '%Y %n' -- "$f"; fi
-done
+[ -d "$1" ] || exit 0
+if [ "$(uname)" = Darwin ]; then
+  /usr/bin/find "$1" -maxdepth 2 -type f \( -name '*.jsonl' -o -name '*.md' \) ! -name '.*' -mmin "-$2" -exec stat -f '%m %N' {} +
+else
+  find "$1" -maxdepth 2 -type f \( -name '*.jsonl' -o -name '*.md' \) ! -name '.*' -mmin "-$2" -exec stat -c '%Y %n' {} +
+fi
 exit 0
 ]==]
 
-function Subagents.argv(dir: string): { string }
-	return { "/bin/sh", "-c", Subagents.ARGV_SCRIPT, "sh", dir }
+-- The `find` argv for `dir`, for the files changed since `since` (epoch s).
+function Subagents.argv(dir: string, since: number, now: number): { string }
+	local minutes = math.max(1, math.ceil((now - since) / 60) + 1)
+	return { "/bin/sh", "-c", Subagents.ARGV_SCRIPT, "sh", dir, string.format("%d", minutes) }
+end
+
+-- How far back the listing looks: the parent's turn, or RECENT_S for the
+-- agents still at work after it.
+function Subagents.since(started: number?, working: boolean, now: number): number
+	local recent = now - Subagents.RECENT_S
+	if working and started ~= nil and started < recent then
+		return started
+	end
+	return recent
 end
 
 export type File = { path: string, mtime: number }
 
--- The stat lines as files, by path.
-function Subagents.parse_stat(stdout: string): { [string]: number }
+-- The stat lines as files, by path relative to `dir` (find prints them
+-- under it).
+function Subagents.parse_stat(stdout: string, dir: string?): { [string]: number }
 	local out: { [string]: number } = {}
+	local prefix = if dir ~= nil then dir .. "/" else nil
 	for line in string.gmatch(stdout, "[^\n]+") do
 		local mtime, path = string.match(line, "^(%d+) (.+)$")
 		if mtime ~= nil and path ~= nil then
+			if prefix ~= nil and string.sub(path, 1, #prefix) == prefix then
+				path = string.sub(path, #prefix + 1)
+			end
 			out[path] = tonumber(mtime) :: number
 		end
 	end

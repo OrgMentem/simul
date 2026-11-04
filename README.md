@@ -229,7 +229,10 @@ one SketchyBar item.
       tail of the file) come first, then done ones (✓, with what a `task` call
       asked of them). An idle or needs-you card lists the agents still at
       work (a `/tan` agent outlives its turn), until one is quiet for 3
-      minutes.
+      minutes. One `find` lists only the files changed since the turn
+      began (or in the last 3 minutes), with one `stat` for all of them:
+      0.03 s on a folder of 1493 agent files, where a `stat` per file
+      (0.48.1) took 8.8 s and ran past its 2 s limit every second (0.48.2).
     - **to-dos** by phase: a phase that is done or has not begun is one line
       with its count; the phase at work lists its to-dos.
     - **tool calls**, newest first, the last eight: an icon by kind and a

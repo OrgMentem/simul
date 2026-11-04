@@ -1937,10 +1937,12 @@ local function look_subs(roster: Roster): boolean
 	local here = dir :: string
 	if not sub_listing then
 		sub_listing = true
-		local started = pcall(tern.process.run, Subagents.argv(here), { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
+		local now = os.time()
+		local since = Subagents.since(Transcript.turn_start(pane), agent.state == "working", now)
+		local started = pcall(tern.process.run, Subagents.argv(here, since, now), { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
 			sub_listing = false
 			if result.status == 0 then
-				sub_files = { dir = here, files = Subagents.parse_stat(result.stdout) }
+				sub_files = { dir = here, files = Subagents.parse_stat(result.stdout, here) }
 			end
 		end)
 		if not started then

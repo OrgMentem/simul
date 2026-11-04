@@ -68,8 +68,11 @@ for i = 1, C.LIMIT.subagents + 3 do
 end
 check("rows: at most LIMIT.subagents", #Subagents.rows({ files = many, now = 1100, started = 900, working = true }) == C.LIMIT.subagents)
 
-local argv = Subagents.argv("/s/x")
-check("argv: sh with the folder as its argument", argv[1] == "/bin/sh" and argv[5] == "/s/x")
+local argv = Subagents.argv("/s/x", 1000, 1000 + 125)
+check("argv: sh with the folder and the minutes to look back", argv[1] == "/bin/sh" and argv[5] == "/s/x" and argv[6] == "4", argv[6])
+check("since: a working agent's turn, else RECENT_S", Subagents.since(100, true, 10000) == 100 and Subagents.since(100, false, 10000) == 10000 - Subagents.RECENT_S and Subagents.since(9990, true, 10000) == 10000 - Subagents.RECENT_S)
+local under = Subagents.parse_stat("1000 /s/x/A.jsonl\n1001 /s/x/A/A.B.jsonl\n", "/s/x")
+check("parse_stat: find's paths become relative to the folder", under["A.jsonl"] == 1000 and under["A/A.B.jsonl"] == 1001)
 
 if failures > 0 then
 	error(failures .. " check(s) failed")

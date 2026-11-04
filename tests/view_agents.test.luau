@@ -494,10 +494,8 @@ do
 	end)
 	check("a draft with text offers one send button", #sends == 1)
 	check("the editor shows the draft text and cursor", Fake.path(app_of(typed), C.path_editor("needs", 101)).p.text == "continue" and Fake.path(app_of(typed), C.path_editor("needs", 101)).p.cursor == 8)
-	local send_caps = Fake.all(Fake.by_key(card, "reply"), function(n)
-		return n.k == "kbd"
-	end)
-	check("the send button shows the caps ⌘ and ⏎", #send_caps == 1 and send_caps[1].p.keys[1] == "⌘" and send_caps[1].p.keys[2] == "⏎")
+	local send = Fake.by_key(Fake.by_key(card, "reply"), "send")
+	check("send is an icon button in the field, its keys in its title", send ~= nil and Fake.has_class(send, "ar-reply-send") and #Fake.all(send, function(n) return n.k == "kbd" end) == 0 and string.find(send.p.title or "", "⌘⏎", 1, true) ~= nil)
 	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
 
 	local flows = {

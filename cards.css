@@ -559,11 +559,39 @@
 	position: absolute;
 	top: 4px;
 	right: 15px;
+}
+/* With send in the field the × moves left of it, on the same bottom line. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.has-send > .ar-reply-clear {
+	top: auto;
+	bottom: 13px;
+	right: 44px;
 	color: var(--ar-fg3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
 	background: var(--ar-hover);
 	color: var(--ar-fg);
+}
+/* Send: a round accent arrow over the field's bottom right, under the ×,
+   so it takes no row of its own (user, 2026-11-04). The field's right
+   padding keeps the text clear of both. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send {
+	position: absolute;
+	right: 16px;
+	bottom: 14px;
+	width: 26px;
+	height: 26px;
+	border-radius: 13px;
+	background: var(--ar-accent);
+	color: #fff;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover {
+	background: rgb(from var(--ar-accent) r g b / 85%);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off {
+	opacity: 0.45;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
+	padding-right: 64px;
 }
 /* omp's guess at the reply (its composer's prediction) until you edit it:
    italic and muted in a dashed field, so it reads as offered, not typed
@@ -1109,6 +1137,22 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
 		top: 2px;
 		right: 14px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.has-send > .ar-reply-clear {
+		top: auto;
+		bottom: 13px;
+		right: 52px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
+		padding-right: 88px;
+	}
+	/* A 34 px touch target, inside the 40 px one-line field. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send {
+		right: 15px;
+		bottom: 13px;
+		width: 34px;
+		height: 34px;
+		border-radius: 17px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;

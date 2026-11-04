@@ -664,7 +664,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local predicted = draft.predicted ~= nil
 	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
 	local send_act = if busy then nil else "send=" .. agent.pane
-	local send_class = if busy then "is-primary is-off" else "is-primary"
+	local send_class = if busy then "is-off" else "is-on"
 	local kids: { any } = {
 		-- One line when empty; it grows a line at a time with the text.
 		U.node("editor", {
@@ -695,7 +695,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	if choosing then
 		table.insert(kids, mode_row(agent))
 	elseif filled then
-		table.insert(kids, U.button("send", "send", send_act, { class = send_class, caps = Card.key("send", "editor") }))
+		-- Inside the field at its bottom right, an icon as in Tern's composer
+		-- (user, 2026-11-04: "the send button under the input wastes vertical
+		-- space"); its key stays `send`, so the reveal still lands on it.
+		table.insert(kids, U.ibutton("send", "arrow-up", "send (⌘⏎)", send_act, "ar-reply-send " .. send_class))
 	end
 	local class = "ar-reply"
 	if editing then
@@ -703,6 +706,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	end
 	if predicted then
 		class ..= " is-predicted"
+	end
+	if filled and not choosing then
+		class ..= " has-send"
 	end
 	return U.div(class, kids, "reply")
 end

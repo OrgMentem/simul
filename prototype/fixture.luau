@@ -290,6 +290,62 @@ function fixture.past(now: number): { [string]: { C.PastSession } }
 	return out
 end
 
+-- Canned layer facts use the agents' /work folders. The git timestamps below
+-- are ages in seconds, converted to epochs by fixture.layers. Repos include
+-- the cards' own folders; the view leaves those out of the repos card.
+local LAYER_GIT: { [string]: C.LayerGit } = {
+	["ledger-app"] = { b = "migrate-schema", def = false, d = 7, a = 3, t = 25 * 60 },
+	papyrus = { b = "main", def = true, d = 0, a = 0, t = 2 * 3600 },
+	mailroom = { b = "rotate-keys", def = false, d = 2, a = 0, t = 50 * 60 },
+	["radar-kit"] = { b = "projects/layer-chips-in-card-headers", def = false, d = 14, a = 6, t = 8 * 60 },
+	["atlas-docs"] = { b = "main", def = true, d = 1, a = 0, t = 7 * 3600 },
+	["quill-notes"] = { b = "main", def = true, d = 0, a = 0, t = 2 * 86400 },
+	["harbor-ci"] = { b = "pin-runner", def = false, d = 3, a = 1, t = 9 * 3600 },
+	["pixel-forge"] = { b = "main", def = true, d = 0, a = 0, t = 30 * 60 },
+	["kiln-tools"] = { b = "main", def = true, d = 0, a = 0, t = 12 * 86400 },
+	["orbit-maps"] = { b = "tile-cache", def = false, d = 5, a = 0, t = 20 * 3600 },
+	["courier-kit"] = { b = "pixel-forge-spikes", def = false, d = 9, a = 2, t = 40 * 60 },
+	inkwell = { b = "main", def = true, d = 0, a = 0, t = 3 * 3600 },
+	["tide-api"] = { b = "main", def = true, d = 4, a = 0, t = 26 * 3600 },
+	["marlin-sdk"] = { b = "v3", def = false, d = 0, a = 1, t = 4 * 86400 },
+	dotfiles = { b = "main", def = true, d = 2, a = 0, t = 6 * 86400 },
+	["ferry-cli"] = { b = "main", def = true, d = 0, a = 0, t = 21 * 86400 },
+	["lumen-site"] = { b = "redesign", def = false, d = 11, a = 0, t = 45 * 86400 },
+	["retired-tools"] = { b = "main", def = true, d = 0, a = 0, t = 100 * 86400 },
+}
+local LAYER_RUMEN: { [string]: C.LayerRumen } = {
+	["ledger-app"] = { o = 23, p0 = 1, p1 = 4, n7 = 6, pr = 2, is = 3 },
+	papyrus = { o = 9, p0 = 0, p1 = 1, n7 = 2, pr = 1, is = 0 },
+	mailroom = { o = 41, p0 = 0, p1 = 7, n7 = 11, pr = 0, is = 2 },
+	["radar-kit"] = { o = 64, p0 = 0, p1 = 9, n7 = 18, pr = 3, is = 1 },
+	["atlas-docs"] = { o = 5, p0 = 0, p1 = 0, n7 = 0 },
+	["harbor-ci"] = { o = 12, p0 = 2, p1 = 3, n7 = 4, pr = 1, is = 0 },
+	["courier-kit"] = { o = 37, p0 = 0, p1 = 5, n7 = 12, pr = 4, is = 1 },
+	["tide-api"] = { o = 18, p0 = 0, p1 = 2, n7 = 5, pr = 2, is = 4 },
+	["marlin-sdk"] = { o = 7, p0 = 0, p1 = 1, n7 = 0, pr = 0, is = 1 },
+}
+
+function fixture.layers(now: number): C.Layers
+	local out: C.Layers = { git = {}, rumen = {}, repos = {} }
+	if not enabled then
+		return out
+	end
+	for name, facts in LAYER_GIT do
+		local dir = "/work/" .. name
+		local git = table.clone(facts)
+		git.t = now - facts.t
+		out.git[dir] = git
+		table.insert(out.repos, { n = name, c = dir, t = git.t })
+	end
+	for name, facts in LAYER_RUMEN do
+		out.rumen["/work/" .. name] = table.clone(facts)
+	end
+	table.sort(out.repos, function(a: C.LayerRepo, b: C.LayerRepo): boolean
+		return a.t > b.t
+	end)
+	return out
+end
+
 -- The fixture window's Tern sessions, which the window hands to
 -- lib/places.luau as it hands a real window's: "Default" with a shell in the
 -- home folder (no card), ledger-app's (a project with agents, so no second

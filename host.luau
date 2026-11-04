@@ -64,6 +64,7 @@ local Reasons = require("./lib/reasons")
 local Transcript = require("./lib/transcript")
 local cache = require("./cache")
 local Past = require("./lib/past")
+local Layers = require("./lib/layers")
 local publish = require("./publish")
 local radar = require("./radar")
 
@@ -1564,6 +1565,81 @@ local function run_past(now: number)
 	end
 end
 
+-- Layer facts run in one read-only process while a roster asks for them.
+-- A chip or folder change gets a fresh look; otherwise git and repos wait
+-- 30 seconds, and rumen waits three minutes. The fixture uses canned facts
+-- unless AGENT_RADAR_LAYERS=real.
+local LAYERS_S = 30
+local RUMEN_S = 180
+local LAYERS_TIMEOUT_MS = 30000
+local LAYERS_REAL = not fixture.enabled or tern.getenv("AGENT_RADAR_LAYERS") == "real"
+local layers_busy = false
+local layers_at = -math.huge
+local rumen_at = -math.huge
+local layers_seen = ""
+
+local function layer_roots(): string
+	return tern.getenv("AGENT_RADAR_ROOTS") or (HOME .. "/@dev")
+end
+
+local function run_layers(now: number)
+	if layers_busy or not LAYERS_REAL then
+		return
+	end
+	local on, dirs = Layers.wanted()
+	if not (on.git or on.rumen or on.repos) then
+		layers_seen = ""
+		return
+	end
+	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.repos) .. "\n" .. table.concat(dirs, "\n")
+	local changed = key ~= layers_seen
+	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
+	local rumen = on.rumen and (now - rumen_at >= RUMEN_S or (changed and next(Layers.view().rumen) == nil))
+	if not due and not rumen then
+		return
+	end
+	layers_seen, layers_at = key, now
+	if rumen then
+		rumen_at = now
+	end
+	local asked: Contracts.LayersOn = { git = on.git, rumen = rumen, repos = on.repos }
+	local argv = {
+		"/bin/sh",
+		tern.plugin.dir .. "/tools/layers.sh",
+		if asked.git then "1" else "0",
+		if asked.rumen then "1" else "0",
+		if asked.repos then "1" else "0",
+		layer_roots(),
+	}
+	for _, dir in dirs do
+		table.insert(argv, dir)
+	end
+	layers_busy = true
+	local started, err = pcall(function()
+		tern.process.run(argv, { timeout_ms = LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			layers_busy = false
+			if result.status ~= 0 or result.timed_out then
+				warn_once("layers", "reading the layers failed", result.status, result.timed_out, result.stderr)
+				return
+			end
+			local ok, failure = pcall(function()
+				local raw = tern.json.decode(result.stdout)
+				if type(raw) ~= "table" then
+					error("layers gave no JSON object")
+				end
+				Layers.merge(raw, asked)
+			end)
+			if not ok then
+				warn_once("layers-read", "cannot read the layers", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		layers_busy = false
+		warn_once("layers-spawn", "cannot run tools/layers.sh", tostring(err))
+	end
+end
+
 -- Whether a decoded `tern inspect` answer lists a window.
 local function has_window(info: any): boolean
 	if type(info) ~= "table" or type(info.clients) ~= "table" then
@@ -1686,6 +1762,11 @@ local function step()
 		past_busy = false
 		warn_once("past-step", "cannot look at the past sessions", tostring(failure))
 	end
+	local ok_layers, failure_layers = pcall(run_layers, now)
+	if not ok_layers then
+		layers_busy = false
+		warn_once("layers-step", "cannot read the layers", tostring(failure_layers))
+	end
 end
 
 local function tick()
@@ -1712,6 +1793,16 @@ if fixture.enabled then
 		if not ok_past then
 			warn_once("fixture-past", "cannot set the past sessions", tostring(err_past))
 		end
+		if LAYERS_REAL then
+			local ok_layers, err_layers = pcall(run_layers, os.time())
+			if not ok_layers then
+				layers_busy = false
+				warn_once("fixture-layers", "cannot read the layers", tostring(err_layers))
+			end
+		end
+	end
+	if not LAYERS_REAL then
+		Layers.set(fixture.layers(os.time()))
 	end
 	tern.timer(0, fixture_tick)
 else

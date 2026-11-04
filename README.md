@@ -378,6 +378,37 @@ one SketchyBar item.
   unfolds it, so its new line shows. The roster remembers the folded
   cards by project name, also after a reload.
 
+  ### Layer chips
+
+  **git**, **rumen** and **repos** follow the view tabs in projects only
+  (0.39.0; user, 2026-11-04: "maybe git in the header, rumen a line under?").
+  All three start off; the block remembers which are on. On the phone they
+  sit on the bar's second row.
+
+  - **git** puts facts after the project name in its header: the branch,
+    only when it differs from the repo's default branch; `●N` changed files,
+    including untracked files, only when N is above zero; and `↑N` commits
+    to push, also only above zero. Changes take the warning colour when no
+    agent works in the project, to mark work an agent left. The branch uses
+    mono text and takes an ellipsis first when space runs short. A clean repo
+    on its default branch shows nothing. The tooltip keeps the branch,
+    changed files, commits to push and last commit age. There is no behind
+    count: the reader never fetches, so that count would date from the last
+    fetch.
+  - **rumen** adds one line under the header: `P0 n`, then `P1 n` when
+    nonzero, `N open`, and, for forge projects, nonzero `N PRs` and `N issues`.
+    The P0 count also stays out when zero. A folder with no rumen project or
+    nothing open has no line. Its tooltip adds the count opened this week.
+    Folding a card hides this line but keeps its git facts.
+  - **repos** adds a card to the masonry for git repos with no project card,
+    one level under `AGENT_RADAR_ROOTS` (default `~/@dev`). Newest commit
+    first, each line has the name, git facts, last commit age and a plus.
+    Repos with a commit in the last 30 days show; `N more` reveals the rest,
+    and `fewer` hides them again. A search filter hides the repos card.
+    The plus opens the same first-message line as a project card's plus.
+    Sending starts omp in that folder, and the repo becomes a project card.
+    This takes the place of raycast-tabmux's project launcher.
+
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
   live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
   the glyph ⇄): it leaves the queue and shows in the working lane while the
@@ -1184,6 +1215,16 @@ window never reads a transcript. Tern gives a window the same pane ids as
 `tern inspect`, so the host half keys what it stores by that id, and the window
 finds each fact by the id it lists.
 
+**The layer reader** (`tools/layers.sh`) runs from the host half, one `/bin/sh`
+at a time, only while a layer chip is on. A change to the chips or card
+folders asks for a read at once; otherwise git and repos refresh every 30 s,
+rumen every 180 s. Git uses `--no-optional-locks` and never fetches. Rumen
+uses one `rumen findings query`, with `rumen entity list` for PR and issue
+counts of forge projects among the card folders, in parallel. All reads are
+read-only. On the user's Mac, 22 repos plus rumen took about 5.5 s; git for two
+folders took 0.13 s. `lib/layers.luau` checks every entry and asks for another
+render only when the facts change.
+
 Every fifteen seconds, when the omp panes change, and when a window asks
 after a restart (`versions_request`), the host half also runs one `sh` that
 asks the newest omp for `omp --version` and runs `tern process --json` on
@@ -1441,6 +1482,10 @@ every card itself, not with Tern's `agent` widget.
 
 ## Limits
 
+- Projects search does not match repo lines or branch names; a search filter
+  hides the repos card. `j` and `k` do not reach its repo lines.
+- The rumen line has no tap action. Git facts reflect local state only;
+  Agent Radar never fetches and shows no behind count.
 - A click on the roster acts within about 150 ms, but only while the window
   runs its timers: a hidden window acts once something wakes it.
 - Each window lists only the agents of its own sessions, and one window writes
@@ -1722,6 +1767,9 @@ does (the baseline's SHIP: one question; busy6's: two questions, the second
 multi-select; perf: one option over the limit). It never launches real omp,
 never reads a session folder and never writes the export.
 
+Layer chips use canned facts in the fixture. Set `AGENT_RADAR_LAYERS=real`
+with `AGENT_RADAR_FIXTURE=1` to read the real repos instead.
+
 `prototype/run scenario NAME` switches the open sandbox to a scenario
 (each is also the palette command `fixture-NAME`):
 
@@ -1768,6 +1816,7 @@ appear until that script runs.
 | Agents, 1728 × 1050, light | ![Agents, light](docs/agents-wide-light.png) |
 | Projects, 1728 × 1050, dark | ![Projects, dark](docs/projects-wide-dark.png) |
 | Projects, 1728 × 1050, light | ![Projects, light](docs/projects-wide-light.png) |
+| Projects, layer chips, wide dark | ![Projects, layer chips](docs/projects-layers.png) |
 | Search, 1280 × 860, kept query and active icon | ![Kept search filter](docs/search-wide.png) |
 | Phone, agents search | ![Phone search](docs/phone-search.png) |
 | Phone, projects search | ![Phone projects search](docs/phone-projects-search.png) |
@@ -1832,6 +1881,7 @@ appear until that script runs.
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
+| Phone, projects, layer chips | ![Phone, projects, layer chips](docs/phone-projects-layers.png) |
 | Phone, projects, a card folded to its header (a tap on it) | ![Phone, projects, a folded card](docs/phone-projects-folded.png) |
 | Phone, projects, a line opened in place | ![Phone, projects, open](docs/phone-projects-open.png) |
 | Phone, projects, a new agent's line (the plus) | ![Phone, projects, new agent](docs/phone-projects-new.png) |
@@ -1852,6 +1902,7 @@ The open field follows the icon, and the pills follow the field on the same
 sideways-scrolling row. At phone width, the view tabs lose their number caps.
 Projects has no lane pills: its closed search icon sits before the view tabs.
 Opening search in projects gives it a full row below the view tabs.
+The git, rumen and repos chips sit on the projects bar's second row.
 In a short window the view tabs, search and lane pills share one row.
 At 520 px or less with the keyboard up, the second row returns.
 
@@ -2151,6 +2202,16 @@ idle tab of `pair` still showed the idle lane (`no idle agents`). In `pair`
 at 1728 × 1050 with the cursor left in the gone idle lane, no lane header was
 marked, `j` opened nothing and `h` moved to working. Not proven: the iPhone,
 the user's Tern, and a split pane (the media queries read the window).
+
+0.39.0, project layer chips (sandbox, 2026-11-04): git facts in the header
+and a rumen line below it follow the layout the user picked from four
+prototypes. The default branch and empty rumen line stay out, P0 comes
+first, changes warn when no agent works in the project, and narrow headers
+cut the branch with an ellipsis first. The repos card shows recent repos
+without a card, with older repos behind `N more`; its plus opens the
+first-message line. The reader never fetches and shows no behind count.
+On the user's Mac, reading 22 repos plus rumen took about 5.5 s; git for two
+folders took 0.13 s. Not proven: touch and text entry on a real iPhone.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

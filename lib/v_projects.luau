@@ -60,6 +60,8 @@ local Card = require("./v_card")
 local Model = require("./model")
 local Menus = require("./menus")
 local U = require("./ui")
+local Layers = require("./layers")
+local Search = require("./search")
 
 local Projects = {}
 
@@ -77,6 +79,58 @@ type Box = { index: number, project: Model.Project, rows: { C.Agent }, col: numb
 -- own order.
 Projects.COLUMNS = 3
 local HEIGHT = { head = 41, line = 28, new = 35, open = 330, gap = 14 }
+
+local function layer_on(ctx: C.ViewCtx, name: string): boolean
+	return ctx.layers ~= nil and ctx.ui.layers ~= nil and ctx.ui.layers[name] == true
+end
+
+local function bit(class: string, text: string, key: string): any
+	return U.text("ar-lb " .. class, text, key)
+end
+
+-- A clean default branch adds no visual noise. Counts never shrink before
+-- the branch, and changed files need attention only when nobody works here.
+local function header_facts(cwd: string?, working: number, ctx: C.ViewCtx): any?
+	if cwd == nil or not layer_on(ctx, "git") or ctx.layers == nil then return nil end
+	local g = ctx.layers.git[cwd]
+	if g == nil then return nil end
+	local kids: { any } = {}
+	if not g.def then table.insert(kids, bit("is-branch", g.b, "br")) end
+	if g.d > 0 then
+		table.insert(kids, bit("is-dirty" .. (if working == 0 then " is-warn" else ""), "●" .. tostring(g.d), "d"))
+	end
+	if g.a > 0 then table.insert(kids, bit("is-push", "↑" .. tostring(g.a), "a")) end
+	if #kids == 0 then return nil end
+	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
+	if g.t > 0 then title ..= " · last commit " .. Layers.ago(g.t, ctx.now) .. " ago" end
+	return U.el("span", { class = "ar-pfacts", key = "git", title = title }, kids)
+end
+
+local function rumen_of(cwd: string?, ctx: C.ViewCtx): C.LayerRumen?
+	if cwd == nil or not layer_on(ctx, "rumen") or ctx.layers == nil then return nil end
+	local r = ctx.layers.rumen[cwd]
+	if r == nil or (r.o == 0 and (r.pr or 0) == 0 and (r.is or 0) == 0) then return nil end
+	return r
+end
+
+local function rumen_line(r: C.LayerRumen): any
+	local bits: { any } = {}
+	if r.p0 > 0 then table.insert(bits, bit("is-p0", "P0 " .. tostring(r.p0), "p0")) end
+	if r.p1 > 0 then table.insert(bits, bit("is-p1", "P1 " .. tostring(r.p1), "p1")) end
+	table.insert(bits, bit("is-open", tostring(r.o) .. " open", "o"))
+	if (r.pr or 0) > 0 then table.insert(bits, bit("is-pr", tostring(r.pr) .. (if r.pr == 1 then " PR" else " PRs"), "pr")) end
+	if (r.is or 0) > 0 then table.insert(bits, bit("is-issue", tostring(r.is) .. (if r.is == 1 then " issue" else " issues"), "is")) end
+	return U.el("div", {
+		class = "ar-player is-rumen", key = "rumen",
+		title = string.format("%d open %s · %d opened this week · %d open %s · %d open %s",
+			r.o, if r.o == 1 then "bead" else "beads", r.n7,
+			r.pr or 0, if r.pr == 1 then "PR" else "PRs",
+			r.is or 0, if r.is == 1 then "issue" else "issues"),
+	}, {
+		U.el("span", { class = "ar-picon" }, { U.icon("list-checks") }),
+		U.div("ar-lbits", bits, "bits"),
+	})
+end
 
 -- The past sessions a card shows: its directory's, newest first; none for the
 -- unknown project.
@@ -159,6 +213,7 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 		return h
 	end
 	local cwd = box.project.cwd
+	if rumen_of(cwd, ctx) ~= nil then h += HEIGHT.line end
 	if cwd ~= nil and ctx.ui.starts ~= nil and ctx.ui.starts[cwd] ~= nil then
 		h += HEIGHT.new
 	end
@@ -172,10 +227,10 @@ end
 -- The boxes with their lines, in reading order. Lines follow the lane order of
 -- the agents view (needs in queue order, working, idle, fleet), so one
 -- project's agents read the same in both views.
-local function layout(ctx: C.ViewCtx): { Box }
+local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 	local list = ctx.list
 	if list == nil then
-		return {}
+		return {}, table.create(Projects.COLUMNS, 0)
 	end
 	local rank: { [C.Agent]: number } = {}
 	local n = 0
@@ -206,7 +261,49 @@ local function layout(ctx: C.ViewCtx): { Box }
 		box.col = col
 		heights[col] += height_of(box, ctx)
 	end
-	return boxes
+	return boxes, heights
+end
+
+type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
+
+-- Encode the folder, not its array position: refreshing or expanding the
+-- list must not give an existing editor another repo's identity.
+local function repo_key(cwd: string): string
+	return "g" .. (string.gsub(cwd, ".", function(char: string): string
+		return string.format("%02x", string.byte(char))
+	end))
+end
+
+local function repos_of(ctx: C.ViewCtx, boxes: { Box }, heights: { number }): RepoCard?
+	if ctx.list == nil or not layer_on(ctx, "repos") or ctx.layers == nil or Search.active(ctx.ui) then return nil end
+	local shown: { [string]: boolean } = {}
+	for _, box in boxes do
+		if box.project.cwd ~= nil then shown[box.project.cwd] = true end
+	end
+	local repos: { C.LayerRepo } = {}
+	local hidden = 0
+	local height = HEIGHT.head + HEIGHT.gap
+	for _, repo in ctx.layers.repos do
+		if shown[repo.c] then continue end
+		local recent = repo.t >= ctx.now - Layers.RECENT_S
+		if not recent then hidden += 1 end
+		if recent or ctx.ui.repos_all then
+			table.insert(repos, repo)
+			height += HEIGHT.line
+			if ctx.ui.starts ~= nil and ctx.ui.starts[repo.c] ~= nil then height += HEIGHT.new end
+			for _, starting in ctx.ui.starting or {} do
+				if starting.cwd == repo.c then height += HEIGHT.line end
+			end
+		end
+	end
+	if #repos == 0 and hidden == 0 then return nil end
+	if hidden > 0 then height += HEIGHT.line end
+	local col = 1
+	for k = 2, Projects.COLUMNS do
+		if heights[k] < heights[col] then col = k end
+	end
+	heights[col] += height
+	return { repos = repos, hidden = hidden, col = col, height = height }
 end
 
 -- Header --------------------------------------------------------------------------
@@ -337,6 +434,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		table.insert(children, mark)
 	end
 	table.insert(children, U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name"))
+	local git = header_facts(project.cwd, project.working, ctx)
+	if git ~= nil then table.insert(children, git) end
 	if fold then
 		local summary = fold_summary(box)
 		if summary ~= nil then
@@ -361,7 +460,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		)
 	end
 	return U.el("div", {
-		class = "ar-phead",
+		class = "ar-phead" .. (if git ~= nil then " has-git" else ""),
 		key = "head",
 		title = if fold then "expand the card" else "collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
@@ -564,6 +663,8 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- Pending agents stay directly below the header. The persistent plus
 	-- editor follows them, even while its closed overlay has no layout height.
 	if not folded(project, ctx) then
+		local rumen = rumen_of(project.cwd, ctx)
+		if rumen ~= nil then table.insert(children, rumen_line(rumen)) end
 		for n, starting in starting_of(project, ctx) do
 			table.insert(children, pending_line(first_line(starting.text), "starting", "s" .. tostring(n)))
 		end
@@ -600,6 +701,44 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	return U.el("div", { class = class, key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
 end
 
+local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
+	local lines: { any } = {
+		U.div("ar-phead is-static", {
+			U.el("span", { class = "ar-ptile is-repos" }, { U.icon("folder") }),
+			U.text("ar-pname", "repos", "name"),
+		}, "head"),
+	}
+	for _, repo in extra.repos do
+		local start = if ctx.ui.starts ~= nil then ctx.ui.starts[repo.c] else nil
+		local kids: { any } = {
+			U.text("ar-ptile", string.match(repo.n, "%w") or string.sub(repo.n, 1, 1), "tile"),
+			U.text("ar-pname", repo.n, "name"),
+		}
+		local git = header_facts(repo.c, 0, ctx)
+		if git ~= nil then table.insert(kids, git) end
+		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Layers.ago(repo.t, ctx.now) else "", "age"))
+		if start == nil then
+			table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
+		end
+		local wrap: { any } = { U.div("ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""), kids, "row") }
+		for _, starting in ctx.ui.starting or {} do
+			if starting.cwd == repo.c then
+				table.insert(wrap, pending_line(first_line(starting.text), "starting", "s" .. starting.id))
+			end
+		end
+		table.insert(wrap, new_line(repo.c, start, ctx, start == nil))
+		table.insert(lines, U.div("ar-rline is-c" .. tostring(Model.color(repo.n)), wrap, repo_key(repo.c)))
+	end
+	if extra.hidden > 0 then
+		table.insert(lines, U.el("button", {
+			key = "more", class = "ar-prow ar-repos-more",
+			text = if ctx.ui.repos_all then "fewer" else tostring(extra.hidden) .. " more",
+			actions = { click = "repos-more" },
+		}))
+	end
+	return U.div("ar-pbox is-repos", lines, "repos")
+end
+
 -- The view ---------------------------------------------------------------------------
 
 -- The plan 3.8 states: no model yet, and no agent and no session project at all.
@@ -616,11 +755,12 @@ end
 -- `main.app.body`.
 function Projects.render(ctx: C.ViewCtx): any
 	local list = ctx.list
-	if list == nil or (#list.agents == 0 and #(list.places or {}) == 0) then
+	local boxes, heights = layout(ctx)
+	local repos = repos_of(ctx, boxes, heights)
+	if list == nil or (#boxes == 0 and repos == nil and not Search.active(ctx.ui)) then
 		return U.div("ar-projects", { empty_state(list) }, "projects")
 	end
-	local boxes = layout(ctx)
-	if #boxes == 0 then
+	if #boxes == 0 and repos == nil then
 		return U.div("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "the filter hides projects", "title") }, "empty") }, "projects")
 	end
 	local columns: { { any } } = {}
@@ -630,6 +770,7 @@ function Projects.render(ctx: C.ViewCtx): any
 	for _, box in boxes do
 		table.insert(columns[box.col], box_node(box, ctx))
 	end
+	if repos ~= nil then table.insert(columns[repos.col], repos_card(repos, ctx)) end
 	local children: { any } = {}
 	for k, cards in columns do
 		table.insert(children, U.div("ar-pcol", cards, "c" .. tostring(k)))
@@ -646,7 +787,8 @@ export type Entry = { pane: number?, file: string?, path: string, box: number }
 -- card has none.
 function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
-	for _, box in layout(ctx) do
+	local boxes = layout(ctx)
+	for _, box in boxes do
 		if folded(box.project, ctx) then
 			continue
 		end
@@ -665,10 +807,36 @@ end
 -- The node path of project card `index`'s new-agent line (its `editor` and
 -- `send` are children), in the card's column.
 function Projects.new_line_path(ctx: C.ViewCtx, index: number): string?
-	for _, box in layout(ctx) do
+	local boxes = layout(ctx)
+	for _, box in boxes do
 		if box.index == index then
 			return C.path_new_line(box.col, index)
 		end
+	end
+	return nil
+end
+
+-- Closed overlays resolve too: the phone focuses the editor before the
+-- roster creates its draft. Both helpers use the rendered placement.
+function Projects.repo_line_path(ctx: C.ViewCtx, cwd: string): string?
+	local boxes, heights = layout(ctx)
+	local repos = repos_of(ctx, boxes, heights)
+	if repos == nil then return nil end
+	for _, repo in repos.repos do
+		if repo.c == cwd then
+			return "main.app.body.projects.c" .. tostring(repos.col) .. ".repos." .. repo_key(cwd) .. ".new"
+		end
+	end
+	return nil
+end
+
+function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
+	local boxes, heights = layout(ctx)
+	local repos = repos_of(ctx, boxes, heights)
+	if repos == nil then return nil end
+	local prefix = "main.app.body.projects.c" .. tostring(repos.col) .. ".repos."
+	for _, repo in repos.repos do
+		if id == prefix .. repo_key(repo.c) .. ".new.editor" then return repo.c end
 	end
 	return nil
 end

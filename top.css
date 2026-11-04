@@ -364,3 +364,49 @@
 		display: none;
 	}
 }
+
+/* Project layers sit after the view tabs, with their own row on a phone. */
+.ar-layers {
+	display: flex;
+	flex: 0 1 auto;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	overflow-x: auto;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 11px;
+	box-sizing: border-box;
+	border-radius: 14px;
+	border: 1px solid var(--ar-line2);
+	color: var(--ar-fg2);
+	font-size: 12px;
+	white-space: nowrap;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip:hover {
+	background: var(--ar-card);
+	color: var(--ar-fg);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip.is-on {
+	background: rgb(from var(--ar-accent) r g b / 14%);
+	border-color: rgb(from var(--ar-accent) r g b / 45%);
+	color: var(--ar-fg);
+}
+.ar-lchip .sf-icon { width: 13px; height: 13px; }
+@media (max-width: 640px) {
+	.ar-layers { order: 3; flex: 0 0 100%; min-height: 32px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip { height: 32px; }
+}
+@media (max-height: 500px) {
+	.ar-layers { order: 0; flex: 0 1 auto; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip { height: 32px; }
+}
+@media (max-width: 520px) and (max-height: 500px) {
+	.ar-layers { order: 3; flex: 0 0 100%; }
+}

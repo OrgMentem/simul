@@ -55,6 +55,27 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 	}, kids)
 end
 
+local LAYERS = {
+	{ "git", "branch", "branch, changed files, commits to push" },
+	{ "rumen", "list-checks", "open beads, priorities, pull requests and issues" },
+	{ "repos", "folder", "repositories without a project card" },
+}
+
+-- Layers add project facts only; each roster remembers its own choices.
+function Top.layers(ctx: C.ViewCtx): any
+	local chips: { any } = {}
+	for _, spec in LAYERS do
+		local on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true
+		table.insert(chips, U.el("button", {
+			key = spec[1],
+			class = "ar-lchip" .. (if on then " is-on" else ""),
+			title = spec[3],
+			actions = { click = "layer=" .. spec[1] },
+		}, { U.icon(spec[2]), U.text("ar-lchip-t", spec[1]) }))
+	end
+	return U.div("ar-layers", chips, "layers")
+end
+
 -- The keyed search stays inside tabs in every layout; CSS moves the group,
 -- never its field, so a phone tap keeps its keyboard through the open.
 function Top.render(ctx: C.ViewCtx): any
@@ -63,15 +84,17 @@ function Top.render(ctx: C.ViewCtx): any
 		table.insert(views, view_tab(ctx, view.id, view.act))
 	end
 	local searching = ctx.ui.search_open == true
-	return U.div("ar-top" .. (if searching then " is-searching" else ""), {
-		U.div("ar-views", views, "views"),
-		Top.tabs(ctx),
-		U.div("ar-fill", {}, "fill"),
-		-- One right-hand group: Tern's flex ignores `margin-left: auto`.
-		U.div("ar-tr", {
-			U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "is-cfg"),
-		}, "tr"),
-	}, "top")
+	local children: { any } = { U.div("ar-views", views, "views") }
+	if ctx.ui.view == "projects" then
+		table.insert(children, Top.layers(ctx))
+	end
+	table.insert(children, Top.tabs(ctx))
+	table.insert(children, U.div("ar-fill", {}, "fill"))
+	-- One right-hand group: Tern's flex ignores `margin-left: auto`.
+	table.insert(children, U.div("ar-tr", {
+		U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "is-cfg"),
+	}, "tr"))
+	return U.div("ar-top" .. (if searching then " is-searching" else ""), children, "top")
 end
 
 local function need_words(needs: number): string

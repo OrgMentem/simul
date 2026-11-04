@@ -75,6 +75,16 @@ t key 1
 shot agents-wide-light
 t theme dark
 
+# --- Layer chips: git in the header, rumen a line under it, the repos card -----
+t key 2
+for chip in branch 'open beads' repositories; do t click "[title^='$chip']"; done
+shot projects-layers
+t size 390 844
+shot phone-projects-layers
+t size 1728 1050
+for chip in branch 'open beads' repositories; do t click "[title^='$chip']"; done
+t key 1
+
 # --- Search: the kept filter, phone field, and projects without lane pills ----
 t size 1280 860
 t key /

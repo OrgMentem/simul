@@ -26,6 +26,7 @@ local C = require("./lib/contracts")
 local Dock = require("./lib/v_dock")
 local Images = require("./lib/images")
 local Lanes = require("./lib/v_lanes")
+local Layers = require("./lib/layers")
 local Model = require("./lib/model")
 local Past = require("./lib/past")
 local Projects = require("./lib/v_projects")
@@ -106,6 +107,7 @@ type Roster = {
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
+	layers_rev: number, -- the Layers revision last rendered
 }
 
 local rosters: { [number]: Roster } = {}
@@ -225,6 +227,15 @@ local function restore(saved: any, ui: C.Ui)
 			end
 		end
 		ui.folded = set
+	end
+	if type(saved.layers) == "table" then
+		local on: { [string]: boolean } = {}
+		for _, name in saved.layers do
+			if name == "git" or name == "rumen" or name == "repos" then
+				on[name] = true
+			end
+		end
+		ui.layers = on
 	end
 end
 
@@ -395,6 +406,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		now = now,
 		detail = nil,
 		past = if filtered ~= nil then filtered.past else Past.view(now),
+		layers = Layers.view(),
 	}
 end
 
@@ -593,13 +605,12 @@ end
 -- button, as the reply field is (the phone's keyboard, text growing a line).
 local function reveal_new(roster: Roster, cwd: string)
 	local index = project_index(roster, cwd)
-	if index ~= nil then
-		local path = Projects.new_line_path(ctx_of(roster), index)
-		if path == nil then
-			return
-		end
-		queue_frame(roster, { path .. ".editor", path .. ".send" }, nil, "nearest")
+	local ctx = ctx_of(roster)
+	local path = if index ~= nil then Projects.new_line_path(ctx, index) else Projects.repo_line_path(ctx, cwd)
+	if path == nil then
+		return
 	end
+	queue_frame(roster, { path .. ".editor", path .. ".send" }, nil, "nearest")
 end
 
 -- Keeps a reply in view: the field, then its send button (drawn while the
@@ -914,6 +925,17 @@ local function project_dirs(list: C.List, now: number): { string }
 	return out
 end
 
+-- The host polls only the layers and project folders an open roster needs.
+local function want_layers(roster: Roster)
+	local on: { [string]: boolean } = roster.ui.layers or {}
+	local list = roster.list
+	Layers.want(roster.pane, {
+		git = on.git == true,
+		rumen = on.rumen == true,
+		repos = on.repos == true,
+	}, if list ~= nil then project_dirs(list, os.time()) else {})
+end
+
 -- A session being resumed gives way to its agent's own line once the list
 -- holds its pane; the claim then keeps the session off the card's last line
 -- until the host's look sees it run. A session with no agent after
@@ -1023,6 +1045,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	advance_starting(roster, now)
 	advance_resumes(roster, now)
 	Past.want(roster.pane, project_dirs(list, now))
+	want_layers(roster)
 	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
 		queue_frame(roster, reveal_paths(roster), nil)
 	end
@@ -1515,6 +1538,11 @@ local function look(roster: Roster): boolean
 		repair_projects(roster)
 		due = true
 	end
+	local layers_rev = Layers.rev()
+	if layers_rev ~= roster.layers_rev then
+		roster.layers_rev = layers_rev
+		due = true
+	end
 	if roster.out_dirty then
 		flush_outbox(roster)
 	end
@@ -1545,6 +1573,7 @@ local function publish_blocks()
 		else
 			rosters[pane] = nil
 			Past.want(pane, nil)
+			Layers.want(pane, nil)
 		end
 	end
 	table.sort(ordered, function(a: Roster, b: Roster): boolean
@@ -2665,6 +2694,15 @@ local function start_here(roster: Roster, cwd: string?)
 	end
 	local index = project_index(roster, cwd)
 	if index == nil then
+		local path = Projects.repo_line_path(ctx_of(roster), cwd)
+		if path == nil then
+			return
+		end
+		if ui.starts[cwd] == nil then
+			ui.starts[cwd] = new_start(cwd, "")
+		end
+		ui.editing, ui.editing_new = nil, cwd
+		queue_frame(roster, { path .. ".editor" }, path .. ".editor", "start")
 		return
 	end
 	local project = Model.projects(roster.list :: C.List, os.time())[index]
@@ -3184,6 +3222,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "fold" then
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
+	elseif act == "layer" then
+		if value == "git" or value == "rumen" or value == "repos" then
+			local on = ui.layers or {}
+			ui.layers = on
+			on[value] = if on[value] then nil else true
+			want_layers(roster)
+		end
+	elseif act == "repos-more" then
+		ui.repos_all = not ui.repos_all
 	elseif act == "send-new" then
 		if value ~= nil then
 			send_new(roster, value)
@@ -3297,6 +3344,13 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
+	local cwd = Projects.repo_cwd_of_path(ctx_of(roster), id)
+	if cwd ~= nil then
+		if ui.editing_new ~= cwd then
+			start_here(roster, cwd)
+		end
+		return
+	end
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
 	-- `ask`; Model.editor_suffix).
 	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.ask%.(%w+)%.editor$")
@@ -3368,6 +3422,12 @@ local function dump(roster: Roster): any
 	for i = 1, math.min(#names, C.LIMIT.folded) do
 		table.insert(folded, names[i])
 	end
+	local layers = tern.json.array()
+	for _, name in Layers.NAMES do
+		if ui.layers ~= nil and ui.layers[name] then
+			table.insert(layers, name)
+		end
+	end
 	return {
 		view = ui.view,
 		lane = ui.lane,
@@ -3375,6 +3435,7 @@ local function dump(roster: Roster): any
 		counter = ui.counter,
 		drafts = drafts,
 		folded = folded,
+		layers = layers,
 	}
 end
 
@@ -3423,6 +3484,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		starting = {},
 		older = {},
 		folded = {},
+		layers = {},
 		resumes = {},
 		notice = nil,
 		gen = new_gen(),
@@ -3458,6 +3520,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		pastes = 0,
 		full_since = nil,
 		past_rev = -1,
+		layers_rev = -1,
 	}
 end
 

@@ -486,3 +486,96 @@
 		height: 32px;
 	}
 }
+
+/* Layer facts keep counts whole; only the branch gives way first. */
+.ar-phead.has-git .ar-pname,
+.ar-prepo.has-git .ar-pname {
+	flex: none;
+	max-width: 60%;
+}
+.ar-pfacts {
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	font-size: 11.5px;
+}
+.ar-lb {
+	flex: none;
+	white-space: nowrap;
+	color: var(--ar-fg2);
+}
+.ar-lb.is-branch {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 160px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-family: var(--mono);
+	font-size: 12px;
+	color: var(--ar-fg);
+}
+.ar-lb.is-dirty,
+.ar-lb.is-open { color: var(--ar-fg); }
+.ar-lb.is-warn { color: var(--ar-warn-t); }
+.ar-lb.is-push,
+.ar-lb.is-pr { color: var(--ar-info-t); }
+.ar-lb.is-p0 { color: var(--ar-bad-t); font-weight: 600; }
+.ar-lbits {
+	display: flex;
+	flex: 1 1 0;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+}
+.ar-player {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	min-height: 28px;
+	box-sizing: border-box;
+	padding: 3px 10px;
+	border-top: 1px solid var(--ar-line);
+	font-size: 11.5px;
+	background: color-mix(in srgb, var(--ar-fg) 3%, transparent);
+}
+.ar-phead.is-static:hover { background: var(--ar-head); }
+.ar-pbox.is-repos { order: 9999; }
+.ar-ptile.is-repos { color: var(--ar-fg2); }
+.ar-rline {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	min-width: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo {
+	padding-right: 8px;
+	font-size: 12.5px;
+}
+.ar-prepo .ar-ptile { width: 18px; height: 18px; }
+.ar-prepo .ar-pname { color: var(--ar-fg2); }
+.ar-rline > .ar-pnew.is-closed {
+	top: 0;
+	right: 8px;
+	width: 28px;
+	height: 28px;
+	min-height: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-repos-more {
+	justify-content: center;
+	color: var(--ar-fg2);
+}
+@media (max-width: 520px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
+	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
+}
+@media (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
+	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
+}

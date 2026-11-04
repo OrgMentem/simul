@@ -567,6 +567,11 @@ export type Ui = {
 	-- The projects whose cards are folded to their header (a tap on it), by
 	-- project name ("" for the unknown project). Saved.
 	folded: { [string]: boolean }?,
+	-- The projects view's layer chips that are on (git, rumen, repos). Saved.
+	layers: { [string]: boolean }?,
+	-- Whether the repos card shows its repos with no commit in
+	-- Layers.RECENT_S too (its `N more` line). Not saved.
+	repos_all: boolean?,
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
 	editing_new: string?, -- the directory whose new-agent line has the focus
@@ -714,6 +719,24 @@ export type Detail = {
 	tools: { Tool }?,
 }
 
+-- Layers: what the projects view's layer chips add (lib/layers.luau holds
+-- them; tools/layers.sh reads them). `git` and `rumen` are by folder.
+-- LayerGit: `b` the branch (a short commit id when detached), `def` whether
+-- it is the repo's default branch, `d` changed paths (untracked too), `a`
+-- commits not yet pushed to the upstream (0 without one), `t` the last
+-- commit's epoch second (0 with no commit). No behind count: the collector
+-- never fetches, so one would be as old as the last fetch.
+-- LayerRumen: open beads `o`, open P0 and P1 beads, `n7` opened in the last
+-- 7 days, open PRs `pr` and issues `is` of a forge project (nil: no forge).
+-- LayerRepo: a git repo one level under a root, its name `n`, folder `c`
+-- and last commit `t`; newest first.
+export type LayerName = "git" | "rumen" | "repos"
+export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
+export type LayerRumen = { o: number, p0: number, p1: number, n7: number, pr: number?, is: number? }
+export type LayerRepo = { n: string, c: string, t: number }
+export type Layers = { git: { [string]: LayerGit }, rumen: { [string]: LayerRumen }, repos: { LayerRepo } }
+export type LayersOn = { git: boolean, rumen: boolean, repos: boolean }
+
 -- The context every view module receives.
 -- `logos`: the projects' logo PNGs as image blob ids by project name, made by
 -- the roster (BlockCx:blob) from Settings.logos for the projects view.
@@ -721,6 +744,7 @@ export type Detail = {
 -- ones being resumed (lib/past.luau `Past.view`).
 -- `images`: image blob ids (and a PNG's size) by file path, for the images
 -- the text fields hold (lib/images.luau), made by the roster (BlockCx:blob).
+-- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
 export type ViewCtx = {
 	list: List?,
 	visible: List?, -- one derived list for filtered lanes and their counts
@@ -732,6 +756,7 @@ export type ViewCtx = {
 	logos: { [string]: string }?,
 	past: { [string]: { PastSession } }?,
 	images: { [string]: { blob: string, size: string? } }?,
+	layers: Layers?,
 }
 
 -- Node paths ------------------------------------------------------------------

@@ -850,6 +850,86 @@ do
 	check("quick replies: both fields exist before editing", Fake.by_key(Fake.by_key(row, "label"), "editor") ~= nil and Fake.by_key(Fake.by_key(row, "prompt"), "editor") ~= nil and Fake.act(row) == nil)
 end
 
+-- Project layers are optional facts, not replacement project cards.
+do
+	local Layers = require("../lib/layers")
+	local ctx = ctx_of(list_of({ agent(1, "idle", "alpha") }))
+	local git: C.LayerGit = { b = "main", def = true, d = 0, a = 0, t = NOW - 3600 }
+	local rumen: C.LayerRumen = { o = 7, p0 = 1, p1 = 2, n7 = 3, pr = 4, is = 5 }
+	ctx.layers = { git = { ["/work/alpha"] = git }, rumen = { ["/work/alpha"] = rumen }, repos = {} }
+	ctx.ui.layers = { git = true, rumen = true, repos = true }
+	local function head(): Fake.Node
+		local root = tree(ctx)
+		return Fake.path(root, box_path(root, 1) .. ".head") :: Fake.Node
+	end
+	check("layers: a clean default branch renders no git node", Fake.by_key(head(), "git") == nil)
+	git.d = 2
+	local facts = Fake.by_key(head(), "git") :: Fake.Node
+	check("layers: the default branch stays hidden with changed files", Fake.by_key(facts, "br") == nil)
+	check("layers: abandoned changes use the warning colour", Fake.by_key(facts, "d").p.text == "●2" and Fake.has_class(Fake.by_key(facts, "d"), "is-warn"))
+	check("layers: zero commits to push has no arrow", Fake.by_key(facts, "a") == nil)
+	git.def, git.b, git.a = false, "feature/long-name", 3
+	facts = Fake.by_key(head(), "git") :: Fake.Node
+	check("layers: another branch and commits to push show", Fake.by_key(facts, "br").p.text == git.b and Fake.by_key(facts, "a").p.text == "↑3")
+	check("layers: the tooltip includes the last commit", string.find(facts.p.title, "last commit 1h ago", 1, true) ~= nil)
+	check("layers: no behind arrow renders", string.find(Fake.text(tree(ctx)), "↓", 1, true) == nil)
+	ctx.list = list_of({ agent(1, "working", "alpha") })
+	check("layers: changed files use normal colour while an agent works", not Fake.has_class(Fake.by_key(Fake.by_key(head(), "git"), "d"), "is-warn"))
+	local line = Fake.by_key(tree(ctx), "rumen") :: Fake.Node
+	local bits = Fake.by_key(line, "bits") :: Fake.Node
+	local labels: { string } = {}
+	for _, child in bits.c do table.insert(labels, child.p.text) end
+	check("layers: rumen order is priority, open, PRs, issues", table.concat(labels, "|") == "P0 1|P1 2|7 open|4 PRs|5 issues")
+	check("layers: this week appears only in the tooltip", string.find(line.p.title, "3 opened this week", 1, true) ~= nil and string.find(Fake.text(line), "week", 1, true) == nil)
+	for _, n in { 1, 2 } do
+		rumen.o, rumen.pr, rumen.is = n, n, n
+		local counted = Fake.by_key(tree(ctx), "rumen") :: Fake.Node
+		local pr = tostring(n) .. (if n == 1 then " PR" else " PRs")
+		local issue = tostring(n) .. (if n == 1 then " issue" else " issues")
+		check("layers: rumen plurals for " .. tostring(n),
+			Fake.by_key(counted, "pr").p.text == pr and Fake.by_key(counted, "is").p.text == issue)
+		check("layers: rumen tooltip plurals for " .. tostring(n),
+			counted.p.title == string.format("%d open %s · 3 opened this week · %d open %s · %d open %s",
+				n, if n == 1 then "bead" else "beads",
+				n, if n == 1 then "PR" else "PRs", n, if n == 1 then "issue" else "issues"))
+	end
+	ctx.ui.folded = { alpha = true }
+	check("layers: folded cards keep git and hide rumen", Fake.by_key(head(), "git") ~= nil and Fake.by_key(tree(ctx), "rumen") == nil)
+	ctx.ui.folded = nil
+	ctx.layers.rumen = {}
+	check("layers: no rumen facts means no line", Fake.by_key(tree(ctx), "rumen") == nil)
+	ctx.layers.rumen["/work/alpha"] = { o = 0, p0 = 0, p1 = 0, n7 = 9, pr = 0, is = 0 }
+	check("layers: zero open facts mean no line", Fake.by_key(tree(ctx), "rumen") == nil)
+	ctx.layers.repos = {
+		{ n = "alpha", c = "/work/alpha", t = NOW },
+		{ n = "fresh", c = "/work/fresh", t = NOW - 60 },
+		{ n = "old", c = "/work/old", t = NOW - Layers.RECENT_S - 1 },
+	}
+	local repos = Fake.by_key(tree(ctx), "repos") :: Fake.Node
+	check("repos: card folders stay out", Projects.repo_line_path(ctx, "/work/alpha") == nil)
+	check("repos: old repos hide behind the count", Fake.by_key(repos, "more").p.text == "1 more" and Projects.repo_line_path(ctx, "/work/old") == nil)
+	local path = Projects.repo_line_path(ctx, "/work/fresh") :: string
+	check("repos: the closed plus is already an editor", Fake.path(tree(ctx), path .. ".editor") ~= nil and Projects.repo_cwd_of_path(ctx, path .. ".editor") == "/work/fresh")
+	ctx.ui.starts["/work/fresh"] = {
+		cwd = "/work/fresh",
+		draft = { pane = 0, identity = { pane = 0, cwd = "/work/fresh", state = "idle", since = 0 }, buf = { text = "go", cursor = 2 }, state = "draft", at = NOW },
+	}
+	ctx.ui.editing_new = "/work/fresh"
+	check("repos: the opened editor keeps its path and round trips", Projects.repo_line_path(ctx, "/work/fresh") == path and Projects.repo_cwd_of_path(ctx, path .. ".editor") == "/work/fresh" and Fake.path(tree(ctx), path .. ".editor").p.text == "go")
+	check("repos: the shared editor sends to the repo folder", Fake.act(Fake.path(tree(ctx), path .. ".send")) == "send-new=/work/fresh")
+	ctx.ui.repos_all = true
+	check("repos: expanding shows old repos and fewer", Projects.repo_line_path(ctx, "/work/old") ~= nil and Fake.by_key(Fake.by_key(tree(ctx), "repos"), "more").p.text == "fewer")
+	check("repos: expanding keeps existing repo keys", Projects.repo_line_path(ctx, "/work/fresh") == path)
+	ctx.ui.search = { text = "alpha", cursor = 5 }
+	check("repos: an active search hides the card and its paths", Fake.by_key(tree(ctx), "repos") == nil and Projects.repo_line_path(ctx, "/work/fresh") == nil and Projects.repo_cwd_of_path(ctx, path .. ".editor") == nil)
+	ctx.ui.search = nil
+	ctx.ui.layers = {}
+	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "rumen") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+	ctx.ui.layers = { git = true, rumen = true, repos = true }
+	ctx.layers = nil
+	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "rumen") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

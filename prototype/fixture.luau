@@ -67,6 +67,9 @@ local LATEST = "0.70.0"
 local OLD = "0.69.0"
 local DEFAULT_DIR = "/tmp/agent-radar-fixture"
 local DELIVER_AFTER_S = 1.5
+-- A steer or follow-up to a working agent waits in its queue this long, as
+-- omp holds one until the running tool ends (`recall` can take it back).
+local HELD_S = 25
 -- A started agent (a new one, or a resumed session's) is listed this long
 -- after its start, as omp takes a moment to start, so a shot can catch its
 -- `starting` or `resuming` line.
@@ -1536,13 +1539,13 @@ local function change(pane: number, state: string, from: string?, result: string
 	put(K.mut, m)
 end
 
-local function delivered(): { { pane: number, text: string, at: number } }
+local function delivered(): { { pane: number, text: string, at: number, held: boolean? } }
 	local out: { { pane: number, text: string, at: number } } = {}
 	local raw = get(K.delivered)
 	if type(raw) == "table" then
 		for _, item in raw do
 			if type(item) == "table" and type(item.pane) == "number" and type(item.text) == "string" and type(item.at) == "number" then
-				table.insert(out, { pane = item.pane, text = item.text, at = item.at })
+				table.insert(out, { pane = item.pane, text = item.text, at = item.at, held = item.held })
 			end
 		end
 	end
@@ -1763,9 +1766,9 @@ end
 
 local verbs = {}
 
-local function deliver(pane: number, text: string, now: number)
+local function deliver(pane: number, text: string, now: number, held: boolean?)
 	local items = delivered()
-	table.insert(items, { pane = pane, text = text, at = now })
+	table.insert(items, { pane = pane, text = text, at = now, held = held })
 	while #items > MAX_DELIVERED do
 		table.remove(items, 1)
 	end
@@ -1829,14 +1832,47 @@ end
 -- omp's steer and follow-up, typed into the composer and sent with its ⏎ or
 -- ⌃Q: the fixture delivers them as `ask` does (its agents finish no turns of
 -- their own).
+-- A working agent holds it in its queue (HELD_S); a slash command runs at once
+-- and shows no message.
+local function queue_up(pane: number, text: string): (boolean, string?)
+	local now = os.time()
+	local view = if enabled then find(pane, now) else nil
+	if view == nil or view.state ~= "working" then
+		return verbs.ask(pane, text)
+	end
+	if string.match(text, "^%s*/%w") == nil then
+		deliver(pane, text, now, true)
+	end
+	return true, nil
+end
+
 function verbs.steer(pane: number, text: string): (boolean, string?)
 	record("steer", pane)
-	return verbs.ask(pane, text)
+	return queue_up(pane, text)
 end
 
 function verbs.follow_up(pane: number, text: string): (boolean, string?)
 	record("follow_up", pane)
-	return verbs.ask(pane, text)
+	return queue_up(pane, text)
+end
+
+-- omp's Edit: its newest queued message of the pane, still held, goes.
+function verbs.recall(pane: number, text: string): (boolean, string?)
+	record("recall", pane)
+	local items = delivered()
+	local now = os.time()
+	for i = #items, 1, -1 do
+		local item = items[i]
+		if item.pane == pane and item.held and now - item.at < HELD_S then
+			if item.text ~= text then
+				return false, "it is not omp's newest queued message"
+			end
+			table.remove(items, i)
+			put(K.delivered, items)
+			return true, nil
+		end
+	end
+	return false, "omp holds no queued message"
 end
 
 -- `cx.agents:transcript`: the user messages (and the last reply) of the pane,
@@ -1868,7 +1904,7 @@ function verbs.transcript(pane: number, opts: { last: number? }?): { Message }?
 	end
 	if outcome == "sent" or outcome == "unreadable" then
 		for _, item in items do
-			if item.pane == pane and os.time() - item.at >= DELIVER_AFTER_S then
+			if item.pane == pane and os.time() - item.at >= (if item.held then HELD_S else DELIVER_AFTER_S) then
 				table.insert(messages, { role = "user", text = item.text })
 			end
 		end

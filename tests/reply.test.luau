@@ -431,6 +431,63 @@ do
 	check("a sent reply empties the field and its images", draft.buf.text == "" and draft.buf.images == nil)
 end
 
+-- A steer or follow-up omp holds leaves the field for the pinned queue; the
+-- field takes the next one; the newest held comes back with its Edit.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5, "working"), 1000)
+	typed(draft, "use the cache")
+	local first = Reply.action(ui, draft, 3, 2000, nil, nil, "steer")
+	typed(draft, " now")
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2001, dispatch = { draft = first.id } })
+	check("queued: the send is pinned and the field keeps only what was typed after it", draft.flights ~= nil and #draft.flights == 1 and draft.flights[1].text == "use the cache" and draft.flights[1].mode == "steer" and Reply.text(draft) == "now" and draft.state == "draft" and draft.id == nil)
+	Reply.clear(draft)
+	typed(draft, "then rerun")
+	local second = Reply.action(ui, draft, 3, 2002, nil, nil, "follow_up")
+	check("queued: the field sends again while omp holds the first", second ~= nil and second.id ~= first.id)
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2003, dispatch = { draft = second.id } })
+	check("queued: an empty field after the second", Reply.text(draft) == "" and #draft.flights == 2 and Reply.owns(draft, first.id) and Reply.owns(draft, second.id))
+	check("queued: the newest held is the second", Reply.newest_held(draft).id == second.id)
+	local back = Reply.restore(Reply.dump(draft))
+	check("queued: a reload keeps the queue", back ~= nil and back.flights ~= nil and #back.flights == 2 and back.flights[2].mode == "follow_up")
+	Reply.on_ack(draft, { status = "done", gen = "g1", at = 2004, detail = "recalled", dispatch = { draft = second.id } })
+	check("queued: the window's close of a recalled send leaves it to the recall", #draft.flights == 2)
+	typed(draft, "typed")
+	check("take: the recalled text comes before the typed text", Reply.take(draft, second.id) and Reply.text(draft) == "then rerun\ntyped" and #draft.flights == 1 and draft.buf.cursor == 10)
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 2005, dispatch = { draft = first.id } })
+	check("sent: the transcript's receipt unpins it", draft.flights == nil and draft.last_sent == "use the cache")
+	-- One that did not go through stays, says why, and is not the newest held.
+	Reply.clear(draft)
+	typed(draft, "third")
+	local third = Reply.action(ui, draft, 3, 2006, nil, nil, "steer")
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2007, dispatch = { draft = third.id } })
+	Reply.on_ack(draft, { status = "not_delivered", gen = "g1", at = 2008, detail = "omp quit", dispatch = { draft = third.id } })
+	check("failed: a queued send that failed says why", draft.flights[1].state == "not_delivered" and draft.flights[1].detail == "not delivered: omp quit" and Reply.newest_held(draft) == nil)
+	Reply.drop(draft, third.id)
+	check("drop: the × takes it away", draft.flights == nil)
+	-- A plain send to an idle agent keeps its text in the field until it shows.
+	local idle = Reply.draft(ui, agent(6), 1000)
+	typed(idle, "hello")
+	local plain = Reply.action(ui, idle, 3, 2009)
+	Reply.on_ack(idle, { status = "queued", gen = "g1", at = 2010, dispatch = { draft = plain.id } })
+	check("plain: an idle agent's send is not pinned", idle.flights == nil and Reply.text(idle) == "hello" and idle.state == "queued")
+end
+
+-- A queued send's images come back with it, numbered after the field's own.
+do
+	local Images = require("../lib/images")
+	local I = Images.ICON
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5, "working"), 1000)
+	draft.buf.text, draft.buf.cursor, draft.buf.images = "see " .. I .. "#1", 6, { "/tmp/a.png" }
+	local sent = Reply.action(ui, draft, 3, 2000, nil, nil, "steer")
+	Reply.on_ack(draft, { status = "queued", gen = "g1", at = 2001, dispatch = { draft = sent.id } })
+	check("images: a pinned send keeps its images", draft.flights[1].images ~= nil and draft.flights[1].images[1] == "/tmp/a.png" and draft.buf.images == nil)
+	draft.buf.text, draft.buf.images = "and " .. I .. "#1", { "/tmp/b.png" }
+	Reply.take(draft, sent.id)
+	check("images: the tokens are numbered after the field's", Reply.text(draft) == "see " .. I .. "#2\nand " .. I .. "#1" and draft.buf.images[1] == "/tmp/b.png" and draft.buf.images[2] == "/tmp/a.png", Reply.text(draft))
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

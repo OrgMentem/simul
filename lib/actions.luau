@@ -38,6 +38,11 @@ export type Verbs = {
 	-- prompt for it that refuses every later `ask` (probed 2026-11-04).
 	steer: (cx: any, pane: number, text: string) -> (boolean, string?),
 	follow_up: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- omp's Edit on its queue (`queue.edit`, its ⌥↑), which gives back its
+	-- newest queued message, only when that message is `text` and the
+	-- composer is empty; the composer is then emptied again, so the text
+	-- leaves omp altogether.
+	recall: (cx: any, pane: number, text: string) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
@@ -796,6 +801,22 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return ack
 end
 
+-- Takes a queued send back out of a working omp (payload.text, as it was
+-- sent): only the agent the block saw, still working.
+local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local text = if record.payload ~= nil then record.payload.text else nil
+	if type(text) ~= "string" or record.pane == nil then
+		return make_ack(ctx, "failed", "no message named")
+	end
+	local agent = find_agent(ctx, record.pane)
+	local identity = record.identity
+	if agent == nil or identity == nil or agent.cwd ~= identity.cwd then
+		return make_ack(ctx, "refused", "the agent changed")
+	end
+	local worked, err = ctx.verbs.recall(cx, record.pane, text)
+	return verb_ack(ctx, worked, err)
+end
+
 local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local kind = record.act
 	local pane = record.pane
@@ -804,6 +825,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_send(cx, record, ctx)
 	elseif kind == "answer" then
 		return act_answer(cx, record, ctx)
+	elseif kind == "recall" then
+		return act_recall(cx, record, ctx)
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then
@@ -924,6 +947,18 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		memo[record.id] = ack
 		changed = true
 		count += 1
+		-- A recalled send left omp: its receipt stops (it never shows).
+		local recalled = if record.act == "recall" and ack.status == "done" and record.payload ~= nil then record.payload.draft else nil
+		local held = if type(recalled) == "string" then map[recalled] else nil
+		if held ~= nil and held.dispatch ~= nil then
+			local d = copy_dispatch(held.dispatch)
+			d.state = "done"
+			local closed: C.Ack = { status = "done", gen = ctx.gen, at = ctx.now, detail = "recalled", dispatch = d }
+			map[recalled :: string] = closed
+			if memo[recalled :: string] ~= nil then
+				memo[recalled :: string] = closed
+			end
+		end
 		local base, text = ack_sizes(ack)
 		bytes += base
 		if text > 0 then
@@ -942,6 +977,11 @@ local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mo
 		return ctx.verbs.steer(cx, pane, text)
 	end
 	return ctx.verbs.ask(cx, pane, text)
+end
+
+-- Whether a text is an omp slash command (`/name`, then a space or the end).
+function Actions.command(text: string): boolean
+	return string.match(text, "^%s*/[%w][%w%-_:]*%s") ~= nil or string.match(text, "^%s*/[%w][%w%-_:]*$") ~= nil
 end
 
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
@@ -979,7 +1019,13 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 			else
 				-- An agent that stopped working takes a plain prompt.
 				local ok, err = deliver(cx, ctx, d.pane, text, if now_state == "working" then d.mode else nil)
-				if ok then
+				if ok and Actions.command(text) then
+					-- A slash command (`/btw …`) runs in omp at once and never
+					-- shows as a message: its delivery is the receipt (user,
+					-- 2026-11-04: "the steering message remains in the compose,
+					-- even though /btw has popped in the agent pane").
+					state = "sent"
+				elseif ok then
 					state = "queued"
 				else
 					state, detail = "failed", err or "failed"

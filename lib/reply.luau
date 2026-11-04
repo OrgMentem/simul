@@ -209,14 +209,82 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	}
 end
 
+-- The queued send `id` of the draft (Draft.flights) and its index, or nil.
+local function flight_of(draft: C.Draft, id: string): (C.Flight?, number?)
+	for i, flight in draft.flights or {} do
+		if flight.id == id then
+			return flight, i
+		end
+	end
+	return nil, nil
+end
+
+-- Whether action `id` is the draft's send in flight or one of its queued sends.
+function Reply.owns(draft: C.Draft, id: string): boolean
+	return draft.id == id or flight_of(draft, id) ~= nil
+end
+
+-- The draft's send leaves the field for the pinned queue once omp holds it
+-- (a steer or follow-up to a working agent): the field empties, unless it
+-- was edited meanwhile, and takes the next text.
+local function pin(draft: C.Draft, status: C.Status)
+	local sent = draft.sent_text or draft.buf.text
+	local images: { string }? = nil
+	if draft.buf.text == sent then
+		images = draft.buf.images
+		TextEdit.set(draft.buf, "")
+		draft.buf.images = nil
+	elseif string.sub(draft.buf.text, 1, #sent) == sent then
+		-- Typed on after the send: only the new text stays.
+		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
+		TextEdit.set(draft.buf, rest)
+	end
+	local flights = draft.flights or {}
+	table.insert(flights, { id = draft.id :: string, text = sent, images = images, mode = draft.mode, state = status, at = draft.at })
+	draft.flights = flights
+	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
+end
+
+-- An ack for a queued send: its state, gone once the transcript shows it.
+local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ack: C.Ack)
+	local status = ack.status
+	if status == "done" and ack.detail == "recalled" then
+		-- The recall's own ack brings the text back (Reply.take).
+		return
+	elseif IN_FLIGHT[status] then
+		flight.state, flight.detail = status, nil
+	elseif status == "sent" or status == "done" then
+		table.remove(draft.flights :: { C.Flight }, index)
+		draft.last_sent = flight.text
+	elseif status == "not_delivered" then
+		flight.state = status
+		flight.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
+	elseif KEPT[status] then
+		flight.state = status
+		flight.detail = if status == "failed" and ack.detail then ack.detail else KEPT[status]
+	end
+	if draft.flights ~= nil and #draft.flights == 0 then
+		draft.flights = nil
+	end
+end
+
 -- Applies an ack to its draft: sending, queued, confirming, sent (the draft
 -- clears), not_sent, not_delivered, unconfirmed (the text stays; no retry).
--- An ack whose dispatch names another draft id changes nothing.
+-- A steer or follow-up that omp holds (queued, confirming) leaves the field
+-- for the pinned queue. An ack for another id changes nothing.
 function Reply.on_ack(draft: C.Draft, ack: C.Ack)
-	if draft.id == nil then return end
-	if ack.dispatch and ack.dispatch.draft ~= draft.id then return end
+	local id = if ack.dispatch then ack.dispatch.draft else draft.id
+	if id == nil then return end
+	local flight, index = flight_of(draft, id)
+	if flight ~= nil then
+		on_flight_ack(draft, flight, index :: number, ack)
+		return
+	end
+	if draft.id == nil or id ~= draft.id then return end
 	local status = ack.status
-	if IN_FLIGHT[status] then
+	if (status == "queued" or status == "confirming") and draft.mode ~= nil and draft.mode ~= "interrupt" then
+		pin(draft, status)
+	elseif IN_FLIGHT[status] then
 		draft.state, draft.detail = status, nil
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
@@ -232,6 +300,69 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	elseif KEPT[status] then
 		draft.state = status
 		draft.detail = if status == "failed" and ack.detail then ack.detail else KEPT[status]
+	end
+end
+
+-- Whether the draft's own send is on its way (it neither sends again nor
+-- takes a new send).
+function Reply.in_flight(draft: C.Draft): boolean
+	return IN_FLIGHT[draft.state] == true
+end
+
+-- Whether omp still holds a queued send (it may yet arrive).
+function Reply.held(flight: C.Flight): boolean
+	return IN_FLIGHT[flight.state] == true
+end
+
+-- The newest send omp still holds: the one its Edit takes back (omp's queue
+-- gives back its last message first). Nil when there is none.
+function Reply.newest_held(draft: C.Draft): C.Flight?
+	local flights = draft.flights
+	local last = if flights ~= nil then flights[#flights] else nil
+	if last ~= nil and IN_FLIGHT[last.state] then
+		return last
+	end
+	return nil
+end
+
+-- Takes queued send `id` out of the queue and back into the field, before
+-- any text there (as omp's own Edit does); its images come along, their
+-- tokens numbered after the field's own. Returns whether it was there.
+function Reply.take(draft: C.Draft, id: string): boolean
+	local flight, index = flight_of(draft, id)
+	if flight == nil then return false end
+	table.remove(draft.flights :: { C.Flight }, index :: number)
+	if #(draft.flights :: { C.Flight }) == 0 then
+		draft.flights = nil
+	end
+	local own = draft.buf.images or {}
+	local text = flight.text
+	local images: { string } = table.clone(own)
+	if flight.images ~= nil and #own > 0 then
+		text = string.gsub(text, Images.ICON .. "#(%d+)", function(n: string): string
+			return Images.ICON .. "#" .. tostring((tonumber(n) :: number) + #own)
+		end)
+	end
+	for _, path in flight.images or {} do
+		table.insert(images, path)
+	end
+	local rest = draft.buf.text
+	local joined = if blank(rest) then text else text .. "\n" .. rest
+	TextEdit.set(draft.buf, joined)
+	draft.buf.cursor = utf8.len(text) or #text
+	draft.buf.images = if #images > 0 then images else nil
+	touched(draft)
+	return true
+end
+
+-- Drops queued send `id` (the × of one that did not go through).
+function Reply.drop(draft: C.Draft, id: string)
+	local _, index = flight_of(draft, id)
+	if index ~= nil then
+		table.remove(draft.flights :: { C.Flight }, index)
+		if #(draft.flights :: { C.Flight }) == 0 then
+			draft.flights = nil
+		end
 	end
 end
 
@@ -258,6 +389,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		dropped = draft.dropped,
 		mode = draft.mode,
 		stopping = draft.stopping,
+		flights = draft.flights,
 		at = draft.at,
 	}
 end
@@ -269,6 +401,26 @@ local function read_images(raw: any): { string }?
 	for i, path in raw do
 		if type(i) ~= "number" or type(path) ~= "string" then return nil end
 		out[i] = path
+	end
+	return if #out > 0 then out else nil
+end
+
+-- The queued sends of a saved draft, or nil.
+local function read_flights(raw: any): { C.Flight }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.Flight } = {}
+	for _, f in raw do
+		if type(f) == "table" and type(f.id) == "string" and type(f.text) == "string" and type(f.state) == "string" and STATES[f.state] and f.state ~= "draft" then
+			table.insert(out, {
+				id = f.id,
+				text = f.text,
+				images = read_images(f.images),
+				mode = if type(f.mode) == "string" and MODES[f.mode] then f.mode else nil,
+				state = f.state,
+				detail = if type(f.detail) == "string" then f.detail else nil,
+				at = if type(f.at) == "number" then f.at else 0,
+			} :: any)
+		end
 	end
 	return if #out > 0 then out else nil
 end
@@ -300,6 +452,7 @@ function Reply.restore(raw: any): C.Draft?
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
+		flights = read_flights(raw.flights),
 	} :: any
 	return restored
 end

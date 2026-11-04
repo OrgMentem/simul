@@ -530,7 +530,7 @@
 	align-items: center;
 	gap: 6px 0;
 }
-.ar-reply:not(.ar-ask-field) > :not(.sf-editor):not(.ar-reply-clear):not(.ar-reply-send) {
+.ar-reply:not(.ar-ask-field) > :not(.sf-editor):not(.ar-reply-clear):not(.ar-reply-send):not(.ar-queue) {
 	flex: 0 0 100%;
 	order: 2;
 }
@@ -612,6 +612,63 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
 	padding-right: 36px;
 }
+/* The sends omp holds, pinned over the field (lib/v_card.luau `queue_rows`):
+   one line each, the newest with its pencil. */
+.ar-reply:not(.ar-ask-field) > .ar-queue {
+	flex: 0 0 100%;
+	order: -2;
+}
+.ar-queue {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	margin-bottom: 4px;
+}
+.ar-qitem {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	min-height: 28px;
+	padding: 0 4px 0 10px;
+	border-radius: 6px;
+	background: var(--ar-card2);
+	color: var(--ar-fg2);
+	font-size: 12.5px;
+}
+.ar-qitem > .sf-icon {
+	flex: none;
+	width: 13px;
+	height: 13px;
+	color: var(--ar-fg3);
+}
+.ar-qtext {
+	flex: 1 1 0;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-qwait {
+	flex: none;
+	color: var(--ar-fg3);
+	font-size: 11.5px;
+}
+.ar-qwait.is-bad {
+	color: var(--ar-bad-t);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn {
+	flex: none;
+	width: 26px;
+	height: 26px;
+	color: var(--ar-fg3);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn:hover {
+	background: var(--ar-hover);
+	color: var(--ar-fg);
+}
+
 /* omp's guess at the reply (its composer's prediction) until you edit it:
    italic and muted in a dashed field, so it reads as offered, not typed
    (user, 2026-11-04: "styled differently"). It still sends as it is. */
@@ -1153,6 +1210,14 @@
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 		padding-top: 9px;
 		padding-bottom: 9px;
+	}
+	.ar-qitem {
+		min-height: 36px;
+		font-size: 13px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn {
+		width: 34px;
+		height: 34px;
 	}
 	/* 34 px touch targets inside the 40 px one-line field. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {

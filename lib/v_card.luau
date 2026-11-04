@@ -648,6 +648,46 @@ local function mode_row(agent: C.Agent): any
 	return U.div("ar-modes", kids, "modes")
 end
 
+-- The sends omp holds in its queue, pinned over the field, oldest first,
+-- each with how the agent takes it (user, 2026-11-04: "queued messages should
+-- be pinned at the top of the composer, but leave the composer empty so the
+-- user can add new items to the queue, or edit/recall older ones"). The newest
+-- has the pencil: omp's Edit gives back its newest message first, so the
+-- older ones come back in turn. One that did not go through says why, with
+-- its pencil (the text back in the field) and a × that drops it.
+local QUEUE_WAIT: { [string]: string } = { steer = "next step", follow_up = "end of turn" }
+
+local function queue_rows(agent: C.Agent, draft: C.Draft): any?
+	local flights = draft.flights
+	if flights == nil or #flights == 0 then
+		return nil
+	end
+	local newest = Reply.newest_held(draft)
+	local rows: { any } = {}
+	for i, flight in flights do
+		local held = Reply.held(flight)
+		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
+		local kids: { any } = {
+			U.icon("corner-down-right"),
+			U.text("ar-qtext", line, "text"),
+		}
+		local value = tostring(agent.pane) .. ":" .. flight.id
+		if held then
+			local wait = if flight.mode ~= nil then QUEUE_WAIT[flight.mode] else nil
+			table.insert(kids, U.text("ar-qwait", if draft.recalling == flight.id then "taking back…" else wait or "queued", "wait"))
+			if newest ~= nil and newest.id == flight.id then
+				table.insert(kids, U.ibutton("edit", "pencil", "take it back to edit", "recall=" .. value, "ar-qbtn"))
+			end
+		else
+			table.insert(kids, U.text("ar-qwait is-bad", flight.detail or "not sent", "wait"))
+			table.insert(kids, U.ibutton("edit", "pencil", "back to the field", "recall=" .. value, "ar-qbtn"))
+			table.insert(kids, U.ibutton("drop", "x", "drop it", "unqueue=" .. value, "ar-qbtn"))
+		end
+		table.insert(rows, U.div("ar-qitem" .. (if held then "" else " is-bad"), kids, "q" .. tostring(i)))
+	end
+	return U.div("ar-queue", rows, "queue")
+end
+
 -- The reply area: the editor, the state, the duplicate warning and the send
 -- button. The phone shows the editor too: a tap on it opens the keyboard.
 -- omp's prediction fills the empty field (Reply.sync), in its own style
@@ -665,7 +705,12 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-off" else "is-on"
-	local kids: { any } = {
+	local kids: { any } = {}
+	local queue = queue_rows(agent, draft)
+	if queue ~= nil then
+		table.insert(kids, queue)
+	end
+	table.insert(kids,
 		-- One line when empty; it grows a line at a time with the text.
 		U.node("editor", {
 			key = "editor",
@@ -675,8 +720,8 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 			anchor = draft.buf.anchor,
 			decor = Images.decor(text),
 			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
-		}),
-	}
+		})
+	)
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
 	if images ~= nil then
 		table.insert(kids, images)

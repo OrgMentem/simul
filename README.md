@@ -505,6 +505,25 @@ one SketchyBar item.
     confirmed` comes 60 s after the agent stopped working without the text.
     An agent that stopped working before the window got to the send takes a
     plain prompt.
+
+    **The queue** (0.42.0; the user: "queued messages should be pinned at the
+    top of the composer, but leave the composer empty so the user can add new
+    items to the queue, or edit/recall older ones"): once omp holds a steer or
+    follow-up, it leaves the field for a row over it, oldest first, with how
+    omp takes it (`next step`, `end of turn`), and the field empties and keeps
+    the keys for the next one. A row goes when the transcript shows its text.
+    The newest row has a pencil: omp's own Edit on its queue (`queue.edit`,
+    its `⌥↑`) gives it back, Agent Radar empties omp's composer again, and the
+    text comes back into the field, before anything typed there. omp gives
+    back its newest message first, so the older rows come back in turn; the
+    pencil refuses when omp's composer has text of its own or omp's newest
+    message is another one. A row that did not go through says why, with a
+    pencil (the text back in the field) and a ×.
+
+    **Slash commands** (0.42.0): a text that starts with `/name` (`/btw …`)
+    runs in omp at once and never shows as a message, so its send is `sent`
+    as soon as omp's composer takes it (the user: "the steering message remains
+    in the compose, even though /btw has popped in the agent pane").
   Before each send the window checks the agent's identity (see
   [How it works](#how-it-works)). The receipt states:
 

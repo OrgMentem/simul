@@ -68,7 +68,7 @@ local FINAL: { [string]: boolean } = {
 -- Acts that keep a focused editor: a click on anything else leaves it first.
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
-	["send-mode"] = true, unchoose = true, clear = true, unattach = true,
+	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -1192,7 +1192,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	local changed = false
 	local touched = false
 	for _, draft in ui.drafts do
-		if draft.id == id then
+		if Reply.owns(draft, id) then
 			Reply.on_ack(draft, ack)
 			touched, changed = true, true
 		end
@@ -1237,6 +1237,25 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "not done: " .. (detail or status))
+			end
+		end
+		-- A queued send taken back from omp returns to the field; a refusal
+		-- leaves it queued and the notice says why.
+		if record.act == "recall" and record.pane ~= nil then
+			local draft = ui.drafts[tostring(record.pane)]
+			local fid = if record.payload ~= nil then record.payload.draft else nil
+			if draft ~= nil and type(fid) == "string" then
+				draft.recalling = nil
+				if status == "done" then
+					Reply.take(draft, fid)
+					local agent = find_agent(roster.list, record.pane)
+					if agent ~= nil and ui.open == record.pane then
+						ui.editing = record.pane
+						queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+					end
+				else
+					notice(roster, "not taken back: " .. (detail or status))
+				end
 			end
 		end
 		-- "interrupt and send": a turn that did not stop keeps the text unsent.
@@ -1397,8 +1416,8 @@ local function sync_acks(roster: Roster, now: number): boolean
 				absorb(roster, record.id, ack)
 			else
 				for _, draft in roster.ui.drafts do
-					if draft.id == record.id then
-						Reply.on_ack(draft, ack)
+					if Reply.owns(draft, record.id) then
+						Reply.on_ack(draft, { status = ack.status, gen = ack.gen, at = ack.at, detail = ack.detail, dispatch = { draft = record.id } :: any })
 					end
 				end
 				save_now(roster)
@@ -2511,7 +2530,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
 	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode)
 	if record == nil then
-		if prompt ~= nil then
+		if prompt ~= nil or Reply.in_flight(draft) then
 			notice(roster, "the last send is still on its way")
 		end
 		return
@@ -2528,7 +2547,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if ui.choosing == pane then
 		ui.choosing = nil
 	end
-	if prompt == nil then
+	-- A steer or follow-up keeps the field: it empties once omp holds the
+	-- text (Reply.on_ack), ready for the next one.
+	if prompt == nil and mode == nil then
 		leave_editor(roster)
 	end
 end
@@ -3302,6 +3323,35 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		ui.choosing = nil
 	elseif act == "unattach" then
 		unattach(roster, value)
+	elseif act == "recall" or act == "unqueue" then
+		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds
+		-- comes back from omp's queue (its Edit); one that did not go through
+		-- comes back at once; `unqueue` drops one that did not go through.
+		local pane_text, fid = string.match(value or "", "^(%d+):(.+)$")
+		local pane = tonumber(pane_text)
+		local draft = if pane ~= nil then ui.drafts[tostring(pane)] else nil
+		if draft ~= nil and fid ~= nil then
+			local held = Reply.newest_held(draft)
+			if act == "unqueue" then
+				if held == nil or held.id ~= fid then
+					Reply.drop(draft, fid)
+				end
+			elseif held ~= nil and held.id == fid then
+				if draft.recalling ~= fid then
+					local record = make_action(roster, "recall", pane, draft.identity, { draft = fid, text = Images.expand(held.text, held.images) })
+					if record ~= nil then
+						draft.recalling = fid
+					end
+				end
+			else
+				for _, flight in draft.flights or {} do
+					if flight.id == fid and not Reply.held(flight) then
+						Reply.take(draft, fid)
+						break
+					end
+				end
+			end
+		end
 	elseif act == "clear" then
 		-- The × in the reply field empties it; a prediction there stays out.
 		local pane = tonumber(value) or ui.editing
@@ -3507,6 +3557,13 @@ local function adopt_outbox(roster: Roster)
 		if ack_ok and draft.id ~= nil and Route.lost(draft.state, record_of(roster, draft.id) ~= nil, map[draft.id] ~= nil) then
 			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: the roster reloaded" }
 			Reply.on_ack(draft, ack)
+		end
+		-- A queued send whose record and ack are both gone: its receipt is
+		-- lost, so it may or may not have arrived.
+		for _, flight in table.clone(draft.flights or {}) do
+			if ack_ok and Route.lost(flight.state, record_of(roster, flight.id) ~= nil, map[flight.id] ~= nil) then
+				Reply.on_ack(draft, { status = "unconfirmed", gen = roster.ui.gen, at = os.time(), dispatch = { draft = flight.id } :: any })
+			end
 		end
 	end
 end

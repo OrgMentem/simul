@@ -2649,6 +2649,36 @@ local real_verbs: Actions.Verbs = {
 			cx:run(pane, FOLLOW_UP_KEY)
 		end)
 	end,
+	-- omp's Edit puts its newest queued message before the composer's text
+	-- (omp 18.16 `handleDequeue`); with an empty composer the field then holds
+	-- just that message, which one `edit` takes out again (the events reach
+	-- omp in order, as in through_composer).
+	recall = function(cx: any, pane: number, text: string): (boolean, string?)
+		local ok, tree = pcall(function()
+			return cx.session:surface(pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+		end)
+		if not ok then
+			return false, "its pane cannot be read"
+		end
+		local field = radar.composer(tree)
+		if field == nil then
+			return false, "its pane shows no omp composer"
+		elseif field.text ~= "" then
+			return false, "omp's own composer has text"
+		end
+		local queue = radar.queue(tree)
+		local last = queue[#queue]
+		if last == nil or last.edit == nil then
+			return false, "omp holds no queued message"
+		elseif last.text ~= radar.queue_text(text) then
+			return false, "it is not omp's newest queued message"
+		end
+		return attempt(function()
+			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit" })
+			local len = Ask.utf16_len(text)
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = "", cursor = 0, len = len })
+		end)
+	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
 		local ok, messages = pcall(function()
 			return cx.agents:transcript(pane, { last = last })
@@ -2924,6 +2954,9 @@ local fixture_verbs: Actions.Verbs = {
 	end,
 	steer = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.steer(pane, text)
+	end,
+	recall = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.recall(pane, text)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?
 		return fixture.verbs.transcript(pane, { last = last })

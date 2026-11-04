@@ -436,6 +436,7 @@ export type ActKind =
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
+	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -535,7 +536,19 @@ export type Draft = {
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.
 	stopping: boolean?,
+	-- Sends omp took into its queue (a steer or follow-up to a working agent),
+	-- oldest first, pinned over the field until the transcript shows them; the
+	-- field is free for the next one (user, 2026-11-04: "queued messages
+	-- should be pinned at the top of the composer, but leave the composer
+	-- empty").
+	flights: { Flight }?,
+	recalling: string?, -- the queued send a recall is on its way for (not saved)
 }
+-- One queued send (Draft.flights): its action id, the field text it had
+-- (image tokens, with their files), how the agent takes it, and its state:
+-- queued or confirming while omp holds it; not_delivered, unconfirmed or
+-- failed when it did not go through (the text can come back to the field).
+export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number }
 -- How a reply reaches a working omp: `steer` (omp's Enter) at its next step,
 -- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
 -- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.

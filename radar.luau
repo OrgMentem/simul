@@ -1544,6 +1544,58 @@ function radar.composer(tree: any): Composer?
 	return nil
 end
 
+-- omp's queue in a pane's surface tree (omp 18.16 `queued-messages.ts`): the
+-- rows with the role `omp.queue.item`, oldest first, each with its text as
+-- omp shows it (line breaks as " ↵ ") and the id of its Edit (`omp.queue.edit`,
+-- action `queue.edit`, which gives back the newest message whichever row it
+-- is on). Empty when the tree holds no queue.
+export type Queued = { text: string, edit: string? }
+
+function radar.queue(tree: any): { Queued }
+	local out: { Queued } = {}
+	if type(tree) ~= "table" then
+		return out
+	end
+	local stack: { any } = {}
+	for _, region in { tree.layer, tree.dock, tree.main } do
+		if type(region) == "table" then
+			table.insert(stack, region)
+		end
+	end
+	local visited = 0
+	while #stack > 0 and visited < 800 do
+		local node = table.remove(stack) :: any
+		visited += 1
+		local props = node.p
+		if type(props) == "table" and props.role == "omp.queue.item" and type(node.c) == "table" then
+			local item: Queued = { text = "" }
+			for _, child in node.c do
+				local p = if type(child) == "table" then child.p else nil
+				if type(p) == "table" then
+					if child.k == "text" and type(p.text) == "string" then
+						item.text = p.text
+					elseif p.role == "omp.queue.edit" and type(child.id) == "string" then
+						item.edit = child.id
+					end
+				end
+			end
+			table.insert(out, item)
+		elseif type(node.c) == "table" then
+			for i = #node.c, 1, -1 do
+				table.insert(stack, node.c[i])
+			end
+		end
+	end
+	return out
+end
+
+-- A message as omp's queue shows it: line breaks (and the space around them)
+-- as " ↵ ", trimmed.
+function radar.queue_text(text: string): string
+	local shown = string.gsub(text, "%s*\r?\n%s*", " ↵ ")
+	return (string.match(shown, "^%s*(.-)%s*$") :: string)
+end
+
 -- omp's guess at the user's next message: the composer's ghost while its field
 -- is empty and the agent is idle. omp keeps the old ghost for a moment after a
 -- send, while the agent already works, so a working agent has none.

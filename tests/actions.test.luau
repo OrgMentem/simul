@@ -112,6 +112,13 @@ local function make_verbs(world)
 			log("follow_up", pane, { text = text })
 			return true, nil
 		end,
+		recall = function(_cx, pane, text)
+			log("recall", pane, { text = text })
+			if world.recall_fails then
+				return false, "it is not omp's newest queued message"
+			end
+			return true, nil
+		end,
 		transcript = function(_cx, pane, last)
 			log("transcript", pane, { last = last })
 			if world.fail_reads > 0 then
@@ -297,6 +304,34 @@ local function final_count(acks): number
 		n += 1
 	end
 	return n
+end
+
+-- A slash command (`/btw …`) runs in omp at once and never shows as a
+-- message: its delivery is its receipt. A recall takes the newest queued
+-- send back out of omp and stops that send's receipt.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "working") })
+	local function mode_rec(id: string, text: string)
+		return rec(id, "send", { pane = 5, identity = identity(5, "working"), payload = { text = text, draft = id, mode = "steer" } })
+	end
+	local acks = cycle(box({ mode_rec("900.b1.1", "/btw what are you doing"), mode_rec("900.b1.2", "use the cache") }), nil, ctx)
+	check("slash: a command is sent once omp takes it", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+	check("slash: plain text waits in omp's queue", ack_of(acks, "900.b1.2").status == "queued")
+	check("slash: only a word after the slash is a command", Actions.command("/btw x") and Actions.command("  /compact") and not Actions.command("/tmp/a.png is broken") and not Actions.command("see /btw"))
+	local recall = rec("900.b1.3", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.2", text = "use the cache" } })
+	acks = cycle(box({ mode_rec("900.b1.1", "/btw what are you doing"), mode_rec("900.b1.2", "use the cache"), recall }), acks, ctx)
+	check("recall: omp's Edit gets the text as sent", count(world, "recall", 5) == 1 and last_call(world, "recall").text == "use the cache" and ack_of(acks, "900.b1.3").status == "done", show(ack_of(acks, "900.b1.3")))
+	local held = ack_of(acks, "900.b1.2")
+	check("recall: the recalled send's receipt stops", held.status == "done" and held.detail == "recalled" and held.dispatch.state == "done", show(held))
+	local reads = count(world, "transcript")
+	acks = tick(acks, ctx)
+	check("recall: a recalled send is never read again", count(world, "transcript") == reads)
+	world.recall_fails = true
+	local refused = cycle(box({ rec("900.b1.4", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.9", text = "x" } }) }), acks, ctx)
+	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
 end
 
 -- A send to a working agent goes the way the block picked (omp's steer or

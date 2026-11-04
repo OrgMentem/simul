@@ -688,6 +688,13 @@ one SketchyBar item.
     inside its right border, as on a card's reply; there is no button row.
     The arrow is dim until the form has a directory and a prompt, and while
     the agent starts the form says `starting…` under the prompt.
+    The form slides up as it opens (220 ms) and back down as it closes
+    (200 ms, `C.TIME.leave_ms`), whether by Esc, its ×, its grab bar or a
+    started agent (0.45.0); the keys are back on the roster at once, and a
+    system setting for reduced motion turns both slides off. The grab bar
+    over the form, as on an iOS sheet, closes it on a tap: Tern gives a
+    block no swipe event, so a downward swipe cannot close it yet (asked of
+    Stencil, item 15 of `../tern-bug-notes.md`).
     The start keeps the roster in view
     (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
     tab of the session you are in, without moving your focus, and gets the
@@ -2062,6 +2069,8 @@ kept filter, icon toggling, and focus moving between search and reply.
   editor expands into the inline form without changing its path. Tap a
   project card or the directory field, then the arrow in the prompt. The project plus
   also opens the keyboard in the same tap through its transparent editor.
+  A tap on the grab bar at the top of the form (or its ×) slides it away; a
+  downward swipe does nothing yet (Tern does not pass swipes to blocks).
 - **Projects:** one column of project cards, each with its lines; a tap on a
   card's header folds it to the header (see **Folding**).
   A tap on a line opens that agent's card in the card, and the view stays; the

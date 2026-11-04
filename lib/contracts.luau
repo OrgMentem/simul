@@ -178,6 +178,7 @@ Contracts.TIME = {
 	write_min_ms = 1000, -- at most one list write per second
 	action_expiry_s = 600,
 	receipt_poll_ms = 500,
+	leave_ms = 200, -- the closed new-agent form slides down this long (sheets.css `ar-new-out`)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	receipt_last = 12, -- transcript messages read per receipt check
 	loop_stall_s = 300, -- both members idle with no handoff: `loop stopped`
@@ -621,6 +622,9 @@ export type Ui = {
 	choosing: number?,
 	drafts: { [string]: Draft }, -- by pane
 	sheet: Sheet?,
+	-- The new-agent form that just closed, drawn as it slides down for
+	-- C.TIME.leave_ms (`is-leaving`); then nil. Not saved.
+	leaving: Sheet?,
 	full: { pane: number, id: string, text: string? }?, -- a pending or answered full-text request
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.

@@ -395,6 +395,26 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 	roster.frame_timer = tern.timer(FRAME_MS, flush)
 end
 
+-- Closes the new-agent form (cancel, ×, its grab bar, or a started agent):
+-- the keys go back to the roster at once, while the form is drawn sliding
+-- down for C.TIME.leave_ms (`ui.leaving`, Sheets.new_form `is-leaving`) and
+-- then gives way to the launcher.
+local function leave_new(roster: Roster)
+	local ui = roster.ui
+	local sheet = ui.sheet
+	queue_frame(roster, nil, "main.app")
+	ui.sheet = nil
+	ui.leaving = sheet
+	tern.timer(C.TIME.leave_ms, function()
+		if ui.leaving == sheet then
+			ui.leaving = nil
+			pcall(function()
+				roster.cx:render()
+			end)
+		end
+	end)
+end
+
 local function ctx_of(roster: Roster): C.ViewCtx
 	local now = os.time()
 	local filtered = roster.filtered
@@ -1314,8 +1334,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 				if extra ~= nil and extra.pending == id then
 					if status == "done" then
-						queue_frame(roster, nil, "main.app")
-						ui.sheet = nil
+						leave_new(roster)
 					else
 						extra.pending, extra.error = nil, detail or status
 					end
@@ -2133,6 +2152,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 		end
 		local sheet = Sheets.new_sheet(roster.list, cwd)
 		ui.sheet = sheet
+		ui.leaving = nil
 		queue_frame(roster, nil, Sheets.field_path(sheet))
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
@@ -2152,6 +2172,10 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 end
 
 local function close_sheet(roster: Roster)
+	if roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new" then
+		leave_new(roster)
+		return
+	end
 	queue_frame(roster, nil, "main.app")
 	roster.ui.sheet = nil
 end
@@ -3651,7 +3675,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	table.insert(children, Sheets.new_form(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	local class = C.root_class(ui, ctx.list) .. (if ui.sheet ~= nil and ui.sheet.kind == "new" then " has-new-form" else "")
+	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "")
 	return U.node("col", nil, { U.div(class, children, "app") })
 end
 

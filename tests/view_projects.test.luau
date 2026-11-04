@@ -851,8 +851,14 @@ do
 	check("new form: with a directory and a prompt, the start starts", Fake.act(send) == "sheet-do" and Fake.has_class(send, "is-on"))
 	local card = Fake.path(form_tree(), "main.app.new.body.row-1") :: Fake.Node
 	check("new form: a project is a card with its mark, name, agent count and directory", Fake.act(card) == "pick=1" and Fake.by_key(card, "tile") ~= nil and Fake.by_key(card, "fold") ~= nil and Fake.by_key(card, "path") ~= nil)
-	ctx.ui.sheet = nil
-	check("new form: closing restores the same launcher", Fake.path(form_tree(), path).p.placeholder == "start an agent…")
+	check("new form: its grab bar closes it as Esc does", Fake.act(Fake.path(form_tree(), "main.app.new.grab") :: Fake.Node) == "sheet-cancel")
+	local closed_sheet = ctx.ui.sheet
+	ctx.ui.sheet, ctx.ui.leaving = nil, closed_sheet
+	local panel = Fake.path(form_tree(), "main.app.new") :: Fake.Node
+	local leaving_prompt = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
+	check("new form: a closed form slides away with its text, no field active", Fake.has_class(panel, "is-leaving") and Fake.path(form_tree(), path).p.text == "tidy the notes" and not Fake.has_class(leaving_prompt, "is-active"))
+	ctx.ui.leaving = nil
+	check("new form: closing restores the same launcher", Fake.path(form_tree(), path).p.placeholder == "start an agent…" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
 	ctx.ui.sheet = Route.sheet("settings")
 	local settings = Sheets.render(ctx)
 	local row = Fake.by_key(settings, "row-" .. (#Sheets.SETTINGS + 1))

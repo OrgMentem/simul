@@ -413,9 +413,56 @@
 .ar-app.has-new-form > .ar-body {
 	display: none;
 }
+/* The open form slides up from the launcher; a closed one stays drawn for
+   C.TIME.leave_ms (200 ms) and slides back down, taking no clicks (user,
+   2026-11-04: "collapse on a downward swipe on ios, with animation"). */
 .ar-new-panel.is-open {
 	flex: 1 1 auto;
 	max-height: 100%;
+	animation: ar-new-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.ar-new-panel.is-open.is-leaving {
+	animation: ar-new-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+	pointer-events: none;
+}
+@keyframes ar-new-in {
+	from { transform: translateY(56px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+@keyframes ar-new-out {
+	from { transform: none; opacity: 1; }
+	to { transform: translateY(56px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-new-panel.is-open,
+	.ar-new-panel.is-open.is-leaving {
+		animation: none;
+	}
+}
+/* The grab bar over the open form, as on an iOS sheet: a tap closes the
+   form as its × does. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-new-grab {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 22px;
+	padding: 0;
+	background: none;
+	cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-new-grab:hover {
+	background: none;
+}
+.ar-new-grab-bar {
+	width: 36px;
+	height: 5px;
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--ar-fg) 25%, transparent);
+}
+.ar-new-grab:hover .ar-new-grab-bar {
+	background: color-mix(in srgb, var(--ar-fg) 45%, transparent);
 }
 /* The open form wraps: the project cards three to a row, everything else
    on a row of its own. */
@@ -424,7 +471,7 @@
 	align-content: flex-start;
 	align-items: stretch;
 	gap: 8px;
-	padding: 10px 12px 12px;
+	padding: 2px 12px 12px;
 }
 .ar-new-panel.is-open > .ar-new-body > :not(.ar-pick) {
 	flex: 0 0 100%;

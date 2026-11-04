@@ -636,27 +636,41 @@ end
 -- round accent arrow, inside its right border, as a card's reply does
 -- (0.44.0; user, 2026-11-04: "the start is an in-composer button like the
 -- recent addition to the card replies"), so the form has no button row.
+--
+-- The open form slides up from the launcher, and a grab bar over it closes
+-- it as its × does (0.45.0; user, 2026-11-04: "collapse on a downward swipe
+-- on ios, with animation": Tern gives a block no swipe, so the bar is the
+-- tap that stands in for one). A closed form stays drawn for
+-- C.TIME.leave_ms as `is-leaving` (ctx.ui.leaving), sliding down, with no
+-- active field and no clicks.
 function Sheets.new_form(ctx: C.ViewCtx): any
+	local leaving = ctx.ui.leaving
 	local sheet = ctx.ui.sheet
 	local open = sheet ~= nil and sheet.kind == "new"
+	if not open and leaving ~= nil then
+		sheet, open = leaving, true
+	else
+		leaving = nil
+	end
 	local extra = if open then Route.extra(sheet :: C.Sheet) else {}
+	local field = if leaving == nil then extra.field else nil
 	local form: Route.Form = extra.form or { path = { text = "", cursor = 0 }, prompt = { text = "", cursor = 0 } }
 	local body: { any } = {}
 	local buttons: { any }? = nil
 	if open then
 		table.insert(body, U.text("ar-sheet-group", "project", "g-project"))
 		for i, dir in Sheets.dirs(ctx.list) do
-			local class = "ar-pick" .. (if extra.field == nil and (sheet :: C.Sheet).sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
+			local class = "ar-pick" .. (if field == nil and leaving == nil and (sheet :: C.Sheet).sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
 			table.insert(body, pick_card(ctx, dir, i, class))
 		end
-		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", extra.field == "path"))
+		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", field == "path"))
 		local ready = extra.pending == nil and Route.outcome(sheet :: C.Sheet, ctx.list) ~= nil
 		buttons = {
 			U.ibutton("cancel", "x", "cancel (esc)", "sheet-cancel", "ar-reply-clear"),
 			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting…" else "start the agent (⌘⏎)", if ready then "sheet-do" else nil, "ar-reply-send " .. (if ready then "is-on" else "is-off")),
 		}
 	end
-	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", open and extra.field == "prompt", buttons))
+	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", field == "prompt", buttons))
 	local images = Images.strip(ctx, form.prompt, "f")
 	if images ~= nil then
 		table.insert(body, images)
@@ -667,7 +681,19 @@ function Sheets.new_form(ctx: C.ViewCtx): any
 	if extra.error ~= nil then
 		table.insert(body, U.text("ar-sheet-err", "could not start: " .. extra.error, "error"))
 	end
-	return U.div("ar-new-panel" .. (if open then " is-open" else " is-closed"), { U.div("ar-new-body", body, "body") }, "new")
+	local kids: { any } = {}
+	if open then
+		table.insert(kids, U.el("button", {
+			key = "grab",
+			class = "ar-new-grab",
+			title = "close (esc)",
+			attrs = { ["aria-label"] = "close" },
+			actions = { click = "sheet-cancel" },
+		}, { U.div("ar-new-grab-bar") }))
+	end
+	table.insert(kids, U.div("ar-new-body", body, "body"))
+	local class = if leaving ~= nil then " is-open is-leaving" elseif open then " is-open" else " is-closed"
+	return U.div("ar-new-panel" .. class, kids, "new")
 end
 
 -- The layer ---------------------------------------------------------------------------------

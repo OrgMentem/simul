@@ -67,6 +67,7 @@ export type State = {
 	needs: boolean,
 	can_send: boolean,
 	working: boolean,
+	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
 	parked: boolean,
 	outdated: boolean, -- some agent runs an older omp
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
@@ -261,10 +262,11 @@ function Route.state(ctx: C.ViewCtx): State
 		open = open ~= nil,
 		needs = verbs ~= nil and verbs.lane == "needs",
 		can_send = verbs ~= nil and Model.can_send(verbs),
-		working = verbs ~= nil and verbs.state == "working",
+		working = focus ~= nil and focus.state == "working",
+		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
-		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
+		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping,
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
 		dialog = step == "question",
@@ -284,19 +286,24 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "search" then
 		return state.search == true
 	elseif when == "not-search" then
-		return state.search ~= true
+		return state.search ~= true and not state.choosing
 	elseif when == "card" then
 		return state.card
 	elseif when == "open" then
 		return state.open
 	elseif when == "reply" then
-		return not state.search and not state.new_line and not state.answer_line
+		return not state.search and not state.new_line and not state.answer_line and not state.working
 	elseif when == "needs" then
 		return state.needs
 	elseif when == "can-send" then
 		return state.can_send
+	elseif when == "can-quick" then
+		return state.can_send and not state.working
+	elseif when == "choosing" then
+		return state.choosing
 	elseif when == "draft" then
-		return state.draft
+		-- While a working agent's send waits for its mode, the modes replace send.
+		return state.draft and not state.choosing
 	elseif when == "working" then
 		return state.working
 	elseif when == "parked" then
@@ -509,6 +516,20 @@ local function editor_key(state: State, key: any): Command?
 		if editor_owns(key) then return { act = "search-edit", key = key } end
 		return nil
 	end
+	-- A working agent's send waits for how omp takes it: ⌃1 (or ⌘⏎ again)
+	-- steers, ⌃2 after the turn, ⌃3 interrupts first; esc goes back.
+	if state.choosing then
+		if is_escape(key) then
+			return { act = "unchoose" }
+		end
+		local mode = option_number(key, 3)
+		if mode ~= nil then
+			return { act = "send-mode", n = mode }
+		end
+		if key.name == "enter" and key.meta == true and key.ctrl ~= true and key.alt ~= true then
+			return { act = "send-mode", n = 1 }
+		end
+	end
 	if is_escape(key) then
 		return { act = "leave-editor" }
 	end
@@ -599,7 +620,7 @@ function Route.key(state: State, key: any): Command?
 	-- dialog of one that asks (a check on a multi-select question).
 	local n = option_number(key, C.LIMIT.options)
 	if n ~= nil then
-		if n <= C.LIMIT.quick and Route.holds(state, "can-send") then
+		if n <= C.LIMIT.quick and Route.holds(state, "can-quick") then
 			return { act = "quick", n = n }
 		elseif Route.holds(state, "dialog") then
 			return { act = "answer", n = n }

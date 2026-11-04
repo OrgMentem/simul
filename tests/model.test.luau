@@ -639,7 +639,7 @@ do
 	local states: { C.State } = { "idle", "working", "waiting_input", "parked", "exited" }
 	for _, lane in lanes do
 		for _, state in states do
-			local want = state == "idle" and lane ~= "working"
+			local want = state == "working" or (state == "idle" and lane ~= "working")
 			local a = agent(1, lane, state, NOW, {})
 			check("can_send: " .. state .. " in " .. lane, Model.can_send(a) == want)
 		end
@@ -648,6 +648,7 @@ do
 	check("can_send: a finished turn in the queue takes a reply", Model.can_send(queued))
 	local member = agent(3, "working", "idle", NOW, { loop = { partner = 4, partner_title = "x", holds = false, handoffs_hour = 2 } })
 	check("can_send: an idle loop member in the working lane has no editor", not Model.can_send(member))
+	check("steers: only a working agent's reply needs a delivery mode", Model.steers(agent(4, "working", "working", NOW, {})) and not Model.steers(queued))
 end
 
 -- The quick reply slots in the settings (Contracts.read_quick, quick_slot).

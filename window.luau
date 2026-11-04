@@ -171,9 +171,9 @@ local recent: { number } = stored_history.recent
 local history_sent = tern.json.encode({ recent = recent, back = back or tern.json.null })
 -- Project name per working directory.
 local projects: { [string]: string } = {}
--- omp's context per pane and when `tern.now()` it was read; `context` is nil
--- for a pane that reports none, which is asked again like any other.
-local contexts: { [number]: { context: radar.Context?, at: number } } = {}
+-- omp's context and composer per pane and when `tern.now()` they were read;
+-- each is nil for a pane that reports none, which is asked again like any other.
+local contexts: { [number]: { context: radar.Context?, composer: radar.Composer?, at: number } } = {}
 -- This window's name in a claim. Windows that run at the same moment still
 -- differ in the milliseconds since they started and in the random part.
 local OWNER = string.format("%x.%x.%x", os.time(), math.floor(tern.now() * 1000), math.random(0, 0xffffff))
@@ -538,10 +538,12 @@ end
 
 -- Context
 
--- Reads omp's context meter of each listed pane that is due, within a small
--- time budget, and drops the panes that are gone. omp's composer sits in its
--- dock region; the node is found by its role, so a pane without omp's composer
--- reads nothing and the row shows no meter.
+-- Reads omp's context meter and composer of each listed pane that is due,
+-- within a small time budget, and drops the panes that are gone. omp's
+-- composer sits in its dock region; the nodes are found by their roles, so a
+-- pane without omp's composer reads nothing and the row shows no meter. The
+-- composer gives omp's guess at your next message (`radar.prediction`), which
+-- the card puts in its reply field.
 local function refresh_contexts(cx: WindowCx, list: { Agent })
 	local started = tern.now()
 	local live: { [number]: boolean } = {}
@@ -553,10 +555,15 @@ local function refresh_contexts(cx: WindowCx, list: { Agent })
 				local ok, tree = pcall(function()
 					return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
 				end)
-				held = { context = if ok then radar.context(tree) else nil, at = started }
+				held = {
+					context = if ok then radar.context(tree) else nil,
+					composer = if ok then radar.composer(tree) else nil,
+					at = started,
+				}
 				contexts[agent.pane] = held
 			end
 			agent.context = if held then held.context else nil
+			agent.prediction = if held then radar.prediction(held.composer, agent.state) else nil
 		end
 	end
 	for pane in contexts do
@@ -2254,12 +2261,54 @@ local function attempt(call: () -> ()): (boolean, string?)
 	return ok, if ok then nil else plain_error(err)
 end
 
+-- omp's follow-up chord (`app.message.followUp`, default ⌃Q or ⌃⏎), as the
+-- byte the pane's terminal gets for ⌃Q.
+local FOLLOW_UP_KEY = "\x11"
+
+-- omp's composer in the pane, read fresh right before text goes into it.
+local function read_composer(cx: any, pane: number): radar.Composer?
+	local ok, tree = pcall(function()
+		return cx.session:surface(pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+	end)
+	return if ok then radar.composer(tree) else nil
+end
+
+-- Puts `text` in omp's composer, lets `press` send it the way omp's own key
+-- would, and puts back what was typed there, in one call: the events reach
+-- omp in order (probed 2026-11-04 with a draft in the field; an `edit`
+-- replaces the field's whole text, its offsets in UTF-16 units).
+local function through_composer(cx: any, pane: number, text: string, press: (field: radar.Composer) -> ()): (boolean, string?)
+	local field = read_composer(cx, pane)
+	if field == nil then
+		return false, "its pane shows no omp composer"
+	end
+	return attempt(function()
+		local saved = field.text
+		local saved_len = Ask.utf16_len(saved)
+		cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = saved_len, text = text, cursor = Ask.utf16_len(text), len = saved_len })
+		press(field)
+		if saved ~= "" then
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = saved, cursor = saved_len, len = 0 })
+		end
+	end)
+end
+
 -- The calls that reach agents and panes (`lib/actions.luau`): each takes the
 -- callback's fresh `cx`, and none raises.
 local real_verbs: Actions.Verbs = {
 	ask = function(cx: any, pane: number, text: string): (boolean, string?)
 		return attempt(function()
 			cx.agents:ask(pane, text)
+		end)
+	end,
+	steer = function(cx: any, pane: number, text: string): (boolean, string?)
+		return through_composer(cx, pane, text, function(field: radar.Composer)
+			cx.session:event(pane, { ev = "action", id = field.id, act = "submit" })
+		end)
+	end,
+	follow_up = function(cx: any, pane: number, text: string): (boolean, string?)
+		return through_composer(cx, pane, text, function(_field: radar.Composer)
+			cx:run(pane, FOLLOW_UP_KEY)
 		end)
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
@@ -2277,9 +2326,18 @@ local real_verbs: Actions.Verbs = {
 		end
 		return out
 	end,
+	-- omp's own interrupt (its esc), through its composer: Tern's
+	-- `cx.agents:interrupt` sends Ctrl-C, which omp 18.16 takes as "clear the
+	-- field" and goes on working (probed 2026-11-04). An agent with no omp
+	-- composer (Claude Code, Codex) gets the Ctrl-C.
 	interrupt = function(cx: any, pane: number): (boolean, string?)
+		local field = read_composer(cx, pane)
 		return attempt(function()
-			cx.agents:interrupt(pane)
+			if field ~= nil then
+				cx.session:event(pane, { ev = "action", id = field.id, act = "interrupt" })
+			else
+				cx.agents:interrupt(pane)
+			end
 		end)
 	end,
 	stop = function(cx: any, pane: number): (boolean, string?)
@@ -2468,6 +2526,12 @@ local real_verbs: Actions.Verbs = {
 local fixture_verbs: Actions.Verbs = {
 	ask = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.ask(pane, text)
+	end,
+	follow_up = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.follow_up(pane, text)
+	end,
+	steer = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.steer(pane, text)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?
 		return fixture.verbs.transcript(pane, { last = last })

@@ -293,8 +293,20 @@ t key h
 t key h
 t key h
 t key tab
+# The queue head's field holds omp's guess at the reply (its prediction).
+shot reply-guess
+# The × empties it; the typed draft is then plain text.
+t click '.ar-card.is-open .ar-reply-clear'
 t type 'yes, go ahead with the first path'
 shot reply-draft
+# A working agent's send asks how omp takes the text.
+t key escape
+t key l
+t key tab
+t type 'use the cached index'
+t key Meta+Enter
+shot reply-modes
+t key escape
 
 # --- Projects: a line opened in place, a new agent's line (the plus), a resume --
 # These start a stub agent in the fixture (no real omp), so they come last.

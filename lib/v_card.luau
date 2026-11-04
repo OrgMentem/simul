@@ -32,7 +32,8 @@
 --           time, the current step, the meter with `phase i of n ·
 --           done/total`. A loop holder names its partner and the handoffs;
 --           the waiter names the partner it waits on. Open: the whole to-do
---           list and the last tool calls, then the context line.
+--           list and the last tool calls, the context line, then the reply
+--           editor; its send asks how omp takes the text (C.Mode).
 --   idle    one line: the project dot, the title, the age. Open: close, where
 --           it runs, its last message, the context line, the reply area.
 --   fleet   parked (the bring back icon) and exited (close).
@@ -79,9 +80,11 @@ local function has_text(text: string): boolean
 	return string.find(text, "%S") ~= nil
 end
 
+-- The text typed into the agent's draft; a prediction the field holds unedited
+-- is not a draft (no ✎ mark).
 local function draft_text(ctx: C.ViewCtx, pane: number): string
 	local draft = ctx.ui.drafts[tostring(pane)]
-	return if draft ~= nil then draft.buf.text else ""
+	return if draft ~= nil then Reply.typed(draft) else ""
 end
 
 -- Nodes with a muted dot between them; nil entries are skipped.
@@ -557,16 +560,29 @@ local STATE_LABEL: { [string]: string } = {
 	sent = "sent",
 	unconfirmed = "delivery not confirmed",
 }
+-- A send to a working agent says where omp holds it until it shows up.
+local MODE_WAIT: { [string]: string } = {
+	steer = "queued for its next step",
+	follow_up = "queued for the end of its turn",
+}
 
 -- One line for a draft that is not a plain draft: green for sent, muted while
--- the send is in flight, red when it did not go through.
+-- the send is in flight (or waits for the turn it stopped), red when it did
+-- not go through.
 local function state_node(draft: C.Draft): any?
 	local state = draft.state
+	if draft.stopping then
+		return U.text("ar-draft-state is-pending", "stopping its turn, then sending…", "state")
+	end
 	if state == "draft" then
 		return nil
 	end
 	local tone = if state == "sent" then "is-ok" elseif IN_FLIGHT[state] then "is-pending" else "is-bad"
 	local label = STATE_LABEL[state]
+	local mode = draft.mode
+	if mode ~= nil and state ~= "sending" and IN_FLIGHT[state] then
+		label = MODE_WAIT[mode]
+	end
 	if tone == "is-bad" and draft.detail ~= nil then
 		label = draft.detail
 	end
@@ -597,14 +613,46 @@ local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
 	return U.div("ar-quicks", chips, "quick")
 end
 
+-- How a working agent takes the text (C.Mode), after its send (user,
+-- 2026-11-04: "after send present an option with omp's different injection
+-- methods"): steer is omp's ⏎ while it works, after the turn its ⌃Q
+-- follow-up, and interrupt stops the turn first. ⌘⏎ again steers; esc goes
+-- back to the text.
+local MODES: { { mode: C.Mode, label: string, title: string, n: number } } = {
+	{ mode = "steer", label = "steer", title = "omp takes it at its next step, after the running tool (⏎ in omp)", n = 1 },
+	{ mode = "follow_up", label = "after the turn", title = "omp takes it when this turn ends (⌃Q in omp)", n = 2 },
+	{ mode = "interrupt", label = "interrupt and send", title = "stops the turn now (Ctrl-C), then sends it", n = 3 },
+}
+
+local function mode_row(agent: C.Agent): any
+	local kids: { any } = { U.text("ar-modes-l", "how should omp take it?", "label") }
+	for _, choice in MODES do
+		local row: Keys.Key = { scope = "editor", keys = { "⌃", tostring(choice.n) }, label = choice.label }
+		table.insert(kids, U.button(choice.mode, choice.label, string.format("send=%d:%s", agent.pane, choice.mode), {
+			class = if choice.mode == "steer" then "is-primary" elseif choice.mode == "interrupt" then "is-danger" else nil,
+			caps = row,
+			title = choice.title,
+		}))
+	end
+	table.insert(kids, U.button("back", "back", "unchoose=" .. agent.pane, { caps = Card.key("unchoose", "editor") }))
+	return U.div("ar-modes", kids, "modes")
+end
+
 -- The reply area: the editor, the state, the duplicate warning and the send
 -- button. The phone shows the editor too: a tap on it opens the keyboard.
+-- omp's prediction fills the empty field (Reply.sync), in its own style
+-- (`is-predicted`) until you edit it; the × over the field's end empties it.
+-- A working agent's send shows the modes in place of the send button.
 local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local text = Reply.text(draft)
 	local filled = has_text(text)
-	local busy = IN_FLIGHT[draft.state] == true
+	local flying = IN_FLIGHT[draft.state] == true
+	-- Text held for "interrupt and send" waits for the turn to stop.
+	local busy = flying or draft.stopping == true
 	local editing = ctx.ui.editing == agent.pane
+	local predicted = draft.predicted ~= nil
+	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-primary is-off" else "is-primary"
 	local kids: { any } = {
@@ -615,9 +663,16 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 			text = text,
 			cursor = draft.buf.cursor,
 			anchor = draft.buf.anchor,
-			placeholder = "reply to this agent…",
+			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
 		}),
 	}
+	if filled and not flying then
+		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
+		table.insert(kids, U.ibutton("clear", "x", label, "clear=" .. agent.pane, "ar-reply-clear"))
+	end
+	if predicted then
+		table.insert(kids, U.text("ar-draft-state is-guess", "omp's guess at your reply", "guess"))
+	end
 	local state = state_node(draft)
 	if state ~= nil then
 		table.insert(kids, state)
@@ -625,10 +680,19 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	if filled and Reply.duplicate(draft) then
 		table.insert(kids, U.text("ar-draft-state is-bad", "you sent this text before", "dup"))
 	end
-	if filled then
+	if choosing then
+		table.insert(kids, mode_row(agent))
+	elseif filled then
 		table.insert(kids, U.button("send", "send", send_act, { class = send_class, caps = Card.key("send", "editor") }))
 	end
-	return U.div(if editing then "ar-reply is-active" else "ar-reply", kids, "reply")
+	local class = "ar-reply"
+	if editing then
+		class ..= " is-active"
+	end
+	if predicted then
+		class ..= " is-predicted"
+	end
+	return U.div(class, kids, "reply")
 end
 
 -- Actions --------------------------------------------------------------------------
@@ -642,9 +706,11 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	if not Model.can_send(agent) then
 		return
 	end
-	local quick = quick_row(agent, ctx.settings.quick)
-	if quick ~= nil then
-		table.insert(out, quick)
+	if not Model.steers(agent) then
+		local quick = quick_row(agent, ctx.settings.quick)
+		if quick ~= nil then
+			table.insert(out, quick)
+		end
 	end
 	table.insert(out, reply_area(ctx, agent))
 end
@@ -831,6 +897,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 			table.insert(out, body_area(agent, body))
 		end
 		table.insert(out, U.context_line(agent.context, agent.context_total))
+		answer_area(ctx, agent, out)
 	end
 	return out
 end
@@ -925,7 +992,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	-- The last state of a send stays on its card after the agent moved lanes and
 	-- the card has no reply area to show it; it goes right under the header. A
 	-- card that shows a dialog's rows leaves it out: it was for an earlier turn.
-	local replying = open and Model.takes_text(ctx.ui, agent) and (agent.lane == "needs" or agent.lane == "idle")
+	local replying = open and Model.takes_text(ctx.ui, agent) and agent.lane ~= "fleet"
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if not replying and draft ~= nil and Model.live(agent) == nil then
 		local state = state_node(draft)

@@ -28,15 +28,65 @@ for state in IN_FLIGHT do
 	STATES[state] = true
 end
 
+-- How a working agent takes a reply (C.Mode).
+local MODES: { [string]: boolean } = { steer = true, follow_up = true, interrupt = true }
+
 local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
 end
 
--- A change of the text after a failed or finished send makes it a plain draft again.
+-- A change of the text after a failed or finished send makes it a plain draft
+-- again, and an edited prediction is your own text from then on.
 local function touched(draft: C.Draft)
+	draft.predicted = nil
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
+end
+
+-- omp's prediction (`agent.prediction`, its composer's ghost text) in the
+-- field (user, 2026-11-04: "I want that string pre-filled in the reply box,
+-- ready to send without a tab, but styled differently"). It fills an empty
+-- field that is not sending, unless it is the prediction last cleared or
+-- sent (`dropped`); while unedited it follows the agent's prediction, and the
+-- field empties when the prediction goes (the agent works again). An edit
+-- (`touched`) keeps the text as your own.
+function Reply.sync(draft: C.Draft, prediction: string?)
+	local offered = if prediction ~= nil and not blank(prediction) then prediction else nil
+	if offered == nil then
+		draft.dropped = nil
+	end
+	if IN_FLIGHT[draft.state] or draft.stopping then
+		return
+	end
+	if draft.predicted ~= nil and draft.buf.text ~= draft.predicted then
+		draft.predicted = nil
+	end
+	if draft.predicted ~= nil then
+		if offered ~= draft.predicted then
+			TextEdit.set(draft.buf, offered or "")
+			draft.predicted = offered
+		end
+	elseif offered ~= nil and offered ~= draft.dropped and draft.buf.text == "" then
+		TextEdit.set(draft.buf, offered)
+		draft.predicted = offered
+	end
+end
+
+-- Empties the field (the × in it); a prediction there stays out of it, and a
+-- text held for "interrupt and send" is not sent.
+function Reply.clear(draft: C.Draft)
+	if draft.predicted ~= nil then
+		draft.dropped = draft.predicted
+	end
+	draft.stopping = nil
+	TextEdit.set(draft.buf, "")
+	touched(draft)
+end
+
+-- The text you typed: none while the field holds only the prediction.
+function Reply.typed(draft: C.Draft): string
+	return if draft.predicted ~= nil then "" else draft.buf.text
 end
 
 -- The agent's draft, created on first use with the identity the block sees.
@@ -60,6 +110,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	if not IN_FLIGHT[draft.state] then
 		draft.identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
 	end
+	Reply.sync(draft, agent.prediction)
 	return draft
 end
 
@@ -87,7 +138,23 @@ function Reply.key(draft: C.Draft, key: any): (string?, string?)
 		return "quick:" .. n, nil
 	end
 
+	-- omp's guess, unedited, acts like omp's ghost text: → or End takes it as
+	-- your text to edit, and any key that changes the text starts from an empty
+	-- field (typing replaces the guess, ⌫ removes it). ⌘⏎ sends it as it is.
+	local guess = if draft.predicted ~= nil and draft.buf.text == draft.predicted then draft.predicted else nil
+	if guess ~= nil and (name == "right" or name == "end") and not key.alt and not key.ctrl then
+		draft.predicted = nil
+		draft.dropped = guess
+	end
+	local function replace_guess()
+		if guess ~= nil then
+			TextEdit.set(draft.buf, "")
+			draft.dropped = guess
+		end
+	end
+
 	if name == "enter" and not key.ctrl and not key.alt then
+		replace_guess()
 		TextEdit.insert(draft.buf, "\n")
 		touched(draft)
 		return nil, nil
@@ -96,7 +163,12 @@ function Reply.key(draft: C.Draft, key: any): (string?, string?)
 	local before = draft.buf.text
 	-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 	local result, payload = (TextEdit.key :: any)(draft.buf, key, true)
-	if draft.buf.text ~= before then touched(draft) end
+	if guess ~= nil and draft.buf.text ~= before and result ~= "cut" then
+		-- The key changed the guess: it applies to an empty field instead.
+		replace_guess()
+		result, payload = (TextEdit.key :: any)(draft.buf, key, true)
+	end
+	if draft.buf.text ~= before or guess ~= nil and draft.predicted == nil then touched(draft) end
 	if result == "cut" then return "cut", payload end
 	return nil, nil
 end
@@ -111,13 +183,18 @@ end
 -- quick reply's prompt instead of the typed text, which stays in the editor.
 -- With `answer` (the dialog's question and step as the card shows them), the
 -- typed text is an answer of your own to the agent's dialog (act `answer`).
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string }?): C.Action?
+-- `mode` is how a working agent takes it (C.Mode). A prediction sent from
+-- the field does not fill it again.
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string }?, mode: C.Mode?): C.Action?
 	local sent = text or draft.buf.text
 	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
-	draft.id, draft.state, draft.detail, draft.sent_text = id, "sending", nil, sent
-	local payload: { [string]: any } = { text = sent, draft = id }
+	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
+	if text == nil and draft.predicted ~= nil then
+		draft.dropped = draft.predicted
+	end
+	local payload: { [string]: any } = { text = sent, draft = id, mode = mode }
 	if answer ~= nil then
 		payload.question, payload.step = answer.question, answer.step
 	end
@@ -173,6 +250,10 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		detail = draft.detail,
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
+		predicted = draft.predicted,
+		dropped = draft.dropped,
+		mode = draft.mode,
+		stopping = draft.stopping,
 		at = draft.at,
 	}
 end
@@ -200,6 +281,10 @@ function Reply.restore(raw: any): C.Draft?
 		at = if type(raw.at) == "number" then raw.at else 0,
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
+		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
+		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
+		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
+		stopping = if raw.stopping == true then true else nil,
 	} :: any
 	return restored
 end

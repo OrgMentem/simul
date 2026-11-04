@@ -498,6 +498,7 @@ type Spec = {
 	handoff: { to: number, ago: number }?,
 	handoffs_ago: { number }?,
 	prompt_from: string?,
+	prediction: string?, -- omp's guess at the next message (its composer's ghost text)
 }
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
@@ -516,6 +517,7 @@ local function baseline(): { Spec }
 		pane = 9001, state = "idle", title = "\u{eafe} LEDGER: Pick a migration path", project = "ledger-app", age = 180,
 		model = "Opus 5.5", from = "working", alert = true, session = 3, head = true, result = "done",
 		text = LONG_QUESTION, context = 0.24, version = LATEST,
+		prediction = "Migrate now, and keep the old reader for a week.",
 		cache = { age = 1200, ttl = 3600 },
 		progress = { phase = "migrate", phase_i = 1, phase_n = 2, done = 2, total = 6, current = "Wait for the migration choice" },
 		reason = { kind = "asks" :: C.ReasonKind, source = "judge" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97, open_todos = 4 },
@@ -1019,6 +1021,8 @@ local function agent_of(view: View, t0: number): radar.Agent
 		alert = alert,
 		-- omp writes the window as "1M" for a 1M-token model and "200k" for one of 200k.
 		context = if spec.context ~= nil then { value = spec.context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
+		-- omp offers no guess while it works.
+		prediction = if view.state == "idle" then spec.prediction else nil,
 		program = "omp",
 		cache = cache_of(view, t0),
 		launch = launch,
@@ -1532,6 +1536,19 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 	end
 	deliver(pane, text, now)
 	return true, nil
+end
+
+-- omp's steer and follow-up, typed into the composer and sent with its ⏎ or
+-- ⌃Q: the fixture delivers them as `ask` does (its agents finish no turns of
+-- their own).
+function verbs.steer(pane: number, text: string): (boolean, string?)
+	record("steer", pane)
+	return verbs.ask(pane, text)
+end
+
+function verbs.follow_up(pane: number, text: string): (boolean, string?)
+	record("follow_up", pane)
+	return verbs.ask(pane, text)
 end
 
 -- `cx.agents:transcript`: the user messages (and the last reply) of the pane,

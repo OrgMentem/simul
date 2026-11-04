@@ -15,8 +15,10 @@
 --   always · reply (the editor is an agent's reply field, not a new agent's
 --   first message nor an answer of your own to a dialog) · card (a card is
 --   selected) · open (a card is open) · needs (a needs-you card) · can-send
---   (the selected agent takes a reply: not working, not waiting_input, not
---   exited) · draft (the draft has text) · working · parked · outdated (an
+--   (the selected agent takes a reply: idle or working, not waiting_input,
+--   not exited) · can-quick (it takes a quick reply: can-send and not
+--   working) · draft (the draft has text) · choosing (a working agent's send
+--   waits for how omp takes it) · working · parked · outdated (an
 --   agent runs an older omp) · past (the projects cursor is on a past
 --   session's line) · older (the cursor's project card has older sessions) ·
 --   dialog (the selected card shows the options of its agent's dialog) ·
@@ -69,7 +71,7 @@ local KEYS: { Key } = {
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
-	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-send" },
+	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
 	{ scope = "cards", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
@@ -86,6 +88,11 @@ local KEYS: { Key } = {
 	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
 	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
 	{ scope = "editor", keys = { "⌃", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
+	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode).
+	{ scope = "editor", keys = { "⌃", "1" }, label = "steer: at its next step", when = "choosing" },
+	{ scope = "editor", keys = { "⌃", "2" }, label = "after the turn", when = "choosing" },
+	{ scope = "editor", keys = { "⌃", "3" }, label = "interrupt and send", when = "choosing" },
+	{ scope = "editor", keys = { "esc" }, label = "back to the text", act = "unchoose", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "not-search" },
 	{ scope = "editor", keys = { "⏎" }, label = "keep the filter", act = "search-keep", when = "search" },
 	{ scope = "editor", keys = { "esc" }, label = "clear and close search", act = "search-clear", when = "search" },

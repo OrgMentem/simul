@@ -64,7 +64,13 @@ local FINAL: { [string]: boolean } = {
 }
 
 -- Acts that keep a focused editor: a click on anything else leaves it first.
-local KEEPS_EDITOR: { [string]: boolean } = { send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true }
+local KEEPS_EDITOR: { [string]: boolean } = {
+	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
+	["send-mode"] = true, unchoose = true, clear = true,
+}
+-- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
+local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
+local MODE_SET: { [string]: boolean } = { steer = true, follow_up = true, interrupt = true }
 
 -- Reveals scroll a node into its scroller: "nearest" (as little as needed) or
 -- "start" (its top to the scroller's top, for a tapped card).
@@ -551,7 +557,9 @@ end
 -- comes in, so the button and the field's last line stay in reach.
 local function reveal_reply(roster: Roster, agent: C.Agent)
 	local path = card_path(roster, agent) .. Model.editor_suffix(roster.ui, agent)
-	queue_frame(roster, { path .. ".editor", path .. ".send" }, nil, "nearest")
+	-- A working agent's send shows its modes in the send button's place.
+	local last = if roster.ui.choosing == agent.pane then ".modes" else ".send"
+	queue_frame(roster, { path .. ".editor", path .. last }, nil, "nearest")
 end
 
 -- An editor takes keys only while it is rendered: the agent still takes a
@@ -918,7 +926,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		local agent = find_agent(list, draft.pane)
 		if agent ~= nil then
 			Reply.draft(ui, agent, now)
-		elseif blank(draft.buf.text) and (draft.state == "draft" or draft.state == "sent") then
+		elseif blank(Reply.typed(draft)) and (draft.state == "draft" or draft.state == "sent") then
 			ui.drafts[key] = nil
 		end
 	end
@@ -1115,6 +1123,13 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "not done: " .. (detail or status))
+			end
+		end
+		-- "interrupt and send": a turn that did not stop keeps the text unsent.
+		if record.act == "interrupt" and status ~= "done" and record.pane ~= nil then
+			local draft = ui.drafts[tostring(record.pane)]
+			if draft ~= nil and draft.stopping then
+				draft.stopping = nil
 			end
 		end
 		if record.act == "answer" then
@@ -1366,6 +1381,10 @@ end
 
 -- Reading ---------------------------------------------------------------------------------------------
 
+-- Sends each draft held for "interrupt and send" once its agent stopped
+-- working (defined after `do_send`).
+local send_stopped: (roster: Roster) -> ()
+
 -- One look at the keys. Returns whether the view must render.
 local function look(roster: Roster): boolean
 	local now = os.time()
@@ -1378,6 +1397,7 @@ local function look(roster: Roster): boolean
 			local list = Model.read(raw)
 			if list ~= nil then
 				adopt(roster, list, now)
+				send_stopped(roster)
 				due = true
 			end
 		elseif roster.list ~= nil and type(raw.at) == "number" then
@@ -2246,7 +2266,9 @@ end
 -- again after the next turn). For an agent whose dialog takes an answer of
 -- your own (Model.answer_field) the typed text goes as that answer (act
 -- `answer`), with no resend check: omp's field takes it.
-local function do_send(roster: Roster, pane: number, prompt: string?)
+-- A send to a working agent (Model.steers) needs `mode`: without one, its card
+-- shows the modes first (`ui.choosing`), and the pick sends.
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?)
 	local ui = roster.ui
 	local agent = find_agent(roster.list, pane)
 	if agent == nil then
@@ -2271,7 +2293,39 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 		notice(roster, "cannot take a reply now")
 		return
 	end
+	if answer ~= nil or not Model.steers(agent) then
+		-- An idle agent takes a plain reply, also one that stopped working
+		-- while you picked a mode.
+		mode = nil
+		if ui.choosing == pane then
+			ui.choosing = nil
+		end
+	elseif mode == nil then
+		ui.choosing = pane
+		reveal_reply(roster, agent)
+		return
+	end
 	local draft = Reply.draft(ui, agent, os.time())
+	if mode == "interrupt" then
+		-- The turn stops first (act `interrupt`, omp's own esc); the text waits
+		-- in its field and goes as a plain reply once the agent is at its
+		-- prompt (`send_stopped`).
+		if prompt ~= nil or blank(draft.buf.text) then
+			return
+		end
+		if make_action(roster, "interrupt", pane, identity_of(agent), nil) == nil then
+			return
+		end
+		draft.stopping = true
+		if draft.predicted ~= nil then
+			-- The guess is your pick now: a new one does not replace it.
+			draft.dropped, draft.predicted = draft.predicted, nil
+		end
+		ui.choosing = nil
+		save_now(roster)
+		leave_editor(roster)
+		return
+	end
 	local text = prompt or draft.buf.text
 	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and Reply.duplicate(draft)))
 	if again and roster.armed[pane] ~= text then
@@ -2285,7 +2339,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
-	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer)
+	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode)
 	if record == nil then
 		if prompt ~= nil then
 			notice(roster, "the last send is still on its way")
@@ -2301,8 +2355,28 @@ local function do_send(roster: Roster, pane: number, prompt: string?)
 		save_now(roster)
 		return
 	end
+	if ui.choosing == pane then
+		ui.choosing = nil
+	end
 	if prompt == nil then
 		leave_editor(roster)
+	end
+end
+
+send_stopped = function(roster: Roster)
+	if roster.list == nil then
+		return
+	end
+	for _, draft in roster.ui.drafts do
+		if draft.stopping then
+			local agent = find_agent(roster.list, draft.pane)
+			if agent == nil or agent.state == "exited" or agent.state == "parked" then
+				draft.stopping = nil
+			elseif not Model.steers(agent) and Model.can_send(agent) then
+				draft.stopping = nil
+				do_send(roster, draft.pane, nil)
+			end
+		end
 	end
 end
 
@@ -2549,10 +2623,12 @@ local function do_reply(roster: Roster, pane: number)
 	queue_frame(roster, { editor }, editor)
 end
 
--- A quick reply button (or ⌃n) sends its slot's prompt at once.
+-- A quick reply button (or ⌃n) sends its slot's prompt at once. A working
+-- agent takes none: quick replies answer a finished turn.
 local function do_quick(roster: Roster, pane: number, n: number)
 	local slot = roster.settings.quick[n]
-	if slot == nil or not C.quick_used(slot) then
+	local agent = find_agent(roster.list, pane)
+	if slot == nil or not C.quick_used(slot) or (agent ~= nil and Model.steers(agent)) then
 		return
 	end
 	do_send(roster, pane, slot.prompt)
@@ -2878,9 +2954,32 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			ensure_full(roster)
 			return
 		end
-		local pane = tonumber(value) or ui.editing or Route.selected_pane(ui)
+		-- `send=7:steer` is a mode's button on a working agent's card.
+		local pane_text, mode_text = string.match(value or "", "^(%d+):([%a_]+)$")
+		local pane = tonumber(pane_text or value) or ui.editing or Route.selected_pane(ui)
+		local mode: C.Mode? = if mode_text ~= nil and MODE_SET[mode_text] then mode_text :: C.Mode else nil
 		if pane ~= nil then
-			do_send(roster, pane, nil)
+			do_send(roster, pane, nil, mode)
+		end
+	elseif act == "send-mode" then
+		-- ⌃1..⌃3 (or ⌘⏎ again) in the field of a working agent whose send waits.
+		local pane = ui.choosing
+		local mode = MODE_BY_N[n or 1]
+		if pane ~= nil and mode ~= nil then
+			do_send(roster, pane, nil, mode)
+		end
+	elseif act == "unchoose" then
+		-- Back to the text: the modes give way to the send button.
+		ui.choosing = nil
+	elseif act == "clear" then
+		-- The × in the reply field empties it; a prediction there stays out.
+		local pane = tonumber(value) or ui.editing
+		local draft = if pane ~= nil then ui.drafts[tostring(pane)] else nil
+		if draft ~= nil then
+			Reply.clear(draft)
+			if ui.choosing == pane then
+				ui.choosing = nil
+			end
 		end
 	elseif act == "quick" then
 		-- A button names its card and slot (`quick=7:2`); ⌃n names the slot.

@@ -169,8 +169,11 @@ one SketchyBar item.
     how long the agent has waited (`asks · ledger-app · 3m`).
   - *The need sentence:* the sentence the judge picked from the final message
     (for example `asks: Which layout: C or A?`), copied without its Markdown
-    marks, never written by the model, in regular weight under the semibold
-    session title. Open to-dos show next to a finished
+    marks, never written by the model, under the semibold session title. It
+    is in italics behind a rule in the needs colour (0.34.0; the user: "the text
+    selected by jev that shows under the session title needs to be styled
+    differently from the actual response"), so on the open card it reads
+    apart from the message under it. Open to-dos show next to a finished
     label (`asks · 4 of 6 to-dos open`). Without a sentence the card shows
     the start of the last message, and a turn that ended with no text (one
     you stopped) shows its current to-do (`to-do: Open the bank site`). For a
@@ -382,8 +385,9 @@ one SketchyBar item.
   is left off the card. When both paths fail, phrase rules (a question mark,
   "do you want", "should I", "which", "let me know", …) set the label and the
   card says `by rules`. See [Limits](#limits) for what was measured.
-- **Replying.** An agent that is not working, not in `waiting_input` and not
-  exited takes a reply from its card. Press `⇥` (or click the editor) to type;
+- **Replying.** An agent that is idle or working takes a reply from its card;
+  one in `waiting_input` answers through its dialog, and an exited or parked
+  one takes none. Press `⇥` (or click the editor) to type;
   only `⌘⏎` or the **send** button sends the typed text. The quick reply
   buttons send their own prompt at once: by default **yes** (`yes`),
   **continue** (`.`, which omp reads as "go on") and **explain** (`/btw give a
@@ -392,7 +396,43 @@ one SketchyBar item.
   editor. Each button's text and prompt are set in the settings sheet. There
   is one draft per agent, kept while you move between agents; an agent with a
   draft shows a draft mark. On the phone the editor shows too (see
-  [Phone](#phone)).
+  [Phone](#phone)). The **×** at the end of the field empties it.
+  - *omp's guess* (0.34.0; the user: "I want that string pre-filled in the reply
+    box (ready to send without a tab, but styled differently, and an x icon
+    in the response field to immediately clear it)"): with omp's
+    `composer.predictions` on, omp offers its guess at your next message in
+    its composer after a turn. The window reads it from the composer with the
+    context meter (every 3 s), while the agent is idle and omp's field is
+    empty, and it fills the card's empty field: in italics, muted, in a
+    dashed field, with `omp's guess at your reply` under it. `⌘⏎` or **send**
+    sends it as it is. It acts as omp's own ghost text does: typing replaces
+    it, `⌫` removes it, and `→` or End takes it as your text to edit. The
+    **×** empties the field, and the same guess does not come back (a new one
+    does). The guess follows omp while you leave it alone and goes when the
+    agent works again. A guess longer than 600 characters is left out, never
+    cut.
+  - *A working agent* (0.34.0; the user: "I want to be able to respond to working
+    agents, and after send present an option with omp's different injection
+    methods"): its open card has the field too, and no quick replies (they
+    answer a finished turn). Its send asks **how should omp take it?**:
+
+    | Choice | Keys | What omp does |
+    | --- | --- | --- |
+    | **steer** | `⌃1`, or `⌘⏎` again | omp's own `⏎` while it works: the text joins its Steering queue and goes in at the next step, after the running tool (`interruptMode: wait`; with `immediate`, omp sends a running command to the background and takes it at once) |
+    | **after the turn** | `⌃2` | omp's follow-up (`⌃Q`): the text waits under After yield and goes in when the turn ends |
+    | **interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the card says `stopping its turn, then sending…`, and the × cancels |
+    | back | `esc` | the send button again; the text stays |
+
+    Steer and follow-up go through omp's composer as one call: the text goes
+    into omp's field, omp's own submit or `⌃Q` takes it, and whatever you had
+    typed in omp's field goes back there. They never use `cx.agents:ask`: on
+    Tern 0.9.10 an `ask` to a working omp is delivered, but Tern then holds a
+    pending prompt for the pane that refuses every later `ask` and keeps it
+    listed as working (probed 2026-11-04). The receipt waits while the agent
+    works (a follow-up shows only after the turn), so `delivery not
+    confirmed` comes 60 s after the agent stopped working without the text.
+    An agent that stopped working before the window got to the send takes a
+    plain prompt.
   Before each send the window checks the agent's identity (see
   [How it works](#how-it-works)). The receipt states:
 
@@ -504,8 +544,13 @@ one SketchyBar item.
     from Tern; a parked agent through `tern close`, see **Closing a parked
     pane**), so it always goes through a sheet that names the agent and
     starts on cancel.
-  - *interrupt* (`i` on a working card): sends Ctrl-C (`cx.agents:interrupt`)
-    after its own confirmation. Close and interrupt check the agent's identity
+  - *interrupt* (`i` on a working card): stops the turn after its own
+    confirmation, as omp's own interrupt does (the TSP `interrupt` action on
+    omp's composer; the running tool is aborted, a queued steer goes back
+    into omp's field). Before 0.34.0 it sent Ctrl-C (`cx.agents:interrupt`),
+    which omp 18.16 takes as "clear the field": the turn went on and what you
+    had typed in omp was lost. An agent with no omp composer (Claude Code,
+    Codex) still gets Ctrl-C. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
   - *new agent* (`n` in the agents view; the project plus adds its own line):
@@ -649,7 +694,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | projects | `n` | new agent in this project (the plus of the cursor's project card) |
 | projects | `o` | older sessions of this project (the card's `older` button) |
 | open card, both views | `⇥` | reply |
-| open card, both views | `⌃1–4` | send a quick reply |
+| open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
 | open card, both views | `x` | dismiss |
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
@@ -661,8 +706,10 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌥⏎` | show the question (a dialog hidden in its pane) |
 | open card, both views | `⇥` | your own answer (a dialog that takes one) |
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
-| editor | `⌘⏎` | send |
-| editor | `⌃1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own) |
+| editor | `⌘⏎` | send (to a working agent: then pick how omp takes it) |
+| editor | `⌃1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own, nor to a working agent) |
+| editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
+| editor | `esc` | back to the text (a working agent's send) |
 | editor | `esc` | leave the editor; the draft stays |
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |
@@ -1588,6 +1635,8 @@ appear until that script runs.
 | Projects, a card folded to its header (a click on it) | ![Projects, a folded card](docs/projects-folded.png) |
 | Projects, a past session being resumed | ![Projects, resuming](docs/projects-resuming.png) |
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
+| omp's guess in the reply field | ![omp's guess](docs/reply-guess.png) |
+| A working agent's send: how omp takes it | ![Delivery modes](docs/reply-modes.png) |
 | A dialog's options on its card | ![Dialog](docs/dialog-card.png) |
 | A dialog's second question, multi-select, with checks | ![Dialog checks](docs/dialog-checks.png) |
 | A dialog's review before Submit | ![Dialog review](docs/dialog-review.png) |

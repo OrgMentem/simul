@@ -39,6 +39,9 @@ export type Agent = {
 	alert: boolean,
 	-- How much of its context window omp reports used, when it reports it.
 	context: Context?,
+	-- omp's prediction of the user's next message, read with the context
+	-- from its composer (`radar.composer`); nil when it offers none.
+	prediction: string?,
 	-- The program the agent runs, `radar.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.
@@ -1348,6 +1351,60 @@ function radar.context(tree: any): Context?
 		end
 	end
 	return nil
+end
+
+-- omp's composer field in a pane's surface tree: the `editor` node of the row
+-- with the role `omp.composer.line` (omp 18.16, Tern 0.9.10: id
+-- `j.line/input`, under `omp.editor`; the field itself has no role). `text` is
+-- what is typed there; `ghost` omp's inline guess after the caret: with
+-- `composer.predictions` and an empty field, the whole predicted next message
+-- (with typed text, only the rest of it). Nil when the tree holds none.
+export type Composer = { id: string, text: string, ghost: string? }
+
+function radar.composer(tree: any): Composer?
+	if type(tree) ~= "table" then
+		return nil
+	end
+	local stack: { any } = {}
+	for _, region in { tree.layer, tree.dock, tree.main } do
+		if type(region) == "table" then
+			table.insert(stack, region)
+		end
+	end
+	local visited = 0
+	while #stack > 0 and visited < 500 do
+		local node = table.remove(stack) :: any
+		visited += 1
+		local props = node.p
+		if type(props) == "table" and props.role == "omp.composer.line" and type(node.c) == "table" then
+			for _, child in node.c do
+				local p = if type(child) == "table" then child.p else nil
+				if child.k == "editor" and type(child.id) == "string" and type(p) == "table" then
+					return {
+						id = child.id,
+						text = if type(p.text) == "string" then p.text else "",
+						ghost = if type(p.ghost) == "string" and p.ghost ~= "" then p.ghost else nil,
+					}
+				end
+			end
+		end
+		if type(node.c) == "table" then
+			for i = #node.c, 1, -1 do
+				table.insert(stack, node.c[i])
+			end
+		end
+	end
+	return nil
+end
+
+-- omp's guess at the user's next message: the composer's ghost while its field
+-- is empty and the agent is idle. omp keeps the old ghost for a moment after a
+-- send, while the agent already works, so a working agent has none.
+function radar.prediction(composer: Composer?, state: string): string?
+	if composer == nil or state ~= "idle" or composer.text ~= "" then
+		return nil
+	end
+	return composer.ghost
 end
 
 -- Context use at or above these fractions shows as a warning and as an error.

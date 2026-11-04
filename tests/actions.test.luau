@@ -104,6 +104,14 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		steer = function(_cx, pane, text)
+			log("steer", pane, { text = text })
+			return true, nil
+		end,
+		follow_up = function(_cx, pane, text)
+			log("follow_up", pane, { text = text })
+			return true, nil
+		end,
 		transcript = function(_cx, pane, last)
 			log("transcript", pane, { last = last })
 			if world.fail_reads > 0 then
@@ -278,6 +286,53 @@ local function final_count(acks): number
 		n += 1
 	end
 	return n
+end
+
+-- A send to a working agent goes the way the block picked (omp's steer or
+-- follow-up, never `ask`: Tern's pending prompt would refuse every later one),
+-- and its receipt waits while the agent works.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "working"), row(6, "working") })
+	local function mode_rec(id: string, pane: number, mode: string?)
+		return rec(id, "send", { pane = pane, identity = identity(pane, "working"), payload = { text = "use the cache", draft = id, mode = mode } })
+	end
+	local acks = cycle(box({ mode_rec("900.b1.1", 5, "follow_up"), mode_rec("900.b1.2", 6, "steer") }), nil, ctx)
+	check("working send: a follow-up goes through omp's follow-up", count(world, "follow_up", 5) == 1 and last_call(world, "follow_up").text == "use the cache" and ack_of(acks, "900.b1.1").status == "queued")
+	check("working send: a steer goes through omp's steer", count(world, "steer", 6) == 1 and ack_of(acks, "900.b1.2").status == "queued")
+	check("working send: a working agent is never asked", count(world, "ask") == 0)
+	check("working send: the dispatch keeps its mode", ack_of(acks, "900.b1.1").dispatch.mode == "follow_up")
+
+	-- Long after the deadline, the receipt still waits while the agent works.
+	ctx.now = NOW + C.TIME.receipt_timeout_s * 5
+	acks = tick(acks, ctx)
+	acks = tick(acks, ctx)
+	check("working send: no receipt while it works is not yet unconfirmed", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.2").status == "confirming", show(ack_of(acks, "900.b1.1")))
+	ctx.agents[1].state = "idle"
+	ctx.now += C.TIME.receipt_timeout_s + 1
+	acks = tick(acks, ctx)
+	check("working send: once it stops working the deadline runs out", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
+
+	-- No mode, or a mode the window does not take: refused, nothing sent.
+	Actions.reset()
+	local plain_world = new_world()
+	local plain_ctx = make_ctx(plain_world, { row(5, "working") })
+	local refused = cycle(box({ mode_rec("900.b1.3", 5, nil) }), nil, plain_ctx)
+	check("working send: without a mode it is not sent", ack_of(refused, "900.b1.3").status == "not_sent" and count(plain_world, "ask") + count(plain_world, "steer") + count(plain_world, "follow_up") == 0)
+	Actions.reset()
+	local odd = cycle(box({ mode_rec("900.b1.4", 5, "interrupt") }), nil, plain_ctx)
+	check("working send: interrupt is the block's two steps, never a send mode", ack_of(odd, "900.b1.4").status == "not_sent")
+
+	-- The agent stopped working before the window got to it: a plain prompt.
+	Actions.reset()
+	local idle_world = new_world()
+	local idle_ctx = make_ctx(idle_world, { row(5, "working") })
+	local handled = roundtrip((Actions.handle(nil, roundtrip(box({ mode_rec("900.b1.5", 5, "steer") })), nil, idle_ctx)))
+	idle_world.fresh[5] = row(5, "idle")
+	local done = roundtrip((Actions.dispatch(nil, handled, idle_ctx)))
+	check("working send: an agent idle at the send gets a plain prompt", count(idle_world, "ask", 5) == 1 and count(idle_world, "steer") == 0 and ack_of(done, "900.b1.5").status == "queued")
 end
 
 -- A send: sending, queued, confirming, sent. `handle` never asks; `ask` runs once.

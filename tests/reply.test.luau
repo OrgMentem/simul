@@ -340,6 +340,87 @@ do
 	check("a saved cursor out of range still edits safely", clamped ~= nil and Reply.key(clamped, { name = "x", text = "x" }) == nil and Reply.text(clamped) == "abx", clamped and Reply.text(clamped))
 end
 
+-- omp's prediction in the field (Reply.sync): it fills an empty field, follows
+-- the agent while unedited, never overwrites your own text, and does not come
+-- back once cleared or sent.
+do
+	local function predicting(pane: number, prediction: string?, state: string?)
+		local a = agent(pane, state)
+		a.prediction = prediction
+		return a
+	end
+	local ui = new_ui()
+	local draft = Reply.draft(ui, predicting(11, "Go with the first one."), 1000)
+	check("a prediction fills the empty field, marked as a guess", draft.buf.text == "Go with the first one." and draft.predicted == "Go with the first one." and Reply.typed(draft) == "")
+	Reply.draft(ui, predicting(11, "Ship it."), 1001)
+	check("an unedited guess follows the agent's new prediction", draft.buf.text == "Ship it." and draft.predicted == "Ship it.")
+	Reply.draft(ui, predicting(11, nil, "working"), 1002)
+	check("an unedited guess goes when the agent offers none (it works again)", draft.buf.text == "" and draft.predicted == nil)
+
+	local own = Reply.draft(ui, predicting(12, "Ship it."), 1000)
+	typed(own, "no")
+	check("typing over the guess replaces it, as over omp's ghost", own.predicted == nil and own.buf.text == "no" and Reply.typed(own) == "no")
+	Reply.draft(ui, predicting(12, "Something else."), 1001)
+	check("a new prediction never replaces your own text", own.buf.text == "no")
+
+	local erased = Reply.draft(ui, predicting(18, "Ship it."), 1000)
+	Reply.key(erased, { name = "backspace" })
+	Reply.draft(ui, predicting(18, "Ship it."), 1001)
+	check("⌫ removes the whole guess, and it stays out", erased.buf.text == "" and erased.predicted == nil)
+
+	local taken = Reply.draft(ui, predicting(19, "Ship it."), 1000)
+	Reply.key(taken, { name = "end" })
+	typed(taken, " Now.")
+	check("End takes the guess as your text to edit", taken.predicted == nil and taken.buf.text == "Ship it. Now.")
+	local moved = Reply.draft(ui, predicting(20, "Ship it."), 1000)
+	Reply.key(moved, { name = "left" })
+	check("a key that changes nothing keeps the guess a guess", moved.predicted == "Ship it." and moved.buf.text == "Ship it.")
+	check("cmd+enter sends an unedited guess", Reply.key(moved, { name = "enter", meta = true }) == "send")
+
+	local typed_first = Reply.draft(ui, predicting(13, nil), 1000)
+	typed(typed_first, "mine")
+	Reply.draft(ui, predicting(13, "Theirs."), 1001)
+	check("a prediction never fills a field you typed in", typed_first.buf.text == "mine" and typed_first.predicted == nil)
+
+	local cleared = Reply.draft(ui, predicting(14, "Ship it."), 1000)
+	Reply.clear(cleared)
+	Reply.draft(ui, predicting(14, "Ship it."), 1001)
+	check("a cleared guess stays out while the agent offers it", cleared.buf.text == "" and cleared.predicted == nil)
+	Reply.draft(ui, predicting(14, "Run the tests."), 1002)
+	check("a new prediction fills the field again after a clear", cleared.buf.text == "Run the tests." and cleared.predicted == "Run the tests.")
+
+	local sent = Reply.draft(ui, predicting(15, "Ship it."), 1000)
+	local record = Reply.action(ui, sent, 1, 1000)
+	check("the guess sends as it is", record ~= nil and record.payload.text == "Ship it.")
+	Reply.draft(ui, predicting(15, "Ship it."), 1001)
+	check("an unedited guess in flight stays as it is", sent.buf.text == "Ship it.")
+	Reply.on_ack(sent, { status = "sent", gen = "w", at = 1002, dispatch = { draft = sent.id } })
+	Reply.draft(ui, predicting(15, "Ship it."), 1003)
+	check("a sent guess does not fill the field again", sent.buf.text == "" and sent.state == "sent")
+
+	local stopping = Reply.draft(ui, predicting(16, nil, "working"), 1000)
+	typed(stopping, "stop and do X")
+	stopping.stopping = true
+	Reply.draft(ui, predicting(16, "Other."), 1001)
+	check("text held for interrupt and send is never replaced", stopping.buf.text == "stop and do X")
+	Reply.clear(stopping)
+	check("the × cancels interrupt and send", stopping.stopping == nil and stopping.buf.text == "")
+
+	local saved = Reply.restore(Reply.dump(Reply.draft(new_ui(), predicting(17, "Ship it."), 1000)))
+	check("a saved guess comes back as a guess", saved ~= nil and saved.predicted == "Ship it." and saved.buf.text == "Ship it.")
+end
+
+-- A working agent's send carries its delivery mode.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(21, "working"), 1000)
+	typed(draft, "use the cache")
+	local record = Reply.action(ui, draft, 1, 1000, nil, nil, "follow_up")
+	check("the mode goes in the payload and stays on the draft", record ~= nil and record.payload.mode == "follow_up" and draft.mode == "follow_up")
+	local back = Reply.restore(Reply.dump(draft))
+	check("a saved send in flight keeps its mode", back ~= nil and back.mode == "follow_up")
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

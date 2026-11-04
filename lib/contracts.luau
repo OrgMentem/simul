@@ -115,6 +115,7 @@ Contracts.LIMIT = {
 	context_total = 12, -- the context window as omp writes it ("1M")
 	text = 600, -- a card's last message
 	need = 160, -- the judge's sentence on a card
+	prediction = 600, -- omp's predicted next message (its composer's ghost text)
 	step = 120, -- the current to-do task
 	tool = 120, -- a tool call's target
 	todo_items = 30, -- the to-do list of the open card only
@@ -331,6 +332,9 @@ export type Agent = {
 	seen: boolean,
 	dismissed: boolean,
 	alert: boolean,
+	-- omp's prediction of your next message: the ghost text its composer
+	-- offers after a turn (`composer.predictions`), while its field is empty.
+	prediction: string?,
 }
 
 -- Another window's counts, for the note.
@@ -394,7 +398,7 @@ export type Action = {
 	act: ActKind,
 	pane: number?,
 	identity: Identity?, -- required for send, interrupt, close, answer
-	-- send: { text, draft }; start: { cwd, prompt }; resume: { cwd, file };
+	-- send: { text, draft, mode? (a working agent's delivery) }; start: { cwd, prompt }; resume: { cwd, file };
 	-- settings: { name, value }; answer: { question, step } and one of pick,
 	-- picks, submit, text (with draft), show, back.
 	payload: { [string]: any }?,
@@ -427,6 +431,10 @@ export type Dispatch = {
 	deadline: number,
 	gen: string, -- the window generation that sent it
 	state: Status,
+	-- A working agent's delivery. Its receipt waits while the agent works:
+	-- omp shows a steered message after the running tool and a follow-up
+	-- after the turn, so the deadline runs from when the agent stops working.
+	mode: Mode?,
 }
 
 export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string? }
@@ -467,7 +475,20 @@ export type Draft = {
 	at: number,
 	last_sent: string?, -- the text of the last send to this agent: a resend of it warns
 	sent_text: string?, -- the text of the send in flight; `sent` clears the editor only while it still holds this text
+	-- The agent's prediction while the editor holds it unedited (Reply.sync):
+	-- the card styles it apart and sends it as it is. Any edit makes it text.
+	predicted: string?,
+	-- The last prediction cleared (×) or sent: it does not fill the field again.
+	dropped: string?,
+	mode: Mode?, -- the delivery of the send in flight to a working agent
+	-- "interrupt and send": the turn was asked to stop; the text goes as a
+	-- plain reply once the agent is at its prompt.
+	stopping: boolean?,
 }
+-- How a reply reaches a working omp: `steer` (omp's Enter) at its next step,
+-- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
+-- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.
+export type Mode = "steer" | "follow_up" | "interrupt"
 -- A new agent's line on a project card (the plus): the first message being
 -- typed (a draft that is not in `Ui.drafts`: no agent runs yet) and, after a
 -- send that started nothing, why (`error`). No agent starts before the send
@@ -525,6 +546,9 @@ export type Ui = {
 	resumes: { [string]: Resume }?,
 	editing_new: string?, -- the directory whose new-agent line has the focus
 	editing: number?, -- the pane whose editor has the focus
+	-- The working agent whose send waits for you to pick how omp takes it
+	-- (Mode): its card shows the choices in place of the send button. Not saved.
+	choosing: number?,
 	drafts: { [string]: Draft }, -- by pane
 	sheet: Sheet?,
 	full: { pane: number, id: string, text: string? }?, -- a pending or answered full-text request

@@ -381,6 +381,8 @@ function WModel.build(input: Input): C.List
 			seen = seen,
 			dismissed = agent.dismissed == true,
 			alert = agent.alert,
+			-- Sent as it is from the field, so a longer one is left out, never cut.
+			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 		}
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
@@ -492,7 +494,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
-			field(agent.context_total),
+			field(agent.context_total), field(agent.prediction),
 		}
 		local reason = agent.reason
 		if reason ~= nil then

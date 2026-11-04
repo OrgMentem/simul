@@ -2,7 +2,8 @@
 -- Window-side actions for one roster (wave 2, Actions slice). Reads the block's
 -- outbox, checks identity and state again, acts, and writes acks with durable
 -- dispatch records (lib/contracts.luau). Acts: jump, dismiss, send
--- (cx.agents:ask; never to waiting_input), answer (the ask dialog open in the
+-- (cx.agents:ask to an idle agent; to a working omp its steer or follow-up
+-- through its composer; never to waiting_input), answer (the ask dialog open in the
 -- agent's pane, through lib/ask.luau's events), interrupt, close
 -- (cx.agents:stop; a parked agent through `tern close`, which reaches a pane
 -- in no tab that no window call does), start (omp in a new tab without focus, its first message
@@ -27,6 +28,13 @@ local Actions = {}
 -- returns false and the error.
 export type Verbs = {
 	ask: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- omp's own paths for text while it works, through its composer (whatever
+	-- is typed there stays): `steer` is its ⏎, which omp takes at its next
+	-- step; `follow_up` its ⌃Q, which waits in omp's queue until the turn
+	-- ends. Never `ask` a working agent: Tern 0.9.10 then holds a pending
+	-- prompt for it that refuses every later `ask` (probed 2026-11-04).
+	steer: (cx: any, pane: number, text: string) -> (boolean, string?),
+	follow_up: (cx: any, pane: number, text: string) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
@@ -220,13 +228,24 @@ function Actions.identity_ok(agent: any?, id: C.Identity): (boolean, string?)
 	return true, nil
 end
 
--- A send goes only to an agent at its prompt.
+-- A send goes only to an agent at its prompt, or to a working one with a
+-- delivery mode (C.Mode).
 local NOT_IDLE: { [string]: string } = {
 	waiting_input = "answer in its pane",
 	working = "the agent is working",
 	exited = "the agent has exited",
 	parked = "the agent is parked",
 }
+
+-- The modes a send carries to the window. `interrupt` never does: the block
+-- stops the turn (act `interrupt`) and sends the text once the agent is idle.
+local MODES: { [string]: boolean } = { steer = true, follow_up = true }
+
+-- The send's mode, when its payload names a valid one.
+local function mode_of(payload: { [string]: any }?): C.Mode?
+	local mode = if payload ~= nil then payload.mode else nil
+	return if type(mode) == "string" and MODES[mode] then mode :: C.Mode else nil
+end
 
 -- Acks -------------------------------------------------------------------------
 
@@ -256,6 +275,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		deadline = d.deadline,
 		gen = d.gen,
 		state = d.state,
+		mode = d.mode,
 	}
 end
 
@@ -356,32 +376,33 @@ local function last_assistant(messages: { Message }, newest: boolean?): (string?
 end
 
 -- A fresh read of one agent against what the block saw. A send needs the agent
--- at its prompt; the other verbs need the state the identity names. The fresh
--- read has no state start, so the listing's `since` check stays with
--- `identity_ok`.
-local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean): (boolean, string?)
+-- at its prompt (or, with `working_ok`, working: a send with a mode); the
+-- other verbs need the state the identity names. The fresh read has no state
+-- start, so the listing's `since` check stays with `identity_ok`. Returns the
+-- fresh state too.
+local function fresh_ok(cx: any, ctx: Ctx, pane: number, identity: C.Identity, to_idle: boolean, working_ok: boolean?): (boolean, string?, string?)
 	local now, err = ctx.verbs.agent(cx, pane)
 	if now == nil then
-		return false, err or "the agent could not be read"
+		return false, err or "the agent could not be read", nil
 	end
 	if to_idle then
-		local blocked = NOT_IDLE[now.state]
+		local blocked = if working_ok and now.state == "working" then nil else NOT_IDLE[now.state]
 		if blocked ~= nil then
-			return false, blocked
+			return false, blocked, now.state
 		end
-		if now.state ~= "idle" then
-			return false, "its state changed"
+		if now.state ~= "idle" and now.state ~= "working" then
+			return false, "its state changed", now.state
 		end
 	elseif now.state ~= identity.state then
-		return false, "its state changed"
+		return false, "its state changed", now.state
 	end
 	if now.cwd ~= identity.cwd then
-		return false, "its directory changed"
+		return false, "its directory changed", now.state
 	end
 	if now.session ~= identity.session then
-		return false, "its session changed"
+		return false, "its session changed", now.state
 	end
-	return true, nil
+	return true, nil, now.state
 end
 
 -- Drops what the outbox no longer holds from a memory table.
@@ -430,11 +451,14 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if not ok then
 		return make_ack(ctx, "not_sent", reason)
 	end
-	local blocked = NOT_IDLE[agent.state]
+	-- A working agent takes a send with a mode (omp's steer, follow-up, or
+	-- the turn stopped first); an idle one a plain prompt.
+	local mode = mode_of(payload)
+	local blocked = if mode ~= nil and agent.state == "working" then nil else NOT_IDLE[agent.state]
 	if blocked ~= nil then
 		return make_ack(ctx, "not_sent", blocked)
 	end
-	if agent.state ~= "idle" then
+	if agent.state ~= "idle" and agent.state ~= "working" then
 		return make_ack(ctx, "not_sent", "the agent changed")
 	end
 
@@ -454,6 +478,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
+		mode = mode,
 	}
 	pending_text[draft] = text
 	dispatched[draft] = true
@@ -847,6 +872,17 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	return out, changed
 end
 
+-- Hands one send to its agent: a plain prompt to an idle agent (`ask`), or
+-- omp's steer or follow-up to a working one, through its composer.
+local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?): (boolean, string?)
+	if mode == "follow_up" then
+		return ctx.verbs.follow_up(cx, pane, text)
+	elseif mode == "steer" then
+		return ctx.verbs.steer(cx, pane, text)
+	end
+	return ctx.verbs.ask(cx, pane, text)
+end
+
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
 -- (run it after the window wrote handle's acks), after a fresh read of its agent,
 -- and moves it to `queued`; to `not_sent` when the read fails or the agent no
@@ -876,11 +912,12 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		else
 			-- A fresh read of the agent right before the call: it may have moved
 			-- on since the block saw it or since `handle` wrote the dispatch.
-			local fresh, why = fresh_ok(cx, ctx, d.pane, d.identity, true)
+			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, d.mode ~= nil)
 			if not fresh then
 				state, detail = "not_sent", why
 			else
-				local ok, err = ctx.verbs.ask(cx, d.pane, text)
+				-- An agent that stopped working takes a plain prompt.
+				local ok, err = deliver(cx, ctx, d.pane, text, if now_state == "working" then d.mode else nil)
 				if ok then
 					state = "queued"
 				else
@@ -934,6 +971,12 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		seen = Actions.delivered(d.baseline, user_fingerprints(messages), d.text_fp)
 	end
 	local detail: string? = nil
+	-- omp shows a steered message after the running tool and a follow-up
+	-- after the turn: while the agent works, the receipt waits.
+	local agent = find_agent(ctx, d.pane)
+	if d.mode ~= nil and agent ~= nil and agent.state == "working" then
+		d.deadline = math.max(d.deadline, ctx.now + C.TIME.receipt_timeout_s)
+	end
 	if seen == true then
 		d.state = "sent"
 	else

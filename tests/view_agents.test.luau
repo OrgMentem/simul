@@ -701,7 +701,7 @@ do
 	local open_holder = card_of(app_of(opened), by_pane(opened.list, 106))
 	local line = Fake.by_key(open_holder, "ctx")
 	check("the open card's context line: share, percent and window", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.bad == C.THRESHOLD.context_bad)
-	check("an open working card has no answer area, so its context line ends it", open_holder.c[#open_holder.c] == line)
+	check("an open working card ends with its reply area, after its context line", open_holder.c[#open_holder.c].p.key == "reply" and open_holder.c[#open_holder.c - 1] == line)
 	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
 	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
 	check("an agent with no window shows the line without it", plain_line ~= nil and plain_line.p.total == nil)
@@ -751,9 +751,9 @@ do
 		return n.k == "icon" and n.p.name == "x"
 	end) ~= nil and not has_act(open_card, "jump=105"))
 	check("an open working card's to-dos and tool calls sit in its tap area", Fake.act(Fake.by_key(open_card, "body")) == "card=105" and Fake.by_key(Fake.by_key(open_card, "body"), "todos") ~= nil)
-	check("an open working card has no editor", #Fake.all(open_card, function(n)
+	check("an open working card has an editor and no quick replies", #Fake.all(open_card, function(n)
 		return n.k == "editor"
-	end) == 0 and Fake.by_key(open_card, "quick") == nil)
+	end) == 1 and Fake.by_key(open_card, "quick") == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
@@ -1087,7 +1087,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
-	local PANE = { card = true, head = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, clear = true, unchoose = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")
@@ -1098,7 +1098,7 @@ do
 		local ok
 		if NO_VALUE[name] then
 			ok = value == nil
-		elseif PANE[name] then
+		elseif PANE[name] and not (name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil) then
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
 		elseif name == "sheet-restart" then
 			-- The fleet's review has no value; a card's older omp pill names its pane.
@@ -1107,6 +1107,10 @@ do
 			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"
 		elseif name == "quick" then
 			ok = value ~= nil and string.match(value, "^%d+:[1-4]$") ~= nil
+		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
+			-- A working agent's delivery mode (lib/contracts.luau Mode).
+			local mode = string.match(value, "^%d+:([%a_]+)$")
+			ok = mode == "steer" or mode == "follow_up" or mode == "interrupt"
 		else
 			ok = false
 		end

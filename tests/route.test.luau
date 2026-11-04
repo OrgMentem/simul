@@ -123,7 +123,7 @@ end
 do
 	check("⇥ replies to an idle agent", act_of(route(make({ cursor = { needs = 101 } }), { name = "tab" })) == "reply")
 	check("⇥ is not the block's for a waiting agent", route(make({ cursor = { needs = 102 } }), { name = "tab" }) == nil)
-	check("⇥ is not the block's for a working agent", route(make({ lane = "working", cursor = { working = 105 } }), { name = "tab" }) == nil)
+	check("⇥ replies to a working agent", act_of(route(make({ lane = "working", cursor = { working = 105 } }), { name = "tab" })) == "reply")
 	check("⇥ is not the block's for a parked agent", route(make({ lane = "fleet", cursor = { fleet = 110 } }), { name = "tab" }) == nil)
 	check("⇥ is not the block's for an exited agent", route(make({ lane = "fleet", cursor = { fleet = 111 } }), { name = "tab" }) == nil)
 	check("⌃1 sends a quick reply to an idle agent", route(make(), { name = "1", ctrl = true }).act == "quick" and route(make(), { name = "3", ctrl = true }).n == 3)
@@ -539,14 +539,18 @@ do
 	for _, row in Keys do
 		local seen = false
 		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new" } do
-			local full = {
-				view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
-				needs = true, can_send = true, working = true, parked = true, outdated = true, draft = true, past = true, older = true,
-				dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
-				search = kind == "keys",
-			}
-			if Route.holds(full, row.when) then
-				seen = true
+			-- A working agent's rows and an idle one's exclude each other; only
+			-- a working agent's send waits for a mode (`choosing`).
+			for _, steers in { true, false } do
+				local full = {
+					view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
+					needs = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, draft = true, past = true, older = true,
+					dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
+					search = kind == "keys",
+				}
+				if Route.holds(full, row.when) then
+					seen = true
+				end
 			end
 		end
 		if not seen then
@@ -582,7 +586,7 @@ do
 	end
 	check("an idle agent in the needs lane takes the editor", Route.state(editing_of(101, "needs")).editing == true)
 	check("a waiting agent's editor takes no keys", Route.state(editing_of(102, "needs")).editing == false)
-	check("a working agent's editor takes no keys", Route.state(editing_of(105, "working")).editing == false)
+	check("a working agent's editor takes keys", Route.state(editing_of(105, "working")).editing == true)
 	-- An idle loop member (idle state, working lane) waits on its partner: its card has no editor.
 	check("an idle loop member's editor takes no keys", Route.state(editing_of(107, "working")).editing == false)
 	check("a closed card's editor takes no keys", Route.state(editing_of(101, "needs", { open = 103 })).editing == false)
@@ -591,6 +595,25 @@ do
 	local stale = editing_of(107, "working")
 	check("keys of a stale editor go to the view, not into the draft", act_of(route(stale, { name = "j", text = "j" })) == "step-card")
 	check("⇥ on an idle loop member starts no edit", route(make({ lane = "working", cursor = { working = 107 } }), { name = "tab" }) == nil)
+
+	-- A working agent's send waits for how omp takes it: ⌃1-⌃3 (⌘⏎ again
+	-- steers) pick, esc goes back to the text.
+	local choosing = editing_of(105, "working")
+	choosing.ui.choosing = 105
+	check("⌃2 while choosing picks the second mode", act_of(route(choosing, { name = "2", ctrl = true })) == "send-mode" and route(choosing, { name = "2", ctrl = true }).n == 2)
+	check("⌘⏎ while choosing steers", act_of(route(choosing, { name = "enter", meta = true })) == "send-mode" and route(choosing, { name = "enter", meta = true }).n == 1)
+	check("esc while choosing goes back to the text, not out of the field", act_of(route(choosing, { name = "escape" })) == "unchoose")
+	check("the dock shows the modes while choosing, not leave", (function()
+		local rows = Route.rows(Route.state(choosing))
+		local labels = {}
+		for _, row in rows do
+			table.insert(labels, row.label)
+		end
+		local joined = table.concat(labels, "|")
+		return string.find(joined, "after the turn", 1, true) ~= nil and string.find(joined, "leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
+	end)())
+	local plain = editing_of(105, "working")
+	check("⌃1 in a working agent's field is no quick reply", act_of(route(plain, { name = "1", ctrl = true })) == "edit")
 end
 
 -- A reload never loses typed text (S2) -------------------------------------------------------------

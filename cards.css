@@ -146,6 +146,16 @@
 .ar-card-progress {
 	font-size: 11.5px;
 }
+/* The need sentence is the judge's pick from the message, not more of the
+   message: italic behind a rule in the needs colour, so it reads apart from
+   the agent's own text under it (user, 2026-11-04: "the text selected by
+   jev that shows under the session title needs to be styled differently
+   from the actual response"). */
+.ar-card-need {
+	padding-left: 8px;
+	border-left: 2px solid var(--ar-warn);
+	font-style: italic;
+}
 
 /* Every closed needs-you card shows 3 lines. */
 .ar-card.is-needs:not(.is-open) .ar-card-text,
@@ -484,6 +494,7 @@
 }
 
 .ar-reply {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -496,7 +507,7 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 	align-self: stretch;
 	width: 100%;
-	padding: 7px 10px;
+	padding: 7px 34px 7px 10px;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
 	border-radius: 6px;
@@ -525,6 +536,30 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply:not(.is-active) .sf-caret {
 	visibility: hidden;
 }
+/* The × that empties the field sits over the end of its first line; the
+   field's right padding keeps the text clear of it. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+	position: absolute;
+	top: 4px;
+	right: 15px;
+	color: var(--ar-fg3);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
+	background: var(--ar-hover);
+	color: var(--ar-fg);
+}
+/* omp's guess at the reply (its composer's prediction) until you edit it:
+   italic and muted in a dashed field, so it reads as offered, not typed
+   (user, 2026-11-04: "styled differently"). It still sends as it is. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor {
+	border-style: dashed;
+	font-style: italic;
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor * {
+	font-style: italic;
+	color: var(--ar-fg2);
+}
 .ar-draft-state {
 	font-size: 12px;
 	color: var(--ar-fg2);
@@ -535,6 +570,23 @@
 }
 .ar-draft-state.is-bad {
 	color: var(--ar-bad-t);
+}
+.ar-draft-state.is-guess {
+	color: var(--ar-fg3);
+}
+/* A working agent's send: how omp takes the text, in place of send. */
+.ar-modes {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	align-self: stretch;
+	gap: 6px;
+	min-width: 0;
+}
+.ar-modes-l {
+	flex-basis: 100%;
+	font-size: 12px;
+	color: var(--ar-fg2);
 }
 
 .ar-card .ar-btn .kbds {
@@ -919,7 +971,12 @@
 	/* One line, as tall as the 40 px buttons, and a touch target. */
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 		padding-top: 9px;
+		padding-right: 44px;
 		padding-bottom: 9px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
+		top: 2px;
+		right: 14px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;

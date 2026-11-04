@@ -493,6 +493,31 @@ do
 	check("context percent rounds", radar.percent(0.6312) == 63 and radar.percent(0.005) == 1 and radar.percent(0.004) == 0 and radar.percent(1) == 100)
 end
 
+-- composer and prediction: omp's field in the dock, as omp 18.16 draws it
+-- (probed 2026-11-04), and its ghost only as a guess for an idle agent.
+do
+	local function dock(props, extra)
+		local line = { id = "j.line", k = "row", p = { role = "omp.composer.line" }, c = { { id = "j.line/mode", k = "text", p = {} }, { id = "j.line/input", k = "editor", p = props } } }
+		local kids = { { id = "j", k = "col", p = { role = "omp.editor" }, c = { line } } }
+		for _, node in extra or {} do
+			table.insert(kids, 1, node)
+		end
+		return { main = { id = "dock", k = "col", c = { { id = "e", k = "col", c = kids } } } }
+	end
+	local empty = radar.composer(dock({ text = "", ghost = "Go with the first one.", sendable = true }))
+	check("composer finds omp's field by its row's role", empty ~= nil and empty.id == "j.line/input" and empty.text == "" and empty.ghost == "Go with the first one.")
+	check("an idle agent's empty field offers its ghost as the guess", radar.prediction(empty, "idle") == "Go with the first one.")
+	check("a working agent's leftover ghost is no guess", radar.prediction(empty, "working") == nil and radar.prediction(empty, "waiting_input") == nil)
+	local typed = radar.composer(dock({ text = "Go with", ghost = " the first one." }))
+	check("a field with typed text offers no guess (the ghost is only its rest)", typed ~= nil and typed.text == "Go with" and radar.prediction(typed, "idle") == nil)
+	local placeholder = radar.composer(dock({ text = "", placeholder = { { s = "em", t = "title" } } }))
+	check("a placeholder is no guess", placeholder ~= nil and placeholder.ghost == nil and radar.prediction(placeholder, "idle") == nil)
+	local dialog_editor = { id = "q", k = "col", p = { role = "omp.editor.ask" }, c = { { id = "q/field", k = "editor", p = { text = "dialog", ghost = "nope" } } } }
+	local mixed = radar.composer(dock({ text = "" }, { dialog_editor }))
+	check("another editor in the dock is not the composer", mixed ~= nil and mixed.id == "j.line/input" and mixed.ghost == nil)
+	check("no composer, no guess", radar.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and radar.composer("text") == nil and radar.prediction(nil, "idle") == nil)
+end
+
 -- next_agent: waiting longest first, idle most recent first; cycles from the
 -- focused agent and wraps.
 do

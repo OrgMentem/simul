@@ -283,6 +283,7 @@ local function read_agent(v: any): C.Agent?
 		seen = bool(t.seen) == true,
 		dismissed = bool(t.dismissed) == true,
 		alert = bool(t.alert) == true,
+		prediction = str(t.prediction),
 	}
 end
 
@@ -853,13 +854,22 @@ function Model.reason_label(agent: C.Agent): string?
 	return string.format("%s · %d to-do%s open", label, open, if open == 1 then "" else "s")
 end
 
--- Whether the roster may send text to this agent: only an idle one whose card
--- has an editor. A parked or exited agent has no pane to take it, a working one
--- would get it mid-turn, and one that waits for input has a dialog open (its
--- card answers that: Model.answer_field). An idle loop member sits in the
--- working lane, waits on its partner and has no editor: its card offers jump.
+-- Whether the roster may send text to this agent: an idle one whose card has
+-- an editor, or a working one (user, 2026-11-04: "I want to be able to
+-- respond to working agents"), which takes it as omp does a message typed
+-- while it works (Model.steers: you pick how, C.Mode). A parked or exited
+-- agent has no pane to take it, and one that waits for input has a dialog
+-- open (its card answers that: Model.answer_field). An idle loop member sits
+-- in the working lane, waits on its partner and has no editor: its card
+-- offers jump.
 function Model.can_send(agent: C.Agent): boolean
-	return agent.state == "idle" and agent.lane ~= "working"
+	return agent.state == "working" or (agent.state == "idle" and agent.lane ~= "working")
+end
+
+-- Whether a reply to the agent reaches it mid-turn, so its send asks how omp
+-- takes it (C.Mode), and quick replies (answers to a finished turn) stay off.
+function Model.steers(agent: C.Agent): boolean
+	return agent.state == "working"
 end
 
 -- The dialog of the agent's pane that its card answers (lib/ask.luau), or nil:

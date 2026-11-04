@@ -39,9 +39,8 @@ export type Verbs = {
 	steer: (cx: any, pane: number, text: string) -> (boolean, string?),
 	follow_up: (cx: any, pane: number, text: string) -> (boolean, string?),
 	-- omp's Edit on its queue (`queue.edit`, its ⌥↑), which gives back its
-	-- newest queued message, only when that message is `text` and the
-	-- composer is empty; the composer is then emptied again, so the text
-	-- leaves omp altogether.
+	-- newest queued message, only when that message is `text`; the composer
+	-- then gets back what was typed there, so the text leaves omp altogether.
 	recall: (cx: any, pane: number, text: string) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),

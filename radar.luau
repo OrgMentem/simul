@@ -1548,8 +1548,8 @@ end
 -- rows with the role `omp.queue.item`, oldest first, each with its text as
 -- omp shows it (line breaks as " ↵ ") and the id of its Edit (`omp.queue.edit`,
 -- action `queue.edit`, which gives back the newest message whichever row it
--- is on). Empty when the tree holds no queue.
-export type Queued = { text: string, edit: string? }
+-- is on), and whether it is a steer. Empty when the tree holds no queue.
+export type Queued = { text: string, edit: string?, steer: boolean }
 
 function radar.queue(tree: any): { Queued }
 	local out: { Queued } = {}
@@ -1568,7 +1568,8 @@ function radar.queue(tree: any): { Queued }
 		visited += 1
 		local props = node.p
 		if type(props) == "table" and props.role == "omp.queue.item" and type(node.c) == "table" then
-			local item: Queued = { text = "" }
+			-- The row's title is its group: "Steering" or "After yield".
+			local item: Queued = { text = "", steer = props.title == "Steering" }
 			for _, child in node.c do
 				local p = if type(child) == "table" then child.p else nil
 				if type(p) == "table" then
@@ -1587,6 +1588,18 @@ function radar.queue(tree: any): { Queued }
 		end
 	end
 	return out
+end
+
+-- The row omp's Edit gives back: its last steer, else its last follow-up
+-- (omp 18.16 `popLastQueuedMessage`). Nil for an empty queue.
+function radar.queue_next(queue: { Queued }): Queued?
+	local steer: Queued? = nil
+	for _, item in queue do
+		if item.steer then
+			steer = item
+		end
+	end
+	return steer or queue[#queue]
 end
 
 -- A message as omp's queue shows it: line breaks (and the space around them)

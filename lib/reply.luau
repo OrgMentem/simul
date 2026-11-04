@@ -314,15 +314,35 @@ function Reply.held(flight: C.Flight): boolean
 	return IN_FLIGHT[flight.state] == true
 end
 
--- The newest send omp still holds: the one its Edit takes back (omp's queue
--- gives back its last message first). Nil when there is none.
-function Reply.newest_held(draft: C.Draft): C.Flight?
-	local flights = draft.flights
-	local last = if flights ~= nil then flights[#flights] else nil
-	if last ~= nil and IN_FLIGHT[last.state] then
-		return last
+-- The queued sends in omp's order: its Steering queue, then After yield (the
+-- follow-ups), each oldest first (omp 18.16 `updatePendingMessagesDisplay`).
+function Reply.queue_order(draft: C.Draft): { C.Flight }
+	local out: { C.Flight } = {}
+	for _, steer in { true, false } do
+		for _, flight in draft.flights or {} do
+			if (flight.mode ~= "follow_up") == steer then
+				table.insert(out, flight)
+			end
+		end
 	end
-	return nil
+	return out
+end
+
+-- The send omp's Edit takes back: its last steer still held, else its last
+-- follow-up (omp 18.16 `popLastQueuedMessage`). Nil when omp holds none.
+function Reply.newest_held(draft: C.Draft): C.Flight?
+	local steer: C.Flight? = nil
+	local follow: C.Flight? = nil
+	for _, flight in draft.flights or {} do
+		if IN_FLIGHT[flight.state] then
+			if flight.mode == "follow_up" then
+				follow = flight
+			else
+				steer = flight
+			end
+		end
+	end
+	return steer or follow
 end
 
 -- Takes queued send `id` out of the queue and back into the field, before

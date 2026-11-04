@@ -537,16 +537,17 @@ one SketchyBar item.
     **The queue** (0.42.0; the user: "queued messages should be pinned at the
     top of the composer, but leave the composer empty so the user can add new
     items to the queue, or edit/recall older ones"): once omp holds a steer or
-    follow-up, it leaves the field for a row over it, oldest first, with how
-    omp takes it (`next step`, `end of turn`), and the field empties and keeps
-    the keys for the next one. A row goes when the transcript shows its text.
-    The newest row has a pencil: omp's own Edit on its queue (`queue.edit`,
-    its `⌥↑`) gives it back, Agent Radar empties omp's composer again, and the
-    text comes back into the field, before anything typed there. omp gives
-    back its newest message first, so the older rows come back in turn; the
-    pencil refuses when omp's composer has text of its own or omp's newest
-    message is another one. A row that did not go through says why, with a
-    pencil (the text back in the field) and a ×.
+    follow-up, it leaves the field for a row over it, in omp's own order
+    (steers, then follow-ups, each oldest first), with how omp takes it as an
+    accent chip (`next step`, `end of turn`; 0.43.1), and the field empties and
+    keeps the keys for the next one. A row goes when the transcript shows its
+    text. One row has a pencil: the one omp's own Edit on its queue
+    (`queue.edit`, its `⌥↑`) gives back, which is its last steer, else its
+    last follow-up. The text comes back into the field, before anything typed
+    there, and omp's composer keeps what was typed in it (0.43.1; 0.42.0
+    refused then). The other rows come back in turn. The pencil refuses when
+    omp's next message to give back is another one. A row that did not go
+    through says why, with a pencil (the text back in the field) and a ×.
 
     **Slash commands** (0.42.0): a text that starts with `/name` (`/btw …`)
     runs in omp at once and never shows as a message, so its send is `sent`

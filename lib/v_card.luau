@@ -670,8 +670,9 @@ end
 -- each with how the agent takes it (user, 2026-11-04: "queued messages should
 -- be pinned at the top of the composer, but leave the composer empty so the
 -- user can add new items to the queue, or edit/recall older ones"). The newest
--- has the pencil: omp's Edit gives back its newest message first, so the
--- older ones come back in turn. One that did not go through says why, with
+-- in omp's order (its steers, then the follow-ups) has the pencil on the one
+-- omp's Edit gives back (its last steer, else its last follow-up); the
+-- others come back in turn. One that did not go through says why, with
 -- its pencil (the text back in the field) and a × that drops it.
 local QUEUE_WAIT: { [string]: string } = { steer = "next step", follow_up = "end of turn" }
 
@@ -682,7 +683,7 @@ local function queue_rows(agent: C.Agent, draft: C.Draft): any?
 	end
 	local newest = Reply.newest_held(draft)
 	local rows: { any } = {}
-	for i, flight in flights do
+	for i, flight in Reply.queue_order(draft) do
 		local held = Reply.held(flight)
 		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
 		local kids: { any } = {

@@ -2649,10 +2649,11 @@ local real_verbs: Actions.Verbs = {
 			cx:run(pane, FOLLOW_UP_KEY)
 		end)
 	end,
-	-- omp's Edit puts its newest queued message before the composer's text
-	-- (omp 18.16 `handleDequeue`); with an empty composer the field then holds
-	-- just that message, which one `edit` takes out again (the events reach
-	-- omp in order, as in through_composer).
+	-- omp's Edit puts its newest queued message before the composer's text,
+	-- on a line of its own (omp 18.16 `handleDequeue`: the two joined by a
+	-- blank line, a blank composer left out); one `edit` then puts back what
+	-- was typed there, so the message leaves omp (the events reach omp in
+	-- order, as in through_composer).
 	recall = function(cx: any, pane: number, text: string): (boolean, string?)
 		local ok, tree = pcall(function()
 			return cx.session:surface(pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
@@ -2663,20 +2664,19 @@ local real_verbs: Actions.Verbs = {
 		local field = radar.composer(tree)
 		if field == nil then
 			return false, "its pane shows no omp composer"
-		elseif field.text ~= "" then
-			return false, "omp's own composer has text"
 		end
-		local queue = radar.queue(tree)
-		local last = queue[#queue]
+		local last = radar.queue_next(radar.queue(tree))
 		if last == nil or last.edit == nil then
 			return false, "omp holds no queued message"
 		elseif last.text ~= radar.queue_text(text) then
 			return false, "it is not omp's newest queued message"
 		end
 		return attempt(function()
+			local saved = field.text
+			local now = if string.find(saved, "%S") ~= nil then text .. "\n\n" .. saved else text
+			local len = Ask.utf16_len(now)
 			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit" })
-			local len = Ask.utf16_len(text)
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = "", cursor = 0, len = len })
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len })
 		end)
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?

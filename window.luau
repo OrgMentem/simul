@@ -380,13 +380,86 @@ end
 
 -- The rev a pane's list had before this window loaded, so a new load goes on
 -- counting from it.
-local function previous_rev(pane: number): number
-	local ok, raw = pcall(tern.kv.get, Contracts.list_key(pane))
+local function previous_rev(key: string): number
+	local ok, raw = pcall(tern.kv.get, key)
 	return if ok and type(raw) == "table" and type(raw.rev) == "number" then raw.rev else 0
 end
 
 -- Defined with the status line below; each list build refreshes it.
 local refresh_segments: () -> ()
+
+-- The other windows' agents (the `all_windows` setting) --------------------------------------------
+
+-- The state and the functions of the other windows' agents, in one table (a
+-- Luau chunk holds at most 200 locals, and this one is full).
+local Cross: {
+	-- The window that holds each agent of another window the last merge listed,
+	-- by pane: where a jump goes.
+	owner: { [number]: string },
+	-- What this window last stored as its whole list, for the rosters of the
+	-- other windows: the change key, the rev, and when (ms and s) it was written.
+	written: { key: string, rev: number, ms: number, s: number }?,
+	-- The rosters of other windows this window served for its agents, and
+	-- when (`tern.now()`) each was first missed.
+	serving: { [number]: boolean },
+	gone_at: { [number]: number },
+	publish: (list: Contracts.List, window: string, now: number, ms: number) -> (),
+	read: (window: string, now: number) -> { Contracts.List },
+	jump: (cx: WindowCx, pane: number, window: string) -> (),
+} = { owner = {}, written = nil, serving = {}, gone_at = {} } :: any
+
+-- With the setting on, stores this window's whole list under its own key, on
+-- a change or on the heartbeat as the rosters' lists are; with it off, removes
+-- what an earlier run stored, once. Another window's roster reads it.
+function Cross.publish(list: Contracts.List, window: string, now: number, ms: number)
+	local key = Contracts.win_list_key(window)
+	local state = Cross.written
+	if not settings.all_windows then
+		if state ~= nil then
+			Cross.written = nil
+			tern.kv.set(key, nil)
+		end
+		return
+	end
+	local change = WModel.key(list)
+	local changed = state == nil or state.key ~= change
+	if state ~= nil and (ms - state.ms < TIME.write_min_ms or (not changed and now - state.s < TIME.heartbeat_s)) then
+		return
+	end
+	local rev = if state ~= nil then state.rev else previous_rev(key)
+	list.rev = if changed then rev + 1 else rev
+	Cross.written = { key = change, rev = list.rev, ms = ms, s = now }
+	tern.kv.set(key, list)
+end
+
+-- The lists the other windows stored that are fresh (a window whose half no
+-- longer runs stops beating, and its agents leave this window's rosters after
+-- `TIME.list_stale_s`; the host half's look finds those of a closed window).
+function Cross.read(window: string, now: number): { Contracts.List }
+	local out: { Contracts.List } = {}
+	Cross.owner = {}
+	if fixture.enabled then
+		for _, list in fixture.window_lists(now) do
+			table.insert(out, list)
+		end
+	else
+		for _, name in Contracts.WINDOW_NAMES do
+			if name ~= window then
+				local ok, raw = pcall(tern.kv.get, Contracts.win_list_key(name))
+				local list = if ok then require("./lib/model").read(raw) else nil
+				if list ~= nil and list.window == name and now - list.at < TIME.list_stale_s then
+					table.insert(out, list)
+				end
+			end
+		end
+	end
+	for _, list in out do
+		for _, agent in list.agents do
+			Cross.owner[agent.pane] = list.window
+		end
+	end
+	return out
+end
 
 -- Builds the list from the last poll and stores what changed: this window's
 -- summary, and the list of each roster it is home to (`opened`: a roster just
@@ -423,22 +496,31 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		tern.kv.set(Contracts.win_key(window), summary)
 	end
 
+	Cross.publish(list, window, now, ms)
+
 	local home = home_rosters(cx)
 	if opened ~= nil and not table.find(home, opened) then
 		table.insert(home, opened)
 		table.sort(home)
 	end
+	-- The rosters show the agents of the other windows too, with the setting on.
+	local whole = list
+	if settings.all_windows and #home > 0 then
+		whole = WModel.merge(list, Cross.read(window, now), now)
+	elseif next(Cross.owner) ~= nil then
+		Cross.owner = {}
+	end
 	local open: { [number]: boolean } = {}
 	for i, pane in home do
 		open[pane] = true
-		local shown = if i == 1 then list else extra_list(list)
+		local shown = if i == 1 then whole else extra_list(whole)
 		local state = list_written[pane]
 		local key = WModel.key(shown)
 		local changed = state == nil or state.key ~= key
 		local due = state == nil or state.key ~= key or now - state.s >= TIME.heartbeat_s
 		local free = state == nil or ms - state.ms >= TIME.write_min_ms
 		if opened == pane or (due and free) then
-			local rev = if state ~= nil then state.rev else previous_rev(pane)
+			local rev = if state ~= nil then state.rev else previous_rev(Contracts.list_key(pane))
 			shown.rev = if changed then rev + 1 else rev
 			list_written[pane] = { key = key, rev = shown.rev, ms = ms, s = now }
 			tern.kv.set(Contracts.list_key(pane), shown)
@@ -2916,7 +2998,35 @@ local active_verbs: Actions.Verbs = if fixture.enabled then fixture_verbs else r
 -- What the matching acts of `lib/actions.luau` call. A callback that raises
 -- gives the action the status `failed` with its message.
 
+-- Shows an agent of another window: that window's Tern CLI call focuses its
+-- pane there (`tern focus <pane> --window <key>`; the windows have their own
+-- sessions, so no call of this window reaches it).
+function Cross.jump(cx: WindowCx, pane: number, window: string)
+	if fixture.enabled then
+		cx:toast("info", "Stub agent", "in window " .. window)
+		return
+	end
+	local cli = tern_cli()
+	if cli == nil then
+		error("the host half has not found the Tern CLI", 0)
+	end
+	local args = { cli, "focus", tostring(pane), "--window", Contracts.window_arg(window) }
+	local started, err = pcall(tern.process.run, args, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
+		if result.status ~= 0 and now_cx ~= nil then
+			now_cx:toast("error", "Agent Radar cannot jump", plain_error(result.stderr))
+		end
+	end)
+	if not started then
+		error("cannot run the Tern CLI: " .. plain_error(err), 0)
+	end
+end
+
 local function jump_agent(cx: WindowCx, pane: number, session: number?)
+	local owner = Cross.owner[pane]
+	if owner ~= nil and cx.session:pane(pane) == nil then
+		Cross.jump(cx, pane, owner)
+		return
+	end
 	local agent = find(pane)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
 end
@@ -3052,6 +3162,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		sound = settings.sound,
 		export = settings.export,
 		stack = settings.stack,
+		all_windows = settings.all_windows,
 		quick = quick,
 		logos = logos,
 	})
@@ -3094,8 +3205,8 @@ local function read_outbox(pane: number): (boolean, Contracts.Outbox?)
 	return true, nil
 end
 
-local function read_acks(pane: number): (boolean, Contracts.Acks?)
-	local ok, raw = pcall(tern.kv.get, Contracts.ack_key(pane))
+local function read_acks_at(key: string): (boolean, Contracts.Acks?)
+	local ok, raw = pcall(tern.kv.get, key)
 	if not ok then
 		return false, nil
 	end
@@ -3106,17 +3217,17 @@ local function read_acks(pane: number): (boolean, Contracts.Acks?)
 end
 
 -- When (`tern.now()`) each roster's receipts were last checked.
-local receipt_at: { [number]: number } = {}
+local receipt_at: { [string]: number } = {}
 
 -- Checks one pending send of a roster against its transcript when the receipt
 -- timer is due, and stores the acks when they changed.
-local function tick_receipts(cx: WindowCx, pane: number, acks: Contracts.Acks, ctx: Actions.Ctx)
+local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: Actions.Ctx)
 	local ms = tern.now()
-	if ms - (receipt_at[pane] or -math.huge) >= TIME.receipt_poll_ms then
-		receipt_at[pane] = ms
+	if ms - (receipt_at[key] or -math.huge) >= TIME.receipt_poll_ms then
+		receipt_at[key] = ms
 		local ticked, changed = Actions.tick(cx, acks, ctx)
 		if changed then
-			tern.kv.set(Contracts.ack_key(pane), ticked)
+			tern.kv.set(key, ticked)
 		end
 	end
 end
@@ -3126,17 +3237,32 @@ end
 -- `ask` runs), and on the receipt timer checks one pending send. Acks are
 -- stored only when they changed. Nothing runs while the outbox and the acks
 -- are both empty, nor when either could not be read.
-local function act_for(cx: WindowCx, pane: number)
+--
+-- A record that names a window (`Action.window`, an agent of another window)
+-- is handled by that window only, which stores its acks under its own key
+-- (`remote`: this window serves a roster of another window).
+local function act_for(cx: WindowCx, pane: number, remote: boolean?)
+	local name = Contracts.window_name(cx:window_key())
+	local key = if remote == true then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
 	local read_out, outbox = read_outbox(pane)
-	local read_ack, held = read_acks(pane)
+	local read_ack, held = read_acks_at(key)
 	if not read_out or not read_ack then
 		error(string.format("cannot read the actions of roster %d", pane), 0)
+	end
+	if outbox ~= nil then
+		local mine: { Contracts.Action } = {}
+		for _, record in outbox.records do
+			local target = record.window
+			if (remote == true and target == name) or (remote ~= true and (target == nil or target == name)) then
+				table.insert(mine, record)
+			end
+		end
+		outbox = { schema = outbox.schema, block = outbox.block, gen = outbox.gen, records = mine }
 	end
 	local records = outbox ~= nil and #outbox.records > 0
 	if not records and (held == nil or next(held.acks) == nil) then
 		return
 	end
-	local key = Contracts.ack_key(pane)
 	local ctx = make_ctx(cx, pane)
 	local acks, changed = Actions.handle(cx, outbox, held, ctx)
 	if changed then
@@ -3146,7 +3272,7 @@ local function act_for(cx: WindowCx, pane: number)
 	if changed then
 		tern.kv.set(key, acks)
 	end
-	tick_receipts(cx, pane, acks, ctx)
+	tick_receipts(cx, key, acks, ctx)
 end
 
 -- The statuses of a send that has no final answer yet.
@@ -3172,23 +3298,34 @@ local gone_at: { [number]: number } = {}
 -- missed (a block that only re-registers must not lose its keys), the outbox
 -- and the acks go: their writers, the block and this window's service of it,
 -- are done.
-local function wind_down(cx: WindowCx, pane: number)
-	local read_ack, held = read_acks(pane)
+--
+-- A roster of another window (`remote`) that this window served for its
+-- agents: only this window's acks go; the outbox is its home window's.
+local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
+	local key = if remote == true then Contracts.window_ack_key(pane, Contracts.window_name(cx:window_key())) else Contracts.ack_key(pane)
+	local read_ack, held = read_acks_at(key)
 	if not read_ack then
 		error(string.format("cannot read the actions of roster %d", pane), 0)
 	end
 	if held ~= nil and has_pending(held) then
-		tick_receipts(cx, pane, held, make_ctx(cx, pane))
+		tick_receipts(cx, key, held, make_ctx(cx, pane))
 		return
 	end
-	if tern.now() - (gone_at[pane] or tern.now()) < TIME.list_stale_s * 1000 then
+	local missed = if remote == true then Cross.gone_at else gone_at
+	if tern.now() - (missed[pane] or tern.now()) < TIME.list_stale_s * 1000 then
 		return
 	end
-	tern.kv.set(Contracts.out_key(pane), nil)
-	tern.kv.set(Contracts.ack_key(pane), nil)
-	serving[pane] = nil
-	gone_at[pane] = nil
-	receipt_at[pane] = nil
+	if remote ~= true then
+		tern.kv.set(Contracts.out_key(pane), nil)
+	end
+	tern.kv.set(key, nil)
+	if remote == true then
+		Cross.serving[pane] = nil
+	else
+		serving[pane] = nil
+	end
+	missed[pane] = nil
+	receipt_at[key] = nil
 end
 
 local action_warned = ""
@@ -3219,6 +3356,35 @@ function act_step(cx: WindowCx?)
 					gone_at[pane] = tern.now()
 				end
 				local wound, why = pcall(wind_down, cx, pane)
+				if not wound then
+					failure = tostring(why)
+				end
+			end
+		end
+		-- The rosters of other windows: this window handles the records that
+		-- name one of its agents (only with the setting on).
+		local away: { number } = {}
+		if settings.all_windows then
+			for _, pane in roster_blocks() do
+				if not table.find(home, pane) then
+					table.insert(away, pane)
+				end
+			end
+		end
+		for _, pane in away do
+			Cross.serving[pane] = true
+			Cross.gone_at[pane] = nil
+			local acted, why = pcall(act_for, cx, pane, true)
+			if not acted then
+				failure = tostring(why)
+			end
+		end
+		for pane in Cross.serving do
+			if not table.find(away, pane) then
+				if Cross.gone_at[pane] == nil then
+					Cross.gone_at[pane] = tern.now()
+				end
+				local wound, why = pcall(wind_down, cx, pane, true)
 				if not wound then
 					failure = tostring(why)
 				end

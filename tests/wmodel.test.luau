@@ -570,6 +570,52 @@ do
 	check("the key changes when a place comes, goes or moves to another session", WModel.key(base) ~= WModel.key(moved) and WModel.key(base) ~= WModel.key(build({})))
 end
 
+-- The lists of several windows, merged (the `all_windows` setting).
+do
+	local function cached(deadline_in: number): { [string]: any }
+		return { cache = { last = NOW + deadline_in - 3600, ttl = 3600, source = "exact" } }
+	end
+	local main = build({
+		finished(1, NOW - 100, cached(2000)),
+		mk(2, "working", NOW - 300),
+		mk(3, "idle", NOW - 50),
+	}, nil, { window = "main", gen = "g-main", others = { { window = "2", needs = 9, working = 0, idle = 0, bar = true }, { window = "3", needs = 1, working = 0, idle = 0, bar = false } } })
+	local second = build({
+		finished(11, NOW - 400, cached(300)),
+		finished(12, NOW - 200, cached(1500)),
+		mk(13, "working", NOW - 900),
+		mk(14, "idle", NOW - 5000),
+		mk(15, "exited", NOW - 100),
+	}, nil, { window = "2", gen = "g-2" })
+	local merged = WModel.merge(main, { second }, NOW)
+
+	check("merge: no other list returns the list as it is", WModel.merge(main, {}, NOW) == main)
+	check("merge: every agent of both windows is in the list", #merged.agents == 8)
+	check("merge: an agent of another window names its window, one of this window has none", find(merged, 11).window == "2" and find(merged, 1).window == nil)
+	check("merge: the lanes count again", merged.facts.counts.needs == 3 and merged.facts.counts.working == 2 and merged.facts.counts.idle == 2 and merged.facts.counts.fleet == 1)
+	check("merge: the counts add up to the agents", merged.facts.counts.needs + merged.facts.counts.working + merged.facts.counts.idle + merged.facts.counts.fleet == #merged.agents)
+	check("merge: the queue is ranked over both windows (the cache nearest its end first)", find(merged, 11).queue == 1 and find(merged, 12).queue == 2 and find(merged, 1).queue == 3)
+	check("merge: the queue head's cache sets the time until the cache goes cold", merged.facts.next_cold_s ~= nil and merged.facts.next_cold_s > 250 and merged.facts.next_cold_s <= 300, tostring(merged.facts.next_cold_s))
+	check("merge: roster order holds (waiting, working, idle, exited)", merged.agents[#merged.agents].pane == 15 and merged.agents[#merged.agents].state == "exited")
+	local last_working = 0
+	for i, agent in merged.agents do
+		if agent.state == "working" then
+			last_working = i
+		end
+	end
+	check("merge: working agents come before idle ones across windows", merged.agents[last_working + 1].state == "idle" and merged.agents[1].state == "working" and last_working == 2)
+	check("merge: the window's own list is not changed", find(main, 1).queue == 1 and #main.agents == 3 and main.facts.counts.needs == 1)
+	check("merge: the note of a merged window goes, that of another stays", #merged.facts.others == 1 and merged.facts.others[1].window == "3")
+	check("merge: the facts of the other list add up", merged.facts.outdated == main.facts.outdated + second.facts.outdated and merged.facts.exited == 1)
+	local dup = build({ finished(1, NOW - 100) }, nil, { window = "2", gen = "g-2" })
+	local once = WModel.merge(main, { dup }, NOW)
+	check("merge: a pane two windows list stays that of the first", #once.agents == 3 and find(once, 1).window == nil)
+	check("merge: the key of a merged list names the other window's agents", WModel.key(merged) ~= WModel.key(main))
+	local before = WModel.key(merged)
+	local moved = WModel.merge(main, { build({ finished(11, NOW - 400, cached(300)), finished(12, NOW - 200, cached(1500)), mk(13, "working", NOW - 900), mk(14, "idle", NOW - 5000), mk(15, "exited", NOW - 100) }, nil, { window = "2", gen = "g-2" }, NOW + 10) }, NOW + 10)
+	check("merge: the clock alone does not change the key", WModel.key(moved) == before)
+end
+
 -- The summary.
 do
 	local list = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100), mk(3, "working", NOW - 100), mk(4, "idle", NOW - 100), mk(5, "exited", NOW - 100) })

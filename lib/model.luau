@@ -285,6 +285,7 @@ local function read_agent(v: any): C.Agent?
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,
+		window = str(t.window),
 	}
 end
 

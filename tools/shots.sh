@@ -132,9 +132,9 @@ shot settings-sheet
 t theme light
 shot settings-sheet-light
 t theme dark
-# Quick reply 2 (row 8, after the six switches): its button text and its
+# Quick reply 2 (row 9, after the seven switches): its button text and its
 # prompt, the prompt focused.
-for _ in 1 2 3 4 5 6 7; do t key down; done
+for _ in 1 2 3 4 5 6 7 8; do t key down; done
 t key enter
 t key tab
 shot settings-quick
@@ -455,4 +455,25 @@ t size 874 402
 t key 2
 t click '.ar-prow'
 shot phone-side-projects
+# --- All windows (the `all_windows` setting, off by default): the baseline and
+# window 2's whole list, merged into the roster. The setting is the last switch,
+# turned on from the sheet.
+t size 1728 1050
+t theme dark
+t key 1
+scenario windows
+t key ,
+for _ in 1 2 3 4 5 6; do t key down; done
+shot settings-windows-off
+t key enter
+sleep 2
+shot settings-windows-on
+t key escape
+sleep 4
+shot windows-wide-dark
+t key 2
+shot windows-projects
+t key 1
+t size 390 844
+shot phone-windows
 printf 'Screenshots: %s/*.png\n' "$OUT"

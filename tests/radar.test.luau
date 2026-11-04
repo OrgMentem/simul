@@ -578,6 +578,22 @@ do
 	check("the export is off by default and toggles on", not d.export and radar.toggle(d, "export").export and not radar.toggle(radar.toggle(d, "export"), "export").export)
 	check("the export reads a stored boolean only", radar.settings({ export = true }).export and not radar.settings({ export = "yes" }).export)
 	check("the stack is on by default and a stored off stays off", d.stack and not radar.settings({ stack = false }).stack and radar.settings({ stack = "no" }).stack)
+	check("all windows is off by default and toggles on and back", not d.all_windows and radar.toggle(d, "all_windows").all_windows and not radar.toggle(radar.toggle(d, "all_windows"), "all_windows").all_windows)
+	check("all windows reads a stored boolean only", radar.settings({ all_windows = true }).all_windows and not radar.settings({ all_windows = 1 }).all_windows)
+end
+
+-- The queue and roster order as keys, for agents of several windows.
+do
+	local expiring = { rank = radar.queue_rank("expiring"), deadline = 100, weight = 6, since = 50, pane = 2 }
+	local warm_soon = { rank = radar.queue_rank("warm"), deadline = 10, weight = 1, since = 40, pane = 3 }
+	local warm_later = { rank = radar.queue_rank("warm"), deadline = 20, weight = 1, since = 40, pane = 4 }
+	local cold_asks = { rank = radar.queue_rank("cold"), deadline = math.huge, weight = radar.reason_weight("asks", "idle"), since = 70, pane = 5 }
+	local cold_done = { rank = radar.queue_rank("cold"), deadline = math.huge, weight = radar.reason_weight("done", "idle"), since = 10, pane = 6 }
+	check("queue key: the cache near its end first, then the earliest deadline", radar.queue_before(expiring, warm_soon) and radar.queue_before(warm_soon, warm_later) and not radar.queue_before(warm_later, warm_soon))
+	check("queue key: cold caches go by reason, then wait", radar.queue_before(cold_asks, cold_done) and radar.queue_before(warm_later, cold_done))
+	check("queue key: a tone it does not know ranks as unknown", radar.queue_rank("zzz") == radar.queue_rank("unknown"))
+	check("reason weight: a wait for input counts as one, another state as a finished turn", radar.reason_weight(nil, "waiting_input") == radar.reason_weight("waiting", "idle") and radar.reason_weight(nil, "idle") == radar.reason_weight("finished", "idle"))
+	check("roster order key: waiting, working, idle; idle most recent first", radar.state_before({ state = "waiting_input", since = 1, pane = 1 }, { state = "working", since = 0, pane = 2 }) and radar.state_before({ state = "idle", since = 9, pane = 3 }, { state = "idle", since = 2, pane = 4 }))
 end
 
 -- sort: waiting, working, idle, exited, unknown; waiting and working longest

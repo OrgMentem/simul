@@ -34,7 +34,7 @@ local SETTINGS: C.Settings = {
 	show_idle = true,
 	sound = true,
 	export = true,
-	stack = false,
+	stack = false, all_windows = false,
 	quick = C.QUICK,
 }
 
@@ -928,6 +928,25 @@ do
 	ctx.ui.layers = { git = true, rumen = true, repos = true }
 	ctx.layers = nil
 	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "rumen") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+end
+
+-- An agent of another Tern window (`all_windows`) has its window's tag on its
+-- line, one of this window has none.
+do
+	local ctx = ctx_of(list_of({ agent(201, "idle", "papyrus", { window = "2" }), agent(202, "working", "papyrus"), agent(203, "idle", "papyrus", { window = "main" }) }))
+	local root = tree(ctx)
+	local lines = Fake.by_class(root, "ar-prow")
+	local function tag_of(pane: number): string?
+		for _, line in lines do
+			if line.p.key == "a" .. pane then
+				local tag = Fake.by_key(line, "window")
+				return if tag ~= nil then tag.p.text else nil
+			end
+		end
+		return nil
+	end
+	check("an agent line of another window carries its tag", tag_of(201) == "w2" and tag_of(203) == "main")
+	check("an agent line of this window has no tag", tag_of(202) == nil)
 end
 
 if failures > 0 then

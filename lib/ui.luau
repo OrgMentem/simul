@@ -130,6 +130,20 @@ end
 
 export type Tone = "warn" | "bad" | "ok"
 
+-- The tag of an agent of another Tern window (the `all_windows` setting): the
+-- window's number, or `main`. Nil for an agent of this window.
+function U.window_tag(window: string?): any?
+	if window == nil then
+		return nil
+	end
+	return U.el("span", {
+		class = "ar-chip ar-card-win",
+		key = "window",
+		text = if string.match(window, "^%d+$") ~= nil then "w" .. window else window,
+		title = "this agent is in window " .. window,
+	})
+end
+
 function U.chip(label: string, tone: Tone?, key: string?): any
 	return U.el("span", { class = "ar-chip" .. (if tone then " is-" .. tone else ""), key = key, text = label })
 end

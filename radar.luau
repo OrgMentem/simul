@@ -514,19 +514,24 @@ end
 -- ones that changed most recently come first, so a turn that just ended sits
 -- at the top of its group.
 function radar.sort(agents: { Agent })
-	table.sort(agents, function(a: Agent, b: Agent): boolean
-		local ra, rb = RANK[a.state] or 99, RANK[b.state] or 99
-		if ra ~= rb then
-			return ra < rb
+	table.sort(agents, radar.state_before)
+end
+
+-- Whether `a` comes before `b` in roster order. Any agent-like record with a
+-- state, a since and a pane takes part, so a merged list of agents from
+-- several windows (lib/wmodel.luau `WModel.merge`) is ordered as one window's.
+function radar.state_before(a: { read state: string, read since: number, read pane: number }, b: { read state: string, read since: number, read pane: number }): boolean
+	local ra, rb = RANK[a.state] or 99, RANK[b.state] or 99
+	if ra ~= rb then
+		return ra < rb
+	end
+	if a.since ~= b.since then
+		if a.state == "idle" or a.state == "exited" then
+			return a.since > b.since
 		end
-		if a.since ~= b.since then
-			if a.state == "idle" or a.state == "exited" then
-				return a.since > b.since
-			end
-			return a.since < b.since
-		end
-		return a.pane < b.pane
-	end)
+		return a.since < b.since
+	end
+	return a.pane < b.pane
 end
 
 -- The agent in `state` to show next: the one after `focused` in roster order
@@ -612,8 +617,14 @@ local IMPORTANCE: { [string]: number } = {
 -- An agent's IMPORTANCE; without a marked kind, a wait for input counts as
 -- one and anything else as a finished turn.
 local function weight(agent: Agent): number
-	local kind: string = agent.reason_kind or (if agent.state == "waiting_input" then "waiting" else "finished")
-	return IMPORTANCE[kind] or IMPORTANCE.finished
+	return radar.reason_weight(agent.reason_kind, agent.state)
+end
+
+-- The weight of a reason kind; without one, a wait for input counts as one
+-- and anything else as a finished turn.
+function radar.reason_weight(kind: string?, state: string): number
+	local named: string = kind or (if state == "waiting_input" then "waiting" else "finished")
+	return IMPORTANCE[named] or IMPORTANCE.finished
 end
 
 -- A finished turn the agent has not been given a new prompt for: the agent is
@@ -908,6 +919,33 @@ function radar.pairs(agents: { Agent }, now: number, since: Since?)
 	end
 end
 
+-- The queue rank of a cache tone ("expiring", "warm", "unknown", "cold").
+function radar.queue_rank(tone: string): number
+	return QUEUE_RANK[tone] or 3
+end
+
+export type QueueKey = { rank: number, deadline: number, weight: number, since: number, pane: number }
+
+-- Whether `a` comes before `b` in the queue: the rank first, the earliest
+-- deadline in ranks 1 and 2, the heavier reason in ranks 3 and 4, then the
+-- longest wait. A key is the same for an agent of this window and one of
+-- another (`WModel.merge`).
+function radar.queue_before(a: QueueKey, b: QueueKey): boolean
+	if a.rank ~= b.rank then
+		return a.rank < b.rank
+	end
+	if a.rank <= 2 and a.deadline ~= b.deadline then
+		return a.deadline < b.deadline
+	end
+	if a.rank >= 3 and a.weight ~= b.weight then
+		return a.weight < b.weight
+	end
+	if a.since ~= b.since then
+		return a.since < b.since
+	end
+	return a.pane < b.pane
+end
+
 -- The agents that need the user, in queue order at `now`. The roster keeps its
 -- own order (`radar.sort`); this is the order of the needs-you lane, the hotkey
 -- and the bar. Where the cache does not decide (ranks 3 and 4), the most
@@ -926,19 +964,10 @@ function radar.attention(agents: { Agent }, now: number): { Agent }
 		end
 	end
 	table.sort(keyed, function(a: Keyed, b: Keyed): boolean
-		if a.rank ~= b.rank then
-			return a.rank < b.rank
-		end
-		if a.rank <= 2 and a.deadline ~= b.deadline then
-			return a.deadline < b.deadline
-		end
-		if a.rank >= 3 and a.weight ~= b.weight then
-			return a.weight < b.weight
-		end
-		if a.agent.since ~= b.agent.since then
-			return a.agent.since < b.agent.since
-		end
-		return a.agent.pane < b.agent.pane
+		return radar.queue_before(
+			{ rank = a.rank, deadline = a.deadline, weight = a.weight, since = a.agent.since, pane = a.agent.pane },
+			{ rank = b.rank, deadline = b.deadline, weight = b.weight, since = b.agent.since, pane = b.agent.pane }
+		)
 	end)
 	local out: { Agent } = {}
 	for _, row in keyed do
@@ -1091,12 +1120,14 @@ export type Settings = {
 	export: boolean,
 	-- Idle above fleet in one column on a wide window (on by default, 0.38.1).
 	stack: boolean,
+	-- List the agents of the other Tern windows in each roster.
+	all_windows: boolean,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1118,6 +1149,9 @@ function radar.settings(raw: any): Settings
 	if type(raw.stack) == "boolean" then
 		out.stack = raw.stack
 	end
+	if type(raw.all_windows) == "boolean" then
+		out.all_windows = raw.all_windows
+	end
 	return out
 end
 
@@ -1136,6 +1170,8 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.export = not settings.export
 	elseif name == "stack" then
 		out.stack = not settings.stack
+	elseif name == "all_windows" then
+		out.all_windows = not settings.all_windows
 	end
 	return out
 end

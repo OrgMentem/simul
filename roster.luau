@@ -267,6 +267,7 @@ local function read_settings(raw: any): C.Settings
 		sound = base.sound,
 		export = base.export,
 		stack = base.stack,
+		all_windows = base.all_windows,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
 	}
@@ -291,7 +292,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack),
+		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows),
 		quick_sig(s.quick), logos_sig(s.logos),
 	}, "|")
 end
@@ -1111,12 +1112,24 @@ local function stale_now(roster: Roster): boolean
 	return roster.list == nil or Model.stale(roster.list, os.time())
 end
 
+-- The window that holds the agent when it is not the roster's own, else nil.
+local function window_of(roster: Roster, pane: number): string?
+	local agent = find_agent(roster.list, pane)
+	return if agent ~= nil then agent.window else nil
+end
+
 -- Appends a record within LIMIT.out_records and out_bytes. A full outbox
 -- refuses (the notice says so); it never drops a record.
 local function append(roster: Roster, record: C.Action): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
 		notice(roster, "busy, try again")
 		return false
+	end
+	-- An agent of another window is served by that window, not by this roster's
+	-- home window (the `all_windows` setting): every record that names a pane
+	-- carries its window, whoever made it.
+	if record.window == nil and record.pane ~= nil then
+		record.window = window_of(roster, record.pane)
 	end
 	table.insert(roster.outbox, record)
 	if #tern.json.encode(outbox_value(roster)) > C.LIMIT.out_bytes then
@@ -1326,22 +1339,34 @@ end
 -- generation that the window never handled will never run (the window handles
 -- only the outbox's own generation), so its draft comes back after a while.
 local function sync_acks(roster: Roster, now: number): boolean
-	local ok, raw = pcall(tern.kv.get, C.ack_key(roster.pane))
-	local map: any = nil
-	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.acks) == "table" then
-		map = raw.acks
+	-- The home window's acks, and those of each other window that holds an
+	-- agent one of the outbox's records names.
+	local keys: { string } = { C.ack_key(roster.pane) }
+	local asked: { [string]: boolean } = {}
+	for _, record in roster.outbox do
+		if record.window ~= nil and not asked[record.window] then
+			asked[record.window] = true
+			table.insert(keys, C.window_ack_key(roster.pane, record.window))
+		end
 	end
 	local changed = false
 	local present: { [string]: boolean } = {}
-	if map ~= nil then
-		for id, ack in map do
-			if type(id) == "string" and type(ack) == "table" and type(ack.status) == "string" then
-				present[id] = true
-				local stamp = ack.status .. "@" .. tostring(ack.at)
-				if roster.stamps[id] ~= stamp then
-					roster.stamps[id] = stamp
-					if absorb(roster, id, ack) then
-						changed = true
+	for _, key in keys do
+		local ok, raw = pcall(tern.kv.get, key)
+		local map: any = nil
+		if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.acks) == "table" then
+			map = raw.acks
+		end
+		if map ~= nil then
+			for id, ack in map do
+				if type(id) == "string" and type(ack) == "table" and type(ack.status) == "string" then
+					present[id] = true
+					local stamp = ack.status .. "@" .. tostring(ack.at)
+					if roster.stamps[id] ~= stamp then
+						roster.stamps[id] = stamp
+						if absorb(roster, id, ack) then
+							changed = true
+						end
 					end
 				end
 			end
@@ -1353,14 +1378,30 @@ local function sync_acks(roster: Roster, now: number): boolean
 		end
 	end
 	for _, record in table.clone(roster.outbox) do
-		if record.gen ~= roster.ui.gen and not present[record.id] and now - record.at > 2 * C.TIME.heartbeat_s then
-			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = now, detail = "not sent: the roster reloaded" }
-			for _, draft in roster.ui.drafts do
-				if draft.id == record.id then
-					Reply.on_ack(draft, ack)
+		-- A record for another window's agent that its window has not answered:
+		-- the window is closed, or its half does not run.
+		local unanswered = record.window ~= nil and not present[record.id] and now - record.at > C.TIME.list_stale_s
+		if unanswered or (record.gen ~= roster.ui.gen and not present[record.id] and now - record.at > 2 * C.TIME.heartbeat_s) then
+			local ack: C.Ack = {
+				status = "failed",
+				gen = roster.ui.gen,
+				at = now,
+				detail = if unanswered
+					then (if record.act == "send" then "not sent: " else "") .. "window " .. tostring(record.window) .. " does not answer"
+					else "not sent: the roster reloaded",
+			}
+			if unanswered then
+				-- The same bookkeeping as for the window's own failure: the
+				-- notice, the draft, the answer's card.
+				absorb(roster, record.id, ack)
+			else
+				for _, draft in roster.ui.drafts do
+					if draft.id == record.id then
+						Reply.on_ack(draft, ack)
+					end
 				end
+				save_now(roster)
 			end
-			save_now(roster)
 			remove_record(roster, record.id)
 			changed = true
 		end

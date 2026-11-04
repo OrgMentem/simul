@@ -166,15 +166,19 @@ local function omp_pill(agent: C.Agent, now: number): any?
 	})
 end
 
--- The header row: an optional lead (lamp or spinner), the title, the older omp
--- pill (by the cache at `now`), the draft mark and the icons of its top right
--- corner.
+-- The header row: an optional lead (lamp or spinner), the title, the window
+-- tag of another window's agent, the older omp pill (by the cache at `now`),
+-- the draft mark and the icons of its top right corner.
 local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, corner: { any }?): any
 	local kids: { any } = {}
 	if lead ~= nil then
 		table.insert(kids, lead)
 	end
 	table.insert(kids, title_node(agent))
+	local window = U.window_tag(agent.window)
+	if window ~= nil then
+		table.insert(kids, window)
+	end
 	local pill = omp_pill(agent, now)
 	if pill ~= nil then
 		table.insert(kids, pill)
@@ -940,6 +944,10 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		U.lamp("idle"),
 		title_node(agent),
 	}
+	local window = U.window_tag(agent.window)
+	if window ~= nil then
+		table.insert(row, window)
+	end
 	local pill = omp_pill(agent, ctx.now)
 	if pill ~= nil then
 		table.insert(row, pill)
@@ -973,6 +981,10 @@ end
 
 local function fleet_card(agent: C.Agent, now: number): { any }
 	local row: { any } = { U.lamp(agent.state), title_node(agent) }
+	local window = U.window_tag(agent.window)
+	if window ~= nil then
+		table.insert(row, window)
+	end
 	local pill = omp_pill(agent, now)
 	if pill ~= nil then
 		table.insert(row, pill)

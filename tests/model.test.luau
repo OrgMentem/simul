@@ -68,6 +68,11 @@ do
 			first.pane == 101 and first.reason ~= nil and first.reason.need == "Which do you want: migrate now, or keep both readers for a week?"
 				and first.cache ~= nil and first.cache.deadline == NOW + 240 and first.cache.seen == true and first.queue == 2
 		)
+		local tagged: any = clone(sample.list)
+		tagged.agents[1].window = "2"
+		tagged.agents[2].window = 7
+		local read = Model.read(tagged)
+		check("read: an agent of another window keeps its window name, a wrong type drops it", read ~= nil and read.agents[1].window == "2" and read.agents[2].window == nil and list.agents[1].window == nil)
 		local dialog = list.agents[1].dialog
 		check("read: a dialog keeps its options", dialog ~= nil and #dialog.options == 2)
 		local holder, outdated = list.agents[6].loop, list.agents[8].omp

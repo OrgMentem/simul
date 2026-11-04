@@ -525,7 +525,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
-			field(agent.context_total), field(agent.prediction),
+			field(agent.context_total), field(agent.prediction), field(agent.window),
 		}
 		local reason = agent.reason
 		if reason ~= nil then
@@ -623,6 +623,130 @@ function WModel.key(list: C.List): string
 	end
 	table.insert(lines, table.concat(background, "\t"))
 	return table.concat(lines, "\n")
+end
+
+-- The list of one window together with the lists of the others (the
+-- `all_windows` setting): every agent in one list, each from another window
+-- tagged with that window's name (`Agent.window`), the queue ranked again over
+-- all of them (`radar.queue_before`), the lanes counted again, the roster
+-- order kept (`radar.state_before`). `remotes` are the other windows' lists as
+-- they published them, read and fresh (the caller drops a stale one); an agent
+-- listed by two windows stays that of the first. The facts add up, so a pane
+-- two windows list counts twice in the context, version and parked counts.
+-- Places and background rows stay this window's: a place's session is a
+-- session of this window. The notes of the merged windows go, since their
+-- agents are in the list.
+function WModel.merge(own: C.List, remotes: { C.List }, now: number): C.List
+	if #remotes == 0 then
+		return own
+	end
+	local agents: { C.Agent } = {}
+	local listed: { [number]: boolean } = {}
+	for _, agent in own.agents do
+		listed[agent.pane] = true
+		table.insert(agents, table.clone(agent))
+	end
+	local merged: { [string]: boolean } = {}
+	local named: { [string]: boolean } = {}
+	for _, agent in own.agents do
+		named[agent.project] = true
+	end
+	for _, place in own.places or {} do
+		named[place.name] = true
+	end
+	local facts = table.clone(own.facts)
+	facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	local added_projects = 0
+	for _, list in remotes do
+		merged[list.window] = true
+		for _, agent in list.agents do
+			if not listed[agent.pane] then
+				listed[agent.pane] = true
+				local copy = table.clone(agent)
+				copy.window = list.window
+				table.insert(agents, copy)
+				if agent.project ~= "" and not named[agent.project] then
+					named[agent.project] = true
+					added_projects += 1
+				end
+			end
+		end
+		local other = list.facts
+		facts.context_warm += other.context_warm
+		facts.context_hot += other.context_hot
+		facts.outdated += other.outdated
+		facts.restartable += other.restartable
+		facts.parked += other.parked
+		facts.exited += other.exited
+		if other.oldest_idle_s ~= nil and (facts.oldest_idle_s == nil or other.oldest_idle_s > facts.oldest_idle_s) then
+			facts.oldest_idle_s = other.oldest_idle_s
+		end
+	end
+	facts.projects += added_projects
+	table.sort(agents, function(a: C.Agent, b: C.Agent): boolean
+		return radar.state_before(a, b)
+	end)
+
+	local queued: { { agent: C.Agent, key: radar.QueueKey } } = {}
+	for _, agent in agents do
+		local counts = facts.counts
+		if agent.lane == "needs" then
+			counts.needs += 1
+		elseif agent.lane == "working" then
+			counts.working += 1
+		elseif agent.lane == "fleet" then
+			counts.fleet += 1
+		else
+			counts.idle += 1
+		end
+		if agent.queue ~= nil then
+			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
+			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
+			local kind = if agent.reason ~= nil then agent.reason.kind else nil
+			table.insert(queued, {
+				agent = agent,
+				key = {
+					rank = radar.queue_rank(tone),
+					deadline = deadline,
+					weight = radar.reason_weight(kind, agent.state),
+					since = agent.since,
+					pane = agent.pane,
+				},
+			})
+		end
+	end
+	table.sort(queued, function(a, b)
+		return radar.queue_before(a.key, b.key)
+	end)
+	facts.next_cold_s = nil
+	for i, item in queued do
+		item.agent.queue = i
+	end
+	local head = if queued[1] ~= nil then queued[1].agent else nil
+	if head ~= nil and head.cache ~= nil and (head.cache.tone == "warm" or head.cache.tone == "expiring") and head.cache.deadline ~= nil then
+		local left = head.cache.deadline - now
+		if left > 0 then
+			facts.next_cold_s = left
+		end
+	end
+	local others: { C.Other } = {}
+	for _, other in own.facts.others do
+		if not merged[other.window] then
+			table.insert(others, other)
+		end
+	end
+	facts.others = others
+	return {
+		schema = own.schema,
+		window = own.window,
+		gen = own.gen,
+		rev = own.rev,
+		at = own.at,
+		agents = agents,
+		facts = facts,
+		places = own.places,
+		background = own.background,
+	}
 end
 
 -- This window's summary for other windows' notes.

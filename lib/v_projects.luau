@@ -535,6 +535,10 @@ local function row(agent: C.Agent, ctx: C.ViewCtx): any
 	-- plain dot for the rest.
 	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
 	local kids = { lamp, U.text("ar-ptitle", agent.title) }
+	local window = U.window_tag(agent.window)
+	if window ~= nil then
+		table.insert(kids, window)
+	end
 	table.insert(kids, state_node(agent, ctx.now))
 	return U.el("button", {
 		key = "a" .. tostring(agent.pane),

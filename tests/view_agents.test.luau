@@ -41,10 +41,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, quick = C.read_quick(nil) }
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = C.read_quick(nil) }
 
 local function with_quick(quick)
-	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, quick = quick }
+	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = quick }
 end
 
 -- Puts typed text in a draft.
@@ -910,6 +910,37 @@ do
 	local waiting = lost({ open = 102 })
 	local waiting_card = card_of(app_of(waiting), by_pane(waiting.list, 102))
 	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)
+end
+
+-- An agent of another Tern window (`all_windows`) has a window tag in its
+-- header; one of this window has none.
+do
+	local ctx = ctx_of({ open = 101 })
+	local remote = by_pane(ctx.list, 102)
+	remote.window = "2"
+	local main = by_pane(ctx.list, 103)
+	main.window = "main"
+	local root = app_of(ctx)
+	local tag = Fake.by_key(card_of(root, remote), "window")
+	check("a card of another window's agent has a tag that names the window", tag ~= nil and text_of(tag) == "w2")
+	check("the main window's tag reads `main`", Fake.by_key(card_of(root, main), "window") ~= nil and text_of(Fake.by_key(card_of(root, main), "window")) == "main")
+	check("a card of this window's agent has no tag", Fake.by_key(card_of(root, by_pane(ctx.list, 101)), "window") == nil)
+	-- An idle agent's row and a parked one's carry it too.
+	local idle_row, parked_row
+	for _, agent in ctx.list.agents do
+		if agent.lane == "idle" and idle_row == nil then
+			idle_row = agent
+		elseif agent.lane == "fleet" and parked_row == nil then
+			parked_row = agent
+		end
+	end
+	if idle_row ~= nil and parked_row ~= nil then
+		idle_row.window, parked_row.window = "3", "3"
+		local again = app_of(ctx)
+		check("an idle row and a fleet row carry the window tag", Fake.by_key(card_of(again, idle_row), "window") ~= nil and Fake.by_key(card_of(again, parked_row), "window") ~= nil)
+	else
+		check("the sample has an idle and a fleet agent", false)
+	end
 end
 
 -- Every card's main area is its header (head=<pane>: a tap on the open one

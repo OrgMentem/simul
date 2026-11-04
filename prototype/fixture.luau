@@ -50,6 +50,7 @@ fixture.SCENARIOS = {
 	"error",
 	"noquestion",
 	"otherwindow",
+	"windows",
 	"huge",
 	"perf",
 } :: { string }
@@ -1361,6 +1362,85 @@ function fixture.others(now: number): { C.Other }
 		}
 	end
 	return {}
+end
+
+-- The `windows` scenario's other window: window 2 publishes its whole list
+-- (the `all_windows` setting merges it into the roster): two agents that need
+-- you (one with its cache about to go cold, so it takes the queue's head; one
+-- in a project the baseline has too), a working one and an idle one. Nothing
+-- here acts: a record for these agents needs a real second window.
+function fixture.window_lists(now: number): { C.List }
+	if not (enabled and fixture.scenario() == "windows") then
+		return {}
+	end
+	local function agent(pane: number, lane: C.Lane, state: C.State, age: number, title: string, project: string, extra: { [string]: any }): C.Agent
+		local out: { [string]: any } = {
+			pane = pane,
+			lane = lane,
+			state = state,
+			since = now - age,
+			title = title,
+			project = project,
+			cwd = "/work/" .. project,
+			session = 77,
+			model = "Opus 5.5",
+			context = 0.2,
+			context_total = "1M",
+			seen = false,
+			dismissed = false,
+			alert = false,
+		}
+		for k, v in extra do
+			out[k] = v
+		end
+		return out :: any
+	end
+	local agents: { C.Agent } = {
+		agent(9302, "needs", "idle", 400, "\u{f0453} LEDGER-2: Review the diff", "ledger-app", {
+			text = "The diff touches the migration and two readers. I checked both; say go-ahead and I merge it.",
+			reason = { kind = "offers", source = "judge", need = "Say go-ahead and I merge it.", confidence = 0.9 },
+			cache = { tone = "expiring", left_s = 200, deadline = now + 200, ttl = 3600, seen = false },
+			queue = 1,
+			alert = true,
+		}),
+		agent(9301, "needs", "idle", 900, "\u{f0453} DOCS: Publish the guide", "docs-site", {
+			text = "The guide is drafted and the build passes; the publish step waits for your go-ahead.",
+			reason = { kind = "done", source = "judge", confidence = 0.8 },
+			cache = { tone = "warm", left_s = 1500, deadline = now + 1500, ttl = 3600, seen = false },
+			queue = 2,
+		}),
+		agent(9303, "working", "working", 600, "\u{f0237} SEARCH: Rebuild the index", "search-svc", {
+			progress = { phase = "build", phase_i = 1, phase_n = 2, done = 2, total = 5, current = "Compile the shards" },
+			tool = { name = "bash", target = "cargo build" },
+		}),
+		agent(9304, "idle", "idle", 5000, "\u{f0453} SCRATCH: notes", "scratch", { seen = true }),
+	}
+	return {
+		{
+			schema = C.SCHEMA,
+			window = "2",
+			gen = "fixture-window-2-gen",
+			rev = 1,
+			at = now,
+			agents = agents,
+			facts = {
+				counts = { needs = 2, working = 1, idle = 1, fleet = 0 },
+				next_cold_s = 200,
+				context_warm = 0,
+				context_hot = 0,
+				oldest_idle_s = 5000,
+				outdated = 0,
+				restartable = 0,
+				latest = LATEST,
+				parked = 0,
+				exited = 0,
+				projects = 4,
+				others = {},
+			},
+			places = {},
+			background = {},
+		},
+	}
 end
 
 -- The gen that holds the export lease: window 2's in `otherwindow`.

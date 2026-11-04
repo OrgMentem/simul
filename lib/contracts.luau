@@ -44,6 +44,23 @@ function Contracts.ack_key(roster_pane: number): string
 	return "roster_ack_v2:" .. tostring(roster_pane)
 end
 
+-- The answers of another window to the records of that outbox that name one of
+-- its agents (`Action.window`; see `all_windows`). Writer: that window.
+function Contracts.window_ack_key(roster_pane: number, window: string): string
+	return "roster_ack_v2:" .. tostring(roster_pane) .. ":" .. window
+end
+
+-- A window's whole agent list, for the rosters of the other windows (the
+-- `all_windows` setting). Writer: that window, and only while the setting is on.
+function Contracts.win_list_key(window_key: string?): string
+	return "roster_winlist_v2:" .. Contracts.window_name(window_key)
+end
+
+-- The key `tern --window` takes for a window's name in keys and notes.
+function Contracts.window_arg(name: string): string
+	return if name == "main" then "" else name
+end
+
 -- A window's summary for the other-window note. Writer: that window.
 function Contracts.win_key(window_key: string?): string
 	return "roster_win_v2:" .. Contracts.window_name(window_key)
@@ -340,6 +357,11 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
+	-- The window whose sessions hold it, by name, when that is not the window
+	-- of this list: a roster with `all_windows` on lists the agents of the other
+	-- windows too, and their actions go to that window. Nil for an agent of the
+	-- list's own window.
+	window: string?,
 }
 
 -- Another window's counts, for the note.
@@ -422,6 +444,10 @@ export type Action = {
 	gen: string, -- the block generation
 	act: ActKind,
 	pane: number?,
+	-- The window that holds the agent, by name, when it is not the roster's
+	-- own: only that window handles the record, and it stores its acks under
+	-- `Contracts.window_ack_key`. Nil: the roster's home window.
+	window: string?,
 	identity: Identity?, -- required for send, interrupt, close, answer
 	-- send: { text, draft, mode? (a working agent's delivery) }; start: { cwd, prompt }; resume: { cwd, file };
 	-- settings: { name, value }; answer: { question, step } and one of pick,
@@ -607,6 +633,10 @@ export type Settings = {
 	-- Idle above fleet in one column on a wide window (user, 2026-11-04: "the
 	-- option to double-stack idle and fleet in a single column"); lanes.css.
 	stack: boolean,
+	-- List the agents of the other Tern windows too, and act on them (user,
+	-- 2026-11-04: "its probably worth building the feature and having a user
+	-- toggle"). Each window then publishes its whole list.
+	all_windows: boolean,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
 	-- path per project in settings"); Contracts.read_logos. Absent: none.

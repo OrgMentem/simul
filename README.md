@@ -597,6 +597,7 @@ one SketchyBar item.
     | sound when an agent needs you | off |
     | write `attention.json` for the SketchyBar item and the hotkey | off |
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
+    | list the agents of every Tern window (see **Several windows**) | off |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -744,6 +745,39 @@ one SketchyBar item.
   instead (or quit it and open it again): every closed window opens again
   with its agents. **Close** ends it through its Cancel-first sheet. A closed
   window's summary also leaves the other-window note at once.
+- **Several windows** (0.40.0; user, 2026-11-04: "its probably worth building
+  the feature and having a user toggle"): each Tern window has its own
+  sessions, and Agent Radar's window half in a window reads only that
+  window's agents, so a roster lists its own window's agents. The setting
+  *list the agents of every Tern window* (off by default; the last switch of
+  the settings sheet, shared by every window) changes that. With it on, each
+  window half stores its whole list in `tern.kv` (`roster_winlist_v2:<key>`,
+  on a change and on the heartbeat as the rosters' lists are), and each
+  roster's list is its home window's agents together with the fresh lists of
+  the other windows (a list older than 15 s is dropped, so a window whose half
+  stopped, or that closed, leaves the roster; a closed window's omps show in
+  the fleet lane's background part). The merge (`WModel.merge`) ranks the
+  queue again over all the agents (the same order as one window's: the cache
+  nearest its end first, then the earliest deadline, the reason, the longest
+  wait), counts the lanes again and orders the agents as one window's. An agent
+  of another window has a tag (`w2`, or `main`) after its title in its card, its
+  idle or fleet row and its line in the projects view; counts, search, the
+  projects view and the open card's whole message include it. The note for
+  another window goes while that window's agents are in the list.
+  **Acting on them:** a record in the roster's outbox names the agent's
+  window (`Action.window`); only that window handles it, with its own
+  calls, and stores its acks under `roster_ack_v2:<roster pane>:<window>`,
+  which the roster reads with the home window's. Reply, steer, answer, dismiss,
+  interrupt, close, restart and bring back work as for an own agent. A record
+  that its window has not answered after 15 s fails: a send says `not sent:
+  window 2 does not answer` (its text stays in the field), another action
+  says `not done: window 2 does not answer` in the dock. A jump to an agent of another window runs `tern focus <pane>
+  --window <key>`, which shows its tab in that window. Not merged: the places
+  (a place's session belongs to its window, so a new agent still starts in the
+  roster's own window), the status line (each window's own counts; the roster's tab
+  title counts all), the jump commands and hotkey (`next-attention` goes
+  through this window's queue), and the bar item (it follows the window with
+  the longest queue, as before).
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
   export setting on.
@@ -1848,6 +1882,9 @@ appear until that script runs.
 | Refresh failed (one toast, no banner) | ![Error](docs/error.png) |
 | Question unavailable | ![No question](docs/no-question.png) |
 | Another window | ![Other window](docs/other-window.png) |
+| Several windows: the setting, off and on | ![Setting off](docs/settings-windows-off.png) ![Setting on](docs/settings-windows-on.png) |
+| Several windows: window 2's agents tagged `w2` in the roster | ![Windows](docs/windows-wide-dark.png) |
+| Several windows: the projects view | ![Windows, projects](docs/windows-projects.png) |
 | An agent Tern no longer draws (`◌ not drawn`): its note and restart | ![Not drawn](docs/undrawn.png) |
 | Its restart sheet (a working one: its turn stops) | ![Not drawn, restart](docs/undrawn-sheet.png) |
 | Agents in the background: a closed window's omps at the end of the fleet lane | ![Background](docs/background.png) |
@@ -2173,6 +2210,39 @@ view and going back left SHIP selected and LEDGER open in the needs-you lane
 accented. Not proven: the iPhone (a paste there, Universal Clipboard, the
 keyboard's own height), and the other way to the same state (a card opened
 in the projects view whose lane's cursor moves on), read from the code.
+
+0.40.0, several windows (Tern 0.9.10 sandbox, 2026-11-04). With the real
+plugin and two real windows (the second window is the app binary on the same
+sandbox daemon, `--control control2.sock`; window 2 ran a real haiku omp, the
+roster block was in window 1): the setting off showed no agent in window 1's
+roster and left the note for window 2; on, window 2's omp showed within
+8 s in window 1's idle lane with `w2`. From window 1's roster: a reply
+(`Reply with the word GAMMA only.`) reached the omp (it answered `GAMMA`), the
+card moved to needs-you with the answer in full and `sent`; the check
+dismissed it (the ack came under `roster_ack_v2:7:2`); a long essay prompt put
+it to work, and the stop icon with its sheet ended the turn (`working` false 6 s
+later); Enter jumped (window 2 had a second tab open, and its active tab moved
+from the shell to the omp's); `X` with its sheet closed the omp's pane in
+window 2. A local omp in window 1 listed beside a remote one, tagged only the
+remote. The setting off again removed both `roster_winlist_v2` keys and
+brought the note back. Quitting window 2 (its omp ran on) took its agent out of
+the list between 10 and 15 s later and into the fleet lane's background part. A
+sandbox run found that a send or an answer made by `Reply.action` carried no
+window (only the other records did), so window 1 refused it with `the agent
+changed`; every record that names a pane gets its window when it joins the
+outbox now. The fixture (`scenario windows`, 1280 × 860) with the setting on
+counted needs 4, working 4, idle 13 and fleet 3 against needs 2, working 3,
+idle 12 and fleet 3 off; the queue read LEDGER-2, DOCS, LEDGER, SHIP. The
+fixture has no second window, so a reply to a fixture agent of window 2
+failed 15.9 s after the send with `not sent: window 2 does not answer`, a
+dismiss showed `not done: window 2 does not answer` in the dock at 16.2 s, and
+a jump toasted `Stub agent`. The status line kept this window's own counts
+(`2 needs you · 3 working · 12 idle` while the roster counted 4, 4 and 13).
+Not proven: the user's Tern and the iPhone, a roster in a window
+other than the first, two rosters at once, an agent listed by two windows, and
+more than two windows. Once, a plugin sync made window 2's window half fail
+its load budget (`load exceeded 500 ms`), which paused it for five seconds
+and left it unloaded until the next sync; the second sync loaded both.
 
 0.37.4, the other-window note (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`,
 2026-11-04): in `otherwindow` (window 2 with one agent that needs you and the

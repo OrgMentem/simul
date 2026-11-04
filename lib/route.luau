@@ -631,6 +631,8 @@ local function view_key(state: State, key: any): Command?
 		act = "sheet-interrupt"
 	elseif k == "X" then
 		act = "sheet-close"
+	elseif k == "g" then
+		act = "git-agent"
 	elseif k == "r" then
 		act = "sheet-restart"
 	elseif name == "escape" or name == "esc" then

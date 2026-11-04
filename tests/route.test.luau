@@ -245,6 +245,8 @@ do
 	check("the lane keys stay the agents view's", route(strip, { name = "h", text = "h" }) == nil and route(strip, { name = "right" }) == nil)
 	local working = make({ view = "projects", cursor = { projects = 105 }, open = 105, open_in_projects = true })
 	check("on a working card open in place i interrupts and X closes the agent", act_of(route(working, { name = "i", text = "i" })) == "sheet-interrupt" and act_of(route(working, { name = "x", shift = true, text = "X" })) == "sheet-close")
+	check("g opens the selected agent's folder in the git block", act_of(route(working, { name = "g", text = "g" })) == "git-agent" and act_of(route(make({ cursor = { needs = 101 } }), { name = "g", text = "g" })) == "git-agent")
+	check("g needs a selected card", route(make({ view = "projects", cursor = {} }), { name = "g", text = "g" }) == nil)
 	local from_agents = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
 	check("a card the agents view opened is not open in the projects view", Route.state(from_agents).open == false and route(from_agents, { name = "escape" }) == nil)
 	check("the same card is open in the agents view", Route.state(make({ cursor = { needs = 101 }, open = 101 })).open == true)

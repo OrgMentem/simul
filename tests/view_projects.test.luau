@@ -770,7 +770,7 @@ do
 	local radar = Fake.path(root, box_path(root, i_radar)) :: Fake.Node
 	check("place: the card has the line's key and its place; the other line stays a line", Fake.has_class(row_at(root, i_radar, 104) :: Fake.Node, "ar-prow") and #Fake.by_class(radar, "ar-prow") == 1)
 	check("place: only that card is open, the view is the projects view", #Fake.by_class(root, "is-open") == 1 and root.p.key == "main")
-	check("place: the open working card has its stop and close icons", #Fake.by_class(card, "ar-card-x") == 2)
+	check("place: the open working card has its git, stop and close icons", #Fake.by_class(card, "ar-card-x") == 3)
 	check("place: its header closes it back to its line (Route.tap)", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "head=105" and Route.tap(open_ctx(105, true).ui, 105, nil, true) == "close")
 
 	-- A needs-you agent: cache line, header, text box, context line, quick replies, reply field.
@@ -872,6 +872,7 @@ do
 	git.def, git.b, git.a = false, "feature/long-name", 3
 	facts = Fake.by_key(head(), "git") :: Fake.Node
 	check("layers: another branch and commits to push show", Fake.by_key(facts, "br").p.text == git.b and Fake.by_key(facts, "a").p.text == "↑3")
+	check("layers: a tap on the git facts opens the folder in the git block, and only the facts", Fake.act(Fake.by_key(facts, "go")) == "git=/work/alpha" and Fake.act(facts) == nil)
 	check("layers: the tooltip includes the last commit", string.find(facts.p.title, "last commit 1h ago", 1, true) ~= nil)
 	check("layers: no behind arrow renders", string.find(Fake.text(tree(ctx)), "↓", 1, true) == nil)
 	ctx.list = list_of({ agent(1, "working", "alpha") })
@@ -934,6 +935,8 @@ do
 	check("repos: old repos hide behind the count", Fake.by_key(repos, "more").p.text == "1 more" and Projects.repo_line_path(ctx, "/work/old") == nil)
 	local path = Projects.repo_line_path(ctx, "/work/fresh") :: string
 	check("repos: the closed plus is already an editor", Fake.path(tree(ctx), path .. ".editor") ~= nil and Projects.repo_cwd_of_path(ctx, path .. ".editor") == "/work/fresh")
+	local fresh_row = Fake.find(repos, function(n) return Fake.act(n) == "git=/work/fresh" end)
+	check("repos: a tap on a repo's line opens it in the git block; its plus still adds an agent", fresh_row ~= nil and Fake.act(Fake.by_key(fresh_row :: Fake.Node, "plus")) == "new-here=/work/fresh")
 	ctx.ui.starts["/work/fresh"] = {
 		cwd = "/work/fresh",
 		draft = { pane = 0, identity = { pane = 0, cwd = "/work/fresh", state = "idle", since = 0 }, buf = { text = "go", cursor = 2 }, state = "draft", at = NOW },

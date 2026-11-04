@@ -1333,6 +1333,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			else
 				notice(roster, "no terminal: " .. (detail or status))
 			end
+		elseif record.act == "git" then
+			if status ~= "done" then
+				notice(roster, "no git block: " .. (detail or status))
+			end
 		elseif record.act == "resume" then
 			-- A past session being resumed: the agent's pane, or the session's
 			-- line back when it did not open (the window raised the toast).
@@ -3230,6 +3234,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A right-click entry: a shell tab in the folder (the window opens it).
 		if value ~= nil and value ~= "" then
 			make_action(roster, "terminal", nil, nil, { cwd = value })
+		end
+	elseif act == "git" then
+		-- Tern's git block for a folder: a project card's git facts or a repos
+		-- line (the window shows an open one, else opens one as a new tab).
+		if value ~= nil and string.sub(value, 1, 1) == "/" then
+			make_action(roster, "git", nil, nil, { cwd = value })
+		end
+	elseif act == "git-agent" then
+		-- `g` or the open card's branch icon: the agent's folder in the git
+		-- block, beside the agent's pane.
+		local agent = find_agent(roster.list, target_pane(roster, value))
+		if agent ~= nil and string.sub(agent.cwd, 1, 1) == "/" then
+			make_action(roster, "git", nil, nil, { cwd = agent.cwd, pane = agent.pane })
 		end
 	elseif act == "dismiss-all" then
 		-- A right-click entry on a project card (`dismiss-all=p:<name>`): the

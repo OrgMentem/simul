@@ -758,6 +758,7 @@ do
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
 	local closed_working = card_of(app_of(ctx), by_pane(ctx.list, 105))
 	check("a closed working card has its stop and close but no to-dos", Fake.by_key(closed_working, "todos") == nil and Fake.act(Fake.by_key(closed_working, "close")) == "sheet-close=105")
+	check("an open card's corner starts with the git block for its folder; a closed one has none", Fake.act(Fake.by_key(open_head, "git")) == "git-agent=105" and open_head.c[#open_head.c - 2] == Fake.by_key(open_head, "git") and Fake.by_key(closed_working, "git") == nil)
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
@@ -1208,7 +1209,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
-	local PANE = { card = true, head = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, clear = true, unchoose = true, ["sheet-interrupt"] = true, ["sheet-close"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, unpark = true, reply = true, send = true, clear = true, unchoose = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")

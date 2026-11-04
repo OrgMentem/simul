@@ -149,14 +149,17 @@ export type ProjectFacts = {
 }
 
 -- A project card, on its header and its free space: copy the path, a shell tab
--- in its folder and, with two or more agents that need you, dismiss them all
--- (the check of each card, one by one). Nil when only the header would be left.
+-- and Tern's git block for its folder (the git facts open it too, but only
+-- while the git chip is on and the repo is not clean) and, with two or more
+-- agents that need you, dismiss them all (the check of each card, one by
+-- one). Nil when only the header would be left.
 function Menus.project(facts: ProjectFacts): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(facts.name, "unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil then
 		table.insert(out, item("copy-path=" .. cwd, "copy the path"))
 		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
+		table.insert(out, item("git=" .. cwd, "open in the git block"))
 	end
 	if facts.needs >= 2 then
 		table.insert(out, item("dismiss-all=p:" .. facts.name, "dismiss all that need you"))

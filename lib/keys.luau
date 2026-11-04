@@ -78,6 +78,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
 	{ scope = "cards", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },
+	{ scope = "cards", keys = { "g" }, label = "its folder in the git block", act = "git-agent", when = "card" },
 	{ scope = "cards", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "r" }, label = "restart it (Tern stopped drawing it)", act = "sheet-restart", when = "undrawn" },
 	{ scope = "cards", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },

@@ -150,7 +150,10 @@ one SketchyBar item.
   before its age marks it, and the dock (the bar on a phone) says
   `moved to idle until it changes`. The × at the top right of an open card, or
   at the end of an exited agent's row, closes the agent (as `X` does), through
-  the close sheet. The arrow at the end of a parked agent's row brings it back
+  the close sheet. The branch icon first in an open card's top right corner
+  (as `g` does, also on a selected card that is not open; 0.43.0) shows the
+  agent's folder in Tern's git block, to review what it changed: see
+  [The git block](#the-git-block). The arrow at the end of a parked agent's row brings it back
   (as `b` does).
 
   | Lane | Holds | Header facts |
@@ -396,7 +399,8 @@ one SketchyBar item.
     on its default branch shows nothing. The tooltip keeps the branch,
     changed files, commits to push and last commit age. There is no behind
     count: the reader never fetches, so that count would date from the last
-    fetch.
+    fetch. A tap on the facts opens the folder in Tern's git block; the free
+    space after them still folds the card.
   - **rumen** adds one line under the header: `P0 n`, then `P1 n` when
     nonzero, and `N open`. The P0 count also stays out when zero. Its
     tooltip adds the count opened this week.
@@ -419,6 +423,7 @@ one SketchyBar item.
     and `fewer` hides them again. A search filter hides the repos card.
     The plus opens the same first-message line as a project card's plus.
     Sending starts omp in that folder, and the repo becomes a project card.
+    A tap anywhere else on a repo's line opens it in Tern's git block.
     This takes the place of raycast-tabmux's project launcher.
 
   **The loop rule.** When a turn ends with `tern run` or `tern send` to another
@@ -430,6 +435,29 @@ one SketchyBar item.
   queue and the waiting member shows under it), or when both members are idle
   and no handoff came for 5 minutes, as `loop stopped`. A turn that ends with no
   handoff is an ordinary finished turn.
+
+  ### The git block
+
+  Radar opens Tern's own git block (`cx.git:open`), the repo's graph, diffs,
+  staging and commits, from three places (0.43.0; user, 2026-11-04: "tern
+  has a built-in git block. any way to integrate it with radar?"):
+
+  - an agent's card: the branch icon first in an open card's corner, or `g`
+    on the selected card, opens the agent's folder beside the agent's pane
+    (its session and tab come forward first), to review what it changed. An
+    agent of another window has no pane here, so its block opens as a tab;
+  - a project card's git facts, or its right-click entry **open in the git
+    block**, as a new tab;
+  - a line of the repos card, as a new tab.
+
+  A git block of the window whose root holds the folder comes forward
+  instead of a second one (Tern's own `open` reuses a block only in the
+  current tab). The window half does the open (the `git` action), so a tap
+  on the phone opens the block in the Mac's window: Tern's git API is
+  desktop only. A failure is an error toast. Radar reads its git facts with
+  `tools/layers.sh`, not the git block: the block's API runs only in a
+  desktop window half, one call per repo, and the host half reads all the
+  cards in one process.
 
   ### Why an agent needs you
 
@@ -878,6 +906,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
 | open card, both views | `X` | close the agent |
+| open card, both views | `g` | its folder in the git block (also on a selected card) |
 | open card, both views | `r` | restart review (an agent runs an older omp) |
 | open card, both views | `r` | restart it (Tern stopped drawing it: its card says `not drawn`) |
 | open card, both views | `esc` | close the card |
@@ -933,7 +962,7 @@ replies opened the agent's menu.
 | Where | Entries |
 | --- | --- |
 | An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp whose cache is not cold: a cold one has the pill on its card), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its Cancel-first sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
-| A project card (its header and the space between its lines) | copy the path, open a terminal here, dismiss all that need you (two or more agents in its needs-you lane) |
+| A project card (its header and the space between its lines) | copy the path, open a terminal here, open in the git block, dismiss all that need you (two or more agents in its needs-you lane) |
 | A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
 
 A menu that would hold only its header is not attached (a working agent with no
@@ -943,6 +972,9 @@ folder; the unknown project with fewer than two agents that need you).
   session's folder (`cx.layout:new_tab({ cwd })`, by the window half as the
   `terminal` action). The focus moves to the new tab, and the dock says
   `terminal opened`. A folder that is gone gives an error toast.
+- **open in the git block** shows the project's folder in Tern's git block,
+  as a tap on the card's git facts does; the menu entry also works while the
+  git chip is off or the repo is clean, when the header has no facts.
 - **dismiss all that need you** runs the ✓ of each needs-you card of the
   project (the agents leave the queue until their state changes; the panes
   stay open).
@@ -2346,6 +2378,16 @@ Mac. `tools/layers.sh 0 0 1 0` on real folders read GitHub through `gh`,
 forge-app and a private site through the Forgejo token, and orbit-maps (no origin)
 through rumen; with the token file moved away, forge-app fell back to rumen with
 the same counts. Not proven: the counts on a real card in the user's Tern.
+
+0.43.0, the git block (Tern 0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`,
+`AGENT_RADAR_LAYERS=real`, 2026-11-04): a tap on the raycast-tabmux line of
+the repos card opened Tern's git block for it as a new tab, focused; with the
+roster's tab shown again, the same tap brought that block forward and opened
+no second tab. A tap on the first repo line's git facts opened rumen's. The
+open working card's corner held the branch icon, stop and ×; `g` on it
+recorded the fixture's git call beside its pane (9003). A throwaway plugin
+(same day) proved `cx.git:open(path, { how = "beside" })` returns the new
+pane. Not proven: a real agent's block beside its real pane, and the phone.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

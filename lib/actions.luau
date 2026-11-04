@@ -62,6 +62,12 @@ export type Verbs = {
 	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
 	-- it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
+	-- Tern's git block for the repo that holds `cwd` (a full path), shown: a
+	-- git block of this window whose root holds `cwd` comes forward, else a
+	-- new one opens, beside agent pane `beside` (its session and tab shown
+	-- first) or as a new tab. Desktop windows only (`cx.git`). It starts the
+	-- open and returns at once; a failure later says so in a toast.
+	git: (cx: any, cwd: string, beside: number?) -> (boolean, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A background agent, in a session of the closed window `window`, which no
@@ -641,6 +647,25 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
+-- Tern's git block for a folder the block listed (a project card's git facts,
+-- a repos line, or an agent's folder with that agent's pane beside it).
+local function act_git(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local cwd = if payload ~= nil then payload.cwd else nil
+	if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" or string.find(cwd, "[\r\n]") ~= nil then
+		return make_ack(ctx, "failed", "needs a directory")
+	end
+	local beside = if payload ~= nil and type(payload.pane) == "number" then payload.pane else nil
+	local ok, err = ctx.verbs.git(cx, cwd, beside)
+	if not ok then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not open the git block", err or "could not open")
+		end
+		return make_ack(ctx, "failed", err or "could not open")
+	end
+	return make_ack(ctx, "done", nil)
+end
+
 -- The checks before a verb on one agent: the record names it with the identity
 -- the block saw, and both the list and a fresh read still match it. Nil when
 -- the verb may run, else the refusal.
@@ -835,6 +860,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_resume(cx, record, ctx)
 	elseif kind == "terminal" then
 		return act_terminal(cx, record, ctx)
+	elseif kind == "git" then
+		return act_git(cx, record, ctx)
 	elseif kind == "interrupt" then
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 	elseif kind == "bring" then

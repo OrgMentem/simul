@@ -433,6 +433,7 @@ export type ActKind =
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
 	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once
+	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here

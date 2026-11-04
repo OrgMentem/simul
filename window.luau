@@ -2844,6 +2844,38 @@ local real_verbs: Actions.Verbs = {
 		end
 		return pane, nil
 	end,
+	-- Tern's git block for the repo that holds `cwd`. An open git block of this
+	-- window whose root holds it comes forward (`cx.git:open` reuses one only
+	-- in the current tab); else the agent's pane `beside`, when given, comes
+	-- forward and the block opens beside it, or the block opens as a new tab.
+	git = function(cx: any, cwd: string, beside: number?): (boolean, string?)
+		local infos = pane_infos(cx)
+		local ok, err = pcall(function()
+			for id, info in infos do
+				local root = info.path
+				if info.kind == "git" and type(root) == "string" and root ~= "" and (cwd == root or string.sub(cwd, 1, #root + 1) == root .. "/") then
+					Jump.switch_to(cx, id, nil)
+					cx.layout:focus(id)
+					return
+				end
+			end
+			-- An agent of another window has no pane here: a new tab, then.
+			local near = if beside ~= nil and infos[beside] ~= nil then beside else nil
+			if near ~= nil then
+				Jump.switch_to(cx, near, nil)
+				cx.layout:focus(near)
+			end
+			cx.git:open(cwd, { how = if near ~= nil then "beside" else "tab" }):next(function(_pane: any, failure: any, now_cx: any)
+				if failure ~= nil and now_cx ~= nil then
+					now_cx:toast("error", "Agent Radar could not open the git block", plain_error(failure))
+				end
+			end)
+		end)
+		if not ok then
+			return false, plain_error(err)
+		end
+		return true, nil
+	end,
 	-- Moves the pane to a new tab of `session` without switching your view.
 	move_to_new_tab = function(cx: any, pane: number, session: number?): (boolean, string?)
 		local ok, tab, err = pcall(function()
@@ -2999,6 +3031,15 @@ local fixture_verbs: Actions.Verbs = {
 	end,
 	shell = function(_cx: any, cwd: string): (number?, string?)
 		return fixture.verbs.shell(cwd)
+	end,
+	-- The fixture's folders are not on disk; a real one (a repos line with
+	-- AGENT_RADAR_LAYERS=real) opens Tern's real git block.
+	git = function(cx: any, cwd: string, beside: number?): (boolean, string?)
+		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
+		if found and is_dir == true then
+			return real_verbs.git(cx, cwd, nil)
+		end
+		return fixture.verbs.git(cwd, beside)
 	end,
 	move_to_new_tab = function(_cx: any, pane: number, session: number?): (boolean, string?)
 		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })

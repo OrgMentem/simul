@@ -108,7 +108,11 @@ local function header_facts(cwd: string?, working: number, ctx: C.ViewCtx): any?
 	if #kids == 0 then return nil end
 	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
 	if g.t > 0 then title ..= " · last commit " .. Layers.ago(g.t, ctx.now) .. " ago" end
-	return U.el("span", { class = "ar-pfacts", key = "git", title = title }, kids)
+	-- A tap on the facts (not the free space after them, which folds the
+	-- card) opens the folder in Tern's git block.
+	return U.el("span", { class = "ar-pfacts", key = "git", title = title }, {
+		U.el("span", { class = "ar-pfacts-go", key = "go", title = title .. " · open in the git block", actions = { click = "git=" .. cwd } }, kids),
+	})
 end
 
 -- The line under a card's header: rumen's beads, then the forge's PRs and
@@ -748,7 +752,13 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		if start == nil then
 			table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
 		end
-		local wrap: { any } = { U.div("ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""), kids, "row") }
+		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
+		local wrap: { any } = { U.el("div", {
+			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
+			key = "row",
+			title = "open " .. repo.n .. " in the git block",
+			actions = { click = "git=" .. repo.c },
+		}, kids) }
 		for _, starting in ctx.ui.starting or {} do
 			if starting.cwd == repo.c then
 				table.insert(wrap, pending_line(first_line(starting.text), "starting", "s" .. starting.id))

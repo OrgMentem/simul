@@ -2033,6 +2033,16 @@ function verbs.shell(cwd: string): (number?, string?)
 	return 5001, nil
 end
 
+-- Tern's git block for a fixture folder: recorded with the agent's pane it
+-- would open beside (0: a new tab), as nothing is on disk to open.
+function verbs.git(cwd: string, beside: number?): (boolean, string?)
+	record("git", beside or 0)
+	if not enabled then
+		return false, "the fixture is off"
+	end
+	return true, nil
+end
+
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.
 function verbs.move_to_new_tab(pane: number, session: number?, reveal: any?): (number?, string?)
 	record("move_to_new_tab", pane)

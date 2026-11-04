@@ -215,6 +215,24 @@ local function unpark_icon(agent: C.Agent): any
 	return U.ibutton("unpark", "log-in", "bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
 end
 
+-- An open card's branch icon (as `g` does): the agent's folder in Tern's git
+-- block, beside its pane, to review what it changed.
+local function git_icon(agent: C.Agent): any?
+	if string.sub(agent.cwd, 1, 1) ~= "/" then
+		return nil
+	end
+	return U.ibutton("git", "branch", "its folder in the git block (g)", "git-agent=" .. agent.pane, "ar-card-x")
+end
+
+-- The corner of an open card starts with its branch icon.
+local function with_git(corner: { any }, agent: C.Agent, open: boolean): { any }
+	local icon = if open then git_icon(agent) else nil
+	if icon ~= nil then
+		table.insert(corner, 1, icon)
+	end
+	return corner
+end
+
 -- The muted check at the end of a dismissed agent's idle row, before its age:
 -- the agent the check took out of the queue, until its state changes.
 local function dismissed_mark(agent: C.Agent): any?
@@ -808,7 +826,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
 	local main_kids: { any } = {
-		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), { dismiss_icon(agent) }),
+		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), with_git({ dismiss_icon(agent) }, agent, open)),
 		joined(
 			"ar-card-meta",
 			"meta",
@@ -945,7 +963,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	end
 	table.insert(corner, close_icon(agent))
 	local main_kids: { any } = {
-		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), corner),
+		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), with_git(corner, agent, open)),
 		if tail
 			then joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits"))
 			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
@@ -1016,6 +1034,10 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	end
 	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
 	if open then
+		local icon = git_icon(agent)
+		if icon ~= nil then
+			table.insert(row, icon)
+		end
 		table.insert(row, close_icon(agent))
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }

@@ -172,6 +172,13 @@ local function make_verbs(world)
 			log("shell", nil, { cwd = cwd })
 			return world.start_pane, nil
 		end,
+		git = function(_cx, cwd, beside)
+			log("git", beside, { cwd = cwd })
+			if world.git_error ~= nil then
+				return false, world.git_error
+			end
+			return true, nil
+		end,
 		move_to_new_tab = function(_cx, pane, session)
 			log("move", pane, { session = session })
 			return true, nil
@@ -1047,6 +1054,18 @@ do
 		sacks = cycle(box({ rec(id, "terminal", { payload = payload }) }), sacks, shell_ctx)
 		check("terminal: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(sacks, id).status == "failed" and count(shells, "shell") == 1 and #shell_toasts == 0, show(ack_of(sacks, id)))
 	end
+	-- git: Tern's git block for a folder, beside the agent's pane when named.
+	local gacks = cycle(box({ rec("900.b1.20", "git", { payload = { cwd = CWD } }), rec("900.b1.21", "git", { payload = { cwd = CWD, pane = 7 } }) }), nil, shell_ctx)
+	check("git: done, a folder alone opens with nothing beside it", ack_of(gacks, "900.b1.20").status == "done" and count(shells, "git") == 2)
+	check("git: an agent's pane goes with its folder", last_call(shells, "git").pane == 7 and last_call(shells, "git").cwd == CWD and ack_of(gacks, "900.b1.21").status == "done")
+	for i, payload in { {}, { cwd = "relative" }, { cwd = "/a\nb" } } do
+		local id = "900.b1." .. tostring(30 + i)
+		gacks = cycle(box({ rec(id, "git", { payload = payload }) }), gacks, shell_ctx)
+		check("git: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(gacks, id).status == "failed" and count(shells, "git") == 2 and #shell_toasts == 0)
+	end
+	shells.git_error = "this window has no git block"
+	gacks = cycle(box({ rec("900.b1.40", "git", { payload = { cwd = CWD } }) }), gacks, shell_ctx)
+	check("git: a failing open gives failed and one error toast with the cause", ack_of(gacks, "900.b1.40").status == "failed" and #shell_toasts == 1 and shell_toasts[1].text == "Agent Radar could not open the git block" and shell_toasts[1].detail == "this window has no git block")
 end
 
 -- Full text: the last assistant message, cut at the limit.

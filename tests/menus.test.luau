@@ -40,6 +40,7 @@ local ACTS: { [string]: boolean } = {
 	["copy-text"] = true,
 	["copy-resume"] = true,
 	terminal = true,
+	git = true,
 	["dismiss-all"] = true,
 }
 
@@ -179,13 +180,13 @@ check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", 
 local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 1 }
 local pmenu = Menus.project(facts) or {}
 check(
-	"project card: copy path and a terminal (no new agent, resume, older, restart or fold: the card's controls do them)",
-	table.concat(ids(pmenu), " ") == "copy-path=/work/ledger terminal=/work/ledger",
+	"project card: copy path, a terminal and the git block (no new agent, resume, older, restart or fold: the card's controls do them)",
+	table.concat(ids(pmenu), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger",
 	table.concat(ids(pmenu), " ")
 )
 check("the project header names it; ids are acts; separators tidy", pmenu[1].header == "ledger" and wellformed(pmenu) and tidy(pmenu))
 local many = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {}
-check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger dismiss-all=p:ledger", table.concat(ids(many), " "))
+check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger dismiss-all=p:ledger", table.concat(ids(many), " "))
 check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
 local bare = Menus.project({ name = "", cwd = nil, needs = 0 })
 check("the unknown project with nothing to offer has no menu (not a header alone)", bare == nil)

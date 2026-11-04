@@ -295,8 +295,11 @@ one SketchyBar item.
   the agent's state (needs you: cache line, header, text box, context line,
   quick replies, reply field, ✓; working: to-dos and tools, stop and ×; idle:
   message, quick replies, reply field, ×; parked and exited as in the lanes).
-  The tapped card, or the new-agent field a plus opens, comes to the top under
-  its project's header: a project card's header sticks to the top of the view
+  The tapped card comes up under its project's header with the line before it
+  (the agent above, one tap away; the first line has the header alone, 0.47.2;
+  the user: "we need to show the prior agents header too, else the user cant
+  easily move up within a project"), and the new-agent field a plus opens
+  comes to the top under that header: a project card's header sticks to the top of the view
   while the card scrolls under it, so the project's name stays above its
   lines (0.47.1; the user: "on project view, tapping an agent scrolls so its at
   the top, but it would be nice to see its project title above (esp when
@@ -2474,6 +2477,11 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.47.2, the line before a tapped card (Tern 0.9.11 sandbox,
+`AGENT_RADAR_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on atlas-docs'
+second line put the header at the view's top, its first line under it and
+the open card after that. Not checked: the iPhone.
 
 0.47.1, the sticky project header (Tern 0.9.11 sandbox,
 `AGENT_RADAR_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on the second line

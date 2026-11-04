@@ -704,11 +704,18 @@ local function select_pane(roster: Roster, pane: number, align: string?, tab: bo
 		ui.open, ui.open_in_projects = pane, true
 		local reveals: { string } = {}
 		if roster.list ~= nil then
+			-- A tap ("start") brings the line before the card to the top, under
+			-- its project's sticky header, so the card above stays one tap away
+			-- (user, 2026-11-05: "we need to show the prior agents header too,
+			-- else the user cant easily move up within a project").
+			local before: Projects.Entry? = nil
 			for _, entry in Projects.order(ctx_of(roster)) do
 				if entry.pane == pane then
-					table.insert(reveals, entry.path)
+					local lead = if align == "start" and before ~= nil and before.box == entry.box then before else entry
+					table.insert(reveals, lead.path)
 					break
 				end
+				before = entry
 			end
 		end
 		queue_frame(roster, reveals, nil, align)

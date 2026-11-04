@@ -1962,7 +1962,8 @@ kept filter, icon toggling, and focus moving between search and reply.
   leaves a portrait iPhone about 390 × 460, under the 500 px of the layout on
   its side, so at 520 px wide or less the phone layout stays (the second
   row of lane tabs, one column). The send button is a round arrow inside the
-  field, at its bottom right beside the × (0.40.1). The field and its send button stay in view as the
+  field's right border and the × inside its left border, both centred on the
+  field's height (0.40.1, 0.40.2). Quick replies are 32 px pills (0.40.2). The field and its send button stay in view as the
   keyboard opens and as the text grows a line at a time, clear of the lane's
   bottom fade. While the field (or a dialog's own answer) has the keys, the
   open card is taller (0.37.0; user, 2026-11-04: "when I tap the response

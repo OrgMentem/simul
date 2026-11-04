@@ -710,6 +710,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	if filled and not choosing then
 		class ..= " has-send"
 	end
+	if filled and not flying then
+		class ..= " has-clear"
+	end
 	return U.div(class, kids, "reply")
 end
 

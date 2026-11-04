@@ -510,6 +510,11 @@
 	overflow-wrap: anywhere;
 }
 
+/* One row: the ×, the field and send, centred on the field's middle (user,
+   2026-11-04: "the x should be against the left border ... both buttons
+   centered vertically in the composer"). The two buttons sit inside the
+   field: negative margins pull them over its side paddings. The images,
+   the state lines and a working agent's modes wrap to rows of their own. */
 .ar-reply {
 	position: relative;
 	display: flex;
@@ -519,12 +524,22 @@
 	min-width: 0;
 	padding: 0 12px 10px;
 }
+.ar-reply:not(.ar-ask-field) {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 0;
+}
+.ar-reply:not(.ar-ask-field) > :not(.sf-editor):not(.ar-reply-clear):not(.ar-reply-send) {
+	flex: 0 0 100%;
+	order: 2;
+}
 /* One line high until text is typed, then it grows a line at a time (user,
    2026-10-31: "the reply box should be one line height"). */
 [data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 	align-self: stretch;
 	width: 100%;
-	padding: 7px 34px 7px 10px;
+	padding: 7px 10px;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
 	border-radius: 6px;
@@ -553,31 +568,25 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply:not(.is-active) .sf-caret {
 	visibility: hidden;
 }
-/* The × that empties the field sits over the end of its first line; the
-   field's right padding keeps the text clear of it. */
+/* The × that empties the field: inside its left border. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
-	position: absolute;
-	top: 4px;
-	right: 15px;
-}
-/* With send in the field the × moves left of it, on the same bottom line. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.has-send > .ar-reply-clear {
-	top: auto;
-	bottom: 13px;
-	right: 44px;
+	order: -1;
+	position: relative;
+	z-index: 1;
+	margin: 0 -32px 0 4px;
 	color: var(--ar-fg3);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
 	background: var(--ar-hover);
 	color: var(--ar-fg);
 }
-/* Send: a round accent arrow over the field's bottom right, under the ×,
-   so it takes no row of its own (user, 2026-11-04). The field's right
-   padding keeps the text clear of both. */
+/* Send: a round accent arrow inside the field's right border, so it takes
+   no row of its own (user, 2026-11-04). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send {
-	position: absolute;
-	right: 16px;
-	bottom: 14px;
+	order: 1;
+	position: relative;
+	z-index: 1;
+	margin: 0 4px 0 -30px;
 	width: 26px;
 	height: 26px;
 	border-radius: 13px;
@@ -590,8 +599,18 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
+/* The reply's field fills its row; the two buttons take no width. */
+[data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) .sf-editor {
+	align-self: auto;
+	flex: 1 1 calc(100% - 8px);
+	width: auto;
+	min-width: 0;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+	padding-left: 36px;
+}
 [data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
-	padding-right: 64px;
+	padding-right: 36px;
 }
 /* omp's guess at the reply (its composer's prediction) until you edit it:
    italic and muted in a dashed field, so it reads as offered, not typed
@@ -1111,16 +1130,18 @@
 	.ar-quicks {
 		gap: 8px;
 	}
-	/* Quick replies share one row and wrap when they do not fit, 40 px high. */
+	/* Quick replies: 32 px pills that share a row and wrap when they do not
+	   fit (user, 2026-11-04: "can the quick reply buttons be smaller too,
+	   they take a lot of space on the phone"). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
-		flex: 1 1 auto;
+		flex: 0 1 auto;
 		justify-content: center;
-		min-width: 72px;
-		min-height: 40px;
-		padding-top: 6px;
-		padding-bottom: 6px;
+		min-width: 56px;
+		min-height: 32px;
+		padding: 3px 12px;
 		white-space: normal;
-		border-radius: 8px;
+		border-radius: 16px;
+		font-size: 13px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-undrawn .ar-btn,
@@ -1131,28 +1152,25 @@
 	/* One line, as tall as the 40 px buttons, and a touch target. */
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 		padding-top: 9px;
-		padding-right: 44px;
 		padding-bottom: 9px;
 	}
+	/* 34 px touch targets inside the 40 px one-line field. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
-		top: 2px;
-		right: 14px;
+		width: 34px;
+		height: 34px;
+		margin: 0 -37px 0 3px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.has-send > .ar-reply-clear {
-		top: auto;
-		bottom: 13px;
-		right: 52px;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
-		padding-right: 88px;
-	}
-	/* A 34 px touch target, inside the 40 px one-line field. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send {
-		right: 15px;
-		bottom: 13px;
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
+		margin: 0 3px 0 -37px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+		padding-left: 42px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
+		padding-right: 42px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
 		align-self: stretch;

@@ -25,6 +25,7 @@
 local C = require("./lib/contracts")
 local Dock = require("./lib/v_dock")
 local Images = require("./lib/images")
+local Btw = require("./lib/btw")
 local Lanes = require("./lib/v_lanes")
 local Layers = require("./lib/layers")
 local Model = require("./lib/model")
@@ -68,7 +69,7 @@ local FINAL: { [string]: boolean } = {
 -- Acts that keep a focused editor: a click on anything else leaves it first.
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
-	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true,
+	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -104,6 +105,7 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
@@ -227,6 +229,15 @@ local function restore(saved: any, ui: C.Ui)
 			end
 		end
 		ui.folded = set
+	end
+	if type(saved.btw_dismissed) == "table" then
+		local set: { [string]: boolean } = {}
+		for _, id in saved.btw_dismissed do
+			if type(id) == "string" then
+				set[id] = true
+			end
+		end
+		ui.btw_dismissed = set
 	end
 	if type(saved.layers) == "table" then
 		local on: { [string]: boolean } = {}
@@ -1805,6 +1816,59 @@ local function watch_windows()
 	end
 end
 
+-- The open card's side question (lib/btw.luau): the BTW history beside its
+-- agent's session file, read every BTW_EVERY ticks; a finished record is
+-- read once (omp rewrites one only while its answer streams).
+local BTW_EVERY = 4
+local btw_cache: { [string]: Btw.Record } = {}
+local btw_cached = 0
+
+local function look_btw(roster: Roster): boolean
+	local ui = roster.ui
+	local pane = C.open_pane(ui)
+	local dir = if pane ~= nil then Btw.dir(Transcript.session(pane)) else nil
+	local before = roster.btw
+	local records: { Btw.Record } = {}
+	if dir ~= nil then
+		local ok, names = pcall(tern.fs.list, dir)
+		if ok and type(names) == "table" then
+			for _, name in Btw.newest_names(names) do
+				local path = dir .. "/" .. name
+				local cached = btw_cache[path]
+				if cached == nil or Btw.running(cached) then
+					local read_ok, text = pcall(tern.fs.read, path, Btw.MAX_BYTES)
+					local decoded_ok, raw = false, nil
+					if read_ok and type(text) == "string" then
+						decoded_ok, raw = pcall(tern.json.decode, text)
+					end
+					local record = if decoded_ok then Btw.from(raw) else nil
+					if record ~= nil then
+						if btw_cache[path] == nil then
+							btw_cached += 1
+						end
+						btw_cache[path] = record
+						cached = record
+					end
+				end
+				if cached ~= nil then
+					table.insert(records, cached)
+				end
+			end
+		end
+	end
+	if btw_cached > 400 then
+		btw_cache, btw_cached = {}, 0
+	end
+	local pick = Btw.pick(records, ui.btw_dismissed, os.time())
+	roster.btw = if pick ~= nil and pane ~= nil then { pane = pane, record = pick } else nil
+	local after = roster.btw
+	if before == nil or after == nil then
+		return before ~= after
+	end
+	local a, b = before.record, after.record
+	return before.pane ~= after.pane or a.id ~= b.id or a.status ~= b.status or a.answer ~= b.answer
+end
+
 local function tick()
 	-- Armed first, so an error below never stops the loop.
 	tern.timer(LOOK_MS, tick)
@@ -1822,9 +1886,19 @@ local function tick()
 	for _, roster in rosters do
 		if not roster.excess then
 			local ok, due = pcall(look, roster)
+			local asked = false
+			if ticks % BTW_EVERY == 0 then
+				local btw_ok, btw_due = pcall(look_btw, roster)
+				if not btw_ok then
+					warn_once("btw", "cannot read the side questions", tostring(btw_due))
+				else
+					asked = btw_due == true
+				end
+			end
 			if not ok then
 				warn_once("look", "cannot read the roster", tostring(due))
-			elseif due then
+			end
+			if (ok and due) or asked then
 				pcall(function()
 					roster.cx:render()
 				end)
@@ -3369,6 +3443,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		ui.choosing = nil
 	elseif act == "unattach" then
 		unattach(roster, value)
+	elseif act == "btw-dismiss" then
+		-- The × on the card's side question: it stays closed.
+		if type(value) == "string" and value ~= "" then
+			local dismissed = ui.btw_dismissed or {}
+			dismissed[value] = true
+			ui.btw_dismissed = dismissed
+			roster.btw = nil
+		end
 	elseif act == "recall" or act == "unqueue" then
 		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds
 		-- comes back from omp's queue (its Edit); one that did not go through
@@ -3546,7 +3628,7 @@ local function dump(roster: Roster): any
 	local ui = roster.ui
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
-		if not blank(draft.buf.text) or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" then
+		if not blank(draft.buf.text) or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil then
 			table.insert(drafts, Reply.dump(draft))
 		end
 	end
@@ -3566,6 +3648,13 @@ local function dump(roster: Roster): any
 			table.insert(layers, name)
 		end
 	end
+	-- The side questions closed on the card (at most 40).
+	local dismissed = tern.json.array()
+	for id in ui.btw_dismissed or {} do
+		if #dismissed < 40 then
+			table.insert(dismissed, id)
+		end
+	end
 	return {
 		view = ui.view,
 		lane = ui.lane,
@@ -3574,6 +3663,7 @@ local function dump(roster: Roster): any
 		drafts = drafts,
 		folded = folded,
 		layers = layers,
+		btw_dismissed = dismissed,
 	}
 end
 
@@ -3723,6 +3813,7 @@ tern.block.define("roster", {
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
 		ctx.detail = build_detail(roster)
+		ctx.btw = roster.btw
 		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,
 

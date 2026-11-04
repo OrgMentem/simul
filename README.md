@@ -565,10 +565,21 @@ one SketchyBar item.
     message is async so the queueing options shouldn't apply"), goes through
     omp's composer for an idle agent too (never as a prompt), and the card
     says `ran in omp: what it opens is in its pane` as soon as omp takes it.
-    What a command opens (the BTW answer, the model picker) shows in the
-    agent's pane only: Tern gives a plugin omp's inline surface and not its
-    dialogs, so Agent Radar cannot see one or answer it (probed 2026-11-04,
-    omp 18.16). An open dialog does not block the roster: a steer sent while
+    What a command opens (the model picker) shows in the agent's pane only:
+    Tern gives a plugin omp's inline surface and not its dialogs, so Agent
+    Radar cannot see one or answer it (probed 2026-11-04, omp 18.16).
+
+    **Side questions on the card** (0.46.0; the user: "I'd like to show the btw
+    answer on the card (dismissible)"): omp keeps each `/btw` question and its
+    answer in the session's BTW history, a file per question beside the
+    session file (`<session>/btw-history/entry-<id>.json`). The roster reads
+    the open card's agent's history every second (a finished answer once)
+    and shows the newest question over the reply field: a `btw` tag, the
+    question, omp's answer as Markdown, growing while omp writes it
+    (`answering…`), and a × that closes it for good (kept in the block's
+    save). A question asked in the pane shows too; one unchanged for an hour
+    goes. On the phone the answer takes the card's free height; on the Mac it
+    scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
     `/model`'s picker was open joined omp's queue. A word omp does not know as
     a command is sent like any text by omp itself.
   Before each send the window checks the agent's identity (see

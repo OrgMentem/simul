@@ -499,6 +499,19 @@ function Transcript.tools(pane: number): { C.Tool }?
 	return table.clone(memo.tools)
 end
 
+-- The omp session file of each linked pane, set by the host half whenever it
+-- links them again: the open card reads the BTW history beside it
+-- (lib/btw.luau).
+local sessions: { [number]: string } = {}
+
+function Transcript.set_sessions(paths: { [number]: string })
+	sessions = paths
+end
+
+function Transcript.session(pane: number): string?
+	return sessions[pane]
+end
+
 -- Frees what the memory holds for a pane that is gone.
 function Transcript.forget(pane: number)
 	memos[pane] = nil

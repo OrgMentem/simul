@@ -793,9 +793,50 @@ local function undrawn_area(agent: C.Agent): any
 	}, "undrawn")
 end
 
+-- The agent's side question (`/btw`, lib/btw.luau) over its reply area: the
+-- question, omp's answer as Markdown (it grows while omp writes it), and a ×
+-- that closes it for good (user, 2026-11-04: "I'd like to show the btw
+-- answer on the card (dismissible)").
+local BTW_STATE: { [string]: string } = {
+	running = "answering…",
+	cancelled = "cancelled",
+	error = "failed",
+	interrupted = "stopped",
+}
+
+local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
+	local shown = ctx.btw
+	if shown == nil or shown.pane ~= agent.pane then
+		return nil
+	end
+	local record = shown.record
+	local head: { any } = {
+		U.text("ar-btw-tag", "btw", "tag"),
+		U.text("ar-btw-q", record.question, "q"),
+	}
+	local state = BTW_STATE[record.status]
+	if state ~= nil then
+		table.insert(head, U.text("ar-btw-state" .. (if record.status == "running" then "" else " is-bad"), state, "state"))
+	end
+	table.insert(head, U.ibutton("close", "x", "close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
+	local kids: { any } = { U.div("ar-btw-head", head, "head") }
+	local answer = record.answer
+	if record.error ~= nil and answer == "" then
+		answer = record.error
+	end
+	if answer ~= "" then
+		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md") }, "body"))
+	end
+	return U.div("ar-btw", kids, "btw")
+end
+
 -- The quick replies and editor of an open card that takes a normal reply; the
 -- restart of one that Tern no longer draws.
 local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
+	local btw = btw_box(ctx, agent)
+	if btw ~= nil then
+		table.insert(out, btw)
+	end
 	if agent.undrawn == true then
 		table.insert(out, undrawn_area(agent))
 		return

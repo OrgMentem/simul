@@ -619,6 +619,68 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
 	padding-right: 36px;
 }
+/* The agent's side question (`/btw`, lib/btw.luau) over its reply area: a
+   tinted box, its own scroller, a × that closes it. */
+.ar-btw {
+	flex: 0 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	max-height: 260px;
+	margin: 0 12px 8px;
+	border: 1px solid rgb(from var(--ar-accent) r g b / 35%);
+	border-radius: 8px;
+	background: rgb(from var(--ar-accent) r g b / 7%);
+	overflow: hidden;
+}
+.ar-btw-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 4px 4px 4px 10px;
+}
+.ar-btw-tag {
+	flex: none;
+	padding: 1px 7px;
+	border-radius: 9px;
+	background: rgb(from var(--ar-accent) r g b / 18%);
+	color: var(--ar-accent);
+	font-size: 10.5px;
+	font-weight: 600;
+}
+.ar-btw-q {
+	flex: 1 1 0;
+	min-width: 0;
+	color: var(--ar-fg);
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-btw-state {
+	flex: none;
+	color: var(--ar-fg3);
+	font-size: 11.5px;
+}
+.ar-btw-state.is-bad {
+	color: var(--ar-bad-t);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw-x {
+	flex: none;
+	width: 26px;
+	height: 26px;
+	color: var(--ar-fg3);
+}
+.ar-btw-body {
+	flex: 0 1 auto;
+	min-height: 0;
+	padding: 0 12px 8px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
 /* The sends omp holds, pinned over the field (lib/v_card.luau `queue_rows`):
    one line each, the newest with its pencil. */
 .ar-reply:not(.ar-ask-field) > .ar-queue {
@@ -1227,6 +1289,17 @@
 	[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 		padding-top: 9px;
 		padding-bottom: 9px;
+	}
+	/* The phone's card has a fixed height: the answer takes what is free and
+	   gives way first, with the card's text (its own scroller). */
+	.ar-card.is-open > .ar-btw {
+		flex: 0 1 auto;
+		max-height: none;
+		min-height: 96px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw-x {
+		width: 34px;
+		height: 34px;
 	}
 	.ar-qitem {
 		min-height: 36px;

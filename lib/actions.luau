@@ -1052,7 +1052,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 					-- shows as a message: its delivery is the receipt (user,
 					-- 2026-11-04: "the steering message remains in the compose,
 					-- even though /btw has popped in the agent pane").
-					state, detail = "sent", "ran in omp: what it opens is in its pane"
+					-- A side question's answer shows on the card (lib/btw.luau);
+					-- what another command opens is in the agent's pane.
+					state = "sent"
+					detail = if string.match(text, "^%s*/btw%s") ~= nil then nil else "ran in omp: what it opens is in its pane"
 				elseif ok then
 					state = "queued"
 				else

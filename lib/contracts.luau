@@ -610,6 +610,7 @@ export type Ui = {
 	folded: { [string]: boolean }?,
 	-- The projects view's layer chips that are on (git, rumen, repos). Saved.
 	layers: { [string]: boolean }?,
+	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
 	-- Whether the repos card shows its repos with no commit in
 	-- Layers.RECENT_S too (its `N more` line). Not saved.
 	repos_all: boolean?,
@@ -817,6 +818,8 @@ export type ViewCtx = {
 	past: { [string]: { PastSession } }?,
 	images: { [string]: { blob: string, size: string? } }?,
 	layers: Layers?,
+	-- The open card's side question (lib/btw.luau), read by the roster.
+	btw: { pane: number, record: any }?,
 }
 
 -- Node paths ------------------------------------------------------------------

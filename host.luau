@@ -334,6 +334,13 @@ local function relink()
 			put(pane, match.via, match.path)
 		end
 		links = out
+		local paths: { [number]: string } = {}
+		for pane, link in out do
+			if link.path ~= nil then
+				paths[pane] = link.path
+			end
+		end
+		Transcript.set_sessions(paths)
 		if inspected then
 			-- This run has looked: a pane with no transcript has nothing to carry.
 			for pane in carried_cache do

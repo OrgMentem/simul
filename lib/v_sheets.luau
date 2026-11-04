@@ -512,7 +512,57 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	})
 end
 
+-- Where a background agent runs, as its sheets name it ("window 2" with a
+-- no-break space, so a narrow sheet never leaves the number alone on a line).
+local function window_of(key: string): string
+	return if key == "" then "the first window" else "window\u{00A0}" .. key
+end
+
+-- A background agent's line in its sheets: lamp, title, project and window.
+local function background_line(row: C.Background): any
+	local where = window_of(row.window)
+	return U.div("ar-sheet-agent", {
+		U.lamp(if row.working then "working" else "idle"),
+		U.text("ar-sheet-agent-t", row.title),
+		U.text("ar-faint", if row.project ~= "" then row.project .. " · " .. where else where),
+	}, "agent")
+end
+
+-- Brings a background agent here (`bring`, its row's arrow or a tap on it):
+-- its pane in the closed window closes, and omp resumes its session in a new
+-- tab here. A restart of Tern keeps it as it is instead.
+local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local row = Route.extra(sheet).background
+	local body: { any } = {}
+	local where = "its window"
+	if row ~= nil then
+		where = window_of(row.window)
+		table.insert(body, background_line(row))
+		if row.working then
+			table.insert(body, U.text("ar-sheet-p", "it is working: its turn stops", "working"))
+		end
+		table.insert(body, U.text("ar-sheet-p", "to keep it as it is, restart Tern instead: closed windows open again", "restart"))
+	end
+	return sheet_node("bring", {
+		head("log-in", "bring " .. title_of(ctx.list, sheet) .. " here?", "it closes in " .. where .. " and resumes its session in a new tab here"),
+		U.div("ar-sheet-b", body, "body"),
+		confirm_foot(sheet, "bring here", false, row ~= nil),
+	})
+end
+
 local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local row = Route.extra(sheet).background
+	if row ~= nil then
+		local body: { any } = { background_line(row) }
+		if row.working then
+			table.insert(body, U.text("ar-sheet-p", "it is working now; its turn stops with it", "working"))
+		end
+		return sheet_node("close", {
+			head("x", "close " .. row.title .. "?", "this ends its program in " .. window_of(row.window) .. "."),
+			U.div("ar-sheet-b", body, "body"),
+			confirm_foot(sheet, "close agent", true, true),
+		})
+	end
 	local agent = find_agent(ctx.list, sheet.pane)
 	local title = title_of(ctx.list, sheet)
 	local body: { any } = { agent_line(agent, title) }
@@ -605,6 +655,8 @@ function Sheets.render(ctx: C.ViewCtx): any?
 		content = restart_sheet(ctx, sheet)
 	elseif sheet.kind == "close" then
 		content = close_sheet(ctx, sheet)
+	elseif sheet.kind == "bring" then
+		content = bring_sheet(ctx, sheet)
 	elseif sheet.kind == "interrupt" then
 		content = interrupt_sheet(ctx, sheet)
 	else

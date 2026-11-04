@@ -157,7 +157,7 @@ one SketchyBar item.
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | none |
   | idle | One-line rows: the idle lamp, title, age. A check before the age marks an agent you dismissed. | none |
-  | fleet | Parked and exited agents, then care cards that do not count: older omp (restart review) and context at 85% or more. The common field below both views starts an agent (`n`). | `2 parked · 1 exited`, only with both |
+  | fleet | Care cards that do not count (older omp, with its restart review; context at 85% or more), then parked and exited agents, then the agents in the background (the sessions of closed windows, see **Agents in the background**). The common field below both views starts an agent (`n`). | `2 parked · 1 exited · 2 in the background`, only with two or more |
 
   With nothing in needs you, the lane shrinks to a small `all clear · nothing
   waits on you` panel and working and idle take its width. With no agent at all
@@ -654,6 +654,28 @@ one SketchyBar item.
   (its shell is back at its prompt and Tern names no session file), and
   closing its pane, tab or session removes the pane. Dismissed (`x`), the card
   goes to its state's lane, and its right-click menu keeps the restart.
+- **Agents in the background** (0.36.0; user, 2026-11-04: "I think I ought
+  to have background jobs available somehow, perhaps under the idle or fleet
+  columns (a subsection?)"): a Tern window that closes keeps its sessions, and
+  their programs run on until Tern's next launch, which opens the window
+  again as it was. No window call reaches them, so the host half looks for
+  them with `tern inspect --window <key>` every 30 s, and at once when a
+  window opens or closes. Their omp agents show in the fleet lane after the
+  parked and exited ones, under a head per closed window (`in the background`,
+  `window 2 is closed`), one row each: the lamp (Tern's spinner while it
+  works), title, how long an idle one has been quiet, then **bring here** (the
+  arrow) and **close** (the x); its sheets name its project. A tap on the row
+  asks to bring it here too. They count in the fleet lane and its tab, and
+  `/` filters them (by title, project or folder) as it filters agents, but
+  they are not in the queue, the bar or the jump, and they have no open card
+  or keys.
+  **Bring here** closes its pane in the closed window (omp exits with it and
+  keeps its session file), then omp resumes that session in a new tab here,
+  in the session that holds most of its project's agents; a working agent's
+  turn stops, and its sheet says so. To keep an agent as it is, restart Tern
+  instead (or quit it and open it again): every closed window opens again
+  with its agents. **Close** ends it through its Cancel-first sheet. A closed
+  window's summary also leaves the other-window note at once.
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
   export setting on.
@@ -1508,12 +1530,14 @@ every card itself, not with Tern's `agent` widget.
   pane.
 - A roster shows its own window's agents only: Tern's agent list holds one
   window's sessions, and the host half's `tern inspect` reads the first
-  window's. A Tern window that closes keeps its sessions in the daemon, under
-  its key, and their omps run on (proven in a 0.9.10 sandbox, 2026-11-04: a
-  second window's omp outlived the window; `tern ls --window 2` still listed
-  it, a new window got key 3 and an empty session, and no roster listed the
-  omp). No roster shows such an agent. On 2026-11-04 the user's daemon kept no
-  window but the first (`tern ls --window 2` to `10` found none).
+  window's. Agents in another open window show in that window's roster;
+  those in a closed window's sessions show in the fleet lane's background
+  part (**Agents in the background**). Tern lists a closed window's key
+  nowhere (`tern ls --window K` names the open windows only), so the host half
+  probes keys 2 to 12, and 4 past the highest one it has seen open: a window
+  with a higher key that closed before Agent Radar saw it open is not found.
+  Only omp agents with a session file show there (Tern names no other
+  agent's), and the projects view does not list them.
 - For an agent that is not omp, a time that Agent Radar first saw after a Tern
   or plugin start is when it first saw it, not when the state began.
 - A restart keeps the flags, the directory and the shell's environment, but
@@ -1646,6 +1670,7 @@ never reads a session folder and never writes the export.
 | `busy3`, `busy6` | 3 and 6 agents that need you |
 | `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do) and a question |
 | `undrawn` | two agents Tern no longer draws (no model, no surface): TOUCH works, SHIP has a finished turn; both are in the queue as `not drawn` and restart from their card; then busy3's agents |
+| `background` | busy3's agents and two omps in the sessions of a closed window (key 2): PILOT works, LEDGER is idle; both are in the fleet lane's background part, and bring here or close takes them out |
 | `error` | every refresh fails: one error toast over the last good lanes |
 | `noquestion` | the head's message cannot be read |
 | `otherwindow` | a second window's summary, and the bar follows that window |
@@ -1704,6 +1729,8 @@ appear until that script runs.
 | Another window | ![Other window](docs/other-window.png) |
 | An agent Tern no longer draws (`◌ not drawn`): its note and restart | ![Not drawn](docs/undrawn.png) |
 | Its restart sheet (a working one: its turn stops) | ![Not drawn, restart](docs/undrawn-sheet.png) |
+| Agents in the background: a closed window's omps at the end of the fleet lane | ![Background](docs/background.png) |
+| Bring one here (a working one: its turn stops) | ![Background, bring](docs/background-sheet.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
 | Settings sheet (native switches) | ![Settings](docs/settings-sheet.png) |
 | Settings sheet, light | ![Settings, light](docs/settings-sheet-light.png) |
@@ -1726,6 +1753,7 @@ appear until that script runs.
 | Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](docs/phone-carousel.png) |
 | Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](docs/phone-undrawn.png) |
+| Phone, the fleet lane with two agents in the background | ![Phone, background](docs/phone-background.png) |
 | Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
@@ -1959,6 +1987,29 @@ in its menu; `r` on another card opened the older omp review; the baseline
 and busy6 scenarios showed no `not drawn`. On a phone on its side an open
 card is taller than the 200 px lane, as other open cards are, and the lane
 scrolls to its button. Not proven: the user's Tern and the iPhone.
+
+0.36.0, agents in the background (Tern 0.9.10 sandbox, 2026-11-04): a second
+window ran a real omp 18.16.0 (one turn, so its session file existed) and
+quit. 7 to 11 s later the first window's roster listed it in the fleet lane's
+background part, and the other-window note dropped window 2 at the same time
+(before, a closed window's summary stayed a minute). **Bring here** closed
+its pane in window 2 (with no session left there, `tern ls --window 2` said no
+window has that key) and omp resumed the same session file in a new tab of
+the first window, listed as idle; **close** ended another such omp (its
+process gone) and its pane. A relaunch of the app with no window open
+reopened both windows (`""` and `2`) with the omp still running. Two test
+agents then ran the `background` fixture: on the Mac (1280 × 860 dark and
+light, 760 × 900, 1728 × 1050) the rows were one line, 32 px high, the head
+read `window 2 is closed`, the fleet count and its facts took the rows in,
+esc, the cancel button and a tap on the row behaved as the sheets say, a
+confirmed bring left LEDGER and brought PILOT into the idle lane within 7 s,
+a confirmed close removed LEDGER, `/ledger` kept only LEDGER, `j` in
+the fleet lane never landed on a background row, and the baseline, busy6 and
+empty scenarios showed no background part; on the phone (390 × 844, light,
+874 × 402, 390 × 464) the rows were 36 px high with both icons inside the
+lane, finger taps opened and confirmed both sheets, and the projects view
+and the other lanes were unchanged. Not proven: the user's Tern (its daemon
+kept no closed window that day) and the iPhone.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

@@ -410,6 +410,15 @@
 	font-size: 11.5px;
 	color: var(--ar-fg3);
 }
+/* A background agent's row (the fleet lane's background part) stays one
+   line in a narrow lane: its title gives way. */
+.ar-card.is-background .ar-card-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 
 /* The open working card: the whole to-do list and the last tool calls, in
    its body. */

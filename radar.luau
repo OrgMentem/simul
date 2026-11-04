@@ -1335,6 +1335,76 @@ function radar.parked_panes(info: any): { [number]: Parked }
 	return out
 end
 
+-- The omp agents of a closed window, from its decoded `tern inspect --window
+-- <key> --json`: every pane Tern links to an omp session file whose program
+-- has not exited (`exited` holds its status then; a JSON null decodes to nil,
+-- proven in a 0.9.10 window half), in a tab or parked there. `quiet_ms` is
+-- how long its pane has been quiet (0 while it works).
+export type BackgroundPane = { pane: number, title: string, cwd: string, file: string, working: boolean, quiet_ms: number }
+function radar.background_panes(info: any): { BackgroundPane }
+	local out: { BackgroundPane } = {}
+	if type(info) ~= "table" or type(info.panes) ~= "table" then
+		return out
+	end
+	for _, pane in info.panes do
+		local status = if type(pane) == "table" then pane.exited else nil
+		if
+			type(pane) == "table"
+			and type(pane.pane) == "number"
+			and type(pane.omp_session_file) == "string"
+			and pane.omp_session_file ~= ""
+			and type(status) ~= "number"
+			and type(status) ~= "table"
+			and status ~= true
+		then
+			local working = pane.working == true
+			local quiet = if type(pane.quiet_ms) == "number" and pane.quiet_ms > 0 then pane.quiet_ms else 0
+			table.insert(out, {
+				pane = pane.pane,
+				title = if type(pane.title) == "string" then pane.title else "",
+				cwd = if type(pane.cwd) == "string" then pane.cwd else "",
+				file = pane.omp_session_file,
+				working = working,
+				quiet_ms = if working then 0 else quiet,
+			})
+		end
+	end
+	return out
+end
+
+-- The keys of the open windows, from a decoded `tern inspect --json` (its
+-- `clients`), as a set; nil when the answer lists no clients.
+function radar.open_windows(info: any): { [string]: boolean }?
+	if type(info) ~= "table" or type(info.clients) ~= "table" then
+		return nil
+	end
+	local out: { [string]: boolean } = {}
+	for _, client in info.clients do
+		if type(client) == "table" and client.kind == "window" and type(client.window) == "string" then
+			out[client.window] = true
+		end
+	end
+	return out
+end
+
+-- The window keys to look for a closed window's sessions under: the first
+-- window's "" and the numbers from 2 to `high`, less the open ones. Tern
+-- names a closed window's key nowhere (`tern ls --window K` lists the open
+-- ones), so they are probed.
+function radar.background_keys(open: { [string]: boolean }, high: number): { string }
+	local out: { string } = {}
+	if not open[""] then
+		table.insert(out, "")
+	end
+	for key = 2, high do
+		local name = tostring(key)
+		if not open[name] then
+			table.insert(out, name)
+		end
+	end
+	return out
+end
+
 -- `path` with the home directory written `~`.
 function radar.tilde(path: string, home: string?): string
 	if home and home ~= "" then

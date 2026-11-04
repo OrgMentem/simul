@@ -431,6 +431,12 @@ do
 	local exited = list_of({ agent(1, "fleet", "exited", NOW, {}), agent(2, "fleet", "exited", NOW, {}) })
 	check("fact: exited agents alone are one fact, so none", Model.fact(exited, "fleet") == nil, tostring(Model.fact(exited, "fleet")))
 	check("fact: an empty fleet gives none", Model.fact(list_of({}), "fleet") == nil)
+	local behind = list_of({ agent(1, "fleet", "parked", NOW, {}) })
+	behind.background = { { pane = 9, window = "2", title = "a", project = "", cwd = "", file = "/s.jsonl", working = false, since = NOW } }
+	check("fact: background agents are a fact of their own", Model.fact(behind, "fleet") == "1 parked · 1 in the background", tostring(Model.fact(behind, "fleet")))
+	local only_behind = list_of({})
+	only_behind.background = behind.background
+	check("fact: background agents alone are one fact, so none", Model.fact(only_behind, "fleet") == nil)
 end
 
 -- width classes ----------------------------------------------------------------------
@@ -573,6 +579,27 @@ do
 	local only = list_of({})
 	only.places = { { name = "solo", cwd = "/work/solo", session = 3 } }
 	check("projects: places alone make projects", names(Model.projects(only, NOW)) == "solo")
+end
+
+-- read: background rows keep a pane, a window key and a session file; the
+-- rest gets defaults, and a list from before 0.36.0 has none.
+do
+	local raw: any = clone(sample.list)
+	raw.background = {
+		{ pane = 9, window = "2", title = "SHIP", project = "papyrus", cwd = "/work/papyrus", file = "/s9.jsonl", working = true, since = NOW - 60 },
+		{ pane = 10, window = "", file = "/s10.jsonl" },
+		{ pane = 11, window = "2", file = "" },
+		{ window = "2", file = "/s12.jsonl" },
+		"junk",
+	}
+	local list = Model.read(raw) :: C.List
+	local rows = list.background or {}
+	check("read: background rows need a pane, a window and a session file", #rows == 2 and rows[1].pane == 9 and rows[2].pane == 10, tostring(#rows))
+	check("read: a full background row stays as it was", rows[1].working == true and rows[1].title == "SHIP" and rows[1].since == NOW - 60 and rows[1].cwd == "/work/papyrus")
+	check("read: a sparse background row gets defaults", rows[2].window == "" and rows[2].title == "omp" and rows[2].project == "" and rows[2].working == false)
+	local old: any = clone(sample.list)
+	old.background = nil
+	check("read: a list from before 0.36.0 has no background rows", #((Model.read(old) :: C.List).background or {}) == 0)
 end
 
 do

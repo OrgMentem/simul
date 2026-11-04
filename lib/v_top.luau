@@ -18,13 +18,14 @@ Top.LANES = { "needs", "working", "idle", "fleet" } :: { C.Lane }
 Top.LABEL = { needs = "needs you", working = "working", idle = "idle", fleet = "fleet" } :: { [string]: string }
 
 -- Agents per lane, from the agents themselves (the lane counts of the facts add
--- up to the same numbers).
+-- up to the same numbers); the fleet lane counts its background rows too.
 function Top.counts(list: C.List?): { [string]: number }
 	local out: { [string]: number } = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	if list ~= nil then
 		for _, agent in list.agents do
 			out[agent.lane] += 1
 		end
+		out.fleet += #(list.background or {})
 	end
 	return out
 end

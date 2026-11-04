@@ -129,6 +129,18 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	return if #out > 1 then out else nil
 end
 
+-- A background agent's row (an agent in a session of a closed window): only
+-- what its icons do not reach, the path and a shell tab in its folder. Nil
+-- when only the header would be left.
+function Menus.background(row: C.Background): { Entry }?
+	local out: { Entry } = { { header = Menus.clip(row.title, "agent") } }
+	if row.cwd ~= "" then
+		table.insert(out, item("copy-path=" .. row.cwd, "copy the path"))
+		table.insert(out, item("terminal=" .. row.cwd, "open a terminal here"))
+	end
+	return if #out > 1 then out else nil
+end
+
 export type ProjectFacts = {
 	name: string,
 	cwd: string?,

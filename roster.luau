@@ -1770,6 +1770,27 @@ local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
 	roster.ui.sheet = sheet
 end
 
+-- A background agent's sheet (C.Background): `bring` it here, or `close` it.
+-- The row is frozen in the sheet, as a confirmation freezes an agent's
+-- identity: its window and session file go with the action.
+local function open_background(roster: Roster, kind: C.SheetKind, pane: number?)
+	local row: C.Background? = nil
+	for _, found in (if roster.list ~= nil then roster.list.background else nil) or {} do
+		if found.pane == pane then
+			row = found
+		end
+	end
+	if row == nil then
+		notice(roster, "that agent is gone")
+		return
+	end
+	leave_editor(roster)
+	local sheet = Route.sheet(kind, row.pane)
+	local extra = Route.extra(sheet)
+	extra.title, extra.background = row.title, row
+	roster.ui.sheet = sheet
+end
+
 -- The directory of the project the selection belongs to (the projects view's
 -- `n` and `o`): the card of the cursor's agent or past session.
 local function selection_cwd(roster: Roster): string?
@@ -2810,6 +2831,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil then
 			open_confirm(roster, if act == "sheet-interrupt" then "interrupt" else "close", pane)
 		end
+	elseif act == "bg-here" or act == "bg-close" then
+		open_background(roster, if act == "bg-here" then "bring" else "close", tonumber(value))
 	elseif act == "sheet-cancel" then
 		sheet_cancel(roster)
 	elseif act == "sheet-confirm" then

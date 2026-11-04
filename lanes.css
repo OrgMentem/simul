@@ -224,7 +224,31 @@
 	flex: none;
 	color: var(--ar-bad-t);
 }
-
+/* The fleet lane's background part (lib/v_lanes.luau): a head per closed
+   window, its name and what Tern does with it, then that window's agents as
+   one-line rows. */
+.ar-bg-head {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 2px;
+	padding: 10px 4px 4px;
+	border-top: 1px solid var(--ar-line);
+}
+.ar-lane-body > .ar-bg-head:first-child {
+	padding-top: 4px;
+	border-top: none;
+}
+.ar-bg-t {
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--ar-fg2);
+}
+.ar-bg-d {
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+	overflow-wrap: anywhere;
+}
 
 /* Loading and no agents: one centred line. */
 .ar-lanes.is-loading,
@@ -418,7 +442,8 @@
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
 	.ar-clear,
-	.ar-lane-empty {
+	.ar-lane-empty,
+	.ar-bg-head {
 		flex: 1 1 100%;
 	}
 }
@@ -442,7 +467,8 @@
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
 	.ar-clear,
-	.ar-lane-empty {
+	.ar-lane-empty,
+	.ar-bg-head {
 		flex: none;
 	}
 	/* One column: a fleet row takes the full width again. */

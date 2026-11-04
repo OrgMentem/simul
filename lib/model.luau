@@ -330,6 +330,36 @@ local function read_places(raw: any): { C.Place }
 	return out
 end
 
+-- The background rows of a list (agents in the sessions of closed windows):
+-- those with a pane, a window key and a session file, at most
+-- LIMIT.background; nil and anything else is none.
+local function read_background(raw: any): { C.Background }
+	local out: { C.Background } = {}
+	local t = tbl(raw)
+	if t == nil then
+		return out
+	end
+	for i = 1, math.min(#t, C.LIMIT.background) do
+		local row = tbl(t[i])
+		local pane = if row ~= nil then num(row.pane) else nil
+		local window = if row ~= nil then str(row.window) else nil
+		local file = if row ~= nil then str(row.file) else nil
+		if row ~= nil and pane ~= nil and window ~= nil and file ~= nil and file ~= "" then
+			table.insert(out, {
+				pane = pane,
+				window = window,
+				title = str(row.title) or "omp",
+				project = str(row.project) or "",
+				cwd = str(row.cwd) or "",
+				file = file,
+				working = bool(row.working) == true,
+				since = num(row.since) or 0,
+			})
+		end
+	end
+	return out
+end
+
 -- Reads a kv value as a List; nil when absent, malformed or another schema.
 -- An agent that fails its required fields is dropped, and the lane counts are
 -- counted again from the agents that stay, so they still add up.
@@ -376,6 +406,7 @@ function Model.read(raw: any): C.List?
 			others = read_others(f.others),
 		},
 		places = read_places(t.places),
+		background = read_background(t.background),
 	}
 end
 
@@ -599,10 +630,10 @@ end
 -- two or more of them (user, 2026-11-01: "only show those facts when there
 -- are multiple facts in a column. If there's only one fact then there should
 -- be no fact divider, Because it doesn't provide any meaningful value"). Only
--- the fleet lane can hold two, its parked and its exited agents: a working
--- lane's context share or an idle lane's oldest age is one fact. Needs you has
--- none either: each card carries its own cache line. nil when there is no
--- fact to show.
+-- the fleet lane can hold two or more, its parked, exited and background
+-- agents: a working lane's context share or an idle lane's oldest age is one
+-- fact. Needs you has none either: each card carries its own cache line. nil
+-- when there is no fact to show.
 function Model.fact(list: C.List, lane: C.Lane): string?
 	if lane ~= "fleet" then
 		return nil
@@ -615,10 +646,21 @@ function Model.fact(list: C.List, lane: C.Lane): string?
 			exited += 1
 		end
 	end
-	if parked == 0 or exited == 0 then
+	local parts: { string } = {}
+	if parked > 0 then
+		table.insert(parts, string.format("%d parked", parked))
+	end
+	if exited > 0 then
+		table.insert(parts, string.format("%d exited", exited))
+	end
+	local background = #(list.background or {})
+	if background > 0 then
+		table.insert(parts, string.format("%d in the background", background))
+	end
+	if #parts < 2 then
 		return nil
 	end
-	return string.format("%d parked · %d exited", parked, exited)
+	return table.concat(parts, " · ")
 end
 
 -- The cache clock ----------------------------------------------------------------

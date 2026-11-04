@@ -149,6 +149,7 @@ Contracts.LIMIT = {
 	place_path = 1024, -- a session project's directory
 	revive_tries = 3, -- reloads of the plugin for one stale list (Model.revive_next)
 	folded = 64, -- folded project cards a roster remembers
+	background = 20, -- agents in the sessions of closed windows that a list carries
 }
 
 -- Times ----------------------------------------------------------------------
@@ -364,6 +365,24 @@ export type Facts = {
 -- resumed agent of the card goes.
 export type Place = { name: string, cwd: string, session: number }
 
+-- An omp agent in a session of a closed Tern window. Tern keeps a closed
+-- window's sessions and their programs running until its next launch, and no
+-- plugin call of another window reaches them (proven in a 0.9.10 sandbox,
+-- 2026-11-04); the host half finds them with `tern inspect --window <key>`.
+-- The fleet lane lists them in its background part (user, 2026-11-04: "I
+-- think I ought to have background jobs available somehow, perhaps under the
+-- idle or fleet columns (a subsection?)").
+export type Background = {
+	pane: number,
+	window: string, -- the closed window's key, as `tern --window` takes it ("2")
+	title: string,
+	project: string, -- "" when unknown
+	cwd: string,
+	file: string, -- omp's session file, which bring here resumes
+	working: boolean,
+	since: number, -- epoch s it went quiet; for a working one, when it was seen working
+}
+
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token
 -- the export lease stores); `rev` grows on each semantic change; `at` beats.
 export type List = {
@@ -375,6 +394,7 @@ export type List = {
 	agents: { Agent },
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
+	background: { Background }?, -- nil in a list from before 0.36.0
 }
 
 export type Summary = { schema: number, window: string, gen: string, at: number, needs: number, working: number, idle: number }
@@ -383,7 +403,7 @@ export type ActKind =
 	"dismiss"
 	| "send"
 	| "interrupt"
-	| "close"
+	| "close" -- with payload.window: a background agent's pane, closed in that window
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
 	| "restart"
@@ -393,6 +413,7 @@ export type ActKind =
 	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
+	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -466,7 +487,7 @@ export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts }
 
 -- Block-side UI state, one per roster block (the Mac and the phone share it).
 export type View = "agents" | "projects"
-export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new"
+export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new" | "bring"
 export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boolean }
 export type DraftState = "draft" | Status
 export type Draft = {

@@ -34,6 +34,8 @@ export type Form = { path: any, prompt: any }
 --   targets   the restart review's frozen targets
 --   pending   the id of the start action in flight (the sheet stays open)
 --   error     why the last start failed (the fields stay)
+--   background the background agent a bring or a close names, as the block
+--             saw it (its window and session file go with the action)
 -- A restart target. `undrawn`: Tern no longer draws it, and it restarts in any
 -- live state (its sheet says what stops with it).
 export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, undrawn: boolean? }
@@ -49,6 +51,7 @@ export type Extra = {
 	logo: string?, -- the project whose logo path the settings sheet edits
 	pending: string?,
 	error: string?,
+	background: C.Background?,
 }
 
 -- What a confirmed sheet asks the window to do (the block adds id, gen, at).
@@ -88,7 +91,7 @@ export type State = {
 	dialog_note: boolean,
 }
 
-local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true }
+local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true, bring = true }
 
 -- Draft states in which a send is on its way (lib/reply.luau).
 local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
@@ -775,10 +778,22 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		return nil
 	end
 	if sheet.kind == "close" then
+		-- A background agent's close names its window (no identity: no window
+		-- call reaches it, lib/actions.luau `background_of`).
+		local row = extra.background
+		if row ~= nil then
+			return { act = "close", pane = row.pane, payload = { window = row.window, file = row.file } }
+		end
 		if sheet.pane == nil or extra.identity == nil then
 			return nil
 		end
 		return { act = "close", pane = sheet.pane, identity = extra.identity }
+	elseif sheet.kind == "bring" then
+		local row = extra.background
+		if row == nil then
+			return nil
+		end
+		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file } }
 	elseif sheet.kind == "interrupt" then
 		if sheet.pane == nil or extra.identity == nil then
 			return nil

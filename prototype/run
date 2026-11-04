@@ -11,9 +11,10 @@
 # Scenarios: baseline (20 agents), empty, calm (all clear), busy3, busy6 (3 and 6
 # agents that need you), stale (hours later: cold caches, a session omp resumed,
 # a turn you stopped), undrawn (two agents Tern no longer draws, a working and an
-# idle one), error (every refresh fails: one toast), noquestion (the question cannot
-# be read), otherwindow (a second window holds the bar), huge (a final message
-# over 64 KiB) and perf.
+# idle one), background (busy3 and two omps in a closed window's sessions), error
+# (every refresh fails: one toast), noquestion (the question cannot be read),
+# otherwindow (a second window holds the bar), huge (a final message over 64 KiB)
+# and perf.
 #
 # The stubbed `ask` outcome (sent, not_delivered, unconfirmed, changed, unreadable) is the
 # palette command `plugin.agent-radar.fixture-send-<outcome>`; `fixture-stall` stalls the
@@ -29,7 +30,7 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 NAME=radar-play
 export AGENT_RADAR_FIXTURE=1
 # The scenario names of fixture.SCENARIOS; each is the palette command `fixture-<name>`.
-SCENARIOS="baseline empty calm busy3 busy6 stale undrawn error noquestion otherwindow huge perf"
+SCENARIOS="baseline empty calm busy3 busy6 stale undrawn background error noquestion otherwindow huge perf"
 # The panes of the fixture's perf scenario (fixture.files()), and the working agent whose
 # transcript the feeder grows.
 FIRST_PANE=9001

@@ -115,6 +115,33 @@ local EMPTY_TEXT: { [string]: string } = {
 	idle = "no idle agents",
 }
 
+-- The window a background part's head names. The sheets say what Tern does
+-- with it (it opens the window again at its next launch).
+local function window_head(key: string): string
+	local name = if key == "" then "the first window" else "window " .. key
+	return name .. " is closed"
+end
+
+-- The fleet lane's background part (user, 2026-11-04: "I think I ought to
+-- have background jobs available somehow, perhaps under the idle or fleet
+-- columns (a subsection?)"): the agents in the sessions of closed windows,
+-- after the parked and exited rows, under a head per closed window.
+local function background_nodes(ctx: C.ViewCtx, list: C.List): { any }
+	local out: { any } = {}
+	local shown: string? = nil
+	for _, row in list.background or {} do
+		if row.window ~= shown then
+			shown = row.window
+			table.insert(out, U.div("ar-bg-head", {
+				U.text("ar-bg-t", "in the background", "t"),
+				U.text("ar-bg-d", window_head(row.window), "d"),
+			}, "bg-" .. (if row.window == "" then "first" else row.window)))
+		end
+		table.insert(out, Card.background(ctx, row))
+	end
+	return out
+end
+
 local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
 	local kids: { any } = {}
 	if lane == "fleet" and ctx.matched_projects == nil then
@@ -163,6 +190,11 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	for i, agent in agents do
 		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], agent.pane == above, i == 1, i == #agents))
 	end
+	if lane == "fleet" then
+		for _, node in background_nodes(ctx, list) do
+			table.insert(kids, node)
+		end
+	end
 	return U.div("ar-lane-body", kids, "body")
 end
 
@@ -172,7 +204,9 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any
 	if #agents == 0 and lane ~= "fleet" then
 		class ..= " is-empty"
 	end
-	return U.div(class, { head(ctx, list, lane, #agents), lane_body(ctx, list, lane, agents) }, lane)
+	-- The fleet lane counts its background rows as Top.counts does.
+	local count = #agents + (if lane == "fleet" then #(list.background or {}) else 0)
+	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents) }, lane)
 end
 
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
@@ -182,7 +216,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 	if list == nil then
 		return U.div("ar-lanes is-loading", { U.text("ar-empty-t", "loading agents…", "empty") }, "lanes")
 	end
-	if #list.agents == 0 and ctx.matched_projects == nil then
+	if #list.agents == 0 and #(list.background or {}) == 0 and ctx.matched_projects == nil then
 		local kids: { any } = { U.text("ar-empty-t", "no agents run · start one with n", "t") }
 		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
 	end

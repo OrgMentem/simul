@@ -6,10 +6,13 @@
 -- through its composer; never to waiting_input), answer (the ask dialog open in the
 -- agent's pane, through lib/ask.luau's events), interrupt, close
 -- (cx.agents:stop; a parked agent through `tern close`, which reaches a pane
--- in no tab that no window call does), start (omp in a new tab without focus, its first message
+-- in no tab that no window call does; a background agent through `tern close
+-- --window`), start (omp in a new tab without focus, its first message
 -- through `ask` at once, then cx.layout:move_to_new_tab into the project's
 -- session without focus), resume (omp on a past session in a new tab, moved
--- the same way), unpark, restart, full text, settings.
+-- the same way), bring (a background agent's pane closes in its closed
+-- window, then omp resumes its session in a new tab here), unpark, restart,
+-- full text, settings.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
@@ -56,6 +59,14 @@ export type Verbs = {
 	shell: (cx: any, cwd: string) -> (number?, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
+	-- A background agent, in a session of the closed window `window`, which no
+	-- window call reaches: `bring` closes its pane there through the Tern CLI,
+	-- waits for its omp to exit (one omp writes a session file), then opens
+	-- `omp --resume <file>` in `cwd` as a new tab here, as `open` does;
+	-- `close_background` only closes the pane. Both start and return at once;
+	-- a failure later says so in a toast.
+	bring: (cx: any, pane: number, window: string, cwd: string, file: string) -> (boolean, string?),
+	close_background: (cx: any, pane: number, window: string) -> (boolean, string?),
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
 	-- restart target, except on the pane `start` has just opened.
@@ -76,6 +87,8 @@ export type Ctx = {
 	now: number,
 	roster_pane: number,
 	agents: { any }, -- this poll's radar.Agent rows (after radar.pairs)
+	-- The agents in the sessions of closed windows, as this window last read them.
+	background: { C.Background }?,
 	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
@@ -672,6 +685,49 @@ local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, worked, err)
 end
 
+-- A background agent the block named: still listed, in the window and with
+-- the session file the block saw (`payload.window`, `payload.file`). There is
+-- no fresh read through a window call (none reaches a closed window); the
+-- verb's own `tern process --window` read fails on a pane that is gone.
+local function background_of(record: C.Action, ctx: Ctx): (C.Background?, string?)
+	local payload = record.payload
+	local window = if payload ~= nil then payload.window else nil
+	local file = if payload ~= nil then payload.file else nil
+	if record.pane == nil or type(window) ~= "string" or type(file) ~= "string" then
+		return nil, "needs a background agent"
+	end
+	for _, row in ctx.background or {} do
+		if row.pane == record.pane then
+			if row.window ~= window or row.file ~= file then
+				return nil, "the agent changed"
+			end
+			return row, nil
+		end
+	end
+	return nil, "the agent is gone"
+end
+
+-- Brings a background agent here: its pane in the closed window closes and omp
+-- resumes its session in a new tab of the session you are in.
+local function act_bring(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local row, why = background_of(record, ctx)
+	if row == nil then
+		return make_ack(ctx, "refused", why)
+	end
+	local worked, err = ctx.verbs.bring(cx, row.pane, row.window, row.cwd, row.file)
+	return verb_ack(ctx, worked, err)
+end
+
+-- Closes a background agent's pane in its closed window.
+local function act_close_background(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local row, why = background_of(record, ctx)
+	if row == nil then
+		return make_ack(ctx, "refused", why)
+	end
+	local worked, err = ctx.verbs.close_background(cx, row.pane, row.window)
+	return verb_ack(ctx, worked, err)
+end
+
 -- An answer to the ask dialog open in the agent's pane (lib/ask.luau): to an
 -- agent that still waits for input as the block saw it, and only while a
 -- fresh read of the dialog shows the question the card showed. Its events go
@@ -758,7 +814,12 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_terminal(cx, record, ctx)
 	elseif kind == "interrupt" then
 		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
+	elseif kind == "bring" then
+		return act_bring(cx, record, ctx)
 	elseif kind == "close" then
+		if payload ~= nil and payload.window ~= nil then
+			return act_close_background(cx, record, ctx)
+		end
 		local identity = record.identity
 		if record.pane ~= nil and identity ~= nil and identity.pane == record.pane and identity.state == "parked" then
 			return act_close_parked(cx, record, ctx)

@@ -52,6 +52,20 @@ check("message text does not match", #r.list.agents == 0 and next(r.projects) ==
 check("empty lanes name the filter", string.find(Fake.text(Lanes.render(ctx)), "the filter hides", 1, true) ~= nil)
 check("hidden needs cards never claim all clear", string.find(Fake.text(Lanes.render(ctx)), "nothing waits", 1, true) == nil)
 check("empty projects name the filter", string.find(Fake.text(Projects.render(ctx)), "the filter hides projects", 1, true) ~= nil)
+do
+	-- Background agents (the fleet lane's background part) match as agents do.
+	local list = table.clone(sample.list)
+	list.background = {
+		{ pane = 4294967298, window = "2", title = "PILOT: Rotate the keys", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = 0 },
+		{ pane = 4294967302, window = "2", title = "LEDGER: Rebuild", project = "ledger-app", cwd = "/work/ledger-app", file = "/s2.jsonl", working = false, since = 0 },
+	}
+	TextEdit.set(Search.buffer(ui), "rotate")
+	local found = Search.derive(list, {}, ui, sample.now)
+	check("a background agent matches by title", #found.list.background == 1 and found.list.background[1].pane == 4294967298)
+	TextEdit.set(Search.buffer(ui), "ledger-app")
+	found = Search.derive(list, {}, ui, sample.now)
+	check("a background agent matches by project, and the fleet count follows", #found.list.background == 1 and found.list.background[1].pane == 4294967302 and Top.counts(found.list).fleet == 1)
+end
 for _, view in { "agents", "projects" } do
 	ui.view = view
 	ui.search_open = false

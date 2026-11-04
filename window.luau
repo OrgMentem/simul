@@ -105,6 +105,13 @@ local VERSIONS_REQUEST_KEY = "versions_request"
 -- looks again within ten seconds.
 local PARKED_KEY = "parked"
 local UNPARK_HIDE_S = 20
+-- The omp agents in the sessions of closed windows, as the host half's look
+-- stores them (`background`), and the key a window sets to `os.time()` for a
+-- fresh look after it brought one here or closed one. Such a row stays out of
+-- the list until a look stores after the act, or BACKGROUND_HIDE_S passes.
+local BACKGROUND_KEY = "background"
+local BACKGROUND_REQUEST_KEY = "background_request"
+local BACKGROUND_HIDE_S = 60
 -- The restarts not yet settled, by pane (see `radar.settle_restarts`): how
 -- long one may take to settle, and how long after a restart reported success
 -- its pane still counts as restarting, in seconds.
@@ -196,6 +203,10 @@ local turns_view: Contracts.Turns? = nil
 local others: { Contracts.Other } = {}
 local versions_latest: string? = nil
 local project_sessions: { [string]: number } = {}
+-- The agents in the sessions of closed windows the last poll read, and when
+-- this window brought one here or closed one, by pane.
+local background: { Contracts.Background } = {}
+local background_acted: { [number]: number } = {}
 -- The ask dialogs open in the panes of the agents that wait for input, by pane,
 -- as the last poll read them (lib/ask.luau): their cards answer them.
 local dialogs: { [number]: Contracts.Dialog } = {}
@@ -363,6 +374,7 @@ local function extra_list(list: Contracts.List): Contracts.List
 			others = facts.others,
 		},
 		places = {},
+		background = {},
 	}
 end
 
@@ -399,6 +411,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		others = others,
 		places = places,
 		dialogs = dialogs,
+		background = background,
 	})
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
@@ -761,6 +774,57 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 	return out, ids
 end
 
+-- The agents in the sessions of closed windows (Contracts.Background), from
+-- what the host half's look stored (`background`, or the fixture's stand-in
+-- in the same shape). A row under this window's own key is left out (this
+-- window is open, so that look is old), and so is one this window brought here
+-- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed.
+local function read_background(own: string, now: number, raw: any): { Contracts.Background }
+	local out: { Contracts.Background } = {}
+	if type(raw) ~= "table" or type(raw.panes) ~= "table" then
+		return out
+	end
+	local at = if type(raw.at) == "number" then raw.at else 0
+	for pane, acted in background_acted do
+		if at > acted or now - acted >= BACKGROUND_HIDE_S then
+			background_acted[pane] = nil
+		end
+	end
+	for key, entry in raw.panes do
+		local pane = tonumber(key)
+		if
+			pane ~= nil
+			and type(entry) == "table"
+			and background_acted[pane] == nil
+			and type(entry.window) == "string"
+			and entry.window ~= own
+			and type(entry.file) == "string"
+			and entry.file ~= ""
+		then
+			local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
+			local project = project_of(cwd, true)
+			local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
+			table.insert(out, {
+				pane = pane,
+				window = entry.window,
+				title = radar.name(title, "omp", project, pane),
+				project = project,
+				cwd = cwd,
+				file = entry.file,
+				working = entry.working == true,
+				since = if type(entry.since) == "number" then entry.since else now,
+			})
+		end
+	end
+	table.sort(out, function(a: Contracts.Background, b: Contracts.Background): boolean
+		if a.window ~= b.window then
+			return a.window < b.window
+		end
+		return a.pane < b.pane
+	end)
+	return out
+end
+
 -- The cache facts of each agent, from what the host half stored for its pane
 -- and the sourced rules (`cache.facts`). Only this machine's panes are looked
 -- up: a remote pane can share its id with a local one. `ttl_override` in the
@@ -932,20 +996,30 @@ end
 
 -- The other windows' summaries for the note, from the window names a roster
 -- probes (`Contracts.WINDOW_NAMES`, no key listing exists): those fresher than
--- `TIME.summary_stale_s`, not this window's own. `bar` says the window holds
--- the export lease, so the bar shows its queue.
+-- `TIME.summary_stale_s`, not this window's own, and none of a window the host
+-- half's background look found closed (its summary would stay a minute). `bar`
+-- says the window holds the export lease, so the bar shows its queue.
 local function read_others(window: string, now: number): { Contracts.Other }
 	local holder: string? = nil
+	local closed: { [string]: boolean } = {}
 	if fixture.enabled then
 		holder = fixture.lease_gen()
 	else
 		local ok_lease, raw_lease = pcall(tern.kv.get, LEASE_KEY)
 		local held = if ok_lease then radar.lease(raw_lease) else nil
 		holder = if held ~= nil then held.owner else nil
+		local ok_closed, raw_closed = pcall(tern.kv.get, BACKGROUND_KEY)
+		if ok_closed and type(raw_closed) == "table" and type(raw_closed.closed) == "table" then
+			for _, key in raw_closed.closed do
+				if type(key) == "string" then
+					closed[Contracts.window_name(key)] = true
+				end
+			end
+		end
 	end
 	local out: { Contracts.Other } = {}
 	for _, name in Contracts.WINDOW_NAMES do
-		if name ~= window then
+		if name ~= window and not closed[name] then
 			local ok, raw = pcall(tern.kv.get, Contracts.win_key(name))
 			if
 				ok
@@ -1253,6 +1327,8 @@ local function poll_fixture(cx: WindowCx)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
 	places = Places.derive(fixture.sessions(), {}, fixture.PLACE_IO)
 	add_place_sessions()
+	-- So does its stand-in for the host half's background look.
+	background = read_background(cx:window_key(), now, fixture.background(now))
 	others = read_others(Contracts.window_name(cx:window_key()), now)
 	-- The `error` scenario fails the poll as a real one does: nothing is
 	-- published, the rosters keep their last list and the toast says why.
@@ -1359,6 +1435,8 @@ local function poll(cx: WindowCx)
 	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now)
 	add_place_sessions()
+	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
+	background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
 
 	if prev ~= nil then
 		-- A finished turn is not here: its event announces it.
@@ -1918,6 +1996,58 @@ exit 1
 -- How long `tern close` may take, in milliseconds.
 local CLOSE_TIMEOUT_MS = 10000
 
+-- Brings a background agent here, first step: its pane in the closed window
+-- (which no window call reaches) closes through the Tern CLI, and omp, which
+-- that ends, has exited before omp resumes the session here (one omp writes a
+-- session file). Arguments: the Tern CLI, the window's key and the pane's id.
+-- A failure prints why on stderr.
+local BRING_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; key=$2; pane=$3
+info=$("$cli" process "$pane" --window "$key" --json 2>&1) || { printf 'it is gone: %s\n' "$info" >&2; exit 2; }
+pid=$(printf '%s' "$info" | tr -d ' \n' | sed -n 's/.*"foreground":{"pid":\([0-9][0-9]*\).*/\1/p')
+out=$("$cli" close "$pane" --window "$key" --json 2>&1) || { printf 'cannot close its pane: %s\n' "$out" >&2; exit 3; }
+[ -n "$pid" ] || exit 0
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 4; fi
+  sleep 0.1
+done
+exit 0
+]==]
+-- How long that may take, in milliseconds.
+local BRING_TIMEOUT_MS = 25000
+
+-- Closes a background agent's pane in its closed window. Arguments: the Tern
+-- CLI, the window's key and the pane's id. A failure prints Tern's answer on
+-- stderr.
+local CLOSE_BACKGROUND_SCRIPT = [==[
+PATH=/usr/bin:/bin
+out=$("$1" close "$3" --window "$2" --json 2>&1) && exit 0
+printf '%s\n' "$out" >&2
+exit 1
+]==]
+
+-- A closed window as a toast names it.
+local function window_label(key: string): string
+	return if key == "" then "the first window" else "window " .. key
+end
+
+-- A background agent brought here or closed: its row leaves the list at once
+-- and stays out until the host half's next look stores (asked for now).
+local function background_done(pane: number)
+	background_acted[pane] = os.time()
+	for i, row in background do
+		if row.pane == pane then
+			table.remove(background, i)
+			break
+		end
+	end
+	dirty = true
+	pcall(tern.kv.set, BACKGROUND_REQUEST_KEY, os.time())
+end
+
 -- One restart, in the pane's shell. Arguments: the Tern CLI, the id
 -- of the pane, omp's pid, its session file and the line to type. It checks that
 -- omp is still the pane's foreground program, stops it with SIGTERM (omp
@@ -2391,6 +2521,34 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	end)
 end
 
+-- omp at its idle prompt, with no first message, as a tab of the session
+-- you are in, without moving your focus; `start` (the new-agent sheet, a
+-- project card's line) then gives it the message through `ask` at once, and
+-- Tern holds it until omp can take it. `cx.agents:start` takes a prompt too,
+-- but it shows the new tab (probed 2026-11-01), so the roster would leave
+-- the view. With `file` (a project card's past session, or a background
+-- agent brought here), omp resumes that session the same way. `cwd` must be a
+-- folder: Tern opens a tab whose folder is missing or not a full path in the
+-- home folder instead, with no error (probed 2026-11-01), and `exists` of
+-- `<dir>/.` is true only for a folder.
+local function open_omp(cx: any, cwd: string, file: string?): (number?, string?)
+	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
+	if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
+		return nil, "no such directory: " .. cwd
+	end
+	local command = if file ~= nil then "omp --resume " .. radar.shell_quote(file) else "omp"
+	local ok, pane = pcall(function()
+		return cx.layout:new_tab({ cwd = cwd, command = command }, { focus = false })
+	end)
+	if not ok then
+		return nil, plain_error(pane)
+	end
+	if pane == nil then
+		return nil, "Tern did not open the tab"
+	end
+	return pane, nil
+end
+
 -- The calls that reach agents and panes (`lib/actions.luau`): each takes the
 -- callback's fresh `cx`, and none raises.
 local real_verbs: Actions.Verbs = {
@@ -2475,33 +2633,87 @@ local real_verbs: Actions.Verbs = {
 		end
 		return true, nil
 	end,
-	-- omp at its idle prompt, with no first message, as a tab of the session
-	-- you are in, without moving your focus; `start` (the new-agent sheet, a
-	-- project card's line) then gives it the message through `ask` at once, and
-	-- Tern holds it until omp can take it. `cx.agents:start` takes a prompt too,
-	-- but it shows the new tab (probed 2026-11-01), so the roster would leave
-	-- the view. With `file` (a project card's past session), omp resumes that
-	-- session the same way. `cwd` must be a folder: Tern opens a tab whose
-	-- folder is missing or not a full path in the home folder instead, with no
-	-- error (probed 2026-11-01), and `exists` of `<dir>/.` is true only for a
-	-- folder.
-	open = function(cx: any, cwd: string, file: string?): (number?, string?)
+	-- A background agent here (BRING_SCRIPT, started here): once its pane in
+	-- the closed window has closed and its omp exited, omp resumes the session
+	-- in a new tab here, moved into the session that holds most of its
+	-- project's agents, as a resumed past session is. Each failure is a toast.
+	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string): (boolean, string?)
+		local cli = tern_cli()
+		if cli == nil then
+			return false, "the host half has not found the Tern CLI"
+		end
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
-			return nil, "no such directory: " .. cwd
+			return false, "no such directory: " .. cwd
 		end
-		local command = if file ~= nil then "omp --resume " .. radar.shell_quote(file) else "omp"
-		local ok, pane = pcall(function()
-			return cx.layout:new_tab({ cwd = cwd, command = command }, { focus = false })
+		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane) }
+		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+			if result.status ~= 0 then
+				local reason = radar.clip(result.stderr or "", 120)
+				if result.timed_out then
+					reason = "closing its pane took longer than 25 s"
+				elseif reason == "" then
+					reason = string.format("exit %d", result.status)
+				end
+				tern.log.warn("agent-radar: cannot bring a background agent here", tostring(pane), reason)
+				if now_cx then
+					now_cx:toast("error", "Agent Radar could not bring it here", reason)
+				end
+				return
+			end
+			background_done(pane)
+			if now_cx == nil then
+				tern.log.warn("agent-radar: no window to resume a background agent in", tostring(pane))
+				return
+			end
+			local opened, why = open_omp(now_cx, cwd, file)
+			if opened == nil then
+				-- Its pane there is closed: its session is a past one of its project now.
+				now_cx:toast("error", "Agent Radar closed it in " .. window_label(window) .. " but could not resume it here", why)
+				return
+			end
+			local session = project_sessions[cwd]
+			if session ~= nil then
+				pcall(function()
+					now_cx.layout:move_to_new_tab(opened, session, { focus = false })
+				end)
+			end
 		end)
-		if not ok then
-			return nil, plain_error(pane)
+		if not started then
+			return false, "cannot run /bin/sh: " .. plain_error(err)
 		end
-		if pane == nil then
-			return nil, "Tern did not open the tab"
-		end
-		return pane, nil
+		return true, nil
 	end,
+	-- A background agent's pane closed in its closed window
+	-- (CLOSE_BACKGROUND_SCRIPT, started here), or a toast says why not.
+	close_background = function(_cx: any, pane: number, window: string): (boolean, string?)
+		local cli = tern_cli()
+		if cli == nil then
+			return false, "the host half has not found the Tern CLI"
+		end
+		local args = { "/bin/sh", "-c", CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane) }
+		local started, err = pcall(tern.process.run, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+			if result.status == 0 then
+				background_done(pane)
+				return
+			end
+			local reason = radar.clip(result.stderr or "", 120)
+			if result.timed_out then
+				reason = "tern close took longer than 10 s"
+			elseif reason == "" then
+				reason = string.format("exit %d", result.status)
+			end
+			tern.log.warn("agent-radar: cannot close a background pane", tostring(pane), reason)
+			if now_cx then
+				now_cx:toast("error", "Agent Radar could not close it in " .. window_label(window), reason)
+			end
+		end)
+		if not started then
+			return false, "cannot run /bin/sh: " .. plain_error(err)
+		end
+		return true, nil
+	end,
+	open = open_omp,
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
 	shell = function(cx: any, cwd: string): (number?, string?)
@@ -2641,6 +2853,22 @@ local fixture_verbs: Actions.Verbs = {
 	stop = function(_cx: any, pane: number): (boolean, string?)
 		fixture.verbs.stop(pane)
 		return true, nil
+	end,
+	-- The fixture's background agents leave its scenario; one brought here
+	-- comes back as an idle agent with that title.
+	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string): (boolean, string?)
+		local ok, err = fixture.verbs.bring(pane, cwd, file)
+		if ok then
+			background_done(pane)
+		end
+		return ok, err
+	end,
+	close_background = function(_cx: any, pane: number, _window: string): (boolean, string?)
+		local ok, err = fixture.verbs.close_background(pane)
+		if ok then
+			background_done(pane)
+		end
+		return ok, err
 	end,
 	-- The fixture has no `tern close`: the parked agent exits, as a stop does.
 	close_parked = function(_cx: any, pane: number): (boolean, string?)
@@ -2836,6 +3064,7 @@ local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
 		now = os.time(),
 		roster_pane = pane,
 		agents = agents,
+		background = background,
 		project_sessions = project_sessions,
 		home = tern.getenv("HOME"),
 		verbs = active_verbs,

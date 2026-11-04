@@ -79,6 +79,14 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		if project.cwd ~= nil then sessions[project.cwd] = kept end
 		if whole or #rows > 0 or #kept > 0 then projects[project.name] = rows end
 	end
+	-- Background agents (the fleet lane's background part) match as agents do.
+	local background: { C.Background } = {}
+	for _, row in list.background or {} do
+		if Search.matches(words, row.title, row.project, row.cwd) then
+			table.insert(background, row)
+		end
+	end
+	visible.background = background
 	return { list = visible, projects = projects, past = sessions }
 end
 

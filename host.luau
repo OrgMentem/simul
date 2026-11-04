@@ -88,6 +88,18 @@ local OMP_KEY = "omp"
 local VERSIONS_KEY = "versions"
 -- A window sets this to `os.time()` after a restart, for a fresh look at once.
 local VERSIONS_REQUEST_KEY = "versions_request"
+-- The background look (the omp agents in the sessions of closed windows) runs
+-- every BACKGROUND_MS, at once when a window opens or closes, and when a
+-- window asks (`background_request`, after it brought one here or closed
+-- one). Tern names a closed window's key nowhere, so the look probes keys:
+-- from 2 to BACKGROUND_KEYS and BACKGROUND_PAST past the highest one seen.
+-- One probe is one `tern inspect` (about 13 ms on the user's Mac, 2026-11-04).
+local BACKGROUND_MS = 30000
+local BACKGROUND_TIMEOUT_MS = 10000
+local BACKGROUND_KEYS = 12
+local BACKGROUND_PAST = 4
+local BACKGROUND_KEY = "background"
+local BACKGROUND_REQUEST_KEY = "background_request"
 -- The daemon's PATH is short: look for the CLI where the app and its link live.
 local TERN_PATHS = {
 	"/Applications/Tern.app/Contents/MacOS/tern",
@@ -181,6 +193,19 @@ local versions_request = 0
 local versions_published = ""
 -- What `parked` in `tern.kv` holds, encoded: the omp panes in no tab.
 local parked_published = ""
+-- The background look (the omp agents in the sessions of closed windows):
+-- the open windows of the last inspect (a set, and encoded to notice a
+-- change), the highest key to probe, when it last ran, the last request a
+-- window made, what `background` in `tern.kv` holds (encoded) and, by pane,
+-- since when each agent is quiet or working (kept while that does not change).
+local background_windows: { [string]: boolean } = {}
+local background_open = ""
+local background_high = 0
+local background_at = -math.huge
+local background_busy = false
+local background_request = 0
+local background_published = ""
+local background_since: { [number]: { working: boolean, since: number } } = {}
 
 -- Set below, where the turn extractor is: the tail read starts it.
 local kick_extract: () -> ()
@@ -403,6 +428,31 @@ local function publish_parked(info: any)
 	end
 end
 
+-- Notes the open windows of an inspect answer: a window that opened or closed
+-- asks for a background look at once, and the probe reaches past the highest
+-- key seen open.
+local function note_windows(info: any)
+	local open = radar.open_windows(info)
+	if open == nil then
+		return
+	end
+	local keys: { string } = {}
+	for key in open do
+		table.insert(keys, key)
+		local n = tonumber(key)
+		if n ~= nil and n + BACKGROUND_PAST > background_high then
+			background_high = n + BACKGROUND_PAST
+		end
+	end
+	table.sort(keys)
+	local encoded = table.concat(keys, ",")
+	background_windows = open
+	if encoded ~= background_open then
+		background_open = encoded
+		background_at = -math.huge
+	end
+end
+
 local function run_inspect()
 	inspect_busy = true
 	inspect(function(info: any?)
@@ -423,6 +473,10 @@ local function run_inspect()
 			local ok_parked, failure_parked = pcall(publish_parked, info)
 			if not ok_parked then
 				warn_once("parked", "cannot store the parked panes", tostring(failure_parked))
+			end
+			local ok_windows, failure_windows = pcall(note_windows, info)
+			if not ok_windows then
+				warn_once("windows", "cannot note the open windows", tostring(failure_windows))
 			end
 		end
 	end)
@@ -1290,6 +1344,124 @@ local function check_versions()
 	end
 end
 
+-- Background agents ------------------------------------------------------------------------
+
+-- The background look. Arguments: the Tern CLI, then the window keys to probe.
+-- Prints "@@ [<key>] " and `tern inspect --window <key> --json` on one line for
+-- each key Tern keeps sessions under; a key with none fails and prints nothing.
+local BACKGROUND_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; shift
+for k in "$@"; do
+  out=$("$cli" inspect --window "$k" --json 2>/dev/null) || continue
+  printf '@@ [%s] ' "$k"
+  printf '%s' "$out" | tr -d '\n'
+  printf '\n'
+done
+]==]
+
+-- Stores what the look found (`background`) when it changed, and after a
+-- window asked (its `at` then tells the window the look is newer than its act).
+-- `closed` (the keys Tern keeps sessions under for a closed window) goes with
+-- it: a window drops such a window's summary from its note at once, not when
+-- the summary goes stale a minute later.
+local function publish_background(found: { [string]: any }, closed: { string }, now: number, asked: boolean)
+	table.sort(closed)
+	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",")
+	if encoded ~= background_published or asked then
+		background_published = encoded
+		tern.kv.set(BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
+	end
+end
+
+-- Reads the omp agents of the closed windows' sessions: one `sh` spawn.
+local function run_background(asked: boolean)
+	local cli = tern_cli()
+	if cli == nil then
+		return
+	end
+	local open = background_windows
+	local args: { string } = { "/bin/sh", "-c", BACKGROUND_SCRIPT, "sh", cli }
+	for _, key in radar.background_keys(open, math.max(BACKGROUND_KEYS, background_high)) do
+		table.insert(args, key)
+	end
+	background_busy = true
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			background_busy = false
+			background_at = tern.now()
+			if result.status ~= 0 then
+				warn_once("background", "background look failed", result.status, result.stderr)
+				return
+			end
+			local now = os.time()
+			local found: { [string]: any } = {}
+			local closed: { string } = {}
+			local since: { [number]: { working: boolean, since: number } } = {}
+			for line in string.gmatch(result.stdout, "[^\n]+") do
+				local key, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
+				local ok, info = false, nil
+				if key ~= nil and not open[key] then
+					ok, info = pcall(tern.json.decode, rest)
+				end
+				if ok then
+					table.insert(closed, key :: string)
+					local n = tonumber(key)
+					if n ~= nil and n + BACKGROUND_PAST > background_high then
+						background_high = n + BACKGROUND_PAST
+					end
+					for _, row in radar.background_panes(info) do
+						-- Since when it works or is quiet stays put while that holds, so
+						-- the value (and the lists built on it) do not change each look.
+						local held = background_since[row.pane]
+						local began = if held ~= nil and held.working == row.working
+							then held.since
+							else now - math.floor(row.quiet_ms / 1000)
+						since[row.pane] = { working = row.working, since = began }
+						found[tostring(row.pane)] = {
+							window = key,
+							title = row.title,
+							cwd = row.cwd,
+							file = row.file,
+							working = row.working,
+							since = began,
+						}
+					end
+				end
+			end
+			background_since = since
+			local published, failure = pcall(publish_background, found, closed, now, asked)
+			if not published then
+				warn_once("background-publish", "cannot store the background agents", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		background_busy = false
+		background_at = tern.now()
+		warn_once("background-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Looks every BACKGROUND_MS, at once after a window opened or closed (see
+-- `note_windows`), and when a window asks. With no window open there is no
+-- roster to show them, and every window would count as closed: no look.
+local function check_background()
+	if background_busy or not inspected or next(background_windows) == nil then
+		return
+	end
+	local request = tern.kv.get(BACKGROUND_REQUEST_KEY)
+	-- A number from a window; anything else (including nil) asks for nothing.
+	local stamp = tonumber(request)
+	local asked = stamp ~= nil and stamp > background_request
+	if asked then
+		background_request = stamp :: number
+	end
+	if asked or tern.now() - background_at >= BACKGROUND_MS then
+		run_background(asked)
+	end
+end
+
 -- Past sessions -----------------------------------------------------------------------------
 
 local PAST_TIMEOUT_MS = 10000
@@ -1504,6 +1676,11 @@ local function step()
 		watch_export(now)
 	end
 	check_versions()
+	local ok_background, failure_background = pcall(check_background)
+	if not ok_background then
+		background_busy = false
+		warn_once("background-step", "cannot look at the background agents", tostring(failure_background))
+	end
 	local ok, failure = pcall(run_past, now)
 	if not ok then
 		past_busy = false

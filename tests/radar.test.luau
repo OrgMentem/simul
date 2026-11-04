@@ -1032,6 +1032,40 @@ do
 	check("an answer without sessions finds nothing", next(radar.parked_panes({ panes = info.panes })) == nil)
 end
 
+-- background_panes: a closed window's omp agents are the panes Tern links to
+-- an omp session file whose program runs on (a shell or an exited omp is
+-- not); a working one has been quiet for 0 ms.
+do
+	-- A JSON null decodes to nil in Tern; Tern's own null value is a userdata.
+	local null = newproxy(false)
+	local info = {
+		panes = {
+			{ pane = 1, title = "omp", cwd = "/p", omp_session_file = "/s1.jsonl", working = true, quiet_ms = 40 },
+			{ pane = 2, title = "SHIP: Publish", cwd = "/q", omp_session_file = "/s2.jsonl", working = false, quiet_ms = 125000, exited = null },
+			{ pane = 3, title = "zsh", cwd = "/r", working = false, quiet_ms = 9000 },
+			{ pane = 4, title = "omp", cwd = "/t", omp_session_file = "/s4.jsonl", working = false, quiet_ms = 10, exited = 0 },
+			{ pane = 5, cwd = "/u", omp_session_file = "" },
+		},
+	}
+	local rows = radar.background_panes(info)
+	check("only running omp panes are background agents", #rows == 2 and rows[1].pane == 1 and rows[2].pane == 2, tostring(#rows))
+	check("a working one has been quiet for 0 ms", rows[1].working and rows[1].quiet_ms == 0)
+	check("an idle one keeps its quiet time and session file", not rows[2].working and rows[2].quiet_ms == 125000 and rows[2].file == "/s2.jsonl" and rows[2].title == "SHIP: Publish")
+	check("an answer without panes finds none", #radar.background_panes({}) == 0 and #radar.background_panes(nil) == 0)
+end
+
+-- open_windows and background_keys: the keys probed for a closed window's
+-- sessions are "" and 2..high, less the open windows (CLIs do not count).
+do
+	local open = radar.open_windows({ clients = { { kind = "window", window = "" }, { kind = "cli", window = "" }, { kind = "window", window = "3" } } })
+	check("the open windows are the window clients' keys", open ~= nil and open[""] == true and open["3"] == true and open["2"] == nil)
+	check("an answer without clients says nothing", radar.open_windows({}) == nil)
+	local keys = radar.background_keys(open :: any, 5)
+	check("the probe skips open windows", table.concat(keys, ",") == "2,4,5", table.concat(keys, ","))
+	local first_closed = radar.background_keys({ ["2"] = true }, 3)
+	check("a closed first window is probed as \"\"", first_closed[1] == "" and table.concat(first_closed, ",") == ",3", table.concat(first_closed, ","))
+end
+
 -- state_began: a first-seen idle or waiting agent's start comes from its
 -- transcript; a known transition or a working agent keeps the windows' time.
 do

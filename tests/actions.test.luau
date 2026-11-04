@@ -143,6 +143,17 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		bring = function(_cx, pane, window, cwd, file)
+			log("bring", pane, { window = window, cwd = cwd, file = file })
+			if world.bring_error ~= nil then
+				return false, world.bring_error
+			end
+			return true, nil
+		end,
+		close_background = function(_cx, pane, window)
+			log("close_background", pane, { window = window })
+			return true, nil
+		end,
 		open = function(_cx, cwd, file)
 			log("open", nil, { cwd = cwd, file = file })
 			if world.open_error ~= nil then
@@ -715,6 +726,51 @@ do
 	ctx = make_ctx(world, { row(9, "parked", 300) })
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
 	check("close parked: a close that cannot start gives failed with why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == world.close_error)
+end
+
+-- A background agent (in a session of a closed window): bring and close go
+-- to the window's own verbs with the row as this window last read it, only
+-- while it is listed in the window and with the session file the block saw.
+-- There is no fresh read (no window call reaches it) and nothing to stop.
+do
+	local function behind()
+		return { { pane = 4294967298, window = "2", title = "PILOT", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = 100 } }
+	end
+	local payload = { window = "2", file = "/s1.jsonl" }
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	ctx.background = behind()
+	local acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = payload }) }), nil, ctx)
+	local call = last_call(world, "bring")
+	check("bring: done through the bring verb", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.window == "2" and call.cwd == "/work/pilot" and call.file == "/s1.jsonl", show(world.calls))
+	check("bring: no fresh read and no stop", count(world, "agent") == 0 and count(world, "stop") == 0 and count(world, "close_background") == 0)
+	acks = cycle(box({ rec("900.b1.2", "close", { pane = 4294967298, payload = payload }) }), acks, ctx)
+	check("close: a background agent's close goes to its window, not to stop", ack_of(acks, "900.b1.2").status == "done" and count(world, "close_background", 4294967298) == 1 and count(world, "stop") == 0, show(world.calls))
+
+	local cases = {
+		{ "gone", {}, payload, "the agent is gone" },
+		{ "in another window now", { { pane = 4294967298, window = "3", title = "PILOT", project = "", cwd = "/work/pilot", file = "/s1.jsonl", working = false, since = 1 } }, payload, "the agent changed" },
+		{ "on another session", behind(), { window = "2", file = "/s9.jsonl" }, "the agent changed" },
+		{ "named without its window", behind(), { file = "/s1.jsonl" }, "needs a background agent" },
+	}
+	for _, case in cases do
+		Actions.reset()
+		world = new_world()
+		ctx = make_ctx(world)
+		ctx.background = case[2]
+		acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = case[3] }) }), nil, ctx)
+		check("bring: " .. case[1] .. " is refused", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == case[4], show(ack_of(acks, "900.b1.1")))
+		check("bring: " .. case[1] .. " calls nothing", #world.calls == 0, show(world.calls))
+	end
+
+	Actions.reset()
+	world = new_world()
+	world.bring_error = "no such directory: /work/pilot"
+	ctx = make_ctx(world)
+	ctx.background = behind()
+	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = payload }) }), nil, ctx)
+	check("bring: one that cannot start gives failed with why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == world.bring_error)
 end
 
 -- Answer: the dialog open in the agent's pane, as the card showed it. The

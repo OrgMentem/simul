@@ -713,6 +713,26 @@ do
 	check("after a failed start both fields still make a start", Route.outcome(sheet, sample.list) ~= nil)
 end
 
+-- A background agent's sheets: a confirmed bring names its pane, window and
+-- session file; its close names them instead of an identity (no window call
+-- reaches it). Both start on Cancel and take the confirm keys.
+do
+	local row: C.Background = { pane = 4294967298, window = "2", title = "PILOT", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = 0 }
+	local bring = Route.sheet("bring", row.pane)
+	Route.extra(bring).background = row
+	check("a bring sheet starts on Cancel and asks for nothing", Route.confirmation("bring") and Route.outcome(bring, sample.list) == nil)
+	local ctx = make({ sheet = bring })
+	check("bring: ⏎ asks for the chosen button, esc cancels", act_of(route(ctx, { name = "enter" })) == "sheet-confirm" and act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
+	bring.cancel = false
+	local brought = Route.outcome(bring, sample.list)
+	check("a confirmed bring names the pane, its window and its session file", brought ~= nil and brought.act == "bring" and brought.pane == row.pane and brought.payload.window == "2" and brought.payload.file == "/s1.jsonl")
+	local close = Route.sheet("close", row.pane)
+	Route.extra(close).background = row
+	close.cancel = false
+	local closed = Route.outcome(close, sample.list)
+	check("a background agent's close names its window, not an identity", closed ~= nil and closed.act == "close" and closed.identity == nil and closed.payload.window == "2" and closed.pane == row.pane)
+end
+
 if failures > 0 then
 	error(string.format("%d route check(s) failed", failures))
 end

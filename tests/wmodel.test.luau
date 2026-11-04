@@ -195,6 +195,31 @@ do
 	check("a finished turn with no turns at all is finished", reason_of(build({ finished(1, NOW - 100) }), 1).kind == "finished")
 end
 
+-- The agents in the sessions of closed windows go into the list as they are,
+-- cut to LIMIT.background, out of every lane and count; a change to one is a
+-- change of the list's key, a later look with the same rows is not.
+do
+	local function row(pane: number, working: boolean, since: number): C.Background
+		return { pane = pane, window = "2", title = string.rep("t", C.LIMIT.title + 20), project = "ledger-app", cwd = "/work/ledger-app", file = "/s" .. pane .. ".jsonl", working = working, since = since }
+	end
+	local rows: { C.Background } = {}
+	for i = 1, C.LIMIT.background + 3 do
+		table.insert(rows, row(100 + i, false, NOW - 60))
+	end
+	local list = build({ mk(1, "idle", NOW - 100) }, nil, { background = rows })
+	local carried = list.background or {}
+	check("a list carries at most LIMIT.background background rows", #carried == C.LIMIT.background, tostring(#carried))
+	check("a background title is cut as an agent's", #carried[1].title <= C.LIMIT.title + 3 and carried[1].file == "/s101.jsonl" and carried[1].window == "2")
+	check("background rows are in no lane count", list.facts.counts.fleet == 0 and #list.agents == 1)
+	local base = WModel.key(build({ mk(1, "idle", NOW - 100) }, nil, { background = { row(7, false, NOW - 60) } }))
+	local later = WModel.key(build({ mk(1, "idle", NOW - 100) }, nil, { background = { row(7, false, NOW - 20) } }))
+	local working = WModel.key(build({ mk(1, "idle", NOW - 100) }, nil, { background = { row(7, true, NOW - 60) } }))
+	local none = WModel.key(build({ mk(1, "idle", NOW - 100) }))
+	check("a background row that starts working changes the key", base ~= working)
+	check("a background row that comes or goes changes the key", base ~= none)
+	check("a background row's time alone does not change the key", base == later)
+end
+
 -- A dialog read from the pane beats the transcript's, and makes a dialog on its own.
 do
 	local live: C.Dialog = {

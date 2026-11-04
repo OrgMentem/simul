@@ -43,6 +43,7 @@ fixture.SCENARIOS = {
 	"busy6",
 	"stale",
 	"undrawn",
+	"background",
 	"error",
 	"noquestion",
 	"otherwindow",
@@ -142,11 +143,13 @@ type Mut = {
 	sessions: { [string]: number },
 	started: { Started },
 	asks: { [string]: AskState },
+	-- The background agents brought here or closed, by pane.
+	gone: { [string]: boolean },
 	next_pane: number,
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, sessions = {}, started = {}, asks = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -155,7 +158,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "sessions", "started", "asks" } do
+	for _, name in { "states", "restarted", "dismissed", "sessions", "started", "asks", "gone" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -876,7 +879,7 @@ local function specs_of(name: string): { Spec }
 		built = {}
 	elseif name == "calm" then
 		built = calm()
-	elseif name == "busy3" then
+	elseif name == "busy3" or name == "background" then
 		built = busy3()
 	elseif name == "busy6" then
 		built = busy6()
@@ -1085,6 +1088,44 @@ function fixture.agents(now: number): { radar.Agent }
 		table.insert(out, agent_of(view, t0))
 	end
 	return out
+end
+
+-- The `background` scenario's agents in the sessions of a closed window (key
+-- "2", whose pane ids a fresh daemon starts at 2^32 + 2): Tern keeps them
+-- running, and only the host half's look (`tern inspect --window 2`) sees them.
+type BackgroundSpec = { pane: number, title: string, project: string, working: boolean, age: number }
+local BACKGROUND: { BackgroundSpec } = {
+	{ pane = 4294967298, title = "\u{f0237} PILOT: Rotate the signing keys", project = "pilot", working = true, age = 420 },
+	{ pane = 4294967302, title = "\u{eafe} LEDGER: Rebuild the search index", project = "ledger-app", working = false, age = 2400 },
+}
+
+local function background_file(spec: BackgroundSpec): string
+	return "/work/" .. spec.project .. "/.omp/sessions/" .. tostring(spec.pane) .. ".jsonl"
+end
+
+-- The stand-in for the host half's look, in the shape it stores
+-- (`background` in `tern.kv`): the scenario's background agents that no verb
+-- brought here or closed.
+function fixture.background(now: number): any
+	local panes: { [string]: any } = {}
+	if enabled and fixture.scenario() == "background" then
+		local t0 = epoch(now)
+		local gone = mutations().gone
+		for _, spec in BACKGROUND do
+			local key = tostring(spec.pane)
+			if not gone[key] then
+				panes[key] = {
+					window = "2",
+					title = spec.title,
+					cwd = "/work/" .. spec.project,
+					file = background_file(spec),
+					working = spec.working,
+					since = t0 - spec.age,
+				}
+			end
+		end
+	end
+	return { at = now, panes = panes }
 end
 
 -- The transcript's dialog of an agent: its own, else its ask's first question
@@ -1699,6 +1740,42 @@ function verbs.open(opts: { cwd: string, file: string? }): (number?, string?)
 		return nil, "no session " .. file
 	end
 	return add_started(opts.cwd, "resume", file, title)
+end
+
+-- A background agent brought here: its pane in the closed window closes (the
+-- fixture's scenario lists it no more) and omp resumes its session in a new
+-- tab, an idle agent with that title.
+function verbs.bring(pane: number, cwd: string, file: string): (boolean, string?)
+	record("bring", pane)
+	if not enabled then
+		return false, "the fixture is off"
+	end
+	local title: string? = nil
+	for _, spec in BACKGROUND do
+		if spec.pane == pane then
+			title = spec.title
+		end
+	end
+	if title == nil then
+		return false, "it is gone"
+	end
+	local m = mutations()
+	m.gone[tostring(pane)] = true
+	put(K.mut, m)
+	local opened, err = add_started(cwd, "resume", file, title)
+	return opened ~= nil, err
+end
+
+-- A background agent's pane closed in its closed window.
+function verbs.close_background(pane: number): (boolean, string?)
+	record("close", pane)
+	if not enabled then
+		return false, "the fixture is off"
+	end
+	local m = mutations()
+	m.gone[tostring(pane)] = true
+	put(K.mut, m)
+	return true, nil
 end
 
 -- `cx.layout:new_tab({ cwd })`: a shell tab, shown; the fixture only records it.

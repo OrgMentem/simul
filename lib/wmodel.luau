@@ -33,6 +33,9 @@ export type Input = {
 	-- poll read them (lib/ask.luau `Ask.dialog`), by pane: a card answers them.
 	-- A pane without one shows the transcript's dialog, if any.
 	dialogs: { [number]: C.Dialog }?,
+	-- The agents in the sessions of closed windows (the host half's look),
+	-- in their roster order; the list carries at most LIMIT.background.
+	background: { C.Background }?,
 }
 
 local LIMIT = C.LIMIT
@@ -308,6 +311,28 @@ local function loop_of(
 	}
 end
 
+-- The background rows a list carries: titles and projects cut as an agent's
+-- are, at most LIMIT.background of them.
+local function background_rows(rows: { C.Background }?): { C.Background }
+	local out: { C.Background } = {}
+	for _, row in rows or {} do
+		if #out >= LIMIT.background then
+			break
+		end
+		table.insert(out, {
+			pane = row.pane,
+			window = row.window,
+			title = radar.clip(row.title, LIMIT.title),
+			project = radar.clip(row.project, LIMIT.project),
+			cwd = row.cwd,
+			file = row.file,
+			working = row.working,
+			since = row.since,
+		})
+	end
+	return out
+end
+
 -- The list (rev is set by the publisher in window.luau).
 function WModel.build(input: Input): C.List
 	local now = input.now
@@ -480,6 +505,7 @@ function WModel.build(input: Input): C.List
 			others = input.others,
 		},
 		places = places,
+		background = background_rows(input.background),
 	}
 end
 
@@ -590,6 +616,12 @@ function WModel.key(list: C.List): string
 		table.insert(places, table.concat({ place.name, place.cwd, field(place.session) }, "\1"))
 	end
 	table.insert(lines, table.concat(places, "\t"))
+	-- Background rows: no `since`, which moves only when a row changes anyway.
+	local background: { string } = {}
+	for _, row in list.background or {} do
+		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working) }, "\1"))
+	end
+	table.insert(lines, table.concat(background, "\t"))
 	return table.concat(lines, "\n")
 end
 

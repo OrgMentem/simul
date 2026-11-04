@@ -24,7 +24,24 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 NAME=phone
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
-t() { "$SB" --plugin "$here" "$NAME" "$@"; }
+# A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
+# lane switch the target is drawn a tick later, and a click with nothing to
+# land on fails (a failed click clicked nothing, so a retry is safe).
+t() {
+	if [ "$1" = click ] || { [ "$1" = ctl ] && [ "${2:-}" = click ]; }; then
+		local tries=0
+		until "$SB" --plugin "$here" "$NAME" "$@" >/dev/null 2>&1; do
+			tries=$((tries + 1))
+			if [ "$tries" -ge 10 ]; then
+				"$SB" --plugin "$here" "$NAME" "$@"
+				return
+			fi
+			sleep 0.3
+		done
+		return 0
+	fi
+	"$SB" --plugin "$here" "$NAME" "$@"
+}
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
@@ -140,6 +157,13 @@ t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot undrawn
 t key r
 shot undrawn-sheet
+t key escape
+# The fleet lane's background part: busy3 with two omps in a closed window's
+# sessions (one works), then the bring sheet of the working one.
+scenario background
+shot background
+t click '.ar-card.is-background .ar-ibtn'
+shot background-sheet
 t key escape
 scenario calm
 shot all-clear
@@ -267,6 +291,11 @@ t key escape
 sleep 1
 t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot phone-undrawn
+# The fleet lane with two agents in the background.
+scenario background
+sleep 1.5
+t click '.ar-tab.is-fleet'
+shot phone-background
 scenario baseline
 t click '.ar-tab.is-working'
 shot phone-working

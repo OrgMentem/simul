@@ -1353,6 +1353,42 @@ do
 	check("another card is not the cursor, whatever the lane cursor says", not Fake.has_class(off, "is-cursor") and not Fake.has_class(off, "is-remembered"))
 end
 
+-- The fleet lane's background part: a head per closed window, then each agent
+-- in a session of that window as a row whose arrow (and the row) asks to bring
+-- it here and whose x asks to close it; it counts in the lane and its tab.
+do
+	local behind = {
+		{ pane = 4294967298, window = "2", title = "PILOT: Rotate the keys", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = NOW - 400 },
+		{ pane = 4294967302, window = "2", title = "LEDGER: Rebuild the index", project = "ledger-app", cwd = "/work/ledger-app", file = "/s2.jsonl", working = false, since = NOW - 2400 },
+	}
+	local ctx = ctx_of({ lane = "fleet" })
+	ctx.list.background = clone(behind)
+	local root = app_of(ctx)
+	local fleet = Fake.path(root, "main.app.body.lanes.b.fleet")
+	local body = Fake.by_key(fleet, "body")
+	local head = Fake.by_key(body, "bg-2")
+	check("a closed window's agents sit under its head", head ~= nil and string.find(text_of(head), "window 2 is closed", 1, true) ~= nil, if head then text_of(head) else "no head")
+	local working = Fake.by_key(body, "g4294967298")
+	local idle = Fake.by_key(body, "g4294967302")
+	check("each background agent is one row", working ~= nil and idle ~= nil and Fake.has_class(working, "is-background"))
+	check("its arrow and the row ask to bring it here, its x to close it", has_act(working, "bg-here=4294967298") and has_act(working, "bg-close=4294967298") and Fake.act(Fake.by_key(working, "main")) == "bg-here=4294967298")
+	check("an idle one shows how long it is quiet, a working one does not", string.find(text_of(idle), "40m", 1, true) ~= nil and Fake.by_key(working, "time") == nil, text_of(idle))
+	local order = {}
+	for _, kid in body.c or {} do
+		table.insert(order, kid.p.key)
+	end
+	check("the background part comes after the fleet lane's agents", order[#order] == "g4294967302" and order[#order - 2] == "bg-2", table.concat(order, ","))
+	local fleet_n = Fake.by_key(Fake.by_key(fleet, "head"), "n")
+	check("the lane's count takes them in", fleet_n ~= nil and fleet_n.p.text == tostring(#Model.lane(ctx.list, "fleet") + 2), if fleet_n then fleet_n.p.text else "nil")
+	check("so does the lane tab", Top.counts(ctx.list).fleet == #Model.lane(ctx.list, "fleet") + 2)
+
+	local alone = ctx_of({ lane = "fleet" })
+	alone.list.agents = {}
+	alone.list.background = clone(behind)
+	local lanes = Fake.path(app_of(alone), "main.app.body.lanes")
+	check("with background agents only, the lanes still show", lanes ~= nil and not Fake.has_class(lanes, "is-none") and Fake.by_key(Fake.path(app_of(alone), "main.app.body.lanes.b.fleet.body"), "g4294967298") ~= nil)
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

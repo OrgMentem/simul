@@ -1072,4 +1072,32 @@ function Card.render(ctx: C.ViewCtx, agent: C.Agent): any
 	return Card.member(ctx, agent, nil)
 end
 
+-- One agent in a session of a closed window (the fleet lane's background
+-- part): a row as a parked agent's is, with its lamp (working or idle), title
+-- and, when idle, how long it has been quiet. Its project is left to its
+-- sheets: in a 243px lane it left the title and itself a few letters each (a
+-- sandbox, 2026-11-04). Its icons bring it here (Tern's `log-in` arrow, as
+-- bring back is) and close it; a tap on the row asks to bring it here too. No
+-- window call reaches it, so it has no open card, cursor or keys (README
+-- *Agents in the background*).
+function Card.background(ctx: C.ViewCtx, row: C.Background): any
+	local pane = tostring(row.pane)
+	local kids: { any } = {
+		U.lamp(if row.working then "working" else "idle"),
+		U.text("ar-card-title", row.title, "title"),
+	}
+	if not row.working then
+		table.insert(kids, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
+	end
+	table.insert(kids, U.ibutton("bring", "log-in", "bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
+	table.insert(kids, U.ibutton("close", "x", "close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
+	return U.el("div", {
+		class = "ar-card is-fleet is-background",
+		key = "g" .. pane,
+		actions = { menu = Menus.background(row) },
+	}, {
+		U.el("button", { key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, kids),
+	})
+end
+
 return Card

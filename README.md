@@ -592,17 +592,39 @@ one SketchyBar item.
   | `queued` | `ask` took the text |
   | `confirming` | the window waits for the text to show in the transcript |
   | `sent` | the transcript shows the text; a sent typed text leaves the editor, and a quick reply leaves it as it was |
+  | `not sent: the agent changed` | the identity check failed; nothing was sent |
+  | `not delivered: …` | Tern reported a `delivery_error` |
+  | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
 
-  A plain send shows these on the field's arrow, not as a line (0.46.1;
+  A plain send shows these states on the field's arrow, not as a line (0.46.1;
   the user: "I'd rather see a quick sending animation or something other than
   'sent' text"): while `sending` or `confirming` the dimmed arrow breathes,
   and at `sent` it rises and fades once as the field empties. A send that
   says more keeps its line: omp's mode for a working agent, a slash
-  command's `ran in omp`, a closed card (it has no arrow) and every state
-  below. Reduced motion keeps the arrow dimmed, then hides it.
-  | `not sent: the agent changed` | the identity check failed; nothing was sent |
-  | `not delivered: …` | Tern reported a `delivery_error` |
-  | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
+  command's `ran in omp`, a closed card (it has no arrow) and the failures
+  in the last three rows. Reduced motion keeps the arrow dimmed, then hides it. A quick
+  reply shows the same on its chip (0.47.0): it breathes on its way and
+  flashes once sent; sent with ⌃1–⌃4 from a field that has the keys (its
+  chips are hidden) it keeps its line.
+
+  **Motion** (0.47.0; user, after a list of moments that changed with no
+  motion: "all of them"). Each plays once as its node appears, and only for
+  what changed a moment ago, so a reload plays nothing; reduced motion plays
+  none:
+
+  | Moment | What moves |
+  | --- | --- |
+  | a card comes into the needs-you lane (from one list to the next) | it slides in, with an accent border and tint for 1.8 s |
+  | a lane's count goes up | the number pops in the accent colour |
+  | a card is dismissed (✓, `x`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
+  | omp takes a steer or follow-up | its pinned row drops in over the field |
+  | a side question is asked | its box grows in, and `answering…` breathes |
+  | an image is pasted | its tile scales in |
+
+  Tern's engine animates only transform and opacity smoothly (probed
+  2026-11-04, 0.9.11): height and colours step, and a card draws no
+  box-shadow, so a fold is a step at the end and a highlight holds, then
+  goes.
 
   The roster never sends a reply to an agent in `waiting_input`: its dialog
   card answers the dialog instead (see **Answering a dialog**), and a dialog
@@ -2446,6 +2468,21 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.47.0, motion (Tern 0.9.11 sandbox, 2026-11-04). Frames 0.1-0.25 s apart,
+with `ctl tree` rects: at 390 x 844 with the fixture, a quick reply's chip
+pulsed for 1.75 s and flashed at `sent` with no line and no arrow; a
+dismissed card moved 26 -> 52 px right and faded, took no room at 0.27 s
+and the card below moved up once (2 px more as the list moved it on), and
+the idle count popped 12 -> 13 in the accent colour; a pasted path's tile
+grew from 113 x 61 to 122 x 66. With a real haiku omp at 1280 x 860, a
+steer's pinned row and a `/btw` box came in 7-8 px low and settled,
+`answering…` carried its breathing class, and the finished story's card
+came into the needs-you lane marked arrived; a probe that marked a card
+arrived on a view switch showed its accent border and tint for the run and
+gone after it. Probes on the way: height, max-height and box-shadow do not
+animate in Tern's engine (they step or do not draw). Not proven: the
+iPhone.
 
 0.45.2, the git block hidden on the phone (Tern 0.9.11 sandbox,
 `AGENT_RADAR_FIXTURE=1`, `AGENT_RADAR_LAYERS=real`, 2026-11-04): at 390 × 844

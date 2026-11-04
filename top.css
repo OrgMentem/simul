@@ -132,6 +132,21 @@
 	font-weight: 600;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-zero,
+/* A lane's count that went up pops once (keyed by the count, so it is a new
+   node; lib/v_top.luau). */
+.ar-tab-n.is-up {
+	animation: ar-count-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+@keyframes ar-count-up {
+	0% { transform: scale(1); color: var(--ar-accent); }
+	35% { transform: scale(1.45); color: var(--ar-accent); }
+	100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-tab-n.is-up {
+		animation: none;
+	}
+}
 .ar-tab.is-zero .ar-tab-n {
 	color: var(--ar-fg3);
 }

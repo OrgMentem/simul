@@ -168,7 +168,9 @@ function Top.tabs(ctx: C.ViewCtx): any
 		end
 		local kids: { any } = { U.text("ar-tab-l", Top.LABEL[lane], "l") }
 		if ctx.list ~= nil then
-			table.insert(kids, U.text("ar-tab-n", tostring(n), "n"))
+			-- Keyed by the count, so a count that went up is a new node that pops.
+			local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
+			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else ""), tostring(n), "n" .. (if up then tostring(n) else "")))
 		end
 		table.insert(tabs, U.el("button", {
 			key = "t-" .. lane,

@@ -74,6 +74,9 @@ end)
 check("a tile for each image with a blob", list(blobs) == "[blob-a, blob-b]", list(blobs))
 check("each × names its field, kind and number", list(acts) == "[unattach=r42|t1, unattach=r42|m1]", list(acts))
 check("a token's tile shows its number and the PNG's size", string.find(Fake.text(strip), "#1", 1, true) ~= nil and string.find(Fake.text(strip), "721x1568", 1, true) ~= nil, Fake.text(strip))
+local fresh_ctx: any = { images = { ["/tmp/a.png"] = { blob = "blob-a", fresh = true }, ["/tmp/b.jpg"] = { blob = "blob-b" } } }
+local fresh_strip = Images.strip(fresh_ctx, { text = I .. "#1 @/tmp/b.jpg", images = { "/tmp/a.png" } }, "r42")
+check("a tile pasted a moment ago scales in; the others are just there", fresh_strip ~= nil and string.find(fresh_strip.c[1].p.class, "is-new", 1, true) ~= nil and string.find(fresh_strip.c[2].p.class, "is-new", 1, true) == nil)
 check("no strip without images", Images.strip(ctx, { text = "plain text" }, "f") == nil and Images.strip({}, { text = I .. "#1", images = { "/tmp/a.png" } }, "f") == nil)
 
 if failures > 0 then

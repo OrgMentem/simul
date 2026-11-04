@@ -609,14 +609,15 @@ end
 
 -- One line for a draft that is not a plain draft: green for a sent detail,
 -- muted while the send is in flight (or waits for the turn it stopped), red
--- when it did not go through. `arrow`: the field's arrow is on screen, so a
--- plain send in flight shows there; a plain `sent` never has a line.
-local function state_node(draft: C.Draft, arrow: boolean): any?
+-- when it did not go through. `shown`: what carries a plain send is on screen
+-- (the field's arrow for typed text, the tapped chip for a quick reply), so
+-- it shows there; a plain `sent` never has a line.
+local function state_node(draft: C.Draft, shown: boolean): any?
 	local state = draft.state
 	if draft.stopping then
 		return U.text("ar-draft-state is-pending", "stopping its turn, then sending…", "state")
 	end
-	if state == "draft" or (quiet_send(draft) and (arrow or state == "sent")) then
+	if state == "draft" or (quiet_send(draft) and (shown or state == "sent")) then
 		return nil
 	end
 	local tone = if state == "sent" then "is-ok" elseif IN_FLIGHT[state] then "is-pending" else "is-bad"
@@ -633,7 +634,10 @@ end
 
 -- The quick reply buttons: one per used slot, its label shown, its prompt
 -- sent at once (act `quick=<pane>:<slot>`); ⌃<slot> sends it from the keys.
-local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
+-- A quick reply on its way pulses its chip, and the chip flashes once when the
+-- agent has it, as the arrow does for typed text (quiet_send).
+local function quick_row(agent: C.Agent, quick: { C.Quick }, draft: C.Draft?): any?
+	local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) then draft.quick else nil
 	local chips: { any } = {}
 	for n, slot in quick do
 		if n > C.LIMIT.quick then
@@ -643,7 +647,7 @@ local function quick_row(agent: C.Agent, quick: { C.Quick }): any?
 			local row: Keys.Key = { scope = "agents", keys = { "⌃", tostring(n) }, label = "quick reply " .. n }
 			table.insert(chips, U.el("button", {
 				key = "q" .. n,
-				class = "ar-quick",
+				class = "ar-quick" .. (if sending ~= n then "" elseif (draft :: C.Draft).state == "sent" then " is-sent" else " is-flying"),
 				title = "sends: " .. slot.prompt,
 				actions = { click = string.format("quick=%d:%d", agent.pane, n) },
 			}, { U.keycap(row), U.text("ar-quick-l", slot.label) }))
@@ -690,7 +694,7 @@ end
 -- its pencil (the text back in the field) and a × that drops it.
 local QUEUE_WAIT: { [string]: string } = { steer = "next step", follow_up = "end of turn" }
 
-local function queue_rows(agent: C.Agent, draft: C.Draft): any?
+local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): any?
 	local flights = draft.flights
 	if flights == nil or #flights == 0 then
 		return nil
@@ -716,7 +720,11 @@ local function queue_rows(agent: C.Agent, draft: C.Draft): any?
 			table.insert(kids, U.ibutton("edit", "pencil", "back to the field", "recall=" .. value, "ar-qbtn"))
 			table.insert(kids, U.ibutton("drop", "x", "drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
-		table.insert(rows, U.div("ar-qitem" .. (if held then "" else " is-bad"), kids, "q" .. tostring(i)))
+		-- Keyed by its send, so a row omp just took is the node that drops in,
+		-- whatever its place in omp's order.
+		local fresh = flight.pinned ~= nil and now - flight.pinned <= 3
+		local key = "q" .. string.gsub(flight.id, "%.", "-")
+		table.insert(rows, U.div("ar-qitem" .. (if held then "" else " is-bad") .. (if fresh then " is-new" else ""), kids, key))
 	end
 	return U.div("ar-queue", rows, "queue")
 end
@@ -726,7 +734,7 @@ end
 -- omp's prediction fills the empty field (Reply.sync), in its own style
 -- (`is-predicted`) until you edit it; the × over the field's end empties it.
 -- A working agent's send shows the modes in place of the send button.
-local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local text = Reply.text(draft)
 	local filled = has_text(text)
@@ -739,7 +747,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-off" else "is-on"
 	local kids: { any } = {}
-	local queue = queue_rows(agent, draft)
+	local queue = queue_rows(agent, draft, ctx.now)
 	if queue ~= nil then
 		table.insert(kids, queue)
 	end
@@ -763,7 +771,8 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
 		table.insert(kids, U.ibutton("clear", "x", label, "clear=" .. agent.pane, "ar-reply-clear"))
 	end
-	local state = state_node(draft, true)
+	local typed_send = draft.quick == nil
+	local state = state_node(draft, if typed_send then true else chips)
 	if state ~= nil then
 		table.insert(kids, state)
 	end
@@ -776,11 +785,11 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
-		if flying and quiet_send(draft) then
+		if flying and typed_send and quiet_send(draft) then
 			send_class ..= " is-flying"
 		end
 		table.insert(kids, U.ibutton("send", "arrow-up", "send (⌘⏎)", send_act, "ar-reply-send " .. send_class))
-	elseif draft.state == "sent" and quiet_send(draft) then
+	elseif draft.state == "sent" and typed_send and quiet_send(draft) then
 		-- The emptied field's arrow flies off once (same key, so the node
 		-- that pulsed is the one that leaves) and stays gone until you type.
 		table.insert(kids, U.ibutton("send", "arrow-up", "sent", nil, "ar-reply-send is-sent"))
@@ -837,7 +846,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	}
 	local state = BTW_STATE[record.status]
 	if state ~= nil then
-		table.insert(head, U.text("ar-btw-state" .. (if record.status == "running" then "" else " is-bad"), state, "state"))
+		table.insert(head, U.text("ar-btw-state" .. (if record.status == "running" then " is-running" else " is-bad"), state, "state"))
 	end
 	table.insert(head, U.ibutton("close", "x", "close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
 	local kids: { any } = { U.div("ar-btw-head", head, "head") }
@@ -848,7 +857,9 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	if answer ~= "" then
 		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md") }, "body"))
 	end
-	return U.div("ar-btw", kids, "btw")
+	-- A question asked a moment ago grows in; one read later (a reload, a card
+	-- opened again) is just there.
+	return U.div("ar-btw" .. (if ctx.now - record.created <= 6 then " is-new" else ""), kids, "btw")
 end
 
 -- The quick replies and editor of an open card that takes a normal reply; the
@@ -872,13 +883,15 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- The quick replies go while the field has the keys (user, 2026-11-04:
 	-- "when the input field is active, hide the quick response buttons");
 	-- ⌃1–⌃4 still send them.
+	local chips = false
 	if not Model.steers(agent) and ctx.ui.editing ~= agent.pane then
-		local quick = quick_row(agent, ctx.settings.quick)
+		local quick = quick_row(agent, ctx.settings.quick, ctx.ui.drafts[tostring(agent.pane)])
 		if quick ~= nil then
 			table.insert(out, quick)
+			chips = true
 		end
 	end
-	table.insert(out, reply_area(ctx, agent))
+	table.insert(out, reply_area(ctx, agent, chips))
 end
 
 -- The forms ------------------------------------------------------------------------
@@ -1206,6 +1219,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	end
 	if cached then
 		class ..= " has-cache"
+	end
+	if ctx.arrived ~= nil and ctx.arrived[agent.pane] then
+		class ..= " is-arrived"
+	end
+	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
+		class ..= " is-leaving"
 	end
 	-- Its side question's answer shows (btw_box): on the phone the answer
 	-- takes the card's height before the message does (cards.css).

@@ -105,6 +105,12 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	-- What changed a moment ago (tern.now() ms), for the animations that play
+	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
+	arrived_at: { [number]: number },
+	bumped_at: { [string]: number },
+	leaving_at: { [number]: number },
+	attached_at: { [string]: number },
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
@@ -486,7 +492,7 @@ end
 -- Blob ids for the images the text fields mention (lib/images.luau): the
 -- drafts, the projects' first messages and the new-agent prompt. Each file is
 -- read once.
-local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string? } }?
+local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string?, fresh: boolean? } }?
 	local ui = roster.ui
 	local bufs: { any } = {}
 	for _, draft in ui.drafts do
@@ -502,7 +508,7 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 			table.insert(bufs, form.prompt)
 		end
 	end
-	local out: { [string]: { blob: string, size: string? } }? = nil
+	local out: { [string]: { blob: string, size: string?, fresh: boolean? } }? = nil
 	for _, buf in bufs do
 		for _, path in Images.paths(buf) do
 			local shown = roster.image_blobs[path]
@@ -1041,6 +1047,72 @@ local function advance_answers(roster: Roster, now: number): boolean
 	return changed
 end
 
+-- From one list to the next: the cards that came into the needs-you lane and
+-- the lanes whose count went up. The first list after a load has nothing to
+-- compare, so a reload animates nothing.
+local function note_arrivals(roster: Roster, before: C.List?, after: C.List)
+	if before == nil then
+		return
+	end
+	local at = tern.now() :: number
+	local was: { [number]: boolean } = {}
+	for _, agent in before.agents do
+		if agent.lane == "needs" then
+			was[agent.pane] = true
+		end
+	end
+	for _, agent in after.agents do
+		if agent.lane == "needs" and not was[agent.pane] then
+			roster.arrived_at[agent.pane] = at
+		end
+	end
+	local old, new = Top.counts(before), Top.counts(after)
+	for lane, n in new do
+		if n > (old[lane] or 0) then
+			roster.bumped_at[lane] = at
+		end
+	end
+end
+
+-- The recent changes the view animates, each for a moment; older ones go.
+local ARRIVED_MS, BUMPED_MS, LEAVING_MS, ATTACHED_MS = 2500, 1500, 4000, 3000
+local function recent(roster: Roster, ctx: C.ViewCtx)
+	local now = tern.now() :: number
+	local function keep<K>(stamps: { [K]: number }, ms: number): { [K]: boolean }?
+		local out: { [K]: boolean }? = nil
+		for k, at in stamps do
+			if now - at > ms then
+				stamps[k] = nil
+			else
+				local found = out or {}
+				found[k] = true
+				out = found
+			end
+		end
+		return out
+	end
+	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
+	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
+	-- A card being dismissed stays collapsed until the list moves it on; once
+	-- it has left the needs-you lane (or the dismiss was refused, after
+	-- LEAVING_MS) it shows again.
+	for pane in roster.leaving_at do
+		local agent = find_agent(roster.list, pane)
+		if agent == nil or agent.lane ~= "needs" then
+			roster.leaving_at[pane] = nil
+		end
+	end
+	ctx.leaving = keep(roster.leaving_at, LEAVING_MS)
+	local fresh = keep(roster.attached_at, ATTACHED_MS)
+	if fresh ~= nil and ctx.images ~= nil then
+		local images: { [string]: { blob: string, size: string?, fresh: boolean? } } = {}
+		for path, shown in ctx.images do
+			images[path] = if fresh[path] then { blob = shown.blob, size = shown.size, fresh = true } else shown
+		end
+		ctx.images = images
+	end
+end
+
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
@@ -1051,6 +1123,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	if note ~= nil then
 		notice(roster, note)
 	end
+	note_arrivals(roster, roster.list, list)
 	roster.list = list
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
@@ -2939,6 +3012,11 @@ local function do_quick(roster: Roster, pane: number, n: number)
 		return
 	end
 	do_send(roster, pane, slot.prompt)
+	-- The send names its slot, so its chip shows it (lib/v_card.luau quick_row).
+	local draft = roster.ui.drafts[tostring(pane)]
+	if draft ~= nil and Reply.in_flight(draft) and draft.sent_text == slot.prompt then
+		draft.quick = n
+	end
 end
 
 local function edit_key(roster: Roster, key: any)
@@ -3020,7 +3098,8 @@ local function paste_target(roster: Roster): (any?, C.Draft?)
 end
 
 -- Puts an image's token at the field's cursor (lib/images.luau).
-local function attach_image(buf: any, draft: C.Draft?, path: string)
+local function attach_image(roster: Roster, buf: any, draft: C.Draft?, path: string)
+	roster.attached_at[path] = tern.now() :: number
 	local text = Images.attach(buf, TextEdit.before(buf), path)
 	if draft ~= nil then
 		Reply.insert(draft, text)
@@ -3048,7 +3127,7 @@ local function paste_image(roster: Roster, key: any): boolean
 		return false
 	end
 	if path ~= nil then
-		attach_image(buf, draft, path)
+		attach_image(roster, buf, draft, path)
 		return true
 	end
 	roster.pastes += 1
@@ -3057,7 +3136,7 @@ local function paste_image(roster: Roster, key: any): boolean
 	local started, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result: ProcessResult, _cx: any)
 		local saved = string.match(result.stdout, "^(/[^\n]+)")
 		if result.status == 0 and saved ~= nil then
-			attach_image(buf, draft, saved)
+			attach_image(roster, buf, draft, saved)
 		elseif result.status == 2 then
 			notice(roster, "the clipboard holds no image")
 		else
@@ -3165,6 +3244,32 @@ end
 
 -- One act: a key's command, a click's act, or a dock tap. An act without a
 -- value works on the current selection.
+-- A dismissed needs-you card slides out and folds first (cards.css
+-- `is-leaving`, LEAVE_MS), then the dismiss goes: the list moves the card on
+-- only once it takes no room, so the cards below do not jump. A card outside
+-- the needs-you lane is dismissed at once.
+local LEAVE_MS = 270
+local function dismiss_soon(roster: Roster, pane: number)
+	local agent = find_agent(roster.list, pane)
+	if agent == nil or agent.lane ~= "needs" then
+		make_action(roster, "dismiss", pane, nil, nil)
+		return
+	end
+	if roster.leaving_at[pane] ~= nil then
+		return
+	end
+	roster.leaving_at[pane] = tern.now() :: number
+	tern.timer(LEAVE_MS, function()
+		if make_action(roster, "dismiss", pane, nil, nil) == nil then
+			roster.leaving_at[pane] = nil
+		end
+		pcall(function()
+			roster.cx:render()
+			roster.cx:save()
+		end)
+	end)
+end
+
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
 	local typing = if ui.search_open then C.open_pane(ui) else ui.editing
@@ -3358,7 +3463,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if name ~= nil and roster.list ~= nil then
 			for _, agent in roster.list.agents do
 				if agent.lane == "needs" and agent.project == name then
-					make_action(roster, "dismiss", agent.pane, nil, nil)
+					dismiss_soon(roster, agent.pane)
 				end
 			end
 		end
@@ -3370,7 +3475,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "dismiss" or act == "unpark" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			make_action(roster, act :: C.ActKind, pane, nil, nil)
+			if act == "dismiss" then
+				dismiss_soon(roster, pane)
+			else
+				make_action(roster, act :: C.ActKind, pane, nil, nil)
+			end
 		end
 	elseif act == "reply" then
 		local pane = target_pane(roster, value)
@@ -3752,6 +3861,10 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		failed_full = nil,
 		logo_blobs = {},
 		image_blobs = {},
+		arrived_at = {},
+		bumped_at = {},
+		leaving_at = {},
+		attached_at = {},
 		pastes = 0,
 		full_since = nil,
 		past_rev = -1,
@@ -3812,6 +3925,7 @@ tern.block.define("roster", {
 		local ctx = ctx_of(roster)
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
+		recent(roster, ctx)
 		ctx.detail = build_detail(roster)
 		ctx.btw = roster.btw
 		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }

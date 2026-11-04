@@ -221,7 +221,7 @@ local function tile(ctx: C.ViewCtx, path: string, label: string, act: string, ke
 	if shown.size ~= nil then
 		table.insert(meta, U.text("ar-attach-size", shown.size, "size"))
 	end
-	return U.div("ar-attach", {
+	return U.div("ar-attach" .. (if shown.fresh then " is-new" else ""), {
 		U.node("image", { blob = shown.blob, aria = path }),
 		U.div("ar-attach-meta", meta, "meta"),
 		U.ibutton("x", "x", "remove this image", act, "ar-attach-x"),

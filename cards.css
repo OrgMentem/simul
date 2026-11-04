@@ -4,7 +4,8 @@
    base.css; rules here use only its `--ar-` tokens and `ar-` classes.
    The card's header (`ar-card-main`) and its open text (`ar-card-body`) are
    its tap area: a tap opens the card, a tap on the open card jumps.
-   The working lamp is static: Tern documents no @keyframes for plugins. */
+   A working agent's lamp is Tern's own spinner (U.lamp); the roster's own
+   motion is at the end of this file. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -1511,4 +1512,107 @@
 }
 @media (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-git { display: none; }
+}
+
+/* ------------------------------------------------------------------ motion */
+
+/* Moments the roster animates once, as the node appears (user, 2026-11-04:
+   "are there other opportunities for helpful animations?" ... "all of
+   them"). The roster marks only what changed a moment ago (lib/contracts.luau
+   ViewCtx `arrived`, `leaving`, `images[...].fresh`; a pinned row's and a side
+   question's own time), so a reload plays nothing. Reduced motion plays none. */
+
+/* A quick reply on its way pulses its chip, as the arrow does for typed text,
+   and the chip flashes once when the agent has it. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-flying {
+	pointer-events: none;
+	border-color: rgb(from var(--ar-accent) r g b / 60%);
+	animation: ar-send-wait 900ms ease-in-out infinite;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-sent {
+	animation: ar-chip-sent 700ms ease-out;
+}
+@keyframes ar-chip-sent {
+	0% { background: rgb(from var(--ar-accent) r g b / 45%); border-color: var(--ar-accent); transform: translateY(-3px); }
+	100% { transform: none; }
+}
+
+/* A card that came into the needs-you lane slides in, lit in the accent. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-arrived {
+	animation: ar-arrive 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* Tern steps colours (it animates only transform and opacity smoothly) and
+   draws no box-shadow on a card, so the accent border and tint hold for the
+   whole animation and go at its end. */
+@keyframes ar-arrive {
+	0% { opacity: 0; transform: translateY(-10px); border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
+	18% { opacity: 1; transform: none; border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
+	99% { opacity: 1; transform: none; border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
+	100% { opacity: 1; transform: none; }
+}
+
+/* A dismissed card slides out and fades (roster.luau dismiss_soon sends the
+   dismiss once this ends); then it takes no room, so the cards below move up
+   once, as the list moves it on. Tern's engine animates only transform and
+   opacity smoothly (probed 2026-11-04: height and max-height step), so the
+   fold is a step at the end; the -8px cancels the lane's gap (lanes.css). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-leaving {
+	pointer-events: none;
+	overflow: hidden;
+	animation: ar-leave 260ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes ar-leave {
+	0% { opacity: 1; transform: none; }
+	99% { opacity: 0; transform: translateX(32px); }
+	100% { opacity: 0; transform: translateX(32px); height: 0; max-height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; border-width: 0; margin-bottom: -8px; }
+}
+
+/* A send omp took drops into its row above the field. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qitem.is-new {
+	animation: ar-drop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ar-drop-in {
+	from { opacity: 0; transform: translateY(14px); }
+	to { opacity: 1; transform: none; }
+}
+
+/* A side question's answer grows in; `answering…` breathes while omp writes. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw.is-new {
+	animation: ar-grow-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes ar-grow-in {
+	from { opacity: 0; transform: translateY(8px) scale(0.97); }
+	to { opacity: 1; transform: none; }
+}
+.ar-btw-state.is-running {
+	animation: ar-breathe 1200ms ease-in-out infinite;
+}
+@keyframes ar-breathe {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.35; }
+}
+
+/* A pasted image's tile scales in under the field. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach.is-new {
+	animation: ar-pop-in 240ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+@keyframes ar-pop-in {
+	from { opacity: 0; transform: scale(0.6); }
+	to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-flying,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-sent,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-arrived,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qitem.is-new,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw.is-new,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach.is-new,
+	.ar-btw-state.is-running {
+		animation: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-leaving {
+		animation: none;
+		display: none;
+	}
 }

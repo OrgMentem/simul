@@ -191,6 +191,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
+	draft.quick = nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
@@ -240,7 +241,7 @@ local function pin(draft: C.Draft, status: C.Status)
 		TextEdit.set(draft.buf, rest)
 	end
 	local flights = draft.flights or {}
-	table.insert(flights, { id = draft.id :: string, text = sent, images = images, mode = draft.mode, state = status, at = draft.at })
+	table.insert(flights, { id = draft.id :: string, text = sent, images = images, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
 end

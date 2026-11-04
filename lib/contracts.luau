@@ -545,12 +545,13 @@ export type Draft = {
 	-- empty").
 	flights: { Flight }?,
 	recalling: string?, -- the queued send a recall is on its way for (not saved)
+	quick: number?, -- the quick reply slot of the send in flight or just sent, nil for typed text (not saved)
 }
 -- One queued send (Draft.flights): its action id, the field text it had
 -- (image tokens, with their files), how the agent takes it, and its state:
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
-export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number }
+export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number? } -- pinned: epoch s it left the field (not saved)
 -- How a reply reaches a working omp: `steer` (omp's Enter) at its next step,
 -- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
 -- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.
@@ -816,7 +817,14 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	past: { [string]: { PastSession } }?,
-	images: { [string]: { blob: string, size: string? } }?,
+	images: { [string]: { blob: string, size: string?, fresh: boolean? } }?, -- fresh: pasted a moment ago (its tile scales in)
+	-- What changed a moment ago, for an animation that plays once as its node
+	-- appears (user, 2026-11-04, "all of them"): the cards that came into the
+	-- needs-you lane, the lanes whose count went up, the cards being dismissed.
+	-- The roster notes them from one list to the next, never on a reload.
+	arrived: { [number]: boolean }?,
+	bumped: { [string]: boolean }?,
+	leaving: { [number]: boolean }?,
 	layers: Layers?,
 	-- The open card's side question (lib/btw.luau), read by the roster.
 	btw: { pane: number, record: any }?,

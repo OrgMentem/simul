@@ -532,6 +532,22 @@ do
 	check("a send omp holds for a mode keeps its line", held ~= nil and held.p.text == "queued for its next step")
 	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
 	check("a sent slash command keeps its line, and no arrow", detail_line ~= nil and said == nil)
+	-- A quick reply shows on its chip: it pulses on its way and flashes once
+	-- sent, with no line and no arrow flying off the field. While the field
+	-- has the keys (the chips are hidden), the send keeps its line.
+	local function quick_of(state: string, editing: number?): (any, any, any)
+		local c2 = ctx_of({ open = 101, editing = editing })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		d2.state, d2.quick, d2.sent_text = state, 2, "continue"
+		local card = card_of(app_of(c2), by_pane(c2.list, 101))
+		return Fake.by_key(Fake.by_key(card, "quick") or {}, "q2"), Fake.by_key(card, "state"), Fake.by_key(Fake.by_key(card, "reply"), "send")
+	end
+	local chip, line, arrow = quick_of("sending")
+	check("a quick reply on its way pulses its chip, with no line", chip ~= nil and Fake.has_class(chip, "is-flying") and line == nil and arrow == nil)
+	chip, line, arrow = quick_of("sent")
+	check("a sent quick reply flashes its chip, and no arrow flies off the empty field", chip ~= nil and Fake.has_class(chip, "is-sent") and line == nil and arrow == nil)
+	chip, line = quick_of("confirming", 101)
+	check("a quick reply sent from the field with the keys keeps its line", chip == nil and line ~= nil and line.p.text == "confirming…")
 	local typed_arrow, typed_line = arrow_of("sent", "next")
 	check("text typed after a send brings the plain arrow back", typed_line == nil and typed_arrow ~= nil and not Fake.has_class(typed_arrow, "is-sent") and Fake.act(typed_arrow) == "send=101")
 	do
@@ -1211,6 +1227,42 @@ do
 	check("the active tab is ui.lane", Fake.has_class(Fake.by_key(tabs, "t-idle"), "is-on") and #Fake.by_class(tabs, "is-on") == 1)
 	check("the tab says the lane and its count", Fake.by_key(Fake.by_key(tabs, "t-needs"), "l").p.text == "needs you" and Fake.by_key(Fake.by_key(tabs, "t-idle"), "n").p.text == "2")
 	check("the root carries the lane class the CSS chooses by", string.find(Fake.by_key(app_of(ctx_of({ lane = "idle" })), "app").p.class, "is-lane-idle", 1, true) ~= nil)
+	-- A count that went up is a new node that pops (keyed by the count).
+	local bumped = ctx_of({ lane = "idle" })
+	bumped.bumped = { idle = true }
+	local up_tabs = Top.tabs(bumped)
+	check("a lane whose count went up pops a count node keyed by it", Fake.has_class(Fake.by_key(Fake.by_key(up_tabs, "t-idle"), "n2"), "is-up") and Fake.by_key(Fake.by_key(up_tabs, "t-needs"), "n") ~= nil and Fake.by_key(Fake.by_key(tabs, "t-idle"), "n2") == nil)
+end
+
+-- What changed a moment ago plays once as its node appears: a card that came
+-- into the needs-you lane, a card being dismissed, a send omp just took, a
+-- side question just asked. Older ones are just there.
+do
+	local moved = ctx_of()
+	moved.arrived, moved.leaving = { [101] = true }, { [102] = true }
+	local root = app_of(moved)
+	check("a card that came into the needs-you lane is marked arrived", Fake.has_class(card_of(root, by_pane(moved.list, 101)), "is-arrived") and not Fake.has_class(card_of(root, by_pane(moved.list, 102)), "is-arrived"))
+	check("a card being dismissed is marked leaving", Fake.has_class(card_of(root, by_pane(moved.list, 102)), "is-leaving") and not Fake.has_class(card_of(root, by_pane(moved.list, 101)), "is-leaving"))
+	check("nothing is marked without a change", not Fake.has_class(card_of(app_of(ctx_of()), by_pane(moved.list, 101)), "is-arrived"))
+
+	local queued = ctx_of({ open = 105 })
+	local agent = by_pane(queued.list, 105)
+	local draft = Reply.draft(queued.ui, agent, NOW)
+	draft.flights = {
+		{ id = "900.g1.2", text = "an older one", mode = "steer", state = "queued", at = NOW - 60, pinned = NOW - 60 },
+		{ id = "900.g1.3", text = "just taken", mode = "steer", state = "queued", at = NOW - 1, pinned = NOW - 1 },
+	}
+	local card = card_of(app_of(queued), agent)
+	local fresh, old = Fake.by_key(card, "q900-g1-3"), Fake.by_key(card, "q900-g1-2")
+	check("a pinned row is keyed by its send and only one omp just took drops in", fresh ~= nil and old ~= nil and Fake.has_class(fresh, "is-new") and not Fake.has_class(old, "is-new"))
+
+	local asked = ctx_of({ open = 101 })
+	asked.btw = { pane = 101, record = { id = "a", question = "who?", answer = "", status = "running", created = NOW - 2, updated = NOW - 2 } }
+	local box = Fake.by_key(card_of(app_of(asked), by_pane(asked.list, 101)), "btw")
+	check("a question just asked grows in and its answering breathes", box ~= nil and Fake.has_class(box, "is-new") and Fake.has_class(Fake.by_key(box, "state"), "is-running"))
+	asked.btw.record.created = NOW - 120
+	box = Fake.by_key(card_of(app_of(asked), by_pane(asked.list, 101)), "btw")
+	check("an older question is just there", box ~= nil and not Fake.has_class(box, "is-new"))
 end
 
 -- Loading and no agents.

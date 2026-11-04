@@ -801,6 +801,17 @@ action a click sends; its value names that card, project or session, never the
 cursor's selection. Tern adds its own **Copy** at the end of every menu (the
 text of the node you clicked).
 
+The text fields have no plugin menu around them (0.37.1): Tern opens the
+innermost menu, so a card's menu on the card itself took the place of the
+field's own menu (**Paste**) on a right-click and on a touch and hold (user,
+2026-11-04: "When I long press on iOS in the field I get this broken copy
+pop-up no paste option?"). The menu sits on each part of the card or project
+card that holds no field: the header, the text, the context line, the quick
+replies. Checked in a Tern 0.9.11 sandbox with a held touch: the reply
+field, a dialog's own answer, the plus line and a card opened in place
+opened Tern's field menu with **Paste**; the header, the text and the quick
+replies opened the agent's menu.
+
 | Where | Entries |
 | --- | --- |
 | An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp whose cache is not cold: a cold one has the pill on its card), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its Cancel-first sheet) on a needs-you card and a parked agent's row only: the other cards have a × |

@@ -1070,12 +1070,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
 	end
-	-- A right-click anywhere on the card (menus.luau); the buttons inside have none.
+	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
+	-- menu, except over its text fields, which keep their own (Paste).
 	return U.el("div", {
 		class = class,
 		key = "a" .. agent.pane,
-		actions = { menu = Menus.agent(agent, ctx.ui.view, ctx.now) },
-	}, kids)
+	}, U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now)))
 end
 
 function Card.render(ctx: C.ViewCtx, agent: C.Agent): any

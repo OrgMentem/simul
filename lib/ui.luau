@@ -46,6 +46,44 @@ function U.icon(name: string): any
 	return U.node("icon", { name = name })
 end
 
+-- Whether a node holds a text field (`editor` or `input`).
+local function holds_field(node: any): boolean
+	if type(node) ~= "table" then
+		return false
+	end
+	if node.k == "editor" or node.k == "input" or (node.k == "el" and node.p ~= nil and node.p.tag == "input") then
+		return true
+	end
+	for _, child in node.c or {} do
+		if holds_field(child) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Gives `menu` (a right-click and touch-and-hold menu) to each of `children`
+-- that holds no text field and has no menu of its own, in place of their
+-- parent: Tern opens the innermost menu, so a menu on a field's ancestor
+-- replaces the field's own (Paste) on the Mac, and on the iPhone a hold in
+-- the field opened only that menu (user, 2026-11-04: "this broken copy
+-- pop-up no paste option"). Returns `children`.
+function U.menu_around_fields(children: { any }, menu: any): { any }
+	for _, child in children do
+		if type(child) == "table" and not holds_field(child) then
+			local props = child.p or {}
+			local actions = props.actions
+			if actions == nil or actions.menu == nil then
+				local merged = if actions ~= nil then table.clone(actions) else {}
+				merged.menu = menu
+				props.actions = merged
+				child.p = props
+			end
+		end
+	end
+	return children
+end
+
 -- Agent text as Markdown. base.css hides the Run button of its code blocks:
 -- agent text must never run a command with one click.
 function U.md(text: string, key: string?): any

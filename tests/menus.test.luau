@@ -208,11 +208,34 @@ local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
 
+local function menu_of(node: Fake.Node?): any
+	return if node ~= nil and node.p.actions ~= nil then node.p.actions.menu else nil
+end
 local card = Card.render(ctx_of(nil), needs) :: Fake.Node
-check("a card carries its agent's menu", card.p.actions ~= nil and has(card.p.actions.menu, "sheet-close=7") and has(card.p.actions.menu, "sheet-new=/work/ledger"))
-check("the card's own header button keeps its click act", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "head=7")
+local card_head = Fake.by_key(card, "main")
+check("a card's header carries its agent's menu", has(menu_of(card_head), "sheet-close=7") and has(menu_of(card_head), "sheet-new=/work/ledger"))
+check("the card's own header button keeps its click act", Fake.act(card_head :: Fake.Node) == "head=7")
 local plain = Card.render(ctx_of(nil), agent(12, "idle", "idle", { cwd = "", project = "" })) :: Fake.Node
-check("a card with nothing to offer carries no menu", plain.p.actions == nil or plain.p.actions.menu == nil)
+check("a card with nothing to offer carries no menu", menu_of(plain) == nil and menu_of(Fake.by_key(plain, "main")) == nil)
+
+-- A touch and hold (or a right-click) opens the innermost menu, so a menu on
+-- any node around a text field replaces the field's own (Paste).
+ui.open = 7
+local open_card = Card.render(ctx_of(nil), needs) :: Fake.Node
+local fields, covered = 0, 0
+Fake.walk(open_card, function(node: Fake.Node, parents: { Fake.Node })
+	if node.k == "editor" then
+		fields += 1
+		for _, parent in parents do
+			if menu_of(parent) ~= nil then
+				covered += 1
+			end
+		end
+	end
+end)
+check("an open card's text fields sit under no menu", fields > 0 and covered == 0, string.format("%d fields, %d menus around them", fields, covered))
+check("the open card's header still carries the menu", has(menu_of(Fake.by_key(open_card, "main")), "sheet-close=7"))
+ui.open = nil
 
 ui.view = "projects"
 local pctx = ctx_of(sample.list)
@@ -237,7 +260,7 @@ local boxes = Fake.by_class(root, "ar-pbox")
 check("every project card with a folder carries a menu", (function(): boolean
 	for _, box in boxes do
 		local named = Fake.has_class(box, "is-unknown")
-		local has_menu = box.p.actions ~= nil and box.p.actions.menu ~= nil
+		local has_menu = menu_of(Fake.by_key(box, "head")) ~= nil
 		if has_menu == named and not named then
 			return false
 		end

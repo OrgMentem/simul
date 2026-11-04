@@ -574,7 +574,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 		table.insert(children, new_line(project.cwd, start, ctx, start == nil or folded(project, ctx)))
 	end
 	if folded(project, ctx) then
-		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index), actions = { menu = menu } }, children)
+		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
 	end
 	for _, agent in box.rows do
 		if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
@@ -594,8 +594,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			end
 		end
 	end
-	-- A right-click on the card outside a line (a line has its own menu).
-	return U.el("div", { class = class, key = "p" .. tostring(box.index), actions = { menu = menu } }, children)
+	-- A right-click on the card outside a line (a line has its own menu) and
+	-- outside its text fields, which keep their own (U.menu_around_fields).
+	return U.el("div", { class = class, key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
 end
 
 -- The view ---------------------------------------------------------------------------

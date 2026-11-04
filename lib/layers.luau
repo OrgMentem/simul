@@ -1,18 +1,19 @@
 --!strict
 -- The facts the projects view's layer chips add (user, 2026-11-04: "git in
 -- the header, rumen a line under"): git (branch, changed paths, commits to
--- push, last commit), rumen (open beads, P0/P1, opened this week, open PRs and
--- issues) and repos (the git repos under the roots that no card shows). The
--- host fills the store from tools/layers.sh (the fixture from canned facts);
--- each roster says which chips it has on and which folders its cards show.
--- The roster block runs in the host process (host.luau requires roster.luau),
--- so both share this module's one instance, as with lib/past.luau.
+-- push, last commit), rumen (open beads, P0/P1, opened this week), forge
+-- (open PRs and issues, on the same line as rumen) and repos (the git repos
+-- under the roots that no card shows). The host fills the store from
+-- tools/layers.sh (the fixture from canned facts); each roster says which
+-- chips it has on and which folders its cards show. The roster block runs in
+-- the host process (host.luau requires roster.luau), so both share this
+-- module's one instance, as with lib/past.luau.
 
 local C = require("./contracts")
 
 local Layers = {}
 
-Layers.NAMES = { "git", "rumen", "repos" } :: { C.LayerName }
+Layers.NAMES = { "git", "rumen", "forge", "repos" } :: { C.LayerName }
 -- The repos card shows the repos with a commit in this many seconds; the
 -- others wait behind its `N more` line.
 Layers.RECENT_S = 30 * 86400
@@ -20,7 +21,11 @@ Layers.RECENT_S = 30 * 86400
 Layers.MAX_REPOS = 64
 Layers.MAX_DIRS = 64
 
-local store: C.Layers = { git = {}, rumen = {}, repos = {} }
+local function empty(): C.Layers
+	return { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
+end
+
+local store: C.Layers = empty()
 local revision = 0
 local wants: { [number]: { on: C.LayersOn, dirs: { string } } } = {}
 
@@ -66,7 +71,18 @@ local function rumen_of(raw: any): C.LayerRumen?
 	if o == nil or p0 == nil or p1 == nil or n7 == nil then
 		return nil
 	end
-	return { o = o, p0 = p0, p1 = p1, n7 = n7, pr = count(raw.pr), is = count(raw.is) }
+	return { o = o, p0 = p0, p1 = p1, n7 = n7 }
+end
+
+local function forge_of(raw: any): C.LayerForge?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local pr, is = count(raw.pr), count(raw.is)
+	if pr == nil or is == nil then
+		return nil
+	end
+	return { pr = pr, is = is }
 end
 
 local function repo_of(raw: any): C.LayerRepo?
@@ -142,6 +158,19 @@ function Layers.merge(raw: any, asked: C.LayersOn)
 			changed = true
 		end
 	end
+	if asked.forge and type(raw.forge) == "table" then
+		local forge: { [string]: C.LayerForge } = {}
+		for dir, entry in raw.forge do
+			local f = if type(dir) == "string" then forge_of(entry) else nil
+			if f ~= nil then
+				forge[dir] = f
+			end
+		end
+		if not same(forge, store.forge) then
+			store.forge = forge
+			changed = true
+		end
+	end
 	if asked.repos and type(raw.repos) == "table" then
 		local repos: { C.LayerRepo } = {}
 		for _, entry in raw.repos do
@@ -176,6 +205,18 @@ function Layers.set(data: C.Layers)
 	revision += 1
 end
 
+-- Takes `layers.sh have`'s answer: which chips this machine can fill.
+function Layers.set_have(raw: any)
+	if type(raw) ~= "table" then
+		return
+	end
+	local rumen, forge = raw.rumen == true, raw.forge == true
+	if rumen ~= store.have.rumen or forge ~= store.have.forge then
+		store.have = { rumen = rumen, forge = forge }
+		revision += 1
+	end
+end
+
 -- What roster `owner` shows: its chips and its cards' folders; nil forgets it.
 function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?)
 	if on == nil then
@@ -186,16 +227,17 @@ function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?)
 end
 
 -- Every roster's chips (on when any roster has it on) and folders, sorted,
--- each once, at most MAX_DIRS. No folder while git and rumen are both off.
+-- each once, at most MAX_DIRS. No folder while git, rumen and forge are off.
 function Layers.wanted(): (C.LayersOn, { string })
-	local on: C.LayersOn = { git = false, rumen = false, repos = false }
+	local on: C.LayersOn = { git = false, rumen = false, forge = false, repos = false }
 	for _, want in wants do
 		on.git = on.git or want.on.git
 		on.rumen = on.rumen or want.on.rumen
+		on.forge = on.forge or want.on.forge
 		on.repos = on.repos or want.on.repos
 	end
 	local dirs: { string } = {}
-	if not (on.git or on.rumen) then
+	if not (on.git or on.rumen or on.forge) then
 		return on, dirs
 	end
 	local seen: { [string]: boolean } = {}
@@ -229,7 +271,7 @@ end
 
 -- Forgets the store, the revision and the wants (tests).
 function Layers.reset()
-	store = { git = {}, rumen = {}, repos = {} }
+	store = empty()
 	revision = 0
 	wants = {}
 end

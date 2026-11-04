@@ -750,22 +750,34 @@ export type Detail = {
 }
 
 -- Layers: what the projects view's layer chips add (lib/layers.luau holds
--- them; tools/layers.sh reads them). `git` and `rumen` are by folder.
+-- them; tools/layers.sh reads them). `git`, `rumen` and `forge` are by folder.
 -- LayerGit: `b` the branch (a short commit id when detached), `def` whether
 -- it is the repo's default branch, `d` changed paths (untracked too), `a`
 -- commits not yet pushed to the upstream (0 without one), `t` the last
 -- commit's epoch second (0 with no commit). No behind count: the collector
 -- never fetches, so one would be as old as the last fetch.
 -- LayerRumen: open beads `o`, open P0 and P1 beads, `n7` opened in the last
--- 7 days, open PRs `pr` and issues `is` of a forge project (nil: no forge).
+-- 7 days.
+-- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
+-- GitHub (gh), a Forgejo token, or rumen's forge entities.
 -- LayerRepo: a git repo one level under a root, its name `n`, folder `c`
 -- and last commit `t`; newest first.
-export type LayerName = "git" | "rumen" | "repos"
+-- `have`: which chips this machine can fill (rumen installed; gh, a Forgejo
+-- token or rumen); a chip it cannot fill is not shown.
+export type LayerName = "git" | "rumen" | "forge" | "repos"
 export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
-export type LayerRumen = { o: number, p0: number, p1: number, n7: number, pr: number?, is: number? }
+export type LayerRumen = { o: number, p0: number, p1: number, n7: number }
+export type LayerForge = { pr: number, is: number }
 export type LayerRepo = { n: string, c: string, t: number }
-export type Layers = { git: { [string]: LayerGit }, rumen: { [string]: LayerRumen }, repos: { LayerRepo } }
-export type LayersOn = { git: boolean, rumen: boolean, repos: boolean }
+export type LayersHave = { rumen: boolean, forge: boolean }
+export type Layers = {
+	git: { [string]: LayerGit },
+	rumen: { [string]: LayerRumen },
+	forge: { [string]: LayerForge },
+	repos: { LayerRepo },
+	have: LayersHave,
+}
+export type LayersOn = { git: boolean, rumen: boolean, forge: boolean, repos: boolean }
 
 -- The context every view module receives.
 -- `logos`: the projects' logo PNGs as image blob ids by project name, made by

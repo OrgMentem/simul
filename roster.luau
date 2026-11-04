@@ -231,7 +231,7 @@ local function restore(saved: any, ui: C.Ui)
 	if type(saved.layers) == "table" then
 		local on: { [string]: boolean } = {}
 		for _, name in saved.layers do
-			if name == "git" or name == "rumen" or name == "repos" then
+			if name == "git" or name == "rumen" or name == "forge" or name == "repos" then
 				on[name] = true
 			end
 		end
@@ -933,6 +933,7 @@ local function want_layers(roster: Roster)
 	Layers.want(roster.pane, {
 		git = on.git == true,
 		rumen = on.rumen == true,
+		forge = on.forge == true,
 		repos = on.repos == true,
 	}, if list ~= nil then project_dirs(list, os.time()) else {})
 end
@@ -3264,7 +3265,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
 	elseif act == "layer" then
-		if value == "git" or value == "rumen" or value == "repos" then
+		if value == "git" or value == "rumen" or value == "forge" or value == "repos" then
 			local on = ui.layers or {}
 			ui.layers = on
 			on[value] = if on[value] then nil else true

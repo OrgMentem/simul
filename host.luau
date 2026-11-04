@@ -1567,52 +1567,32 @@ end
 
 -- Layer facts run in one read-only process while a roster asks for them.
 -- A chip or folder change gets a fresh look; otherwise git and repos wait
--- 30 seconds, and rumen waits three minutes. The fixture uses canned facts
--- unless AGENT_RADAR_LAYERS=real.
+-- 30 seconds, rumen three minutes and forge five (network reads with an API
+-- quota). Which chips this machine can fill (`layers.sh have`) is asked at
+-- start and every ten minutes. The fixture uses canned facts unless
+-- AGENT_RADAR_LAYERS=real.
 local LAYERS_S = 30
 local RUMEN_S = 180
+local FORGE_S = 300
+local HAVE_S = 600
 local LAYERS_TIMEOUT_MS = 30000
 local LAYERS_REAL = not fixture.enabled or tern.getenv("AGENT_RADAR_LAYERS") == "real"
 local layers_busy = false
 local layers_at = -math.huge
 local rumen_at = -math.huge
+local forge_at = -math.huge
+local have_at = -math.huge
 local layers_seen = ""
 
 local function layer_roots(): string
 	return tern.getenv("AGENT_RADAR_ROOTS") or (HOME .. "/@dev")
 end
 
-local function run_layers(now: number)
-	if layers_busy or not LAYERS_REAL then
-		return
-	end
-	local on, dirs = Layers.wanted()
-	if not (on.git or on.rumen or on.repos) then
-		layers_seen = ""
-		return
-	end
-	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.repos) .. "\n" .. table.concat(dirs, "\n")
-	local changed = key ~= layers_seen
-	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
-	local rumen = on.rumen and (now - rumen_at >= RUMEN_S or (changed and next(Layers.view().rumen) == nil))
-	if not due and not rumen then
-		return
-	end
-	layers_seen, layers_at = key, now
-	if rumen then
-		rumen_at = now
-	end
-	local asked: Contracts.LayersOn = { git = on.git, rumen = rumen, repos = on.repos }
-	local argv = {
-		"/bin/sh",
-		tern.plugin.dir .. "/tools/layers.sh",
-		if asked.git then "1" else "0",
-		if asked.rumen then "1" else "0",
-		if asked.repos then "1" else "0",
-		layer_roots(),
-	}
-	for _, dir in dirs do
-		table.insert(argv, dir)
+-- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
+local function spawn_layers(args: { string }, take: (raw: any) -> ())
+	local argv = { "/bin/sh", tern.plugin.dir .. "/tools/layers.sh" }
+	for _, arg in args do
+		table.insert(argv, arg)
 	end
 	layers_busy = true
 	local started, err = pcall(function()
@@ -1627,7 +1607,7 @@ local function run_layers(now: number)
 				if type(raw) ~= "table" then
 					error("layers gave no JSON object")
 				end
-				Layers.merge(raw, asked)
+				take(raw)
 			end)
 			if not ok then
 				warn_once("layers-read", "cannot read the layers", tostring(failure))
@@ -1638,6 +1618,52 @@ local function run_layers(now: number)
 		layers_busy = false
 		warn_once("layers-spawn", "cannot run tools/layers.sh", tostring(err))
 	end
+end
+
+local function run_layers(now: number)
+	if layers_busy or not LAYERS_REAL then
+		return
+	end
+	if now - have_at >= HAVE_S then
+		have_at = now
+		spawn_layers({ "have" }, Layers.set_have)
+		return
+	end
+	local on, dirs = Layers.wanted()
+	if not (on.git or on.rumen or on.forge or on.repos) then
+		layers_seen = ""
+		return
+	end
+	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.forge) .. tostring(on.repos) .. "\n" .. table.concat(dirs, "\n")
+	local changed = key ~= layers_seen
+	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
+	local view = Layers.view()
+	local rumen = on.rumen and (now - rumen_at >= RUMEN_S or (changed and next(view.rumen) == nil))
+	local forge = on.forge and (now - forge_at >= FORGE_S or changed)
+	if not due and not rumen and not forge then
+		return
+	end
+	layers_seen, layers_at = key, now
+	if rumen then
+		rumen_at = now
+	end
+	if forge then
+		forge_at = now
+	end
+	local asked: Contracts.LayersOn = { git = on.git, rumen = rumen, forge = forge, repos = on.repos }
+	local args = {
+		if asked.git then "1" else "0",
+		if asked.rumen then "1" else "0",
+		if asked.forge then "1" else "0",
+		if asked.repos then "1" else "0",
+		layer_roots(),
+	}
+	for _, dir in dirs do
+		table.insert(args, dir)
+	end
+	spawn_layers(args, function(raw: any)
+		Layers.merge(raw, asked)
+	end)
 end
 
 -- Whether a decoded `tern inspect` answer lists a window.

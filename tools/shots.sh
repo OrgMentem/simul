@@ -75,14 +75,14 @@ t key 1
 shot agents-wide-light
 t theme dark
 
-# --- Layer chips: git in the header, rumen a line under it, the repos card -----
+# --- Layer chips: git in the header, rumen and forge a line under it, repos --
 t key 2
-for chip in branch 'open beads' repositories; do t click "[title^='$chip']"; done
+for chip in branch 'open beads' 'open pull' repositories; do t click "[title^='$chip']"; done
 shot projects-layers
 t size 390 844
 shot phone-projects-layers
 t size 1728 1050
-for chip in branch 'open beads' repositories; do t click "[title^='$chip']"; done
+for chip in branch 'open beads' 'open pull' repositories; do t click "[title^='$chip']"; done
 t key 1
 
 # --- Search: the kept filter, phone field, and projects without lane pills ----

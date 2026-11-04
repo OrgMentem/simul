@@ -380,9 +380,11 @@ one SketchyBar item.
 
   ### Layer chips
 
-  **git**, **rumen** and **repos** follow the view tabs in projects only
-  (0.39.0; user, 2026-11-04: "maybe git in the header, rumen a line under?").
-  All three start off; the block remembers which are on. On the phone they
+  **git**, **rumen**, **forge** and **repos** follow the view tabs in projects
+  only (0.39.0; user, 2026-11-04: "maybe git in the header, rumen a line
+  under?"; forge 0.41.0). All start off; the block remembers which are on. A
+  chip whose source this machine lacks is not shown: rumen needs `rumen` on
+  the PATH; forge needs `gh`, a Forgejo token or rumen. On the phone the chips
   sit on the bar's second row.
 
   - **git** puts facts after the project name in its header: the branch,
@@ -396,10 +398,20 @@ one SketchyBar item.
     count: the reader never fetches, so that count would date from the last
     fetch.
   - **rumen** adds one line under the header: `P0 n`, then `P1 n` when
-    nonzero, `N open`, and, for forge projects, nonzero `N PRs` and `N issues`.
-    The P0 count also stays out when zero. A folder with no rumen project or
-    nothing open has no line. Its tooltip adds the count opened this week.
-    Folding a card hides this line but keeps its git facts.
+    nonzero, and `N open`. The P0 count also stays out when zero. Its
+    tooltip adds the count opened this week.
+  - **forge** puts nonzero `N PRs` and `N issues` of the folder's `origin` on
+    the same line, after the rumen counts, with its own icon (0.41.0; user,
+    2026-11-04: users without rumen still use git). GitHub counts come from
+    one `gh api graphql` call for all cards. Any other host is read as a
+    Forgejo (or Gitea) API with the token in
+    `$XDG_CONFIG_HOME/agent-radar/forgejo/<host>` (default
+    `~/.config/agent-radar/forgejo/<host>`, one line); the token goes in a
+    header file under a private temporary folder, never on a command line.
+    A folder neither answers falls back to rumen's forge entities. On a
+    narrow card the rumen counts are cut first; PRs and issues stay whole.
+  - The line shows only the chips that are on and only when something is
+    open. Folding a card hides it but keeps its git facts.
   - **repos** adds a card to the masonry for git repos with no project card,
     one level under `AGENT_RADAR_ROOTS` (default `~/@dev`). Newest commit
     first, each line has the name, git facts, last commit age and a plus.
@@ -1254,12 +1266,16 @@ finds each fact by the id it lists.
 **The layer reader** (`tools/layers.sh`) runs from the host half, one `/bin/sh`
 at a time, only while a layer chip is on. A change to the chips or card
 folders asks for a read at once; otherwise git and repos refresh every 30 s,
-rumen every 180 s. Git uses `--no-optional-locks` and never fetches. Rumen
-uses one `rumen findings query`, with `rumen entity list` for PR and issue
-counts of forge projects among the card folders, in parallel. All reads are
-read-only. On the user's Mac, 22 repos plus rumen took about 5.5 s; git for two
-folders took 0.13 s. `lib/layers.luau` checks every entry and asks for another
-render only when the facts change.
+rumen every 180 s and forge every 300 s. `layers.sh have` says at start and
+every ten minutes which sources the machine has. Git uses
+`--no-optional-locks` and never fetches. Rumen uses one `rumen findings
+query`. Forge uses one `gh api graphql` for GitHub origins, one Forgejo API
+read per other origin with a token, in parallel, and `rumen entity list` for
+the rest. All reads are read-only. On the user's Mac, 22 repos plus rumen took
+about 5.5 s; git for two folders took 0.13 s; forge for seven folders (three
+GitHub, two Forgejo by token, one by rumen, one with no origin) took 1.7 s.
+`lib/layers.luau` checks every entry and asks for another render only when
+the facts change.
 
 Every fifteen seconds, when the omp panes change, and when a window asks
 after a restart (`versions_request`), the host half also runs one `sh` that
@@ -1941,7 +1957,7 @@ The open field follows the icon, and the pills follow the field on the same
 sideways-scrolling row. At phone width, the view tabs lose their number caps.
 Projects has no lane pills: its closed search icon sits before the view tabs.
 Opening search in projects gives it a full row below the view tabs.
-The git, rumen and repos chips sit on the projects bar's second row.
+The git, rumen, forge and repos chips sit on the projects bar's second row.
 In a short window the view tabs, search and lane pills share one row.
 At 520 px or less with the keyboard up, the second row returns.
 
@@ -2299,6 +2315,18 @@ without a card, with older repos behind `N more`; its plus opens the
 first-message line. The reader never fetches and shows no behind count.
 On the user's Mac, reading 22 repos plus rumen took about 5.5 s; git for two
 folders took 0.13 s. Not proven: touch and text entry on a real iPhone.
+
+0.41.0, the forge chip (sandbox, 2026-11-04): with the fixture's sources
+(`AGENT_RADAR_FIXTURE_HAVE`, default `rumen,forge`) the bar showed git,
+rumen, forge and repos, and each card's line read `P0 1 P1 4 23 open` then
+`2 PRs 3 issues`; kiln-tools, with no rumen project, showed `1 PR 2 issues`
+alone. With `AGENT_RADAR_FIXTURE_HAVE=forge` the rumen chip was gone and the
+lines held PRs and issues only, at 1280 × 860 light and at 390 × 844.
+`AGENT_RADAR_LAYERS=real` took the chips from `layers.sh have` on the user's
+Mac. `tools/layers.sh 0 0 1 0` on real folders read GitHub through `gh`,
+forge-app and a private site through the Forgejo token, and orbit-maps (no origin)
+through rumen; with the token file moved away, forge-app fell back to rumen with
+the same counts. Not proven: the counts on a real card in the user's Tern.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

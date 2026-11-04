@@ -80,8 +80,13 @@ type Box = { index: number, project: Model.Project, rows: { C.Agent }, col: numb
 Projects.COLUMNS = 3
 local HEIGHT = { head = 41, line = 28, new = 35, open = 330, gap = 14 }
 
+-- A chip counts while it is on and, for rumen and forge, while this machine
+-- has the source (Layers `have`), as the bar shows only those chips.
 local function layer_on(ctx: C.ViewCtx, name: string): boolean
-	return ctx.layers ~= nil and ctx.ui.layers ~= nil and ctx.ui.layers[name] == true
+	local layers = ctx.layers
+	if layers == nil or ctx.ui.layers == nil or ctx.ui.layers[name] ~= true then return false end
+	if name == "rumen" or name == "forge" then return (layers.have :: any)[name] == true end
+	return true
 end
 
 local function bit(class: string, text: string, key: string): any
@@ -106,30 +111,49 @@ local function header_facts(cwd: string?, working: number, ctx: C.ViewCtx): any?
 	return U.el("span", { class = "ar-pfacts", key = "git", title = title }, kids)
 end
 
-local function rumen_of(cwd: string?, ctx: C.ViewCtx): C.LayerRumen?
-	if cwd == nil or not layer_on(ctx, "rumen") or ctx.layers == nil then return nil end
-	local r = ctx.layers.rumen[cwd]
-	if r == nil or (r.o == 0 and (r.pr or 0) == 0 and (r.is or 0) == 0) then return nil end
-	return r
+-- The line under a card's header: rumen's beads, then the forge's PRs and
+-- issues, each group with its own icon and only while its chip is on. Nil
+-- when neither has anything open.
+local function plural(n: number, one: string, many: string): string
+	return tostring(n) .. " " .. (if n == 1 then one else many)
 end
 
-local function rumen_line(r: C.LayerRumen): any
-	local bits: { any } = {}
-	if r.p0 > 0 then table.insert(bits, bit("is-p0", "P0 " .. tostring(r.p0), "p0")) end
-	if r.p1 > 0 then table.insert(bits, bit("is-p1", "P1 " .. tostring(r.p1), "p1")) end
-	table.insert(bits, bit("is-open", tostring(r.o) .. " open", "o"))
-	if (r.pr or 0) > 0 then table.insert(bits, bit("is-pr", tostring(r.pr) .. (if r.pr == 1 then " PR" else " PRs"), "pr")) end
-	if (r.is or 0) > 0 then table.insert(bits, bit("is-issue", tostring(r.is) .. (if r.is == 1 then " issue" else " issues"), "is")) end
-	return U.el("div", {
-		class = "ar-player is-rumen", key = "rumen",
-		title = string.format("%d open %s · %d opened this week · %d open %s · %d open %s",
-			r.o, if r.o == 1 then "bead" else "beads", r.n7,
-			r.pr or 0, if r.pr == 1 then "PR" else "PRs",
-			r.is or 0, if r.is == 1 then "issue" else "issues"),
-	}, {
-		U.el("span", { class = "ar-picon" }, { U.icon("list-checks") }),
-		U.div("ar-lbits", bits, "bits"),
-	})
+local function has_work(cwd: string?, ctx: C.ViewCtx): boolean
+	if cwd == nil or ctx.layers == nil then return false end
+	local r = if layer_on(ctx, "rumen") then ctx.layers.rumen[cwd] else nil
+	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
+	return (r ~= nil and r.o > 0) or (f ~= nil and (f.pr > 0 or f.is > 0))
+end
+
+local function work_line(cwd: string?, ctx: C.ViewCtx): any?
+	if cwd == nil or ctx.layers == nil or not has_work(cwd, ctx) then return nil end
+	local groups: { any } = {}
+	local titles: { string } = {}
+	local r = if layer_on(ctx, "rumen") then ctx.layers.rumen[cwd] else nil
+	if r ~= nil and r.o > 0 then
+		local bits: { any } = {}
+		if r.p0 > 0 then table.insert(bits, bit("is-p0", "P0 " .. tostring(r.p0), "p0")) end
+		if r.p1 > 0 then table.insert(bits, bit("is-p1", "P1 " .. tostring(r.p1), "p1")) end
+		table.insert(bits, bit("is-open", tostring(r.o) .. " open", "o"))
+		table.insert(groups, U.el("span", { class = "ar-lgroup is-rumen", key = "rumen" }, {
+			U.el("span", { class = "ar-picon" }, { U.icon("list-checks") }),
+			U.div("ar-lbits", bits, "bits"),
+		}))
+		table.insert(titles, string.format("%s · %d opened this week", plural(r.o, "open bead", "open beads"), r.n7))
+	end
+	local f = if layer_on(ctx, "forge") then ctx.layers.forge[cwd] else nil
+	if f ~= nil and (f.pr > 0 or f.is > 0) then
+		local bits: { any } = {}
+		if f.pr > 0 then table.insert(bits, bit("is-pr", plural(f.pr, "PR", "PRs"), "pr")) end
+		if f.is > 0 then table.insert(bits, bit("is-issue", plural(f.is, "issue", "issues"), "is")) end
+		table.insert(groups, U.el("span", { class = "ar-lgroup is-forge", key = "forge" }, {
+			U.el("span", { class = "ar-picon" }, { U.icon("merge") }),
+			U.div("ar-lbits", bits, "bits"),
+		}))
+		table.insert(titles, plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"))
+	end
+	if #groups == 0 then return nil end
+	return U.el("div", { class = "ar-player is-work", key = "work", title = table.concat(titles, " · ") }, groups)
 end
 
 -- The past sessions a card shows: its directory's, newest first; none for the
@@ -213,7 +237,7 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 		return h
 	end
 	local cwd = box.project.cwd
-	if rumen_of(cwd, ctx) ~= nil then h += HEIGHT.line end
+	if has_work(cwd, ctx) then h += HEIGHT.line end
 	if cwd ~= nil and ctx.ui.starts ~= nil and ctx.ui.starts[cwd] ~= nil then
 		h += HEIGHT.new
 	end
@@ -667,8 +691,8 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- Pending agents stay directly below the header. The persistent plus
 	-- editor follows them, even while its closed overlay has no layout height.
 	if not folded(project, ctx) then
-		local rumen = rumen_of(project.cwd, ctx)
-		if rumen ~= nil then table.insert(children, rumen_line(rumen)) end
+		local work = work_line(project.cwd, ctx)
+		if work ~= nil then table.insert(children, work) end
 		for n, starting in starting_of(project, ctx) do
 			table.insert(children, pending_line(first_line(starting.text), "starting", "s" .. tostring(n)))
 		end

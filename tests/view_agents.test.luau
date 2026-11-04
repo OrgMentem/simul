@@ -1132,7 +1132,7 @@ do
 	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "11" and Fake.by_key(projects, "n").p.text == "6")
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
 	local other = Top.render(ctx_of({ view = "projects" }))
-	check("layer chips appear after view tabs in projects only", Fake.by_key(top, "layers") == nil and other.c[2].p.key == "layers" and #Fake.by_class(other, "ar-lchip") == 3)
+	check("layer chips appear after view tabs in projects only; rumen and forge wait for a source", Fake.by_key(top, "layers") == nil and other.c[2].p.key == "layers" and #Fake.by_class(other, "ar-lchip") == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
 	check("layer chips start off and name their actions", #Fake.by_class(Fake.by_key(other, "layers"), "is-on") == 0 and Fake.act(Fake.by_key(Fake.by_key(other, "layers"), "git")) == "layer=git")
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(other, "v-projects"), "is-on") and not Fake.has_class(Fake.by_key(other, "v-agents"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")

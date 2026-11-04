@@ -315,22 +315,43 @@ local LAYER_GIT: { [string]: C.LayerGit } = {
 	["retired-tools"] = { b = "main", def = true, d = 0, a = 0, t = 100 * 86400 },
 }
 local LAYER_RUMEN: { [string]: C.LayerRumen } = {
-	["ledger-app"] = { o = 23, p0 = 1, p1 = 4, n7 = 6, pr = 2, is = 3 },
-	papyrus = { o = 9, p0 = 0, p1 = 1, n7 = 2, pr = 1, is = 0 },
-	mailroom = { o = 41, p0 = 0, p1 = 7, n7 = 11, pr = 0, is = 2 },
-	["radar-kit"] = { o = 64, p0 = 0, p1 = 9, n7 = 18, pr = 3, is = 1 },
+	["ledger-app"] = { o = 23, p0 = 1, p1 = 4, n7 = 6 },
+	papyrus = { o = 9, p0 = 0, p1 = 1, n7 = 2 },
+	mailroom = { o = 41, p0 = 0, p1 = 7, n7 = 11 },
+	["radar-kit"] = { o = 64, p0 = 0, p1 = 9, n7 = 18 },
 	["atlas-docs"] = { o = 5, p0 = 0, p1 = 0, n7 = 0 },
-	["harbor-ci"] = { o = 12, p0 = 2, p1 = 3, n7 = 4, pr = 1, is = 0 },
-	["courier-kit"] = { o = 37, p0 = 0, p1 = 5, n7 = 12, pr = 4, is = 1 },
-	["tide-api"] = { o = 18, p0 = 0, p1 = 2, n7 = 5, pr = 2, is = 4 },
-	["marlin-sdk"] = { o = 7, p0 = 0, p1 = 1, n7 = 0, pr = 0, is = 1 },
+	["harbor-ci"] = { o = 12, p0 = 2, p1 = 3, n7 = 4 },
+	["courier-kit"] = { o = 37, p0 = 0, p1 = 5, n7 = 12 },
+	["tide-api"] = { o = 18, p0 = 0, p1 = 2, n7 = 5 },
+	["marlin-sdk"] = { o = 7, p0 = 0, p1 = 1, n7 = 0 },
+}
+-- kiln-tools has PRs but no rumen project; atlas-docs a forge with none open.
+local LAYER_FORGE: { [string]: C.LayerForge } = {
+	["ledger-app"] = { pr = 2, is = 3 },
+	papyrus = { pr = 1, is = 0 },
+	mailroom = { pr = 0, is = 2 },
+	["radar-kit"] = { pr = 3, is = 1 },
+	["atlas-docs"] = { pr = 0, is = 0 },
+	["harbor-ci"] = { pr = 1, is = 0 },
+	["courier-kit"] = { pr = 4, is = 1 },
+	["tide-api"] = { pr = 2, is = 4 },
+	["marlin-sdk"] = { pr = 0, is = 1 },
+	["kiln-tools"] = { pr = 1, is = 2 },
 }
 
+-- AGENT_RADAR_FIXTURE_HAVE lists the sources the fixture machine has
+-- (default "rumen,forge"; "forge" shows a machine without rumen).
+local function fixture_have(): C.LayersHave
+	local list = "," .. (tern.getenv("AGENT_RADAR_FIXTURE_HAVE") or "rumen,forge") .. ","
+	return { rumen = string.find(list, ",rumen,", 1, true) ~= nil, forge = string.find(list, ",forge,", 1, true) ~= nil }
+end
+
 function fixture.layers(now: number): C.Layers
-	local out: C.Layers = { git = {}, rumen = {}, repos = {} }
+	local out: C.Layers = { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
 	if not enabled then
 		return out
 	end
+	out.have = fixture_have()
 	for name, facts in LAYER_GIT do
 		local dir = "/work/" .. name
 		local git = table.clone(facts)
@@ -338,8 +359,15 @@ function fixture.layers(now: number): C.Layers
 		out.git[dir] = git
 		table.insert(out.repos, { n = name, c = dir, t = git.t })
 	end
-	for name, facts in LAYER_RUMEN do
-		out.rumen["/work/" .. name] = table.clone(facts)
+	if out.have.rumen then
+		for name, facts in LAYER_RUMEN do
+			out.rumen["/work/" .. name] = table.clone(facts)
+		end
+	end
+	if out.have.forge then
+		for name, facts in LAYER_FORGE do
+			out.forge["/work/" .. name] = table.clone(facts)
+		end
 	end
 	table.sort(out.repos, function(a: C.LayerRepo, b: C.LayerRepo): boolean
 		return a.t > b.t

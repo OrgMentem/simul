@@ -855,9 +855,10 @@ do
 	local Layers = require("../lib/layers")
 	local ctx = ctx_of(list_of({ agent(1, "idle", "alpha") }))
 	local git: C.LayerGit = { b = "main", def = true, d = 0, a = 0, t = NOW - 3600 }
-	local rumen: C.LayerRumen = { o = 7, p0 = 1, p1 = 2, n7 = 3, pr = 4, is = 5 }
-	ctx.layers = { git = { ["/work/alpha"] = git }, rumen = { ["/work/alpha"] = rumen }, repos = {} }
-	ctx.ui.layers = { git = true, rumen = true, repos = true }
+	local rumen: C.LayerRumen = { o = 7, p0 = 1, p1 = 2, n7 = 3 }
+	local forge: C.LayerForge = { pr = 4, is = 5 }
+	ctx.layers = { git = { ["/work/alpha"] = git }, rumen = { ["/work/alpha"] = rumen }, forge = { ["/work/alpha"] = forge }, repos = {}, have = { rumen = true, forge = true } }
+	ctx.ui.layers = { git = true, rumen = true, forge = true, repos = true }
 	local function head(): Fake.Node
 		local root = tree(ctx)
 		return Fake.path(root, box_path(root, 1) .. ".head") :: Fake.Node
@@ -875,31 +876,54 @@ do
 	check("layers: no behind arrow renders", string.find(Fake.text(tree(ctx)), "↓", 1, true) == nil)
 	ctx.list = list_of({ agent(1, "working", "alpha") })
 	check("layers: changed files use normal colour while an agent works", not Fake.has_class(Fake.by_key(Fake.by_key(head(), "git"), "d"), "is-warn"))
-	local line = Fake.by_key(tree(ctx), "rumen") :: Fake.Node
-	local bits = Fake.by_key(line, "bits") :: Fake.Node
-	local labels: { string } = {}
-	for _, child in bits.c do table.insert(labels, child.p.text) end
-	check("layers: rumen order is priority, open, PRs, issues", table.concat(labels, "|") == "P0 1|P1 2|7 open|4 PRs|5 issues")
+	local function labels_of(group: Fake.Node?): string
+		if group == nil then return "" end
+		local out: { string } = {}
+		for _, child in (Fake.by_key(group, "bits") :: Fake.Node).c do table.insert(out, child.p.text) end
+		return table.concat(out, "|")
+	end
+	local line = Fake.by_key(tree(ctx), "work") :: Fake.Node
+	check("layers: the line holds rumen, then forge", line.c[1].p.key == "rumen" and line.c[2].p.key == "forge")
+	check("layers: rumen order is priority, then open", labels_of(Fake.by_key(line, "rumen")) == "P0 1|P1 2|7 open")
+	check("layers: forge shows PRs, then issues", labels_of(Fake.by_key(line, "forge")) == "4 PRs|5 issues")
 	check("layers: this week appears only in the tooltip", string.find(line.p.title, "3 opened this week", 1, true) ~= nil and string.find(Fake.text(line), "week", 1, true) == nil)
 	for _, n in { 1, 2 } do
-		rumen.o, rumen.pr, rumen.is = n, n, n
-		local counted = Fake.by_key(tree(ctx), "rumen") :: Fake.Node
+		rumen.o, forge.pr, forge.is = n, n, n
+		local counted = Fake.by_key(tree(ctx), "work") :: Fake.Node
 		local pr = tostring(n) .. (if n == 1 then " PR" else " PRs")
 		local issue = tostring(n) .. (if n == 1 then " issue" else " issues")
-		check("layers: rumen plurals for " .. tostring(n),
+		check("layers: forge plurals for " .. tostring(n),
 			Fake.by_key(counted, "pr").p.text == pr and Fake.by_key(counted, "is").p.text == issue)
-		check("layers: rumen tooltip plurals for " .. tostring(n),
+		check("layers: tooltip plurals for " .. tostring(n),
 			counted.p.title == string.format("%d open %s · 3 opened this week · %d open %s · %d open %s",
 				n, if n == 1 then "bead" else "beads",
 				n, if n == 1 then "PR" else "PRs", n, if n == 1 then "issue" else "issues"))
 	end
+	ctx.ui.layers.rumen = nil
+	line = Fake.by_key(tree(ctx), "work") :: Fake.Node
+	check("layers: forge alone keeps the line without rumen", Fake.by_key(line, "rumen") == nil and Fake.by_key(line, "forge") ~= nil)
+	ctx.ui.layers.rumen, ctx.ui.layers.forge = true, nil
+	line = Fake.by_key(tree(ctx), "work") :: Fake.Node
+	check("layers: rumen alone has no PRs", Fake.by_key(line, "forge") == nil and Fake.by_key(line, "rumen") ~= nil)
+	ctx.ui.layers.forge = true
+	ctx.layers.have = { rumen = false, forge = true }
+	line = Fake.by_key(tree(ctx), "work") :: Fake.Node
+	check("layers: a machine without rumen shows no beads, even with the chip saved on", Fake.by_key(line, "rumen") == nil and Fake.by_key(line, "forge") ~= nil)
+	local Top = require("../lib/v_top")
+	local chips = Top.layers(ctx)
+	check("layers: the bar leaves out the rumen chip without rumen", Fake.by_key(chips, "rumen") == nil and Fake.by_key(chips, "forge") ~= nil and Fake.by_key(chips, "git") ~= nil)
+	ctx.layers.have = { rumen = false, forge = false }
+	chips = Top.layers(ctx)
+	check("layers: the bar leaves out forge with no source", Fake.by_key(chips, "forge") == nil and Fake.by_key(chips, "repos") ~= nil)
+	ctx.layers.have = { rumen = true, forge = true }
 	ctx.ui.folded = { alpha = true }
-	check("layers: folded cards keep git and hide rumen", Fake.by_key(head(), "git") ~= nil and Fake.by_key(tree(ctx), "rumen") == nil)
+	check("layers: folded cards keep git and hide the line", Fake.by_key(head(), "git") ~= nil and Fake.by_key(tree(ctx), "work") == nil)
 	ctx.ui.folded = nil
 	ctx.layers.rumen = {}
-	check("layers: no rumen facts means no line", Fake.by_key(tree(ctx), "rumen") == nil)
-	ctx.layers.rumen["/work/alpha"] = { o = 0, p0 = 0, p1 = 0, n7 = 9, pr = 0, is = 0 }
-	check("layers: zero open facts mean no line", Fake.by_key(tree(ctx), "rumen") == nil)
+	forge.pr, forge.is = 0, 0
+	check("layers: no rumen facts and no open PRs or issues means no line", Fake.by_key(tree(ctx), "work") == nil)
+	ctx.layers.rumen["/work/alpha"] = { o = 0, p0 = 0, p1 = 0, n7 = 9 }
+	check("layers: zero open facts mean no line", Fake.by_key(tree(ctx), "work") == nil)
 	ctx.layers.repos = {
 		{ n = "alpha", c = "/work/alpha", t = NOW },
 		{ n = "fresh", c = "/work/fresh", t = NOW - 60 },
@@ -924,10 +948,10 @@ do
 	check("repos: an active search hides the card and its paths", Fake.by_key(tree(ctx), "repos") == nil and Projects.repo_line_path(ctx, "/work/fresh") == nil and Projects.repo_cwd_of_path(ctx, path .. ".editor") == nil)
 	ctx.ui.search = nil
 	ctx.ui.layers = {}
-	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "rumen") == nil and Fake.by_key(tree(ctx), "repos") == nil)
-	ctx.ui.layers = { git = true, rumen = true, repos = true }
+	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+	ctx.ui.layers = { git = true, rumen = true, forge = true, repos = true }
 	ctx.layers = nil
-	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "rumen") == nil and Fake.by_key(tree(ctx), "repos") == nil)
+	check("layers: missing layer data renders nothing", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and Fake.by_key(tree(ctx), "repos") == nil)
 end
 
 -- An agent of another Tern window (`all_windows`) has its window's tag on its

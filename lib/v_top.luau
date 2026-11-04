@@ -57,14 +57,21 @@ end
 
 local LAYERS = {
 	{ "git", "branch", "branch, changed files, commits to push" },
-	{ "rumen", "list-checks", "open beads, priorities, pull requests and issues" },
+	{ "rumen", "list-checks", "open beads and their priorities" },
+	{ "forge", "merge", "open pull requests and issues" },
 	{ "repos", "folder", "repositories without a project card" },
 }
 
--- Layers add project facts only; each roster remembers its own choices.
+-- Layers add project facts only; each roster remembers its own choices. A
+-- chip whose source this machine lacks (no rumen; no gh, Forgejo token or
+-- rumen for forge) is not shown.
 function Top.layers(ctx: C.ViewCtx): any
+	local have: any = if ctx.layers ~= nil then ctx.layers.have else nil
 	local chips: { any } = {}
 	for _, spec in LAYERS do
+		if (spec[1] == "rumen" or spec[1] == "forge") and (have == nil or have[spec[1]] ~= true) then
+			continue
+		end
 		local on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true
 		table.insert(chips, U.el("button", {
 			key = spec[1],

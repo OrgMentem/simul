@@ -15,17 +15,20 @@ local function check(name: string, ok: boolean, detail: string?)
 	end
 end
 
-local ALL: C.LayersOn = { git = true, rumen = true, repos = true }
-local OFF: C.LayersOn = { git = false, rumen = false, repos = false }
-local GIT: C.LayersOn = { git = true, rumen = false, repos = false }
-local RUMEN: C.LayersOn = { git = false, rumen = true, repos = false }
-local REPOS: C.LayersOn = { git = false, rumen = false, repos = true }
+local ALL: C.LayersOn = { git = true, rumen = true, forge = true, repos = true }
+local OFF: C.LayersOn = { git = false, rumen = false, forge = false, repos = false }
+local GIT: C.LayersOn = { git = true, rumen = false, forge = false, repos = false }
+local RUMEN: C.LayersOn = { git = false, rumen = true, forge = false, repos = false }
+local FORGE: C.LayersOn = { git = false, rumen = false, forge = true, repos = false }
+local REPOS: C.LayersOn = { git = false, rumen = false, forge = false, repos = true }
 
 local function facts(): C.Layers
 	return {
 		git = { ["/work/a"] = { b = "topic", def = false, d = 3, a = 2, t = 100 } },
-		rumen = { ["/work/a"] = { o = 8, p0 = 1, p1 = 2, n7 = 4, pr = 3, is = 5 } },
+		rumen = { ["/work/a"] = { o = 8, p0 = 1, p1 = 2, n7 = 4 } },
+		forge = { ["/work/a"] = { pr = 3, is = 5 } },
 		repos = { { n = "a", c = "/work/a", t = 100 } },
+		have = { rumen = true, forge = true },
 	}
 end
 
@@ -94,11 +97,27 @@ end
 
 do
 	Layers.reset()
-	Layers.merge({ rumen = { ["/work/a"] = { o = 0, p0 = 0, p1 = 0, n7 = 0, pr = -1, is = "bad" } } }, RUMEN)
-	local r = Layers.view().rumen["/work/a"]
-	check("merge: invalid optional forge counts become absent", r ~= nil and r.pr == nil and r.is == nil)
+	Layers.merge({ forge = { ["/work/a"] = { pr = 0, is = 0 }, ["/bad/pr"] = { pr = -1, is = 0 }, ["/bad/is"] = { pr = 1, is = "2" }, ["/bad/missing"] = { pr = 1 } } }, FORGE)
+	local forge = Layers.view().forge
+	check("merge: zero forge counts stay, bad or missing counts drop the folder", forge["/work/a"] ~= nil and forge["/work/a"].pr == 0 and forge["/bad/pr"] == nil and forge["/bad/is"] == nil and forge["/bad/missing"] == nil)
+	Layers.merge({ rumen = { ["/work/a"] = { o = 1, p0 = 0, p1 = 0, n7 = 0 } }, forge = {} }, RUMEN)
+	check("merge: a rumen poll leaves the forge counts", Layers.view().forge["/work/a"] ~= nil)
 	Layers.merge({ git = { ["/work/a"] = { b = "a1b2c3d", def = false, d = 0, a = 0, t = 0 } } }, GIT)
 	check("merge: detached commit names and zero counts stay", Layers.view().git["/work/a"].b == "a1b2c3d" and not Layers.view().git["/work/a"].def)
+end
+
+-- Which chips the machine can fill: only true counts, a change bumps the revision.
+do
+	Layers.reset()
+	check("have: nothing before the first answer", not Layers.view().have.rumen and not Layers.view().have.forge)
+	Layers.set_have({ rumen = "yes", forge = true })
+	check("have: only true counts", not Layers.view().have.rumen and Layers.view().have.forge and Layers.rev() == 1)
+	Layers.set_have({ rumen = false, forge = true })
+	check("have: the same answer changes nothing", Layers.rev() == 1)
+	Layers.set_have("garbage")
+	check("have: a malformed answer keeps the last", Layers.view().have.forge and Layers.rev() == 1)
+	Layers.merge(facts(), ALL)
+	check("have: a facts poll keeps it", Layers.view().have.forge and not Layers.view().have.rumen)
 end
 
 -- Sorting precedes the cap, including repos at the end of the input. ------------
@@ -142,9 +161,9 @@ do
 	changed.git["/work/a"].def = true
 	Layers.merge(changed, GIT)
 	check("rev: a default-branch change counts", Layers.rev() == 2)
-	changed.rumen["/work/a"].pr = nil
-	Layers.merge(changed, RUMEN)
-	check("rev: removal of an optional count counts", Layers.rev() == 3)
+	changed.forge["/work/a"].pr = 4
+	Layers.merge(changed, FORGE)
+	check("rev: a forge count change counts", Layers.rev() == 3)
 	changed.repos[1].t = 200
 	Layers.merge(changed, REPOS)
 	check("rev: a repo commit time change counts", Layers.rev() == 4)
@@ -160,9 +179,12 @@ do
 	Layers.want(1, GIT, { "/work/b", "/work/a", "/work/a", "relative", "" })
 	Layers.want(2, RUMEN, { "/work/c", "/work/a" })
 	Layers.want(3, REPOS, { "/work/d" })
+	Layers.want(4, FORGE, { "/work/e" })
 	local on, dirs = Layers.wanted()
-	check("wanted: chips union across owners", on.git and on.rumen and on.repos)
-	check("wanted: folders sort and dedupe, relative folders drop", table.concat(dirs, ",") == "/work/a,/work/b,/work/c,/work/d")
+	check("wanted: chips union across owners", on.git and on.rumen and on.forge and on.repos)
+	check("wanted: folders sort and dedupe, relative folders drop", table.concat(dirs, ",") == "/work/a,/work/b,/work/c,/work/d,/work/e")
+	Layers.want(4, nil)
+	on, dirs = Layers.wanted()
 	Layers.want(1, nil)
 	on, dirs = Layers.wanted()
 	check("wanted: forgetting an owner removes its chips and exclusive folders", not on.git and on.rumen and on.repos and table.concat(dirs, ",") == "/work/a,/work/c,/work/d")

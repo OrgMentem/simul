@@ -139,7 +139,8 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 			progress = cut_progress(facts.progress)
 		end
 		if facts.tool ~= nil then
-			tool = { name = radar.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+			local cut: C.Tool = { name = radar.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+			tool = cut
 		end
 		if facts.dialog ~= nil then
 			dialog = cut_dialog(facts.dialog)

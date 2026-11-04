@@ -542,14 +542,76 @@ local MARK: { [string]: string } = {
 	pending = "○",
 }
 
-local function todo_nodes(tasks: { { text: string, status: string } }): any
+-- The to-do list by phase (user, 2026-11-05, working cards "more useful"):
+-- a phase whose to-dos are all closed, or that has not begun, is one line
+-- with its count; the phase at work lists its to-dos.
+local CLOSED: { [string]: boolean } = { completed = true, abandoned = true }
+
+local function todo_nodes(tasks: { C.Task }): any
+	local phases: { { name: string, tasks: { C.Task } } } = {}
+	for _, task in tasks do
+		local name = task.phase or ""
+		local last = phases[#phases]
+		if last == nil or last.name ~= name then
+			last = { name = name, tasks = {} }
+			table.insert(phases, last)
+		end
+		table.insert(last.tasks, task)
+	end
+	-- The phase at work: the one with the in-progress to-do, else the first
+	-- with an open one.
+	local work: number? = nil
+	for i, phase in phases do
+		for _, task in phase.tasks do
+			if task.status == "in_progress" then
+				work = work or i
+			end
+		end
+	end
+	if work == nil then
+		for i, phase in phases do
+			for _, task in phase.tasks do
+				if not CLOSED[task.status] then
+					work = work or i
+				end
+			end
+		end
+	end
 	local rows: { any } = {}
-	for i, task in tasks do
-		local status = if MARK[task.status] ~= nil then task.status else "pending"
-		table.insert(rows, U.div("ar-todo is-" .. status, {
-			U.text("ar-todo-m", MARK[status], "m"),
-			U.text("ar-todo-t", task.text, "t"),
-		}, "t" .. i))
+	local n = 0
+	for i, phase in phases do
+		local closed = 0
+		for _, task in phase.tasks do
+			if CLOSED[task.status] then
+				closed += 1
+			end
+		end
+		local count = string.format("%d/%d", closed, #phase.tasks)
+		if i == work or #phases == 1 then
+			if phase.name ~= "" and #phases > 1 then
+				table.insert(rows, U.div("ar-phase is-work", {
+					U.text("ar-todo-m", "▾", "m"),
+					U.text("ar-phase-t", phase.name, "t"),
+					U.text("ar-phase-n", count, "n"),
+				}, "p" .. i))
+			end
+			for _, task in phase.tasks do
+				n += 1
+				local status = if MARK[task.status] ~= nil then task.status else "pending"
+				table.insert(rows, U.div("ar-todo is-" .. status .. (if phase.name ~= "" and #phases > 1 then " is-phased" else ""), {
+					U.text("ar-todo-m", MARK[status], "m"),
+					U.text("ar-todo-t", task.text, "t"),
+				}, "t" .. n))
+			end
+		else
+			n += #phase.tasks
+			local done = closed == #phase.tasks
+			table.insert(rows, U.div("ar-phase" .. (if done then " is-done" else " is-later"), {
+				U.text("ar-todo-m", if done then "✓" else "○", "m"),
+				U.text("ar-phase-t", if phase.name ~= "" then phase.name else "to-dos", "t"),
+				U.text("ar-phase-n", count, "n"),
+			}, "p" .. i))
+		end
 	end
 	return U.div("ar-todos", {
 		U.text("ar-card-sec", "to-dos", "label"),
@@ -564,18 +626,123 @@ local function tool_line(tool: C.Tool): string
 	return tool.name
 end
 
-local function tool_nodes(tools: { C.Tool }): any
+-- The last part of a path (a read's line range stays); a URL keeps its host.
+local function short_path(target: string): string
+	local host = string.match(target, "^%a+://([^/]+)")
+	if host ~= nil then
+		return host
+	end
+	return string.match(target, "([^/]+)/*$") or target
+end
+
+-- A command without its leading `cd <dir> &&` (or `;`) steps.
+local function bare_command(command: string): string
+	local out = command
+	while true do
+		local rest = string.match(out, "^%s*cd%s+[^;&|]-%s*&&%s*(.*)$") or string.match(out, "^%s*cd%s+[^;&|]-%s*;%s*(.*)$")
+		if rest == nil or rest == "" then
+			return out
+		end
+		out = rest
+	end
+end
+
+local TOOL_ICON: { [string]: string } = {
+	bash = "terminal", eval = "terminal", read = "file", edit = "brush-pen", write = "brush-pen", ast_edit = "brush-pen",
+	grep = "search", find = "search", glob = "search", search = "search", ast_grep = "search",
+	web_search = "globe", fetch = "globe", browser = "globe", task = "users", todo = "list-checks",
+}
+
+-- A tool call as a short line (user, 2026-11-05: readable tool lines): its
+-- kind's icon and a summary, a command without its `cd`, a path as its last
+-- part. Exported for the card's main area.
+function Card.tool_summary(tool: C.Tool): (string, string)
+	local name = string.lower(tool.name)
+	local icon = TOOL_ICON[name] or (if string.find(name, "^browse") then "globe" else "wrench")
+	local target = tool.target
+	if target == nil or target == "" then
+		return icon, tool.name
+	end
+	if icon == "terminal" then
+		return icon, bare_command(target)
+	elseif icon == "file" or icon == "brush-pen" then
+		return icon, name .. " " .. short_path(target)
+	elseif icon == "globe" and string.match(target, "^%a+://") then
+		return icon, name .. " " .. short_path(target)
+	end
+	return icon, name .. " " .. target
+end
+
+-- The turn's tool calls, newest first: icon, summary and, failed, the error
+-- colour. A tap shows the call's whole input under its line (`tool=<pane>:<id>`).
+local function tool_nodes(ctx: C.ViewCtx, agent: C.Agent, tools: { C.Tool }): any
 	local rows: { any } = {}
-	for i, tool in tools do
-		if i > C.LIMIT.tools then
+	local count = 0
+	for i = #tools, 1, -1 do
+		local tool = tools[i]
+		count += 1
+		if count > C.LIMIT.tools then
 			break
 		end
-		table.insert(rows, U.text("ar-tool", tool_line(tool), "l" .. i))
+		local id = tostring(agent.pane) .. ":" .. (tool.id or tostring(i))
+		local open = ctx.ui.tool_open == id and tool.full ~= nil
+		local icon, line = Card.tool_summary(tool)
+		local kids: { any } = {
+			U.el("span", { class = "ar-tool-i" }, { U.icon(icon) }),
+			U.text("ar-tool-t", line, "t"),
+		}
+		if tool.failed then
+			table.insert(kids, U.text("ar-tool-x", "failed", "x"))
+		end
+		local row = U.el("button", {
+			key = "l" .. count,
+			class = "ar-tool" .. (if tool.failed then " is-failed" else "") .. (if open then " is-open" else ""),
+			title = tool.full or tool_line(tool),
+			actions = if tool.full ~= nil then { click = "tool=" .. id } else nil,
+		}, kids)
+		table.insert(rows, row)
+		if open then
+			table.insert(rows, U.text("ar-tool-full", tool.full :: string, "f" .. count))
+		end
 	end
 	return U.div("ar-tools", {
-		U.text("ar-card-sec", "last tool calls", "label"),
+		U.text("ar-card-sec", "tool calls", "label"),
 		U.div("ar-tool-list", rows, "list"),
 	}, "tools")
+end
+
+-- omp's newest words in the turn: what it is doing now.
+local function say_node(say: string): any
+	return U.div("ar-say", {
+		U.text("ar-card-sec", "now", "label"),
+		U.text("ar-say-t", say, "t"),
+	}, "say")
+end
+
+-- The turn's subagents: name, what it was asked, and while it runs its last
+-- tool call; a done one is dimmed with a check.
+local function sub_nodes(subs: { C.Subagent }): any
+	local rows: { any } = {}
+	for i, sub in subs do
+		local running = sub.state == "running"
+		local kids: { any } = {
+			U.text("ar-todo-m", if running then "▸" else "✓", "m"),
+			U.text("ar-sub-n", sub.name, "n"),
+		}
+		local line: string? = sub.task
+		if running and sub.tool ~= nil then
+			local _, summary = Card.tool_summary(sub.tool)
+			line = summary
+		end
+		if line ~= nil then
+			table.insert(kids, U.text("ar-sub-t", line, "t"))
+		end
+		table.insert(rows, U.div("ar-sub is-" .. (if running then "running" else "done"), kids, "s" .. i))
+	end
+	return U.div("ar-subs", {
+		U.text("ar-card-sec", "subagents", "label"),
+		U.div("ar-sub-list", rows, "list"),
+	}, "subs")
 end
 
 -- Reply: quick replies, the editor, the draft state --------------------------------
@@ -636,27 +803,37 @@ end
 -- sent at once (act `quick=<pane>:<slot>`); ⌃<slot> sends it from the keys.
 -- A quick reply on its way pulses its chip, and the chip flashes once when the
 -- agent has it, as the arrow does for typed text (quiet_send).
-local function quick_row(agent: C.Agent, quick: { C.Quick }, draft: C.Draft?): any?
+-- The quick replies of a finished turn, or with `steers` a working card's
+-- steer chips (user, 2026-11-05): the slots after the quick replies
+-- (C.chip_of), sent as a steer, with no key cap.
+local function quick_row(agent: C.Agent, quick: { C.Quick }, draft: C.Draft?, steers: boolean?): any?
 	local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) then draft.quick else nil
 	local chips: { any } = {}
-	for n, slot in quick do
-		if n > C.LIMIT.quick then
+	local limit = if steers then C.LIMIT.steer else C.LIMIT.quick
+	for k, slot in quick do
+		if k > limit then
 			break
 		end
+		local n = if steers then C.LIMIT.quick + k else k
 		if C.quick_used(slot) then
-			local row: Keys.Key = { scope = "agents", keys = { "⌃", tostring(n) }, label = "quick reply " .. n }
+			local kids: { any } = {}
+			if not steers then
+				local row: Keys.Key = { scope = "agents", keys = { "⌃", tostring(n) }, label = "quick reply " .. n }
+				table.insert(kids, U.keycap(row))
+			end
+			table.insert(kids, U.text("ar-quick-l", slot.label))
 			table.insert(chips, U.el("button", {
 				key = "q" .. n,
-				class = "ar-quick" .. (if sending ~= n then "" elseif (draft :: C.Draft).state == "sent" then " is-sent" else " is-flying"),
-				title = "sends: " .. slot.prompt,
+				class = "ar-quick" .. (if steers then " is-steer" else "") .. (if sending ~= n then "" elseif (draft :: C.Draft).state == "sent" then " is-sent" else " is-flying"),
+				title = (if steers then "steers: " else "sends: ") .. slot.prompt,
 				actions = { click = string.format("quick=%d:%d", agent.pane, n) },
-			}, { U.keycap(row), U.text("ar-quick-l", slot.label) }))
+			}, kids))
 		end
 	end
 	if #chips == 0 then
 		return nil
 	end
-	return U.div("ar-quicks", chips, "quick")
+	return U.div("ar-quicks" .. (if steers then " is-steers" else ""), chips, "quick")
 end
 
 -- How a working agent takes the text (C.Mode), after its send (user,
@@ -884,8 +1061,9 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- "when the input field is active, hide the quick response buttons");
 	-- ⌃1–⌃4 still send them.
 	local chips = false
-	if not Model.steers(agent) and ctx.ui.editing ~= agent.pane then
-		local quick = quick_row(agent, ctx.settings.quick, ctx.ui.drafts[tostring(agent.pane)])
+	if ctx.ui.editing ~= agent.pane then
+		local steers = Model.steers(agent)
+		local quick = quick_row(agent, if steers then ctx.settings.steers or {} else ctx.settings.quick, ctx.ui.drafts[tostring(agent.pane)], steers)
 		if quick ~= nil then
 			table.insert(out, quick)
 			chips = true
@@ -1011,7 +1189,8 @@ local function step_of(agent: C.Agent): string?
 		return progress.current
 	end
 	if agent.tool ~= nil then
-		return tool_line(agent.tool)
+		local _, line = Card.tool_summary(agent.tool)
+		return line
 	end
 	return nil
 end
@@ -1061,21 +1240,33 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	end
 	local progress = agent.progress
 	if progress ~= nil and (progress.total > 0 or progress.unavailable == true) then
-		if progress.total > 0 and not progress.unavailable then
+		-- Every to-do closed while the turn goes on: it is wrapping up, and a full
+		-- bar would say it is done (user, 2026-11-05: "a truthful progress line").
+		local wrapping = progress.total > 0 and not progress.unavailable and progress.done >= progress.total
+		if progress.total > 0 and not progress.unavailable and not wrapping then
 			table.insert(main_kids, U.meter(progress.done, progress.total))
 		end
-		table.insert(main_kids, U.text("ar-card-progress", progress_line(progress), "progress"))
+		local line = if wrapping
+			then string.format("all %d to-dos done · wrapping up", progress.total)
+			else progress_line(progress)
+		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end
 	local out: { any } = { main_area(agent, "is-working", main_kids) }
 	if open then
 		local detail = ctx.detail
 		local body: { any } = {}
 		if detail ~= nil and detail.pane == agent.pane then
+			if detail.say ~= nil and agent.state == "working" then
+				table.insert(body, say_node(detail.say))
+			end
+			if detail.subagents ~= nil and #detail.subagents > 0 then
+				table.insert(body, sub_nodes(detail.subagents))
+			end
 			if detail.tasks ~= nil and #detail.tasks > 0 then
 				table.insert(body, todo_nodes(detail.tasks))
 			end
 			if detail.tools ~= nil and #detail.tools > 0 then
-				table.insert(body, tool_nodes(detail.tools))
+				table.insert(body, tool_nodes(ctx, agent, detail.tools))
 			end
 		end
 		if #body > 0 then

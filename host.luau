@@ -961,33 +961,66 @@ local function stat_key(link: Link): string?
 	return link.size .. "/" .. link.mtime
 end
 
--- Applies one reader answer to its link. A reader that failed or timed out
--- leaves the facts as they were; the file is read again when it next changes.
-local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, result: ProcessResult)
+-- Applies one reader answer to its link, a slice of lines per callback: a
+-- first read (up to C.TIME.progress_out_bytes of JSON lines) took more than a
+-- hook's 50 ms, Tern killed the callback mid-parse and the open card lost its
+-- to-do list and tool calls until the next prompt (the user's iPhone,
+-- 2026-11-05: an open working card with an empty body; tern.log "await
+-- exceeded 50 ms"). Each slice decodes and folds lines for at most SLICE_MS,
+-- then the rest goes on in a timer. `done` runs once the last slice is in. A
+-- reader that failed or timed out leaves the facts as they were; the file is
+-- read again when it next changes.
+local SLICE_MS = 20
+local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, result: ProcessResult, done: () -> ())
 	local now = os.time()
 	link.xseen = key
 	link.xat = now
 	if sources()[pane] ~= link then
-		return
+		return done()
 	end
 	if result.status ~= 0 or result.timed_out then
 		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
-		return
+		return done()
 	end
 	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
-	link.read = after
-	local entries: { any } = {}
-	for _, line in lines do
-		local ok, value = pcall(tern.json.decode, line)
-		if ok and type(value) == "table" then
-			table.insert(entries, value)
+	local at = 1
+	local first = true
+	local function slice()
+		if sources()[pane] ~= link then
+			return done()
 		end
+		local began = tern.now()
+		local entries: { any } = {}
+		while at <= #lines do
+			local ok, value = pcall(tern.json.decode, lines[at])
+			at += 1
+			if ok and type(value) == "table" then
+				table.insert(entries, value)
+			end
+			if tern.now() - began >= SLICE_MS / 2 then
+				break
+			end
+		end
+		local facts = Transcript.parse(pane, entries, if first and restart then nil else link.facts, now)
+		first = false
+		link.facts = facts
+		if at <= #lines then
+			tern.timer(0, function()
+				local ok, failure = pcall(slice)
+				if not ok then
+					warn_once("extract-apply", "cannot apply a transcript read", tostring(failure))
+					done()
+				end
+			end)
+			return
+		end
+		link.read = after
+		carried_turns[pane] = nil
+		settle(pane, facts)
+		turns_dirty = true
+		done()
 	end
-	local facts = Transcript.parse(pane, entries, if restart then nil else link.facts, now)
-	link.facts = facts
-	carried_turns[pane] = nil
-	settle(pane, facts)
-	turns_dirty = true
+	slice()
 end
 
 -- The link whose transcript changed since its last read, the one read longest
@@ -1022,13 +1055,16 @@ kick_extract = function()
 	extracting = true
 	local started, err = pcall(function()
 		tern.process.run(Transcript.reader(state), { timeout_ms = Contracts.TIME.progress_process_s * 1000 }, function(result: ProcessResult, _cx: any)
-			extracting = false
-			local ok, failure = pcall(finish_extract, pane, link, state, key, result)
+			local function done()
+				extracting = false
+				pcall(publish_turns)
+				kick_extract()
+			end
+			local ok, failure = pcall(finish_extract, pane, link, state, key, result, done)
 			if not ok then
 				warn_once("extract-apply", "cannot apply a transcript read", tostring(failure))
+				done()
 			end
-			pcall(publish_turns)
-			kick_extract()
 		end)
 	end)
 	if not started then

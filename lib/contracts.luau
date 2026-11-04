@@ -137,7 +137,10 @@ Contracts.LIMIT = {
 	tool = 120, -- a tool call's target
 	todo_items = 30, -- the to-do list of the open card only
 	todo_text = 120,
-	tools = 5, -- last tool calls of the open card only
+	tools = 8, -- last tool calls of the open card only
+	tool_full = 600, -- a tool call's whole input, shown when its line is tapped
+	say = 400, -- omp's newest text of the current turn, on the open card
+	subagents = 8, -- `task` subagents of the current turn, on the open card
 	question = 600, -- a dialog's question; also an answer of your own (the card's field, omp's field)
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
 	option = 80,
@@ -153,6 +156,7 @@ Contracts.LIMIT = {
 	judge_text = 6000, -- the end of the final message the judge sees
 	judge_sentences = 60,
 	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
+	steer = 3, -- steer chips of a working card (slots after the quick replies in the settings sheet)
 	quick_label = 24, -- a quick reply button's text
 	quick_prompt = 200, -- the prompt a quick reply button sends
 	logos = 64, -- projects with a logo path in the settings
@@ -313,11 +317,22 @@ export type Progress = {
 	done: number,
 	total: number,
 	current: string?,
-	tasks: { { text: string, status: string } }?, -- the open card only
+	tasks: { Task }?, -- the open card only
 	unavailable: boolean?, -- a cap stopped the extractor
 }
 
-export type Tool = { name: string, target: string? }
+-- A tool call. `target` is its one-line target (`facts.tool` carries only
+-- name and target); the open card's memory also keeps `id` (to match the
+-- result), `full` (the whole input, cut at LIMIT.tool_full) and `failed` (its
+-- result was an error).
+export type Tool = { name: string, target: string?, id: string?, full: string?, failed: boolean? }
+
+-- A to-do of the open card, with the name of its phase.
+export type Task = { text: string, status: string, phase: string? }
+
+-- A `task` subagent of the current turn: its name, what it was asked (one
+-- line), "running" or "done", and while it runs its last tool call.
+export type Subagent = { name: string, task: string?, state: string, tool: Tool? }
 
 -- Two agents that hand work to each other. `holds`: this agent holds the
 -- turn and the partner waits on it; false: this agent waits on the partner.
@@ -612,6 +627,7 @@ export type Ui = {
 	-- The projects view's layer chips that are on (git, rumen, repos). Saved.
 	layers: { [string]: boolean }?,
 	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
+	tool_open: string?, -- the open card's tool call shown whole: `<pane>:<id>` (a tap on its line); not saved
 	-- Whether the repos card shows its repos with no commit in
 	-- Layers.RECENT_S too (its `N more` line). Not saved.
 	repos_all: boolean?,
@@ -658,6 +674,9 @@ export type Settings = {
 	-- toggle"). Each window then publishes its whole list.
 	all_windows: boolean,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
+	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
+	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
+	steers: { Quick },
 	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
 	-- path per project in settings"); Contracts.read_logos. Absent: none.
 	logos: { [string]: string }?,
@@ -669,6 +688,14 @@ Contracts.QUICK = {
 	{ label = "yes", prompt = "yes" },
 	{ label = "continue", prompt = "." },
 	{ label = "explain", prompt = "/btw give a concise plain language explanation" },
+	{ label = "", prompt = "" },
+} :: { Quick }
+
+-- A working card's steer chips by default: a status line, wrap up and an
+-- empty slot.
+Contracts.STEERS = {
+	{ label = "status?", prompt = "Give me a one-line status: what you are doing now and what is left." },
+	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." },
 	{ label = "", prompt = "" },
 } :: { Quick }
 
@@ -698,10 +725,25 @@ function Contracts.quick_slot(label: string, prompt: string): Quick
 	return { label = clip(l, Contracts.LIMIT.quick_label), prompt = clip(p, Contracts.LIMIT.quick_prompt) }
 end
 
-local function default_quick(): { Quick }
+local function defaults(of: { Quick }): { Quick }
 	local out: { Quick } = {}
-	for _, slot in Contracts.QUICK do
+	for _, slot in of do
 		table.insert(out, { label = slot.label, prompt = slot.prompt })
+	end
+	return out
+end
+
+local function read_slots(raw: any, n: number, of: { Quick }): { Quick }
+	if type(raw) ~= "table" then
+		return defaults(of)
+	end
+	local out: { Quick } = {}
+	for i = 1, n do
+		local slot = raw[i]
+		if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
+			return defaults(of)
+		end
+		table.insert(out, Contracts.quick_slot(slot.label, slot.prompt))
 	end
 	return out
 end
@@ -710,18 +752,24 @@ end
 -- LIMIT.quick slots of `{ label, prompt }`, each through quick_slot. Anything
 -- else, such as no value or 0.15's list of four texts, gives fresh defaults.
 function Contracts.read_quick(raw: any): { Quick }
-	if type(raw) ~= "table" then
-		return default_quick()
+	return read_slots(raw, Contracts.LIMIT.quick, Contracts.QUICK)
+end
+
+-- The steer chips from `settings.steers`, as read_quick reads the quick
+-- replies: LIMIT.steer slots, else fresh defaults (STEERS).
+function Contracts.read_steers(raw: any): { Quick }
+	return read_slots(raw, Contracts.LIMIT.steer, Contracts.STEERS)
+end
+
+-- The settings sheet edits the quick replies and then the steer chips as one
+-- run of slots: `n` 1..LIMIT.quick is a quick reply, the next LIMIT.steer
+-- are steer chips. The setting a slot belongs to, its index there and its
+-- default.
+function Contracts.chip_of(n: number): ("quick" | "steers", number, Quick?)
+	if n <= Contracts.LIMIT.quick then
+		return "quick", n, Contracts.QUICK[n]
 	end
-	local out: { Quick } = {}
-	for i = 1, Contracts.LIMIT.quick do
-		local slot = raw[i]
-		if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
-			return default_quick()
-		end
-		table.insert(out, Contracts.quick_slot(slot.label, slot.prompt))
-	end
-	return out
+	return "steers", n - Contracts.LIMIT.quick, Contracts.STEERS[n - Contracts.LIMIT.quick]
 end
 
 -- Whether a slot shows a button.
@@ -765,8 +813,10 @@ export type Detail = {
 	cut: boolean,
 	unavailable: boolean,
 	pending: boolean, -- a full-text request is on its way to the home window
-	tasks: { { text: string, status: string } }?,
-	tools: { Tool }?,
+	tasks: { Task }?,
+	tools: { Tool }?, -- oldest first
+	say: string?, -- omp's newest text of the current turn (working only)
+	subagents: { Subagent }?,
 }
 
 -- Layers: what the projects view's layer chips add (lib/layers.luau holds

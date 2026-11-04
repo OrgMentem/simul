@@ -92,6 +92,10 @@ head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\""))) {
   if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+  next
+}
+index($0, "\"role\":\"toolResult\"") && index($0, "\"isError\":true") && match($0, /"toolCallId":"[^"]*"/) {
+  print "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"isError\":true," substr($0, RSTART, RLENGTH) "}}"
 }' > "$dir/cand"
 cp "$dir/cand" "$dir/out"
 if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
@@ -408,6 +412,49 @@ local function target_of(args: any): string?
 	return Progress.line(found, C.LIMIT.tool)
 end
 
+-- A tool call's whole input for the open card, when its line is tapped: a
+-- command as written, else the first text argument (a path, a pattern, a
+-- query, an edit's input), cut at LIMIT.tool_full.
+local function full_of(args: any): string?
+	if type(args) ~= "table" then
+		return nil
+	end
+	for _, key in { "command", "input", "path", "file_path", "pattern", "query", "url", "task" } do
+		local value = args[key]
+		if type(value) == "string" and string.match(value, "%S") then
+			return Progress.clip(value, C.LIMIT.tool_full)
+		end
+	end
+	return nil
+end
+
+-- Adds the subagents a `task` call starts (its `tasks`, each with a `name`
+-- and a `task`) to `subs`, at most LIMIT.subagents in all.
+local function subagents_of(subs: { C.Subagent }, args: any)
+	if type(args) ~= "table" or type(args.tasks) ~= "table" then
+		return
+	end
+	for _, item in args.tasks do
+		if #subs >= C.LIMIT.subagents then
+			return
+		end
+		if type(item) == "table" and type(item.name) == "string" and string.match(item.name, "^[%w_%-]+$") then
+			local task = if type(item.task) == "string" then item.task else nil
+			local line: string? = nil
+			if task ~= nil then
+				for text in string.gmatch(task, "[^\n]+") do
+					local plain = string.gsub(text, "^#+%s*", "")
+					if string.match(plain, "%S") and plain ~= "Target" then
+						line = Progress.line(plain, C.LIMIT.tool)
+						break
+					end
+				end
+			end
+			table.insert(subs, { name = item.name, task = line, state = "running" })
+		end
+	end
+end
+
 -- The open question of an `ask` tool call: the first question and its option
 -- labels, cut to the limits.
 local function dialog_of(args: any): C.Dialog?
@@ -433,26 +480,28 @@ end
 -- State kept in memory per pane for the open card and the judge --------------
 
 type Memo = {
-	tasks: { { text: string, status: string } }?,
+	tasks: { C.Task }?,
 	blocked: { string },
 	final: string?,
 	stop: string?,
 	ask: string?, -- the id of the open `ask` tool call
 	working: boolean, -- a prompt or a tool call came after the last finished turn, or none finished yet
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
+	say: string?, -- omp's newest text of the current turn, while it works
+	subs: { C.Subagent }, -- the `task` subagents of the current turn
 }
 
 local memos: { [number]: Memo } = {}
 
 local function fresh(): Memo
-	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true, tools = {} }
+	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true, tools = {}, say = nil, subs = {} }
 end
 
 -- The whole to-do list of `pane` (at most Contracts.LIMIT.todo_items of
 -- LIMIT.todo_text), kept in memory by the host half. roster.luau runs in the
 -- same VM (host.luau requires it), so the open card reads it here; kv's
 -- turns_v2 carries progress without tasks.
-function Transcript.tasks(pane: number): { { text: string, status: string } }?
+function Transcript.tasks(pane: number): { C.Task }?
 	local memo = memos[pane]
 	return if memo ~= nil then memo.tasks else nil
 end
@@ -497,6 +546,53 @@ function Transcript.tools(pane: number): { C.Tool }?
 		return nil
 	end
 	return table.clone(memo.tools)
+end
+
+-- omp's newest text of `pane`'s current turn while it works (what it said
+-- before its last tool calls, at most Contracts.LIMIT.say); nil once the turn
+-- ended or when it wrote none.
+function Transcript.say(pane: number): string?
+	local memo = memos[pane]
+	return if memo ~= nil and memo.working then memo.say else nil
+end
+
+-- The `task` subagents `pane`'s current turn started, in order (at most
+-- Contracts.LIMIT.subagents); nil when there are none. Their state here is
+-- "running"; the roster reads their files for the rest (lib/subagents.luau).
+function Transcript.subagents(pane: number): { C.Subagent }?
+	local memo = memos[pane]
+	if memo == nil or #memo.subs == 0 then
+		return nil
+	end
+	return table.clone(memo.subs)
+end
+
+-- The folder omp keeps a session's subagents in: the session file's path
+-- without `.jsonl`. Each subagent writes `<name>.jsonl` there, and
+-- `<name>.md` (its result) once it is done (omp 18.16, seen 2026-11-05).
+function Transcript.sub_dir(session: string?): string?
+	if session == nil then
+		return nil
+	end
+	return string.match(session, "^(.+)%.jsonl$")
+end
+
+-- The last tool call in decoded transcript entries (a subagent's file tail),
+-- built like `facts.tool`; nil when there is none.
+function Transcript.last_tool(entries: { any }): C.Tool?
+	for i = #entries, 1, -1 do
+		local entry = entries[i]
+		local message = if type(entry) == "table" then entry.message else nil
+		if type(message) == "table" and message.role == "assistant" and type(message.content) == "table" then
+			for k = #message.content, 1, -1 do
+				local part = message.content[k]
+				if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
+					return { name = Progress.line(part.name, C.LIMIT.tool), target = target_of(part.arguments), full = full_of(part.arguments) }
+				end
+			end
+		end
+	end
+	return nil
 end
 
 -- The omp session file of each linked pane, set by the host half whenever it
@@ -575,6 +671,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.ask = nil
 		memo.working = true
 		memo.tools = {}
+		memo.say = nil
+		memo.subs = {}
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 	end
 
@@ -597,6 +695,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.dialog = nil
 				memo.ask = nil
 				memo.tools = {}
+				memo.say = nil
+				memo.subs = {}
 				memo.final = nil
 				memo.stop = nil
 				memo.working = true
@@ -640,9 +740,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
 						calls += 1
 						local name = part.name :: string
-						local tool: C.Tool = { name = Progress.line(name, C.LIMIT.tool), target = target_of(part.arguments) }
-						facts.tool = tool
-						table.insert(memo.tools, tool)
+						local target = target_of(part.arguments)
+						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target }
+						table.insert(memo.tools, {
+							name = Progress.line(name, C.LIMIT.tool),
+							target = target,
+							id = if type(part.id) == "string" then part.id else nil,
+							full = full_of(part.arguments),
+						})
 						if #memo.tools > C.LIMIT.tools then
 							table.remove(memo.tools, 1)
 						end
@@ -652,6 +757,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								facts.handoff = { to = to, at = at }
 								table.insert(added, at)
 							end
+						elseif name == "task" then
+							subagents_of(memo.subs, part.arguments)
 						elseif name == "ask" then
 							local dialog = dialog_of(part.arguments)
 							if dialog ~= nil then
@@ -663,7 +770,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			end
 			local ended = stop ~= "toolUse" and (type(stop) == "string" or calls == 0)
+			if not ended then
+				local said = text_of(message.content)
+				if said ~= "" then
+					memo.say = Progress.clip(said, C.LIMIT.say)
+				end
+			end
 			if ended then
+				memo.say = nil
 				local id = entry.id
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
 				facts.turn_at = at
@@ -682,6 +796,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- the turn's end, but omp runs a pending call again when it resumes
 			-- a session, so an abort after that result is a real turn end.
 			memo.working = true
+			if message.isError == true and type(message.toolCallId) == "string" then
+				for i = #memo.tools, 1, -1 do
+					if memo.tools[i].id == message.toolCallId then
+						memo.tools[i].failed = true
+						break
+					end
+				end
+			end
 			if message.toolName == "todo" then
 				local full = Progress.from_details(message.details, true)
 				if full ~= nil then

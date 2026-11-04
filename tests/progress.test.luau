@@ -139,7 +139,7 @@ do
 		true
 	)
 	check("with_tasks lists every task in order", p ~= nil and p.tasks ~= nil and #p.tasks == 3 and p.tasks[1].text == "first task" and p.tasks[3].text == "third", show(p))
-	check("a task has its text and status and nothing else", p ~= nil and p.tasks ~= nil and p.tasks[2].status == "in_progress" and show(p.tasks[2]) == "{status=in_progress,text=second}", show(p))
+	check("a task has its text, status and phase and nothing else", p ~= nil and p.tasks ~= nil and p.tasks[2].status == "in_progress" and show(p.tasks[2]) == "{phase=One,status=in_progress,text=second}", show(p))
 end
 
 -- Caps: the count, the length, and what stays when the list is long.

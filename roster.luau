@@ -69,7 +69,7 @@ local FINAL: { [string]: boolean } = {
 -- Acts that keep a focused editor: a click on anything else leaves it first.
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
-	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true,
+	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -112,6 +112,7 @@ type Roster = {
 	leaving_at: { [number]: number },
 	attached_at: { [string]: number },
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
+	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
@@ -286,6 +287,7 @@ local function read_settings(raw: any): C.Settings
 		stack = base.stack,
 		all_windows = base.all_windows,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
+		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
 	}
 end
@@ -310,7 +312,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows),
-		quick_sig(s.quick), logos_sig(s.logos),
+		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end
 
@@ -332,6 +334,12 @@ local function sync_settings(roster: Roster, now: number): boolean
 				roster.pending[name] = nil
 			else
 				effective.quick = pending.value
+			end
+		elseif name == "steers" then
+			if quick_sig(effective.steers) == quick_sig(C.read_steers(pending.value)) then
+				roster.pending[name] = nil
+			else
+				effective.steers = pending.value
 			end
 		elseif name == "logos" then
 			if logos_sig(effective.logos) == logos_sig(pending.value) then
@@ -1639,7 +1647,7 @@ local function build_detail(roster: Roster): C.Detail?
 	if text ~= nil then
 		text, cut = cut_text(text)
 	end
-	local tools = Transcript.tools(pane)
+	local tools = if fixture.enabled then fixture.tools(pane) else Transcript.tools(pane)
 	if tools == nil and fixture.enabled and agent.tool ~= nil then
 		tools = { agent.tool }
 	end
@@ -1651,6 +1659,8 @@ local function build_detail(roster: Roster): C.Detail?
 		pending = pending,
 		tasks = if fixture.enabled then fixture.tasks(pane) else Transcript.tasks(pane),
 		tools = tools,
+		say = if fixture.enabled then fixture.say(pane) else Transcript.say(pane),
+		subagents = if fixture.enabled then fixture.subagents(pane) elseif roster.subs ~= nil and roster.subs.pane == pane then roster.subs.rows else nil,
 	}
 end
 
@@ -1903,6 +1913,75 @@ local BTW_EVERY = 4
 local btw_cache: { [string]: Btw.Record } = {}
 local btw_cached = 0
 
+-- The open working card's subagents (user, 2026-11-05: "subagents"): the
+-- `task` calls of its turn (lib/transcript.luau), each done once omp wrote its
+-- `<name>.md`, else running with the last tool call of its `<name>.jsonl`,
+-- read from the file's tail by one process at a time. Returns whether the
+-- rows changed.
+local SUB_TAIL_BYTES = 65536
+local sub_tools: { [string]: C.Tool } = {}
+local sub_reading = false
+local function look_subs(roster: Roster): boolean
+	local pane = C.open_pane(roster.ui)
+	local subs = if pane ~= nil then Transcript.subagents(pane) else nil
+	local dir = if pane ~= nil then Transcript.sub_dir(Transcript.session(pane)) else nil
+	local before = tern.json.encode(roster.subs or {})
+	if pane == nil or subs == nil then
+		roster.subs = nil
+		return before ~= tern.json.encode({})
+	end
+	local present: { [string]: boolean } = {}
+	if dir ~= nil then
+		local ok, names = pcall(tern.fs.list, dir)
+		if ok and type(names) == "table" then
+			for _, name in names do
+				present[name] = true
+			end
+		end
+	end
+	local rows: { C.Subagent } = {}
+	local next_read: string? = nil
+	for _, sub in subs do
+		local row: C.Subagent = { name = sub.name, task = sub.task, state = sub.state }
+		if present[sub.name .. ".md"] then
+			row.state = "done"
+		elseif dir ~= nil and present[sub.name .. ".jsonl"] then
+			local path = dir .. "/" .. sub.name .. ".jsonl"
+			row.tool = sub_tools[path]
+			next_read = next_read or path
+		end
+		table.insert(rows, row)
+	end
+	roster.subs = { pane = pane, rows = rows }
+	if next_read ~= nil and not sub_reading then
+		local path = next_read
+		sub_reading = true
+		local started = pcall(tern.process.run, { "/usr/bin/tail", "-c", tostring(SUB_TAIL_BYTES), path }, { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
+			sub_reading = false
+			if result.status ~= 0 then
+				return
+			end
+			local entries: { any } = {}
+			for line in string.gmatch(result.stdout, "[^\n]+") do
+				if string.find(line, '"role":"assistant"', 1, true) then
+					local ok, value = pcall(tern.json.decode, line)
+					if ok then
+						table.insert(entries, value)
+					end
+				end
+			end
+			local tool = Transcript.last_tool(entries)
+			if tool ~= nil then
+				sub_tools[path] = tool
+			end
+		end)
+		if not started then
+			sub_reading = false
+		end
+	end
+	return tern.json.encode(roster.subs) ~= before
+end
+
 local function look_btw(roster: Roster): boolean
 	local ui = roster.ui
 	local pane = C.open_pane(ui)
@@ -1973,6 +2052,12 @@ local function tick()
 					warn_once("btw", "cannot read the side questions", tostring(btw_due))
 				else
 					asked = btw_due == true
+				end
+				local subs_ok, subs_due = pcall(look_subs, roster)
+				if not subs_ok then
+					warn_once("subs", "cannot read the subagents", tostring(subs_due))
+				elseif subs_due == true then
+					asked = true
 				end
 			end
 			if not ok then
@@ -2353,7 +2438,8 @@ local function begin_quick(roster: Roster, n: number, part: string?)
 	if sheet == nil or sheet.kind ~= "settings" then
 		return
 	end
-	local slot = roster.settings.quick[n] or C.QUICK[n]
+	local kind, index, base = C.chip_of(n)
+	local slot = (if kind == "quick" then roster.settings.quick[index] else roster.settings.steers[index]) or base or { label = "", prompt = "" }
 	local extra = Route.extra(sheet)
 	sheet.sel = #Sheets.SETTINGS + n
 	extra.edit = { label = text_buf(slot.label), prompt = text_buf(slot.prompt) }
@@ -2374,19 +2460,21 @@ local function commit_quick(roster: Roster)
 	local edit = extra.edit
 	extra.edit, extra.part = nil, nil
 	focus_field(roster, sheet, nil)
-	if edit == nil or n < 1 or n > C.LIMIT.quick then
+	if edit == nil or n < 1 or n > C.LIMIT.quick + C.LIMIT.steer then
 		return
 	end
+	local kind, index = C.chip_of(n)
 	local slot = C.quick_slot(edit.label.text, edit.prompt.text)
-	local old = roster.settings.quick[n]
+	local slots: { C.Quick } = if kind == "quick" then roster.settings.quick else roster.settings.steers
+	local old = slots[index]
 	if old ~= nil and old.label == slot.label and old.prompt == slot.prompt then
 		return
 	end
-	local quick = table.clone(roster.settings.quick)
-	quick[n] = slot
-	if make_action(roster, "settings", nil, nil, { name = "quick", value = quick }) ~= nil then
-		roster.pending.quick = { value = quick, expires = os.time() + PENDING_S }
-		roster.settings.quick = quick
+	local list = table.clone(slots)
+	list[index] = slot
+	if make_action(roster, "settings", nil, nil, { name = kind, value = list }) ~= nil then
+		roster.pending[kind] = { value = list, expires = os.time() + PENDING_S }
+		;(roster.settings :: any)[kind] = list
 		roster.settings_sig = settings_sig(roster.settings)
 	end
 end
@@ -3012,13 +3100,20 @@ end
 
 -- A quick reply button (or ⌃n) sends its slot's prompt at once. A working
 -- agent takes none: quick replies answer a finished turn.
+-- Slots after the quick replies are a working card's steer chips (user,
+-- 2026-11-05: "steer chips"): sent as a steer, only to a working agent.
 local function do_quick(roster: Roster, pane: number, n: number)
-	local slot = roster.settings.quick[n]
+	local kind, index = C.chip_of(n)
+	local slot = if kind == "quick" then roster.settings.quick[index] else roster.settings.steers[index]
 	local agent = find_agent(roster.list, pane)
-	if slot == nil or not C.quick_used(slot) or (agent ~= nil and Model.steers(agent)) then
+	if slot == nil or not C.quick_used(slot) then
 		return
 	end
-	do_send(roster, pane, slot.prompt)
+	local steering = agent ~= nil and Model.steers(agent)
+	if (kind == "steers") ~= steering then
+		return
+	end
+	do_send(roster, pane, slot.prompt, if steering then "steer" else nil)
 	-- The send names its slot, so its chip shows it (lib/v_card.luau quick_row).
 	local draft = roster.ui.drafts[tostring(pane)]
 	if draft ~= nil and Reply.in_flight(draft) and draft.sent_text == slot.prompt then
@@ -3559,6 +3654,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		ui.choosing = nil
 	elseif act == "unattach" then
 		unattach(roster, value)
+	elseif act == "tool" then
+		-- A tap on a tool call's line shows its whole input; a second tap folds it.
+		if type(value) == "string" and value ~= "" then
+			ui.tool_open = if ui.tool_open == value then nil else value
+		end
 	elseif act == "btw-dismiss" then
 		-- The × on the card's side question: it stays closed.
 		if type(value) == "string" and value ~= "" then

@@ -41,10 +41,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = C.read_quick(nil) }
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = C.read_quick(nil), steers = C.read_steers(nil) }
 
 local function with_quick(quick)
-	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = quick }
+	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = quick, steers = C.read_steers(nil) }
 end
 
 -- Puts typed text in a draft.
@@ -735,7 +735,7 @@ do
 	local open_holder = card_of(app_of(opened), by_pane(opened.list, 106))
 	local line = Fake.by_key(open_holder, "ctx")
 	check("the open card's context line: share, percent and window", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.bad == C.THRESHOLD.context_bad)
-	check("an open working card ends with its reply area, after its context line", open_holder.c[#open_holder.c].p.key == "reply" and open_holder.c[#open_holder.c - 1] == line)
+	check("an open working card ends with its reply area, after its context line and steer chips", open_holder.c[#open_holder.c].p.key == "reply" and open_holder.c[#open_holder.c - 1].p.key == "quick" and open_holder.c[#open_holder.c - 2] == line)
 	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
 	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
 	check("an agent with no window shows the line without it", plain_line ~= nil and plain_line.p.total == nil)
@@ -764,8 +764,8 @@ do
 		{ text = "Old idea", status = "abandoned" },
 	}
 	local tools = {}
-	for i = 1, 7 do
-		table.insert(tools, { name = "read", target = "file" .. i .. ".luau" })
+	for i = 1, C.LIMIT.tools + 2 do
+		table.insert(tools, { name = "read", target = "src/file" .. i .. ".luau" })
 	end
 	local open = ctx_of({ open = 105, cursor = { working = 105 }, detail = { pane = 105, cut = false, unavailable = false, pending = false, tasks = tasks, tools = tools } })
 	local open_card = card_of(app_of(open), by_pane(open.list, 105))
@@ -776,8 +776,45 @@ do
 	end
 	check("an open working card lists the whole to-do list with a mark each", table.concat(marks, "|") == "✓ Read the sheet|▸ Write the CSS|○ Check the phone|◷ Wait for review|– Old idea", table.concat(marks, "|"))
 	check("the to-do rows carry their status class", #Fake.by_class(todos, "is-completed") == 1 and #Fake.by_class(todos, "is-in_progress") == 1 and #Fake.by_class(todos, "is-blocked") == 1)
-	check("an open working card lists at most five tool calls", #Fake.by_key(Fake.by_key(open_card, "tools"), "list").c == C.LIMIT.tools)
-	check("a tool call shows its name and target", Fake.by_key(Fake.by_key(Fake.by_key(open_card, "tools"), "list"), "l1").p.text == "read file1.luau")
+	check("an open working card lists at most LIMIT.tools tool calls", #Fake.by_key(Fake.by_key(open_card, "tools"), "list").c == C.LIMIT.tools)
+	local newest = Fake.by_key(Fake.by_key(Fake.by_key(open_card, "tools"), "list"), "l1")
+	check("tool calls are newest first, a path as its last part", Fake.by_key(newest, "t").p.text == "read file" .. (C.LIMIT.tools + 2) .. ".luau", Fake.text(newest))
+	-- Phases: a closed or later phase is one line with its count; the phase
+	-- at work lists its to-dos. Tool lines: summaries, failed in red, a tap
+	-- shows the whole input.
+	local phased = {
+		{ text = "Read", status = "completed", phase = "Investigate" },
+		{ text = "Map", status = "completed", phase = "Investigate" },
+		{ text = "Change the mode", status = "in_progress", phase = "Fix" },
+		{ text = "Add a test", status = "pending", phase = "Fix" },
+		{ text = "Ship it", status = "pending", phase = "Ship" },
+	}
+	local calls = {
+		{ name = "bash", target = "cd /work/app && npm test", full = "cd /work/app && npm test 2>&1", id = "c1", failed = true },
+		{ name = "read", target = "/work/app/src/totals.ts:40-80", id = "c2" },
+	}
+	local phase_ctx = ctx_of({ open = 105, cursor = { working = 105 }, detail = { pane = 105, cut = false, unavailable = false, pending = false, tasks = phased, tools = calls, say = "Now the rounding.", subagents = { { name = "MapReader", task = "Find it", state = "done" }, { name = "Fix", state = "running", tool = { name = "edit", target = "/a/b/c.ts" } } } } })
+	local phase_card = card_of(app_of(phase_ctx), by_pane(phase_ctx.list, 105))
+	local rows: { string } = {}
+	for _, row in Fake.by_key(Fake.by_key(phase_card, "todos"), "list").c do
+		table.insert(rows, Fake.text(row))
+	end
+	check("to-dos by phase: done and later phases fold to a line, the phase at work lists its to-dos", table.concat(rows, "|") == "✓ Investigate 2/2|▾ Fix 0/2|▸ Change the mode|○ Add a test|○ Ship 0/1", table.concat(rows, "|"))
+	local list = Fake.by_key(Fake.by_key(phase_card, "tools"), "list")
+	local first, second = Fake.by_key(list, "l1"), Fake.by_key(list, "l2")
+	check("tool lines: newest first, a read as its file and range", Fake.by_key(first, "t").p.text == "read totals.ts:40-80")
+	check("tool lines: a command without its cd, failed in red, a tap shows it whole", Fake.by_key(second, "t").p.text == "npm test" and Fake.has_class(second, "is-failed") and Fake.act(second) == "tool=105:c1")
+	local shown = ctx_of({ open = 105, cursor = { working = 105 }, detail = { pane = 105, cut = false, unavailable = false, pending = false, tools = calls } })
+	shown.ui.tool_open = "105:c1"
+	local full = Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(shown), by_pane(shown.list, 105)), "tools"), "list"), "f2")
+	check("a tapped tool line shows its whole input under it", full ~= nil and full.p.text == "cd /work/app && npm test 2>&1")
+	check("the body leads with omp's words", Fake.text(Fake.by_key(phase_card, "say")) == "now Now the rounding.")
+	local subs = Fake.by_key(Fake.by_key(phase_card, "subs"), "list")
+	check("subagents: done with its task, running with its last tool", Fake.text(subs.c[1]) == "✓ MapReader Find it" and Fake.text(subs.c[2]) == "▸ Fix edit c.ts", Fake.text(subs))
+	local wrap_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
+	by_pane(wrap_ctx.list, 105).progress = { done = 18, total = 18, phase_i = 6, phase_n = 6 }
+	local wrap_main = Fake.by_key(card_of(app_of(wrap_ctx), by_pane(wrap_ctx.list, 105)), "main")
+	check("every to-do closed while it works: no full bar, it says it is wrapping up", Fake.by_key(wrap_main, "progress").p.text == "all 18 to-dos done · wrapping up" and #Fake.by_class(wrap_main, "ar-meter") == 0)
 	local interrupt = Fake.by_key(open_card, "interrupt")
 	local open_head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
 	local close = open_head.c[#open_head.c]
@@ -785,9 +822,12 @@ do
 		return n.k == "icon" and n.p.name == "x"
 	end) ~= nil and not has_act(open_card, "jump=105"))
 	check("an open working card's to-dos and tool calls sit in its tap area", Fake.act(Fake.by_key(open_card, "body")) == "card=105" and Fake.by_key(Fake.by_key(open_card, "body"), "todos") ~= nil)
-	check("an open working card has an editor and no quick replies", #Fake.all(open_card, function(n)
+	local steer_chips = Fake.by_key(open_card, "quick")
+	check("an open working card has an editor and steer chips, no quick replies", #Fake.all(open_card, function(n)
 		return n.k == "editor"
-	end) == 1 and Fake.by_key(open_card, "quick") == nil)
+	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(steer_chips.c[1]) == "quick=105:" .. (C.LIMIT.quick + 1) and Fake.find(steer_chips, function(n)
+		return n.k == "kbd"
+	end) == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
@@ -1299,7 +1339,9 @@ do
 		elseif name == "lane" then
 			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"
 		elseif name == "quick" then
-			ok = value ~= nil and string.match(value, "^%d+:[1-4]$") ~= nil
+			-- 1-4 quick replies, then the steer chips (C.chip_of).
+			local n = tonumber(string.match(value or "", "^%d+:(%d+)$"))
+			ok = n ~= nil and n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer
 		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
 			-- A working agent's delivery mode (lib/contracts.luau Mode).
 			local mode = string.match(value, "^%d+:([%a_]+)$")

@@ -472,12 +472,176 @@
 .ar-todo.is-in_progress .ar-todo-m {
 	color: var(--ar-info-t);
 }
-.ar-tool {
+/* The body's sections (user, 2026-11-05: working cards "more useful"):
+   omp's newest words, its subagents, the to-dos by phase and the tool calls,
+   newest first. */
+.ar-todos,
+.ar-tools,
+.ar-say,
+.ar-subs {
+	flex: none;
+}
+.ar-say {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.ar-say-t {
+	line-height: 1.45;
+	color: var(--ar-fg);
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	overflow: hidden;
+}
+.ar-subs {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.ar-sub-list {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.ar-sub {
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	min-width: 0;
+}
+.ar-sub-n {
+	flex: none;
+	font-weight: 600;
+}
+.ar-sub-t {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--ar-fg2);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-sub.is-running .ar-todo-m {
+	color: var(--ar-info-t);
+}
+.ar-sub.is-done .ar-sub-n,
+.ar-sub.is-done .ar-sub-t {
+	color: var(--ar-fg3);
+}
+.ar-phase {
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	min-width: 0;
+	color: var(--ar-fg3);
+}
+.ar-phase.is-work {
+	color: var(--ar-fg);
+	font-weight: 600;
+}
+.ar-phase-t {
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-phase-n {
+	flex: none;
+	font-family: var(--mono, monospace);
+	font-size: 11.5px;
+	font-weight: 400;
+	color: var(--ar-fg3);
+}
+.ar-todo.is-phased {
+	padding-left: 14px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tool {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 7px;
+	width: 100%;
+	min-width: 0;
+	height: auto;
+	min-height: 22px;
+	padding: 1px 4px;
+	margin: 0 -4px;
+	border: none;
+	border-radius: 5px;
+	background: none;
+	color: var(--ar-fg2);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+	box-sizing: content-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tool:hover {
+	background: var(--ar-card2);
+}
+.ar-tool-i {
+	display: flex;
+	flex: none;
+	width: 14px;
+	height: 14px;
+	color: var(--ar-fg3);
+}
+.ar-tool-i .sf-icon {
+	width: 14px;
+	height: 14px;
+}
+.ar-tool-t {
+	flex: 1 1 auto;
 	min-width: 0;
 	font-family: var(--mono, monospace);
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-tool-x {
+	flex: none;
+	font-size: 11px;
+	color: var(--ar-bad-t);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tool.is-failed .ar-tool-i,
+.ar-tool.is-failed .ar-tool-t {
+	color: var(--ar-bad-t);
+}
+.ar-tool.is-open .ar-tool-t {
+	color: var(--ar-fg);
+}
+.ar-tool-full {
+	margin: 0 0 4px 21px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	background: var(--ar-bg);
+	font-family: var(--mono, monospace);
+	font-size: 11.5px;
+	line-height: 1.45;
+	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+	color: var(--ar-fg);
+}
+.ar-card-progress.is-wrapping {
+	color: var(--ar-ok-t);
+}
+/* The reply field and its chips sit at the card's bottom: an open card that
+   is taller than what it holds (the phone's carousel card) leaves the room
+   above them, not under them (user, 2026-11-05: "the compose and quick
+   buttons should always be at the bottom of the card"). The context line
+   leads that group on every open card. */
+.ar-card.is-open > .sf-meter {
+	margin-top: auto;
+}
+/* A working card's steer chips: no key cap, the accent outline of a steer. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-steer {
+	border-color: rgb(from var(--ar-accent) r g b / 45%);
 }
 
 /* Quick replies and the reply area. */
@@ -1106,8 +1270,6 @@
 		padding: 9px 10px 8px;
 	}
 	.ar-card-body,
-	.ar-todos,
-	.ar-tools,
 	.ar-quicks,
 	.ar-reply,
 	.ar-undrawn,

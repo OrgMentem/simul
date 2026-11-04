@@ -87,18 +87,19 @@ end
 
 -- At most Contracts.LIMIT.todo_items tasks in list order. When the list is
 -- longer, finished tasks go first, oldest first, so the open work stays.
-local function task_list(phases: { Phase }): { { text: string, status: string } }
-	local all: { { text: string, status: string } } = {}
+local function task_list(phases: { Phase }): { C.Task }
+	local all: { C.Task } = {}
 	for _, phase in phases do
+		local name = Progress.line(phase.name, C.LIMIT.step)
 		for _, task in phase.tasks do
-			table.insert(all, { text = Progress.line(task.content, C.LIMIT.todo_text), status = task.status })
+			table.insert(all, { text = Progress.line(task.content, C.LIMIT.todo_text), status = task.status, phase = name })
 		end
 	end
 	local excess = #all - C.LIMIT.todo_items
 	if excess <= 0 then
 		return all
 	end
-	local out: { { text: string, status: string } } = {}
+	local out: { C.Task } = {}
 	for _, task in all do
 		if excess > 0 and CLOSED[task.status] then
 			excess -= 1

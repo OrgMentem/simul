@@ -209,10 +209,33 @@ one SketchyBar item.
     the same rule as the bar markers (see [The prompt cache](#the-prompt-cache)).
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step (the in-progress
-    task, else the last tool call). `progress unavailable` when a cap stopped
-    the reader.
-  - *Last tools:* an open working card lists the whole to-do list and the last
-    five tool calls.
+    task, else the last tool call as a short line). `progress unavailable`
+    when a cap stopped the reader. With every to-do closed while the turn
+    goes on, the bar goes and the line says `all 18 to-dos done · wrapping
+    up` (0.48.0).
+  - *An open working card's body* (0.48.0; user, 2026-11-05: "how can we
+    improve the cards for working agents so they're more useful"), top to
+    bottom:
+    - **now:** omp's newest words in the turn, what it wrote before its last
+      tool calls (up to four lines; gone when the turn ends).
+    - **subagents:** each `task` subagent of the turn by name, done (✓, with
+      what it was asked) once omp wrote its `<name>.md` beside the session
+      file, else running (▸) with its last tool call, read from the tail of
+      its `<name>.jsonl`.
+    - **to-dos** by phase: a phase that is done or has not begun is one line
+      with its count; the phase at work lists its to-dos.
+    - **tool calls**, newest first, the last eight: an icon by kind and a
+      short line (a command without its `cd … &&`, a file by its name and
+      range, `edit totals.ts`); a call whose result was an error is red and
+      says `failed`. A tap shows the whole input under its line.
+  - *Steer chips* (0.48.0): a working card offers chips where a finished turn
+    has quick replies (`status?`, `wrap up` and an empty slot by default); a
+    tap sends the chip's prompt as a steer. Set them under **steer chips** in
+    the settings sheet, as the quick replies.
+  - *The bottom of an open card* holds the context line, the chips and the
+    reply field: a card taller than what it holds (the phone's carousel card)
+    leaves the room above them (the user: "the compose and quick buttons should
+    always be at the bottom of the card").
   - *The context line* is the open card's alone (user, 2026-11-01: "the ctx
     window indicator between the content and response buttons of the active
     card only"): the agent's context meter, drawn the way omp draws the line
@@ -2477,6 +2500,24 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.48.0, working cards (Tern 0.9.11 sandbox, 2026-11-05): with a real omp
+18.16 (haiku) told to say a sentence, run `ls /no/such/dir`, write a
+two-phase to-do list and `sleep 40`, the open card showed its sentence under
+`now`, the phase at work with its two to-dos and the later phase as one
+line, and the tool calls newest first with `ls /no/such/dir` red and
+`failed`; the `status?` chip put the steer in omp's queue (its row pinned
+over the field, `next step`). Told to run a `task` subagent `Napper`, the
+card listed it running with its last tool (`sleep 60`). With the fixture
+at 390 x 844 and 1280 x 860 the chips and the field sat at the card's
+bottom, a tap on a failed line showed the whole command, and a steer chip
+edited in the settings sheet was stored as `steers`. The cause of the empty
+body on the user's iPhone (to-dos and tool calls missing on an open working
+card) was read from tern.log: the first read of a long transcript took more
+than a hook's 50 ms ("await exceeded 50 ms"), Tern killed the callback and
+the memory stayed empty; the host now folds a read in slices of 20 ms. Not
+checked: the iPhone, and a subagent's done row (the test turn ended as its
+subagent did, and a finished turn shows no subagents).
 
 0.47.2, the line before a tapped card (Tern 0.9.11 sandbox,
 `AGENT_RADAR_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on atlas-docs'

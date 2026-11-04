@@ -632,18 +632,20 @@ do
 
 	check("tools: none before any call", Transcript.tools(pane) == nil)
 	local entries: { any } = {}
-	for i = 1, 6 do
+	local L = C.LIMIT.tools
+	for i = 1, L + 1 do
 		table.insert(entries, call(i))
 	end
 	local facts = Transcript.parse(pane, entries, nil, 1)
 	local tools = Transcript.tools(pane)
-	check("tools: six calls keep the last five, oldest first", tools ~= nil and #tools == C.LIMIT.tools and tools[1].target == "src/f2.ts" and tools[C.LIMIT.tools].target == "src/f6.ts" and tools[1].name == "read", show(tools))
-	check("tools: the last one is facts.tool", tools ~= nil and facts.tool ~= nil and show(tools[#tools]) == show(facts.tool))
+	check("tools: one call over the limit keeps the last LIMIT, oldest first", tools ~= nil and #tools == L and tools[1].target == "src/f2.ts" and tools[L].target == "src/f" .. (L + 1) .. ".ts" and tools[1].name == "read", show(tools))
+	check("tools: the last one is facts.tool", tools ~= nil and facts.tool ~= nil and tools[#tools].name == facts.tool.name and tools[#tools].target == facts.tool.target)
+	check("tools: a call keeps its id and its whole input for the open card", tools ~= nil and tools[L].id == "k" .. (L + 1) and tools[L].full == "src/f" .. (L + 1) .. ".ts" and facts.tool.id == nil and facts.tool.full == nil, show(tools))
 
 	-- The list carries across reads.
-	local more = Transcript.parse(pane, { call(7) }, facts, 2)
+	local more = Transcript.parse(pane, { call(L + 2) }, facts, 2)
 	local after = Transcript.tools(pane)
-	check("tools: a later read appends and drops the oldest", after ~= nil and #after == C.LIMIT.tools and after[1].target == "src/f3.ts" and after[#after].target == "src/f7.ts" and more.tool ~= nil, show(after))
+	check("tools: a later read appends and drops the oldest", after ~= nil and #after == L and after[1].target == "src/f3.ts" and after[#after].target == "src/f" .. (L + 2) .. ".ts" and more.tool ~= nil, show(after))
 
 	-- A change to the returned list does not reach the memory.
 	if after ~= nil then
@@ -702,6 +704,50 @@ do
 		show(rebuilt)
 	)
 	check("gap: a prefix from before the gap is not rebuilt", rebuilt.prompt_from == nil)
+end
+
+-- The open working card: what omp said, failed calls and subagents ----------
+
+do
+	local pane = 97
+	local function msg(role: string, content: any, extra: { [string]: any }?): any
+		local m: { [string]: any } = { role = role, content = content }
+		for k, v in extra or {} do
+			m[k] = v
+		end
+		return { type = "message", message = m }
+	end
+	local entries = {
+		msg("user", "fix the totals", { attribution = "user" }),
+		msg("assistant", {
+			{ type = "text", text = "I will read the totals first." },
+			{ type = "toolCall", id = "b1", name = "bash", arguments = { command = "npm test" } },
+		}, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "b1", isError = true }),
+		msg("assistant", {
+			{ type = "toolCall", id = "t1", name = "task", arguments = { tasks = {
+				{ name = "MapReader", task = "# Target\nFind where the reader drops results\nmore" },
+				{ name = "bad name", task = "x" },
+			} } },
+		}, { stopReason = "toolUse" }),
+	}
+	Transcript.parse(pane, entries, nil, 1)
+	check("say: omp's words before its tool calls", Transcript.say(pane) == "I will read the totals first.", tostring(Transcript.say(pane)))
+	local tools = Transcript.tools(pane) or {}
+	check("a failed result marks its call", tools[1] ~= nil and tools[1].failed == true and tools[1].full == "npm test" and tools[2].failed == nil, show(tools))
+	local subs = Transcript.subagents(pane) or {}
+	check("a task call lists its named subagents, running, with the task's first line", #subs == 1 and subs[1].name == "MapReader" and subs[1].task == "Find where the reader drops results" and subs[1].state == "running", show(subs))
+	local facts = Transcript.parse(pane, { msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" }) }, Transcript.parse(pane, {}, nil, 1), 2)
+	check("a finished turn says nothing more", Transcript.say(pane) == nil and facts.turn ~= nil)
+	Transcript.parse(pane, { msg("user", "next", { attribution = "user" }) }, facts, 3)
+	check("a new prompt clears the subagents", Transcript.subagents(pane) == nil)
+	check("sub_dir: the session file without .jsonl", Transcript.sub_dir("/s/a.jsonl") == "/s/a" and Transcript.sub_dir(nil) == nil)
+	local last = Transcript.last_tool({
+		msg("assistant", { { type = "toolCall", name = "read", arguments = { path = "a.ts" } } }),
+		msg("assistant", { { type = "toolCall", name = "bash", arguments = { command = "cd /x && ls" } } }),
+		{ type = "custom" },
+	})
+	check("last_tool: the newest call in a subagent's tail", last ~= nil and last.name == "bash" and last.target == "cd /x && ls", show(last))
 end
 
 if failures > 0 then

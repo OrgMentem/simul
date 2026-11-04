@@ -36,6 +36,7 @@ local SETTINGS: C.Settings = {
 	export = true,
 	stack = false, all_windows = false,
 	quick = C.QUICK,
+	steers = C.STEERS,
 }
 
 local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx

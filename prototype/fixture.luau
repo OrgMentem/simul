@@ -1328,15 +1328,18 @@ local function spec_of(pane: number): Spec?
 	return nil
 end
 
+-- The phases the fixture's to-dos fall in, three to-dos each.
+local PHASES = { "Investigate", "Fix", "Verify", "Ship" }
+
 -- What `Transcript.tasks` gives: the whole to-do list of an agent that has
 -- progress, `total` tasks with the first `done` completed.
-function fixture.tasks(pane: number): { { text: string, status: string } }?
+function fixture.tasks(pane: number): { C.Task }?
 	local spec = spec_of(pane)
 	local progress = if spec ~= nil then spec.progress else nil
 	if not enabled or spec == nil or progress == nil then
 		return nil
 	end
-	local tasks: { { text: string, status: string } } = {}
+	local tasks: { C.Task } = {}
 	local at_limits = fixture.scenario() == "perf"
 	for i = 1, math.min(progress.total, C.LIMIT.todo_items) do
 		local text = TASKS[(i - 1) % #TASKS + 1]
@@ -1357,9 +1360,46 @@ function fixture.tasks(pane: number): { { text: string, status: string } }?
 		elseif i == progress.done + 1 and spec.state == "working" then
 			status = "in_progress"
 		end
-		table.insert(tasks, { text = text, status = status })
+		table.insert(tasks, { text = text, status = status, phase = PHASES[math.min((i - 1) // 3 + 1, #PHASES)] })
 	end
 	return tasks
+end
+
+-- What a working fixture agent said last in its turn.
+function fixture.say(pane: number): string?
+	local spec = spec_of(pane)
+	if not enabled or spec == nil or spec.state ~= "working" then
+		return nil
+	end
+	return "The keychain lookup reads the generic password by service name, so I will match the account too before the browser starts."
+end
+
+-- The fixture's tool calls of a working agent's turn: a read, a search, an
+-- edit, a failed test run and the call it is on now.
+function fixture.tools(pane: number): { C.Tool }?
+	local spec = spec_of(pane)
+	if not enabled or spec == nil or spec.state ~= "working" then
+		return nil
+	end
+	return {
+		{ name = "read", target = "/work/ledger-app/src/totals.ts", full = "/work/ledger-app/src/totals.ts:40-120" },
+		{ name = "search", target = "roundCents", full = "roundCents" },
+		{ name = "edit", target = "/work/ledger-app/src/totals.ts", full = "[src/totals.ts#3F2A]\nPUT 88.=91:\n+  return Math.round(cents)" },
+		{ name = "bash", target = "cd /work/ledger-app && npm test -- totals", full = "cd /work/ledger-app && npm test -- totals 2>&1 | tail -20", failed = true },
+		{ name = "bash", target = "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8", full = "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8; cd ~/@dev/courier-kit && sed -n 1,40p gallery.py" },
+	}
+end
+
+-- Two subagents of a working fixture agent: one done, one running.
+function fixture.subagents(pane: number): { C.Subagent }?
+	local spec = spec_of(pane)
+	if not enabled or spec == nil or spec.state ~= "working" or spec.progress == nil then
+		return nil
+	end
+	return {
+		{ name = "MapReader", task = "Find where the reader drops tool results", state = "done" },
+		{ name = "FixTotals", task = "Change the rounding mode and rerun the suite", state = "running", tool = { name = "bash", target = "npm test -- totals" } },
+	}
 end
 
 -- What `Transcript.final_text` gives: the whole final message of an agent's

@@ -185,7 +185,7 @@ local function read_progress(v: any): C.Progress?
 	if done == nil or total == nil then
 		return nil
 	end
-	local tasks: { { text: string, status: string } }? = nil
+	local tasks: { C.Task }? = nil
 	local raw_tasks = tbl(t.tasks)
 	if raw_tasks ~= nil then
 		tasks = {}

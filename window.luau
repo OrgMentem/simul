@@ -150,6 +150,7 @@ local settings: radar.Settings = radar.settings(nil)
 -- the roster block offers; kept so a change of one setting writes the others
 -- back as they were.
 local quick: { Contracts.Quick } = Contracts.read_quick(nil)
+local steers: { Contracts.Quick } = Contracts.read_steers(nil)
 local logos: { [string]: string } = Contracts.read_logos(nil)
 -- State per pane at the last poll. The first poll after a load compares with
 -- the states `since` holds (`radar.stored_states`), so a wait that began during
@@ -309,6 +310,7 @@ local function load_shared()
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
 	settings = radar.settings(if ok then value else nil)
 	quick = Contracts.read_quick(if ok and type(value) == "table" then value.quick else nil)
+	steers = Contracts.read_steers(if ok and type(value) == "table" then value.steers else nil)
 	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
 end
 
@@ -3190,22 +3192,28 @@ end
 -- block's settings sheet edits them).
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	load_shared()
-	if name == "quick" then
+	if name == "quick" or name == "steers" then
+		local n = if name == "quick" then Contracts.LIMIT.quick else Contracts.LIMIT.steer
+		local what = if name == "quick" then "quick replies" else "steer chips"
 		if type(value) ~= "table" then
-			error("the quick replies must be a list of slots", 0)
+			error("the " .. what .. " must be a list of slots", 0)
 		end
 		local slots: { Contracts.Quick } = {}
-		for i = 1, Contracts.LIMIT.quick do
+		for i = 1, n do
 			local slot = value[i]
 			if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
-				error(string.format("the quick replies must be %d slots, each a label and a prompt", Contracts.LIMIT.quick), 0)
+				error(string.format("the %s must be %d slots, each a label and a prompt", what, n), 0)
 			end
 			if (utf8.len(slot.label) or #slot.label) > Contracts.LIMIT.quick_label or (utf8.len(slot.prompt) or #slot.prompt) > Contracts.LIMIT.quick_prompt then
-				error(string.format("a quick reply holds at most %d characters of label and %d of prompt", Contracts.LIMIT.quick_label, Contracts.LIMIT.quick_prompt), 0)
+				error(string.format("a slot holds at most %d characters of label and %d of prompt", Contracts.LIMIT.quick_label, Contracts.LIMIT.quick_prompt), 0)
 			end
 			table.insert(slots, Contracts.quick_slot(slot.label, slot.prompt))
 		end
-		quick = slots
+		if name == "quick" then
+			quick = slots
+		else
+			steers = slots
+		end
 	elseif name == "logos" then
 		if type(value) ~= "table" then
 			error("the logos must be a table of project names and paths", 0)
@@ -3238,6 +3246,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		stack = settings.stack,
 		all_windows = settings.all_windows,
 		quick = quick,
+		steers = steers,
 		logos = logos,
 	})
 	refresh_segments()

@@ -99,7 +99,7 @@ function Sheets.logo_names(ctx: C.ViewCtx): { string }
 end
 
 -- The settings rows before the first logo row: the toggles and the quick replies.
-Sheets.LOGO_ROW = #Sheets.SETTINGS + C.LIMIT.quick
+Sheets.LOGO_ROW = #Sheets.SETTINGS + C.LIMIT.quick + C.LIMIT.steer
 
 local function row_for(act: string, when: string): Keys.Key?
 	for _, row in Keys do
@@ -204,7 +204,7 @@ function Sheets.parse_focus(id: string): (string?, number?, string?)
 	local row, part = string.match(id, "%.body%.row%-(%d+)%.r%.(%a+)%.editor$")
 	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
-		return if n >= 1 and n <= C.LIMIT.quick then "quick" else nil, n, part
+		return if n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer then "quick" else nil, n, part
 	elseif row ~= nil and part == "logo" then
 		return "logo", tonumber(row), nil
 	elseif string.match(id, "%.body%.path%.editor$") ~= nil then
@@ -319,9 +319,13 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}))
 	end
 	table.insert(body, U.text("ar-sheet-group", "quick replies", "g-quick"))
-	for n = 1, C.LIMIT.quick do
+	for n = 1, C.LIMIT.quick + C.LIMIT.steer do
 		local i = #Sheets.SETTINGS + n
-		local slot = ctx.settings.quick[n] or C.QUICK[n]
+		local kind, index, base = C.chip_of(n)
+		if kind == "steers" and index == 1 then
+			table.insert(body, U.text("ar-sheet-group", "steer chips", "g-steer"))
+		end
+		local slot = (if kind == "quick" then ctx.settings.quick[index] else ctx.settings.steers[index]) or base or { label = "", prompt = "" }
 		local editing = extra.field == "quick" and sheet.sel == i and extra.edit ~= nil
 		local part = extra.part or "label"
 		local edit = if editing then extra.edit else {
@@ -332,7 +336,6 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			quick_field("label", "button", edit.label, editing and part == "label", "button text"),
 			quick_field("prompt", "sends", edit.prompt, editing and part == "prompt", "the prompt it sends"),
 		}
-		local base = C.QUICK[n]
 		local marker = if editing then nil else default_marker(base ~= nil and slot.label == base.label and slot.prompt == base.prompt)
 		if marker ~= nil then
 			table.insert(right, marker)
@@ -342,8 +345,10 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
 		}, {
 			U.div("ar-set-b", {
-				U.text("ar-set-l", "quick reply " .. n),
-				U.text("ar-set-h", if editing then "empty both fields to remove the button" else "its button or ⌃" .. n .. " sends the prompt at once"),
+				U.text("ar-set-l", if kind == "quick" then "quick reply " .. n else "steer chip " .. index),
+				U.text("ar-set-h", if editing then "empty both fields to remove the button"
+					elseif kind == "quick" then "its button or ⌃" .. n .. " sends the prompt at once"
+					else "a working agent's chip sends it as a steer"),
 			}, "b"),
 			U.div("ar-set-r is-wide is-fields", right, "r"),
 		}))

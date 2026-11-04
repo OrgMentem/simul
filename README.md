@@ -46,7 +46,8 @@ one SketchyBar item.
   sound through the first of `pw-play` and `paplay` that exists. Other systems
   stay silent. It is off by default.
 - **The queue:** the agents that need you are those that wait for input, plus
-  those that finished a turn and were not prompted again. A finished agent
+  those that finished a turn and were not prompted again, plus those Tern no
+  longer draws (see **Agents Tern stops drawing**). A finished agent
   stays in the queue while you look at it and after, and through a restart on
   a newer omp; it leaves when it works again, exits or its pane closes. A
   failed command is not one of them. On the bar, the marker of an agent you
@@ -61,9 +62,10 @@ one SketchyBar item.
   | 4 | Cache already **cold**, by importance | grey |
 
   Where the cache does not decide (3 and 4), the reason on the card does, most
-  important first: a dialog or another wait for input, then `asks`, `offers`,
-  `blocked` or `failed`, a stopped loop or `unsure`, then `done` or a plain
-  finished turn. Within one of these the longest wait comes first.
+  important first: `not drawn`, a dialog or another wait for input, then
+  `asks`, `offers`, `blocked` or `failed`, a stopped loop or `unsure`, then
+  `done` or a plain finished turn. Within one of these the longest wait comes
+  first.
 
   An unknown lifetime is never red: Agent Radar does not warn about a clock it
   cannot read. Grey means there is nothing to hurry for any more. The roster's
@@ -363,20 +365,21 @@ one SketchyBar item.
 
   ### Why an agent needs you
 
-  A needs you agent is not dismissed, and either Tern reports `waiting_input`
-  or its turn finished and it does not wait on a working partner. The reason
-  sets its label, and where the cache does not decide (an unknown or a cold
-  cache) its place in the queue (see the queue order above). The first of these
-  that applies sets the label:
+  A needs you agent is not dismissed, and either Tern reports `waiting_input`,
+  or Tern no longer draws it, or its turn finished and it does not wait on a
+  working partner. The reason sets its label, and where the cache does not
+  decide (an unknown or a cold cache) its place in the queue (see the queue
+  order above). The first of these that applies sets the label:
 
   | Order | Signal | Glyph and label |
   | --- | --- | --- |
-  | 1 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | ◇ `dialog`, else ⏸ `waiting` |
-  | 2 | The turn failed (Tern's `agent_finished` result `failed`) | red ✕ `failed` |
-  | 3 | The turn ended with a handoff to a live agent | ⇄ `waiting on <partner>` (out of the queue) |
-  | 4 | The last prompt starts with `[<NAME> session]` | backs up 3 when the sender's transcript cannot be read |
-  | 5 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
-  | 6 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, ✓ `done` |
+  | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | ◌ `not drawn` (see **Agents Tern stops drawing**) |
+  | 2 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | ◇ `dialog`, else ⏸ `waiting` |
+  | 3 | The turn failed (Tern's `agent_finished` result `failed`) | red ✕ `failed` |
+  | 4 | The turn ended with a handoff to a live agent | ⇄ `waiting on <partner>` (out of the queue) |
+  | 5 | The last prompt starts with `[<NAME> session]` | backs up 4 when the sender's transcript cannot be read |
+  | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
+  | 7 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, ✓ `done` |
 
   The judge is TypeSafe `jev-latest` through `tools/judge.sh`: omp's gateway
   first, then the TypeSafe API with the key from the macOS keychain. It reads
@@ -631,6 +634,24 @@ one SketchyBar item.
   row (**bring back**) moves one into the current session as a new tab and
   focuses it. `X` or the row's right-click menu (**close the agent**) closes
   one through its Cancel-first sheet, also one that bring back cannot reach.
+- **Agents Tern stops drawing** (0.35.0; user, 2026-11-04: "can you
+  differentiate between agents that stopped drawing (prob a tern bug or
+  upgrade flake) from user closed sessions?"): Tern can lose an omp's agent
+  block while omp runs on. Its pane then looks blank, and Tern still lists the
+  agent, but with no model (and no message while its session has no turn), so
+  before 0.35.0 Agent Radar left it out (the user's TOUCH, 2026-11-03). Now a
+  pane Tern calls an `agent` stays in the list, and an omp that Tern lists with
+  no model while its pane has no surface (`cx.session:surface` answers nil)
+  for 30 s is `◌ not drawn`: it is in the queue, whatever Tern says it does.
+  Its open card says why its pane looks blank and has **restart** (`r`) where
+  the reply field would be. The restart sheet names it (`not drawn`, and `it
+  is working: its turn stops` for a working one), and the restart resumes its
+  session in its pane on the newest omp, also while it works or waits (the
+  older omp restart leaves those alone), so Tern draws it again. A session you
+  closed is never `not drawn`: quitting omp leaves no agent in Tern's list
+  (its shell is back at its prompt and Tern names no session file), and
+  closing its pane, tab or session removes the pane. Dismissed (`x`), the card
+  goes to its state's lane, and its right-click menu keeps the restart.
 - **SketchyBar item and global hotkey:** see
   [The bar item and the hotkey](#the-bar-item-and-the-hotkey). They need the
   export setting on.
@@ -700,7 +721,8 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
 | open card, both views | `X` | close the agent |
-| open card, both views | `r` | restart review |
+| open card, both views | `r` | restart review (an agent runs an older omp) |
+| open card, both views | `r` | restart it (Tern stopped drawing it: its card says `not drawn`) |
 | open card, both views | `esc` | close the card |
 | open card, both views | `⌃1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
@@ -1153,8 +1175,12 @@ found (a directory match that an inspect then names) keeps what was read.
 once. The script checks that the omp it was told about is still the pane's
 foreground program and stops it with SIGTERM (omp restores the terminal and
 exits with status 143). Under a shell, it waits until the pane is quiet for
-300 ms (`tern wait --until idle=300`), then types the new command line and
-Enter (`tern send`). The command line is what omp's own `/restart` keeps
+300 ms (`tern wait --until idle=300`), clears the shell's line with Ctrl-C
+(`tern send … keys ctrl+c`: after an omp Tern no longer draws exits, Tern's
+answers to its last frames reach the shell as typed text, and zsh read their
+`ESC _` as insert-last-word and was left in an open quote, in a sandbox on
+2026-11-04), then types the new command line and Enter (`tern send`). The
+command line is what omp's own `/restart` keeps
 (`radar.restart_argv`, ported from omp's `restartArgv` and flag tables): every
 flag with its value, without the session selectors and the first prompt, plus
 `--resume <session file>`. A bare program name (`omp`) is typed as it was, so
@@ -1464,6 +1490,28 @@ every card itself, not with Tern's `agent` widget.
   on the user's two panes by hand). A close of a parked agent does not check it
   again through the window first, so it relies on the host half's list, which
   is a few seconds old at most.
+- `not drawn` was proven in a Tern 0.9.10 sandbox with a real omp 18.16.0
+  (2026-11-04), not on the user's Tern: the cause of TOUCH's loss is not known,
+  so the test closed the omp's surface itself by writing a surface protocol
+  close (`ESC _ tsp;x;{"id":"s:1"} ESC \`) to the omp's tty. Tern then kept
+  the agent in its list with no model (and kept its last message once the
+  session had a turn), its pane's kind stayed `agent`, `cx.session:surface`
+  answered nil, and `tern capture --surfaces` still gave the kept text, so
+  that is no test. The roster marked it 34 s later, and its card's restart
+  drew it again in the same pane; quitting omp (`⌃D`) and closing its pane
+  marked nothing over 40 s. An omp started in rows mode (`PI_TUI_NATIVE=0`)
+  looks the same to Tern and shows as `not drawn` too; its restart starts it
+  without that variable, in Tern's own mode. An omp that never wrote its
+  session file (lost before its first reply) cannot restart: quit it in its
+  pane.
+- A roster shows its own window's agents only: Tern's agent list holds one
+  window's sessions, and the host half's `tern inspect` reads the first
+  window's. A Tern window that closes keeps its sessions in the daemon, under
+  its key, and their omps run on (proven in a 0.9.10 sandbox, 2026-11-04: a
+  second window's omp outlived the window; `tern ls --window 2` still listed
+  it, a new window got key 3 and an empty session, and no roster listed the
+  omp). No roster shows such an agent. On 2026-11-04 the user's daemon kept no
+  window but the first (`tern ls --window 2` to `10` found none).
 - For an agent that is not omp, a time that Agent Radar first saw after a Tern
   or plugin start is when it first saw it, not when the state began.
 - A restart keeps the flags, the directory and the shell's environment, but
@@ -1595,6 +1643,7 @@ never reads a session folder and never writes the export.
 | `calm` | agents, none needs you (all clear) |
 | `busy3`, `busy6` | 3 and 6 agents that need you |
 | `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do) and a question |
+| `undrawn` | two agents Tern no longer draws (no model, no surface): TOUCH works, SHIP has a finished turn; both are in the queue as `not drawn` and restart from their card; then busy3's agents |
 | `error` | every refresh fails: one error toast over the last good lanes |
 | `noquestion` | the head's message cannot be read |
 | `otherwindow` | a second window's summary, and the bar follows that window |
@@ -1651,6 +1700,8 @@ appear until that script runs.
 | Refresh failed (one toast, no banner) | ![Error](docs/error.png) |
 | Question unavailable | ![No question](docs/no-question.png) |
 | Another window | ![Other window](docs/other-window.png) |
+| An agent Tern no longer draws (`◌ not drawn`): its note and restart | ![Not drawn](docs/undrawn.png) |
+| Its restart sheet (a working one: its turn stops) | ![Not drawn, restart](docs/undrawn-sheet.png) |
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
 | Settings sheet (native switches) | ![Settings](docs/settings-sheet.png) |
 | Settings sheet, light | ![Settings, light](docs/settings-sheet-light.png) |
@@ -1672,6 +1723,7 @@ appear until that script runs.
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
 | Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](docs/phone-carousel.png) |
+| Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](docs/phone-undrawn.png) |
 | Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
@@ -1884,6 +1936,27 @@ opened it, a reply draft survived a switch to search and back, and the icon
 sat where C1 puts it at 390 × 844, 1280 × 860, 760 × 900, 874 × 402 and
 390 × 464. Not proven: the iPhone's own keyboard and scrolling; a plugin
 reload clears the query.
+
+0.35.0, `not drawn` (Tern 0.9.10 sandbox, 2026-11-04): with a real omp
+18.16.0 whose surface the test closed (see [Limits](#limits)), the roster
+marked it `not drawn` in the needs-you lane 34 s after the close, its card's
+restart sheet named it, and the restart ran omp again in the same pane on
+the same session, drawn (its composer and transcript back) and out of the
+queue; quitting omp and closing its pane marked nothing. Three test agents
+then ran the `undrawn` fixture: on the Mac (1280 × 860, light, 760 × 900) the
+cards read `◌ not drawn`, the open card's note and 85 × 28 px **restart** sat
+inside the card with no reply field or quick replies, the dock said `r restart
+it`, `r` and the button opened the sheet (`it is working: its turn stops` for
+TOUCH only), and a confirmed restart moved TOUCH to idle and kept SHIP's
+finished turn (`done`, its reply field back); on the phone (390 × 844) the
+button was 40 px high and clear of the fade, finger taps restarted TOUCH, and
+the carousel kept every open card at 220 px, 440 px high; in the projects
+view the lines read `not drawn` and a line opened in place had the restart;
+a dismissed TOUCH went to working with `restart it (Tern stopped drawing it)`
+in its menu; `r` on another card opened the older omp review; the baseline
+and busy6 scenarios showed no `not drawn`. On a phone on its side an open
+card is taller than the 200 px lane, as other open cards are, and the lane
+scrolls to its button. Not proven: the user's Tern and the iPhone.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

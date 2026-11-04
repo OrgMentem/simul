@@ -540,16 +540,20 @@ do
 		local seen = false
 		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new" } do
 			-- A working agent's rows and an idle one's exclude each other; only
-			-- a working agent's send waits for a mode (`choosing`).
+			-- a working agent's send waits for a mode (`choosing`). The restart
+			-- of an agent Tern no longer draws takes `r` from the restart review.
 			for _, steers in { true, false } do
-				local full = {
-					view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
-					needs = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, draft = true, past = true, older = true,
-					dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
-					search = kind == "keys",
-				}
-				if Route.holds(full, row.when) then
-					seen = true
+				for _, undrawn in { true, false } do
+					local full = {
+						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
+						needs = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
+						draft = true, past = true, older = true,
+						dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
+						search = kind == "keys",
+					}
+					if Route.holds(full, row.when) then
+						seen = true
+					end
 				end
 			end
 		end
@@ -665,6 +669,36 @@ do
 		list.agents = { { pane = 107, lane = "working", state = "idle", since = 1, omp = { outdated = true } } }
 		return #Route.restartable(list) == 1
 	end)())
+end
+
+-- An agent Tern no longer draws restarts from its card, in any live state ----------------------
+do
+	local list = table.clone(sample.list)
+	list.agents = {}
+	for _, agent in sample.list.agents do
+		local copy = table.clone(agent)
+		if copy.pane == 105 then -- working, on the newest omp
+			copy.undrawn = true
+			copy.omp = { version = "0.70.0", latest = "0.70.0", outdated = false }
+		elseif copy.pane == 102 then -- waits for input, its omp not found yet
+			copy.undrawn = true
+			copy.omp = nil
+		end
+		table.insert(list.agents, copy)
+	end
+	local one = Route.targets(list, 105)
+	check("its card's restart keeps that agent, working and on the newest omp", #one == 1 and one[1].pane == 105 and one[1].undrawn == true and one[1].identity.state == "working")
+	check("its review row says `not drawn`", one[1] ~= nil and one[1].versions == "not drawn")
+	check("an undrawn agent whose omp the window has not found cannot restart", #Route.targets(list, 102) == 0)
+	check("the whole review still lists only idle agents on an older omp", #Route.targets(list) == 1 and Route.targets(list)[1].pane == 108)
+	local r = { name = "r", text = "r" }
+	local lost = make({ list = list, lane = "working", cursor = { working = 105 } })
+	check("r on the card of an agent Tern no longer draws opens its restart", act_of(route(lost, r)) == "sheet-restart")
+	local labels: { [string]: boolean } = {}
+	for _, row in Route.rows(Route.state(lost)) do
+		labels[row.label] = true
+	end
+	check("the dock offers its restart, not the review, on that card", labels["restart it (Tern stopped drawing it)"] == true and labels["restart review"] == nil)
 end
 
 -- A start in flight is asked once (S6) ------------------------------------------------------------------

@@ -852,6 +852,30 @@ do
 	check("omp, Claude Code, Codex and Copilot are agents before Tern reports a model", radar.is_agent(nil, nil, "omp") and radar.is_agent(nil, nil, "claude") and radar.is_agent(nil, nil, "codex") and radar.is_agent(nil, nil, "copilot"))
 	check("a pane that only reports progress is not an agent", not radar.is_agent(nil, nil, "sleep") and not radar.is_agent(nil, nil, "cargo") and not radar.is_agent(nil, nil, nil))
 	check("an empty model or reply is none", not radar.is_agent("", "", "zsh"))
+	-- An omp whose surface Tern lost: no model, no message, no command, but
+	-- Tern still draws its pane's kind as `agent` (sandbox, 2026-11-04).
+	check("a pane Tern calls an agent is one with nothing else to say so", radar.is_agent(nil, nil, nil, "agent"))
+	check("a terminal pane with nothing else is not", not radar.is_agent(nil, nil, nil, "terminal") and not radar.is_agent(nil, nil, "printf", "terminal"))
+end
+
+-- undrawn: an omp listed bare (no model, no surface) counts as
+-- undrawn only after the grace; one that draws again, or leaves, is forgotten.
+do
+	local blank, out = radar.undrawn({}, { [7] = true }, 1000, 30)
+	check("a pane first seen bare is not undrawn yet", blank[7] == 1000 and out[7] == nil)
+	blank, out = radar.undrawn(blank, { [7] = true }, 1029, 30)
+	check("it is not undrawn within the grace (a fresh omp before its first frame)", blank[7] == 1000 and out[7] == nil)
+	blank, out = radar.undrawn(blank, { [7] = true, [8] = true }, 1030, 30)
+	check("bare for the whole grace: undrawn; a newly bare pane starts its own clock", out[7] == true and out[8] == nil and blank[8] == 1030)
+	blank, out = radar.undrawn(blank, { [8] = true }, 1031, 30)
+	check("a pane that draws again is forgotten", blank[7] == nil and out[7] == nil)
+	blank, out = radar.undrawn(blank, { [7] = true }, 1040, 30)
+	check("bare again later: the clock starts over", blank[7] == 1040 and out[7] == nil and blank[8] == nil)
+
+	local lost = agent(7, "working", 0, { undrawn = true })
+	check("an undrawn agent needs the user even while Tern says it works", radar.needs_you(lost))
+	check("an undrawn agent the user dismissed leaves the queue", not radar.needs_you(agent(7, "idle", 0, { undrawn = true, dismissed = true })))
+	check("an idle undrawn agent with no finished turn is queued too", radar.needs_you(agent(8, "idle", 0, { undrawn = true })))
 end
 
 local function join(list: { string }): string
@@ -956,6 +980,19 @@ do
 		and string.find(radar.restart_blocker(list[7]) or "", "session file", 1, true) ~= nil
 		and string.find(radar.restart_blocker(list[9]) or "", "parked", 1, true) ~= nil
 		and radar.restart_blocker(list[8]) == "not a local omp")
+	-- An agent Tern no longer draws restarts working or waiting too; the
+	-- older omp's bulk restart still takes idle ones only.
+	local lost_working = omp(10, "working", "18.10.4", 9, "/f")
+	lost_working.undrawn = true
+	local lost_waiting = omp(11, "waiting_input", "18.12.6", 9, "/f")
+	lost_waiting.undrawn = true
+	local lost_parked = omp(12, "parked", "18.12.6", 9, "/f")
+	lost_parked.undrawn = true
+	local lost_bare = agent(13, "working", 0, { undrawn = true })
+	check("an undrawn agent restarts while it works or waits", radar.restart_blocker(lost_working) == nil and radar.restart_blocker(lost_waiting) == nil)
+	check("an undrawn agent still needs a tab and a local omp", string.find(radar.restart_blocker(lost_parked) or "", "parked", 1, true) ~= nil and radar.restart_blocker(lost_bare) == "not a local omp")
+	local _, lost_ready = radar.restart_plan({ lost_working, list[1] })
+	check("the older omp restart leaves a working undrawn agent to its own card", panes(lost_ready) == "1", panes(lost_ready))
 	-- The FAULTS case: one blocked older omp was described as "None is idle".
 	local lone = radar.restart_wait_hint({ list[7] })
 	check("a lone blocked agent's hint names its real reason", string.find(lone, "session file", 1, true) ~= nil and string.find(lone, "None is idle", 1, true) == nil, lone)

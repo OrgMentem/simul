@@ -106,8 +106,10 @@ function U.lamp(state: string): any
 	return U.el("span", { class = "ar-lamp is-" .. state })
 end
 
--- The reason glyphs of plan 3.1.
+-- The reason glyphs of plan 3.1, and ◌ for an agent Tern no longer draws (an
+-- empty place where its block was).
 U.GLYPH = {
+	undrawn = "◌",
 	dialog = "◇",
 	waiting = "⏸",
 	failed = "✕",

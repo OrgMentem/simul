@@ -133,6 +133,14 @@ scenario busy3
 shot busy-3
 scenario busy6
 shot busy-6
+# Two agents Tern no longer draws (`not drawn`): TOUCH's card open, with its
+# note and restart where the reply field would be, then its restart sheet.
+scenario undrawn
+t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
+shot undrawn
+t key r
+shot undrawn-sheet
+t key escape
 scenario calm
 shot all-clear
 scenario empty
@@ -251,6 +259,14 @@ shot phone-dialog-options
 t key escape
 t click '.ar-lane.is-needs .ar-card:nth-child(4) .ar-card-main'
 shot phone-carousel
+# TOUCH, which Tern no longer draws, open in the carousel: its restart. The
+# new scenario's list lands a moment after the switch, so the tap waits.
+scenario undrawn
+sleep 1.5
+t key escape
+sleep 1
+t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
+shot phone-undrawn
 scenario baseline
 t click '.ar-tab.is-working'
 shot phone-working

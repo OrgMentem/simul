@@ -77,6 +77,10 @@ export type Agent = {
 	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
 	-- queue orders agents whose cache does not decide by it.
 	reason_kind: string?,
+	-- Tern lists the agent but no longer draws it: its row has no model and its
+	-- pane has no surface (`radar.undrawn`). Its pane looks
+	-- blank, so it is in the queue until a restart draws it again.
+	undrawn: boolean?,
 }
 
 -- How an omp agent runs, from `tern process` on its pane: what the host half
@@ -155,15 +159,21 @@ local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex
 
 -- Whether a block that `cx.agents:list()` reports is an agent: Tern reports a
 -- model for it, or a reply, or its program is a known agent's (`program` as
--- `radar.program` names it). Tern lists any pane that reports progress with
--- OSC 9;4 as an agent block, for example a script's tab that waits for Touch ID
--- or a build with a progress bar. Those have none of the three, and Agent Radar
--- leaves them out of everything: the queue, the bar, the keys, the roster, the
--- counts and the toasts.
-function radar.is_agent(model: string?, last_message: string?, program: string?): boolean
+-- `radar.program` names it), or Tern draws its pane as an agent block (`kind`,
+-- from `cx.session:panes()`). Older Terns listed any pane that reports
+-- progress with OSC 9;4 as an agent block, for example a script's tab that
+-- waits for Touch ID or a build with a progress bar; Tern 0.9.10 keeps such a
+-- pane a `terminal` and out of the list. Those have none of the four, and
+-- Agent Radar leaves them out of everything: the queue, the bar, the keys, the
+-- roster, the counts and the toasts. An omp whose surface Tern lost keeps its
+-- `agent` pane but loses its model, and its message too when its session has
+-- no turn yet (proven in a sandbox, 2026-11-04): the kind keeps it in the
+-- list.
+function radar.is_agent(model: string?, last_message: string?, program: string?, kind: string?): boolean
 	return (model ~= nil and model ~= "")
 		or (last_message ~= nil and last_message ~= "")
 		or (program ~= nil and AGENT_PROGRAMS[program] == true)
+		or kind == "agent"
 end
 
 -- How many agents are working, waiting for input and idle. Exited agents and
@@ -581,11 +591,13 @@ type Keyed = { agent: Agent, rank: number, deadline: number, weight: number }
 -- does (IMPORTANCE), then the longest wait.
 local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, cold = 4 }
 
--- How much a reason weighs, most important first: a question open in the pane
--- (the turn waits), a question in the message, an offer that waits for a
--- go-ahead, work that cannot go on, a stopped loop or a reason the judge was
--- unsure of, then a report. The kinds are the judge's (Contracts.JUDGE).
+-- How much a reason weighs, most important first: an agent Tern no longer
+-- draws (nothing else can be done with it before a restart) or a question open
+-- in the pane (the turn waits), a question in the message, an offer that waits
+-- for a go-ahead, work that cannot go on, a stopped loop or a reason the judge
+-- was unsure of, then a report. The kinds are the judge's (Contracts.JUDGE).
 local IMPORTANCE: { [string]: number } = {
+	undrawn = 1,
 	dialog = 1,
 	waiting = 1,
 	asks = 2,
@@ -620,14 +632,37 @@ function radar.finished(agent: Agent): boolean
 	return agent.from == "working" or agent.alert
 end
 
--- Whether an agent needs the user: it waits for input, or it finished a turn
--- and was not prompted again, and the user did not dismiss it. An agent that
--- waits on a partner that holds the turn (`waiting_on`, set by `radar.pairs`)
--- does not: the partner is the one in the queue. Looking at an agent does not
--- take it out of the queue, so the marker of the agent in front of the user
--- stays on the bar.
+-- Whether an agent needs the user: it waits for input, Tern no longer draws
+-- it (`undrawn`: only a restart brings it back), or it finished a turn and was
+-- not prompted again, and the user did not dismiss it. An agent that waits on
+-- a partner that holds the turn (`waiting_on`, set by `radar.pairs`) does not:
+-- the partner is the one in the queue. Looking at an agent does not take it
+-- out of the queue, so the marker of the agent in front of the user stays on
+-- the bar.
 function radar.needs_you(agent: Agent): boolean
-	return agent.dismissed ~= true and agent.waiting_on == nil and (agent.state == "waiting_input" or radar.finished(agent))
+	return agent.dismissed ~= true
+		and agent.waiting_on == nil
+		and (agent.state == "waiting_input" or agent.undrawn == true or radar.finished(agent))
+end
+
+-- Which listed agents Tern no longer draws. `blank` holds, by pane, when each
+-- was first seen bare (kept from poll to poll); `bare`, the panes bare now: an
+-- omp that Tern lists with no model and whose pane has no surface (Tern lost
+-- its agent block, or it draws plain rows). One that stays
+-- bare for `grace` seconds is undrawn. A pane that draws again, or that left
+-- the list, is forgotten. A fresh omp is bare for a second or two before its
+-- first frame, which `grace` leaves out.
+function radar.undrawn(blank: { [number]: number }, bare: { [number]: boolean }, now: number, grace: number): ({ [number]: number }, { [number]: boolean })
+	local kept: { [number]: number } = {}
+	local out: { [number]: boolean } = {}
+	for pane in bare do
+		local since = blank[pane] or now
+		kept[pane] = since
+		if now - since >= grace then
+			out[pane] = true
+		end
+	end
+	return kept, out
 end
 
 -- Whether a codepoint is a symbol or an icon glyph, not a letter: arrows,
@@ -1944,18 +1979,21 @@ end
 -- Why an agent cannot be restarted now, or nil when it can: only an idle omp
 -- with a session file to resume is restarted, in its shell or, when omp is the
 -- pane's own program, in a new pane in its place. A working agent would lose
--- its turn, and a waiting one its question.
+-- its turn, and a waiting one its question. An agent Tern no longer draws
+-- (`undrawn`) restarts working or waiting too: nothing else brings it back, and
+-- the restart sheet says what stops with it.
 function radar.restart_blocker(agent: Agent): string?
 	local launch = agent.launch
+	local undrawn = agent.undrawn == true
 	if launch == nil then
 		return "not a local omp"
-	elseif agent.state == "working" then
+	elseif agent.state == "working" and not undrawn then
 		return "working"
-	elseif agent.state == "waiting_input" then
+	elseif agent.state == "waiting_input" and not undrawn then
 		return "waiting for input"
 	elseif agent.state == "parked" then
 		return "it is parked: bring it back to a tab first"
-	elseif agent.state ~= "idle" then
+	elseif agent.state ~= "idle" and agent.state ~= "working" and agent.state ~= "waiting_input" then
 		return agent.state
 	elseif launch.file == nil then
 		return "Tern names no session file for it"
@@ -1964,14 +2002,15 @@ function radar.restart_blocker(agent: Agent): string?
 end
 
 -- The agents that run an older omp (`outdated`), and those of them that can be
--- restarted now, in roster order.
+-- restarted now, in roster order: idle ones only, also when Tern no longer
+-- draws one (a working or waiting one restarts from its own card).
 function radar.restart_plan(agents: { Agent }): ({ Agent }, { Agent })
 	local outdated: { Agent } = {}
 	local ready: { Agent } = {}
 	for _, agent in agents do
 		if radar.outdated(agent) then
 			table.insert(outdated, agent)
-			if radar.restart_blocker(agent) == nil then
+			if agent.state == "idle" and radar.restart_blocker(agent) == nil then
 				table.insert(ready, agent)
 			end
 		end

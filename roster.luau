@@ -2793,7 +2793,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "sheet-keys" then
 		open_sheet(roster, "keys", nil)
 	elseif act == "sheet-restart" then
-		open_sheet(roster, "restart", value)
+		-- `r` on the card of an agent Tern no longer draws restarts that agent;
+		-- elsewhere it reviews every idle agent on an older omp.
+		local pick = value
+		if pick == nil then
+			local agent = selected(roster)
+			if agent ~= nil and agent.undrawn == true then
+				pick = tostring(agent.pane)
+			end
+		end
+		open_sheet(roster, "restart", pick)
 	elseif act == "sheet-new" then
 		open_sheet(roster, "new", value)
 	elseif act == "sheet-interrupt" or act == "sheet-close" then

@@ -150,6 +150,12 @@ check("an idle agent on an older omp with a warm cache: the restart review (no p
 check("an unknown cache: the restart review too", has(agent_menu(agent(10, "idle", "idle", { omp = omp }), "agents"), "sheet-restart=10"))
 check("a cold cache: no restart review entry (the card's pill does it)", not has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("cold") }), "agents"), "sheet-restart=10"))
 check("a working agent on an older omp has no restart review (the review lists idle ones)", not has(agent_menu(agent(11, "working", "working", { omp = omp }), "agents"), "sheet-restart=11"))
+-- An agent Tern no longer draws: its queue card has the restart button, so the
+-- menu offers it only once the card left the queue (dismissed).
+local current = { version = "0.70.0", latest = "0.70.0", outdated = false }
+check("a dismissed undrawn agent's menu restarts it", has(agent_menu(agent(17, "working", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=17"))
+check("an undrawn agent in the queue has no restart entry (its card's button does it)", not has(agent_menu(agent(18, "needs", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=18"))
+check("an undrawn agent whose omp the window has not found has no restart entry", not has(agent_menu(agent(19, "working", "working", { undrawn = true }), "agents"), "sheet-restart=19"))
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
 check("no folder but a needs-you card: only copy message and close", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 sheet-close=12")
 

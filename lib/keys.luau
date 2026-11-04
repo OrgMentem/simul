@@ -19,8 +19,10 @@
 --   not exited) · can-quick (it takes a quick reply: can-send and not
 --   working) · draft (the draft has text) · choosing (a working agent's send
 --   waits for how omp takes it) · working · parked · outdated (an
---   agent runs an older omp) · past (the projects cursor is on a past
---   session's line) · older (the cursor's project card has older sessions) ·
+--   agent runs an older omp, and the selected one is not undrawn) · undrawn
+--   (Tern no longer draws the selected agent) · past (the projects cursor is
+--   on a past session's line) · older (the cursor's project card has older
+--   sessions) ·
 --   dialog (the selected card shows the options of its agent's dialog) ·
 --   dialog-go (its button sends: a multi-select question, the review) ·
 --   dialog-hidden (the question is hidden in its pane) · dialog-other (it
@@ -77,6 +79,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
 	{ scope = "cards", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },
 	{ scope = "cards", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
+	{ scope = "cards", keys = { "r" }, label = "restart it (Tern stopped drawing it)", act = "sheet-restart", when = "undrawn" },
 	{ scope = "cards", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
 	-- A dialog read from the agent's pane: the card answers it (lib/ask.luau).
 	{ scope = "cards", keys = { "⌃", "1–8" }, label = "answer with that option", when = "dialog" },

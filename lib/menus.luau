@@ -91,10 +91,12 @@ end
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
 -- is on the project header), the restart review while the card shows no
--- older omp pill (the pill shows only on a cold cache), copy the path, a
--- shell tab in its folder, copy its last message, and close the agent where
--- the card has no x (a needs-you card, a parked agent's row). Nil when only
--- the header would be left.
+-- older omp pill (the pill shows only on a cold cache), the restart of an
+-- agent Tern no longer draws once its card has left the queue (a dismissed
+-- one: the queue's card has the button), copy the path, a shell tab in its
+-- folder, copy its last message, and close the agent where the card has no x
+-- (a needs-you card, a parked agent's row). Nil when only the header would be
+-- left.
 function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "agent") } }
@@ -103,7 +105,9 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	end
 	-- The restart review lists idle agents on an older omp (Route.restartable).
 	local omp = agent.omp
-	if omp ~= nil and omp.outdated and agent.state == "idle" then
+	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
+		table.insert(out, item("sheet-restart=" .. pane, "restart it (Tern stopped drawing it)"))
+	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
 		local _, tone = Model.clock(agent.cache, now)
 		if tone ~= "cold" then
 			table.insert(out, item("sheet-restart=" .. pane, "review the restart"))

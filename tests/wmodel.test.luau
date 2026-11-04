@@ -168,6 +168,19 @@ do
 	check("a dialog carries its question", row.dialog ~= nil and row.dialog.question == "Q?")
 	local waiting = build({ mk(1, "waiting_input", NOW - 100, { result = "failed" }) }, { [1] = tf(judged) })
 	check("waiting for input beats a failed turn", reason_of(waiting, 1).kind == "waiting")
+	-- An agent Tern no longer draws: only a restart brings it back, so that
+	-- comes before its dialog, whatever Tern says it does.
+	local lost = build({
+		mk(1, "waiting_input", NOW - 100, { undrawn = true }),
+		mk(2, "working", NOW - 100, { undrawn = true }),
+		mk(3, "working", NOW - 100),
+	}, { [1] = tf({ turn_at = NOW - 100, dialog = { question = "Q?", options = {} } }) })
+	check("an undrawn agent's reason is undrawn, before its dialog", reason_of(lost, 1).kind == "undrawn" and reason_of(lost, 1).source == "signal" and find(lost, 1).undrawn == true)
+	check("a working undrawn agent is in the needs lane", find(lost, 2).lane == "needs" and reason_of(lost, 2).kind == "undrawn")
+	check("an agent Tern draws carries no undrawn mark", find(lost, 3).undrawn == nil and find(lost, 3).lane == "working")
+	local drawn_key = WModel.key(build({ mk(2, "working", NOW - 100, { dismissed = true }) }))
+	local lost_key = WModel.key(build({ mk(2, "working", NOW - 100, { dismissed = true, undrawn = true }) }))
+	check("the mark alone changes the list's key, also out of the queue", drawn_key ~= lost_key)
 
 	local crossed = {
 		finished(1, NOW - 9000, { handoff = { to = 2, at = NOW - 4000 }, result = "failed" }),

@@ -422,28 +422,45 @@ local function title_of(list: C.List?, sheet: C.Sheet): string
 	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "this agent")
 end
 
--- Why the agent a card's older omp pill named is not in its restart review
--- (the review keeps the targets of the moment it opened).
+-- Why the agent a card's older omp pill (or its restart, for an agent Tern no
+-- longer draws) named is not in its restart review (the review keeps the
+-- targets of the moment it opened).
 local function not_now(agent: C.Agent?): string
 	if agent == nil then
 		return "that agent is gone"
+	elseif agent.state == "parked" then
+		return "it is parked: bring it back first"
+	elseif agent.state == "exited" then
+		return "it has exited"
+	elseif agent.undrawn == true and agent.omp == nil then
+		return "Agent Radar has not found its omp process: quit it in its pane and start it again"
 	elseif agent.omp == nil or not agent.omp.outdated then
 		return "it runs the newest omp"
 	elseif agent.state == "working" then
 		return "it is working: it can restart once it is idle"
 	elseif agent.state == "waiting_input" then
 		return "it waits for an answer: it can restart once it is idle"
-	elseif agent.state == "parked" then
-		return "it is parked: bring it back first"
-	elseif agent.state == "exited" then
-		return "it has exited"
 	end
 	return "it can restart once it is idle"
 end
 
+-- What stops with a target Tern no longer draws, which restarts in any live
+-- state: nil for an idle one.
+local function stops_with(target: Route.Target): string?
+	if target.undrawn ~= true then
+		return nil
+	elseif target.identity.state == "working" then
+		return "it is working: its turn stops"
+	elseif target.identity.state == "waiting_input" then
+		return "it waits for an answer: its question closes"
+	end
+	return nil
+end
+
 -- The restart review: every idle agent on an older omp (`r`, the fleet lane's
--- older omp card), the one agent whose older omp pill was tapped, or a
--- project card's agents with a cold cache (its header pill, `extra.project`).
+-- older omp card), the one agent whose older omp pill was tapped, the one Tern
+-- no longer draws (its card's restart), or a project card's agents with a
+-- cold cache (its header pill, `extra.project`).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local targets = extra.targets or {}
@@ -464,12 +481,19 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	elseif #targets == 0 then
 		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
 	end
+	local undrawn = false
 	for i, target in targets do
+		undrawn = undrawn or target.undrawn == true
 		table.insert(body, U.div("ar-sheet-agent", {
-			U.lamp("idle"), -- restart targets are idle agents (Route.targets)
+			-- An older omp's targets are idle; one Tern no longer draws may work or wait.
+			U.lamp(if target.undrawn == true then target.identity.state else "idle"),
 			U.text("ar-sheet-agent-t", target.title),
 			U.text("ar-faint", target.versions),
 		}, "row-" .. i))
+		local stops = stops_with(target)
+		if stops ~= nil then
+			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))
+		end
 	end
 	local project = extra.project
 	local where = if project == nil then "" elseif project == "" then " in unknown project" else " in " .. project
@@ -477,8 +501,9 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		then (if #targets > 0 then "restart this agent?" else "restart this agent")
 		elseif #targets == 0 then (if project ~= nil then "restart agents" .. where else "restart idle agents")
 		else string.format("restart %d idle agent%s%s?", #targets, if #targets == 1 then "" else "s", where)
-	local note = if one
-		then "it resumes its session in its pane, on the newest omp"
+	local note = if one and undrawn
+		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
+		elseif one then "it resumes its session in its pane, on the newest omp"
 		else "each agent resumes its session in its pane; working and waiting agents stay unchanged"
 	return sheet_node("restart", {
 		head("app-omp", title, note),

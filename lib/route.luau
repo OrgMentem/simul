@@ -34,7 +34,9 @@ export type Form = { path: any, prompt: any }
 --   targets   the restart review's frozen targets
 --   pending   the id of the start action in flight (the sheet stays open)
 --   error     why the last start failed (the fields stay)
-export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string }
+-- A restart target. `undrawn`: Tern no longer draws it, and it restarts in any
+-- live state (its sheet says what stops with it).
+export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, undrawn: boolean? }
 export type Extra = {
 	field: string?,
 	edit: any?,
@@ -70,6 +72,7 @@ export type State = {
 	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
 	parked: boolean,
 	outdated: boolean, -- some agent runs an older omp
+	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
 	past: boolean, -- the projects cursor is on a past session's line
 	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
@@ -179,34 +182,60 @@ function Route.restartable(list: C.List?): { C.Agent }
 	return out
 end
 
+-- Whether an agent that Tern no longer draws can restart from its card: it is
+-- a local omp (the window knows its omp) that is idle, works or waits.
+local function undrawn_restart(agent: C.Agent): boolean
+	return agent.undrawn == true
+		and agent.omp ~= nil
+		and (agent.state == "idle" or agent.state == "working" or agent.state == "waiting_input")
+end
+
+local function target_of(agent: C.Agent): Target
+	return {
+		pane = agent.pane,
+		identity = Route.identity(agent),
+		title = agent.title,
+		project = agent.project,
+		versions = Route.versions(agent),
+		undrawn = if agent.undrawn == true then true else nil,
+	}
+end
+
 -- The restart review's targets, frozen when the sheet opens: the sheet shows
 -- exactly these and a confirm sends exactly these. A pane (a card's older omp
--- pill) keeps that agent alone. A project (a project card's pill) keeps its
--- agents whose cache is cold at `now`, the ones its pill counts: a restart
--- then loses no warm cache.
+-- pill, or the restart of a card Tern no longer draws) keeps that agent alone.
+-- A project (a project card's pill) keeps its agents whose cache is cold at
+-- `now`, the ones its pill counts: a restart then loses no warm cache.
 function Route.targets(list: C.List?, pane: number?, project: string?, now: number?): { Target }
 	local out: { Target } = {}
+	if pane ~= nil and project == nil and list ~= nil then
+		for _, agent in list.agents do
+			if agent.pane == pane and undrawn_restart(agent) then
+				table.insert(out, target_of(agent))
+				return out
+			end
+		end
+	end
 	for _, agent in Route.restartable(list) do
 		local keep = if project ~= nil
 			then agent.project == project and select(2, Model.clock(agent.cache, now or os.time())) == "cold"
 			else pane == nil or agent.pane == pane
 		if keep then
-			table.insert(out, {
-				pane = agent.pane,
-				identity = Route.identity(agent),
-				title = agent.title,
-				project = agent.project,
-				versions = Route.versions(agent),
-			})
+			table.insert(out, target_of(agent))
 		end
 	end
 	return out
 end
 
--- An agent's omp versions as the restart review shows them.
+-- An agent's omp versions as the restart review shows them; for one Tern no
+-- longer draws, that first.
 function Route.versions(agent: C.Agent): string
 	local omp = agent.omp
-	return if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp"
+	local versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "older omp"
+	if agent.undrawn == true then
+		return if omp ~= nil and omp.outdated then "not drawn · " .. versions else "not drawn"
+	end
+	return versions
 end
 
 local function blank(text: string): boolean
@@ -266,6 +295,7 @@ function Route.state(ctx: C.ViewCtx): State
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
+		undrawn = verbs ~= nil and undrawn_restart(verbs),
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping,
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
@@ -309,7 +339,10 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "parked" then
 		return state.parked
 	elseif when == "outdated" then
-		return state.outdated
+		-- On the card of an agent Tern no longer draws, `r` restarts that agent.
+		return state.outdated and not state.undrawn
+	elseif when == "undrawn" then
+		return state.undrawn
 	elseif when == "past" then
 		return state.past
 	elseif when == "older" then

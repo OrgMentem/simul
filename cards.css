@@ -589,10 +589,30 @@
 	color: var(--ar-fg2);
 }
 
+/* The open card of an agent Tern no longer draws: why its pane looks blank,
+   then its restart, where the reply area would be. */
+.ar-undrawn {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	min-width: 0;
+	padding: 0 12px 10px;
+}
+
 .ar-card .ar-btn .kbds {
 	color: var(--ar-fg3);
 }
+/* A cap on a primary button takes the button's white text, and its own ring
+   and fill in that white: Tern's cap fill is made for a plain surface and
+   faded into the accent fill of a light theme (0.35.0, the restart of a card
+   Tern no longer draws). */
 .ar-card .ar-btn.is-primary .kbds {
+	color: inherit;
+}
+.ar-card .ar-btn.is-primary .kbd {
+	border-color: rgb(from var(--ar-primary-fg) r g b / 45%);
+	background: rgb(from var(--ar-primary-fg) r g b / 16%);
 	color: inherit;
 }
 
@@ -807,6 +827,7 @@
 	.ar-tools,
 	.ar-quicks,
 	.ar-reply,
+	.ar-undrawn,
 	.ar-ask-head,
 	.ar-ask {
 		padding-left: 10px;
@@ -964,6 +985,7 @@
 		border-radius: 8px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-undrawn .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-care .ar-btn {
 		min-height: 40px;
 		padding: 0 16px;
@@ -1063,6 +1085,7 @@
 		border-radius: 8px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-undrawn .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-care .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;

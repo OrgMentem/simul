@@ -879,6 +879,38 @@ do
 	check("the full form of the same card is open", Fake.has_class(full, "is-open"))
 end
 
+-- An agent Tern no longer draws (its pane looks blank): its needs-you card says
+-- `not drawn`, and the open card offers the restart where the reply area would
+-- be, also when Tern says it waits for input.
+do
+	local function lost(over)
+		local ctx = ctx_of(over)
+		for _, pane in { 101, 102 } do
+			local agent = by_pane(ctx.list, pane)
+			agent.undrawn = true
+			agent.reason = { kind = "undrawn", source = "signal" }
+			agent.omp = { version = "0.70.0", latest = "0.70.0", outdated = false }
+		end
+		return ctx
+	end
+	local closed = lost()
+	local closed_card = card_of(app_of(closed), by_pane(closed.list, 101))
+	local chip = Fake.by_class(closed_card, "ar-reason")[1]
+	check("an undrawn card's reason reads `◌ not drawn`", chip ~= nil and string.find(text_of(chip), "◌", 1, true) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
+	check("a closed undrawn card has no restart yet", Fake.by_key(closed_card, "undrawn") == nil)
+	local open = lost({ open = 101 })
+	local root = app_of(open)
+	local card = card_of(root, by_pane(open.list, 101))
+	local area = Fake.by_key(card, "undrawn")
+	local restart = if area ~= nil then Fake.by_key(area, "restart") else nil
+	check("the open undrawn card says why its pane looks blank", area ~= nil and string.find(text_of(area), "Tern stopped drawing this agent", 1, true) ~= nil)
+	check("its restart opens the restart sheet for that agent", restart ~= nil and Fake.act(restart) == "sheet-restart=101")
+	check("it has no reply field and no quick replies", Fake.path(root, C.path_editor("needs", 101)) == nil and Fake.by_key(card, "reply") == nil and Fake.by_key(card, "quick") == nil)
+	local waiting = lost({ open = 102 })
+	local waiting_card = card_of(app_of(waiting), by_pane(waiting.list, 102))
+	check("an undrawn card that waits never says `answer in its pane`", string.find(text_of(waiting_card), "answer in its pane", 1, true) == nil and Fake.by_key(waiting_card, "undrawn") ~= nil)
+end
+
 -- Every card's main area is its header (head=<pane>: a tap on the open one
 -- closes it); a parked or exited agent's row has no open form and keeps
 -- card=<pane> (a tap on the open one jumps).

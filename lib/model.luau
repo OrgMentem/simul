@@ -57,7 +57,7 @@ end
 local LANES: { [string]: boolean } = { needs = true, working = true, idle = true, fleet = true }
 local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
 local KINDS: { [string]: boolean } = {
-	dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
+	undrawn = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
 	done = true, unsure = true, finished = true, loop_stopped = true,
 }
 local SOURCES: { [string]: boolean } = { signal = true, judge = true, rules = true }
@@ -284,6 +284,7 @@ local function read_agent(v: any): C.Agent?
 		dismissed = bool(t.dismissed) == true,
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
+		undrawn = if bool(t.undrawn) == true then true else nil,
 	}
 end
 
@@ -815,6 +816,7 @@ end
 -- Cards ---------------------------------------------------------------------------
 
 local LABELS: { [string]: string } = {
+	undrawn = "not drawn",
 	dialog = "dialog",
 	waiting = "waiting",
 	failed = "failed",
@@ -828,11 +830,11 @@ local LABELS: { [string]: string } = {
 }
 
 -- The card's reason text: "asks", "offers", "blocked", "done", "unsure",
--- "dialog", "waiting", "failed", "finished", "loop stopped", and for a loop
--- member that waits on its partner "waiting on <title>". Open to-dos follow
--- the label: "asks · 4 of 6 to-dos open" when the progress is known, else
--- "asks · 2 to-dos open". Nil for an agent with neither a reason nor a loop to
--- wait in.
+-- "dialog", "waiting", "failed", "finished", "loop stopped", "not drawn", and
+-- for a loop member that waits on its partner "waiting on <title>". Open
+-- to-dos follow the label: "asks · 4 of 6 to-dos open" when the progress is
+-- known, else "asks · 2 to-dos open". Nil for an agent with neither a reason
+-- nor a loop to wait in.
 function Model.reason_label(agent: C.Agent): string?
 	local loop = agent.loop
 	if agent.lane == "working" and loop ~= nil and not loop.holds then
@@ -861,8 +863,12 @@ end
 -- agent has no pane to take it, and one that waits for input has a dialog
 -- open (its card answers that: Model.answer_field). An idle loop member sits
 -- in the working lane, waits on its partner and has no editor: its card
--- offers jump.
+-- offers jump. One that Tern no longer draws takes no text (Tern sends a
+-- reply through the surface it lost): its card offers a restart.
 function Model.can_send(agent: C.Agent): boolean
+	if agent.undrawn == true then
+		return false
+	end
 	return agent.state == "working" or (agent.state == "idle" and agent.lane ~= "working")
 end
 

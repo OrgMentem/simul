@@ -117,6 +117,11 @@ local RESTART_TIMEOUT_MS = 40000
 -- reading them, in milliseconds. Tern disables a hook that runs over 50 ms.
 local CONTEXT_EVERY_MS = 3000
 local CONTEXT_BUDGET_MS = 8
+-- How long an omp may be listed with no model and no surface before it counts
+-- as undrawn (`radar.undrawn`), in seconds. A fresh omp draws
+-- its first frame within a second or two; a Tern window that opens again
+-- lists some agents only from its second poll (0.33.1).
+local UNDRAWN_GRACE_S = 30
 -- The sound of a notice: macOS's Glass; on Linux the freedesktop theme's
 -- message sound, through the first of pw-play and paplay that exists.
 local SOUND_MACOS = "/System/Library/Sounds/Glass.aiff"
@@ -173,7 +178,12 @@ local history_sent = tern.json.encode({ recent = recent, back = back or tern.jso
 local projects: { [string]: string } = {}
 -- omp's context and composer per pane and when `tern.now()` they were read;
 -- each is nil for a pane that reports none, which is asked again like any other.
-local contexts: { [number]: { context: radar.Context?, composer: radar.Composer?, at: number } } = {}
+-- `drawn` is whether the pane had a surface at that read (nil when the read
+-- failed).
+local contexts: { [number]: { context: radar.Context?, composer: radar.Composer?, drawn: boolean?, at: number } } = {}
+-- When each listed omp was first seen bare (no model, no surface), by pane
+-- (`radar.undrawn`).
+local blank: { [number]: number } = {}
 -- This window's name in a claim. Windows that run at the same moment still
 -- differ in the milliseconds since they started and in the random part.
 local OWNER = string.format("%x.%x.%x", os.time(), math.floor(tern.now() * 1000), math.random(0, 0xffffff))
@@ -543,7 +553,9 @@ end
 -- composer sits in its dock region; the nodes are found by their roles, so a
 -- pane without omp's composer reads nothing and the row shows no meter. The
 -- composer gives omp's guess at your next message (`radar.prediction`), which
--- the card puts in its reply field.
+-- the card puts in its reply field. The same read says whether the pane has a
+-- surface at all (`drawn`): Tern answers nil for a pane it draws no surface
+-- for (proven in a sandbox, 2026-11-04).
 local function refresh_contexts(cx: WindowCx, list: { Agent })
 	local started = tern.now()
 	local live: { [number]: boolean } = {}
@@ -558,6 +570,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent })
 				held = {
 					context = if ok then radar.context(tree) else nil,
 					composer = if ok then radar.composer(tree) else nil,
+					drawn = if ok then type(tree) == "table" else nil,
 					at = started,
 				}
 				contexts[agent.pane] = held
@@ -573,19 +586,86 @@ local function refresh_contexts(cx: WindowCx, list: { Agent })
 	end
 end
 
+-- Marks the listed omps that Tern no longer draws (`radar.undrawn`): a local
+-- one in a tab that Tern lists with no model, and whose last surface read
+-- found none, for UNDRAWN_GRACE_S. Tern may still give its last message (read
+-- from the session, proven in a sandbox 2026-11-04), so that does not count.
+-- Its card is then in the queue with a restart. A pane Tern draws again is
+-- forgotten.
+local function mark_undrawn(list: { Agent }, locals: { [number]: boolean }?, now: number)
+	local bare: { [number]: boolean } = {}
+	for _, agent in list do
+		local held = contexts[agent.pane]
+		if
+			agent.program == "omp"
+			and agent.state ~= "exited"
+			and agent.state ~= "parked"
+			and agent.parked ~= true
+			and agent.model == nil
+			and (locals == nil or locals[agent.pane] == true)
+			and held ~= nil
+			and held.drawn == false
+		then
+			bare[agent.pane] = true
+		end
+	end
+	local kept, undrawn = radar.undrawn(blank, bare, now, UNDRAWN_GRACE_S)
+	blank = kept
+	for _, agent in list do
+		agent.undrawn = if undrawn[agent.pane] then true else nil
+	end
+end
+
 -- Polling
+
+-- This window's panes by id (`cx.session:panes()`): each one's kind, program
+-- and running command line. Empty when the read fails.
+local function pane_infos(cx: WindowCx): { [number]: PaneInfo }
+	local out: { [number]: PaneInfo } = {}
+	local ok, panes = pcall(function()
+		return cx.session:panes()
+	end)
+	if ok and type(panes) == "table" then
+		for _, info in panes do
+			if type(info) == "table" and type(info.pane) == "number" then
+				out[info.pane] = info
+			end
+		end
+	end
+	return out
+end
 
 -- The rows of `cx.agents:list()` that are agents (see `radar.is_agent`): a pane
 -- that only reports progress is left out here, before anything else sees it.
-local function agent_rows(cx: WindowCx): { AgentBlock }
+-- `infos` (`pane_infos`) gives each pane's kind.
+local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
 	for _, item in cx.agents:list() do
 		local program = radar.program(str(item.command) or str((item :: any).program))
-		if radar.is_agent(str(item.model), str(item.last_message), program) then
+		local info = infos[item.pane]
+		local kind = if info ~= nil then str(info.kind) else nil
+		if radar.is_agent(str(item.model), str(item.last_message), program, kind) then
 			table.insert(out, item)
 		end
 	end
 	return out
+end
+
+-- The program of an agent row that names none (an omp whose surface Tern lost
+-- reports no command): what its pane runs, from the command line its shell
+-- started (`running`), else the pane's program. Nil when neither says.
+local function pane_program(info: PaneInfo?): string?
+	if info == nil then
+		return nil
+	end
+	local running = info.running
+	if type(running) == "table" and type(running.line) == "string" then
+		local program = radar.program(running.line)
+		if program ~= nil then
+			return program
+		end
+	end
+	return radar.program(str(info.program))
 end
 
 -- The agent behind one `cx.agents:list()` row. `since` is when it entered its
@@ -1193,7 +1273,8 @@ local function poll(cx: WindowCx)
 
 	phase_start()
 	load_shared()
-	local rows = agent_rows(cx)
+	local infos = pane_infos(cx)
+	local rows = agent_rows(cx, infos)
 	listed = #rows
 	phase_end()
 	local now = os.time()
@@ -1227,6 +1308,11 @@ local function poll(cx: WindowCx)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
+		-- A row with no command (an omp whose surface Tern lost) takes its
+		-- pane's program.
+		if agent.program == nil then
+			agent.program = pane_program(infos[item.pane])
+		end
 		agent.dismissed = entry.dismissed
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -1245,6 +1331,7 @@ local function poll(cx: WindowCx)
 	radar.sort(list)
 	phase_end()
 	refresh_contexts(cx, list)
+	mark_undrawn(list, locals, now)
 	phase_end()
 	attach_cache(list, locals)
 	attach_versions(list, locals)
@@ -1829,9 +1916,13 @@ local CLOSE_TIMEOUT_MS = 10000
 -- One restart, in the pane's shell. Arguments: the Tern CLI, the id
 -- of the pane, omp's pid, its session file and the line to type. It checks that
 -- omp is still the pane's foreground program, stops it with SIGTERM (omp
--- restores the terminal and exits), lets the pane go quiet, then types the line
--- and Enter. omp has exited by then, so the shell reads what is typed even
--- before it draws its prompt. A failure prints its reason on stderr.
+-- restores the terminal and exits), lets the pane go quiet, clears the
+-- shell's line with Ctrl-C, then types the line and Enter. The Ctrl-C is for an
+-- omp Tern no longer draws: Tern's answers to its last frames ("unknown
+-- surface") reach the shell as typed text once omp exits, and zsh reads
+-- their ESC _ as insert-last-word, which left a broken line with an open quote
+-- (sandbox, 2026-11-04). At an empty prompt it only draws a new one. A failure
+-- prints its reason on stderr.
 local RESTART_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; pane=$2; pid=$3; file=$4; line=$5
@@ -1849,6 +1940,8 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.1
 done
 "$cli" wait "$pane" --until idle=300 --timeout 5 >/dev/null 2>&1 || true
+"$cli" send "$pane" keys ctrl+c >/dev/null 2>&1 || { echo "cannot clear the shell's line" >&2; exit 8; }
+"$cli" wait "$pane" --until idle=200 --timeout 3 >/dev/null 2>&1 || true
 "$cli" send "$pane" text "$line" >/dev/null 2>&1 || { echo "cannot type into the pane" >&2; exit 6; }
 "$cli" send "$pane" keys enter >/dev/null 2>&1 || { echo "cannot press Enter in the pane" >&2; exit 7; }
 ]==]
@@ -2239,7 +2332,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if not (settings.toast_finished or settings.sound) then
 		return
 	end
-	for _, item in agent_rows(cx) do
+	for _, item in agent_rows(cx, pane_infos(cx)) do
 		if item.pane == ev.pane then
 			-- The turn ended now, unless a poll already saw the pane idle.
 			local began = radar.began(load_since(), ev.pane, "idle", os.time())
@@ -2611,7 +2704,8 @@ end
 -- identity the block saw). The list may be a second old, so one more poll runs
 -- first; then each target is read fresh and left out when its state, directory
 -- or session changed, or when it can no longer restart
--- (`radar.restart_blocker`) or runs the newest omp already.
+-- (`radar.restart_blocker`) or runs the newest omp already. An agent Tern no
+-- longer draws restarts on any omp: the restart is what draws it again.
 local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } })
 	safe_poll(cx)
 	if last_error ~= nil then
@@ -2636,7 +2730,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 			reason = "the agent is gone"
 		else
 			reason = radar.restart_blocker(agent)
-			if reason == nil and not radar.outdated(agent) then
+			if reason == nil and not radar.outdated(agent) and agent.undrawn ~= true then
 				reason = "it runs the newest omp"
 			end
 		end

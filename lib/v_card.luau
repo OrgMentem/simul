@@ -285,7 +285,8 @@ end
 -- and leaves the others inert until the list shows the next question or step.
 -- The options sit under the header, out of the card's tap area. A dialog known
 -- only from the transcript stays text: the question, its options and `answer in
--- its pane`.
+-- its pane` (not for an agent Tern no longer draws: its pane looks blank, and
+-- its card offers the restart instead).
 
 local function dialog_nodes(agent: C.Agent): { any }
 	local out: { any } = {}
@@ -297,7 +298,9 @@ local function dialog_nodes(agent: C.Agent): { any }
 	if dialog ~= nil and #dialog.options > 0 then
 		table.insert(out, U.text("ar-card-opts", "options: " .. table.concat(dialog.options, " · "), "options"))
 	end
-	table.insert(out, U.text("ar-card-note", "answer in its pane", "answer"))
+	if agent.undrawn ~= true then
+		table.insert(out, U.text("ar-card-note", "answer in its pane", "answer"))
+	end
 	return out
 end
 
@@ -470,9 +473,11 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 end
 
 -- The whole message of the open card, from the detail the block read for it.
--- With no detail yet the list's own text (at most LIMIT.text) stands in.
+-- With no detail yet the list's own text (at most LIMIT.text) stands in. An
+-- agent Tern no longer draws has a blank pane: the notes never send you there.
 local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
+	local blank = agent.undrawn == true
 	if detail == nil or detail.pane ~= agent.pane then
 		if agent.text ~= nil and agent.text ~= "" then
 			return { U.text("ar-card-text", agent.text, "text") }
@@ -482,11 +487,11 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	if detail.text ~= nil then
 		local out: { any } = { U.md(detail.text, "text") }
 		if detail.cut then
-			table.insert(out, U.text("ar-card-note", "the rest is in the pane", "cut"))
+			table.insert(out, U.text("ar-card-note", if blank then "the rest shows in its pane after a restart" else "the rest is in the pane", "cut"))
 		end
 		return out
 	elseif detail.unavailable then
-		return { U.text("ar-card-note", "question unavailable · open the pane", "text") }
+		return if blank then {} else { U.text("ar-card-note", "question unavailable · open the pane", "text") }
 	elseif detail.pending then
 		return { U.text("ar-card-note", "loading the question…", "text") }
 	end
@@ -697,8 +702,24 @@ end
 
 -- Actions --------------------------------------------------------------------------
 
--- The quick replies and editor of an open card that takes a normal reply.
+-- The open card of an agent Tern no longer draws (user, 2026-11-04: "can you
+-- differentiate between agents that stopped drawing … from user closed
+-- sessions?"): why its pane looks blank, and the restart that draws it again.
+-- The restart sheet says what stops with it.
+local function undrawn_area(agent: C.Agent): any
+	return U.div("ar-undrawn", {
+		U.text("ar-card-note", "Tern stopped drawing this agent, so its pane looks blank. A restart resumes its session in its pane.", "why"),
+		U.button("restart", "restart", "sheet-restart=" .. agent.pane, { class = "is-primary", caps = Card.key("sheet-restart", "cards") }),
+	}, "undrawn")
+end
+
+-- The quick replies and editor of an open card that takes a normal reply; the
+-- restart of one that Tern no longer draws.
 local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
+	if agent.undrawn == true then
+		table.insert(out, undrawn_area(agent))
+		return
+	end
 	if Model.answer_field(ctx.ui, agent) then
 		-- live_nodes owns the persistent editor for the dialog's tapped field.
 		return
@@ -774,7 +795,13 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		end
 		if open then
 			body = open_text(ctx, agent)
-			if agent.state == "waiting_input" then
+			-- An agent Tern no longer draws may be mid-turn, with no final
+			-- message to read: Tern's last message stands in, so its open card
+			-- is not blank (its current to-do is in the header already).
+			if #body == 0 and agent.undrawn == true and said ~= nil then
+				table.insert(body, U.text("ar-card-text", said, "text"))
+			end
+			if agent.state == "waiting_input" and agent.undrawn ~= true then
 				table.insert(body, U.text("ar-card-note", "answer in its pane", "answer"))
 			end
 		elseif need == nil and said ~= nil then

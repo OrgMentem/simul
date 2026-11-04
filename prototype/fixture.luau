@@ -42,6 +42,7 @@ fixture.SCENARIOS = {
 	"busy3",
 	"busy6",
 	"stale",
+	"undrawn",
 	"error",
 	"noquestion",
 	"otherwindow",
@@ -499,6 +500,10 @@ type Spec = {
 	handoffs_ago: { number }?,
 	prompt_from: string?,
 	prediction: string?, -- omp's guess at the next message (its composer's ghost text)
+	-- Tern lists it but no longer draws it: no model, no context meter, no
+	-- guess at the next message (until a restart draws it again). Tern still
+	-- gives its last message, read from the session.
+	undrawn: boolean?,
 }
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
@@ -683,6 +688,32 @@ local function stale(): { Spec }
 	return specs
 end
 
+-- Two agents Tern no longer draws (the user's TOUCH, 2026-11-03): one that works,
+-- as TOUCH did, and an idle one with a finished turn. Tern lists both with no
+-- model and no message; the transcript still has their text. Then busy3's
+-- needs-you agents and the filler.
+local function undrawn(): { Spec }
+	local specs: { Spec } = {
+		{
+			pane = 9221, state = "working", title = "\u{f0237} TOUCH: Orchestrate the pixel-forge spikes", project = "courier-kit", age = 2400,
+			model = "Opus 5.5", session = 5, version = OLD, context = 0.54, undrawn = true,
+			text = "S7 needs one approval: review the draft request in the sample app, then I can continue the draft.",
+			progress = { phase = "spikes", phase_i = 1, phase_n = 3, done = 4, total = 9, current = "Wait for the draft review" },
+		},
+		{
+			pane = 9222, state = "idle", title = "\u{f0453} SHIP: Publish the release", project = "papyrus", age = 900,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, undrawn = true,
+			text = "The release is tagged and the notes are published.", context = 0.31,
+			cache = { age = 900, ttl = 3600 },
+			reason = { kind = "done", source = "judge", confidence = 0.9 },
+		},
+	}
+	for _, spec in busy3() do
+		table.insert(specs, spec)
+	end
+	return specs
+end
+
 -- Six needs-you agents with six reasons, the four cache tones, seen and unseen
 -- ones. The loop-stopped agent's partner is idle and dismissed, so only one of
 -- the pair is in the queue.
@@ -851,6 +882,8 @@ local function specs_of(name: string): { Spec }
 		built = busy6()
 	elseif name == "stale" then
 		built = stale()
+	elseif name == "undrawn" then
+		built = undrawn()
 	elseif name == "perf" then
 		built = perf()
 	else
@@ -1002,13 +1035,16 @@ local function agent_of(view: View, t0: number): radar.Agent
 		end
 	end
 	local alert = spec.alert == true and same and view.from == spec.from
+	-- Tern lists an agent it no longer draws with no model, no context meter and
+	-- no guess at the next message; a restart draws it again.
+	local lost = spec.undrawn == true and not view.restarted
 	return {
 		pane = spec.pane,
 		state = view.state,
 		name = spec.title,
 		project = spec.project,
 		cwd = cwd,
-		model = spec.model,
+		model = if lost then nil else spec.model,
 		session = view.session,
 		since = view.since,
 		from = view.from,
@@ -1020,9 +1056,9 @@ local function agent_of(view: View, t0: number): radar.Agent
 		focused = false,
 		alert = alert,
 		-- omp writes the window as "1M" for a 1M-token model and "200k" for one of 200k.
-		context = if spec.context ~= nil then { value = spec.context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
+		context = if spec.context ~= nil and not lost then { value = spec.context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
 		-- omp offers no guess while it works.
-		prediction = if view.state == "idle" then spec.prediction else nil,
+		prediction = if view.state == "idle" and not lost then spec.prediction else nil,
 		program = "omp",
 		cache = cache_of(view, t0),
 		launch = launch,
@@ -1032,6 +1068,7 @@ local function agent_of(view: View, t0: number): radar.Agent
 		handoff = handoff,
 		handoffs = handoffs,
 		prompt_from = spec.prompt_from,
+		undrawn = if lost then true else nil,
 	}
 end
 
@@ -1703,7 +1740,9 @@ end
 
 -- A restart of idle agents on an older omp: each one becomes a fresh idle spell
 -- on the newest omp that counts as the finished turn it carried, as the real
--- restart does. Returns the panes it restarted.
+-- restart does. One that Tern no longer draws restarts working or waiting too
+-- (its turn stops: it comes back idle) and on any omp; then it draws again.
+-- Returns the panes it restarted.
 function verbs.restart(panes: { number }): { number }
 	local now = os.time()
 	local done: { number } = {}
@@ -1714,8 +1753,14 @@ function verbs.restart(panes: { number }): { number }
 	for _, pane in panes do
 		record("restart", pane)
 		local view = find(pane, now)
-		if view ~= nil and view.state == "idle" and view.version ~= LATEST and view.spec.nolaunch ~= true then
-			m.restarted[tostring(pane)] = { at = now, turn = view.from == "working" and not view.dismissed }
+		local live = view ~= nil and (view.state == "idle" or view.state == "working" or view.state == "waiting_input")
+		local lost = view ~= nil and view.spec.undrawn == true and not view.restarted
+		if view ~= nil and view.spec.nolaunch ~= true and ((view.state == "idle" and view.version ~= LATEST) or (lost and live)) then
+			local key = tostring(pane)
+			m.restarted[key] = { at = now, turn = view.state == "idle" and view.from == "working" and not view.dismissed }
+			if view.state ~= "idle" then
+				m.states[key] = { state = "idle", at = now, from = view.state }
+			end
 			table.insert(done, pane)
 		end
 	end

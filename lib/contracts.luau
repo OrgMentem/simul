@@ -225,8 +225,9 @@ Contracts.JUDGE = {
 export type Lane = "needs" | "working" | "idle" | "fleet"
 export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- `finished`: a finished turn whose reason is not known yet (no judge or rules
--- answer for this turn so far); the card shows the plain label.
-export type ReasonKind = "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "loop_stopped"
+-- answer for this turn so far); the card shows the plain label. `undrawn`:
+-- Tern lists the agent but draws no surface for it (its pane looks blank).
+export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "loop_stopped"
 export type ReasonSource = "signal" | "judge" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
@@ -335,6 +336,9 @@ export type Agent = {
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.
 	prediction: string?,
+	-- Tern lists it but no longer draws it (its pane looks blank): a restart
+	-- draws it again. Nil for every other agent.
+	undrawn: boolean?,
 }
 
 -- Another window's counts, for the note.

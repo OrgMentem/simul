@@ -193,12 +193,16 @@ local function open_todos(facts: C.TurnFacts?): number?
 	return if open > 0 then open else nil
 end
 
--- Why a needs-you agent needs the user. The first that applies: it waits for
--- input (a dialog when the pane or the transcript shows an open question),
--- its turn failed, it handed work to a partner that never took it, the judged
--- reason of this idle spell's turn, else a plain finished turn. A turn written
--- long before the spell began is an older turn's, and its reason does not apply.
+-- Why a needs-you agent needs the user. The first that applies: Tern no longer
+-- draws it (only a restart brings it back), it waits for input (a dialog when
+-- the pane or the transcript shows an open question), its turn failed, it
+-- handed work to a partner that never took it, the judged reason of this idle
+-- spell's turn, else a plain finished turn. A turn written long before the
+-- spell began is an older turn's, and its reason does not apply.
 local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
+	if agent.undrawn == true then
+		return { kind = "undrawn", source = "signal", open_todos = open_todos(facts) }
+	end
 	if agent.state == "waiting_input" then
 		local asked = live ~= nil or (facts ~= nil and facts.dialog ~= nil)
 		return { kind = if asked then "dialog" else "waiting", source = "signal" }
@@ -383,6 +387,7 @@ function WModel.build(input: Input): C.List
 			alert = agent.alert,
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
+			undrawn = if agent.undrawn == true then true else nil,
 		}
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
@@ -492,7 +497,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction),
 		}

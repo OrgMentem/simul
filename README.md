@@ -1849,7 +1849,8 @@ kept filter, icon toggling, and focus moving between search and reply.
   the lane's top edge, it ends where the next card's header still shows, that
   card shows its header alone (as the card above an open card does), the
   lane ends right under that header with no faded band, the quick replies
-  go (`⌃1`–`⌃4` still send them; 0.37.2), and
+  go (`⌃1`–`⌃4` still send them; 0.37.2), the header rows, the other-window
+  note and the lane's facts go (0.37.5), and
   the **start an agent…** field goes until you leave the field. With the
   keyboard up the card keeps that height, and its text box gives way first;
   on a very short lane the card's own top scrolls out of it. An image

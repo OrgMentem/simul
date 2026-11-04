@@ -1,14 +1,19 @@
 --!strict
 -- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): four
 -- exclusive lanes in two stacks, `a` (needs you above working) and `b` (idle
--- above fleet). CSS decides the layout: four columns above 1100 px, two stacks
--- to 641 px, one lane at a time at 640 px or less (root class is-lane-<lane>).
+-- above fleet). CSS decides the layout: four columns above 1100 px (three
+-- with the `stack` setting: idle above fleet in one), two stacks to 641 px,
+-- one lane at a time at 640 px or less (root class is-lane-<lane>).
 --
 -- Node keys: `lanes` > `a` | `b` > `<lane>` > `head` | `body` > `a<pane>`
 -- (Contracts.path_card). Each lane body scrolls on its own. Agents come in
 -- Model.lane order; the header shows the name, the count and Model.fact. When
 -- nobody needs the user the needs-you body holds the all-clear panel and gives
--- its width to the others (root class is-all-clear).
+-- its width to the others (root class is-all-clear). A working, idle or fleet
+-- lane with nothing in it is `is-gone` (user, 2026-11-04: "a column should
+-- probably hidden if it's empty, especially fleet, to allow the others to
+-- expand"): the column layouts hide it, and a stack with no lane left too;
+-- the one-lane layouts still show it when its tab is chosen.
 
 local C = require("./contracts")
 local Model = require("./model")
@@ -142,13 +147,8 @@ local function background_nodes(ctx: C.ViewCtx, list: C.List): { any }
 	return out
 end
 
-local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }): any
-	local kids: { any } = {}
-	if lane == "fleet" and ctx.matched_projects == nil then
-		for _, node in care_nodes(list) do
-			table.insert(kids, node)
-		end
-	end
+local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }, care: { any }): any
+	local kids: { any } = table.clone(care)
 	if #agents == 0 then
 		if ctx.matched_projects ~= nil then
 			table.insert(kids, U.text("ar-lane-empty", "the filter hides this lane's cards", "empty"))
@@ -201,15 +201,40 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	return U.div("ar-lane-body", kids, "body")
 end
 
-local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any
+-- A lane node, whether it is gone (no card, care card or background row, and
+-- no filter: a filtered lane says the filter hides its cards) and whether it
+-- has no card. Needs you never goes: with no card it holds the all-clear panel.
+local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, boolean, boolean)
 	local agents = Model.lane(list, lane)
+	local care = if lane == "fleet" and ctx.matched_projects == nil then care_nodes(list) else {}
+	-- The fleet lane counts its background rows as Top.counts does.
+	local background = if lane == "fleet" then #(list.background or {}) else 0
+	local count = #agents + background
+	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0
 	local class = "ar-lane is-" .. lane
 	if #agents == 0 and lane ~= "fleet" then
 		class ..= " is-empty"
 	end
-	-- The fleet lane counts its background rows as Top.counts does.
-	local count = #agents + (if lane == "fleet" then #(list.background or {}) else 0)
-	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents) }, lane)
+	if gone then
+		class ..= " is-gone"
+	end
+	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }, lane), gone, #agents == 0
+end
+
+-- A stack of two lanes (key `a` or `b`) and how many of its lanes show.
+-- `is-gone` when both lanes are gone; `is-clear` when the all-clear panel is
+-- all it shows, so the two-stack layout keeps that column narrow.
+local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane, bottom: C.Lane): (any, number)
+	local upper, upper_gone, upper_empty = lane_node(ctx, list, top)
+	local lower, lower_gone = lane_node(ctx, list, bottom)
+	local class = "ar-stack is-" .. key
+	if upper_gone and lower_gone then
+		class ..= " is-gone"
+	elseif top == "needs" and upper_empty and lower_gone and ctx.matched_projects == nil then
+		class ..= " is-clear"
+	end
+	local shown = (if upper_gone then 0 else 1) + (if lower_gone then 0 else 1)
+	return U.div(class, { upper, lower }, key), shown
 end
 
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
@@ -223,10 +248,14 @@ function Lanes.render(ctx: C.ViewCtx): any
 		local kids: { any } = { U.text("ar-empty-t", "no agents run · start one with n", "t") }
 		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
 	end
-	return U.div("ar-lanes", {
-		U.div("ar-stack is-a", { lane_node(ctx, list, "needs"), lane_node(ctx, list, "working") }, "a"),
-		U.div("ar-stack is-b", { lane_node(ctx, list, "idle"), lane_node(ctx, list, "fleet") }, "b"),
-	}, "lanes")
+	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
+	local b, in_b = stack_node(ctx, list, "b", "idle", "fleet")
+	-- `n-<lanes shown>` lets lanes.css choose columns by width and count.
+	local class = "ar-lanes n-" .. tostring(in_a + in_b)
+	if ctx.settings.stack then
+		class ..= " is-stacked"
+	end
+	return U.div(class, { a, b }, "lanes")
 end
 
 return Lanes

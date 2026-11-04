@@ -203,7 +203,7 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
-local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, quick = C.QUICK }
+local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, quick = C.QUICK }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end

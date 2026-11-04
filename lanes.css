@@ -4,8 +4,13 @@
    never scrolls: each lane body is the only vertical scroller of its lane. */
 
 /* ------------------------------------------------------------------ wide */
-/* Above 1100 px: four lanes in a row (the two stacks are rows too); needs you
-   is 1.5 times wider (3 : 2 : 2 : 2), except when all clear. */
+/* 1280 px and up: the lanes are the columns (the stacks add no box), and needs
+   you is 1.5 times wider (3 : 2 : 2 : 2), except when all clear. With the
+   `stack` setting (`is-stacked`) idle sits above fleet in one column as wide
+   as working. A lane with nothing in it (`is-gone`, lib/v_lanes.luau) takes
+   no column, so the others share its width; a stack whose lanes are both gone
+   goes too. The one-lane layouts below show a gone lane again when its tab is
+   chosen. */
 
 .ar-lanes {
 	display: flex;
@@ -19,17 +24,19 @@
 	overflow: hidden;
 }
 .ar-stack {
+	display: contents;
+}
+:where(.ar-lanes.is-stacked) .ar-stack.is-b {
 	display: flex;
-	flex-direction: row;
+	flex: 2 1 0;
+	flex-direction: column;
 	gap: 10px;
 	min-width: 0;
 	min-height: 0;
 }
-.ar-stack.is-a {
-	flex: 5 1 0;
-}
-.ar-stack.is-b {
-	flex: 4 1 0;
+.ar-stack.is-gone,
+.ar-lane.is-gone {
+	display: none;
 }
 
 .ar-lane {
@@ -49,13 +56,15 @@
 .ar-lane.is-fleet {
 	flex: 2 1 0;
 }
+/* Stacked: idle takes more of the column's height than fleet, as in the
+   two-stack layout. */
+:where(.ar-lanes.is-stacked) .ar-lane.is-idle {
+	flex: 3 1 0;
+}
 
 /* All clear: needs you shrinks to a small panel and the others take its width. */
 .ar-app.is-all-clear .ar-lane.is-needs {
 	flex: 0 0 220px;
-}
-.ar-app.is-all-clear .ar-stack.is-a {
-	flex: 3 1 0;
 }
 
 /* A lane header: the count and the name, and the lane's facts when it has
@@ -267,18 +276,49 @@
 	color: var(--ar-fg2);
 }
 
+/* --------------------------------------------- medium (max-width 1279px) */
+/* 1101 to 1279 px: four lanes in four columns leave each narrow lane under
+   270 px (titles wrap to three lines, the context card to one word a line),
+   so with all four shown (`n-4`) idle sits above fleet as with the `stack`
+   setting. Three lanes keep a column each. */
+
+@media (max-width: 1279px) {
+	:where(.ar-lanes.n-4) .ar-stack.is-b {
+		display: flex;
+		flex: 2 1 0;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+		min-height: 0;
+	}
+	:where(.ar-lanes.n-4) .ar-lane.is-idle {
+		flex: 3 1 0;
+	}
+}
+
 /* ---------------------------------------------- narrow (max-width 1100px) */
 /* 641 to 1100 px: two independent stacks, needs you above working | idle
-   above fleet. Each lane body has its own height and scroll. */
+   above fleet. Each lane body has its own height and scroll. A gone lane
+   leaves its stack to the other lane; a gone stack leaves the window to the
+   other stack; a stack that holds only the all-clear panel stays as narrow
+   as that panel is wide. With two lanes shown (`n-2`) each is a column of
+   equal width, so needs you and working never share one column while the
+   other half of the window is empty. */
 
 @media (max-width: 1100px) {
 	.ar-stack {
+		display: flex;
 		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+		min-height: 0;
 	}
 	.ar-stack.is-a,
-	.ar-stack.is-b,
-	.ar-app.is-all-clear .ar-stack.is-a {
+	.ar-stack.is-b {
 		flex: 1 1 0;
+	}
+	.ar-stack.is-clear {
+		flex: 0 0 220px;
 	}
 	.ar-lane.is-needs {
 		flex: 3 1 0;
@@ -293,6 +333,19 @@
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
+	}
+	:where(.ar-lanes.n-2) .ar-stack.is-a,
+	:where(.ar-lanes.n-2) .ar-stack.is-b {
+		display: contents;
+	}
+	:where(.ar-lanes.n-2) .ar-lane.is-needs,
+	:where(.ar-lanes.n-2) .ar-lane.is-working,
+	:where(.ar-lanes.n-2) .ar-lane.is-idle,
+	:where(.ar-lanes.n-2) .ar-lane.is-fleet {
+		flex: 1 1 0;
+	}
+	.ar-app.is-all-clear :where(.ar-lanes.n-2) .ar-lane.is-needs {
+		flex: 0 0 220px;
 	}
 }
 
@@ -309,6 +362,20 @@
 	.ar-stack {
 		flex: 1 1 0;
 		gap: 0;
+	}
+	/* One lane fills the roster, the chosen one even when it is gone (the
+	   tab counts it), and a stack keeps no column width of its own. */
+	.ar-stack.is-a,
+	.ar-stack.is-b,
+	.ar-stack.is-clear {
+		flex: 1 1 0;
+		gap: 0;
+	}
+	.ar-stack.is-gone,
+	.ar-lane.is-gone,
+	:where(.ar-lanes.n-2) .ar-stack.is-a,
+	:where(.ar-lanes.n-2) .ar-stack.is-b {
+		display: flex;
 	}
 	.ar-app.is-lane-needs .ar-stack.is-b,
 	.ar-app.is-lane-working .ar-stack.is-b,
@@ -401,8 +468,25 @@
 		padding: 6px 8px;
 	}
 	.ar-stack {
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		gap: 0;
+		min-width: 0;
+		min-height: 0;
+	}
+	/* As at 640 px: one lane fills the roster, also a gone one. */
+	.ar-stack.is-a,
+	.ar-stack.is-b,
+	.ar-stack.is-clear {
 		flex: 1 1 0;
 		gap: 0;
+	}
+	.ar-stack.is-gone,
+	.ar-lane.is-gone,
+	:where(.ar-lanes.n-2) .ar-stack.is-a,
+	:where(.ar-lanes.n-2) .ar-stack.is-b {
+		display: flex;
 	}
 	.ar-app.is-lane-needs .ar-stack.is-b,
 	.ar-app.is-lane-working .ar-stack.is-b,

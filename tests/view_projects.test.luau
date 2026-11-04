@@ -34,6 +34,7 @@ local SETTINGS: C.Settings = {
 	show_idle = true,
 	sound = true,
 	export = true,
+	stack = false,
 	quick = C.QUICK,
 }
 

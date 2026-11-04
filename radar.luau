@@ -1089,12 +1089,14 @@ export type Settings = {
 	sound: boolean,
 	-- Write `attention.json` for the SketchyBar item and the hotkey.
 	export: boolean,
+	-- Idle above fleet in one column on a wide window.
+	stack: boolean,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1113,6 +1115,9 @@ function radar.settings(raw: any): Settings
 	if type(raw.export) == "boolean" then
 		out.export = raw.export
 	end
+	if type(raw.stack) == "boolean" then
+		out.stack = raw.stack
+	end
 	return out
 end
 
@@ -1129,6 +1134,8 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.sound = not settings.sound
 	elseif name == "export" then
 		out.export = not settings.export
+	elseif name == "stack" then
+		out.stack = not settings.stack
 	end
 	return out
 end

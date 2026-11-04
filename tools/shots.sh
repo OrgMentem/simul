@@ -1,7 +1,7 @@
 #!/bin/bash
 # Captures the roster from the synthetic fixture in one disposable /tmp
-# sandbox: 1728 x 1050 dark and light, then 1000 x 800, 760 x 900, 390 x 844
-# and 874 x 402 (a phone on its side; dark). The projects view is one card per
+# sandbox: 1728 x 1050 dark and light, then 1200 x 860, 1000 x 800, 760 x 900,
+# 390 x 844 and 874 x 402 (a phone on its side; dark). The projects view is one card per
 # project, its last line the project's last closed session, and the fixture's
 # Tern sessions add two cards with no agent (kiln-tools, orbit-maps); projects-older
 # shows a card's older sessions, projects-folded and phone-projects-folded the
@@ -21,7 +21,9 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
-NAME=phone
+# One sandbox per checkout: two worktrees shooting at once each drive their own
+# window (2026-11-04: two runs that shared the name `phone` drove one window).
+NAME=shots-$(basename "$here")
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -120,8 +122,9 @@ shot settings-sheet
 t theme light
 shot settings-sheet-light
 t theme dark
-# Quick reply 2 (row 7): its button text and its prompt, the prompt focused.
-for _ in 1 2 3 4 5 6; do t key down; done
+# Quick reply 2 (row 8, after the six switches): its button text and its
+# prompt, the prompt focused.
+for _ in 1 2 3 4 5 6 7; do t key down; done
 t key enter
 t key tab
 shot settings-quick
@@ -178,6 +181,26 @@ shot no-question
 scenario otherwindow
 shot other-window
 
+# --- Lane layouts (dark) --------------------------------------------------------
+# A lane with nothing in it takes no column: lean has nothing in the fleet lane,
+# quiet is all clear with nothing working. The stack setting (row 6 of the
+# settings sheet) puts idle above fleet in one column; it is turned off again.
+scenario lean
+shot no-fleet
+scenario quiet
+shot quiet
+scenario baseline
+t key ,
+for _ in 1 2 3 4 5; do t key down; done
+t key enter
+t key escape
+shot agents-stacked
+t key ,
+for _ in 1 2 3 4 5; do t key down; done
+t key enter
+t key escape
+sleep 1
+
 # --- A dialog answered on its card (1728 x 1050, dark) ---------------------------
 # busy6's SHIP asks two questions, the second multi-select. Answers change only
 # the fixture, and a scenario switch forgets them. The digit chords are ⌃1–⌃8
@@ -227,13 +250,24 @@ t key cmd+enter
 shot dialog-note
 t key escape
 
-# --- 1000 x 800: two stacks ------------------------------------------------------
+# --- 1200 x 860: four lanes in three columns, idle above fleet -------------------
 scenario baseline
+t size 1200 860
+t key 1
+shot agents-1200
+
+# --- 1000 x 800: two stacks; with two lanes, a column each -----------------------
 t size 1000 800
 t key 1
 shot agents-1000
 t key 2
 shot projects-1000
+t key 1
+scenario pair
+shot pair-1000
+scenario quiet
+shot quiet-1000
+scenario baseline
 
 # --- 760 x 900: one lane with tabs ----------------------------------------------
 t size 760 900

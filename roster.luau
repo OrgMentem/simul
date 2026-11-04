@@ -255,6 +255,7 @@ local function read_settings(raw: any): C.Settings
 		show_idle = base.show_idle,
 		sound = base.sound,
 		export = base.export,
+		stack = base.stack,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
 	}
@@ -279,7 +280,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export),
+		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack),
 		quick_sig(s.quick), logos_sig(s.logos),
 	}, "|")
 end

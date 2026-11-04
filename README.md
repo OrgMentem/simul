@@ -161,8 +161,14 @@ one SketchyBar item.
   | fleet | Care cards that do not count (older omp, with its restart review; context at 85% or more), then parked and exited agents, then the agents in the background (the sessions of closed windows, see **Agents in the background**). The common field below both views starts an agent (`n`). | `2 parked · 1 exited · 2 in the background`, only with two or more |
 
   With nothing in needs you, the lane shrinks to a small `all clear · nothing
-  waits on you` panel and working and idle take its width. With no agent at all
-  the view says `no agents run · start one with n`.
+  waits on you` panel and the other lanes take its width. A working, idle or
+  fleet lane with nothing in it (no card, care card or background row) takes
+  no column, so the lanes that hold something share its width (0.38.0; user,
+  2026-11-04: "an agent radar column should probably hidden if it's empty,
+  especially fleet, to allow the others to expand"); with a search filter
+  every lane stays, to say the filter hides its cards, and on a phone the lane
+  tab still shows a lane with nothing in it. With no agent at all the view
+  says `no agents run · start one with n`.
 
   **What a card shows.** Its colours come from Tern's theme, in light and dark:
   the theme's warning colour means needs you, and only that; its accent marks
@@ -536,7 +542,7 @@ one SketchyBar item.
   the agent.
 - **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
   - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
-    The five on/off settings are Tern's own switches (0.25.0), the same look
+    The six on/off settings are Tern's own switches (0.25.0), the same look
     as Tern's settings, with the dim `(default)` beside them where the value
     is the default. A click on the switch, a click on the row's text, and
     `⏎` on the cursor's row flip the same setting and save it the same way;
@@ -559,6 +565,7 @@ one SketchyBar item.
     | show the idle count in the status line | on |
     | sound when an agent needs you | off |
     | write `attention.json` for the SketchyBar item and the hotkey | off |
+    | stack idle above fleet in one column (a window 1100 px wide or less always does) | off |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -596,10 +603,19 @@ one SketchyBar item.
     still run on the Mac.
 - **Responsive** (CSS `max-width` and `max-height`; Tern measures the window,
   not the pane):
-  - above 1100 px: four lanes; the needs you lane is 1.5 times wider (3 : 2 : 2
-    : 2), except when all clear.
+  - 1280 px and up: a column per lane; the needs you lane is 1.5 times wider
+    (3 : 2 : 2 : 2), except when all clear. The *stack idle above fleet* setting
+    (0.38.0; user, 2026-11-04: "the option to double-stack idle and fleet in
+    a single column") puts idle above fleet in one column as wide as working.
+  - 1101 to 1279 px: with all four lanes shown, idle sits above fleet in one
+    column, as with the setting; four columns there left each narrow lane
+    under 270 px (titles in three lines, the context card one word a line).
+    With a lane gone, the other three keep a column each.
   - 641 to 1100 px: two stacks, needs you above working and idle above fleet,
-    each lane scrolling on its own.
+    each lane scrolling on its own. A gone lane leaves its stack to the other
+    lane, and a stack with both gone leaves the window to the other one. A
+    stack that holds only the all-clear panel stays 220 px wide. With only
+    two lanes shown, each is a column of equal width.
   - 640 px or less: one lane at a time, chosen with the row of lane tabs
     (needs you, working, idle, fleet; chips with their counts) under the view
     tabs in the header.
@@ -1441,6 +1457,12 @@ every card itself, not with Tern's `agent` widget.
   `blocked` kind, the question or error text (`msg`), the progress or the
   program name, and no pane that Tern does not list as an agent block.
   Agent Radar reads omp's transcript for those instead (checked 2026-10-31).
+- The layout follows the window's width, not the pane's: in a split, four
+  columns of a 1728 px window still share half its width. When the last
+  agent leaves the lane that holds the cursor, the cursor stays in that lane,
+  which then takes no column on the Mac: no lane header is marked and `j` `k`
+  move nothing until `h` or `l` picks a lane with cards (the phone keeps
+  showing that lane's tab, as before).
 - The text fields get no autocorrect, suggestions or dictation on the iPhone.
   Tern turns those on for its chat and Carly fields only, and a plugin's field
   has no prop that asks for them. The plugin cannot do it with native editing
@@ -1709,6 +1731,9 @@ never reads a session folder and never writes the export.
 | `empty` | no agent at all |
 | `calm` | agents, none needs you (all clear) |
 | `busy3`, `busy6` | 3 and 6 agents that need you |
+| `lean` | busy3's three that need you, one working agent and two idle ones, all on the newest omp: nothing in the fleet lane |
+| `pair` | `lean` without the idle agents: only needs you and working show |
+| `quiet` | the baseline's idle and fleet agents only: all clear, nothing working |
 | `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do) and a question |
 | `undrawn` | two agents Tern no longer draws (no model, no surface): TOUCH works, SHIP has a finished turn; both are in the queue as `not drawn` and restart from their card; then busy3's agents |
 | `background` | busy3's agents and two omps in the sessions of a closed window (key 2): PILOT works, LEDGER is idle; both are in the fleet lane's background part, and bring here or close takes them out |
@@ -1765,6 +1790,9 @@ appear until that script runs.
 | Three need you | ![Three](docs/busy-3.png) |
 | Six need you | ![Six](docs/busy-6.png) |
 | All clear | ![All clear](docs/all-clear.png) |
+| Nothing in the fleet lane: it takes no column (`lean`) | ![No fleet](docs/no-fleet.png) |
+| All clear and nothing working: the all-clear panel, then idle and fleet (`quiet`) | ![Quiet](docs/quiet.png) |
+| The stack setting on, 1728 × 1050: idle above fleet in one column | ![Stacked](docs/agents-stacked.png) |
 | No agents | ![No agents](docs/empty.png) |
 | Refresh failed (one toast, no banner) | ![Error](docs/error.png) |
 | Question unavailable | ![No question](docs/no-question.png) |
@@ -1785,7 +1813,10 @@ appear until that script runs.
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
 | New agent sheet | ![New agent](docs/new-agent-sheet.png) |
+| Agents, 1200 × 860 (four lanes, idle above fleet) | ![Agents, 1200](docs/agents-1200.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
+| Agents, 1000 × 800, only needs you and working (`pair`: a column each) | ![Pair, 1000](docs/pair-1000.png) |
+| Agents, 1000 × 800, all clear and nothing working (the all-clear stack stays 220 px wide) | ![Quiet, 1000](docs/quiet-1000.png) |
 | Projects, 1000 × 800 | ![Projects, 1000](docs/projects-1000.png) |
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
@@ -2098,6 +2129,27 @@ line for window 3; in `baseline` there was no note. The user's own daemon
 a summary with `needs 0` every few seconds (`roster_win_v2:<key>` in
 `kv.json`), and only the main window had a roster block, so before 0.37.4 the
 note said `nothing needs you` for both for as long as they were open.
+
+0.38.0, lanes that hide when empty, the stack setting and the breakpoints
+(Tern 0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04, lane rects read
+from `ctl tree`): the `baseline`, `lean`, `pair`, `quiet` and `calm`
+scenarios, with the stack setting off and on, at 1728 × 1050, 1440 × 900,
+1280 × 860, 1279 × 860, 1200 × 860, 1101 × 860, 1100 × 860, 1000 × 860,
+900 × 860, 760 × 900, 641 × 900, 640 × 900, 390 × 844, 874 × 402 and a short
+1200 × 480. Before the change, 1101 × 860 gave four columns with each
+narrow lane 225 px wide: working titles took three lines and the context
+card one word a line. Now 1101 to 1279 px gives the baseline three columns
+(needs you 439, working 292, idle above fleet 292 px at 1101 × 860), and
+1280 px four columns of 398, 265, 265 and 265 px. `lean` dropped the fleet
+column at every column width (needs you, working and idle 708, 472 and 472 px
+at 1728 × 1050); `pair` gave two columns of equal width from 641 to 1100 px;
+`quiet` kept the 220 px all-clear panel beside idle above fleet at 1100 and
+760 px. With the setting on, 1728 × 1050 gave needs you, working and idle
+above fleet (708, 472 and 472 px). On the phone (390 × 844 and 874 × 402) the
+idle tab of `pair` still showed the idle lane (`no idle agents`). In `pair`
+at 1728 × 1050 with the cursor left in the gone idle lane, no lane header was
+marked, `j` opened nothing and `h` moved to working. Not proven: the iPhone,
+the user's Tern, and a split pane (the media queries read the window).
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

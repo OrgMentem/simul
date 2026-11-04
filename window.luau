@@ -3051,6 +3051,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		show_idle = settings.show_idle,
 		sound = settings.sound,
 		export = settings.export,
+		stack = settings.stack,
 		quick = quick,
 		logos = logos,
 	})

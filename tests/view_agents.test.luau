@@ -41,10 +41,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = C.read_quick(nil) }
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, quick = C.read_quick(nil) }
 
 local function with_quick(quick)
-	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, quick = quick }
+	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, quick = quick }
 end
 
 -- Puts typed text in a draft.
@@ -1023,6 +1023,54 @@ do
 	check("the all-clear panel says nothing waits on you", clear ~= nil and string.find(text_of(clear), "all clear · nothing waits on you", 1, true) ~= nil)
 	check("the all-clear needs lane holds no card", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body").c == 1 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
 	check("a busy roster has no all-clear panel and is not all clear", Fake.by_key(busy, "clear") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
+end
+
+-- An empty working, idle or fleet lane is gone, so the column layouts give
+-- its width to the others; needs you never goes, and a filter keeps every lane.
+do
+	local function only(lanes: { [string]: boolean })
+		local ctx = ctx_of()
+		local keep = {}
+		for _, agent in ctx.list.agents do
+			if lanes[agent.lane] then
+				agent.context = 0.1
+				table.insert(keep, agent)
+			end
+		end
+		ctx.list.agents = keep
+		ctx.list.background = nil
+		ctx.list.facts.outdated = 0
+		return ctx
+	end
+	local function gone(root, path: string): boolean
+		return Fake.has_class(Fake.path(root, "main.app.body.lanes." .. path), "is-gone")
+	end
+	local front = only({ needs = true, working = true })
+	local root = app_of(front)
+	check("an empty idle lane and an empty fleet lane are gone", gone(root, "b.idle") and gone(root, "b.fleet"))
+	check("a stack whose two lanes are gone is gone", gone(root, "b"))
+	check("lanes with cards stay", not gone(root, "a.needs") and not gone(root, "a.working") and not gone(root, "a"))
+	local function shown(r): string?
+		return string.match(Fake.path(r, "main.app.body.lanes").p.class, "n%-(%d)")
+	end
+	check("the lanes count the lanes they show", shown(root) == "2" and shown(app_of(ctx_of())) == "4", tostring(shown(root)))
+
+	local care = only({ needs = true, working = true })
+	care.list.facts.outdated = 1
+	root = app_of(care)
+	check("a fleet lane with only a care card stays", not gone(root, "b.fleet") and gone(root, "b.idle") and not gone(root, "b"))
+	check("a care card's fleet lane counts as shown", shown(root) == "3", tostring(shown(root)))
+
+	local idle = only({ idle = true })
+	root = app_of(idle)
+	check("the all-clear needs lane stays", not gone(root, "a.needs") and gone(root, "a.working"))
+	check("a stack that shows only the all-clear panel is marked clear", Fake.has_class(Fake.path(root, "main.app.body.lanes.a"), "is-clear"))
+	check("a busy stack is not marked clear", not Fake.has_class(Fake.path(app_of(ctx_of()), "main.app.body.lanes.a"), "is-clear"))
+
+	local filtered = only({ needs = true })
+	filtered.matched_projects = {}
+	root = app_of(filtered)
+	check("a filter keeps every lane", not gone(root, "a.working") and not gone(root, "b.idle") and not gone(root, "b.fleet") and not gone(root, "b"))
 end
 
 -- The bar: one row, the view tabs and the settings icon, and nothing else.

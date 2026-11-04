@@ -599,6 +599,9 @@ export type Settings = {
 	show_idle: boolean,
 	sound: boolean,
 	export: boolean,
+	-- Idle above fleet in one column on a wide window (user, 2026-11-04: "the
+	-- option to double-stack idle and fleet in a single column"); lanes.css.
+	stack: boolean,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
 	-- path per project in settings"); Contracts.read_logos. Absent: none.

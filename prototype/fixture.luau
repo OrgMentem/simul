@@ -40,6 +40,9 @@ fixture.SCENARIOS = {
 	"empty",
 	"calm",
 	"busy3",
+	"lean",
+	"pair",
+	"quiet",
 	"busy6",
 	"stale",
 	"undrawn",
@@ -652,6 +655,41 @@ local function busy3(): { Spec }
 	return specs
 end
 
+-- busy3's needs-you agents, one working agent and two idle ones, all on the
+-- newest omp and nothing parked: the fleet lane has nothing to show, so the
+-- column layouts drop it. `pair` keeps only the needs-you and working ones:
+-- two lanes show.
+local function lean(idle: boolean): { Spec }
+	local all = by_pane(baseline())
+	local working = table.clone(all[9005])
+	working.version = LATEST
+	local specs: { Spec } = {}
+	for _, spec in busy3() do
+		if spec.pane >= 9211 then
+			table.insert(specs, spec)
+		end
+	end
+	table.insert(specs, working)
+	if idle then
+		table.insert(specs, all[9010])
+		table.insert(specs, all[9012])
+	end
+	return specs
+end
+
+-- Nobody needs you and nothing works: the baseline's idle and fleet agents
+-- only (9006 to 9020), so the working lane goes and the needs-you lane is
+-- the all-clear panel alone.
+local function quiet(): { Spec }
+	local specs: { Spec } = {}
+	for _, spec in baseline() do
+		if spec.pane >= 9006 then
+			table.insert(specs, spec)
+		end
+	end
+	return specs
+end
+
 -- Agents that waited for hours, as after a night: every cache cold, a session
 -- omp resumed (Tern's last message is its notice; the transcript keeps the
 -- turn's text), a turn you stopped (no text, an open to-do) and a question.
@@ -881,6 +919,10 @@ local function specs_of(name: string): { Spec }
 		built = calm()
 	elseif name == "busy3" or name == "background" then
 		built = busy3()
+	elseif name == "lean" or name == "pair" then
+		built = lean(name == "lean")
+	elseif name == "quiet" then
+		built = quiet()
 	elseif name == "busy6" then
 		built = busy6()
 	elseif name == "stale" then

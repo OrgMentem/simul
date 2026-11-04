@@ -2088,14 +2088,14 @@ accented. Not proven: the iPhone (a paste there, Universal Clipboard, the
 keyboard's own height), and the other way to the same state (a card opened
 in the projects view whose lane's cursor moves on), read from the code.
 
-0.37.3, the other-window note (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`,
+0.37.4, the other-window note (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`,
 2026-11-04): in `otherwindow` (window 2 with one agent that needs you and the
 bar, window 3 with one idle agent) the note at 1280 × 860 read `window 2: 1
 needs you · open the roster there` and `the bar follows window 2`, and had no
 line for window 3; in `baseline` there was no note. The user's own daemon
 (2026-11-04): windows 2 and 3 each held one idle omp, each window half wrote
 a summary with `needs 0` every few seconds (`roster_win_v2:<key>` in
-`kv.json`), and only the main window had a roster block, so before 0.37.3 the
+`kv.json`), and only the main window had a roster block, so before 0.37.4 the
 note said `nothing needs you` for both for as long as they were open.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a

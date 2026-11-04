@@ -499,10 +499,7 @@ do
 	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
 
 	local flows = {
-		{ "sending", nil, "sending…" },
 		{ "queued", nil, "queued" },
-		{ "confirming", nil, "confirming…" },
-		{ "sent", nil, "sent" },
 		{ "not_sent", "not sent: the agent changed", "not sent: the agent changed" },
 		{ "not_delivered", "not delivered: no pane", "not delivered: no pane" },
 		{ "unconfirmed", "delivery not confirmed", "delivery not confirmed" },
@@ -515,6 +512,28 @@ do
 		local state = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
 		check("the draft state " .. flow[1] .. " shows " .. flow[3], state ~= nil and state.p.text == flow[3], state and state.p.text)
 	end
+	-- A plain send shows on the field's arrow, with no line: it pulses on its
+	-- way and flies off once sent; a mode or a detail keeps its line.
+	local function arrow_of(state: string, text: string, mode: string?, detail: string?): (any, any)
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		fill(d2, text)
+		d2.state, d2.mode, d2.detail = state, mode, detail
+		local reply = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply")
+		return Fake.by_key(reply, "send"), Fake.by_key(reply, "state")
+	end
+	for _, state in { "sending", "confirming" } do
+		local arrow, line = arrow_of(state, "continue")
+		check("a plain " .. state .. " send pulses the arrow with no line", line == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil)
+	end
+	local gone, sent_line = arrow_of("sent", "")
+	check("a sent reply's arrow flies off the emptied field, with no line and no act", sent_line == nil and gone ~= nil and Fake.has_class(gone, "is-sent") and Fake.act(gone) == nil)
+	local _, held = arrow_of("confirming", "continue", "steer")
+	check("a send omp holds for a mode keeps its line", held ~= nil and held.p.text == "queued for its next step")
+	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
+	check("a sent slash command keeps its line, and no arrow", detail_line ~= nil and said == nil)
+	local typed_arrow, typed_line = arrow_of("sent", "next")
+	check("text typed after a send brings the plain arrow back", typed_line == nil and typed_arrow ~= nil and not Fake.has_class(typed_arrow, "is-sent") and Fake.act(typed_arrow) == "send=101")
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
@@ -522,8 +541,8 @@ do
 		d2.state = "sending"
 		local card2 = card_of(app_of(c2), by_pane(c2.list, 101))
 		check("a send in flight cannot be sent again from the card", not has_act(card2, "send=101"))
-		d2.state = "sent"
-		check("a sent state is green and a failed one red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-ok"))
+		d2.state, d2.detail = "sent", "ran in omp: what it opens is in its pane"
+		check("a sent detail is green and a failed one red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-ok"))
 		d2.state, d2.detail = "not_sent", "not sent: the agent changed"
 		check("a failed send is red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-bad"))
 	end
@@ -1420,16 +1439,20 @@ do
 	check("a plain draft shows no state line on a working card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state") == nil)
 	draft.state = "sent"
 	local working = card_of(app_of(sent), by_pane(sent.list, 105))
-	check("the sent state shows on the card of an agent that now works", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "sent" and Fake.has_class(Fake.by_key(working, "state"), "is-ok"))
+	check("a plain sent leaves no line on the card of an agent that now works", Fake.by_key(working, "state") == nil)
+	draft.detail = "ran in omp: what it opens is in its pane"
+	working = card_of(app_of(sent), by_pane(sent.list, 105))
+	check("a sent detail shows on that card", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "ran in omp: what it opens is in its pane" and Fake.has_class(Fake.by_key(working, "state"), "is-ok"))
 	draft.state, draft.detail = "not_sent", "not sent: the agent changed"
 	check("a failed send shows its reason on that card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state").p.text == "not sent: the agent changed")
 	draft.state, draft.detail = "confirming", nil
 	check("a send in flight shows on the card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state").p.text == "confirming…")
 	local closed = ctx_of()
-	Reply.draft(closed.ui, by_pane(closed.list, 101), NOW).state = "sent"
-	check("the state shows on a closed needs card", Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state").p.text == "sent")
+	Reply.draft(closed.ui, by_pane(closed.list, 101), NOW).state = "sending"
+	check("a send on its way shows as a line on a closed needs card (it has no arrow)", Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state").p.text == "sending…")
 	local open = ctx_of({ open = 101 })
-	Reply.draft(open.ui, by_pane(open.list, 101), NOW).state = "sent"
+	local open_draft = Reply.draft(open.ui, by_pane(open.list, 101), NOW)
+	open_draft.state, open_draft.detail = "not_sent", "not sent: the agent changed"
 	local open_card = card_of(app_of(open), by_pane(open.list, 101))
 	check("an open card with a reply area shows the state once", #Fake.all(open_card, function(n)
 		return n.p.key == "state"

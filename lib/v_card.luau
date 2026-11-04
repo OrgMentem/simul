@@ -594,15 +594,29 @@ local MODE_WAIT: { [string]: string } = {
 	follow_up = "queued for the end of its turn",
 }
 
--- One line for a draft that is not a plain draft: green for sent, muted while
--- the send is in flight (or waits for the turn it stopped), red when it did
--- not go through.
-local function state_node(draft: C.Draft): any?
+-- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
+-- a quick sending animation or something other than 'sent' text"): it pulses
+-- while the send is on its way and flies off once the agent has it (cards.css
+-- `is-flying`, `is-sent`). A send that says more (omp holds it for a mode, a
+-- slash command's detail) keeps its line.
+local function quiet_send(draft: C.Draft): boolean
+	if draft.stopping or draft.detail ~= nil then
+		return false
+	end
+	local state = draft.state
+	return state == "sent" or ((state == "sending" or state == "confirming") and draft.mode == nil)
+end
+
+-- One line for a draft that is not a plain draft: green for a sent detail,
+-- muted while the send is in flight (or waits for the turn it stopped), red
+-- when it did not go through. `arrow`: the field's arrow is on screen, so a
+-- plain send in flight shows there; a plain `sent` never has a line.
+local function state_node(draft: C.Draft, arrow: boolean): any?
 	local state = draft.state
 	if draft.stopping then
 		return U.text("ar-draft-state is-pending", "stopping its turn, then sending…", "state")
 	end
-	if state == "draft" then
+	if state == "draft" or (quiet_send(draft) and (arrow or state == "sent")) then
 		return nil
 	end
 	local tone = if state == "sent" then "is-ok" elseif IN_FLIGHT[state] then "is-pending" else "is-bad"
@@ -749,7 +763,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
 		table.insert(kids, U.ibutton("clear", "x", label, "clear=" .. agent.pane, "ar-reply-clear"))
 	end
-	local state = state_node(draft)
+	local state = state_node(draft, true)
 	if state ~= nil then
 		table.insert(kids, state)
 	end
@@ -762,7 +776,14 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent): any
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
+		if flying and quiet_send(draft) then
+			send_class ..= " is-flying"
+		end
 		table.insert(kids, U.ibutton("send", "arrow-up", "send (⌘⏎)", send_act, "ar-reply-send " .. send_class))
+	elseif draft.state == "sent" and quiet_send(draft) then
+		-- The emptied field's arrow flies off once (same key, so the node
+		-- that pulsed is the one that leaves) and stays gone until you type.
+		table.insert(kids, U.ibutton("send", "arrow-up", "sent", nil, "ar-reply-send is-sent"))
 	end
 	local class = "ar-reply"
 	if editing then
@@ -1160,7 +1181,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	local replying = open and Model.takes_text(ctx.ui, agent) and agent.lane ~= "fleet"
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if not replying and draft ~= nil and Model.live(agent) == nil then
-		local state = state_node(draft)
+		local state = state_node(draft, false)
 		if state ~= nil then
 			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end

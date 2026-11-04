@@ -606,6 +606,36 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
+/* A plain send shows on the arrow, not as a line (user, 2026-11-04: "I'd
+   rather see a quick sending animation or something other than 'sent'
+   text"): it breathes while the send is on its way, then flies up and fades
+   once the agent has it; the emptied field keeps no arrow. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
+	opacity: 1;
+	animation: ar-send-wait 900ms ease-in-out infinite;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-sent {
+	pointer-events: none;
+	animation: ar-send-off 420ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+@keyframes ar-send-wait {
+	0%, 100% { transform: translateY(0); opacity: 1; }
+	50% { transform: translateY(-3px); opacity: 0.55; }
+}
+@keyframes ar-send-off {
+	from { transform: none; opacity: 1; }
+	to { transform: translateY(-18px) scale(0.7); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
+		animation: none;
+		opacity: 0.45;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-sent {
+		animation: none;
+		opacity: 0;
+	}
+}
 /* The reply's field fills its row; the two buttons take no width. */
 [data-surface^='plugin.agent-radar.'] .ar-reply:not(.ar-ask-field) .sf-editor {
 	align-self: auto;

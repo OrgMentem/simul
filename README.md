@@ -591,6 +591,14 @@ one SketchyBar item.
   | `queued` | `ask` took the text |
   | `confirming` | the window waits for the text to show in the transcript |
   | `sent` | the transcript shows the text; a sent typed text leaves the editor, and a quick reply leaves it as it was |
+
+  A plain send shows these on the field's arrow, not as a line (0.46.1;
+  the user: "I'd rather see a quick sending animation or something other than
+  'sent' text"): while `sending` or `confirming` the dimmed arrow breathes,
+  and at `sent` it rises and fades once as the field empties. A send that
+  says more keeps its line: omp's mode for a working agent, a slash
+  command's `ran in omp`, a closed card (it has no arrow) and every state
+  below. Reduced motion keeps the arrow dimmed, then hides it.
   | `not sent: the agent changed` | the identity check failed; nothing was sent |
   | `not delivered: …` | Tern reported a `delivery_error` |
   | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |

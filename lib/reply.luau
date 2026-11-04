@@ -293,7 +293,8 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			TextEdit.set(draft.buf, "")
 			draft.buf.images = nil
 		end
-		draft.last_sent, draft.state, draft.detail = sent, "sent", nil
+		-- A slash command's `ran in omp` says where its answer is.
+		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
 	elseif status == "not_delivered" then
 		draft.state = status
 		draft.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"

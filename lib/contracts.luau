@@ -897,4 +897,13 @@ function Contracts.root_class(ui: Ui, list: List?): string
 	return table.concat(parts, " ")
 end
 
+
+-- Whether a text is an omp slash command (`/name`, then a space or the end):
+-- omp runs it the moment its composer submits it, also while the agent
+-- works (`/btw` answers beside the turn; `/model` opens its picker in the
+-- pane), and it never shows as a message.
+function Contracts.is_command(text: string): boolean
+	return string.match(text, "^%s*/[%w][%w%-_:]*%s") ~= nil or string.match(text, "^%s*/[%w][%w%-_:]*$") ~= nil
+end
+
 return Contracts

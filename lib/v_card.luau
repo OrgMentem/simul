@@ -611,7 +611,7 @@ local function state_node(draft: C.Draft): any?
 	if mode ~= nil and state ~= "sending" and IN_FLIGHT[state] then
 		label = MODE_WAIT[mode]
 	end
-	if tone == "is-bad" and draft.detail ~= nil then
+	if draft.detail ~= nil and (tone == "is-bad" or state == "sent") then
 		label = draft.detail
 	end
 	return U.text("ar-draft-state " .. tone, label or "not sent", "state")

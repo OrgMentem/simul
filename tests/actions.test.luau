@@ -325,7 +325,13 @@ do
 		return rec(id, "send", { pane = 5, identity = identity(5, "working"), payload = { text = text, draft = id, mode = "steer" } })
 	end
 	local acks = cycle(box({ mode_rec("900.b1.1", "/btw what are you doing"), mode_rec("900.b1.2", "use the cache") }), nil, ctx)
-	check("slash: a command is sent once omp takes it", ack_of(acks, "900.b1.1").status == "sent", show(ack_of(acks, "900.b1.1")))
+	check("slash: a command is sent once omp takes it, and says where its answer is", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == "ran in omp: what it opens is in its pane", show(ack_of(acks, "900.b1.1")))
+	-- An idle agent's command goes through omp's composer too, never as a prompt.
+	local idle_world = new_world()
+	idle_world.messages[6] = { user("start") }
+	local idle_ctx = make_ctx(idle_world, { row(6, "idle") })
+	local idle_acks = cycle(box({ rec("900.b1.7", "send", { pane = 6, identity = identity(6, "idle"), payload = { text = "/btw why", draft = "900.b1.7" } }) }), nil, idle_ctx)
+	check("slash: an idle agent's command goes through its composer", count(idle_world, "steer", 6) == 1 and count(idle_world, "ask") == 0 and ack_of(idle_acks, "900.b1.7").status == "sent", show(ack_of(idle_acks, "900.b1.7")))
 	check("slash: plain text waits in omp's queue", ack_of(acks, "900.b1.2").status == "queued")
 	check("slash: only a word after the slash is a command", Actions.command("/btw x") and Actions.command("  /compact") and not Actions.command("/tmp/a.png is broken") and not Actions.command("see /btw"))
 	local recall = rec("900.b1.3", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.2", text = "use the cache" } })

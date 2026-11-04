@@ -549,10 +549,20 @@ one SketchyBar item.
     omp's next message to give back is another one. A row that did not go
     through says why, with a pencil (the text back in the field) and a ×.
 
-    **Slash commands** (0.42.0): a text that starts with `/name` (`/btw …`)
-    runs in omp at once and never shows as a message, so its send is `sent`
-    as soon as omp's composer takes it (the user: "the steering message remains
-    in the compose, even though /btw has popped in the agent pane").
+    **Slash commands** (0.42.0, 0.45.1): a text that starts with `/name`
+    (`/btw …`, `/model`) runs in omp the moment its composer submits it,
+    beside a running turn, and never shows as a message (the user: "the steering
+    message remains in the compose, even though /btw has popped in the agent
+    pane"). So it skips **how should omp take it?** (the user: "sending a /btw
+    message is async so the queueing options shouldn't apply"), goes through
+    omp's composer for an idle agent too (never as a prompt), and the card
+    says `ran in omp: what it opens is in its pane` as soon as omp takes it.
+    What a command opens (the BTW answer, the model picker) shows in the
+    agent's pane only: Tern gives a plugin omp's inline surface and not its
+    dialogs, so Agent Radar cannot see one or answer it (probed 2026-11-04,
+    omp 18.16). An open dialog does not block the roster: a steer sent while
+    `/model`'s picker was open joined omp's queue. A word omp does not know as
+    a command is sent like any text by omp itself.
   Before each send the window checks the agent's identity (see
   [How it works](#how-it-works)). The receipt states:
 

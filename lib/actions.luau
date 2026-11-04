@@ -996,8 +996,12 @@ end
 
 -- Hands one send to its agent: a plain prompt to an idle agent (`ask`), or
 -- omp's steer or follow-up to a working one, through its composer.
+-- A slash command goes through omp's composer as typed there, idle or working
+-- (Tern's `ask` would send it as a prompt).
 local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?): (boolean, string?)
-	if mode == "follow_up" then
+	if C.is_command(text) then
+		return ctx.verbs.steer(cx, pane, text)
+	elseif mode == "follow_up" then
 		return ctx.verbs.follow_up(cx, pane, text)
 	elseif mode == "steer" then
 		return ctx.verbs.steer(cx, pane, text)
@@ -1005,10 +1009,8 @@ local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mo
 	return ctx.verbs.ask(cx, pane, text)
 end
 
--- Whether a text is an omp slash command (`/name`, then a space or the end).
-function Actions.command(text: string): boolean
-	return string.match(text, "^%s*/[%w][%w%-_:]*%s") ~= nil or string.match(text, "^%s*/[%w][%w%-_:]*$") ~= nil
-end
+-- Whether a text is an omp slash command (Contracts.is_command).
+Actions.command = C.is_command
 
 -- Calls `ask` for each send this half wrote as `sending` and has not asked yet
 -- (run it after the window wrote handle's acks), after a fresh read of its agent,
@@ -1050,7 +1052,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 					-- shows as a message: its delivery is the receipt (user,
 					-- 2026-11-04: "the steering message remains in the compose,
 					-- even though /btw has popped in the agent pane").
-					state = "sent"
+					state, detail = "sent", "ran in omp: what it opens is in its pane"
 				elseif ok then
 					state = "queued"
 				else

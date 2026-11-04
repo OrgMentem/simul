@@ -2517,6 +2517,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if ui.choosing == pane then
 			ui.choosing = nil
 		end
+	elseif mode == nil and prompt == nil and C.is_command(Reply.text(Reply.draft(ui, agent, os.time()))) then
+		-- A slash command runs in omp at once, beside the turn: there is no
+		-- queue to pick (user, 2026-11-04: "sending a /btw message is async
+		-- so the queueing options shouldn't apply").
+		mode = "steer"
 	elseif mode == nil then
 		ui.choosing = pane
 		reveal_reply(roster, agent)

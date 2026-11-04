@@ -36,7 +36,7 @@ Sheets.SETTINGS = {
 	{ name = "show_idle", label = "show the idle count in the status line", hint = "the needs you and working counts always show while an agent is open", default = true },
 	{ name = "sound", label = "sound when an agent needs you", hint = "plays with each notice: Glass on macOS, pw-play or paplay on Linux; one window plays it", default = false },
 	{ name = "export", label = "write attention.json for the SketchyBar item and the hotkey", hint = "one window writes the agent to go to first and when its cache dies; the bar item and the Hammerspoon hotkey read it", default = false },
-	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = false },
+	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {

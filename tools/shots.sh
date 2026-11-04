@@ -194,7 +194,8 @@ shot other-window
 # --- Lane layouts (dark) --------------------------------------------------------
 # A lane with nothing in it takes no column: lean has nothing in the fleet lane,
 # quiet is all clear with nothing working. The stack setting (row 6 of the
-# settings sheet) puts idle above fleet in one column; it is turned off again.
+# settings sheet, on by default) puts idle above fleet in one column; it is
+# turned off for one shot, then on again.
 scenario lean
 shot no-fleet
 scenario quiet
@@ -204,7 +205,7 @@ t key ,
 for _ in 1 2 3 4 5; do t key down; done
 t key enter
 t key escape
-shot agents-stacked
+shot agents-unstacked
 t key ,
 for _ in 1 2 3 4 5; do t key down; done
 t key enter

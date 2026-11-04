@@ -596,7 +596,7 @@ one SketchyBar item.
     | show the idle count in the status line | on |
     | sound when an agent needs you | off |
     | write `attention.json` for the SketchyBar item and the hotkey | off |
-    | stack idle above fleet in one column (a window 1100 px wide or less always does) | off |
+    | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -636,8 +636,10 @@ one SketchyBar item.
   not the pane):
   - 1280 px and up: a column per lane; the needs you lane is 1.5 times wider
     (3 : 2 : 2 : 2), except when all clear. The *stack idle above fleet* setting
-    (0.38.0; user, 2026-11-04: "the option to double-stack idle and fleet in
-    a single column") puts idle above fleet in one column as wide as working.
+    (0.38.0, on by default since 0.39.2; user, 2026-11-04: "the option to
+    double-stack idle and fleet in a single column") puts idle above fleet in
+    one column as wide as working. Wherever idle sits above fleet, fleet is
+    as tall as its content, at most half the column, and idle takes the rest.
   - 1101 to 1279 px: with all four lanes shown, idle sits above fleet in one
     column, as with the setting; four columns there left each narrow lane
     under 270 px (titles in three lines, the context card one word a line).
@@ -1841,7 +1843,7 @@ appear until that script runs.
 | All clear | ![All clear](docs/all-clear.png) |
 | Nothing in the fleet lane: it takes no column (`lean`) | ![No fleet](docs/no-fleet.png) |
 | All clear and nothing working: the all-clear panel, then idle and fleet (`quiet`) | ![Quiet](docs/quiet.png) |
-| The stack setting on, 1728 × 1050: idle above fleet in one column | ![Stacked](docs/agents-stacked.png) |
+| The stack setting off, 1728 × 1050: a column per lane (on by default: fleet as tall as its content under idle, as in the other wide shots) | ![Unstacked](docs/agents-unstacked.png) |
 | No agents | ![No agents](docs/empty.png) |
 | Refresh failed (one toast, no banner) | ![Error](docs/error.png) |
 | Question unavailable | ![No question](docs/no-question.png) |
@@ -2181,6 +2183,19 @@ line for window 3; in `baseline` there was no note. The user's own daemon
 a summary with `needs 0` every few seconds (`roster_win_v2:<key>` in
 `kv.json`), and only the main window had a roster block, so before 0.37.4 the
 note said `nothing needs you` for both for as long as they were open.
+
+0.39.2, the stack on by default and fleet as tall as its content (Tern 0.9.11
+sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04, lane rects from `ctl tree`): with
+no stored setting the lanes were `is-stacked`. At 1728 × 1050 `busy3` (one
+care card and one parked row) gave fleet 203 px and idle 592 px of the 806 px
+column; `baseline` (two care cards and three rows) gave fleet its whole
+content, 391 px, and `quiet` at 1100 × 860 and 760 × 900 capped fleet at half
+the column (308 and 328 px), its body scrolling. Before the change the column
+split 3 : 2 at any content (idle 477, fleet 318 px at 1728 × 1050), and a
+first try without a content basis on the fleet body shrank fleet to its
+header (68 px). At 640 × 900, 390 × 844 and 874 × 402 the fleet tab filled
+the roster. With the setting turned off in the sheet, 1728 × 1050 gave four
+columns again, fleet full height. Not proven: the iPhone and the user's Tern.
 
 0.38.0, lanes that hide when empty, the stack setting and the breakpoints
 (Tern 0.9.11 sandbox, `AGENT_RADAR_FIXTURE=1`, 2026-11-04, lane rects read

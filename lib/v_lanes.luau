@@ -223,7 +223,8 @@ end
 
 -- A stack of two lanes (key `a` or `b`) and how many of its lanes show.
 -- `is-gone` when both lanes are gone; `is-clear` when the all-clear panel is
--- all it shows, so the two-stack layout keeps that column narrow.
+-- all it shows, so the two-stack layout keeps that column narrow; `is-both`
+-- when both show, so a column of idle above fleet sizes fleet to its content.
 local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane, bottom: C.Lane): (any, number)
 	local upper, upper_gone, upper_empty = lane_node(ctx, list, top)
 	local lower, lower_gone = lane_node(ctx, list, bottom)
@@ -232,6 +233,8 @@ local function stack_node(ctx: C.ViewCtx, list: C.List, key: string, top: C.Lane
 		class ..= " is-gone"
 	elseif top == "needs" and upper_empty and lower_gone and ctx.matched_projects == nil then
 		class ..= " is-clear"
+	elseif not upper_gone and not lower_gone then
+		class ..= " is-both"
 	end
 	local shown = (if upper_gone then 0 else 1) + (if lower_gone then 0 else 1)
 	return U.div(class, { upper, lower }, key), shown

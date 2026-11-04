@@ -6,11 +6,11 @@
 /* ------------------------------------------------------------------ wide */
 /* 1280 px and up: the lanes are the columns (the stacks add no box), and needs
    you is 1.5 times wider (3 : 2 : 2 : 2), except when all clear. With the
-   `stack` setting (`is-stacked`) idle sits above fleet in one column as wide
-   as working. A lane with nothing in it (`is-gone`, lib/v_lanes.luau) takes
-   no column, so the others share its width; a stack whose lanes are both gone
-   goes too. The one-lane layouts below show a gone lane again when its tab is
-   chosen. */
+   `stack` setting (`is-stacked`, on by default) idle sits above fleet in one
+   column as wide as working. A lane with nothing in it (`is-gone`,
+   lib/v_lanes.luau) takes no column, so the others share its width; a stack
+   whose lanes are both gone goes too. The one-lane layouts below show a gone
+   lane again when its tab is chosen. */
 
 .ar-lanes {
 	display: flex;
@@ -56,10 +56,17 @@
 .ar-lane.is-fleet {
 	flex: 2 1 0;
 }
-/* Stacked: idle takes more of the column's height than fleet, as in the
-   two-stack layout. */
-:where(.ar-lanes.is-stacked) .ar-lane.is-idle {
-	flex: 3 1 0;
+/* Stacked, with both lanes shown (`is-both`): fleet takes the height its
+   content needs, at most half the column, and idle takes the rest (user,
+   2026-11-04: one care card in a fixed 2 : 5 share left most of fleet empty
+   while idle scrolled). The `:where()`s keep these as weak as the rules the
+   narrower layouts override them with. */
+:where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-idle {
+	flex: 1 1 0;
+}
+:where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-fleet {
+	flex: 0 1 auto;
+	max-height: 50%;
 }
 
 /* All clear: needs you shrinks to a small panel and the others take its width. */
@@ -150,6 +157,12 @@
 }
 .ar-lane.is-idle .ar-lane-body {
 	gap: 2px;
+}
+/* The fleet body's basis is its content, so a fleet lane sized to its content
+   (the stacked rules) is as tall as its rows; in a lane of fixed height it
+   still fills the lane and scrolls (min-height 0). */
+.ar-lane.is-fleet .ar-lane-body {
+	flex: 1 1 auto;
 }
 /* A loop pair is one card: holder above, waiter joined beneath it. The cards
    sit directly in the lane body (their paths stay), so the working lane spaces
@@ -292,7 +305,11 @@
 		min-height: 0;
 	}
 	:where(.ar-lanes.n-4) .ar-lane.is-idle {
-		flex: 3 1 0;
+		flex: 1 1 0;
+	}
+	:where(.ar-lanes.n-4) .ar-lane.is-fleet {
+		flex: 0 1 auto;
+		max-height: 50%;
 	}
 }
 
@@ -330,6 +347,14 @@
 	.ar-lane.is-idle {
 		flex: 3 1 0;
 	}
+	/* Idle above fleet: fleet as tall as its content, as in the wide stack. */
+	:where(.ar-stack.is-both) .ar-lane.is-idle {
+		flex: 1 1 0;
+	}
+	:where(.ar-stack.is-both) .ar-lane.is-fleet {
+		flex: 0 1 auto;
+		max-height: 50%;
+	}
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
@@ -343,6 +368,7 @@
 	:where(.ar-lanes.n-2) .ar-lane.is-idle,
 	:where(.ar-lanes.n-2) .ar-lane.is-fleet {
 		flex: 1 1 0;
+		max-height: none;
 	}
 	.ar-app.is-all-clear :where(.ar-lanes.n-2) .ar-lane.is-needs {
 		flex: 0 0 220px;
@@ -394,6 +420,7 @@
 	.ar-lane.is-idle,
 	.ar-lane.is-fleet {
 		flex: 1 1 0;
+		max-height: none;
 	}
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {
@@ -505,6 +532,7 @@
 	.ar-lane.is-idle,
 	.ar-lane.is-fleet {
 		flex: 1 1 0;
+		max-height: none;
 	}
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {

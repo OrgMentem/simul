@@ -577,6 +577,7 @@ do
 	check("sound reads a stored boolean only", radar.settings({ sound = true }).sound and not radar.settings({ sound = "on" }).sound)
 	check("the export is off by default and toggles on", not d.export and radar.toggle(d, "export").export and not radar.toggle(radar.toggle(d, "export"), "export").export)
 	check("the export reads a stored boolean only", radar.settings({ export = true }).export and not radar.settings({ export = "yes" }).export)
+	check("the stack is on by default and a stored off stays off", d.stack and not radar.settings({ stack = false }).stack and radar.settings({ stack = "no" }).stack)
 end
 
 -- sort: waiting, working, idle, exited, unknown; waiting and working longest

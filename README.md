@@ -294,7 +294,13 @@ one SketchyBar item.
   inside the project card, and the view stays projects: the card of view 1 for
   the agent's state (needs you: cache line, header, text box, context line,
   quick replies, reply field, ✓; working: to-dos and tools, stop and ×; idle:
-  message, quick replies, reply field, ×; parked and exited as in the lanes). A
+  message, quick replies, reply field, ×; parked and exited as in the lanes).
+  The tapped card, or the new-agent field a plus opens, comes to the top under
+  its project's header: a project card's header sticks to the top of the view
+  while the card scrolls under it, so the project's name stays above its
+  lines (0.47.1; the user: "on project view, tapping an agent scrolls so its at
+  the top, but it would be nice to see its project title above (esp when
+  starting a new agent on that project"). A
   tap on the open card's header closes it back to its line, as `esc` does; a
   tap on its text, or a second tap on the same card within a moment, jumps to
   the agent (a quick tap on another line opens that one). One card is open at a time
@@ -2468,6 +2474,16 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.47.1, the sticky project header (Tern 0.9.11 sandbox,
+`AGENT_RADAR_FIXTURE=1`, 2026-11-05): at 390 x 844 a tap on the second line
+of a project scrolled its open card to 44 px under the view's top with the
+header stuck above it; a tap on a project's plus focused the field (the
+closed editor, not the header's plus, is under the finger) and put it right
+under the header; at 874 x 402 the card landed under its header, and the
+next column's header stuck too; the band was opaque in the dark and the
+light theme. Not checked: the iPhone, and a plus tapped on a header stuck
+low in a long card (it opens the line without the keyboard).
 
 0.47.0, motion (Tern 0.9.11 sandbox, 2026-11-04). Frames 0.1-0.25 s apart,
 with `ctl tree` rects: at 390 x 844 with the fixture, a quick reply's chip

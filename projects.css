@@ -24,6 +24,9 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 	box-sizing: border-box;
+	/* A tapped line, its open card or the new-agent field comes to the top
+	   under its project's header, which sticks there (.ar-phead). */
+	scroll-padding-top: 40px;
 }
 .ar-pcol {
 	display: flex;
@@ -47,7 +50,8 @@
 	border: 1px solid var(--ar-line);
 	border-radius: 8px;
 	background: var(--ar-lane);
-	overflow: hidden;
+	/* clip, not hidden: hidden would make the box the header's scroller. */
+	overflow: clip;
 	order: 99;
 }
 
@@ -98,7 +102,16 @@
    older omp pill, and the plus at the top right, on the plain band. A tap on
    it (not on its buttons) folds the card to it and unfolds it again (user,
    2026-11-02), so it takes a pointer's hover as a card's header does. */
+/* The header sticks to the top of the view while its card scrolls under it,
+   so an agent opened low in a project, or the new-agent field, still has its
+   project's name above it (user, 2026-11-05: "on project view, tapping an
+   agent scrolls so its at the top, but it would be nice to see its project
+   title above"). Its band is opaque (the header tint over the lane over the
+   card fill, as layers), so the lines do not show through. */
 .ar-phead {
+	position: sticky;
+	top: 0;
+	z-index: 2;
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -107,10 +120,11 @@
 	min-height: 40px;
 	box-sizing: border-box;
 	padding: 6px 8px 6px 10px;
-	background: var(--ar-head);
+	background-color: var(--ar-surface);
+	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
 .ar-phead:hover {
-	background: color-mix(in srgb, var(--ar-fg) 10%, transparent);
+	background-image: linear-gradient(color-mix(in srgb, var(--ar-fg) 10%, transparent), color-mix(in srgb, var(--ar-fg) 10%, transparent)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
 /* The mark: the project's logo (a PNG from the settings), else the first
    letter of its name on a tile in the project's colour at 32% (user,
@@ -271,9 +285,13 @@
 	min-width: 0;
 }
 /* The same editor sits over the plus while closed, so the finger focuses it
-   before the host opens the line. Its keyed path never changes. */
+   before the host opens the line. Its keyed path never changes. It stays at
+   the top of its card, above the sticky header (z-index); while the header
+   is stuck lower in a long card the plus under it opens the line without
+   the phone's keyboard, and a tap on the field brings the keyboard. */
 .ar-pnew.is-closed {
 	position: absolute;
+	z-index: 3;
 	top: 6px;
 	right: 8px;
 	width: 28px;
@@ -415,6 +433,7 @@
 	.ar-projects {
 		gap: 14px 8px;
 		padding: 8px;
+		scroll-padding-top: 44px;
 	}
 	.ar-phead {
 		min-height: 44px;
@@ -465,6 +484,9 @@
 @media (max-height: 500px) {
 	.ar-phead {
 		min-height: 40px;
+	}
+	.ar-projects {
+		scroll-padding-top: 44px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
 		height: 30px;
@@ -571,7 +593,7 @@
 }
 .ar-lgroup.is-forge { flex: none; }
 .ar-lgroup > .ar-lbits { flex: 0 1 auto; }
-.ar-phead.is-static:hover { background: var(--ar-head); }
+.ar-phead.is-static:hover { background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--ar-lane), var(--ar-lane)); }
 .ar-pbox.is-repos { order: 9999; }
 .ar-ptile.is-repos { color: var(--ar-fg2); }
 .ar-rline {

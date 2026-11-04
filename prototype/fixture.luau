@@ -1252,11 +1252,15 @@ function fixture.final_text(pane: number): string?
 	return text
 end
 
--- Another window's summary for the note: fresh, with one needs-you agent. It
--- holds the export lease, so the bar follows it.
+-- Other windows' summaries for the note: window 2's is fresh, with one needs-you
+-- agent; it holds the export lease, so the bar follows it. Window 3 has one idle
+-- agent and nothing that needs you, so it has no line.
 function fixture.others(now: number): { C.Other }
 	if enabled and fixture.scenario() == "otherwindow" then
-		return { { window = "2", needs = 1, working = 2, idle = 4, bar = true } }
+		return {
+			{ window = "2", needs = 1, working = 2, idle = 4, bar = true },
+			{ window = "3", needs = 0, working = 0, idle = 1, bar = false },
+		}
 	end
 	return {}
 end

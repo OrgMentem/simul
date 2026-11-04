@@ -75,27 +75,35 @@ function Top.render(ctx: C.ViewCtx): any
 end
 
 local function need_words(needs: number): string
-	if needs == 0 then
-		return "nothing needs you"
-	elseif needs == 1 then
+	if needs == 1 then
 		return "1 needs you"
 	end
 	return string.format("%d need you", needs)
 end
 
--- The other-window note (key `note`): `window 2: 1 needs you · open the
--- roster there`, from `facts.others`; nil when no other summary is fresh.
+-- The other-window note (key `note`): a line for each other window that has
+-- an agent that needs you, `window 2: 1 needs you · open the roster there`
+-- (from `facts.others`; each roster lists only its own window's agents, so
+-- this is the one sign of them). A window with nothing that needs you has no
+-- line (user, 2026-11-04: "not sure if I need to know?"), and no bar
+-- follower line either: a window with an empty queue holds the bar only while
+-- no window has a longer one. Nil when no window has a line.
 function Top.note(ctx: C.ViewCtx): any?
 	local list = ctx.list
-	if list == nil or #list.facts.others == 0 then
+	if list == nil then
 		return nil
 	end
 	local lines: { any } = {}
 	for _, other in list.facts.others do
-		table.insert(lines, U.text("ar-note-l", string.format("window %s: %s · open the roster there", other.window, need_words(other.needs)), "w" .. other.window))
-		if other.bar then
-			table.insert(lines, U.text("ar-note-l is-bar", "the bar follows window " .. other.window, "bar" .. other.window))
+		if other.needs > 0 then
+			table.insert(lines, U.text("ar-note-l", string.format("window %s: %s · open the roster there", other.window, need_words(other.needs)), "w" .. other.window))
+			if other.bar then
+				table.insert(lines, U.text("ar-note-l is-bar", "the bar follows window " .. other.window, "bar" .. other.window))
+			end
 		end
+	end
+	if #lines == 0 then
+		return nil
 	end
 	return U.div("ar-note", lines, "note")
 end

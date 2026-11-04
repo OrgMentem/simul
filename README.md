@@ -106,9 +106,10 @@ one SketchyBar item.
   its icon inline; the view tabs follow the field. It has no
   plugin icon or name (Tern's tab title names the plugin), no count chips (each
   lane header shows its count), no sync status and no keys icon. Under it
-  comes a note when another Tern window has agents (`window 2: 1 needs you ·
-  open the roster there`, and `the bar follows window 2` when that window holds
-  the export). The dock at the bottom names the selected agent and its cache
+  comes a note for each other Tern window that has an agent that needs you
+  (`window 2: 1 needs you · open the roster there`, and `the bar follows window
+  2` when that window holds the export); a window with nothing that needs you
+  has no line. The dock at the bottom names the selected agent and its cache
   deadline, and shows only the keys that work right now, `? keys` always among
   them; every chip does what its key does. A touch screen has no dock (see
   [Phone](#phone)).
@@ -1713,7 +1714,7 @@ never reads a session folder and never writes the export.
 | `background` | busy3's agents and two omps in the sessions of a closed window (key 2): PILOT works, LEDGER is idle; both are in the fleet lane's background part, and bring here or close takes them out |
 | `error` | every refresh fails: one error toast over the last good lanes |
 | `noquestion` | the head's message cannot be read |
-| `otherwindow` | a second window's summary, and the bar follows that window |
+| `otherwindow` | a second window's summary and the bar follows that window; a third window with nothing that needs you has no line |
 | `huge` | a final message over 64 KiB |
 | `perf` | 20 agents at the field limits, with transcripts that grow |
 
@@ -2086,6 +2087,16 @@ view and going back left SHIP selected and LEDGER open in the needs-you lane
 accented. Not proven: the iPhone (a paste there, Universal Clipboard, the
 keyboard's own height), and the other way to the same state (a card opened
 in the projects view whose lane's cursor moves on), read from the code.
+
+0.37.3, the other-window note (Tern 0.9.10 sandbox, `AGENT_RADAR_FIXTURE=1`,
+2026-11-04): in `otherwindow` (window 2 with one agent that needs you and the
+bar, window 3 with one idle agent) the note at 1280 × 860 read `window 2: 1
+needs you · open the roster there` and `the bar follows window 2`, and had no
+line for window 3; in `baseline` there was no note. The user's own daemon
+(2026-11-04): windows 2 and 3 each held one idle omp, each window half wrote
+a summary with `needs 0` every few seconds (`roster_win_v2:<key>` in
+`kv.json`), and only the main window had a roster block, so before 0.37.3 the
+note said `nothing needs you` for both for as long as they were open.
 
 0.27.0 (Tern 0.9.9 sandbox, `AGENT_RADAR_FIXTURE=1`, desktop renderer): a
 right-click (`ctl click SEL right`) opens each menu, and the menu's entries

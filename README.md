@@ -640,9 +640,11 @@ one SketchyBar item.
   block while omp runs on. Its pane then looks blank, and Tern still lists the
   agent, but with no model (and no message while its session has no turn), so
   before 0.35.0 Agent Radar left it out (the user's TOUCH, 2026-11-03). Now a
-  pane Tern calls an `agent` stays in the list, and an omp that Tern lists with
-  no model while its pane has no surface (`cx.session:surface` answers nil)
-  for 30 s is `◌ not drawn`: it is in the queue, whatever Tern says it does.
+  row with no command takes the program its agent pane runs, so an omp stays
+  in the list (another program Tern lists as an agent pane, such as `rumen
+  tui`, stays out), and an omp that Tern lists with no model while its pane
+  has no surface (`cx.session:surface` answers nil) for 30 s is `◌ not
+  drawn`: it is in the queue, whatever Tern says it does.
   Its open card says why its pane looks blank and has **restart** (`r`) where
   the reply field would be. The restart sheet names it (`not drawn`, and `it
   is working: its turn stops` for a working one), and the restart resumes its

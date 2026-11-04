@@ -852,10 +852,10 @@ do
 	check("omp, Claude Code, Codex and Copilot are agents before Tern reports a model", radar.is_agent(nil, nil, "omp") and radar.is_agent(nil, nil, "claude") and radar.is_agent(nil, nil, "codex") and radar.is_agent(nil, nil, "copilot"))
 	check("a pane that only reports progress is not an agent", not radar.is_agent(nil, nil, "sleep") and not radar.is_agent(nil, nil, "cargo") and not radar.is_agent(nil, nil, nil))
 	check("an empty model or reply is none", not radar.is_agent("", "", "zsh"))
-	-- An omp whose surface Tern lost: no model, no message, no command, but
-	-- Tern still draws its pane's kind as `agent` (sandbox, 2026-11-04).
-	check("a pane Tern calls an agent is one with nothing else to say so", radar.is_agent(nil, nil, nil, "agent"))
-	check("a terminal pane with nothing else is not", not radar.is_agent(nil, nil, nil, "terminal") and not radar.is_agent(nil, nil, "printf", "terminal"))
+	-- Tern 0.9.10 lists other full-screen programs as agent panes too, with no
+	-- model and no message (the user's `rumen tui`, 2026-11-04): only the program
+	-- the pane runs keeps a row, as for an omp whose surface Tern lost.
+	check("a TUI Tern lists as an agent pane is not an agent", not radar.is_agent(nil, nil, "rumen"))
 end
 
 -- undrawn: an omp listed bare (no model, no surface) counts as

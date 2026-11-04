@@ -159,21 +159,20 @@ local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex
 
 -- Whether a block that `cx.agents:list()` reports is an agent: Tern reports a
 -- model for it, or a reply, or its program is a known agent's (`program` as
--- `radar.program` names it), or Tern draws its pane as an agent block (`kind`,
--- from `cx.session:panes()`). Older Terns listed any pane that reports
--- progress with OSC 9;4 as an agent block, for example a script's tab that
--- waits for Touch ID or a build with a progress bar; Tern 0.9.10 keeps such a
--- pane a `terminal` and out of the list. Those have none of the four, and
--- Agent Radar leaves them out of everything: the queue, the bar, the keys, the
--- roster, the counts and the toasts. An omp whose surface Tern lost keeps its
--- `agent` pane but loses its model, and its message too when its session has
--- no turn yet (proven in a sandbox, 2026-11-04): the kind keeps it in the
--- list.
-function radar.is_agent(model: string?, last_message: string?, program: string?, kind: string?): boolean
+-- `radar.program` names it). Older Terns listed any pane that reports progress
+-- with OSC 9;4 as an agent block, for example a script's tab that waits for
+-- Touch ID or a build with a progress bar; Tern 0.9.10 keeps such a pane a
+-- `terminal` and out of the list, but lists other full-screen programs as
+-- agent panes (`rumen tui`, seen live 2026-11-04). Those have none of the
+-- three, and Agent Radar leaves them out of everything: the queue, the bar, the
+-- keys, the roster, the counts and the toasts. An omp whose surface Tern lost
+-- keeps its row but loses its model and command (and its message while its
+-- session has no turn; proven in a sandbox, 2026-11-04): the window then
+-- gives the program its pane runs (`pane_program` in window.luau).
+function radar.is_agent(model: string?, last_message: string?, program: string?): boolean
 	return (model ~= nil and model ~= "")
 		or (last_message ~= nil and last_message ~= "")
 		or (program ~= nil and AGENT_PROGRAMS[program] == true)
-		or kind == "agent"
 end
 
 -- How many agents are working, waiting for input and idle. Exited agents and

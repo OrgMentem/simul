@@ -635,22 +635,6 @@ local function pane_infos(cx: WindowCx): { [number]: PaneInfo }
 	return out
 end
 
--- The rows of `cx.agents:list()` that are agents (see `radar.is_agent`): a pane
--- that only reports progress is left out here, before anything else sees it.
--- `infos` (`pane_infos`) gives each pane's kind.
-local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
-	local out: { AgentBlock } = {}
-	for _, item in cx.agents:list() do
-		local program = radar.program(str(item.command) or str((item :: any).program))
-		local info = infos[item.pane]
-		local kind = if info ~= nil then str(info.kind) else nil
-		if radar.is_agent(str(item.model), str(item.last_message), program, kind) then
-			table.insert(out, item)
-		end
-	end
-	return out
-end
-
 -- The program of an agent row that names none (an omp whose surface Tern lost
 -- reports no command): what its pane runs, from the command line its shell
 -- started (`running`), else the pane's program. Nil when neither says.
@@ -666,6 +650,27 @@ local function pane_program(info: PaneInfo?): string?
 		end
 	end
 	return radar.program(str(info.program))
+end
+
+-- The rows of `cx.agents:list()` that are agents (see `radar.is_agent`): a pane
+-- that only reports progress is left out here, before anything else sees it.
+-- A row with no command takes what its pane runs, when Tern draws the pane as
+-- an agent (`infos`, from `pane_infos`): so an omp whose surface Tern lost
+-- stays, and another program Tern lists as an agent pane (`rumen tui`) stays
+-- out.
+local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
+	local out: { AgentBlock } = {}
+	for _, item in cx.agents:list() do
+		local program = radar.program(str(item.command) or str((item :: any).program))
+		local info = infos[item.pane]
+		if program == nil and info ~= nil and str(info.kind) == "agent" then
+			program = pane_program(info)
+		end
+		if radar.is_agent(str(item.model), str(item.last_message), program) then
+			table.insert(out, item)
+		end
+	end
+	return out
 end
 
 -- The agent behind one `cx.agents:list()` row. `since` is when it entered its

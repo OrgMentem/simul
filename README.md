@@ -658,6 +658,7 @@ one SketchyBar item.
   | Moment | What moves |
   | --- | --- |
   | a card comes into the needs-you lane (from one list to the next) | it slides in, with an accent border and tint for 1.8 s |
+  | the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
   | a lane's count goes up | the number pops in the accent colour |
   | a card is dismissed (✓, `x`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
   | omp takes a steer or follow-up | its pinned row drops in over the field |
@@ -668,6 +669,24 @@ one SketchyBar item.
   2026-11-04, 0.9.11): height and colours step, and a card draws no
   box-shadow, so a fold is a step at the end and a highlight holds, then
   goes.
+
+  **Glide** (0.50.0; the user chose it from the lane-move prototype). The open
+  card keeps its exact rendered content while it leaves, including Markdown
+  and its reply field. Its destination starts entering after 140 ms and keeps
+  an accent border for 1.1 s. The selection stays in the old lane. On a phone,
+  or in a short landscape window, the card shrinks toward the destination
+  tab and the tab lights up. An empty source lane keeps its space until the
+  exit ends. Each lane clips its cards, so the motion has an exit and an
+  entrance rather than a card drawn across the gap between columns.
+
+  Glide applies only to the open card in the agents view. Dismiss keeps its
+  own exit; closed cards and the projects view keep their existing behavior.
+  A return to the old lane, a disappearing card, a filter that hides it or
+  a changed selection cancels the pending motion. Reduced motion keeps the outgoing
+  card still for the short handoff, then shows its successor without animation.
+  The state belongs to one roster and does not survive a reload.
+  Fixture stills: [before the reply](docs/glide-before.png) and
+  [after the move](docs/glide-after.png).
 
   The roster never sends a reply to an agent in `waiting_input`: its dialog
   card answers the dialog instead (see **Answering a dialog**), and a dialog
@@ -1344,6 +1363,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.50.0
+
+Glide animates the open card when its agent changes lanes. This release
+keeps the 0.49.0 performance changes. The combined build passes
+`bash tests/run.sh`; a Tern 0.9.12 fixture sandbox confirms the outgoing
+card and destination entrance through a quick reply, with no plugin warnings.
+The wider motion checks below used the pre-rebase glide build.
 
 ## Changes in 0.49.0
 
@@ -2089,7 +2116,7 @@ brew install luau
 bash tests/run.sh
 ```
 
-`tests/run.sh` runs 23 suites: every `tests/*.test.luau` with `luau` and every
+`tests/run.sh` runs every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
 the progress and transcript readers, the judge's parser and `tools/judge.sh`
 (with stubbed `omp`, `security` and `curl`), the editor and the reply states,
@@ -2104,6 +2131,9 @@ click, that every entry is an act the roster runs, that no label holds agent
 text) and the settings switches, folded
 project cards, when the roster reloads a stopped window half, and the cache
 tones through Luau and through the bar script's `jq`.
+`tests/glide.test.luau` covers the outgoing content, delayed successor,
+layout direction, rapid returns, selection and filter changes, independent
+rosters, expiry, and a successor that moves during its own entrance.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -2649,6 +2679,20 @@ open working card's corner held the branch icon, stop and ×; `g` on it
 recorded the fixture's git call beside its pane (9003). A throwaway plugin
 (same day) proved `cx.git:open(path, { how = "beside" })` returns the new
 pane. Not proven: a real agent's block beside its real pane, and the phone.
+
+0.49.0, glide (Tern 0.9.12 fixture sandbox, 2026-11-05): frame captures
+showed the open card leaving needs you for working and returning from
+working to needs you. A quick reply also started the fixture agent working
+and triggered glide through the normal send path.
+Checked at 1280 × 860 in dark and light, 760 × 900,
+390 × 844 and 874 × 402. The last needs-you card kept its lane wide until
+its exit ended, then the all-clear panel took its place. Dismiss used only
+its existing exit; a closed card and the projects view added no glide.
+The reduced-motion rules also ran with their media condition forced on in
+the sandbox copy: the outgoing card stayed still and the successor appeared
+without a transform. This checks the rules, not the OS preference signal.
+Not checked on an iPhone or against a real agent. The prototype controls,
+variant setting, linger and follow do not ship.
 
 0.48.1, subagents of every kind (Tern 0.9.11 sandbox, 2026-11-05): a real
 omp 18.16 (haiku) ran `/tan run bash \`sleep 45\` then reply ok`; its idle

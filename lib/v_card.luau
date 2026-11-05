@@ -1377,7 +1377,7 @@ end
 -- (`is-first`, `is-last`), so on the phone it keeps the room of the header it
 -- has no neighbour for empty and stays in the middle (cards.css, the carousel).
 function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boolean?, first: boolean?, last: boolean?, below: boolean?): any
-	local open = ctx.ui.open == agent.pane
+	local open = ctx.ui.open == agent.pane and ctx.glide_hold ~= agent.pane
 	local remembered: boolean, cursor: boolean
 	if ctx.ui.view == "projects" then
 		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
@@ -1434,6 +1434,12 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
 		class ..= " is-leaving"
 	end
+	if ctx.glide_came ~= nil and ctx.glide_came.pane == agent.pane then
+		class ..= " is-glide-came " .. ctx.glide_came.class
+	end
+	if open and ctx.glide_handed ~= nil and ctx.glide_handed.pane == agent.pane then
+		class ..= " is-glide-handed " .. ctx.glide_handed.class
+	end
 	-- Its side question's answer shows (btw_box): on the phone the answer
 	-- takes the card's height before the message does (cards.css).
 	if open and ctx.btw ~= nil and ctx.btw.pane == agent.pane then
@@ -1456,10 +1462,14 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, above: boole
 	end
 	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
 	-- menu, except over its text fields, which keep their own (Paste).
-	return U.el("div", {
+	local node = U.el("div", {
 		class = class,
 		key = "a" .. agent.pane,
 	}, U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now)))
+	if open and ctx.glide_capture ~= nil then
+		ctx.glide_capture.pane, ctx.glide_capture.node = agent.pane, node
+	end
+	return node
 end
 
 function Card.render(ctx: C.ViewCtx, agent: C.Agent): any

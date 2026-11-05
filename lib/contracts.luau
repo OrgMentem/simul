@@ -946,6 +946,13 @@ export type ViewCtx = {
 	layers: Layers?,
 	-- The open card's side question (lib/btw.luau), read by the roster.
 	btw: { pane: number, record: any }?,
+	-- One open card crossing lanes (lib/glide.luau); never saved.
+	glide_capture: { pane: number?, node: any? }?,
+	glide_ghost: { lane: Lane, index: number, node: any, pane: number }?,
+	glide_hold: number?,
+	glide_came: { pane: number, class: string }?,
+	glide_handed: { pane: number, class: string }?,
+	glide_caught: Lane?,
 }
 
 -- Node paths ------------------------------------------------------------------

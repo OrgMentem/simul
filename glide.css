@@ -1,0 +1,129 @@
+/* Glide: scrollers clip cards, so animate each side of the lane boundary.
+   The 320 ms exit matches Glide.LEAVE_MS at every viewport size. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost { pointer-events: none; animation: ar-glide-out-right 320ms cubic-bezier(0.5, 0, 0.9, 0.6) both; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came { animation: ar-glide-in-right 1100ms cubic-bezier(0.2, 0.8, 0.2, 1) 140ms both; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-wide-left { animation-name: ar-glide-out-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-left { animation-name: ar-glide-in-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-wide-right { animation-name: ar-glide-out-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-right { animation-name: ar-glide-in-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-wide-up { animation-name: ar-glide-out-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-up { animation-name: ar-glide-in-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-wide-down { animation-name: ar-glide-out-down; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-down { animation-name: ar-glide-in-down; }
+/* Four lanes at medium width stack idle above fleet, even with stack off. */
+@media (max-width: 1279px) {
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-ghost.glide-to-fleet:where(.glide-from-idle) { animation-name: ar-glide-out-down; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-came.glide-to-fleet:where(.glide-from-idle) { animation-name: ar-glide-in-down; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-ghost.glide-to-idle:where(.glide-from-fleet) { animation-name: ar-glide-out-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-came.glide-to-idle:where(.glide-from-fleet) { animation-name: ar-glide-in-up; }
+}
+@media (max-width: 1100px) {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-left { animation-name: ar-glide-out-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-left { animation-name: ar-glide-in-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-right { animation-name: ar-glide-out-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-right { animation-name: ar-glide-in-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-up { animation-name: ar-glide-out-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-up { animation-name: ar-glide-in-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-down { animation-name: ar-glide-out-down; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-down { animation-name: ar-glide-in-down; }
+/* Two remaining lanes occupy columns, not a vertical stack. */
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-ghost.glide-flat-left { animation-name: ar-glide-out-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-came.glide-flat-left { animation-name: ar-glide-in-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-ghost.glide-flat-right { animation-name: ar-glide-out-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-came.glide-flat-right { animation-name: ar-glide-in-right; }
+}
+@keyframes ar-glide-out-right {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0; transform: translateX(28%); }
+}
+@keyframes ar-glide-in-right {
+	0% { opacity: 0; transform: translateX(-45%); border-color: var(--ar-accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	100% { opacity: 1; transform: none; }
+}
+@keyframes ar-glide-out-left {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0; transform: translateX(-28%); }
+}
+@keyframes ar-glide-in-left {
+	0% { opacity: 0; transform: translateX(45%); border-color: var(--ar-accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	100% { opacity: 1; transform: none; }
+}
+@keyframes ar-glide-out-down {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0; transform: translateY(18%); }
+}
+@keyframes ar-glide-in-down {
+	0% { opacity: 0; transform: translateY(-60%); border-color: var(--ar-accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	100% { opacity: 1; transform: none; }
+}
+@keyframes ar-glide-out-up {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0; transform: translateY(-18%); }
+}
+@keyframes ar-glide-in-up {
+	0% { opacity: 0; transform: translateY(60%); border-color: var(--ar-accent); }
+	45%, 99% { opacity: 1; transform: none; border-color: var(--ar-accent); }
+	100% { opacity: 1; transform: none; }
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed.glide-up { animation: ar-glide-handoff-up 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ar-glide-handoff-up {
+	from { opacity: 0.3; transform: translateY(48px); }
+	to { opacity: 1; transform: none; }
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed.glide-down { animation: ar-glide-handoff-down 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ar-glide-handoff-down {
+	from { opacity: 0.3; transform: translateY(-24px); }
+	to { opacity: 1; transform: none; }
+}
+@media (max-width: 640px) {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-needs { animation-name: ar-glide-tab-needs; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-working { animation-name: ar-glide-tab-working; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-idle { animation-name: ar-glide-tab-idle; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-fleet { animation-name: ar-glide-tab-fleet; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed.glide-up { animation: ar-glide-carousel 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-glide-caught { animation: ar-glide-catch 700ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+}
+/* Tern's media parser does not accept comma-separated queries. */
+@media (max-height: 500px) {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-needs { animation-name: ar-glide-tab-needs; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-working { animation-name: ar-glide-tab-working; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-idle { animation-name: ar-glide-tab-idle; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-to-fleet { animation-name: ar-glide-tab-fleet; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed.glide-up { animation: ar-glide-carousel 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-glide-caught { animation: ar-glide-catch 700ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+}
+@keyframes ar-glide-tab-needs {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0.2; transform: translate(-22%, calc(-50% - 60px)) scale(0.12); }
+}
+@keyframes ar-glide-tab-working {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0.2; transform: translate(10%, calc(-50% - 60px)) scale(0.12); }
+}
+@keyframes ar-glide-tab-idle {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0.2; transform: translate(36%, calc(-50% - 60px)) scale(0.12); }
+}
+@keyframes ar-glide-tab-fleet {
+	from { opacity: 1; transform: none; }
+	to { opacity: 0.2; transform: translate(60%, calc(-50% - 60px)) scale(0.12); }
+}
+@keyframes ar-glide-carousel {
+	from { transform: translateY(100%); }
+	to { transform: none; }
+}
+@keyframes ar-glide-catch {
+	0% { transform: none; border-color: var(--ar-accent); background: rgb(from var(--ar-accent) r g b / 28%); }
+	30% { transform: scale(1.14); border-color: var(--ar-accent); background: rgb(from var(--ar-accent) r g b / 28%); }
+	99% { transform: none; border-color: var(--ar-accent); background: rgb(from var(--ar-accent) r g b / 28%); }
+	100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-glide-caught { animation: none !important; }
+}

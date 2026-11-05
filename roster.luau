@@ -39,6 +39,7 @@ local TextEdit = require("./lib/textedit")
 local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
+local Glide = require("./lib/glide")
 local U = require("./lib/ui")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
@@ -116,6 +117,7 @@ type Roster = {
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	attached_at: { [string]: number },
+	glide: Glide.State,
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
@@ -1144,6 +1146,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		notice(roster, note)
 	end
 	note_arrivals(roster, roster.list, list)
+	local moving = Glide.note(roster.glide, roster.list, list, prev, ui, roster.leaving_at, tern.now())
 	roster.list = list
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
@@ -1172,8 +1175,12 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	advance_resumes(roster, now)
 	Past.want(roster.pane, project_dirs(list, now))
 	want_layers(roster)
-	if ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
+	local reveal_to = if moving then Glide.apply(roster.glide, ui) else nil
+	if not moving and (ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil) then
 		queue_frame(roster, reveal_paths(roster), nil)
+	end
+	if reveal_to ~= nil then
+		queue_frame(roster, { reveal_to }, nil)
 	end
 	-- Scrolling stays anchored while cards above come and go, but the open
 	-- card must take its place again when it is another card (its agent left
@@ -1183,7 +1190,17 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- half also loads again whenever Tern reloads its settings, see README "A
 	-- load keeps what the last run stored") draws the lanes anew, scrolled to
 	-- the top (seen in a sandbox, 2026-11-03).
-	if ui.open ~= nil and (ui.open ~= open_was or before_open(roster, roster.order) ~= before_was) then
+	if moving then
+		local move, pane = roster.glide.move, ui.open
+		tern.timer(Glide.LEAVE_MS + 20, function()
+			pcall(function()
+				if roster.glide.move == move and roster.ui.view == "agents" and roster.ui.open == pane then
+					roster.cx:render()
+					if pane ~= nil then place_open(roster) end
+				end
+			end)
+		end)
+	elseif ui.open ~= nil and (ui.open ~= open_was or before_open(roster, roster.order) ~= before_was) then
 		place_open(roster)
 	end
 end
@@ -1782,7 +1799,7 @@ local function look(roster: Roster): boolean
 		roster.ui.notice = nil
 		due = true
 	end
-	return due
+	return due or roster.glide.move ~= nil
 end
 
 -- Stores the open rosters' ids when they changed; closed ones drop out and
@@ -4093,6 +4110,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		bumped_at = {},
 		leaving_at = {},
 		attached_at = {},
+		glide = Glide.new(),
 		pastes = 0,
 		full_since = nil,
 		past_rev = -1,
@@ -4113,6 +4131,9 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "")
+	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
+		class = string.gsub(class, " is%-all%-clear", "")
+	end
 	return U.node("col", nil, { U.div(class, children, "app") })
 end
 
@@ -4156,6 +4177,7 @@ tern.block.define("roster", {
 		recent(roster, ctx)
 		ctx.detail = build_detail(roster)
 		ctx.btw = roster.btw
+		Glide.decorate(roster.glide, ctx, tern.now())
 		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,
 

@@ -149,7 +149,9 @@ end
 
 local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C.Agent }, care: { any }): any
 	local kids: { any } = table.clone(care)
-	if #agents == 0 then
+	local ghost = ctx.glide_ghost
+	local held = ghost ~= nil and ghost.lane == lane
+	if #agents == 0 and not held then
 		if ctx.matched_projects ~= nil then
 			table.insert(kids, U.text("ar-lane-empty", "the filter hides this lane's cards", "empty"))
 		elseif lane == "needs" then
@@ -158,6 +160,7 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 			table.insert(kids, U.text("ar-lane-empty", EMPTY_TEXT[lane], "empty"))
 		end
 	end
+	local lead = #kids
 	-- A loop pair is one card: the holder, and right beneath it the member that
 	-- waits on it. Model.lane already puts a waiter right after its holder.
 	local roles: { [number]: string } = {}
@@ -184,10 +187,15 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	-- keeps a missing neighbour's room empty, so it stays in the middle
 	-- (cards.css, the carousel).
 	local above: number?, below: number? = nil, nil
-	for i, agent in agents do
-		if agent.pane == ctx.ui.open then
-			above = if i > 1 then agents[i - 1].pane else nil
-			below = if i < #agents then agents[i + 1].pane else nil
+	if held and ghost ~= nil then
+		above = if ghost.index > 1 and agents[ghost.index - 1] ~= nil then agents[ghost.index - 1].pane else nil
+		below = if agents[ghost.index] ~= nil then agents[ghost.index].pane else nil
+	else
+		for i, agent in agents do
+			if agent.pane == ctx.ui.open then
+				above = if i > 1 then agents[i - 1].pane else nil
+				below = if i < #agents then agents[i + 1].pane else nil
+			end
 		end
 	end
 	for i, agent in agents do
@@ -197,6 +205,9 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		for _, node in background_nodes(ctx, list) do
 			table.insert(kids, node)
 		end
+	end
+	if held and ghost ~= nil then
+		table.insert(kids, math.clamp(lead + ghost.index, 1, #kids + 1), ghost.node)
 	end
 	return U.div("ar-lane-body", kids, "body")
 end
@@ -210,15 +221,16 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	-- The fleet lane counts its background rows as Top.counts does.
 	local background = if lane == "fleet" then #(list.background or {}) else 0
 	local count = #agents + background
-	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0
+	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
+	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
 	local class = "ar-lane is-" .. lane
-	if #agents == 0 and lane ~= "fleet" then
+	if #agents == 0 and lane ~= "fleet" and not held then
 		class ..= " is-empty"
 	end
 	if gone then
 		class ..= " is-gone"
 	end
-	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }, lane), gone, #agents == 0
+	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }, lane), gone, #agents == 0 and not held
 end
 
 -- A stack of two lanes (key `a` or `b`) and how many of its lanes show.

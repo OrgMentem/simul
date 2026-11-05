@@ -166,6 +166,9 @@ function Top.tabs(ctx: C.ViewCtx): any
 		if n == 0 then
 			class ..= " is-zero"
 		end
+		if ctx.glide_caught == lane then
+			class ..= " is-glide-caught"
+		end
 		local kids: { any } = { U.text("ar-tab-l", Top.LABEL[lane], "l") }
 		if ctx.list ~= nil then
 			-- Keyed by the count, so a count that went up is a new node that pops.

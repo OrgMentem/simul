@@ -1879,6 +1879,10 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		return false, "the agent changed"
 	end
 	deliver(pane, text, now)
+	-- A delivered prompt starts an idle agent's next turn, as a real omp does.
+	if view.state == "idle" and (outcome == "sent" or outcome == "unreadable") then
+		change(pane, "working", view.state, nil, now)
+	end
 	return true, nil
 end
 

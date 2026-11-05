@@ -301,9 +301,11 @@ t click '[title="start in /work/radar-kit"]'
 t type 'Tidy the release notes'
 shot phone-new-agent
 t key escape
+t key escape # The form can restore an open card; close it before the tap below.
 # A tap opens the head card in the carousel's place: the lane's first card
 # starts at the lane's top edge and takes the room no card before it needs.
-t click '.ar-lane.is-needs .ar-card-main'
+sleep 0.3
+t click '.ar-lane.is-needs .ar-card:first-child .ar-card-head'
 shot phone-open
 # A tap on the reply field: the card takes the lane but the next card's
 # header, and the start-an-agent field goes while the field has the keys.
@@ -485,4 +487,18 @@ shot windows-projects
 t key 1
 t size 390 844
 shot phone-windows
+
+# --- Glide: a quick reply moves the open fixture card into working -------------
+t size 1280 860
+t click '[title="agents"]'
+scenario baseline
+t key escape
+t ctl move 100 220
+t ctl wheel 0 -2000
+sleep 0.3
+t click '.ar-lane.is-needs .ar-card:first-child .ar-card-head'
+shot glide-before
+t click '.ar-card.is-open .ar-quick[title="sends: yes"]'
+shot glide-after
+
 printf 'Screenshots: %s/*.png\n' "$OUT"

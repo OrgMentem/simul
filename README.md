@@ -1381,7 +1381,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.52.0 Agent Radar … ready`.
+   `agent-radar 0.52.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1410,6 +1410,44 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.52.1
+
+A roster stays served after a plugin reload, also when Tern's session
+daemon never lists its pane. User, 2026-11-05: "why didn't this card update
+and move to working when I replied?" His open roster showed a frozen list.
+The registry (kv `roster_blocks`) was empty, the roster's list had been
+removed, and `tern inspect` listed the roster's pane as live. His daemon (of
+29 October, under app 0.9.12) does not list the roster's block pane in the
+host half's `tern.pane.list()`. 0.51.1 kept such a roster for its first 30 s
+only, so 30 s after the plugin reload at 20:41:33 (the block's `init` ran
+again) the roster left the registry, no window served it, and it showed its
+last list for good.
+
+Now a roster leaves the registry only on evidence that its pane closed
+(`lib/registry.luau`):
+
+- a window saw `pane_closed` for it. The window half writes the report to
+  kv `roster_closed_v1:<window>` (the 16 newest, each for 10 minutes), and
+  the block reads the windows' reports every 2 s while a roster's pane has
+  not been listed; a report from before the block's `init` does not count.
+- or `tern.pane.list()` listed its pane and no longer does (the 0.51.1 rule).
+
+A roster whose pane was never listed and never reported closed stays. A
+window that served a roster which left the window for 30 s while it is still
+in the registry reports it too: Tern sends no `pane_closed` to the window
+for a pane closed with `tern close PANE` (0.9.12 sandbox), and a paused hook
+misses one.
+
+Checked in a Tern 0.9.12 fixture sandbox with a test copy that hides every
+roster pane from `tern.pane.list()` for good. 0.52.0 emptied the registry
+30 s after the roster's `init`, and the fixture's empty scenario did not
+show on the roster (it still said `agents 20`). This build kept the roster
+in the registry for 3 min 23 s, through a plugin reload (sandbox `sync`)
+1 min 10 s in, and the empty scenario then showed on it (`agents 0`). A
+roster opened after that was in the registry at once. A roster closed with
+its tab (`ctl tab close`) left the registry within 1 s; one closed with
+`tern close` left it 31 s later, on the window's 30 s report.
 
 ## Changes in 0.52.0
 
@@ -1879,7 +1917,9 @@ only if it is unchanged).
   and the phone views of one block share it. The block lists the id of each
   open roster (`roster_blocks`), so **Show Agent Radar** goes to the open
   roster in any session instead of opening another; a parked roster comes back
-  as the last tab of the current session.
+  as the last tab of the current session. A roster leaves that list only when
+  a window reports its pane closed (`roster_closed_v1:<window>`) or the host's
+  `tern.pane.list()` stops listing a pane it listed (`lib/registry.luau`).
 - **The host half reads status files or transcripts and runs the judge**
   (`lib/feed.luau`, `lib/transcript.luau`, `lib/reasons.luau`, `tools/judge.sh`).
   It stores file-backed `turns_v2` per pane: the progress, last tool, last handoff,
@@ -2015,6 +2055,17 @@ every card itself, not with Tern's `agent` widget.
   four times; a plugin whose styles total more than 256 KiB does not load,
   so each roll keyframe holds only `from` (the styles total 166 KB).
 
+- The roster registry (0.52.1) was checked only in a Tern 0.9.12 sandbox,
+  with a test copy that hides the roster panes from `tern.pane.list()`; not
+  on the user's daemon, whose host list misses the roster's pane. Not covered:
+  a roster that closes while no window half runs (a window half that failed
+  to load, or a third roster past the limit, which no window serves) stays in
+  the registry until the host half reloads (a plugin reload or a daemon
+  `settings loaded`: `init` runs only for the open blocks), and until then it
+  holds one of the two served places. A roster moved to another Tern window,
+  if Tern fires `pane_closed` for that, would leave the registry (a
+  `pane_closed` is taken as a close; the window checks only that the pane is
+  no longer in its own sessions).
 - Projects search does not match repo lines or branch names; a search filter
   hides the repos card. `j` and `k` do not reach its repo lines.
 - The rumen line has no tap action. Git facts reflect local state only;

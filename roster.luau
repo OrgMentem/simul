@@ -91,9 +91,9 @@ type Roster = {
 	pane: number,
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
-	-- When `init` ran (`tern.now()`), and whether `tern.pane.list()` has listed
-	-- the pane since (`publish_blocks`).
-	opened_ms: number,
+	-- When `init` ran (`os.time()`), and whether `tern.pane.list()` has listed
+	-- the pane since (`publish_blocks`, lib/registry.luau).
+	opened_at: number,
 	listed: boolean,
 	ui: C.Ui,
 	list: C.List?,
@@ -1807,23 +1807,30 @@ end
 
 -- Stores the open rosters' ids when they changed; closed ones drop out and
 -- blocks past the limit are marked (they show a line and stay empty). A roster
--- whose pane `tern.pane.list()` has not listed yet stays for its first 30 s:
--- in the user's Tern on 2026-11-05 (a daemon of 29 October under app 0.9.12) a
--- new roster's pane was not listed yet when its `init` asked. Up to 0.51.0
--- such a roster dropped out at once and stayed out until the plugin reloaded,
--- so no window served it and its list was removed after 30 s.
+-- drops out only on evidence that its pane closed (lib/registry.luau): a
+-- window reported `pane_closed` for it, or `tern.pane.list()` listed its pane
+-- and no longer does. In the user's Tern on 2026-11-05 (a daemon of 29 October
+-- under app 0.9.12) the host's list did not show the roster's block pane, at
+-- first (0.51.1 waited 30 s for it) and after a plugin reload not at all:
+-- 0.51.1 then dropped the live roster 30 s after the reload, no window served
+-- it, and it showed its last list for good. The windows' reports are read
+-- only while some roster's pane has not been listed.
 local function publish_blocks()
+	local Registry = require("./lib/registry")
 	local live: { [number]: boolean } = {}
 	for _, info in tern.pane.list() do
 		live[info.pane] = true
 	end
-	local now = tern.now()
+	local closed: { [number]: number }? = nil
 	local ordered: { Roster } = {}
 	for pane, roster in rosters do
-		if live[pane] then
-			roster.listed = true
-			table.insert(ordered, roster)
-		elseif not roster.listed and now - roster.opened_ms < 30000 then
+		local now_live = live[pane] == true
+		if closed == nil and not now_live and not roster.listed then
+			closed = Registry.closed(tern.kv.get)
+		end
+		local keep, listed = Registry.keep(roster.listed, now_live, if closed ~= nil then closed[pane] else nil, roster.opened_at)
+		roster.listed = listed
+		if keep then
 			table.insert(ordered, roster)
 		else
 			rosters[pane] = nil
@@ -4098,7 +4105,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		pane = cx.pane,
 		seq = next_seq,
 		excess = false,
-		opened_ms = tern.now(),
+		opened_at = os.time(),
 		listed = false,
 		ui = ui,
 		list = nil,

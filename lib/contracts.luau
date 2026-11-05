@@ -105,6 +105,14 @@ Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the
 -- The open roster panes (kept from 0.13). Writer: the block (host VM).
 Contracts.BLOCKS_KEY = "roster_blocks"
 
+-- The roster panes a window saw close (`pane_closed`), so the block drops them
+-- from `roster_blocks` also when `tern.pane.list()` never listed them
+-- (lib/registry.luau): `{ schema, panes = { { pane, at } } }`, `at` in
+-- `os.time()`. Writer: that window.
+function Contracts.closed_key(window_key: string?): string
+	return "roster_closed_v1:" .. Contracts.window_name(window_key)
+end
+
 -- The roster's last reload of Agent Radar for a window half that stopped
 -- (`Model.revive_next`): `{ schema, at, list_at, tries }`, the time of the
 -- reload, of the list that had stopped, and the reloads in that stale spell.

@@ -1985,9 +1985,18 @@ function Cross.poll_soon(gap_ms: number)
 end
 
 -- Panes, tabs, titles, directories and commands change the list: a poll, at
--- most one per EVENT_GAP_MS.
+-- most one per EVENT_GAP_MS. A registered roster whose pane closed is
+-- reported to the block (lib/registry.luau): its host half may never list the
+-- block's pane, so this report is how the roster leaves `roster_blocks`.
 for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "cwd", "command_started", "command_finished" } do
-	tern.on(name, function(_ev: any, _cx: WindowCx)
+	tern.on(name, function(ev: any, cx: WindowCx)
+		if name == "pane_closed" and cx ~= nil and type(ev) == "table" and type(ev.pane) == "number" then
+			pcall(function()
+				if table.find(roster_blocks(), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
+					require("./lib/registry").report(tern.kv, cx:window_key(), ev.pane, os.time())
+				end
+			end)
+		end
 		Cross.poll_soon(EVENT_GAP_MS)
 	end)
 end
@@ -3669,7 +3678,11 @@ local gone_at: { [number]: number } = {}
 -- the acks and the list go: their writers, the block and this window's service
 -- of it, are done. The list goes only while it is this window half's (its
 -- gen): a roster now served by another window keeps the list that one wrote.
--- Each closed roster left about 20 KB in kv.json for good before 0.49.
+-- Each closed roster left about 20 KB in kv.json for good before 0.49. A
+-- roster that left this window, not only the registry, and is still in the
+-- registry is reported closed (lib/registry.luau): this window got no
+-- `pane_closed` for it (Tern 0.9.12 sends none for `tern close PANE`, and a
+-- paused hook misses one), and its host half may never drop it.
 --
 -- A roster of another window (`remote`) that this window served for its
 -- agents: only this window's acks go; the outbox and the list are its home
@@ -3689,6 +3702,9 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 		return
 	end
 	if remote ~= true then
+		if cx.session:pane(pane) == nil and table.find(roster_blocks(), pane) ~= nil then
+			pcall(require("./lib/registry").report, tern.kv, cx:window_key(), pane, os.time())
+		end
 		tern.kv.set(Contracts.out_key(pane), nil)
 		local ok_list, raw_list = pcall(require("./lib/store").get, tern, Contracts.list_key(pane))
 		if ok_list and type(raw_list) == "table" and raw_list.gen == OWNER then

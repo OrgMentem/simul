@@ -72,6 +72,12 @@ function Perf.mark(state: State, name: string)
 	table.insert(state.parts, string.format("%s %.1f", name, ms))
 end
 
+-- Starts the clock of the poll's current part again: a poll that waited for
+-- its next call (`lib/slice.luau`) does not count the wait.
+function Perf.resume(state: State)
+	state.mark = state.clock()
+end
+
 -- Runs `fn(...)` and records its wall time under `name`; returns what it
 -- returns. An error goes on to the caller, unrecorded.
 function Perf.timed<A..., R...>(state: State, name: string, fn: (A...) -> R..., ...: A...): R...

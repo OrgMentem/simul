@@ -1364,6 +1364,49 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.51.0
+
+The list no longer stops while the Mac is locked. On 2026-11-05 the display
+went off at 18:29, and macOS put the Tern app in App Nap (priority 4 in `ps`).
+Its Lua then ran about four times slower: the main window's poll (19 agents)
+went from a 12 ms median to 48 ms, and after 18:35:56 no poll finished. Each
+one ran past the 50 ms a window-half call may run, and Tern stopped it in
+`publish`, before it stored the list, and paused the hook; the relay moved the
+poll to the sleep loop and then the watch loop, which tripped in turn. The
+roster, also on the phone, kept the list of 18:35:56 (47 minutes when it was
+found), and the bar showed another window's empty queue.
+
+- **A poll goes on over several calls** (`lib/slice.luau`). The poll runs as a
+  coroutine with safe points after the agent rows, after the states and after
+  the export. A call that has run 12 ms ends its part at the next safe point,
+  and the next call goes on from there with its own `cx`: `Cross.poll_soon`
+  makes that call at once, and a driver's beat, an event or a command that
+  comes first goes on with the poll instead. No new poll starts while one
+  waits. No safe point sits between the read of `since` and the writes that
+  follow it, so a dismissal or a finished turn stored in the meantime is not
+  lost. Awake, the median poll of 19 agents (12 ms, its safe points at about
+  6 and 10 ms) still ends in one call.
+- **Timings:** `poll` is the time of one call of a poll; `poll.calls` counts
+  the calls of a poll that needed more than one.
+- **Host fix:** the judge copied a turn's blocked to-dos with `table.clone`,
+  which refuses the decoded JSON arrays that the feed (0.49.0) gives (they have
+  a protected metatable). From 16:18 on 2026-11-05, each turn with a blocked
+  to-do failed the host's tick (`tick failed … table has a protected
+  metatable`): the turn got no judged reason, and the rest of that tick did
+  not run. The list is now copied element by element.
+- **Fixture:** `fixture-slow` makes each of the fixture poll's two parts 25 ms
+  slower, as in App Nap.
+
+Checked with `bash tests/run.sh` (new `tests/slice.test.luau`). In Tern
+0.9.12 fixture sandboxes with `fixture-slow` on, 0.50.0 tripped four times in
+70 s (pauses of 5, 10, 20 and 40 s, as in the live log), and its window
+summary went 39 s without a store. This build tripped no hook in 70 s and
+stored the summary every 10 s. A real-mode sandbox ran a haiku omp with a
+test copy that adds 18 ms to each part of the real poll (72 ms for each
+poll). The app was in App Nap for part of that run. In ten minutes no hook
+tripped, each of 197 polls took 4 calls (`poll.calls` 4/4/4), and 90 % of the
+calls took 19.6 ms or less; the roster showed the agent's new turn.
+
 ## Changes in 0.50.0
 
 Glide animates the open card when its agent changes lanes. This release
@@ -1978,8 +2021,20 @@ every card itself, not with Tern's `agent` widget.
   focus changes and commands. A sleeping window stops all its drivers at once,
   so it never hands the turn on. The export does not wait for a paused process
   callback: a write with no answer after 6 seconds counts as ended, because the
-  shell moves the file without it. A poll over 100 ms produces a rate-limited
-  slow line; ten-minute summaries record p50/p90/max for each measured part.
+  shell moves the file without it. A call of a poll over 100 ms produces a
+  rate-limited slow line; ten-minute summaries record p50/p90/max for each
+  measured part, `poll` for each call of a poll and `poll.calls` for the calls
+  of a poll that needed more than one.
+- In App Nap (the screen locked or the display off, or every Tern window
+  hidden; `ps -o pri` shows 4 for the Tern app) macOS runs the app's Lua about
+  four times slower, and the budget counts that time. On 2026-11-05 every poll
+  of a 19-agent window then ran past 50 ms and was stopped before it stored its
+  list, for 47 minutes. Since 0.51.0 a poll that one call cannot finish goes
+  on in the next calls (`lib/slice.luau`): it has safe points after the agent
+  rows, after the states and after the export, and a call that has run 12 ms
+  ends its part at the next one. The list then comes a few calls later. One
+  part that alone runs past the budget still trips. Tern 0.9.12 does not keep
+  its app out of App Nap (item 16 of `../tern-bug-notes.md`).
 - A timer callback that runs over its budget also takes with it the other timer
   callbacks that were due in the same round (a `tern.sleep` callback that ran
   over did not), and a dropped callback ends its timer chain without an error
@@ -2187,7 +2242,10 @@ The palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unreadable` choose what the stubbed `ask` does, so each receipt
 state can be seen; `changed` also refuses the first message of a new agent
 (the plus's line or the new agent sheet), so its failure can be seen.
-`fixture-stall` makes the next poll run past the hook budget.
+`fixture-stall` makes the next poll run past the hook budget. `fixture-slow`
+makes each of the fixture poll's two parts 25 ms slower, as in App Nap:
+together they pass the 50 ms budget, each alone does not; run it again to end
+it.
 
 `prototype/run perf` starts the perf scenario. It copies the synthetic
 transcripts of `prototype/transcripts/` to a folder under /tmp

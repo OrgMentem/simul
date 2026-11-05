@@ -445,9 +445,12 @@ local Cross: {
 	paused_until: number,
 	-- One poll soon, shared by the events that come before it runs.
 	poll_soon: (gap_ms: number) -> (),
+	-- The poll that goes on over several calls when one call cannot finish it
+	-- (`lib/slice.luau`: a napped app runs Lua about four times slower).
+	slice: any,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0 } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, slice = require("./lib/slice").new(tern.now) } :: any
 
 -- With the setting on, stores this window's whole list under its own key when
 -- it changed (the beat is in the summary, as for the rosters' lists); with it
@@ -1536,8 +1539,16 @@ local function export(now: number, focused: number?)
 end
 
 -- One poll of the fixture: its agents and facts go through the same publish
--- code as a real poll's.
+-- code as a real poll's. It has one safe point (`lib/slice.luau`), before the
+-- publish. With `fixture_slow` on, each of its two parts takes 25 ms more, as
+-- in a napped app: together over the 50 ms a call may run, each alone under.
 local function poll_fixture(cx: WindowCx)
+	local slow = tern.kv.get("fixture_slow") == true
+	local function busy()
+		local began = tern.now()
+		while slow and tern.now() - began < 25 do end
+	end
+	busy()
 	load_shared()
 	local now = os.time()
 	local list = fixture.agents(now)
@@ -1561,6 +1572,8 @@ local function poll_fixture(cx: WindowCx)
 	-- So does its stand-in for the host half's background look.
 	background = read_background(cx:window_key(), now, fixture.background(now))
 	others = read_others(Contracts.window_name(cx:window_key()), now)
+	cx = (require("./lib/slice").check(Cross.slice, cx))
+	busy()
 	-- The `error` scenario fails the poll as a real one does: nothing is
 	-- published, the rosters keep their last list and the toast says why.
 	local failure = fixture.error()
@@ -1583,6 +1596,18 @@ local function poll(cx: WindowCx)
 		return
 	end
 
+	-- The safe points between the poll's parts (`lib/slice.luau`): a call
+	-- that has run Slice.MS ends its part at the next one, and the next call
+	-- goes on with its own cx. None sits between the read of `since` and the
+	-- writes that follow it, so a dismissal stored in between is never lost.
+	local function part(): boolean
+		local waited
+		cx, waited = require("./lib/slice").check(Cross.slice, cx)
+		if waited then
+			Perf.resume(perf)
+		end
+		return waited
+	end
 	Perf.start(perf)
 	-- The settings change rarely and `change_setting` reads them before it
 	-- writes, so a poll reads them at most every SETTINGS_EVERY_MS.
@@ -1597,6 +1622,7 @@ local function poll(cx: WindowCx)
 	local rows = agent_rows(cx, infos)
 	listed = #rows
 	Perf.mark(perf, "agent_rows")
+	part()
 	local now = os.time()
 	local locals = local_panes(cx)
 	local turns = read_turns()
@@ -1715,8 +1741,14 @@ local function poll(cx: WindowCx)
 		pcall(Perf.timed, perf, "set.history", tern.kv.set, HISTORY_KEY, { recent = recent, back = back or tern.json.null })
 	end
 	Perf.mark(perf, "states")
+	if part() then
+		now = os.time()
+	end
 	export(now, cx.session:focused())
 	Perf.mark(perf, "export")
+	if part() then
+		now = os.time()
+	end
 	-- The other windows' summaries feed only the note (stale after a minute).
 	if tern.now() - Cross.others_at >= OTHERS_EVERY_MS then
 		Cross.others_at = tern.now()
@@ -1727,24 +1759,42 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "publish")
 end
 
--- Polls. A failure is logged and toasted once when a run of failures starts
--- (`radar.episode`); the retries are silent until a poll succeeds, and a later
--- failure toasts again. The rosters keep their last good list and show no
--- sync state: nothing is published while polls fail, so the list goes stale
--- and the roster refuses actions until a poll works again.
+-- Polls. A poll is a run of `lib/slice.luau`: when one call cannot finish it
+-- (in App Nap a call runs about four times slower), it waits at a safe point
+-- and goes on in the next call, which `Cross.poll_soon` makes at once; a
+-- driver's beat or a command that comes first goes on with it instead, and no
+-- new poll starts until it ends. A failure is logged and toasted once when a
+-- run of failures starts (`radar.episode`); the retries are silent until a
+-- poll succeeds, and a later failure toasts again. The rosters keep their last
+-- good list and show no sync state: nothing is published while polls fail, so
+-- the list goes stale and the roster refuses actions until a poll works again.
 local function safe_poll(cx: WindowCx)
+	local Slice = require("./lib/slice")
 	local started = tern.now()
-	last_poll = started
-	local ok, err = pcall(poll, cx)
+	if not Slice.waiting(Cross.slice) then
+		last_poll = started
+	end
+	local status, err = Slice.step(Cross.slice, cx, poll)
+	if status == "busy" then
+		return
+	end
 	local took = tern.now() - started
 	Perf.add(perf, "poll", took)
 	-- A call past 50 ms of Lua (500 ms with native calls) pauses its hook: the
-	-- 10-minute summary says how close polls come; a poll of Perf.SLOW_MS or
-	-- more also says at once where its time went.
+	-- 10-minute summary says how close each call of a poll comes; a call of
+	-- Perf.SLOW_MS or more also says at once where its time went.
 	local slow = Perf.slow(perf, took)
 	if slow ~= nil then
 		tern.log.warn("agent-radar poll slow", slow)
 	end
+	if status == "waiting" then
+		Cross.poll_soon(0)
+		return
+	end
+	if Cross.slice.calls > 1 then
+		Perf.add(perf, "poll.calls", Cross.slice.calls)
+	end
+	local ok = status == "done"
 	local open, begins = radar.episode(outage_open, not ok)
 	outage_open = open
 	if ok then
@@ -1801,6 +1851,12 @@ local poller = 1
 local function drive(rank: number, cx: WindowCx?)
 	local now = tern.now()
 	beats[rank] = radar.beat(beats[rank], now, DRIVER_GAPS[rank])
+	-- A poll that waits for its next call goes on at once, whichever driver
+	-- beats (`safe_poll`).
+	if cx ~= nil and require("./lib/slice").waiting(Cross.slice) then
+		safe_poll(cx)
+		return
+	end
 	-- A third of POLL_MS of slack: a poll an event ran in between delays the
 	-- next periodic one by at most one beat, not two.
 	if cx == nil or not poll_due(POLL_MS - 1000) or not radar.may_poll(beats, rank, now, radar.TAKEOVER_MS) then
@@ -2725,6 +2781,15 @@ if fixture.enabled then
 		title = "Stall the next fixture poll past the hook budget",
 		run = function()
 			tern.kv.set("fixture_stall", true)
+		end,
+	})
+	-- On, then off again: each of the fixture poll's two parts takes 25 ms more,
+	-- as in a napped app (see `poll_fixture`).
+	tern.command({
+		id = "fixture-slow",
+		title = "Make the fixture poll as slow as in App Nap, or fast again",
+		run = function()
+			tern.kv.set("fixture_slow", tern.kv.get("fixture_slow") ~= true)
 		end,
 	})
 end

@@ -1062,9 +1062,15 @@ end
 -- it could not start, the phrase rules have answered already. The final text
 -- goes to the script on stdin (nothing is written to disk) and never to a log.
 local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts, text: string): boolean
+	-- A copy by hand: the list can be a decoded JSON array, whose protected
+	-- metatable `table.clone` refuses ("tick failed" from 16:18 on 2026-11-05).
+	local blocked: { string } = {}
+	for i, why in Transcript.blocked(pane) do
+		blocked[i] = why
+	end
 	local reasons_facts: Reasons.Facts = {
 		open_todos = open_todos(facts),
-		blocked = tern.json.array(table.clone(Transcript.blocked(pane))),
+		blocked = tern.json.array(blocked),
 	}
 	local body, sentences = Reasons.request(text, reasons_facts)
 	local function answer(reason: Contracts.Reason?, via: string)

@@ -90,6 +90,10 @@ type Roster = {
 	pane: number,
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
+	-- When `init` ran (`tern.now()`), and whether `tern.pane.list()` has listed
+	-- the pane since (`publish_blocks`).
+	opened_ms: number,
+	listed: boolean,
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
@@ -1803,15 +1807,24 @@ local function look(roster: Roster): boolean
 end
 
 -- Stores the open rosters' ids when they changed; closed ones drop out and
--- blocks past the limit are marked (they show a line and stay empty).
+-- blocks past the limit are marked (they show a line and stay empty). A roster
+-- whose pane `tern.pane.list()` has not listed yet stays for its first 30 s:
+-- in the user's Tern on 2026-11-05 (a daemon of 29 October under app 0.9.12) a
+-- new roster's pane was not listed yet when its `init` asked. Up to 0.51.0
+-- such a roster dropped out at once and stayed out until the plugin reloaded,
+-- so no window served it and its list was removed after 30 s.
 local function publish_blocks()
 	local live: { [number]: boolean } = {}
 	for _, info in tern.pane.list() do
 		live[info.pane] = true
 	end
+	local now = tern.now()
 	local ordered: { Roster } = {}
 	for pane, roster in rosters do
 		if live[pane] then
+			roster.listed = true
+			table.insert(ordered, roster)
+		elseif not roster.listed and now - roster.opened_ms < 30000 then
 			table.insert(ordered, roster)
 		else
 			rosters[pane] = nil
@@ -4086,6 +4099,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		pane = cx.pane,
 		seq = next_seq,
 		excess = false,
+		opened_ms = tern.now(),
+		listed = false,
 		ui = ui,
 		list = nil,
 		list_key = nil,

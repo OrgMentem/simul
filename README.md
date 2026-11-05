@@ -1364,6 +1364,28 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.51.1
+
+A roster you open is served at once, also when Tern's session daemon is
+older than the app. In the user's Tern on 2026-11-05 (daemon of 29 October, app
+0.9.12), the roster opened with **Show Agent Radar** never reached the
+registry (kv `roster_blocks`) while `tern ls` listed its pane as live. No
+window served it, and 30 s later the window removed its list. Only
+`publish_blocks` removes a roster from the registry, when `tern.pane.list()`
+in the host half does not list its pane, and nothing added it back until the
+plugin reloaded. After `tern plugin reload agent-radar` (the block's `init`
+runs again, with the pane in place) the roster stayed in the registry. So
+that daemon did not list a new pane yet when the block's first `init` asked
+(inferred from these facts; the 0.9.12 sandbox daemon lists it at once). Now
+a roster whose pane has not been listed yet stays in the registry for its
+first 30 s; once it is listed, it drops out only when its pane closes.
+
+Checked in a Tern 0.9.12 fixture sandbox, with a test copy that hides a new
+roster's pane from `tern.pane.list()` for its first 3 s. 0.51.0 kept the
+registry empty for 40 s after the open. This build listed the new roster at
+once and still listed it after 40 s. A closed roster left the registry within
+4 s.
+
 ## Changes in 0.51.0
 
 The list no longer stops while the Mac is locked. On 2026-11-05 the display

@@ -696,7 +696,13 @@ one SketchyBar item.
   **Glide** (0.50.0; the user chose it from the lane-move prototype). The open
   card keeps its exact rendered content while it leaves, including Markdown
   and its reply field. Its destination starts entering after 140 ms and keeps
-  an accent border for 1.1 s. The selection stays in the old lane. On a phone,
+  an accent border for 1.1 s. The selection stays in the old lane while it
+  has cards. When the open card was its lane's last, the selection goes with
+  it (0.53.1; user, 2026-11-05: "prompting the last agent in the needs you
+  lane should probably follow the agent's focus to the working lane"): the
+  card opens in its new lane while its copy leaves the old one, and that
+  lane (on a phone, its tab) becomes the cursor lane. A dismissed card does
+  not take the selection along. On a phone,
   or in a short landscape window, the card shrinks toward the destination
   tab and the tab lights up. An empty source lane keeps its space until the
   exit ends. Each lane clips its cards, so the motion has an exit and an
@@ -1406,7 +1412,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.53.0 Agent Radar … ready`.
+   `agent-radar 0.53.1 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1435,6 +1441,24 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.53.1
+
+- **The selection follows the last card** (user, 2026-11-05: "prompting
+  the last agent in the needs you lane should probably follow the agent's
+  focus to the working lane"). When the open card leaves its lane empty
+  for another lane, the selection and the open card go with it, so a reply
+  to the last needs you card leaves you on that card in working instead of
+  on `all clear` with no card selected. A lane that still has cards keeps
+  the selection as before, and a dismiss never takes it along. Code:
+  `repair` in `roster.luau`; the glide (`lib/glide.luau`) holds no
+  successor for a followed card and opens it at once.
+
+Checked in a Tern fixture sandbox (`lean`, two cards dismissed): at 1280 x
+860, a `yes` to the last card moved the selection to working (`2 of 2`, the
+card open, the ghost leaving needs you); at 390 x 844 the `working 2/2` tab
+lit up with the card open. With two cards in needs you, a reply opened the
+other one there; a dismiss of the last card left no card selected.
 
 ## Changes in 0.53.0
 

@@ -112,3 +112,21 @@ Glide.decorate(state, ctx, 550)
 local outgoing = Fake.by_class(Lanes.render(ctx), "is-glide-ghost")[1]
 assert(outgoing ~= nil and not Fake.has_class(outgoing, "is-glide-handed"), "a second move must replace the first animation")
 print("ok   a successor can leave during its entrance")
+
+-- The last card of its lane takes the selection along: it opens in its new
+-- lane while its ghost leaves, and no successor is held or handed.
+state, before, after = start()
+ctx = context(after, 101)
+ctx.ui.lane, ctx.ui.cursor = "working", { working = 101 }
+Glide.apply(state, ctx.ui)
+Glide.decorate(state, ctx, 200)
+local followed = Lanes.render(ctx)
+unique(followed)
+assert(#Fake.by_class(followed, "is-glide-ghost") == 1 and ctx.glide_hold == nil, "the ghost leaves and nothing is held")
+local moved = Fake.by_key(Fake.by_key(followed, "working"), "a101")
+assert(moved ~= nil and Fake.has_class(moved, "is-open") and Fake.has_class(moved, "is-glide-came"), "the card opens in its new lane at once")
+ctx = context(after, 101)
+ctx.ui.lane, ctx.ui.cursor = "working", { working = 101 }
+Glide.decorate(state, ctx, 420)
+assert(ctx.glide_handed == nil and state.move ~= nil and not state.move.cancelled, "the followed card is not handed a successor's slide")
+print("ok   the lane's last card takes the selection along")

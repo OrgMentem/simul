@@ -11,6 +11,7 @@ type Move = {
 	pane: number, from: C.Lane, to: C.Lane, at: number,
 	index: number, order: { number }, node: any,
 	handed: number?, up: boolean?, cancelled: boolean?,
+	followed: boolean?, -- the selection went with the card (it was its lane's last)
 }
 export type State = {
 	seen: { pane: number?, node: any? },
@@ -50,11 +51,14 @@ function Glide.note(state: State, before: C.List?, after: C.List, order: { [stri
 	return true
 end
 
--- Selection remains in the old lane. Its next card waits for the outgoing one.
+-- Selection remains in the old lane while it has cards: its next card waits
+-- for the outgoing one. The card that was its lane's last takes the selection
+-- along (roster.luau repair) and opens in its new lane at once.
 function Glide.apply(state: State, ui: C.Ui): string?
 	local move = state.move
 	if move == nil then return nil end
 	move.handed = ui.open
+	move.followed = ui.open == move.pane
 	local index = if ui.open ~= nil then table.find(move.order, ui.open) else nil
 	move.up = index ~= nil and index > move.index
 	return C.path_card(move.to, move.pane)
@@ -107,8 +111,8 @@ function Glide.decorate(state: State, ctx: C.ViewCtx, now: number)
 		class = string.gsub(class, "cs%-roll%-%S+", "")
 		node.p.class = class .. " is-glide-ghost " .. classes
 		ctx.glide_ghost = { lane = move.from, index = move.index, node = node, pane = move.pane }
-		ctx.glide_hold = move.handed
-	elseif move.handed ~= nil and age < Glide.LEAVE_MS + HANDOFF_MS then
+		if not move.followed then ctx.glide_hold = move.handed end
+	elseif move.handed ~= nil and not move.followed and age < Glide.LEAVE_MS + HANDOFF_MS then
 		ctx.glide_handed = { pane = move.handed, class = if move.up then "glide-up" else "glide-down" }
 	end
 	if age < ENTER_MS then ctx.glide_came = { pane = move.pane, class = classes } end

@@ -850,7 +850,11 @@ local function keep_open_selected(roster: Roster)
 end
 
 -- A later list: a selected agent that left (or moved to another lane) hands
--- the cursor to its lane's nearest card, and the open card follows it.
+-- the cursor to its lane's nearest card, and the open card follows it. When
+-- the open card was its lane's last card and moved to another lane, the
+-- selection goes with it (user, 2026-11-05: replying to the last card in
+-- needs you "should probably follow the agent's focus to the working lane");
+-- a dismissed card does not take it along.
 local function repair(roster: Roster, prev: { [string]: { number } })
 	local ui = roster.ui
 	for _, lane in LANES do
@@ -861,6 +865,11 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
 				ui.open = target
+				local moved = if target == nil and lane == ui.lane then find_agent(roster.list, pane) else nil
+				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
+					ui.lane, ui.open = moved.lane, pane
+					set_cursor(ui, moved.lane, pane)
+				end
 			end
 		elseif pane == nil and lane == ui.lane and #order > 0 then
 			ui.cursor[lane] = order[1]
@@ -1163,7 +1172,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	advance_answers(roster, now)
-	local before = ui.cursor[ui.lane]
+	local before, lane_was = ui.cursor[ui.lane], ui.lane
 	if not roster.started then
 		roster.started = true
 		first_select(roster)
@@ -1180,10 +1189,12 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	Past.want(roster.pane, project_dirs(list, now))
 	want_layers(roster)
 	local reveal_to = if moving then Glide.apply(roster.glide, ui) else nil
-	if not moving and (ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil) then
+	-- The open card took the selection to its new lane (repair), or a first
+	-- list chose a lane: its tab and card come into sight.
+	local followed = ui.lane ~= lane_was
+	if followed or not moving and (ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil) then
 		queue_frame(roster, reveal_paths(roster), nil)
-	end
-	if reveal_to ~= nil then
+	elseif reveal_to ~= nil then
 		queue_frame(roster, { reveal_to }, nil)
 	end
 	-- Tern keeps a lane's scroll anchored while cards above come and go, but
@@ -1204,7 +1215,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 				end
 			end)
 		end)
-	elseif ui.open ~= nil and (ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
+	elseif ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
 		place_open(roster)
 	end
 end

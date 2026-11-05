@@ -1371,6 +1371,19 @@ input, goes idle or exits. Agent Radar starts a poll at once, so the waiting
 toast, the counts and the bar do not wait for the next second. The one-second
 poll stays for the context meters, the cache state and the export.
 
+*Tern's own alert.* Tern marks a pane whose turn ended where you could not see
+it (the pane's `alert`: its entry in Tern's inbox and the mark on its tab) and
+keeps the mark through later turns until the pane gets the focus. A send, an
+answer or an interrupt that reaches the agent, and a dismissal, clear it
+(`lib/alert.luau`, 0.48.3). Tern has no call that clears an alert, so in the
+same callback the focus goes to the agent's pane and back: the agent's tab gets
+back the pane it had focused, the agent's session the tab it showed, and you
+stay on the pane you were on. Tern draws no change, and the roster keeps the
+keyboard (a 0.9.12 sandbox with real omps, 2026-11-05: an agent in the current
+session and one in another session). Tern sends the focus events after the
+callback returns, so the export names the pane focused then, never the agent
+the focus passed through.
+
 The time each agent
 entered its state, the state it left and whether any window has had its pane
 focused since are kept in the plugin's `tern.kv` (`since`), so all windows and
@@ -1750,9 +1763,15 @@ every card itself, not with Tern's `agent` widget.
   without saying how the turn went) sends no `agent_finished` event, so it gets
   no finished toast. It still counts as idle, shows in the roster and, until you
   look at it, shows the **finished** badge and takes part in the queue.
-- Tern's alert stands until you look at the pane, and Tern raises no second
-  alert while it stands. Agent Radar follows the same rule, so a pane that
-  finished twice without you looking at it is announced once.
+- Tern's alert stands until you look at the pane or act on the agent from the
+  roster, and Tern raises no second alert while it stands. Agent Radar follows
+  the same rule, so a pane that finished twice without you looking at it is
+  announced once.
+- A clear of Tern's alert puts back the tab that the agent's session showed
+  only when this window half saw you in that session since it loaded (it keeps
+  the pane a session showed from the focus events). Otherwise, that session
+  then shows the agent's tab. A parked agent keeps its alert: a pane in no tab
+  cannot take the focus.
 - Tern clears every alert when its window opens again (a sandbox omp that
   finished behind the roster had `alert = true` before the window closed and
   `false` after it reopened, 2026-11-03). After a relaunch an agent's finished

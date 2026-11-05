@@ -59,6 +59,7 @@ local Actions = require("./lib/actions")
 local Jump = require("./lib/jump")
 local Places = require("./lib/places")
 local Ask = require("./lib/ask")
+local Alert = require("./lib/alert")
 
 local TIME = Contracts.TIME
 
@@ -1736,12 +1737,16 @@ end
 -- changed, and touches no UI. Only while no driver polls does the event poll
 -- instead, which exports the new focus itself. Never both in one call: a poll
 -- can take most of the 50 ms a hook gets. Before the first poll there is no
--- queue to export.
-tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+-- queue to export. The export names the pane focused now, not the event's:
+-- Tern sends the events of one callback's focus moves after it returns, so
+-- `Alert.clear`'s passing focus would otherwise outline its agent on the bar.
+tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
+	Alert.note_focus(cx)
+	local focused = cx.session:focused()
 	if tern.now() - last_poll >= STALLED_MS then
 		safe_poll(cx)
 	elseif prev ~= nil then
-		export(os.time(), ev.pane)
+		export(os.time(), focused)
 	end
 end)
 
@@ -2018,12 +2023,15 @@ local function jump_recent(cx: WindowCx)
 end
 
 -- Takes an agent out of the queue until its state changes: the shared times
--- keep the mark, and the agent leaves the queue and the bar's markers at once.
+-- keep the mark, and the agent leaves the queue and the bar's markers at once,
+-- and Tern's inbox (`Alert.clear`).
 local function dismiss_pane(cx: WindowCx, agent: Agent)
 	if fixture.enabled then
 		fixture.dismiss(agent.pane)
+		fixture.verbs.seen(agent.pane)
 	else
 		tern.kv.set(SINCE_KEY, radar.dismiss(load_since(), agent.pane))
+		Alert.clear(cx, agent.pane)
 	end
 	agent.dismissed = true
 	radar.pairs(agents, os.time(), bound_since)
@@ -2715,6 +2723,10 @@ local real_verbs: Actions.Verbs = {
 			cx.agents:stop(pane)
 		end)
 	end,
+	-- Tern's own alert for the pane (lib/alert.luau).
+	seen = function(cx: any, pane: number)
+		Alert.clear(cx, pane)
+	end,
 	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
 	-- until the host half lists the parked panes again, or toasts why not.
 	close_parked = function(_cx: any, pane: number): (boolean, string?)
@@ -3002,6 +3014,9 @@ local fixture_verbs: Actions.Verbs = {
 	stop = function(_cx: any, pane: number): (boolean, string?)
 		fixture.verbs.stop(pane)
 		return true, nil
+	end,
+	seen = function(_cx: any, pane: number)
+		fixture.verbs.seen(pane)
 	end,
 	-- The fixture's background agents leave its scenario; one brought here
 	-- comes back as an idle agent with that title.

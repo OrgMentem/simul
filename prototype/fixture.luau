@@ -147,6 +147,8 @@ type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
 	restarted: { [string]: { at: number, turn: boolean } },
 	dismissed: { [string]: boolean },
+	-- Agents whose alert the roster cleared (`verbs.seen`), until their state changes.
+	seen: { [string]: boolean },
 	sessions: { [string]: number },
 	started: { Started },
 	asks: { [string]: AskState },
@@ -156,7 +158,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, seen = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -165,7 +167,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "sessions", "started", "asks", "gone" } do
+	for _, name in { "states", "restarted", "dismissed", "seen", "sessions", "started", "asks", "gone" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -1039,6 +1041,7 @@ type View = {
 	turn: boolean,
 	version: string?,
 	dismissed: boolean,
+	seen: boolean,
 	session: number?,
 	started: boolean,
 }
@@ -1063,6 +1066,7 @@ local function views(now: number): { View }
 			turn = false,
 			version = spec.version,
 			dismissed = spec.dismissed == true or m.dismissed[key] == true,
+			seen = m.seen[key] == true,
 			session = m.sessions[key] or spec.session,
 			started = false,
 		}
@@ -1167,7 +1171,7 @@ local function agent_of(view: View, t0: number): radar.Agent
 			table.insert(handoffs :: { number }, t0 - ago)
 		end
 	end
-	local alert = spec.alert == true and same and view.from == spec.from
+	local alert = spec.alert == true and same and view.from == spec.from and not view.seen
 	-- Tern lists an agent it no longer draws with no model, no context meter and
 	-- no guess at the next message; a restart draws it again.
 	local lost = spec.undrawn == true and not view.restarted
@@ -1579,6 +1583,12 @@ end
 local function change(pane: number, state: string, from: string?, result: string?, now: number)
 	local m = mutations()
 	m.states[tostring(pane)] = { state = state, at = now, from = from, result = result }
+	-- A new state is a new spell: Tern raises the alert again when a turn ends.
+	if m.seen[tostring(pane)] ~= nil then
+		local seen = table.clone(m.seen)
+		seen[tostring(pane)] = nil
+		m.seen = seen
+	end
 	put(K.mut, m)
 end
 
@@ -1969,6 +1979,20 @@ function verbs.interrupt(pane: number)
 	if enabled and view ~= nil and view.state == "working" then
 		change(pane, "idle", "working", nil, now)
 	end
+end
+
+-- The roster's clear of Tern's alert (window.luau `clear_alert`): the agent
+-- shows no alert until its state changes.
+function verbs.seen(pane: number)
+	record("seen", pane)
+	if not enabled then
+		return
+	end
+	local m = mutations()
+	local seen = table.clone(m.seen)
+	seen[tostring(pane)] = true
+	m.seen = seen
+	put(K.mut, m)
 end
 
 -- `cx.agents:stop`: the agent is exited. An omp `start` opened that never

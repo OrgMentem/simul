@@ -12,7 +12,8 @@
 -- session without focus), resume (omp on a past session in a new tab, moved
 -- the same way), bring (a background agent's pane closes in its closed
 -- window, then omp resumes its session in a new tab here), unpark, restart,
--- full text, settings.
+-- full text, settings. A send, an answer or an interrupt that reaches its
+-- agent clears Tern's own alert for it (`verbs.seen`), as a dismissal does.
 --
 -- The module is pure apart from the callbacks in `Ctx`; it keeps only a little
 -- memory per window half (what it already asked, the text of a send that waits
@@ -45,6 +46,10 @@ export type Verbs = {
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
+	-- Clears Tern's own alert for an agent, as if you had looked at its pane
+	-- (its inbox entry and tab mark); called after a send, an answer or an
+	-- interrupt reached the agent. Never raises.
+	seen: (cx: any, pane: number) -> (),
 	-- Closes a pane in no tab through the Tern CLI (`tern close`), which acts
 	-- in the session daemon and so reaches a pane that Tern lists in no tab
 	-- but no window call reaches (move, unpark, arrange, close and the agents
@@ -789,6 +794,7 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack
 			return make_ack(ctx, "failed", err or "omp did not take the answer")
 		end
 	end
+	ctx.verbs.seen(cx, pane)
 	return make_ack(ctx, "done", nil)
 end
 
@@ -862,7 +868,11 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	elseif kind == "git" then
 		return act_git(cx, record, ctx)
 	elseif kind == "interrupt" then
-		return act_guarded(cx, record, ctx, ctx.verbs.interrupt)
+		local ack = act_guarded(cx, record, ctx, ctx.verbs.interrupt)
+		if ack.status == "done" then
+			ctx.verbs.seen(cx, pane :: number)
+		end
+		return ack
 	elseif kind == "bring" then
 		return act_bring(cx, record, ctx)
 	elseif kind == "close" then
@@ -1058,6 +1068,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 					detail = if string.match(text, "^%s*/btw%s") ~= nil then nil else "ran in omp: what it opens is in its pane"
 				elseif ok then
 					state = "queued"
+				end
+				if ok then
+					ctx.verbs.seen(cx, d.pane)
 				else
 					state, detail = "failed", err or "failed"
 				end

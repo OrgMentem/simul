@@ -143,6 +143,9 @@ local function make_verbs(world)
 			log("stop", pane)
 			return true, nil
 		end,
+		seen = function(_cx, pane)
+			log("seen", pane)
+		end,
 		close_parked = function(_cx, pane)
 			log("close_parked", pane)
 			if world.close_error ~= nil then
@@ -517,6 +520,51 @@ do
 	check("ask failure: no read and no second ask", count(world, "transcript") == reads and count(world, "ask") == 1)
 end
 
+-- Tern's own alert (its inbox entry) is cleared for the agent a send or an
+-- interrupt reached, after the call; never for one that failed, was refused
+-- or closed.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("a") }
+	local ctx = make_ctx(world)
+	cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
+	local order = {}
+	for _, call in world.calls do
+		if call.verb == "ask" or call.verb == "seen" then
+			table.insert(order, call.verb .. " " .. tostring(call.pane))
+		end
+	end
+	check("seen: a delivered send clears the alert of its agent once, after the ask", table.concat(order, ",") == "ask 5,seen 5", table.concat(order, ","))
+
+	Actions.reset()
+	world = new_world()
+	world.messages[5] = { user("a") }
+	world.ask_error = "omp needs updating"
+	ctx = make_ctx(world)
+	cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
+	check("seen: a failed send leaves the alert", count(world, "seen") == 0)
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5, "working", 100), row(6) })
+	cycle(box({
+		rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5, "working", 100) }),
+		rec("900.b1.2", "close", { pane = 6, identity = identity(6) }),
+		rec("900.b1.3", "interrupt", { pane = 6, identity = identity(6, "working", 100) }),
+	}), nil, ctx)
+	check("seen: an interrupt clears its agent's alert; a close and a refused interrupt do not", count(world, "seen", 5) == 1 and count(world, "seen") == 1, show(world.calls))
+
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5, "working", 100) })
+	ctx.verbs.interrupt = function()
+		return false, "pane is gone"
+	end
+	cycle(box({ rec("900.b1.1", "interrupt", { pane = 5, identity = identity(5, "working", 100) }) }), nil, ctx)
+	check("seen: a failed interrupt leaves the alert", count(world, "seen") == 0)
+end
+
 -- A reload: a new generation adopts the dispatch, never asks, and confirms.
 do
 	for _, stage in { "sending", "queued" } do
@@ -855,7 +903,7 @@ do
 	for _, call in world.calls do
 		table.insert(order, call.verb)
 	end
-	check("answer: the agent and the dialog are read before the event", table.concat(order, ",") == "agent,dialog,event", table.concat(order, ","))
+	check("answer: the agent and the dialog are read before the event, and Tern's alert is cleared after it", table.concat(order, ",") == "agent,dialog,event,seen", table.concat(order, ","))
 
 	Actions.reset()
 	world = new_world()
@@ -1286,13 +1334,23 @@ end
 -- A fresh read of the agent right before ask, interrupt, stop and each restart
 -- target; a refusal or a failed read stops the call.
 do
+	-- The index of the last call of `verb` (a clear of Tern's alert may follow it).
+	local function last_index(world, verb: string): number
+		for i = #world.calls, 1, -1 do
+			if world.calls[i].verb == verb then
+				return i
+			end
+		end
+		return 0
+	end
+
 	Actions.reset()
 	local world = new_world()
 	world.messages[5] = { user("a") }
 	local ctx = make_ctx(world)
 	cycle(box({ send_rec("900.b1.1", 5, "hello") }), nil, ctx)
-	local n = #world.calls
-	check("fresh: the read comes right before the ask", world.calls[n].verb == "ask" and world.calls[n - 1].verb == "agent" and world.calls[n - 1].pane == 5)
+	local n = last_index(world, "ask")
+	check("fresh: the read comes right before the ask", n > 1 and world.calls[n - 1].verb == "agent" and world.calls[n - 1].pane == 5)
 
 	local cases = {
 		{ "working now", row(5, "working", 200), "the agent is working" },
@@ -1330,8 +1388,8 @@ do
 		world = new_world()
 		ctx = make_ctx(world)
 		local acks = cycle(box({ rec("900.b1.1", act, { pane = 5, identity = identity(5) }) }), nil, ctx)
-		n = #world.calls
-		check("fresh " .. act .. ": the read comes right before the call", ack_of(acks, "900.b1.1").status == "done" and world.calls[n].verb == verb and world.calls[n - 1].verb == "agent" and world.calls[n - 1].pane == 5)
+		n = last_index(world, verb)
+		check("fresh " .. act .. ": the read comes right before the call", ack_of(acks, "900.b1.1").status == "done" and n > 1 and world.calls[n - 1].verb == "agent" and world.calls[n - 1].pane == 5)
 		local refusals = {
 			{ "state changed", row(5, "working", 200), "its state changed" },
 			{ "directory changed", row(5, "idle", 100, { cwd = "/work/other" }), "its directory changed" },

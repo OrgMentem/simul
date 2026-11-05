@@ -1458,10 +1458,16 @@ for older"):
   under How it works). The fixture has canned summaries (`fixture.summaries`),
   one session without (`atlas-docs`' second).
 
-Not proven yet: this build has not run in a sandbox. No screenshot of the new
-headers or the explorer was taken, `docs/*.png` were not regenerated, and
-resume from the explorer was checked only by tests (route keys, the act and
-the store), not in a window.
+Checked in a Tern 0.9.12 fixture sandbox (no warnings in its log) at 1280 x
+860 dark, 760 x 900 light, 390 x 844 and 874 x 402: the headers in busy6 and
+the baseline (mark, title, reason pill and age on one row; a working card's
+mark, title and age; a carousel neighbour's header row the same), the
+projects view's `N older ›` buttons, the explorer opened with `o`, moved with
+`j` and resumed with `⏎` (the session's line said `resuming` and the button
+`4 older ›`), and on the phone its list, then a tapped session's detail with
+the back control. The summary reader ran read-only on the user's session
+folders (see **Session summaries**). Not proven: the explorer on the iPhone
+and the summaries in the user's live Tern.
 
 ## Changes in 0.52.1
 

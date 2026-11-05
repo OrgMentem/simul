@@ -132,9 +132,9 @@ shot settings-sheet
 t theme light
 shot settings-sheet-light
 t theme dark
-# Quick reply 2 (row 9, after the seven switches): its button text and its
+# Quick reply 2 (row 10, after the eight switches): its button text and its
 # prompt, the prompt focused.
-for _ in 1 2 3 4 5 6 7 8; do t key down; done
+for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
 t key enter
 t key tab
 shot settings-quick
@@ -467,8 +467,8 @@ t key 2
 t click '.ar-prow'
 shot phone-side-projects
 # --- All windows (the `all_windows` setting, off by default): the baseline and
-# window 2's whole list, merged into the roster. The setting is the last switch,
-# turned on from the sheet.
+# window 2's whole list, merged into the roster. The setting is the seventh
+# switch, turned on from the sheet.
 t size 1728 1050
 t theme dark
 t key 1
@@ -487,6 +487,35 @@ shot windows-projects
 t key 1
 t size 390 844
 shot phone-windows
+
+# --- The carousel (0.52.0): busy6's third card open between the headers of
+# the cards around it, then the quiet setting (the eighth switch) on, then a
+# loop pair's open tail with what its holder is on, then a line of a project
+# card open in place, the card's other lines faded by distance.
+t size 1728 1050
+scenario busy6
+t key escape
+t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
+shot carousel-wide
+t key ,
+for _ in 1 2 3 4 5 6 7; do t key down; done
+t key enter
+t key escape
+shot carousel-quiet
+t key ,
+for _ in 1 2 3 4 5 6 7; do t key down; done
+t key enter
+t key escape
+scenario baseline
+t key escape
+t click '.ar-lane.is-working .ar-card.is-pair-tail .ar-card-main'
+shot carousel-pair
+t key escape
+t key 2
+t click '.ar-pbox .ar-prow'
+shot projects-carousel
+t key escape
+t key 1
 
 # --- Glide: a quick reply moves the open fixture card into working -------------
 t size 1280 860

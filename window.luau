@@ -3530,6 +3530,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		export = settings.export,
 		stack = settings.stack,
 		all_windows = settings.all_windows,
+		quiet = settings.quiet,
 		quick = quick,
 		steers = steers,
 		logos = logos,

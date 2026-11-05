@@ -204,7 +204,7 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
-local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, all_windows = false, quick = C.QUICK, steers = C.STEERS }
+local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, all_windows = false, quiet = false, quick = C.QUICK, steers = C.STEERS }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -317,6 +317,17 @@ do
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.body.row-2.r.sw") == 2)
 	check("a change on another node names no row", Sheets.parse_switch("layer.scrim.sheet.body.row-9.r.sw") == nil and Sheets.parse_switch("layer.scrim.sheet.body.row-7.r.logo.editor") == nil)
+	local quiet_row: number? = nil
+	for i, field in Sheets.SETTINGS do
+		if field.name == "quiet" then
+			quiet_row = i
+		end
+	end
+	local quiet_node = if quiet_row ~= nil then Fake.by_key(layer, "row-" .. quiet_row) else nil
+	check(
+		"the quiet carousel is a switch of its own, off, and its row flips it",
+		quiet_row ~= nil and switches[quiet_row].p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet" and string.find(Fake.text(quiet_node :: Fake.Node), "other lanes show headers only while a card is open", 1, true) ~= nil
+	)
 end
 
 if failures > 0 then

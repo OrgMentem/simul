@@ -582,6 +582,8 @@ do
 	check("the stack is on by default and a stored off stays off", d.stack and not radar.settings({ stack = false }).stack and radar.settings({ stack = "no" }).stack)
 	check("all windows is off by default and toggles on and back", not d.all_windows and radar.toggle(d, "all_windows").all_windows and not radar.toggle(radar.toggle(d, "all_windows"), "all_windows").all_windows)
 	check("all windows reads a stored boolean only", radar.settings({ all_windows = true }).all_windows and not radar.settings({ all_windows = 1 }).all_windows)
+	check("the quiet carousel is off by default and toggles on and back", not d.quiet and radar.toggle(d, "quiet").quiet and not radar.toggle(radar.toggle(d, "quiet"), "quiet").quiet)
+	check("the quiet carousel reads a stored boolean only", radar.settings({ quiet = true }).quiet and not radar.settings({ quiet = "on" }).quiet)
 end
 
 -- The queue and roster order as keys, for agents of several windows.

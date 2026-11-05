@@ -40,6 +40,7 @@ local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
 local Glide = require("./lib/glide")
+local Carousel = require("./lib/carousel")
 local U = require("./lib/ui")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
@@ -122,6 +123,7 @@ type Roster = {
 	leaving_at: { [number]: number },
 	attached_at: { [string]: number },
 	glide: Glide.State,
+	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
@@ -297,6 +299,7 @@ local function read_settings(raw: any): C.Settings
 		export = base.export,
 		stack = base.stack,
 		all_windows = base.all_windows,
+		quiet = base.quiet,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -322,7 +325,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows),
+		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet),
 		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end
@@ -379,11 +382,12 @@ end
 -- nothing and still succeeds. `align` (default "nearest") applies to every
 -- path of this call. A path queued again moves to the end of the queue and
 -- keeps a "start" it had: a later "nearest" for the same card would undo the
--- place a tap gave it (the carousel).
+-- place a tap gave it. In the agents view the open card's own reveal is always
+-- "start" (the carousel, Carousel.align).
 local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?)
 	if reveals ~= nil then
 		for _, path in reveals do
-			local keep = align or "nearest"
+			local keep = Carousel.align(roster.ui, roster.list, path, align or "nearest")
 			for i = #roster.frame.reveals, 1, -1 do
 				local queued = roster.frame.reveals[i]
 				if queued.path == path then
@@ -581,27 +585,10 @@ local function reveal_paths(roster: Roster): { string }
 	return paths
 end
 
--- The pane right before the open card in its lane, by `orders` (lane_orders):
--- 0 when the open card is its lane's first, nil when no lane holds it.
-local function before_open(roster: Roster, orders: { [string]: { number } }): number?
-	local pane = roster.ui.open
-	if pane == nil then
-		return nil
-	end
-	for _, lane in LANES do
-		local order = orders[lane] or {}
-		local at = table.find(order, pane)
-		if at ~= nil then
-			return if at > 1 then order[at - 1] else 0
-		end
-	end
-	return nil
-end
-
 -- Brings the open card of the agents view to its place in its lane: "start",
--- so on the phone it sits between the header of the card before it and the
--- header of the card after it (the carousel, cards.css), and alone, so no
--- other reveal replaces it.
+-- so it sits between the header of the card before it and the header of the
+-- card after it (the carousel, carousel.css), and alone, so no other reveal
+-- replaces it.
 local function place_open(roster: Roster)
 	local ui = roster.ui
 	local agent = find_agent(roster.list, ui.open)
@@ -710,13 +697,25 @@ end
 
 -- Selecting a card opens it (the keyboard cursor and a click are the same). In
 -- the projects view the card opens in place of the agent's line in its
--- project card, and the view stays. `align` "start" (a tap) scrolls the card's
--- top to the top of its scroller (the lane, or the projects view; on the
--- phone the lane keeps the header of the card before it in sight, the
--- carousel); keys keep "nearest". `tab` (the lane changed) also brings the
--- phone's lane tab into sight in its own row, before the card.
+-- project card, and the view stays; there `align` "start" (a tap) scrolls the
+-- line before the card to the top, and keys keep "nearest". In the agents
+-- view the card always goes to the carousel's place, under the header of the
+-- card before it ("start", carousel.css). A step to another card of the open
+-- card's stack rolls it (lib/carousel.luau). `tab` (the lane changed) also
+-- brings the phone's lane tab into sight in its own row, before the card.
 local function select_pane(roster: Roster, pane: number, align: string?, tab: boolean?)
 	local ui = roster.ui
+	if Carousel.step(roster.carousel, ui.open, pane, tern.now()) then
+		-- A render after the roll drops its classes, so the next step replays.
+		local roll = roster.carousel.roll
+		tern.timer(Carousel.MS + 20, function()
+			if roster.carousel.roll == roll then
+				pcall(function()
+					roster.cx:render()
+				end)
+			end
+		end)
+	end
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
 		ui.cursor_file = nil
@@ -752,7 +751,7 @@ local function select_pane(roster: Roster, pane: number, align: string?, tab: bo
 		if tab then
 			queue_frame(roster, { C.path_tab(ui.lane) }, nil, nil)
 		end
-		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, align)
+		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, "start")
 	end
 	ui.open, ui.open_in_projects = pane, nil
 	if ui.editing ~= nil and ui.editing ~= pane then
@@ -1142,7 +1141,7 @@ end
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
-	local open_was, before_was = ui.open, before_open(roster, prev)
+	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
 	-- A dismissed card leaves the lane in front of the user: the dock (the bar on
 	-- a phone) says where it went.
 	local note = Model.dismissed_note(roster.list, list)
@@ -1186,14 +1185,14 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	if reveal_to ~= nil then
 		queue_frame(roster, { reveal_to }, nil)
 	end
-	-- Scrolling stays anchored while cards above come and go, but the open
-	-- card must take its place again when it is another card (its agent left
-	-- and the next one opened) or the card right before it changed (that
-	-- header comes or goes at the lane's top edge on the phone). The first
-	-- list after a load counts as a change: a reload of the plugin (the host
-	-- half also loads again whenever Tern reloads its settings, see README "A
-	-- load keeps what the last run stored") draws the lanes anew, scrolled to
-	-- the top (seen in a sandbox, 2026-11-03).
+	-- Tern keeps a lane's scroll anchored while cards above come and go, but
+	-- not one at its top, so the open card must take its place again when it
+	-- is another card (its agent left and the next one opened) or any card
+	-- above it came, went or moved (Carousel.above). The first list after a
+	-- load counts as a change: a reload of the plugin (the host half also
+	-- loads again whenever Tern reloads its settings, see README "A load keeps
+	-- what the last run stored") draws the lanes anew, scrolled to the top
+	-- (seen in a sandbox, 2026-11-03).
 	if moving then
 		local move, pane = roster.glide.move, ui.open
 		tern.timer(Glide.LEAVE_MS + 20, function()
@@ -1204,7 +1203,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 				end
 			end)
 		end)
-	elseif ui.open ~= nil and (ui.open ~= open_was or before_open(roster, roster.order) ~= before_was) then
+	elseif ui.open ~= nil and (ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
 		place_open(roster)
 	end
 end
@@ -4126,6 +4125,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		leaving_at = {},
 		attached_at = {},
 		glide = Glide.new(),
+		carousel = Carousel.new(),
 		pastes = 0,
 		full_since = nil,
 		past_rev = -1,
@@ -4145,7 +4145,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "")
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. Carousel.root_class(ctx)
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end
@@ -4192,7 +4192,9 @@ tern.block.define("roster", {
 		recent(roster, ctx)
 		ctx.detail = build_detail(roster)
 		ctx.btw = roster.btw
-		Glide.decorate(roster.glide, ctx, tern.now())
+		local now = tern.now()
+		Glide.decorate(roster.glide, ctx, now)
+		Carousel.decorate(roster.carousel, ctx, now)
 		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,
 

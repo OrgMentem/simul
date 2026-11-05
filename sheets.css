@@ -13,6 +13,14 @@
 	font-family: var(--sans);
 }
 
+/* The layer sits above the projects view's sticky card headers (projects.css,
+   z-index 2), which drew over every sheet opened from that view, settings
+   too (0.50 to 0.51). No `position`: that moves the layer to the window's
+   bottom (sandbox, 2026-11-05). */
+.sf-layer[data-surface='plugin.agent-radar.roster'] {
+	z-index: 50;
+}
+
 .ar-dock {
 	display: flex;
 	flex-direction: row;

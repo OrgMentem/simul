@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Writes carousel.css, the carousel's styles (lib/carousel.luau).
+
+    python3 tools/carousel-css.py          # write carousel.css
+    python3 tools/carousel-css.py --check  # exit 1 when carousel.css is not what this writes
+
+Edit this file, not carousel.css. Two parts are written more than once, and the
+copies must stay the same:
+
+- The layout (the open card fills its lane, the other cards are their headers):
+  wider than 1100 px and at 640 px or narrower, not in the two stacks between.
+  Tern's @media takes `max-width` alone (`min-width`, query lists, `not` and
+  ranges are parse errors in its log), so LAYOUT is written at the top level,
+  UNDO in @media (max-width: 1100px), LAYOUT again in @media (max-width: 640px),
+  and SHORT (no fill: the phone's keyboard is up or the phone is on its side)
+  in @media (max-height: 500px).
+- The roll: one keyframe per place a line came from, holding only `from`, so it
+  ends at the line's own static transform. A keyframe per pair of places would
+  pass Tern's limit: a plugin whose styles total more than 256 KiB does not
+  load at all (tests/styles.test.sh checks the total).
+"""
+import sys
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent / "carousel.css"
+R = ".sf-region[data-surface='plugin.agent-radar.roster']"
+EASE = "180ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
+SCALE = ["1", "0.955", "0.91", "0.87"]
+OPACITY = ["1", "0.72", "0.5", "0.35"]
+PLACES = ["o0", "a1", "a2", "a3", "b1", "b2", "b3"]
+# Each kind of stack and its nudge toward the open card by level (px). Cards of
+# the needs-you and working lanes sit 8 px apart and are 59 px or taller; idle
+# rows (32 px, 36 on the phone) sit 2 px apart, and a 4 px nudge drew the row
+# next to the open card 1.3 px over it, so no scaled row reaches a neighbour
+# with 2/5/9 (n1: 2 - 0.72 < 2; n2: 5 - 1.44 < 2 + 2 + 0.72; n3: 9 - 2.08 <
+# 2 + 5 + 1.44). A project card's lines are 1/3/6.
+STACKS = [
+    ("card", f"{R} .ar-lane .ar-card", [0, 4, 10, 18]),
+    ("idle", f"{R} .ar-lane.is-idle .ar-card", [0, 2, 5, 9]),
+    ("line", f"{R} .ar-pbox ", [0, 1, 3, 6]),
+]
+SIDES = ["cs-above", "cs-below", "cs-quiet"]
+OPEN = ".ar-lane .ar-lane-body > .ar-card.cs-n0"
+IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0"
+# `:where` keeps a card child's rule at the specificity of the phone's own open
+# card rules in cards.css (0,3,0), so a side question's (`has-btw`) and a
+# reply's (`is-replying`) rules there still win.
+CHILD = ":where(.ar-lane-body) > .ar-card.cs-n0 >"
+
+
+def sides(fmt):
+    return ",\n".join(fmt.format(s=s) for s in SIDES)
+
+
+def heads(fmt):
+    return ",\n".join(fmt.format(k=k, s=s) for k in ("is-needs", "is-working") for s in SIDES)
+
+
+# (comment, selector, LAYOUT, UNDO, SHORT); None: the block leaves it alone.
+RULES = [
+    ("The lane keeps a header and its gap above the card a reveal brings to\n"
+     "the top (67 px; 38 px in the idle lane, a row and its gap): the header\n"
+     "of the card before the open one.",
+     ".ar-lane-body", "scroll-padding-top: 67px;", "scroll-padding-top: 0;", None),
+    (None, ".ar-lane.is-idle .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
+    ("The open card is as tall as the lane body's content box leaves between\n"
+     "the header of the card before it and the header of the card after it,\n"
+     "whatever it holds (plain lengths: the iPhone app runs an older Tern than\n"
+     "the Mac). The lane's first card starts at the lane's top edge and takes\n"
+     "that room; the last keeps the room below it empty, so a tap past the end\n"
+     "lands on the lane, not on its answer area. A parked or exited row has no\n"
+     "open form.",
+     f"{OPEN}:not(.is-fleet)", "height: calc(100% - 134px);", "height: auto;", "height: auto;"),
+    (None, IDLE_OPEN, "height: calc(100% - 76px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
+    ("Only the working lane spaces its cards with a margin (lanes.css).",
+     ".ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet)",
+     "margin-top: 0;", "margin-top: 8px;", "margin-top: 8px;"),
+    (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-last:not(.is-fleet)", "margin-bottom: 67px;", "margin-bottom: 0;", "margin-bottom: 0;"),
+    (None, f"{IDLE_OPEN}.is-last", "margin-bottom: 38px;", "margin-bottom: 0;", "margin-bottom: 0;"),
+    ("A short lane (a short window; the idle lane over fleet) would leave the\n"
+     "open card too little room for its header, text and reply field: it\n"
+     "keeps 320 px (an idle card 226 px: its row, the text box at its 64 px\n"
+     "floor, the context line, two rows of quick replies and the reply field)\n"
+     "and the header after it goes below the fold.",
+     f"{OPEN}:not(.is-fleet):not(.is-idle)", "min-height: 320px;", "min-height: 0;", "min-height: 0;"),
+    (None, IDLE_OPEN, "min-height: 226px;", "min-height: 0;", "min-height: 0;"),
+    ("The text box (a dialog's scroller) takes what the header, the context\n"
+     "line, the answer area and the cache line leave, and scrolls.",
+     f"{CHILD} *", "flex: none;", "flex: 0 1 auto;", None),
+    (None, f"{CHILD} .ar-card-body",
+     "flex: 1 1 auto;\nmin-height: 64px;\nmax-height: none;",
+     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 260px;",
+     "max-height: calc(100vh - 300px);"),
+    (None, f"{CHILD} .ar-card-scroll",
+     "flex: 1 1 auto;\nmin-height: 64px;\nmax-height: none;",
+     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 440px;",
+     "max-height: calc(100vh - 300px);"),
+    ("The other cards of the open card's lane, and under the `quiet` setting\n"
+     "every card of the other lanes: the header alone, 59 px (a header and its\n"
+     "gap make the 67 px above), on the header's band. The header takes the\n"
+     "band (40 px under a cache line) and centres its row; the rest of the\n"
+     "card comes after it, past the card's edge, where the card (overflow\n"
+     "hidden) clips it: no `display` changes, so the two stacks can undo it.\n"
+     "A one-line idle or fleet row is a header already.",
+     heads(".ar-card.{k}.{s}"), "height: 59px;", "height: auto;", None),
+    (None, sides(R + " .ar-card.{s} > .ar-card-main:not(.is-row)"),
+     "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
+     "flex: 0 1 auto;\npadding-top: 9px;\npadding-bottom: 9px;\nbackground: none;", None),
+    (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-head"),
+     "flex: none;\nheight: 57px;\nmargin-top: 0;\npadding-top: 0;\npadding-bottom: 0;\nbackground: none;",
+     "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
+     None),
+    (None, sides(R + " .ar-card.has-cache.{s} > .ar-card-main > .ar-card-head"), "height: 40px;", "height: auto;", None),
+    (None, heads(".ar-card.{k}.{s} .ar-card-title"),
+     "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
+     "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),
+]
+
+
+def rule(sel, decls, indent=""):
+    lines = [indent + x for x in sel.split("\n")]
+    lines[-1] += " {"
+    lines += [indent + "\t" + d for d in decls.split("\n")]
+    lines.append(indent + "}")
+    return "\n".join(lines)
+
+
+def comment(text, indent=""):
+    lines = text.split("\n")
+    out = [indent + "/* " + lines[0]] + [indent + "   " + x for x in lines[1:]]
+    out[-1] += " */"
+    return "\n".join(out)
+
+
+def layout(column, indent):
+    out = []
+    for note, sel, *decls in RULES:
+        d = decls[column]
+        if d is None:
+            continue
+        if note is not None and column == 0:
+            out.append(comment(note, indent))
+        out.append(rule(sel, d, indent))
+    return "\n".join(out)
+
+
+def media(query, note, body):
+    return f"/* {note} */\n@media ({query}) {{\n{body}\n}}"
+
+
+def transform(place, nudge):
+    if place == "o0":
+        return "1", "none"
+    lv = int(place[1])
+    t = nudge[lv] if place[0] == "a" else -nudge[lv]
+    return OPACITY[lv], f"translateY({t}px) scale({SCALE[lv]})"
+
+
+def distances():
+    out = []
+    for _, prefix, nudge in STACKS:
+        for place in PLACES[1:]:
+            o, t = transform(place, nudge)
+            side = "above" if place[0] == "a" else "below"
+            out.append(rule(f"{prefix}.cs-n{place[1]}.cs-{side}", f"transform: {t};\nopacity: {o};"))
+    return "\n".join(out)
+
+
+def rolls():
+    out, reduced = [], []
+    for kind, prefix, nudge in STACKS:
+        for tag in "ab":
+            for place in PLACES:
+                name = f"ar-cs-{kind}-{tag}-{place}"
+                sel = f"{prefix}.cs.cs-from-{place}.cs-roll-{tag}"
+                o, t = transform(place, nudge)
+                out.append(rule(sel, f"animation: {name} {EASE};"))
+                out.append(f"@keyframes {name} {{\n\tfrom {{ opacity: {o}; transform: {t}; }}\n}}")
+                reduced.append("\t" + sel)
+    out.append("@media (prefers-reduced-motion: reduce) {\n" + ",\n".join(reduced) + " {\n\t\tanimation: none;\n\t}\n}")
+    return "\n".join(out)
+
+
+HEAD = """/* The carousel (0.52.0; lib/carousel.luau). Written by tools/carousel-css.py:
+   edit that, then run it. User, 2026-11-05, after the radar-trio prototype:
+   "i think F as default, and G as a toggle".
+
+   In the agents view the open card fills its lane between the header of the
+   card before it and the header of the card after it, and every other card
+   of its lane is its header alone, shrunk and faded by its distance from the
+   open card (cs-n1..n3, cs-above / cs-below) and nudged toward it, so the
+   lane reads as a wheel around the open card. A step to another card of the
+   lane rolls the wheel (cs-from-*, cs-roll-a|b, 180 ms). The layout holds
+   wider than 1100 px and at 640 px or narrower (one lane; the phone); the two
+   stacks between keep each card's own height and contents and only zoom. In
+   the projects view the lines of the project card with the open card shrink,
+   fade and roll the same way. Tern animates only transform and opacity
+   smoothly. */"""
+
+STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's name. The
+   phone's lane header shows only its facts: its tab says `2/6`. */
+.ar-lhead-t > .ar-lhead-pos {{
+	flex: none;
+	font-size: 11.5px;
+	font-weight: 400;
+	color: var(--ar-fg3);
+	font-variant-numeric: tabular-nums;
+}}
+@media (max-width: 640px) {{
+	.ar-lhead-t > .ar-lhead-pos {{
+		display: none;
+	}}
+}}
+
+/* Tern sends a block no scroll event, so a wheel or a swipe cannot step the
+   open card. The lane snaps to its cards instead: a small wheel or swipe
+   springs back to the carousel's rest (the open card under the header before
+   it, the lane's scroll-padding-top), a longer one rests with a card's header
+   at the top. Only a lane with an open card has snap areas; not while a reply
+   is typed, so the reveal of the field above the phone's keyboard stays. */
+.ar-app:not(.is-replying) .ar-lane-body {{
+	scroll-snap-type: y proximity;
+}}
+.ar-app:not(.is-replying) .ar-lane-body > .ar-card.cs {{
+	scroll-snap-align: start;
+}}
+
+/* A loop pair's two cards shrink apart (the one that is not open is a scaled
+   header), so the join of lanes.css would leave the open tail with no top
+   border and the head with square bottom corners: in the carousel each is a
+   card of its own, with the lane's gap between them. */
+.ar-lane.is-working .ar-card.is-pair-head.cs {{
+	border-bottom-left-radius: 8px;
+	border-bottom-right-radius: 8px;
+}}
+.ar-lane.is-working .ar-card.is-pair-tail.cs {{
+	margin-top: 8px;
+	border-top-width: 1px;
+	border-top-left-radius: 8px;
+	border-top-right-radius: 8px;
+}}
+
+/* The room of an open working-lane card with nothing of its own below its
+   header (lib/v_card.luau fill_box): muted and labelled. */
+.ar-card-body.ar-fill {{
+	gap: 4px;
+	color: var(--ar-fg2);
+}}
+.ar-fill-label {{
+	font-size: 11px;
+	color: var(--ar-fg3);
+}}
+.ar-fill-label.is-after {{
+	margin-top: 6px;
+}}
+.ar-fill .ar-card-step,
+.ar-fill .ar-card-text {{
+	font-size: 12.5px;
+	color: var(--ar-fg2);
+}}
+
+/* The `quiet` setting: while a card is open, every card of the other lanes
+   (and the fleet lane's notices) looks as a card next to the open one does,
+   with no nudge, at every width; the header alone only where the layout
+   holds (below). */
+{R} .ar-card.cs-quiet,
+{R} .ar-app.is-cs-quiet .ar-care {{
+	transform: scale(0.955);
+	opacity: 0.72;
+}}
+
+/* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
+   1/0.72/0.5/0.35, nudged toward it by the stack's own table (see
+   tools/carousel-css.py). */
+"""
+
+
+def build():
+    parts = [
+        HEAD,
+        STATIC + distances(),
+        "/* The roll: a line whose level or side changed plays from where it was\n"
+        "   (a above, b below, o the open card) to its own place. */\n" + rolls(),
+        "/* The layout. */\n" + layout(0, ""),
+        media("max-width: 1100px", "The two stacks: each lane is too short for the layout (at 760 x 900 the\n"
+              "   open card's text was cut), so every card keeps its own height and\n"
+              "   contents and only the zoom and the roll play.", layout(1, "\t")),
+        media("max-width: 640px", "One lane at a time, and the phone: the layout again.", layout(0, "\t")),
+        media("max-height: 500px", "A short window (the phone's keyboard is up, or the phone is on its\n"
+              "   side): the open card keeps its own height and the text box is sized to\n"
+              "   the window (cards.css); while a reply is typed on the phone the card\n"
+              "   takes the lane but the next card's header (cards.css `is-replying`).", layout(2, "\t")),
+    ]
+    return "\n\n".join(parts) + "\n"
+
+
+def main():
+    text = build()
+    if sys.argv[1:] == ["--check"]:
+        if not OUT.exists() or OUT.read_text() != text:
+            print(f"{OUT.name} is not what tools/carousel-css.py writes: run it")
+            sys.exit(1)
+        return
+    OUT.write_text(text)
+    print(f"{OUT.name}: {len(text.encode())} bytes")
+
+
+if __name__ == "__main__":
+    main()

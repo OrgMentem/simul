@@ -659,6 +659,7 @@ one SketchyBar item.
   | --- | --- |
   | a card comes into the needs-you lane (from one list to the next) | it slides in, with an accent border and tint for 1.8 s |
   | the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
+  | the open card steps to another card of its lane, or to another line of its project card (0.52.0, the carousel) | the stack rolls in 180 ms: each card whose distance from the open card changed grows, shrinks and moves from where it was |
   | a lane's count goes up | the number pops in the accent colour |
   | a card is dismissed (✓, `x`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
   | omp takes a steer or follow-up | its pinned row drops in over the field |
@@ -687,6 +688,51 @@ one SketchyBar item.
   The state belongs to one roster and does not survive a reload.
   Fixture stills: [before the reply](docs/glide-before.png) and
   [after the move](docs/glide-after.png).
+
+  **The carousel** (0.52.0; the user chose it from the radar-trio prototype:
+  "i think F as default, and G as a toggle"). In the agents view, at every
+  size, the open card fills its lane between the header of the card before
+  it and the header of the card after it (at least 320 px, an idle card
+  226 px; a lane too short for that lets the next header go below the fold).
+  Every other card of its lane shows its header alone, shrunk and faded by
+  its distance from the open card (scale 0.955, 0.91, 0.87 and opacity 0.72,
+  0.5, 0.35, from one card away to three or more) and nudged toward it
+  (idle rows less, so no scaled row reaches its neighbour). The lane header
+  says where the open card is, `2 of 6` (the phone's tab `needs you 2/6`).
+  A step with `j`/`k`, the arrows or a tap rolls the stack (above). Glide
+  still moves the open card when its agent changes lanes; the cards around
+  its place keep their distances while it leaves.
+  - *Two stacks* (641-1100 px wide): each lane is too short for the fill
+    (at 760 × 900 the open card's text was cut), so every card keeps its own
+    height and contents; only the zoom, the fade and the roll play.
+  - *A loop pair* is two cards of its own in the carousel, with the lane's
+    gap between them, so the open one keeps its border and corners.
+  - *An open card with nothing below its header* (a loop pair's tail, or a
+    working-lane card that is not working) fills its room, muted and
+    labelled: a tail shows what its holder is on (`PILOT is on`, its step,
+    its progress bar and line, `PILOT ⇄ VAULT · 5 handoffs/h`), then `its
+    last message` (its last three lines); the other card its last message.
+  - *A list update* that adds, drops or reorders cards above the open card
+    brings the open card back under the header of the card before it: Tern
+    keeps a scrolled lane anchored, but not one at its top. Every reveal of
+    the open card in the agents view aligns it there ("start").
+  - *A wheel or a swipe* scrolls the lane, which snaps to its cards
+    (`scroll-snap-type: y proximity`; off while a reply is typed): a small
+    one springs back, a longer one rests on a card's header. It does not
+    step the open card: Tern sends a block no scroll event.
+  - *The projects view:* in the project card that holds the open card, its
+    other agent lines and its past session lines shrink and fade by their
+    distance from it (nudged 1, 3, 6 px), and a step between its lines rolls
+    them. Other project cards do not change.
+  - *The quiet carousel* (a setting, off by default): while a card is open,
+    every card of the other lanes shows its header alone (where the fill
+    holds), shrunk and faded as a card next to the open one, and the fleet
+    lane's notices fade too.
+
+  Fixture stills: [the carousel](docs/carousel-wide.png),
+  [quiet](docs/carousel-quiet.png), [a loop pair's open
+  tail](docs/carousel-pair.png) and [the projects
+  view](docs/projects-carousel.png).
 
   The roster never sends a reply to an agent in `waiting_input`: its dialog
   card answers the dialog instead (see **Answering a dialog**), and a dialog
@@ -780,6 +826,7 @@ one SketchyBar item.
     | write `attention.json` for the SketchyBar item and the hotkey | off |
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
     | list the agents of every Tern window (see **Several windows**) | off |
+    | quiet carousel: other lanes show headers only while a card is open | off |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -863,11 +910,11 @@ one SketchyBar item.
   an open card's text box scrolls inside it. Tern shows a scrollbar only
   while the pointer is over its box, so a lane whose cards go on below fades
   them out at its bottom edge, and the thumb is drawn in a text colour that
-  reads on a lane and on a card. A tap scrolls the card's top to the top of
-  the lane (on the phone, 67 px down, 38 px in the idle lane, under the header
-  of the card before it, or to the very top for the lane's first card: the
-  carousel, see [Phone](#phone)); the cursor and `⇥` scroll their target into
-  view.
+  reads on a lane and on a card. In the agents view the open card always
+  sits 67 px below the lane's top (38 px in the idle lane), under the header
+  of the card before it, or at the very top for the lane's first card (the
+  carousel, see **Motion** above); the cursor and `⇥` scroll their target
+  into view.
 - **omp versions and restart:** an omp agent keeps the omp it started with,
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
@@ -1334,7 +1381,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.26.0 Agent Radar … ready`.
+   `agent-radar 0.52.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1363,6 +1410,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.52.0
+
+The carousel, from the radar-trio prototype (user, 2026-11-05: "i think F
+as default, and G as a toggle"): the phone's open card at every size. The
+open card fills its lane between the headers of the cards before and after
+it; the lane's other cards are their headers, shrunk and faded by distance;
+a step rolls the stack in 180 ms; the lane header says `2 of 6` and the
+phone's tab `2/6`; a list update keeps the open card in its place; the lane
+snaps to its cards; an open loop tail shows what its holder is on; the
+projects view fades and rolls the lines of the open card's project card. The
+quiet carousel (the other lanes' cards too, off by default) is a setting. See
+**Motion** under the agents view. Code: `lib/carousel.luau`, `carousel.css`
+(written by `tools/carousel-css.py`; `tests/styles.test.sh` checks it and
+the 256 KiB styles limit). The phone-only carousel rules in `cards.css` and
+`lanes.css` are gone: `carousel.css` covers them.
+
+Fix: a sheet opened from the projects view (settings too) is drawn over the
+sticky project-card headers; since 0.50 the headers showed through it
+(`sheets.css` raises the layer; found in the radar-trio prototype).
 
 ## Changes in 0.51.1
 
@@ -1930,6 +1997,24 @@ every card itself, not with Tern's `agent` widget.
 
 ## Limits
 
+- The carousel (0.52.0) was checked in a Tern 0.9.12 sandbox on the fixture
+  (`ctl tree` rects, frame captures 120 ms apart): the roll plays (a frame
+  mid-step showed the new open card at scale 0.979 and opacity 0.87, the
+  next at 0.998), the open card stays 218 px down its lane through a step,
+  the place says `4 of 6` after `j`, the quiet setting fades the other lanes
+  and the fleet notices, and an open loop tail shows its holder; at
+  1000 × 800 and 760 × 900 the cards keep their contents; at 390 × 844 the
+  phone's tab says `4/6` and the reply and keyboard layouts hold. Not proven:
+  the iPhone itself (its scroll snap, a fling), a wheel's snap on the Mac
+  after this build (the prototype showed it), the reduced-motion rules, the
+  roll during a glide, and a list update that adds a card above the open
+  one in this build (the prototype measured it; `tests/carousel.test.luau`
+  covers the comparison). Tern facts it rests on: a block gets no scroll
+  event, so a wheel cannot step the open card; `@media` takes `max-width`
+  only (no `min-width`, lists or `not`), so `carousel.css` writes its layout
+  four times; a plugin whose styles total more than 256 KiB does not load,
+  so each roll keyframe holds only `from` (the styles total 166 KB).
+
 - Projects search does not match repo lines or branch names; a search filter
   hides the repos card. `j` and `k` do not reach its repo lines.
 - The rumen line has no tap action. Git facts reflect local state only;
@@ -2211,6 +2296,14 @@ tones through Luau and through the bar script's `jq`.
 `tests/glide.test.luau` covers the outgoing content, delayed successor,
 layout direction, rapid returns, selection and filter changes, independent
 rosters, expiry, and a successor that moves during its own entrance.
+`tests/carousel.test.luau` covers the carousel's distance classes, the roll a
+step starts (only within the open card's stack, alternating tags, ending
+after 260 ms), the open card's place, the quiet setting, the cards above the
+open one that a list update compares, the `start` alignment, and the
+distances around a glide's ghost; the view tests check the classes, the
+`3 of 4` and `3/4` texts, the quiet lanes, the rich fill and the projects
+view's lines. `tests/styles.test.sh` checks that `carousel.css` is what
+`tools/carousel-css.py` writes and that the styles stay under Tern's 256 KiB.
 
 For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
@@ -2451,11 +2544,14 @@ kept filter, icon toggling, and focus moving between search and reply.
   Settings stay in the header.
 - **The open card** is a carousel (user, 2026-11-03: "the active card shows
   fully, centred vertically, with the headers of the surrounding cards top
-  and bottom. allows user quick prev/next taps like a carousel"): it always
-  has the same place and height in its lane, whatever it holds, with the
-  header of the card before it at the lane's top edge (that card shows its
-  header alone: its cache line and the title on one line, 59 px high) and the
-  header of the card after it right above the lane's fade. A tap on the top
+  and bottom. allows user quick prev/next taps like a carousel"; since 0.52.0
+  at every size but the two stacks, see **Motion**): it always has the same
+  place and height in its lane, whatever it holds, with the header of the
+  card before it at the lane's top edge and the header of the card after it
+  right above the lane's fade. Every other card of the lane shows its header
+  alone (its cache line and the title on one line, 59 px high), shrunk and
+  faded by its distance, and the lane's tab says the open card's place
+  (`needs you 4/6`). A tap on the top
   header opens the previous card and a tap on the bottom one the next, and the
   new open card takes the same place, so a finger that stays put steps
   through the cards; quick taps step too (only a second tap on the same card
@@ -2475,7 +2571,7 @@ kept filter, icon toggling, and focus moving between search and reply.
   from the lane's height, not the window's: on the iPhone Tern's `100vh` is
   about 105 px taller than the roster (measured on a screenshot, 2026-10-31).
   The card takes its place again when it is replaced (its agent left the lane
-  and the next card opened), when the card before it changes, and when the
+  and the next card opened), when any card above it comes, goes or moves, and when the
   window resizes (the keyboard going down, the phone turning back). With the
   keyboard up the card keeps its own height and the text box is sized to the
   window instead, as on its side.

@@ -1123,12 +1123,15 @@ export type Settings = {
 	stack: boolean,
 	-- List the agents of the other Tern windows in each roster.
 	all_windows: boolean,
+	-- While a card is open, the other lanes show their cards' headers alone
+	-- (the quiet carousel, 0.52.0); off by default.
+	quiet: boolean,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1153,6 +1156,9 @@ function radar.settings(raw: any): Settings
 	if type(raw.all_windows) == "boolean" then
 		out.all_windows = raw.all_windows
 	end
+	if type(raw.quiet) == "boolean" then
+		out.quiet = raw.quiet
+	end
 	return out
 end
 
@@ -1173,6 +1179,8 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.stack = not settings.stack
 	elseif name == "all_windows" then
 		out.all_windows = not settings.all_windows
+	elseif name == "quiet" then
+		out.quiet = not settings.quiet
 	end
 	return out
 end

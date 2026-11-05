@@ -6,6 +6,7 @@
 -- `field` > `editor`, `t-<lane>` (Contracts.path_tab), and `tr`; then `note`.
 
 local C = require("./contracts")
+local Carousel = require("./carousel")
 local U = require("./ui")
 local Card = require("./v_card")
 local Search = require("./search")
@@ -172,8 +173,11 @@ function Top.tabs(ctx: C.ViewCtx): any
 		local kids: { any } = { U.text("ar-tab-l", Top.LABEL[lane], "l") }
 		if ctx.list ~= nil then
 			-- Keyed by the count, so a count that went up is a new node that pops.
+			-- The lane with the open card puts its place first, `2/6` (the
+			-- carousel, lib/carousel.luau).
 			local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
-			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else ""), tostring(n), "n" .. (if up then tostring(n) else "")))
+			local at = Carousel.place(ctx, lane)
+			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")))
 		end
 		table.insert(tabs, U.el("button", {
 			key = "t-" .. lane,

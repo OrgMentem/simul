@@ -55,6 +55,7 @@
 -- agents view's lanes.
 
 local C = require("./contracts")
+local Carousel = require("./carousel")
 local Images = require("./images")
 local Card = require("./v_card")
 local Model = require("./model")
@@ -556,11 +557,14 @@ local function state_node(agent: C.Agent, now: number): any
 	return U.text("ar-pstate", age_of(agent, now))
 end
 
-local function row(agent: C.Agent, ctx: C.ViewCtx): any
+-- `d`: the line's signed distance from the open card when its project card
+-- holds the open card (the carousel, lib/carousel.luau), else nil.
+local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local class = "ar-prow"
 	if ctx.ui.cursor.projects == agent.pane then
 		class ..= " is-cursor"
 	end
+	class ..= Carousel.classes(ctx.carousel, "a" .. tostring(agent.pane), d)
 	-- The spinner of a working agent, the rings of a parked or exited one, a
 	-- plain dot for the rest.
 	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
@@ -655,10 +659,12 @@ end
 -- A past session's line: the history icon on the last one (a session, not an
 -- agent: no lamp) and a slot as wide on the older ones, the title, how long
 -- ago the session was last written and, on the last line, the `older` button
--- when there are older sessions. A tap resumes the session.
-local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx, button: any?, facts: Menus.ProjectFacts): any
+-- when there are older sessions. A tap resumes the session. `d` as for an
+-- agent's line; `j` its place among the past lines (1 the last session's).
+local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx, button: any?, facts: Menus.ProjectFacts, j: number, d: number?): any
 	local last = key == "past"
 	local class = if last then "ar-prow ar-ppast" else "ar-prow ar-ppast is-older"
+	class ..= Carousel.classes(ctx.carousel, "p" .. tostring(j), d)
 	if ctx.ui.cursor_file == session.file then
 		class ..= " is-cursor"
 	end
@@ -712,21 +718,35 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	if folded(project, ctx) then
 		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
 	end
-	for _, agent in box.rows do
+	-- The carousel: the lines of the project card that holds the open card
+	-- shrink and fade by their distance from it (agent lines, then the past
+	-- sessions' lines after them), and a step between its agent lines rolls them.
+	local at: number? = nil
+	if ctx.ui.open_in_projects == true then
+		for i, agent in box.rows do
+			if agent.pane == ctx.ui.open then
+				at = i
+			end
+		end
+	end
+	for i, agent in box.rows do
+		local d = if at ~= nil then i - at else nil
 		if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
-			table.insert(children, Card.render(ctx, agent))
+			table.insert(children, Card.render(ctx, agent, d))
 		else
-			table.insert(children, row(agent, ctx))
+			table.insert(children, row(agent, ctx, d))
 		end
 	end
 	local sessions = past_of(project, ctx)
 	local cwd = project.cwd
+	-- A past line's distance: past the card's last agent line.
+	local past = if at ~= nil then #box.rows - at else nil
 	if #sessions > 0 and cwd ~= nil then
 		local open = older_open(project, ctx)
-		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil, facts))
+		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil, facts, 1, if past ~= nil then past + 1 else nil))
 		if open then
 			for i = 2, #sessions do
-				table.insert(children, session_line(sessions[i], "o" .. tostring(i - 1), ctx, nil, facts))
+				table.insert(children, session_line(sessions[i], "o" .. tostring(i - 1), ctx, nil, facts, i, if past ~= nil then past + i else nil))
 			end
 		end
 	end

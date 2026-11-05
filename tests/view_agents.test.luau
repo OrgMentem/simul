@@ -41,10 +41,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = C.read_quick(nil), steers = C.read_steers(nil) }
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, quick = C.read_quick(nil), steers = C.read_steers(nil) }
 
 local function with_quick(quick)
-	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quick = quick, steers = C.read_steers(nil) }
+	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, quick = quick, steers = C.read_steers(nil) }
 end
 
 -- Puts typed text in a draft.
@@ -1054,29 +1054,84 @@ do
 	check("moving to another lane moves the outline", Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 109)), "is-cursor") and not Fake.has_class(card_of(app_of(moved), by_pane(moved.list, 104)), "is-cursor"))
 end
 
--- The card right above the open one in its lane is marked (on the phone it
--- shows its header alone, cards.css): only that card, in the open card's
--- lane, and none when the open card is the first of its lane.
+-- The carousel (lib/carousel.luau): every card of the open card's lane names
+-- its signed distance from it, the level capped at 3; the other lanes carry
+-- no carousel class unless the `quiet` setting is on.
 do
-	local function above_of(open: number): string
-		local ctx = ctx_of({ open = open })
-		local root = app_of(ctx)
+	local Carousel = require("../lib/carousel")
+	local function drawn(open: number, quiet: boolean?)
+		local settings = table.clone(SETTINGS)
+		settings.quiet = quiet == true
+		local ctx = ctx_of({ open = open, settings = settings })
+		Carousel.decorate(Carousel.new(), ctx, NOW)
+		return ctx, app_of(ctx)
+	end
+	local function classes_of(open: number, lane: string, quiet: boolean?): string
+		local ctx, root = drawn(open, quiet)
 		local marked = {}
-		for _, agent in ctx.list.agents do
-			if Fake.has_class(card_of(root, agent), "is-above-open") then
-				table.insert(marked, agent.pane)
+		for _, agent in Model.lane(ctx.list, lane :: any) do
+			local card = card_of(root, agent)
+			local parts = {}
+			for _, class in { "cs", "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below", "cs-quiet" } do
+				if Fake.has_class(card, class) then
+					table.insert(parts, class)
+				end
 			end
+			table.insert(marked, agent.pane .. ":" .. table.concat(parts, "+"))
 		end
-		return table.concat(marked, ",")
+		return table.concat(marked, " ")
 	end
 	local list = ctx_of().list
 	local needs, working = Model.lane(list, "needs"), Model.lane(list, "working")
-	check("the card above the open one is marked, and no other", above_of(needs[3].pane) == tostring(needs[2].pane), above_of(needs[3].pane))
-	check("the first card of a lane open: no card is marked", above_of(needs[1].pane) == "", above_of(needs[1].pane))
-	check("the mark stays in the open card's lane", above_of(working[2].pane) == tostring(working[1].pane), above_of(working[2].pane))
-	-- The open card names the lane edge it stands on (on the phone it then
-	-- keeps the missing neighbour's room empty, cards.css); a card that is
-	-- not open carries neither, whatever its place.
+	local expect = string.format(
+		"%d:cs+cs-n2+cs-above %d:cs+cs-n1+cs-above %d:cs+cs-n0 %d:cs+cs-n1+cs-below",
+		needs[1].pane, needs[2].pane, needs[3].pane, needs[4].pane
+	)
+	check("carousel: each card of the open card's lane names its distance and side", classes_of(needs[3].pane, "needs") == expect, classes_of(needs[3].pane, "needs"))
+	check("carousel: the level stops at 3", string.find(classes_of(needs[4].pane, "needs"), needs[1].pane .. ":cs+cs-n3+cs-above", 1, true) ~= nil, classes_of(needs[4].pane, "needs"))
+	local others = classes_of(needs[3].pane, "working")
+	check("carousel: another lane's cards carry no carousel class", others == string.format("%d: %d: %d:", working[1].pane, working[2].pane, working[3].pane), others)
+	local quiet = classes_of(needs[3].pane, "working", true)
+	check("quiet carousel: another lane's cards are quiet while a card is open", quiet == string.format("%d:cs-quiet %d:cs-quiet %d:cs-quiet", working[1].pane, working[2].pane, working[3].pane), quiet)
+	check("quiet carousel: the open card's own lane still names distances", classes_of(needs[3].pane, "needs", true) == expect)
+	check("quiet carousel: the root says the other lanes are quiet", Carousel.root_class((drawn(needs[3].pane, true))) == " is-cs-quiet" and Carousel.root_class((drawn(needs[3].pane))) == "")
+	local quiet_settings = table.clone(SETTINGS)
+	quiet_settings.quiet = true
+	local closed = ctx_of({ settings = quiet_settings })
+	Carousel.decorate(Carousel.new(), closed, NOW)
+	local none = app_of(closed)
+	local any = false
+	for _, agent in closed.list.agents do
+		if Fake.has_class(card_of(none, agent), "cs-quiet") or Fake.has_class(card_of(none, agent), "cs") then
+			any = true
+		end
+	end
+	check("quiet carousel: with no card open nothing is quiet", not any and Carousel.root_class(closed) == "")
+	-- The open card's place: the lane header says `3 of 4`, the tab `3/4`;
+	-- the other lanes say nothing.
+	local pctx, proot = drawn(needs[3].pane)
+	local head_text = Fake.text(Fake.path(proot, "main.app.body.lanes.a.needs.head"))
+	local tab_text = Fake.text(Fake.path(proot, C.path_tab("needs")))
+	check("carousel: the lane header says the open card's place", string.find(head_text, "3 of 4", 1, true) ~= nil, head_text)
+	check("carousel: the phone tab says the open card's place", string.find(tab_text, "3/4", 1, true) ~= nil, tab_text)
+	check("carousel: the other lanes say no place", string.find(Fake.text(Fake.path(proot, "main.app.body.lanes.a.working.head")), " of ", 1, true) == nil and string.find(Fake.text(Fake.path(proot, C.path_tab("working"))), "/", 1, true) == nil)
+	check("carousel: the view holds the open card's lane and place", pctx.carousel.lane == "needs" and pctx.carousel.at == 3)
+	-- The rich fill: an open loop tail shows what its holder is on, then the
+	-- end of its own last message; closed, it shows neither.
+	local tail = by_pane(list, 107)
+	local _, troot = drawn(107)
+	local fill = Fake.by_class(card_of(troot, tail), "ar-fill")[1]
+	local fill_text = if fill ~= nil then Fake.text(fill) else ""
+	check("rich carousel: an open loop tail names its holder's step and handoffs", string.find(fill_text, "Parse the export files is on", 1, true) ~= nil and string.find(fill_text, "Run the test suite", 1, true) ~= nil and string.find(fill_text, "handoffs/h", 1, true) ~= nil, fill_text)
+	check("rich carousel: then the end of its last message", string.find(fill_text, "its last message", 1, true) ~= nil and string.find(fill_text, tail.text, 1, true) ~= nil, fill_text)
+	check("rich carousel: the fill is the card's text box, a tap jumps", fill ~= nil and Fake.act(fill) == "card=107" and Fake.has_class(fill, "ar-card-body"))
+	local _, closed_root = drawn(needs[1].pane)
+	check("rich carousel: a closed tail has no fill", #Fake.by_class(card_of(closed_root, tail), "ar-fill") == 0)
+	local working_root = select(2, drawn(105))
+	check("rich carousel: a working card that is busy has no fill", #Fake.by_class(card_of(working_root, by_pane(list, 105)), "ar-fill") == 0)
+	-- The open card names the lane edge it stands on (it then keeps the
+	-- missing neighbour's room empty, carousel.css); a card that is not open
+	-- carries neither, whatever its place.
 	local function edges_of(open: number): string
 		local ctx = ctx_of({ open = open })
 		local root = app_of(ctx)
@@ -1394,15 +1449,27 @@ do
 			table.insert(known, value)
 		end
 	end
+	-- An open working-lane card with nothing of its own shows the end of its
+	-- last message line by line, and a loop tail its holder's short title
+	-- (fill_box), so each line and short title is agent text too.
+	local function know_text(value)
+		know(value)
+		if type(value) == "string" then
+			for line in string.gmatch(value, "[^\n]+") do
+				know(line)
+			end
+			know(string.match(value, "(%u[%u%d_%-]+):"))
+		end
+	end
 	local detail_text = LONG
-	know(detail_text)
+	know_text(detail_text)
 	-- Proper names keep their capital (C9): the plan's copy says "the Mac".
 	know("Mac")
 	for _, agent in sample.list.agents do
-		know(agent.title)
+		know_text(agent.title)
 		know(agent.project)
 		know(agent.cwd)
-		know(agent.text)
+		know_text(agent.text)
 		if agent.reason then
 			know(agent.reason.need)
 		end
@@ -1413,7 +1480,7 @@ do
 			end
 		end
 		if agent.loop then
-			know(agent.loop.partner_title)
+			know_text(agent.loop.partner_title)
 		end
 		if agent.omp then
 			know(agent.omp.version)

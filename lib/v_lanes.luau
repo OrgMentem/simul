@@ -16,6 +16,7 @@
 -- the one-lane layouts still show it when its tab is chosen.
 
 local C = require("./contracts")
+local Carousel = require("./carousel")
 local Model = require("./model")
 local U = require("./ui")
 local Card = require("./v_card")
@@ -23,9 +24,10 @@ local Top = require("./v_top")
 
 local Lanes = {}
 
--- A lane header: the count, the name and, when the lane has two or more
--- facts, those facts at the right (Model.fact). A click moves the cursor to
--- the lane (the phone shows that lane).
+-- A lane header: the count, the name, the open card's place in the lane
+-- (`2 of 6`, the carousel) and, when the lane has two or more facts, those
+-- facts at the right (Model.fact). A click moves the cursor to the lane (the
+-- phone shows that lane).
 local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): any
 	local fact = if ctx.matched_projects == nil then Model.fact(list, lane) else nil
 	local class = "ar-lhead is-" .. lane
@@ -41,6 +43,10 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 		class ..= " has-fact"
 	end
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
+	local at = Carousel.place(ctx, lane)
+	if at ~= nil then
+		table.insert(text, U.text("ar-lhead-pos", tostring(at) .. " of " .. tostring(count), "pos"))
+	end
 	if fact ~= nil then
 		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
 	end
@@ -178,28 +184,28 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 			end
 		end
 	end
-	-- The card right above the open one (user, 2026-11-01): on the phone it
-	-- shows its header alone, so the lane reads that header, the open card,
-	-- then the next card's header (cards.css). The card right below it shows
-	-- its header alone while a reply is typed (user, 2026-11-04: "no need to
-	-- show details of the subsequent agent, just its title"). The lane's
-	-- first and last cards are marked for the open one, which on the phone
-	-- keeps a missing neighbour's room empty, so it stays in the middle
-	-- (cards.css, the carousel).
-	local above: number?, below: number? = nil, nil
+	-- The carousel (lib/carousel.luau): each card's signed distance from the
+	-- open card of this lane. While the open card glides to another lane
+	-- (lib/glide.luau), the ghost it left holds its place, so the cards around
+	-- it keep theirs. A lane without the open card is quiet (headers alone,
+	-- faded) under the `quiet` setting while another lane has it. The lane's
+	-- first and last cards are marked for the open one, which keeps a missing
+	-- neighbour's room empty, so it stays in the middle (carousel.css).
+	local at: number? = nil
 	if held and ghost ~= nil then
-		above = if ghost.index > 1 and agents[ghost.index - 1] ~= nil then agents[ghost.index - 1].pane else nil
-		below = if agents[ghost.index] ~= nil then agents[ghost.index].pane else nil
+		at = ghost.index - 0.5
 	else
 		for i, agent in agents do
 			if agent.pane == ctx.ui.open then
-				above = if i > 1 then agents[i - 1].pane else nil
-				below = if i < #agents then agents[i + 1].pane else nil
+				at = i
 			end
 		end
 	end
+	local view = ctx.carousel
+	local quiet = at == nil and view ~= nil and view.quiet and view.lane ~= lane
 	for i, agent in agents do
-		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], agent.pane == above, i == 1, i == #agents, agent.pane == below))
+		local d = if at ~= nil then (if i < at then math.floor(i - at) else math.ceil(i - at)) else nil
+		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], i == 1, i == #agents, d, quiet))
 	end
 	if lane == "fleet" then
 		for _, node in background_nodes(ctx, list) do

@@ -729,9 +729,9 @@ end
 -- into place) or closed it (the cards under it move up), so the second tap
 -- lands on whatever slid under the finger. After a close, any card's tap area
 -- counts. After an open, only the opened card's own tap area and buttons
--- count, so a double tap never presses a button that moved there: on the
--- phone the opened card sits between the header of the card before it and
--- the header of the card after it (the carousel), and a quick tap on one of
+-- count, so a double tap never presses a button that moved there: the
+-- opened card sits between the header of the card before it and the header
+-- of the card after it (the carousel, carousel.css), and a quick tap on one of
 -- those headers steps to that card (user, 2026-11-03: "allows user quick
 -- prev/next taps like a carousel").
 function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?

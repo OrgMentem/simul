@@ -34,7 +34,7 @@ local SETTINGS: C.Settings = {
 	show_idle = true,
 	sound = true,
 	export = true,
-	stack = false, all_windows = false,
+	stack = false, all_windows = false, quiet = false,
 	quick = C.QUICK,
 	steers = C.STEERS,
 }
@@ -799,6 +799,55 @@ do
 		end
 		return false
 	end)())
+end
+
+-- The carousel (0.52.0, lib/carousel.luau): the lines of the project card
+-- that holds the open card shrink and fade by their distance from it, its
+-- agent lines first, then its past session lines; no other card's lines do,
+-- and the open card has no rich fill here (that is the agents view's lane).
+do
+	local Carousel = require("../lib/carousel")
+	local names = box_names(past_root)
+	local i_ledger = table.find(names, "ledger-app") :: number
+	local function drawn(open: number?)
+		local ctx = past_ctx(open)
+		ctx.ui.older = { ["/work/ledger-app"] = true }
+		ctx.ui.open, ctx.ui.open_in_projects = open, if open ~= nil then true else nil
+		local state = Carousel.new()
+		Carousel.decorate(state, ctx, 0)
+		return tree(ctx), state
+	end
+	local function marks(root: Fake.Node, i: number): string
+		local box = Fake.path(root, box_path(root, i)) :: Fake.Node
+		local out = {}
+		for _, kid in box.c or {} do
+			local key = kid.p.key or ""
+			if string.match(key, "^a%d+$") or key == "past" or string.match(key, "^o%d+$") then
+				local parts = {}
+				for _, class in { "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below" } do
+					if Fake.has_class(kid, class) then
+						table.insert(parts, class)
+					end
+				end
+				table.insert(out, key .. ":" .. table.concat(parts, "+"))
+			end
+		end
+		return table.concat(out, " ")
+	end
+	local closed = drawn(nil)
+	check("carousel: no open card, no line has a distance", string.find(marks(closed, i_ledger), "cs-", 1, true) == nil, marks(closed, i_ledger))
+	local root, state = drawn(101)
+	local got = marks(root, i_ledger)
+	check("carousel: the open card's project lines name their distance, past lines after the agents", got == "a101:cs-n0 a103:cs-n1+cs-below past:cs-n2+cs-below o1:cs-n3+cs-below o2:cs-n3+cs-below", got)
+	check("carousel: the past lines are seen by their place", state.seen.p1 == 2 and state.seen.p3 == 4 and state.seen.a101 == 0)
+	local i_radar = table.find(names, "radar-kit") :: number
+	check("carousel: another project card's lines have no distance", string.find(marks(root, i_radar), "cs-", 1, true) == nil, marks(root, i_radar))
+	check("carousel: a step between the card's agent lines rolls them", Carousel.step(state, 101, 103, 0))
+	check("carousel: a step to another project card's line does not", not Carousel.step(state, 101, 105, 0))
+	local tail_ctx = ctx_of(sample.list, nil, 107)
+	tail_ctx.ui.open, tail_ctx.ui.open_in_projects = 107, true
+	Carousel.decorate(Carousel.new(), tail_ctx, 0)
+	check("carousel: no rich fill in the projects view", #Fake.by_class(tree(tail_ctx), "ar-fill") == 0)
 end
 
 -- The settings sheet's project logos (user, 2026-11-01: "a path per project

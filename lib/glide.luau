@@ -99,9 +99,12 @@ function Glide.decorate(state: State, ctx: C.ViewCtx, now: number)
 	if age < Glide.LEAVE_MS then
 		local node = table.clone(move.node)
 		node.p = table.clone(move.node.p)
-		-- A successor can move again before its own entrance ends.
+		-- A successor can move again before its own entrance ends, and the
+		-- card may leave in the middle of a carousel roll: neither replays.
 		local class = string.gsub(node.p.class, "is%-glide%-%S+", "")
 		class = string.gsub(class, "glide%-%S+", "")
+		class = string.gsub(class, "cs%-from%-%S+", "")
+		class = string.gsub(class, "cs%-roll%-%S+", "")
 		node.p.class = class .. " is-glide-ghost " .. classes
 		ctx.glide_ghost = { lane = move.from, index = move.index, node = node, pane = move.pane }
 		ctx.glide_hold = move.handed

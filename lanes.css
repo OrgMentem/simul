@@ -452,16 +452,10 @@
 		padding: 6px 6px 0;
 	}
 	/* The bottom padding stays as tall as the fade, and the right one keeps
-	   the scrollbar's gutter (see .ar-lane-body). A reveal keeps 67px above
-	   the card it brings to the top: the header of the card before it (59px,
-	   cards.css) and the gap; in the idle lane 38px, a row (36px) and its gap
-	   (the carousel, cards.css). */
+	   the scrollbar's gutter (see .ar-lane-body). The room a reveal keeps
+	   above the card it brings to the top is the carousel's (carousel.css). */
 	.ar-lane-body {
 		padding: 0 12px 24px 4px;
-		scroll-padding-top: 67px;
-	}
-	.ar-lane.is-idle .ar-lane-body {
-		scroll-padding-top: 38px;
 	}
 	/* While a reply is typed the card's own header is the lane's top: the
 	   card before it goes out of sight (cards.css `is-replying`). The lane

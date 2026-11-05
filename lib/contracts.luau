@@ -741,6 +741,10 @@ export type Settings = {
 	-- 2026-11-04: "its probably worth building the feature and having a user
 	-- toggle"). Each window then publishes its whole list.
 	all_windows: boolean,
+	-- While a card is open, the cards of the other lanes show their headers
+	-- alone, shrunk and faded (user, 2026-11-05: "G as a toggle", the quiet
+	-- carousel); lib/carousel.luau, carousel.css. Off by default.
+	quiet: boolean,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -917,6 +921,21 @@ export type Layers = {
 }
 export type LayersOn = { git: boolean, rumen: boolean, forge: boolean, repos: boolean }
 
+-- The carousel's part of a render (lib/carousel.luau `Carousel.decorate`);
+-- never saved. `seen` takes each line's signed distance from the open card
+-- as it is drawn (key `a<pane>`, a projects view's past line `p<j>`); `roll`
+-- is the step that plays (where each line was, `prev`, and the alternating
+-- tag); `lane` and `at` the agents view's lane with the open card and its
+-- place there; `quiet` the `quiet` setting with a card open in that view.
+export type CarouselRoll = { at: number, tag: string, prev: { [string]: number } }
+export type CarouselView = {
+	seen: { [string]: number },
+	roll: CarouselRoll?,
+	lane: Lane?,
+	at: number?,
+	quiet: boolean,
+}
+
 -- The context every view module receives.
 -- `logos`: the projects' logo PNGs as image blob ids by project name, made by
 -- the roster (BlockCx:blob) from Settings.logos for the projects view.
@@ -953,6 +972,8 @@ export type ViewCtx = {
 	glide_came: { pane: number, class: string }?,
 	glide_handed: { pane: number, class: string }?,
 	glide_caught: Lane?,
+	-- The carousel's distances, roll and place (lib/carousel.luau).
+	carousel: CarouselView?,
 }
 
 -- Node paths ------------------------------------------------------------------

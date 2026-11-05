@@ -528,8 +528,8 @@ one SketchyBar item.
   | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
   | 7 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, ✓ `done` |
 
-  The judge is TypeSafe `jev-latest` through `tools/judge.sh`: omp's gateway
-  first, then the TypeSafe API with the key from the macOS keychain. It reads
+  The judge is TypeSafe `jev-latest` through `tools/judge.sh`: the TypeSafe API
+  with the macOS keychain key first, then omp's gateway. It reads
   the end of the final message (at most 6,000 characters) once per finished
   turn. A `kind` below confidence 0.35 shows as `unsure`; a sentence below 0.5
   is left off the card. When both paths fail, phrase rules (a question mark,
@@ -962,22 +962,22 @@ one SketchyBar item.
   export setting on.
 - **Errors:** if reading the agents fails, one error toast says
   `Agent Radar refresh failed` with the cause under it, when the failure
-  starts. The retries every second stay silent until a read works again, and a
+  starts. The retries every three seconds stay silent until a read works again, and a
   later failure toasts again. Only one window toasts when several run it (a
   claim in `tern.kv`, as for the waiting toasts). The roster shows nothing
   about it (no banner, no status in the header) and keeps the last good lanes;
-  a list that stays stale for 15 s turns the roster's actions off, and a try
+  a list that stays stale for 30 s turns the roster's actions off, and a try
   says `not updating, try again later` in the notice.
 - **A stopped window half:** Tern drops a plugin's window half whose load runs
   past its 500 ms limit (a busy Mac), and loads it again only at the next
   reload of the plugin. On 2026-11-02 that stopped Agent Radar's list for 2.5
   minutes (10:22:10 to 10:24:44): every send said `not updating`, and the bar
-  and the toasts stopped. Now the roster reloads Agent Radar when its list has
-  not changed for 30 s and it watched it stale for 10 s with no gap (a sleep
-  restarts the watch), with a toast `Agent Radar stopped updating` /
-  `reloading it`. A reload that does not bring the list back gets two more
-  tries, 2 and then 8 minutes later, and none after that until a list comes
-  again (`revive_v1` in `tern.kv`; `Model.revive_next`).
+  and the toasts stopped. The roster now reloads Agent Radar after 150 s
+  without a fresh list or summary beat, with 10 s of continuous observation.
+  A sleep restarts that watch. A hook pause, including a load pause, holds
+  recovery until its published end plus 30 s. The toast says
+  `Agent Radar stopped updating` / `reloading it`. Recovery permits three
+  attempts per stale spell, with 10-minute gaps (`revive_v1`, `Model.revive_next`).
 
 ### Roster keys
 
@@ -1288,6 +1288,10 @@ use is the reason judge: with it, the end of a finished turn's last message
 goes to TypeSafe (see [Limits](#limits)); without a judge path, phrase rules
 run locally.
 
+Version 0.49 targets the generated Tern 0.9.12 API, including bounded file
+reads. The runtime probes below used 0.9.12. Older releases have not been
+retested with the file store and feed reader.
+
 On Tern 0.9.9 or later, use 0.18.6 or later. Tern 0.9.9 draws every plugin
 button as one of its own chips (centred, 28px high, no wrap, with a ring and
 rounded corners), and an older version's card headers and lane headers then
@@ -1341,9 +1345,118 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.49.0
+
+This release reduces repeated work in both halves. The implementation has
+not yet passed its release gates or sandbox run; the probe results below
+test the Tern runtime, not this complete plugin.
+
+- **Window work:** the agent poll runs every 3 s, with immediate state and
+  finished events. Settings refresh at most every 5 s; a settings change
+  still reads before writing. Focus changes export without another agent
+  poll. Other-window reads run every 5 s. Session projects reuse the pane
+  list from the poll. Waiting agents share one dock read with dialog parsing.
+  Receipt errors still need `cx.agents:list()`: `cx.agents:get()` exposes no
+  `delivery_error` field.
+  Seen-state renewal runs every 60 s, below the two-minute retention limit.
+- **Stored values:** roster lists change only with their content, while the
+  summary carries revisions and a 10 s beat. `turns_v2.at` advances only
+  after a successful changed write. Each key has its owning writer;
+  readers copy records before mutation and guard missing or invalid values.
+  Large lists, turns, past sessions and versions now use the A/B file store.
+  Failed reads keep the last good value, including after a host reload.
+- **Host work:** the transcript stat gate, feed reader and file-based version
+  lookup replace repeated shell work. Background-window checks run every
+  five minutes, or when windows change or a request arrives. Past-session
+  checks run every ten minutes. The layers reader checks availability once,
+  then every ten minutes only while a layer is on.
+- **Recovery and load:** revive waits for 150 s of stale data and respects
+  published hook pauses. Fixture code loads only in fixture mode.
+  Action code loads when needed. The watch child starts from the first
+  sleep callback and runs every 60 s, never from module load.
+- **Actions:** an act link wakes the home window immediately. The 1 s
+  serving loop remains as a fallback in each owning window.
+- **Details:** unchanged subagent files skip their tails; idle cards refresh
+  the listing every 5 s. Transcript shell-word parsing collects text pieces
+  instead of repeatedly copying a growing string. Fresh feed data supplies
+  turn details, context, state, tools, to-dos, usage and current-process
+  subagents; omitted details still use the transcript.
+- **Timings:** `agent-radar perf` records p50/p90/max every ten minutes,
+  split by poll part, kv write and callback, with wall and Lua-clock times.
+  Polls over 100 ms also produce a rate-limited slow line.
+- **Judge:** keychain plus curl comes first with a 5 s limit. Omp's gateway
+  follows with 7 s; the host allows 15 s in total.
+
+**Several windows.** Each window must keep its own agent poll: Tern's API
+cannot list another window's agents. The export-lease holder computes shared
+merged views from the published per-window lists. Other windows reuse a view
+only while the holder's revision is fresh and its input matches their own.
+After more than two holder heartbeats, or with no usable holder, they compute
+their own view. Action execution stays in the owning window because its
+`cx` controls the target agents, surfaces and layout. There is no single
+global agent poll or global action executor.
+
+### Optional omp status feed
+
+`omp/tern-radar-feed.ts` keeps one file per interactive main session at
+`~/.omp/run/tern-radar/<session-id>.json`. It includes the state, turn, tools,
+to-dos, usage, cache clock, context and subagents. The writer uses 0600 files,
+a 250 ms debounce, and a 60 s heartbeat. Normal shutdown removes the file.
+The full schema and limits are in [omp/FEED.md](omp/FEED.md).
+
+Install from the checked-out plugin folder with `omp/install.sh` only when
+you want every new interactive omp to load it. Remove that link with
+`omp/install.sh --remove`. Running omps need a restart. Do not install from
+the temporary development worktree. `TERN_RADAR_FEED_DIR` changes the folder
+for an isolated canary; set it for both omp and the sandbox daemon.
+
+The host accepts only schema 1 with matching session identity, valid nested
+fields, an age below 60 s and a pid that passed its liveness check.
+One batched `ps` checks due sessions at most once per 60 s per session.
+The small host-owned `feed_pids_v1` memo keeps that cadence through reloads.
+Unknown or dead pids do not qualify. A failed read never empties carried
+facts. A missing, invalid or stale feed returns the pane to transcript
+reading. The 60 s writer heartbeat meets the reader's strict 60 s boundary,
+so scheduling delay can briefly select the fallback. Dead-pid detection
+can lag by the cached check interval; pid reuse remains a limit.
+
+The feed does not replace BTW history, past sessions, or older-process
+subagent history. A long final message or an omitted detail needs the
+transcript. The host uses exact `omp_session_file` links; it does not guess
+an unlinked pane from feed cwd. Non-TUI omps and omps without the extension
+continue to work through the transcript path.
+
+### What the sandbox proves, and what remains
+
+Tern 0.9.12 probes on 2026-11-05 established these runtime facts:
+
+- `kv.get` returned fresh mutable tables. The first get after a changed
+  199 KB store took about 0.65–0.85 ms in five samples.
+- Concurrent `tern.fs.write` calls exposed empty and partial files.
+  A low-load run passed 200 reads, but that does not make writes atomic.
+  The A/B protocol therefore checks both file shape and pointer revision.
+- `cx.agents:list()` and `cx.session:panes()` saw only the calling window.
+  Host `tern.pane.list()` saw both windows, but supplies no agent-state API.
+- Host timers continued for 30 s with both windows closed.
+- A completed fetch woke a sleeping window. Both halves honored a
+  120000 ms timeout. This release adds no fetch helper or background service.
+- Repeated file and kv calls tripped the 50 ms window budget. JSON
+  encode/decode loops ran beyond 400 ms without a trip. These measurements
+  do not isolate each parser, allocation or syscall cost.
+
+**Still required for 0.49:** load both halves in a sandbox, including the
+window's 200-register limit; run the existing and new tests; compare feed
+facts with transcript facts through prompts, asks, model changes and compaction;
+test dead, reused and unknown pids; corrupt and race status files and A/B
+slots; reload the host during reads and writes; prove that idle kv writes
+stop; prove merged-view takeover with two windows; exercise actions and
+dialog parsing; check the act-link wake, pause hold and revive delays;
+and inspect desktop, narrow and phone layouts. No release latency, memory,
+CPU or process-count improvement is claimed until that run measures it.
+
 ## How it works
 
-Two halves share `tern.kv`.
+The two halves share small records through `tern.kv` and large values through files.
 
 **The window half** (`window.luau`) has three sources.
 
@@ -1356,7 +1469,7 @@ already set when the handler runs; that is how Agent Radar knows not to say it
 twice. A turn that ends while a prompt waits for the agent is not reported by
 Tern, and Agent Radar does not report it either.
 
-*The poll.* `cx.agents:list()` is read once a second in each window. Tern
+*The poll.* Each window reads its own `cx.agents:list()` every three seconds. Tern
 derives the state from the agent's OSC 9;4 progress reports (paused progress or
 an ask overlay is `waiting_input`), and it lists any pane that reports progress
 that way as an agent block: also a script's tab that waits for Touch ID, or a
@@ -1368,8 +1481,8 @@ agent's cache state, the context meters and the export.
 
 *The state event.* Tern sends `agent_state` when an agent starts, waits for
 input, goes idle or exits. Agent Radar starts a poll at once, so the waiting
-toast, the counts and the bar do not wait for the next second. The one-second
-poll stays for the context meters, the cache state and the export.
+toast, the counts and the bar do not wait for the next poll. Other pane,
+tab, title, cwd and command events coalesce to at most one poll per second.
 
 *Tern's own alert.* Tern marks a pane whose turn ended where you could not see
 it (the pane's `alert`: its entry in Tern's inbox and the mark on its tab) and
@@ -1408,7 +1521,7 @@ moves the focus itself. Both export `active` at once (a due poll does it with a
 fresh list; otherwise the export runs alone on the last poll's queue, never
 both in one hook call), so the bar outlines the agent you are on without
 waiting for the next poll. A jump works on the last poll's list, which is at
-most a second old, and polls first only when a poll is due: a poll and a jump
+most three seconds old, and polls first only when a poll is due: a poll and a jump
 in one hook call come closer to the 50 ms a hook gets.
 
 *The jump.* A jump shows the agent's host, its session, then the pane, in the
@@ -1425,8 +1538,8 @@ So a jump on the phone switches the Mac, not the phone. The phone's window
 half (when Agent Radar is in the phone's Plugins folder) registers the same
 route, for a Tern that hands the link to the phone.
 
-**One window speaks.** Every window sees each transition, so each would toast
-it. A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by
+**One window speaks.** A transition can reach more than one handler.
+A window claims a notice in `tern.kv` (`claims`) before it shows it, keyed by
 the pane, the kind (waiting, finished or failed) and the time the transition
 began. The first window to claim a transition shows the toast and plays the
 sound; the others stay quiet. The next transition of the same pane, for example
@@ -1435,17 +1548,18 @@ unchanged, so a claim is read back after it is stored, and a window that was
 overwritten at the same instant backs off. Two windows that act within the same
 millisecond can still both win.
 
-**The host half** (`host.luau`) runs in the session daemon. Every ten seconds it
-runs `tern inspect --json` for the exact transcript of each pane; every two
-seconds it runs `stat` on each linked transcript and reads the last 256 KB (more
-if no whole turn fits) of those that changed, and stores per pane the match, the
-last request, the measured lifetime, the provider, the model, a reset and when it
-last looked in `tern.kv` (`cache`). The window turns that into a state
-(`cache.facts`, `cache.state`). It also tells the host which of its agents are
-omp (`omp`), for the directory match. The reads are one `sh` spawn per tick; a
-window never reads a transcript. Tern gives a window the same pane ids as
-`tern inspect`, so the host half keys what it stores by that id, and the window
-finds each fact by the id it lists.
+**The host half** (`host.luau`) runs in the session daemon. Every ten seconds
+it runs `tern inspect --json` for each pane's exact session file. Every two
+seconds it reads the optional omp status feed first (see below). A valid,
+fresh feed replaces the cache tail and the turn reader for that pane.
+Without one, a single `stat` process covers the transcripts that can change:
+working agents, agents whose state or file changed in the last ten seconds,
+and agents with no window state. A sweep covers every linked file once a
+minute. Each changed file gets one `tail`, starting at 256 KB and growing
+to 1 MB, then 4 MB when no cache-using turn fits. A successful read resets
+that limit. The host keeps the last good facts through read failures and reloads.
+It publishes `cache` only when facts change or a state transition needs a newer
+`checked`. Both halves use Tern's pane ids.
 
 **The layer reader** (`tools/layers.sh`) runs from the host half, one `/bin/sh`
 at a time, only while a layer chip is on. A change to the chips or card
@@ -1461,23 +1575,22 @@ GitHub, two Forgejo by token, one by rumen, one with no origin) took 1.7 s.
 `lib/layers.luau` checks every entry and asks for another render only when
 the facts change.
 
-Every fifteen seconds, when the omp panes change, and when a window asks
-after a restart (`versions_request`), the host half also runs one `sh` that
-asks the newest omp for `omp --version` and runs `tern process --json` on
-each omp pane: the pane's foreground process (omp, its pid, command line and
-directory) and the shell it runs in. Tern's managed omp keeps each build as
-`omp/versions/<version>`, so the process name is the version; for an omp
-whose name says nothing, the newest build stamp in its transcript
-(`runtime.version`, written since omp 18.12) stands in. It stores the result
-per pane in `tern.kv` (`versions`), with the session file `tern inspect`
-names. It also stores the Tern CLI's path (`cli`) for a window's restart
-scripts.
+The host reads the newest managed omp version from Tern's `omp/state.json`
+every 30 s. Only an unmanaged binary needs `omp --version`.
+It runs `tern process --json` when a pane's program or session changes,
+after a command or exit event, and after `versions_request` from a restart.
+It also checks outdated panes once a minute and all omp panes every five
+minutes. The launch identity still includes the foreground pid, command,
+shell and session file; restart scripts recheck it before acting.
+The running version comes from that process, the status feed, or the
+transcript's `runtime.version`. The host stores `versions` in the file store
+and keeps the Tern CLI path in the small `cli` key.
 
 Each `tern inspect` also says which panes no tab holds. The host half stores
 the omp ones among them (`parked`: the pane's id, title, directory and session
-file), for the roster's fleet lane. Tails are applied for at most 20 ms per
-read: right after a load every tail is new, and the host half's own Lua gets
-only 2 s per call before Tern pauses the hook.
+file), for the roster's fleet lane. Each tail applies in its own callback.
+The turn reader folds bounded slices, and rejects an answer whose link or
+stat identity changed while it ran.
 
 **Past sessions.** The roster tells the host half which project directories its
 cards show; the host half shares the roster's VM, so this goes through memory
@@ -1486,12 +1599,12 @@ cards show; the host half shares the roster's VM, so this goes through memory
 files the panes write (each pane's file from `tern inspect`, and a directory
 match's newest transcript), and prints the first 4 KB of the next ten: omp
 keeps a session's title in its first line, and its picker reads as many bytes.
-It runs when the directories or the panes' session files change, and once a
-minute; on the user's ten project folders (up to 408 sessions each) it took
-0.78 s and printed 360 KB, which the host half reads in a few milliseconds. The
-sessions go to the roster through memory and to `tern.kv` (`past`, at most
-48 KiB), so a load shows the last look at once. Nothing is looked at while no
-roster is open. A session being resumed is claimed in memory: no card shows it
+It runs when the directories or the panes' session files change, and every
+ten minutes. One batched `stat` per directory replaces one per file.
+The earlier ten-folder measurement was 0.78 s and 360 KB; it is not a
+measurement of this release. The sessions reach the roster through memory
+and the file store (`past`), so a load shows the last good look.
+Nothing is looked at while no roster is open. A resumed session is claimed in memory: no card shows it
 until a look leaves it out as running, or for a minute at most.
 
 **Session projects.** Every five seconds the window half reads its Tern
@@ -1568,7 +1681,7 @@ fails toasts `Agent Radar could not close …` with Tern's answer and logs it;
 one that worked hides the row until the host half lists the parked panes again.
 
 **The export.** One window writes `attention.json`: the one that holds the
-lease (`export_lease` in `tern.kv`, renewed every 3 seconds, stale after 9).
+lease (`export_lease` in `tern.kv`, renewed every 10 seconds, stale after 30).
 A window lists only the agents of its own sessions, so the lease also records
 how many agents need you in its holder's view, and a window with more of them
 takes it at once; an empty second window that held it once wrote an empty
@@ -1592,16 +1705,15 @@ only if it is unchanged).
 - **The window half lists, publishes and acts** (`window.luau`,
   `lib/wmodel.luau`, `lib/actions.luau`; 50 ms per hook call). The window that
   holds the roster's pane (its home window) builds the list of agents and
-  writes `roster_v2:<roster pane>` (`schema` 2, the window's `gen`, a `rev`
-  that grows on each semantic change, an `at` heartbeat every 5 s, the agents
-  and the facts). It writes only on a change or the heartbeat, at most once a
-  second. A list older than 15 s shows as not updating and turns actions off.
-  Each window also writes a small summary, `roster_win_v2:<window key>` (`main`
-  for the main window), with its counts; a home window reads the keys `main`
-  and `2` to `9` for the note about another window, and never acts on another
-  window's agents.
+  writes the file-backed `roster_v2:<roster pane>` (`schema` 2, the window's
+  `gen`, and a `rev` that grows on each semantic change), at most once a
+  second. The small `roster_win_v2:<window key>` summary carries counts,
+  each roster's revision and a 10 s heartbeat. The block reads the summary
+  first and skips an unchanged list. A list without a fresh summary beat
+  for 30 s shows as not updating and turns actions off. Each owning window
+  still serves its own agents' actions; another window cannot use its `cx`.
 - **The block half renders** (`roster.luau`, `lib/model.luau`, the `lib/v_*`
-  files; 2 s per call). It draws only from `roster_v2:<pane>` plus its own
+  files; 2 s per call). It draws from the file-backed `roster_v2:<pane>` plus its own
   state (view, lane, cursor, open card, drafts, sheet), so no window has to
   address it. A new `rev`, or the next visible minute, renders again; its
   250 ms tick does nothing else. The state is saved with the block, so the Mac
@@ -1609,16 +1721,16 @@ only if it is unchanged).
   open roster (`roster_blocks`), so **Show Agent Radar** goes to the open
   roster in any session instead of opening another; a parked roster comes back
   as the last tab of the current session.
-- **The host half reads transcripts and runs the judge** (`lib/progress.luau`,
-  `lib/transcript.luau`, `lib/reasons.luau`, `tools/judge.sh`). It stores
-  `turns_v2` per pane: the progress, the last tool, the last handoff, the
+- **The host half reads status files or transcripts and runs the judge**
+  (`lib/feed.luau`, `lib/transcript.luau`, `lib/reasons.luau`, `tools/judge.sh`).
+  It stores file-backed `turns_v2` per pane: the progress, last tool, last handoff,
   sender prefix of the last prompt, an open question dialog and the reason of
   the last finished turn.
 
-**Actions.** A click or key in the block writes a record to its outbox (every
-act but a jump, which is a link; see *The jump*),
+**Actions.** A click or key writes a record to
 `roster_out_v2:<roster pane>` (`id`, the block's `gen`, the action, the pane,
-the identity it saw, a payload, `at`). The home window handles only records of
+the identity it saw, a payload, `at`) and opens `agent-radar:act?...` to wake
+its home window. A jump uses its own link. The home window handles only records of
 the block generation it has seen, and writes its answer to
 `roster_ack_v2:<roster pane>`. Action ids are
 `<roster pane>.<block gen>.<counter>`; the block keeps the counter in its saved
@@ -1663,23 +1775,31 @@ while a typed prompt holds the dialog's keys. A dialog the window cannot read
 (no omp surface, or another prompt in the dock) keeps the transcript's
 question and options as text.
 
-**Budgets.** The list is at most 48 KiB, the acks 32 KiB plus one full text,
-`turns_v2` 24 KiB. Field limits cut the title (120 characters), the card text
-(600), the judge's sentence (160) and the rest (`contracts.luau`, `LIMIT`).
+**Budgets and file records.** Field limits still bound titles, card text and
+judge sentences (`contracts.luau`, `LIMIT`). Large roster, turn, past-session
+and version values use two files per key in the plugin's data directory.
+The writer fills the inactive A/B file before publishing a small `{file, rev}`
+pointer in `tern.kv`. Readers read only that file, check its envelope and
+revision, and keep the last good value on missing, partial or invalid data.
+This revision check also rejects a slot that a faster writer has already reused.
+Leases, acks, pause state, settings, baseline, summary and pid-check times stay
+in kv. Lists and turns allow 4 MiB each; file envelopes allow 8 MiB.
+Extreme fleets still meet the existing field and oldest-pane trimming rules.
 
-**Old keys.** `roster`, `roster_action` and `roster_handled` of 0.13 stay in
-`tern.kv` and neither half reads or writes them, so a rollback to 0.13 finds
-its data. A roster canvas left by an earlier version is closed when the window
-loads, and a roster block opens in its place.
+**Old keys.** Each writer removes its old payload key after it successfully
+publishes the file pointer. `wind_down` publishes a tombstone for closed rosters.
+`tools/kv-sweep.sh` offers offline cleanup of leaked roster keys and the
+unused 0.13 keys (`roster`, `roster_action`, `roster_handled`).
+It defaults to a dry run; an apply makes a backup and checks the file hash.
 
-**Reasons.** The host half reads each transcript for the signals. For a
+**Reasons.** The host reads the feed or transcript for the signals. For a
 finished turn it runs `tools/judge.sh` once per turn (keyed by the last
 assistant message, so not on each poll) with the request on stdin. The script
-asks omp's gateway first (`typesafe/jev-latest`), and when omp answers with an
-error it asks the TypeSafe API directly with the key from the macOS keychain.
+asks the TypeSafe API with the macOS keychain key first, then omp's gateway
+(`typesafe/jev-latest`) if the direct path fails.
 The key goes from `security` into curl's header input inside the script; it
-never reaches Lua, an argument list, the environment, `tern.kv` or a log. Each
-path has 5 s, the host's call 15 s. The judge answers three questions in one
+never reaches Lua, an argument list, the environment, `tern.kv` or a log.
+The direct path has 5 s, omp has 7 s, and the host allows 15 s. The judge answers three questions in one
 request: the `kind` (`asks`, `offers`, `blocked`, `done`), the sentence that
 states the need and the sentence that states what the agent waits for; code
 copies the chosen sentence (at most 160 characters), the model writes no text.
@@ -1722,8 +1842,8 @@ every card itself, not with Tern's `agent` widget.
   hides the repos card. `j` and `k` do not reach its repo lines.
 - The rumen line has no tap action. Git facts reflect local state only;
   Agent Radar never fetches and shows no behind count.
-- A click on the roster acts within about 150 ms, but only while the window
-  runs its timers: a hidden window acts once something wakes it.
+- A roster action uses a link to wake its home window, with a 1 s timer
+  fallback. The new link path still needs its release sandbox check.
 - Each window lists only the agents of its own sessions, and one window writes
   the bar's file: with agents in two windows, the bar shows only the queue of
   the window where more of them need you.
@@ -1819,11 +1939,11 @@ every card itself, not with Tern's `agent` widget.
   title, then the command, and every pane can toast.
 - Tern pauses a hook that runs over its time budget (5 s at first, doubling
   for each new trip within 10 minutes, up to 5 minutes) and resumes it by
-  itself. Only the plugin's own Lua counts; the calls into Tern do not. A stall
-  of the whole app is enough to trip a hook, and it pauses that hook kind of
+  itself. Sandbox probes show repeated file and kv calls can also trip the
+  budget; JSON encode/decode loops did not. A pause affects that hook kind in
   every plugin. So the radar polls from three drivers of different hook kinds in
   a relay: `tern.timer`, then `tern.sleep`, then a watch loop, a `sleep` child
-  every 10 seconds whose end runs a process callback. Only one driver polls
+  every 60 seconds whose end runs a process callback. Only one driver polls
   (milliseconds of work); the others only note that they ran (microseconds). A
   driver takes over once every driver before it has been silent for 2 minutes
   while it kept running, and it logs `agent-radar polls from the sleep loop` (or
@@ -1831,8 +1951,8 @@ every card itself, not with Tern's `agent` widget.
   focus changes and commands. A sleeping window stops all its drivers at once,
   so it never hands the turn on. The export does not wait for a paused process
   callback: a write with no answer after 6 seconds counts as ended, because the
-  shell moves the file without it. A poll of 30 ms or more logs
-  `agent-radar poll slow` with the time of each part.
+  shell moves the file without it. A poll over 100 ms produces a rate-limited
+  slow line; ten-minute summaries record p50/p90/max for each measured part.
 - A timer callback that runs over its budget also takes with it the other timer
   callbacks that were due in the same round (a `tern.sleep` callback that ran
   over did not), and a dropped callback ends its timer chain without an error
@@ -1907,11 +2027,10 @@ every card itself, not with Tern's `agent` widget.
     window; another window appears as a note that expires after 60 s without
     its heartbeat. The bar and the hotkey keep one queue per window. No action
     crosses windows.
-  - The omp gateway path of the judge. On 2026-10-29 omp's gateway answered 404
-    "No available model matches" for `typesafe/jev-latest`, because omp holds
-    no TypeSafe credential, so every judge call takes the keychain fallback
-    until omp gets one. If the keychain item is missing or locked, phrase
-    rules label the reasons and the card says `by rules`.
+  - The omp gateway path of the judge. On 2026-10-29 it answered 404
+    "No available model matches" for `typesafe/jev-latest`.
+    Version 0.49 tries the keychain path first. A missing or locked key
+    falls through to omp; if both fail, phrase rules label the reasons.
 - **Sends.** The roster never sends a reply to an agent in `waiting_input`:
   probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
   open and the text arrives as a new prompt after the dialog closes. Tern gives no

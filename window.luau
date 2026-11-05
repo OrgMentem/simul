@@ -1,23 +1,28 @@
 --!strict
 -- Agent Radar, window half. It lists the agents, publishes them and acts on
--- them; the roster block draws them (see `roster.luau`). It has four sources:
---   * Tern's `agent_finished` event: a turn that ends gets its toast at once;
+-- them; the roster block draws them (see `roster.luau`). It has these sources:
+--   * Tern's `agent_finished` event: a turn that ends gets its toast at once,
+--     and a poll follows;
 --   * Tern's `agent_state` event: one poll runs at once, so a waiting toast,
---     the counts and the export need not wait for the next second;
+--     the counts and the export need not wait for the next periodic poll;
+--   * Tern's pane, tab, title, cwd and command events: one poll, at most one
+--     a second, for a burst of them;
 --   * Tern's `focus` event, and every jump as it moves the focus: the export's
 --     `active` (the agent you are on, which the bar outlines) changes at once;
---   * a poll of `cx.agents:list()` every second, for what no event reports:
---     the waiting state (a toast when an agent starts waiting), the counts in
---     the status line, each agent's prompt-cache state and transcript facts
---     (the host half reads the transcripts; see `host.luau`) and the export of
---     the queue.
+--   * a poll of `cx.agents:list()` every POLL_MS (3 s), for what no event
+--     reports: each agent's context, prompt-cache state and transcript facts
+--     (the host half reads the transcripts; see `host.luau`), the clocks and
+--     the export's heartbeat.
 -- A notice, from the event or the poll, shows in one window only: the window
 -- that wins the claim in `tern.kv` (see `claim`) toasts it and plays the sound.
 -- Each poll builds the list the roster shows (`lib/wmodel.luau`) and stores it
 -- in `tern.kv` for each roster block whose pane this window holds (its home
--- window), and a summary of this window for the notes of the other windows.
--- The block stores the actions the user takes in an outbox; the home window,
--- and no other, handles them and stores the acks (`lib/actions.luau`).
+-- window) when it changed, and a summary of this window (its counts, its beat
+-- and the revs of those lists) for the rosters and the other windows' notes.
+-- The block stores the actions the user takes in an outbox and opens an action
+-- link; the home window, and no other, handles them at once from that link
+-- (or from its action loop every second) and stores the acks
+-- (`lib/actions.luau`).
 -- Commands: "Show Agent Radar" opens the roster, "Jump to next agent that needs
 -- you" (cmd+alt+j) goes to the next agent in the queue (see `radar.attention`)
 -- and cycles, "Jump to the agent that needs you most" (ctrl+cmd+alt+j, which
@@ -52,14 +57,21 @@ end
 local cache = require("./cache")
 local publish = require("./publish")
 local radar = require("./radar")
-local fixture = require("./prototype/fixture")
+-- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
+-- `enabled`, the only field read outside one.
+local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("AGENT_RADAR_FIXTURE") == "1"
+	then require("./prototype/fixture")
+	else { enabled = false } :: any
 local Contracts = require("./lib/contracts")
 local WModel = require("./lib/wmodel")
-local Actions = require("./lib/actions")
 local Jump = require("./lib/jump")
 local Places = require("./lib/places")
 local Ask = require("./lib/ask")
 local Alert = require("./lib/alert")
+local Perf = require("./lib/perf")
+-- Timings of the poll's parts, the kv stores and the callbacks, logged as one
+-- summary every 10 minutes (`lib/perf.luau`).
+local perf = Perf.new(tern.now, os.clock)
 
 local TIME = Contracts.TIME
 
@@ -68,11 +80,23 @@ type Agent = radar.Agent
 local ID = tern.plugin.id
 local OPEN = "plugin." .. ID .. ".open"
 local ATTENTION_COMMAND = "plugin." .. ID .. ".next-attention"
--- The roster block (`roster.luau`), and how often a window looks for the
--- actions its blocks stored, in milliseconds.
+-- The roster block (`roster.luau`); how often a window looks for the actions
+-- its blocks stored (the block's action link wakes it at once, so this is the
+-- fallback for a link a paused hook dropped); and how often it polls when no
+-- event made it poll, in milliseconds.
 local ROSTER_KIND = ID .. ".roster"
-local ACTION_MS = 150
-local POLL_MS = 1000
+local ACTION_MS = 1000
+local POLL_MS = 3000
+-- A command (a jump, a dismissal) polls first when the list is older than this.
+local FRESH_MS = 900
+-- The settings are read at most this often by a poll; `change_setting` reads
+-- them right before it writes, so a slower read loses no change.
+local SETTINGS_EVERY_MS = 5000
+-- The other windows' summaries for the note are read at most this often.
+local OTHERS_EVERY_MS = 5000
+-- Events other than `agent_state` and `agent_finished` poll at most this
+-- often (a title can change many times a second).
+local EVENT_GAP_MS = 1000
 local SINCE_KEY = "since"
 local SETTINGS_KEY = "settings"
 local CLAIMS_KEY = "claims"
@@ -99,7 +123,7 @@ local CACHE_KEY = "cache"
 local OMP_KEY = "omp"
 local LEASE_KEY = "export_lease"
 local CLI_KEY = "cli"
-local VERSIONS_KEY = "versions"
+local VERSIONS_KEY = Contracts.VERSIONS_KEY
 local VERSIONS_REQUEST_KEY = "versions_request"
 -- The omp panes in no tab (see `radar.parked_panes`), and how long one a
 -- window brought back stays out of the roster's Parked group: the host half
@@ -384,7 +408,7 @@ end
 -- The rev a pane's list had before this window loaded, so a new load goes on
 -- counting from it.
 local function previous_rev(key: string): number
-	local ok, raw = pcall(tern.kv.get, key)
+	local ok, raw = pcall(require("./lib/store").restore, tern, key)
 	return if ok and type(raw) == "table" and type(raw.rev) == "number" then raw.rev else 0
 end
 
@@ -394,7 +418,8 @@ local refresh_segments: () -> ()
 -- The other windows' agents (the `all_windows` setting) --------------------------------------------
 
 -- The state and the functions of the other windows' agents, in one table (a
--- Luau chunk holds at most 200 locals, and this one is full).
+-- Luau chunk holds at most 200 locals, and this one is full); and, for the
+-- same reason, the poll's pacing and this window's pause record.
 local Cross: {
 	-- The window that holds each agent of another window the last merge listed,
 	-- by pane: where a jump goes.
@@ -408,36 +433,57 @@ local Cross: {
 	gone_at: { [number]: number },
 	publish: (list: Contracts.List, window: string, now: number, ms: number) -> (),
 	read: (window: string, now: number) -> { Contracts.List },
+	merge: (list: Contracts.List, window: string, now: number, needed: boolean) -> Contracts.List,
+	merged: any?,
 	jump: (cx: WindowCx, pane: number, window: string) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {} } :: any
+	-- When (`tern.now()`) a poll last read the settings and the other windows'
+	-- summaries (each at most every few seconds).
+	settings_at: number,
+	others_at: number,
+	-- The end (`os.time()`) of the longest pause this window half stored in
+	-- its pause key (`Contracts.pause_key`).
+	paused_until: number,
+	-- One poll soon, shared by the events that come before it runs.
+	poll_soon: (gap_ms: number) -> (),
+	-- The block's action link: handles that roster's outbox at once.
+	act_now: (cx: WindowCx, pane: number) -> (),
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0 } :: any
 
--- With the setting on, stores this window's whole list under its own key, on
--- a change or on the heartbeat as the rosters' lists are; with it off, removes
--- what an earlier run stored, once. Another window's roster reads it.
+-- With the setting on, stores this window's whole list under its own key when
+-- it changed (the beat is in the summary, as for the rosters' lists); with it
+-- off, removes what an earlier run stored, once. Another window's roster reads
+-- it. A change held back by `TIME.write_min_ms` is stored by the next action
+-- step (`dirty`).
 function Cross.publish(list: Contracts.List, window: string, now: number, ms: number)
 	local key = Contracts.win_list_key(window)
 	local state = Cross.written
 	if not settings.all_windows then
-		if state ~= nil then
-			Cross.written = nil
-			tern.kv.set(key, nil)
+		if state == nil or state.key ~= "" then
+			require("./lib/store").set(tern, key, nil)
+			Cross.written = { key = "", rev = 0, ms = ms, s = now }
 		end
 		return
 	end
 	local change = WModel.key(list)
 	local changed = state == nil or state.key ~= change
-	if state ~= nil and (ms - state.ms < TIME.write_min_ms or (not changed and now - state.s < TIME.heartbeat_s)) then
+	if not changed then
+		return
+	end
+	if state ~= nil and ms - state.ms < TIME.write_min_ms then
+		dirty = true
 		return
 	end
 	local rev = if state ~= nil then state.rev else previous_rev(key)
-	list.rev = if changed then rev + 1 else rev
+	list.rev = rev + 1
+	require("./lib/store").set(tern, key, list)
 	Cross.written = { key = change, rev = list.rev, ms = ms, s = now }
-	tern.kv.set(key, list)
 end
 
 -- The lists the other windows stored that are fresh (a window whose half no
 -- longer runs stops beating, and its agents leave this window's rosters after
 -- `TIME.list_stale_s`; the host half's look finds those of a closed window).
+-- A list is stored only on a change, so its age is the newer of its own `at`
+-- and its window's summary beat (`Model.beat`).
 function Cross.read(window: string, now: number): { Contracts.List }
 	local out: { Contracts.List } = {}
 	Cross.owner = {}
@@ -446,12 +492,20 @@ function Cross.read(window: string, now: number): { Contracts.List }
 			table.insert(out, list)
 		end
 	else
+		local Model = require("./lib/model")
 		for _, name in Contracts.WINDOW_NAMES do
 			if name ~= window then
-				local ok, raw = pcall(tern.kv.get, Contracts.win_list_key(name))
-				local list = if ok then require("./lib/model").read(raw) else nil
-				if list ~= nil and list.window == name and now - list.at < TIME.list_stale_s then
-					table.insert(out, list)
+				local ok, raw = pcall(require("./lib/store").get, tern, Contracts.win_list_key(name))
+				local list = if ok then Model.read(raw) else nil
+				if list ~= nil and list.window == name then
+					local ok_beat, raw_beat = pcall(tern.kv.get, Contracts.win_key(name))
+					local beat = if ok_beat then Model.beat(list, raw_beat, 0) else nil
+					if beat ~= nil and beat > list.at then
+						list.at = beat
+					end
+					if now - list.at < TIME.list_stale_s then
+						table.insert(out, list)
+					end
 				end
 			end
 		end
@@ -464,14 +518,85 @@ function Cross.read(window: string, now: number): { Contracts.List }
 	return out
 end
 
--- Builds the list from the last poll and stores what changed: this window's
--- summary, and the list of each roster it is home to (`opened`: a roster just
--- opened, which may not be in `roster_blocks` yet, and is stored at once). A
--- list is stored when its change key (`WModel.key`) is new, which raises its
--- rev, or every `TIME.heartbeat_s` so a reader can tell a quiet window from a
--- stopped one, and at most once per `TIME.write_min_ms`. Each store rewrites
--- the plugin's whole `kv.json`, which every other VM then reads again, so
--- nothing is stored without a change or a beat.
+-- Only the lease holder builds shared merged views. Distinct windows still
+-- poll their own agents and serve their own actions: those APIs are local.
+-- Missing coverage, changed local input, or two missed holder beats falls
+-- back to the original local merge. No shared failure may hide local agents.
+function Cross.merge(list: Contracts.List, window: string, now: number, needed: boolean): Contracts.List
+	window = Contracts.window_name(window)
+	if fixture.enabled then
+		return if needed then WModel.merge(list, Cross.read(window, now), now) else list
+	end
+	local M = require("./lib/merged")
+	local Store = require("./lib/store")
+	local ok, raw = pcall(tern.kv.get, LEASE_KEY)
+	local held = if ok then radar.lease(raw) else nil
+	local remotes: { Contracts.List }? = nil
+	local shared: Contracts.List? = nil
+	if held ~= nil and held.owner == OWNER and not radar.lease_stale(held, now) then
+		remotes = Cross.read(window, now)
+		local inputs = { list }
+		local expires = list.at + TIME.list_stale_s
+		for _, other in remotes do
+			table.insert(inputs, other)
+			expires = math.min(expires, other.at + TIME.list_stale_s)
+		end
+		-- The file goes first; only a successful write can advertise a rev.
+		-- A failed/oversize file leaves local merging available.
+		pcall(function()
+			local snapshot, changed = M.build(Cross.merged, OWNER, inputs, now)
+			local current = radar.lease(tern.kv.get(LEASE_KEY))
+			if current == nil or current.owner ~= OWNER then return end
+			local published = Store.get(tern, Contracts.MERGED_KEY)
+			if changed or current.rev ~= snapshot.rev or published == nil or published.owner ~= OWNER or published.rev ~= snapshot.rev then
+				Store.set(tern, Contracts.MERGED_KEY, snapshot)
+				Cross.merged = snapshot
+			end
+			-- Election has no CAS. Recheck after the file write too; readers
+			-- reject a file from any owner/rev other than the current lease.
+			current = radar.lease(tern.kv.get(LEASE_KEY))
+			if current == nil or current.owner ~= OWNER then return end
+			if current.rev ~= snapshot.rev or current.merged_at == nil or now - current.merged_at >= radar.LEASE_RENEW
+				or current.merged_until == nil or now >= current.merged_until or expires < current.merged_until then
+				current.rev, current.merged_at, current.merged_until = snapshot.rev, now, expires
+				tern.kv.set(LEASE_KEY, current)
+			end
+			shared = if needed then M.select(snapshot, current, list, now) else nil
+		end)
+	elseif needed and radar.lease_merged_fresh(held, now) then
+		local read_ok, snapshot = pcall(Store.get, tern, Contracts.MERGED_KEY)
+		if read_ok then
+			shared = M.select(snapshot, held, list, now)
+		end
+	end
+	if not needed then
+		Cross.owner = {}
+		return list
+	end
+	if shared ~= nil then
+		Cross.owner = {}
+		for _, agent in shared.agents do
+			if agent.window ~= nil then
+				Cross.owner[agent.pane] = agent.window
+			end
+		end
+		return shared
+	end
+	return WModel.merge(list, remotes or Cross.read(window, now), now)
+end
+
+-- Builds the list from the last poll and stores what changed: the list of
+-- each roster this window is home to (`opened`: a roster just opened, which
+-- may not be in `roster_blocks` yet, and is stored at once), then this
+-- window's summary. A list is stored only when its change key (`WModel.key`)
+-- is new, which raises its rev, and at most once per `TIME.write_min_ms`. The
+-- summary carries the counts, the revs of those lists and the beat: it is
+-- stored when either changed, or every `TIME.heartbeat_s` so a reader can tell
+-- a quiet window from a stopped one (a roster takes the newer `at` of its list
+-- and the summary). Each store rewrites the plugin's whole `kv.json`, which
+-- every other VM then reads again, so nothing is stored without a change or a
+-- beat. A change held back by `TIME.write_min_ms` sets `dirty`, so the next
+-- action step (within a second) stores it.
 local function publish_rosters(cx: WindowCx, opened: number?)
 	local now = os.time()
 	local ms = tern.now()
@@ -492,12 +617,6 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
 	local summary = WModel.summary(list)
-	local summary_key = string.format("%d\t%d\t%d", summary.needs, summary.working, summary.idle)
-	local summary_due = summary_key ~= summary_written.key or now - summary_written.s >= TIME.heartbeat_s
-	if summary_due and ms - summary_written.ms >= TIME.write_min_ms then
-		summary_written = { key = summary_key, ms = ms, s = now }
-		tern.kv.set(Contracts.win_key(window), summary)
-	end
 
 	Cross.publish(list, window, now, ms)
 
@@ -508,31 +627,51 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	end
 	-- The rosters show the agents of the other windows too, with the setting on.
 	local whole = list
-	if settings.all_windows and #home > 0 then
-		whole = WModel.merge(list, Cross.read(window, now), now)
+	if settings.all_windows then
+		whole = Cross.merge(list, window, now, #home > 0)
 	elseif next(Cross.owner) ~= nil then
 		Cross.owner = {}
 	end
 	local open: { [number]: boolean } = {}
+	local revs: { [string]: number } = {}
+	local rev_parts: { string } = {}
+	local stored = false
 	for i, pane in home do
 		open[pane] = true
 		local shown = if i == 1 then whole else extra_list(whole)
 		local state = list_written[pane]
 		local key = WModel.key(shown)
 		local changed = state == nil or state.key ~= key
-		local due = state == nil or state.key ~= key or now - state.s >= TIME.heartbeat_s
 		local free = state == nil or ms - state.ms >= TIME.write_min_ms
-		if opened == pane or (due and free) then
+		if opened == pane or (changed and free) then
 			local rev = if state ~= nil then state.rev else previous_rev(Contracts.list_key(pane))
 			shown.rev = if changed then rev + 1 else rev
+			Perf.timed(perf, "set.list", require("./lib/store").set, tern, Contracts.list_key(pane), shown)
 			list_written[pane] = { key = key, rev = shown.rev, ms = ms, s = now }
-			tern.kv.set(Contracts.list_key(pane), shown)
+			stored = true
+		elseif changed then
+			dirty = true
+		end
+		local held = list_written[pane]
+		if held ~= nil then
+			revs[tostring(pane)] = held.rev
+			table.insert(rev_parts, string.format("%d=%d", pane, held.rev))
 		end
 	end
 	for pane in list_written do
 		if not open[pane] then
 			list_written[pane] = nil
 		end
+	end
+	summary.lists = revs
+	local summary_key = string.format("%d\t%d\t%d\t%s", summary.needs, summary.working, summary.idle, table.concat(rev_parts, ","))
+	local summary_due = summary_key ~= summary_written.key or now - summary_written.s >= TIME.heartbeat_s
+	-- A list just stored is named at once, so its roster reads it.
+	if summary_due and (stored or ms - summary_written.ms >= TIME.write_min_ms) then
+		summary_written = { key = summary_key, ms = ms, s = now }
+		Perf.timed(perf, "set.summary", tern.kv.set, Contracts.win_key(window), summary)
+	elseif summary_due then
+		dirty = true
 	end
 end
 
@@ -653,16 +792,30 @@ end
 -- composer gives omp's guess at your next message (`radar.prediction`), which
 -- the card puts in its reply field. The same read says whether the pane has a
 -- surface at all (`drawn`): Tern answers nil for a pane it draws no surface
--- for (proven in a sandbox, 2026-11-04).
-local function refresh_contexts(cx: WindowCx, list: { Agent })
+-- for (proven in a sandbox, 2026-11-04). An agent that waits for input is
+-- read at every poll, outside the budget, with the dialog read's size: its
+-- dock also holds the ask dialog (`read_dialogs` takes the tree, returned by
+-- pane), so one read serves both. Both parsers walk the same `SurfaceTree`.
+local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.Turns?): { [number]: any }
 	local started = tern.now()
 	local live: { [number]: boolean } = {}
+	local docks: { [number]: any } = {}
+	local Feed = require("./lib/feed")
+	local now = os.time()
 	for _, agent in list do
 		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
 			local held = contexts[agent.pane]
-			if (held == nil or started - held.at >= CONTEXT_EVERY_MS) and tern.now() - started < CONTEXT_BUDGET_MS then
+			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
+			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
+			local waiting = agent.state == "waiting_input"
+			-- A poll a little early (the timer's jitter) still reads.
+			local due = held == nil or started - held.at >= CONTEXT_EVERY_MS - 250
+			if waiting or (due and tern.now() - started < CONTEXT_BUDGET_MS) then
 				local ok, tree = pcall(function()
+					if waiting then
+						return cx.session:surface(agent.pane, { as = "table", root = "dock", nodes = Ask.MAX_NODES })
+					end
 					return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
 				end)
 				held = {
@@ -672,8 +825,11 @@ local function refresh_contexts(cx: WindowCx, list: { Agent })
 					at = started,
 				}
 				contexts[agent.pane] = held
+				if waiting then
+					docks[agent.pane] = if ok and type(tree) == "table" then tree else false
+				end
 			end
-			agent.context = if held then held.context else nil
+			agent.context = feed_context or (if held then held.context else nil)
 			agent.prediction = if held then radar.prediction(held.composer, agent.state) else nil
 		end
 	end
@@ -682,6 +838,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent })
 			contexts[pane] = nil
 		end
 	end
+	return docks
 end
 
 -- Marks the listed omps that Tern no longer draws (`radar.undrawn`): a local
@@ -717,8 +874,9 @@ end
 -- Polling
 
 -- This window's panes by id (`cx.session:panes()`): each one's kind, program
--- and running command line. Empty when the read fails.
-local function pane_infos(cx: WindowCx): { [number]: PaneInfo }
+-- and running command line. Empty when the read fails. Also the list as Tern
+-- gave it (nil when the read failed), which `session_rows` reuses.
+local function pane_infos(cx: WindowCx): ({ [number]: PaneInfo }, { PaneInfo }?)
 	local out: { [number]: PaneInfo } = {}
 	local ok, panes = pcall(function()
 		return cx.session:panes()
@@ -729,8 +887,9 @@ local function pane_infos(cx: WindowCx): { [number]: PaneInfo }
 				out[info.pane] = info
 			end
 		end
+		return out, panes
 	end
-	return out
+	return out, nil
 end
 
 -- The program of an agent row that names none (an omp whose surface Tern lost
@@ -935,7 +1094,7 @@ end
 -- file) and the newest omp, from what the host half stored (`versions`). The
 -- host keys a pane by this machine's window id, so remote panes are skipped.
 local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
-	local ok, raw = pcall(tern.kv.get, VERSIONS_KEY)
+	local ok, raw = pcall(require("./lib/store").get, tern, VERSIONS_KEY)
 	local found = radar.versions(if ok then raw else nil)
 	versions_bin = found.bin
 	versions_latest = found.latest
@@ -964,23 +1123,11 @@ local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
 	end
 end
 
--- The host's transcript facts (`turns_v2`) as decoded when they last changed:
--- `lib/wmodel.luau` keeps each pane's strings for as long as the pane's facts
--- table is the same one, so an unchanged value must give the same tables.
-local turns_held: Contracts.Turns? = nil
-local turns_encoded = ""
+-- The store returns the same decoded tables until its pointer revision moves.
+-- Failed reads keep the last good value, including each pane's string cache.
 
 local function read_turns(): Contracts.Turns?
-	local ok, raw = pcall(tern.kv.get, Contracts.TURNS_KEY)
-	if not ok or type(raw) ~= "table" or raw.schema ~= Contracts.SCHEMA or type(raw.panes) ~= "table" then
-		turns_held, turns_encoded = nil, ""
-		return nil
-	end
-	local encoded = tern.json.encode(raw)
-	if encoded ~= turns_encoded then
-		turns_held, turns_encoded = raw :: any, encoded
-	end
-	return turns_held
+	return require("./lib/store").get(tern, Contracts.TURNS_KEY)
 end
 
 -- Copies what the loop rule needs from each agent's transcript facts onto the
@@ -1065,12 +1212,20 @@ local function read_dialog(cx: WindowCx, pane: number): Ask.Read?
 	return Ask.read(tree)
 end
 
--- One read for each agent that waits for input, at each poll.
-local function read_dialogs(cx: WindowCx, list: { Agent }): { [number]: Contracts.Dialog }
+-- One read for each agent that waits for input, at each poll: the dock tree
+-- the context read took for it (`refresh_contexts`; false: that read found
+-- none), else a read of its own.
+local function read_dialogs(cx: WindowCx, list: { Agent }, docks: { [number]: any }?): { [number]: Contracts.Dialog }
 	local out: { [number]: Contracts.Dialog } = {}
 	for _, agent in list do
 		if agent.state == "waiting_input" then
-			local read = read_dialog(cx, agent.pane)
+			local tree = if docks ~= nil then docks[agent.pane] else nil
+			local read: Ask.Read?
+			if tree == nil then
+				read = read_dialog(cx, agent.pane)
+			elseif tree ~= false then
+				read = Ask.read(tree)
+			end
 			if read ~= nil then
 				out[agent.pane] = Ask.dialog(read)
 			end
@@ -1175,10 +1330,14 @@ end
 
 -- Every named session of this window with the directories of its shells and
 -- agents: the panes in a tab (a parked one has none), only local ones when
--- Tern can say which are, in tab order. Plugin blocks are left out.
-local function session_rows(cx: WindowCx, locals: { [number]: boolean }?): { Places.Session }
+-- Tern can say which are, in tab order. Plugin blocks are left out. `panes`
+-- is the poll's `cx.session:panes()` (nil: that read failed).
+local function session_rows(cx: WindowCx, locals: { [number]: boolean }?, panes: { PaneInfo }?): { Places.Session }
+	if panes == nil then
+		error("cannot list the panes", 0)
+	end
 	local by_tab: { [number]: { string } } = {}
-	for _, pane in cx.session:panes() do
+	for _, pane in panes do
 		local tab, cwd = pane.tab, pane.cwd
 		if
 			tab ~= nil
@@ -1224,12 +1383,12 @@ local PLACE_IO: Places.Io = {
 -- Looks at the projects of this window's sessions, at most every
 -- TIME.places_s, and stores the memory when it changed. A failed look keeps
 -- the last places and logs once.
-local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now: number)
+local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now: number, panes: { PaneInfo }?)
 	if now - places_at < TIME.places_s then
 		return
 	end
 	places_at = now
-	local ok, rows = pcall(session_rows, cx, locals)
+	local ok, rows = pcall(session_rows, cx, locals, panes)
 	if not ok then
 		if not places_warned then
 			places_warned = true
@@ -1314,14 +1473,14 @@ end
 -- the host half wrote in the moment between two windows.
 local function export_step(now: number, focused: number?)
 	local held = radar.lease(tern.kv.get(LEASE_KEY))
-	if not settings.export then
-		if exporting then
-			-- Turned off: hide the bar item and let the lease go.
-			write_export(exported_dir, {}, false, now)
-			if held ~= nil and held.owner == OWNER then
-				tern.kv.set(LEASE_KEY, nil)
-			end
-			exporting, exported_key = false, nil
+	if not settings.export and exporting then
+		write_export(exported_dir, {}, false, now)
+		exporting, exported_key = false, nil
+	end
+	-- The merged-view election also runs with the external bar switched off.
+	if not settings.export and not settings.all_windows then
+		if held ~= nil and held.owner == OWNER then
+			tern.kv.set(LEASE_KEY, nil)
 		end
 		return
 	end
@@ -1333,7 +1492,12 @@ local function export_step(now: number, focused: number?)
 		return
 	end
 	if step ~= "keep" then
-		tern.kv.set(LEASE_KEY, { owner = OWNER, at = now, dir = dir, n = #queue })
+		Perf.timed(perf, "set.lease", tern.kv.set, LEASE_KEY, {
+			owner = OWNER, at = now, dir = dir, n = #queue,
+			rev = if held ~= nil and held.owner == OWNER then held.rev else nil,
+			merged_at = if held ~= nil and held.owner == OWNER then held.merged_at else nil,
+			merged_until = if held ~= nil and held.owner == OWNER then held.merged_until else nil,
+		})
 		if step == "take" then
 			-- Read it back: another window may have taken it in the same moment.
 			local again = radar.lease(tern.kv.get(LEASE_KEY))
@@ -1344,6 +1508,7 @@ local function export_step(now: number, focused: number?)
 			exported_key = nil
 		end
 	end
+	if not settings.export then return end
 	exporting = true
 	local active = radar.active(queue, focused)
 	local key = radar.queue_key(queue, active)
@@ -1368,25 +1533,6 @@ local function export(now: number, focused: number?)
 		export_warned = true
 		tern.log.warn("agent-radar export failed", tostring(failure))
 	end
-end
-
--- How long each part of the last poll took, in milliseconds, for the warning
--- about a slow poll: which part comes close to the 50 ms a hook gets.
-local PHASES = { "list", "agents", "contexts", "states", "export", "publish" }
-local phase_ms: { number } = table.create(#PHASES, 0)
-local phase_at = 0
-local phase_n = 0
-
-local function phase_start()
-	table.clear(phase_ms)
-	phase_at = tern.now()
-	phase_n = 0
-end
-
-local function phase_end()
-	local t = tern.now()
-	phase_n += 1
-	phase_ms[phase_n] = t - phase_at
 end
 
 -- One poll of the fixture: its agents and facts go through the same publish
@@ -1437,15 +1583,34 @@ local function poll(cx: WindowCx)
 		return
 	end
 
-	phase_start()
-	load_shared()
-	local infos = pane_infos(cx)
+	Perf.start(perf)
+	-- The settings change rarely and `change_setting` reads them before it
+	-- writes, so a poll reads them at most every SETTINGS_EVERY_MS.
+	local ms = tern.now()
+	if ms - Cross.settings_at >= SETTINGS_EVERY_MS then
+		Cross.settings_at = ms
+		load_shared()
+	end
+	Perf.mark(perf, "load_shared")
+	local infos, panes = pane_infos(cx)
+	Perf.mark(perf, "pane_infos")
 	local rows = agent_rows(cx, infos)
 	listed = #rows
-	phase_end()
+	Perf.mark(perf, "agent_rows")
 	local now = os.time()
+	local locals = local_panes(cx)
+	local turns = read_turns()
+	local Feed = require("./lib/feed")
 	local states: { { pane: number, state: string, focused: boolean } } = {}
-	for _, item in rows do
+	for i, item in rows do
+		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
+		local state = Feed.state(if facts ~= nil then facts.feed else nil, str(item.state), now)
+		if state ~= item.state then
+			local updated: any = table.clone(item)
+			updated.state = state
+			item = updated
+			rows[i] = item
+		end
 		local extra = item :: any
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true })
 	end
@@ -1461,15 +1626,14 @@ local function poll(cx: WindowCx)
 		local settled, left, moved = radar.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
 		if moved then
 			times, changed = settled, true
-			tern.kv.set(RESTARTS_KEY, left)
+			Perf.timed(perf, "set.restarts", tern.kv.set, RESTARTS_KEY, left)
 		end
 	end
 	if changed then
-		tern.kv.set(SINCE_KEY, times)
+		Perf.timed(perf, "set.since", tern.kv.set, SINCE_KEY, times)
 	end
 
 	local list: { Agent } = {}
-	local locals = local_panes(cx)
 	local parked, parked_ids = parked_agents(rows)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
@@ -1495,19 +1659,19 @@ local function poll(cx: WindowCx)
 		table.insert(list, agent)
 	end
 	radar.sort(list)
-	phase_end()
-	refresh_contexts(cx, list)
+	Perf.mark(perf, "agents")
+	turns_view = attach_turns(list, locals, turns)
+	local docks = refresh_contexts(cx, list, turns_view)
 	mark_undrawn(list, locals, now)
-	phase_end()
+	Perf.mark(perf, "contexts")
 	attach_cache(list, locals)
 	attach_versions(list, locals)
-	turns_view = attach_turns(list, locals, read_turns())
-	dialogs = read_dialogs(cx, list)
+	dialogs = read_dialogs(cx, list, docks)
 	-- Who waits on whom, before anything sorts or counts the queue. Each
 	-- handoff is first bound to the omp its partner pane runs.
 	local bound, bound_changed = radar.bind(times, list)
 	if bound_changed then
-		tern.kv.set(SINCE_KEY, bound)
+		Perf.timed(perf, "set.since", tern.kv.set, SINCE_KEY, bound)
 	end
 	bound_since = bound
 	radar.pairs(list, now, bound)
@@ -1518,7 +1682,7 @@ local function poll(cx: WindowCx)
 	WModel.mark_reasons(list, turns_view, dialogs)
 	agents = list
 	project_sessions = sessions_by_project(list)
-	refresh_places(cx, locals, now)
+	refresh_places(cx, locals, now, panes)
 	add_place_sessions()
 	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
 	background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
@@ -1548,15 +1712,19 @@ local function poll(cx: WindowCx)
 	local history = tern.json.encode({ recent = recent, back = back or tern.json.null })
 	if history ~= history_sent then
 		history_sent = history
-		pcall(tern.kv.set, HISTORY_KEY, { recent = recent, back = back or tern.json.null })
+		pcall(Perf.timed, perf, "set.history", tern.kv.set, HISTORY_KEY, { recent = recent, back = back or tern.json.null })
 	end
-	phase_end()
+	Perf.mark(perf, "states")
 	export(now, cx.session:focused())
-	phase_end()
-	others = read_others(Contracts.window_name(cx:window_key()), now)
+	Perf.mark(perf, "export")
+	-- The other windows' summaries feed only the note (stale after a minute).
+	if tern.now() - Cross.others_at >= OTHERS_EVERY_MS then
+		Cross.others_at = tern.now()
+		others = read_others(Contracts.window_name(cx:window_key()), now)
+	end
 	last_error = nil
 	publish_rosters(cx)
-	phase_end()
+	Perf.mark(perf, "publish")
 end
 
 -- Polls. A failure is logged and toasted once when a run of failures starts
@@ -1564,23 +1732,18 @@ end
 -- failure toasts again. The rosters keep their last good list and show no
 -- sync state: nothing is published while polls fail, so the list goes stale
 -- and the roster refuses actions until a poll works again.
-local SLOW_POLL_MS = 30
-local slow_logged = -math.huge
-
 local function safe_poll(cx: WindowCx)
 	local started = tern.now()
 	last_poll = started
 	local ok, err = pcall(poll, cx)
 	local took = tern.now() - started
-	if took >= SLOW_POLL_MS and started - slow_logged >= 60000 then
-		-- A call past 50 ms disables its hook; this says how close polls come,
-		-- and where the time went.
-		slow_logged = started
-		local parts: { string } = {}
-		for i, name in PHASES do
-			table.insert(parts, string.format("%s %.1f", name, phase_ms[i] or 0))
-		end
-		tern.log.warn("agent-radar poll slow", string.format("%d ms", took), table.concat(parts, ", "))
+	Perf.add(perf, "poll", took)
+	-- A call past 50 ms of Lua (500 ms with native calls) pauses its hook: the
+	-- 10-minute summary says how close polls come; a poll of Perf.SLOW_MS or
+	-- more also says at once where its time went.
+	local slow = Perf.slow(perf, took)
+	if slow ~= nil then
+		tern.log.warn("agent-radar poll slow", slow)
 	end
 	local open, begins = radar.episode(outage_open, not ok)
 	outage_open = open
@@ -1603,29 +1766,34 @@ end
 -- `sleep` child every WATCH_S seconds whose end runs a process callback. Each
 -- one beats on every call, which takes no time in the UI; only the one whose
 -- turn it is polls, so a stall that turns off the poller's hook leaves the
--- others on. The window events poll only while no driver does, for example in
--- the wait before the next driver takes over. Commands poll when a poll is due,
--- so a jump acts on a fresh list.
-local function poll_due(): boolean
-	return tern.now() - last_poll >= POLL_MS - 100
+-- others on. Tern's events poll in between (`Cross.poll_soon`), and a poll
+-- from any source makes the drivers' next one wait POLL_MS. Commands poll
+-- first when the list is older than FRESH_MS, so a jump acts on a fresh list.
+local function poll_due(ms: number): boolean
+	return tern.now() - last_poll >= ms
 end
 
 local function poll_if_due(cx: WindowCx?)
-	if cx and poll_due() then
+	if cx and poll_due(FRESH_MS) then
 		safe_poll(cx)
 	end
 end
 
-local WATCH_S = 10
+-- The watch loop only takes over after TAKEOVER_MS (2 minutes) of silence of
+-- the other two, so a beat a minute is enough: each one is a process spawn.
+local WATCH_S = 60
 local WATCH_ARGV = { "/bin/sleep", tostring(WATCH_S) }
 local WATCH_OPTS = { timeout_ms = (WATCH_S + 5) * 1000 }
+-- The sleep loop's pace: it beats, watches the chains, flushes the timings,
+-- and acts on the outboxes while the timer hook is paused.
+local SLEEP_MS = 1000
 -- No poll for this long: no driver polls.
 local STALLED_MS = 3 * POLL_MS
 local watch_warned = false
 
 local DRIVERS = { "the timer", "the sleep loop", "the watch loop" }
 -- A gap this long in a driver's beats breaks its run.
-local DRIVER_GAPS = { 3 * POLL_MS, 3 * POLL_MS, 3 * WATCH_S * 1000 }
+local DRIVER_GAPS = { 3 * POLL_MS, 3 * SLEEP_MS, 3 * WATCH_S * 1000 }
 local beats: { [number]: radar.Beat } = {}
 -- The driver that polled last, for the log line when another takes over.
 local poller = 1
@@ -1633,7 +1801,9 @@ local poller = 1
 local function drive(rank: number, cx: WindowCx?)
 	local now = tern.now()
 	beats[rank] = radar.beat(beats[rank], now, DRIVER_GAPS[rank])
-	if cx == nil or not poll_due() or not radar.may_poll(beats, rank, now, radar.TAKEOVER_MS) then
+	-- A third of POLL_MS of slack: a poll an event ran in between delays the
+	-- next periodic one by at most one beat, not two.
+	if cx == nil or not poll_due(POLL_MS - 1000) or not radar.may_poll(beats, rank, now, radar.TAKEOVER_MS) then
 		return
 	end
 	if rank ~= poller then
@@ -1651,10 +1821,11 @@ end
 -- then waited. So every chain starts again (`start_chains`) when a paused hook
 -- resumes, and when the watchdog in the sleep and watch loops finds a chain
 -- silent for CHAIN_STALL_MS while the timer hook runs, whatever stopped it; a
--- chain whose generation is old stops at its next call.
+-- chain whose generation is old stops at its next call. Each call's time goes
+-- to the timings under the chain's name.
 local chain_gens: { [string]: number } = {}
 local chain_beats: { [string]: number } = {}
-local CHAIN_STALL_MS = 3000
+local CHAIN_STALL_MS = 3 * POLL_MS
 
 local function start_chain(name: string, first_ms: number, every_ms: number, step: (cx: WindowCx?) -> ())
 	local gen = (chain_gens[name] or 0) + 1
@@ -1666,7 +1837,7 @@ local function start_chain(name: string, first_ms: number, every_ms: number, ste
 		end
 		tern.timer(every_ms, loop)
 		chain_beats[name] = tern.now()
-		step(cx)
+		Perf.call(perf, name, step, cx)
 	end
 	tern.timer(first_ms, loop)
 end
@@ -1699,40 +1870,74 @@ local function poll_step(cx: WindowCx?)
 	drive(1, cx)
 end
 
-local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
-	tern.sleep(POLL_MS):next(sleep_loop)
-	drive(2, cx)
-	if timer_paused then
-		act_step(cx)
-	else
-		check_chains()
-	end
-end
-
 local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
 	local started, err = pcall(tern.process.run, WATCH_ARGV, WATCH_OPTS, watch_loop)
 	if not started and not watch_warned then
 		watch_warned = true
 		tern.log.warn("agent-radar: cannot run the watch loop", tostring(err))
 	end
-	drive(3, cx)
+	Perf.call(perf, "watch", drive, 3, cx)
 	check_chains()
 end
 
-local function poll_if_stalled(cx: WindowCx)
-	if tern.now() - last_poll >= STALLED_MS then
-		safe_poll(cx)
+-- The sleep loop also starts the watch loop, at its first call: a process
+-- spawn at load counts against the 500 ms a window load gets.
+local watch_started = tern.runtime.os == "windows"
+local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
+	tern.sleep(SLEEP_MS):next(sleep_loop)
+	Perf.call(perf, "sleep", drive, 2, cx)
+	if timer_paused then
+		Perf.call(perf, "sleep.act", act_step, cx)
+	else
+		check_chains()
+	end
+	if not watch_started then
+		watch_started = true
+		watch_loop(nil, nil)
+	end
+	local line = Perf.flush(perf)
+	if line ~= nil then
+		tern.log.warn("agent-radar perf (ms p50/p90/max, 10 min)", line)
 	end
 end
 
+-- One poll soon, for an event: at once (`gap_ms` 0), or `gap_ms` after the
+-- last poll, so a burst of events (a title can change many times a second)
+-- shares one poll. A request that wants it sooner than the one scheduled
+-- schedules again; the later one then finds its generation old. A scheduled
+-- poll that never ran (a trip can drop a due one-shot) is forgotten after 5 s
+-- and on every `budget` resume.
+local soon: { at: number?, gen: number } = { at = nil, gen = 0 }
+function Cross.poll_soon(gap_ms: number)
+	local now = tern.now()
+	local at = math.max(now, last_poll + gap_ms)
+	if soon.at ~= nil and soon.at <= at and now - soon.at < 5000 then
+		return
+	end
+	soon.gen += 1
+	soon.at = at
+	local gen = soon.gen
+	tern.timer(at - now, function(now_cx: WindowCx?)
+		if soon.gen ~= gen then
+			return
+		end
+		soon.at = nil
+		if now_cx ~= nil then
+			Perf.call(perf, "event", safe_poll, now_cx)
+		end
+	end)
+end
+
+-- Panes, tabs, titles, directories and commands change the list: a poll, at
+-- most one per EVENT_GAP_MS.
 for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "title", "cwd", "command_started", "command_finished" } do
-	tern.on(name, function(_ev: any, cx: WindowCx)
-		poll_if_stalled(cx)
+	tern.on(name, function(_ev: any, _cx: WindowCx)
+		Cross.poll_soon(EVENT_GAP_MS)
 	end)
 end
 
 -- A focus change is exported at once, outside the pace above: `active` names
--- the agent you are on, and the bar would wait up to a second for the next
+-- the agent you are on, and the bar would wait up to POLL_MS for the next
 -- poll. The export runs on the last poll's queue, writing only when something
 -- changed, and touches no UI. Only while no driver polls does the event poll
 -- instead, which exports the new focus itself. Never both in one call: a poll
@@ -1752,21 +1957,11 @@ end)
 
 -- The agent states change in Tern as soon as an agent starts waiting or ends
 -- a turn. One poll runs at once, so the toast, the counts and the export need
--- not wait for the next second. The poll's own comparison with the last state
--- still decides every toast, so the event never toasts. Events that come while
--- a poll is scheduled share it.
-local event_poll_scheduled = false
+-- not wait for the next periodic poll. The poll's own comparison with the last
+-- state still decides every toast, so the event never toasts. Events that come
+-- while a poll is scheduled share it.
 tern.on("agent_state", function(_ev: AgentStateEvent, _cx: WindowCx)
-	if event_poll_scheduled then
-		return
-	end
-	event_poll_scheduled = true
-	tern.timer(0, function(now_cx: WindowCx?)
-		event_poll_scheduled = false
-		if now_cx ~= nil then
-			safe_poll(now_cx)
-		end
-	end)
+	Cross.poll_soon(0)
 end)
 
 -- Shows `pane`, and remembers where it left from for "Jump back": its host, its
@@ -2546,6 +2741,9 @@ end
 -- `radar.finish_kind`. Tern raises its own alert before it sends the event, so
 -- the alert is already in the list here; no second look is needed.
 tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
+	-- The list changes too: a poll right after this call (shared with the
+	-- `agent_state` event's).
+	Cross.poll_soon(0)
 	-- omp's start after a restart is not a finished turn.
 	local ok_restarts, raw_restarts = pcall(tern.kv.get, RESTARTS_KEY)
 	if ok_restarts and radar.restarts(raw_restarts)[tostring(ev.pane)] ~= nil then
@@ -2559,7 +2757,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if not (settings.toast_finished or settings.sound) then
 		return
 	end
-	for _, item in agent_rows(cx, pane_infos(cx)) do
+	for _, item in agent_rows(cx, (pane_infos(cx))) do
 		if item.pane == ev.pane then
 			-- The turn ended now, unless a poll already saw the pane idle.
 			local began = radar.began(load_since(), ev.pane, "idle", os.time())
@@ -2641,9 +2839,11 @@ local function open_omp(cx: any, cwd: string, file: string?): (number?, string?)
 	return pane, nil
 end
 
--- The calls that reach agents and panes (`lib/actions.luau`): each takes the
--- callback's fresh `cx`, and none raises.
-local real_verbs: Actions.Verbs = {
+-- The calls that reach agents and panes (`lib/actions.luau` Verbs): each
+-- takes the callback's fresh `cx`, and none raises. lib/actions.luau loads only
+-- when an outbox holds records (`act_for`), so these carry no annotation of
+-- its types: `Actions.handle` checks the context that holds them.
+local real_verbs = {
 	ask = function(cx: any, pane: number, text: string): (boolean, string?)
 		return attempt(function()
 			cx.agents:ask(pane, text)
@@ -2903,6 +3103,8 @@ local real_verbs: Actions.Verbs = {
 		end
 		return true, nil
 	end,
+	-- `cx.agents:get` gives only a handle (`pane`, `tocarly`; Tern 0.9.12), so
+	-- the listing is the one place that carries `delivery_error`.
 	delivery_error = function(cx: any, pane: number): string?
 		local ok, items = pcall(function()
 			return cx.agents:list()
@@ -2991,7 +3193,7 @@ local real_verbs: Actions.Verbs = {
 }
 
 -- The same calls over the fixture's stubs, which touch no real pane.
-local fixture_verbs: Actions.Verbs = {
+local fixture_verbs = {
 	ask = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.ask(pane, text)
 	end,
@@ -3084,7 +3286,7 @@ local fixture_verbs: Actions.Verbs = {
 	end,
 }
 
-local active_verbs: Actions.Verbs = if fixture.enabled then fixture_verbs else real_verbs
+local active_verbs: any = if fixture.enabled then fixture_verbs else real_verbs
 
 -- What the matching acts of `lib/actions.luau` call. A callback that raises
 -- gives the action the status `failed` with its message.
@@ -3122,8 +3324,11 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
 end
 
--- The jumps from the roster (lib/jump.luau).
-tern.route.link(Jump.route(jump_agent))
+-- The jumps from the roster, and its action links: a roster that stored a new
+-- record wakes its home window at once (lib/jump.luau, `Cross.act_now`).
+tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
+	Perf.call(perf, "link", Cross.act_now, cx, roster)
+end))
 
 local function dismiss_agent(cx: WindowCx, pane: number)
 	local agent = find(pane)
@@ -3267,7 +3472,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 	refresh_segments()
 end
 
-local function make_ctx(cx: WindowCx, pane: number): Actions.Ctx
+local function make_ctx(cx: WindowCx, pane: number)
 	return {
 		window = Contracts.window_name(cx:window_key()),
 		gen = OWNER,
@@ -3319,11 +3524,11 @@ local receipt_at: { [string]: number } = {}
 
 -- Checks one pending send of a roster against its transcript when the receipt
 -- timer is due, and stores the acks when they changed.
-local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: Actions.Ctx)
+local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: any)
 	local ms = tern.now()
 	if ms - (receipt_at[key] or -math.huge) >= TIME.receipt_poll_ms then
 		receipt_at[key] = ms
-		local ticked, changed = Actions.tick(cx, acks, ctx)
+		local ticked, changed = require("./lib/actions").tick(cx, acks, ctx)
 		if changed then
 			tern.kv.set(key, ticked)
 		end
@@ -3361,6 +3566,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if not records and (held == nil or next(held.acks) == nil) then
 		return
 	end
+	local Actions = require("./lib/actions")
 	local ctx = make_ctx(cx, pane)
 	local acks, changed = Actions.handle(cx, outbox, held, ctx)
 	if changed then
@@ -3393,12 +3599,15 @@ local gone_at: { [number]: number } = {}
 -- A roster that is gone still has its pending receipts checked, so a send the
 -- block made right before it closed still ends in a final state. Once none is
 -- pending, and `TIME.list_stale_s` have passed since the pane was first
--- missed (a block that only re-registers must not lose its keys), the outbox
--- and the acks go: their writers, the block and this window's service of it,
--- are done.
+-- missed (a block that only re-registers must not lose its keys), the outbox,
+-- the acks and the list go: their writers, the block and this window's service
+-- of it, are done. The list goes only while it is this window half's (its
+-- gen): a roster now served by another window keeps the list that one wrote.
+-- Each closed roster left about 20 KB in kv.json for good before 0.49.
 --
 -- A roster of another window (`remote`) that this window served for its
--- agents: only this window's acks go; the outbox is its home window's.
+-- agents: only this window's acks go; the outbox and the list are its home
+-- window's.
 local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 	local key = if remote == true then Contracts.window_ack_key(pane, Contracts.window_name(cx:window_key())) else Contracts.ack_key(pane)
 	local read_ack, held = read_acks_at(key)
@@ -3415,6 +3624,10 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	if remote ~= true then
 		tern.kv.set(Contracts.out_key(pane), nil)
+		local ok_list, raw_list = pcall(require("./lib/store").get, tern, Contracts.list_key(pane))
+		if ok_list and type(raw_list) == "table" and raw_list.gen == OWNER then
+			require("./lib/store").set(tern, Contracts.list_key(pane), nil)
+		end
 	end
 	tern.kv.set(key, nil)
 	if remote == true then
@@ -3432,7 +3645,9 @@ local action_warned = ""
 -- hook is paused, in the window that holds a roster: acts on what its block
 -- stored, and winds down the rosters that are gone. Another window finds no
 -- such pane, so it never acts on it. A failure is logged once per message and
--- never stops the next look.
+-- never stops the next look. The block's action link runs one roster's part
+-- of it at once (`Cross.act_now`); this loop is the fallback for a link that a
+-- paused hook dropped, for the receipts and for the wind-down.
 function act_step(cx: WindowCx?)
 	if cx == nil then
 		return
@@ -3502,6 +3717,23 @@ function act_step(cx: WindowCx?)
 	end
 end
 
+-- The block's action link (`Contracts.act_url`): the roster's new records are
+-- handled now, not at the next action step. Only the roster's home window acts
+-- (Tern hands the link to the windows of the roster's pane). A failure goes to
+-- the caller; the action loop tries again within ACTION_MS.
+function Cross.act_now(cx: WindowCx, pane: number)
+	if cx.session:pane(pane) == nil then
+		return
+	end
+	serving[pane] = true
+	gone_at[pane] = nil
+	act_for(cx, pane)
+	if dirty then
+		dirty = false
+		publish_rosters(cx)
+	end
+end
+
 -- A roster canvas from an earlier version becomes a roster block, once.
 local migrated = false
 local function migrate(cx: WindowCx?)
@@ -3526,24 +3758,44 @@ function start_chains()
 	start_chain("action", ACTION_MS, ACTION_MS, act_step)
 end
 
-tern.on("budget", function(ev: BudgetEvent, _cx: WindowCx)
+-- Tern's hook pauses. A paused timer hook hands the action pass to the sleep
+-- loop; a resume starts the chains again, as a trip can take due timer
+-- callbacks with it (see `start_chain`), the event poll's one-shot timer too.
+-- A pause that ends later than the one stored goes to this window's pause key
+-- (`Contracts.pause_key`, one writer: this window), where the roster block,
+-- which hears no `budget` event, reads it: a list that stops during a pause is
+-- no reason to reload the plugin (`Model.revive_hold`). A resume writes
+-- nothing: the stored end passes by itself.
+tern.on("budget", function(ev: BudgetEvent, cx: WindowCx)
 	if ev.hook == "timer" then
 		timer_paused = ev.state == "paused"
 	end
+	if ev.state == "paused" then
+		local now = os.time()
+		local ends = now + math.ceil((ev.paused_ms or 0) / 1000)
+		if ends > Cross.paused_until or ev.hook == "load" then
+			Cross.paused_until = math.max(ends, Cross.paused_until)
+			pcall(function()
+				tern.kv.set(Contracts.pause_key(cx:window_key()), {
+					schema = Contracts.SCHEMA,
+					gen = OWNER,
+					hook = ev.hook,
+					paused_until = Cross.paused_until,
+					at = now,
+				})
+			end)
+		end
+	end
 	if ev.state == "resumed" then
-		-- A trip can take due timer callbacks with it (see `start_chain`), the
-		-- event poll's one-shot timer too: start them again.
-		event_poll_scheduled = false
+		soon.at = nil
 		start_chains()
 	end
 end)
 
--- A reload need not emit window_start, so the drivers start at load.
+-- A reload need not emit window_start, so the drivers start at load; the
+-- sleep loop's first call starts the watch loop.
 start_chains()
-tern.sleep(POLL_MS // 2):next(sleep_loop)
+tern.sleep(SLEEP_MS // 2):next(sleep_loop)
 tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)
-if tern.runtime.os ~= "windows" then
-	watch_loop(nil, nil)
-end

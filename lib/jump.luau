@@ -62,10 +62,21 @@ function Jump.switch_to(cx: any, pane: number, session: number?): boolean
 	end)
 end
 
--- A `tern.route.link` handler: it claims the jump links and calls `show`; any
--- other URL goes on to Tern. A `show` that raises toasts its message.
-function Jump.route(show: (cx: any, pane: number, session: number?) -> ()): (link: any, cx: any) -> any
+-- A `tern.route.link` handler: it claims the jump links and calls `show`, and
+-- the action links (`Contracts.act_url`) and calls `act` with the roster pane;
+-- any other URL goes on to Tern. Without `act` (the phone, which handles no
+-- outbox) an action link is claimed and dropped: the home window's action
+-- loop handles that outbox. A `show` that raises toasts its message; an `act`
+-- that raises is left to `act` (the loop tries again).
+function Jump.route(show: (cx: any, pane: number, session: number?) -> (), act: ((cx: any, roster: number) -> ())?): (link: any, cx: any) -> any
 	return function(link: any, cx: any): any
+		local roster = C.parse_act(link.url)
+		if roster ~= nil then
+			if act ~= nil then
+				pcall(act, cx, roster)
+			end
+			return { handled = true }
+		end
 		local pane, session = C.parse_jump(link.url)
 		if pane == nil then
 			return nil

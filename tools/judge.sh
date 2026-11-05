@@ -7,13 +7,17 @@
 #   { error = "<short reason>" }                           both paths failed
 # The line never holds the request text or the key. Exit status is 0 either way.
 #
-# Path 1 asks `omp auth-gateway stdio` (omp's own credentials). Path 2 asks the
-# TypeSafe API directly with the key from the macOS keychain. The key moves
-# only through the pipe between `security` and curl's header input (`-H @-`):
-# never an argument, the environment, a file, stdout, stderr or a log.
+# Path 1 asks the TypeSafe API directly with the key from the macOS keychain:
+# one curl. Path 2, only when path 1 gave no answer, asks
+# `omp auth-gateway stdio` (omp's own credentials): a cold omp start took
+# 3.5 s, 1 s of CPU and 325 MB on the user's Mac (2026-11-05), so it is the
+# fallback. The key moves only through the pipe between `security` and curl's
+# header input (`-H @-`): never an argument, the environment, a file, stdout,
+# stderr or a log.
 #
-# The models, the URL and the 5 s limit mirror Contracts.JUDGE and
-# Contracts.TIME.judge_path_s; change them together.
+# The models, the URL and the keychain path's 5 s limit mirror Contracts.JUDGE
+# and Contracts.TIME.judge_path_s; change them together. Both limits together
+# stay under Contracts.TIME.judge_total_s, the host's limit for this script.
 set -u
 umask 077
 
@@ -21,10 +25,13 @@ OMP_MODEL="typesafe/jev-latest"
 DIRECT_MODEL="jev-latest"
 DIRECT_URL="https://api.typesafe.ai/v1/systemone"
 PATH_LIMIT_S=5
+# Twice the measured cold start: a lower limit on a busy Mac killed omp while it
+# started and set the skip marker below for ten minutes.
+OMP_LIMIT_S=7
 SERVICE="${AGENT_RADAR_TYPESAFE_SERVICE:-typesafe-api-key}"
 ACCOUNT="${AGENT_RADAR_TYPESAFE_ACCOUNT:-${USER:-$(id -un)}}"
-# A failed omp attempt costs a process start (about 2 s), so it leaves a marker
-# and the next calls skip omp until the marker is OMP_SKIP_S old.
+# A failed omp attempt costs a process start (up to OMP_LIMIT_S), so it leaves a
+# marker and the next calls skip omp until the marker is OMP_SKIP_S old.
 STATE_DIR="${AGENT_RADAR_JUDGE_STATE:-${TMPDIR:-/tmp}/agent-radar-judge}"
 OMP_MARKER="$STATE_DIR/omp-failed"
 OMP_SKIP_S=600
@@ -93,33 +100,7 @@ omp_failed() {
 # Both paths report one jq filter's result: the answer line, or nothing.
 ANSWER='{ via: $via, model: (.model // $model), answers: .answers, usage: .usage }'
 
-# Path 1: omp. Stdin is the request line, so the input ends and omp exits after it answers.
-omp_why="omp not found"
-omp_bin=$(command -v omp 2>/dev/null)
-if [ -n "$omp_bin" ] && omp_recently_failed; then
-	omp_why="omp skipped after a recent failure"
-elif [ -n "$omp_bin" ]; then
-	jq -c --arg model "$OMP_MODEL" '{ id: 1, path: "/v1/systemone", body: (. + { model: $model }) }' "$TMP/body.json" >"$TMP/omp.in"
-	"$omp_bin" auth-gateway stdio <"$TMP/omp.in" >"$TMP/omp.out" 2>/dev/null &
-	if await $! "$PATH_LIMIT_S"; then
-		result=$(jq -c -n --arg via omp --arg model "$OMP_MODEL" \
-			"first(inputs | select(.id == 1 and .status == 200 and (.body.answers | type) == \"object\") | .body | $ANSWER)" \
-			"$TMP/omp.out" 2>/dev/null)
-		if [ -n "$result" ]; then
-			rm -f "$OMP_MARKER" 2>/dev/null
-			printf '%s\n' "$result"
-			exit 0
-		fi
-		status=$(jq -r -n 'first(inputs | select(.id == 1) | .status) // "none"' "$TMP/omp.out" 2>/dev/null)
-		omp_why="omp answered status ${status:-none}"
-		omp_failed
-	else
-		omp_why="omp timed out"
-		omp_failed
-	fi
-fi
-
-# Path 2: the keychain key. The existence check prints nothing and reads no secret.
+# Path 1: the keychain key. The existence check prints nothing and reads no secret.
 key_why=""
 if ! security find-generic-password -s "$SERVICE" -a "$ACCOUNT" >/dev/null 2>&1; then
 	key_why="no keychain key"
@@ -156,5 +137,31 @@ else
 	fi
 fi
 
-jq -c -n --arg why "$omp_why; $key_why" '{ error: $why }'
+# Path 2: omp. Stdin is the request line, so the input ends and omp exits after it answers.
+omp_why="omp not found"
+omp_bin=$(command -v omp 2>/dev/null)
+if [ -n "$omp_bin" ] && omp_recently_failed; then
+	omp_why="omp skipped after a recent failure"
+elif [ -n "$omp_bin" ]; then
+	jq -c --arg model "$OMP_MODEL" '{ id: 1, path: "/v1/systemone", body: (. + { model: $model }) }' "$TMP/body.json" >"$TMP/omp.in"
+	"$omp_bin" auth-gateway stdio <"$TMP/omp.in" >"$TMP/omp.out" 2>/dev/null &
+	if await $! "$OMP_LIMIT_S"; then
+		result=$(jq -c -n --arg via omp --arg model "$OMP_MODEL" \
+			"first(inputs | select(.id == 1 and .status == 200 and (.body.answers | type) == \"object\") | .body | $ANSWER)" \
+			"$TMP/omp.out" 2>/dev/null)
+		if [ -n "$result" ]; then
+			rm -f "$OMP_MARKER" 2>/dev/null
+			printf '%s\n' "$result"
+			exit 0
+		fi
+		status=$(jq -r -n 'first(inputs | select(.id == 1) | .status) // "none"' "$TMP/omp.out" 2>/dev/null)
+		omp_why="omp answered status ${status:-none}"
+		omp_failed
+	else
+		omp_why="omp timed out"
+		omp_failed
+	fi
+fi
+
+jq -c -n --arg why "$key_why; $omp_why" '{ error: $why }'
 exit 0

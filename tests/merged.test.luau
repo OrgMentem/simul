@@ -1,0 +1,80 @@
+--!strict
+-- Run with: luau tests/merged.test.luau
+local M = require("../lib/merged")
+local WModel = require("../lib/wmodel")
+local radar = require("../radar")
+local C = require("../lib/contracts")
+
+local failures = 0
+local function check(name: string, ok: boolean)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name)
+	end
+end
+
+local function own(window: string, pane: number, state: string): C.List
+	return WModel.build({
+		window = window, gen = "gen-" .. window, now = 100,
+		agents = {{ pane = pane, state = state, name = "agent", project = window, cwd = "/" .. window,
+			since = 90, focused = false, alert = false }},
+		queue = {}, others = {},
+		places = {{ name = "place-" .. window, cwd = "/place-" .. window, session = pane }},
+	})
+end
+
+local a, b = own("main", 1, "working"), own("2", 2, "idle")
+local snapshot, changed = M.build(nil, "holder", { a, b }, 100)
+local lease: radar.Lease = { owner = "holder", at = 100, dir = "/state", rev = snapshot.rev, merged_at = 100, merged_until = 130 }
+check("holder builds views for both distinct windows", changed and snapshot.windows.main ~= nil and snapshot.windows["2"] ~= nil)
+local selected = M.select(snapshot, lease, b, 101)
+check("non-holder keeps its own agent and the holder agent", selected ~= nil and #selected.agents == 2)
+local routed, local_agent = false, false
+if selected ~= nil then
+	for _, agent in selected.agents do
+		if agent.pane == 1 then routed = agent.window == "main" end
+		if agent.pane == 2 then local_agent = agent.window == nil end
+	end
+end
+check("action routes stay relative to the receiving window", routed and local_agent)
+check("places stay in the receiving window's session", selected ~= nil and selected.places ~= nil and selected.places[1].session == 2)
+check("selection does not change the shared source timestamp", snapshot.windows["2"].list.at == 100)
+
+local same, same_changed = M.build(snapshot, "holder", { a, b }, 110)
+check("unchanged inputs reuse the merge and its revision", same == snapshot and not same_changed)
+local newer = own("2", 2, "working")
+check("a new local state refuses an older merged view", M.select(snapshot, lease, newer, 101) == nil)
+local distinct = own("3", 3, "idle")
+check("a window missing from coverage builds its own view", M.select(snapshot, lease, distinct, 101) == nil)
+local added = own("2", 3, "idle")
+check("a distinct new local agent cannot disappear behind holder freshness", M.select(snapshot, lease, added, 101) == nil)
+local updated, updated_changed = M.build(snapshot, "holder", { a, newer }, 103)
+check("local semantic changes advance the shared revision", updated_changed and updated.rev == snapshot.rev + 1)
+local removed, removed_changed = M.build(updated, "holder", { a }, 104)
+check("a stale removed window disappears from coverage", removed_changed and removed.windows["2"] == nil and #removed.windows.main.list.agents == 1)
+local taken = M.build(snapshot, "replacement", { a, b }, 110)
+check("a new holder does not publish the old holder identity", taken.owner == "replacement" and taken.rev == 1)
+check("wrong holder files fall back", M.select(taken, lease, b, 110) == nil)
+check("wrong revisions fall back", M.select(updated, lease, b, 110) == nil)
+check("no lease falls back", M.select(snapshot, nil, b, 101) == nil)
+check("an old lease without merge fields falls back", M.select(snapshot, { owner = "holder", at = 100, dir = "/state" }, b, 101) == nil)
+check("two heartbeat intervals are still fresh", M.select(snapshot, lease, b, 100 + 2 * radar.LEASE_RENEW) ~= nil)
+check("more than two heartbeat intervals falls back", M.select(snapshot, lease, b, 101 + 2 * radar.LEASE_RENEW) == nil)
+local renewed = table.clone(lease)
+renewed.at = 120
+check("export renewal cannot revive an old merged snapshot", M.select(snapshot, renewed, b, 121) == nil)
+local no_heartbeat = table.clone(lease)
+no_heartbeat.merged_at = 120
+check("merge timestamp cannot hide a stale holder heartbeat", M.select(snapshot, no_heartbeat, b, 121) == nil)
+local source_expired = table.clone(lease)
+source_expired.merged_until = 105
+check("holder freshness does not extend a source window's stale limit", M.select(snapshot, source_expired, b, 105) == nil)
+check("clock rollback falls back", M.select(snapshot, lease, b, 99) == nil)
+check("malformed snapshot falls back", M.select({ owner = "holder", rev = 1, windows = {} }, lease, b, 101) == nil)
+local read = radar.lease(lease)
+check("lease parsing preserves merged publication fields", read ~= nil and read.rev == lease.rev and read.merged_at == lease.merged_at and read.merged_until == lease.merged_until)
+
+if failures > 0 then error(tostring(failures) .. " failures") end
+print("all merged tests passed")

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests tools/judge.sh with stub `omp`, `security` and `curl` first on PATH.
-# Checks the two paths, the one-line output, the 5 s limit and that the stub
-# key never shows in an argument list, the environment, stdout or stderr.
+# Checks the two paths (keychain first, omp as the fallback), the one-line
+# output, the time limits and that the stub key never shows in an argument
+# list, the environment, stdout or stderr.
 # Exits 1 when any check fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -138,36 +139,36 @@ invariants() {
 	check "$1: temporary files are removed" "$([ "$left" = "0" ] && echo ok || echo bad)" "$left left"
 }
 
-# 1. omp answers: neither security nor curl is called.
+# 1. the keychain path answers: omp is never started.
 set_modes answer ok answer
 run_judge
-invariants "omp answers"
-check "omp answers: via omp with its answers" "$(printf '%s' "$out" | jq -e '.via == "omp" and .model == "jev-1.14.0" and .answers.kind.choice == "done" and .usage.input_tokens == 5' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
-check "omp answers: security and curl are never called" "$(grep -qE '^(security|curl) ' "$T/calls.log" && echo bad || echo ok)"
-check "omp answers: the line holds the qualified model, the path and no key" "$(jq -e '.id == 1 and .path == "/v1/systemone" and .body.model == "typesafe/jev-latest" and .body.state.final_message == "'"$SECRET_TEXT"'" and .body.questions.kind.type == "choice"' "$T/omp.stdin" >/dev/null 2>&1 && echo ok || echo bad)" "$(cat "$T/omp.stdin" 2>/dev/null)"
-check "omp answers: the line is one JSON line" "$([ "$(wc -l <"$T/omp.stdin" | tr -d ' ')" = "1" ] && echo ok || echo bad)"
-check "omp answers: omp is asked for auth-gateway stdio" "$(grep -qxF 'omp auth-gateway stdio' "$T/calls.log" && echo ok || echo bad)"
-check "omp answers: an empty blocked_reasons object goes out as an array" "$(jq -e '.body.state.blocked_reasons == []' "$T/omp.stdin" >/dev/null 2>&1 && echo ok || echo bad)"
+invariants "keychain answers"
+check "keychain answers: via keychain with its answers" "$(printf '%s' "$out" | jq -e '.via == "keychain" and .model == "jev-1.14.0" and .answers.kind.choice == "asks" and .usage.output_tokens == 3' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+check "keychain answers: omp is never started" "$(grep -qE '^omp ' "$T/calls.log" && echo bad || echo ok)"
+check "keychain answers: the key reached curl through its header input" "$([ "$(cat "$T/curl.keyed" 2>/dev/null)" = "yes" ] && echo ok || echo bad)"
+check "keychain answers: curl reads headers from stdin with a time limit" "$(grep -E '^curl ' "$T/calls.log" | grep -qE -- '-H @-' && grep -E '^curl ' "$T/calls.log" | grep -qE -- '--max-time 5' && echo ok || echo bad)" "$(grep -E '^curl ' "$T/calls.log")"
+check "keychain answers: the body goes from a mode-600 file with the direct model" "$([ "$(cat "$T/curl.mode")" = "600" ] && [ "$(cat "$T/curl.model")" = "jev-latest" ] && echo ok || echo bad)" "mode $(cat "$T/curl.mode") model $(cat "$T/curl.model")"
+check "keychain answers: security reads the default service and the user's account" "$(grep -qxF "security find-generic-password -s typesafe-api-key -a $ACCOUNT_NOW -w" "$T/calls.log" && echo ok || echo bad)" "$(grep '^security' "$T/calls.log")"
+check "keychain answers: the target is the TypeSafe API" "$(grep -E '^curl ' "$T/calls.log" | grep -qF 'https://api.typesafe.ai/v1/systemone' && echo ok || echo bad)"
 
-# 2. omp answers with an error status: the keychain path answers.
-set_modes error ok answer
+# 2. the keychain path answers with an error status: omp answers.
+set_modes answer ok http500
 run_judge
-invariants "omp error"
-check "omp error: via keychain with its answers" "$(printf '%s' "$out" | jq -e '.via == "keychain" and .model == "jev-1.14.0" and .answers.kind.choice == "asks" and .usage.output_tokens == 3' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
-check "omp error: the key reached curl through its header input" "$([ "$(cat "$T/curl.keyed" 2>/dev/null)" = "yes" ] && echo ok || echo bad)"
-check "omp error: curl reads headers from stdin with a time limit" "$(grep -E '^curl ' "$T/calls.log" | grep -qE -- '-H @-' && grep -E '^curl ' "$T/calls.log" | grep -qE -- '--max-time 5' && echo ok || echo bad)" "$(grep -E '^curl ' "$T/calls.log")"
-check "omp error: the body goes from a mode-600 file with the direct model" "$([ "$(cat "$T/curl.mode")" = "600" ] && [ "$(cat "$T/curl.model")" = "jev-latest" ] && echo ok || echo bad)" "mode $(cat "$T/curl.mode") model $(cat "$T/curl.model")"
-check "omp error: security reads the default service and the user's account" "$(grep -qxF "security find-generic-password -s typesafe-api-key -a $ACCOUNT_NOW -w" "$T/calls.log" && echo ok || echo bad)" "$(grep '^security' "$T/calls.log")"
-check "omp error: the target is the TypeSafe API" "$(grep -E '^curl ' "$T/calls.log" | grep -qF 'https://api.typesafe.ai/v1/systemone' && echo ok || echo bad)"
+invariants "keychain error"
+check "keychain error: via omp with its answers" "$(printf '%s' "$out" | jq -e '.via == "omp" and .model == "jev-1.14.0" and .answers.kind.choice == "done" and .usage.input_tokens == 5' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+check "keychain error: the omp line holds the qualified model, the path and no key" "$(jq -e '.id == 1 and .path == "/v1/systemone" and .body.model == "typesafe/jev-latest" and .body.state.final_message == "'"$SECRET_TEXT"'" and .body.questions.kind.type == "choice"' "$T/omp.stdin" >/dev/null 2>&1 && echo ok || echo bad)" "$(cat "$T/omp.stdin" 2>/dev/null)"
+check "keychain error: the omp line is one JSON line" "$([ "$(wc -l <"$T/omp.stdin" | tr -d ' ')" = "1" ] && echo ok || echo bad)"
+check "keychain error: omp is asked for auth-gateway stdio" "$(grep -qxF 'omp auth-gateway stdio' "$T/calls.log" && echo ok || echo bad)"
+check "keychain error: an empty blocked_reasons object goes out as an array" "$(jq -e '.body.state.blocked_reasons == []' "$T/omp.stdin" >/dev/null 2>&1 && echo ok || echo bad)"
 
-# 3. omp crashes with no output: the keychain path answers.
-set_modes crash ok answer
+# 3. no keychain key: curl is never called and omp answers.
+set_modes answer missing answer
 run_judge
-invariants "omp crash"
-check "omp crash: via keychain" "$(printf '%s' "$out" | jq -e '.via == "keychain"' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+invariants "no key"
+check "no key: via omp and curl is never called" "$(printf '%s' "$out" | jq -e '.via == "omp"' >/dev/null 2>&1 && ! grep -qE '^curl ' "$T/calls.log" && echo ok || echo bad)" "$out"
 
 # 4. the service and the account can be overridden.
-set_modes error ok answer
+set_modes answer ok answer
 printf '%s' "$REQUEST" | AGENT_RADAR_TYPESAFE_SERVICE=svc-x AGENT_RADAR_TYPESAFE_ACCOUNT=acct-y PATH="$T/bin:$PATH" TMPDIR="$T/tmp" bash "$JUDGE" >"$T/out" 2>"$T/err"
 check "overrides: security gets the given service and account" "$(grep -qxF 'security find-generic-password -s svc-x -a acct-y -w' "$T/calls.log" && echo ok || echo bad)" "$(grep '^security' "$T/calls.log")"
 
@@ -181,19 +182,19 @@ check "both fail: the error holds no request text" "$(printf '%s' "$out$err" | g
 set_modes crash ok fail
 run_judge
 invariants "curl fails"
-check "curl fails: an error line" "$(printf '%s' "$out" | jq -e 'keys == ["error"]' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+check "curl fails and omp crashes: an error line" "$(printf '%s' "$out" | jq -e 'keys == ["error"]' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 
-# 6. no keychain key: curl is never called.
-set_modes error missing answer
+# 6. curl fails: omp answers.
+set_modes answer ok fail
 run_judge
-invariants "no key"
-check "no key: an error line and curl is never called" "$(printf '%s' "$out" | jq -e 'keys == ["error"]' >/dev/null 2>&1 && ! grep -qE '^curl ' "$T/calls.log" && echo ok || echo bad)" "$out"
+invariants "curl fails, omp answers"
+check "curl fails: via omp" "$(printf '%s' "$out" | jq -e '.via == "omp"' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 
-# 7. omp hangs: the watchdog ends it after 5 s and the keychain path answers.
-set_modes hang ok answer
+# 7. omp hangs: the watchdog ends it after 7 s, longer than its measured 3.5 s cold start.
+set_modes hang missing answer
 run_judge
 invariants "omp hangs"
-check "omp hangs: via keychain after about 5 s" "$(printf '%s' "$out" | jq -e '.via == "keychain"' >/dev/null 2>&1 && [ "$secs" -ge 4 ] && [ "$secs" -le 9 ] && echo ok || echo bad)" "$secs s: $out"
+check "omp hangs: an error line after about 7 s" "$(printf '%s' "$out" | jq -e 'keys == ["error"]' >/dev/null 2>&1 && [ "$secs" -ge 6 ] && [ "$secs" -le 11 ] && echo ok || echo bad)" "$secs s: $out"
 
 # 9. the negative cache: a failed omp attempt leaves a marker and omp is skipped for 600 s.
 MARKER="$STATE/omp-failed"
@@ -205,7 +206,7 @@ marker_fresh() {
 	case "$stamp" in '' | *[!0-9]*) return 1 ;; esac
 	[ $((now - stamp)) -le 10 ] && [ "$stamp" -le "$now" ]
 }
-set_modes error ok answer
+set_modes error ok http500
 run_judge
 check "cache: an omp error status writes the marker with the current epoch" "$(marker_fresh && echo ok || echo bad)" "$(cat "$MARKER" 2>/dev/null)"
 check "cache: the state folder is mode 700" "$([ "$(stat -f %Lp "$STATE")" = "700" ] && echo ok || echo bad)"
@@ -214,8 +215,12 @@ echo answer >"$T/mode.omp"
 run_judge
 invariants "cache skip"
 check "cache skip: omp is not started while the marker is fresh" "$(grep -qE '^omp ' "$T/calls.log" && echo bad || echo ok)"
-check "cache skip: the keychain path answers and via stays keychain" "$(printf '%s' "$out" | jq -e '.via == "keychain"' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+check "cache skip: with the keychain path failing too, an error line" "$(printf '%s' "$out" | jq -e 'keys == ["error"]' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 check "cache skip: the marker stays" "$([ -e "$MARKER" ] && echo ok || echo bad)"
+echo answer >"$T/mode.curl"
+run_judge
+check "cache skip: the keychain path still answers" "$(printf '%s' "$out" | jq -e '.via == "keychain"' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+echo http500 >"$T/mode.curl"
 
 echo $(($(date +%s) - 590)) >"$MARKER"
 : >"$T/calls.log"

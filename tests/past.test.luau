@@ -95,10 +95,10 @@ end
 
 -- The command line and stdin ------------------------------------------------------
 do
-	local argv = Past.argv({ "/s/a", "/s/b c" })
+	local argv = Past.argv({ "/s/a", "/s/b c" }, "linux")
 	check(
-		"argv: sh -c with the script, the caps, then the folders",
-		argv[1] == "/bin/sh" and argv[2] == "-c" and argv[3] == Past.SCRIPT and argv[4] == "sh" and argv[5] == tostring(C.LIMIT.past) and argv[6] == tostring(C.LIMIT.past_head) and argv[7] == "/s/a" and argv[8] == "/s/b c" and #argv == 8
+		"argv: sh -c with the script, the caps, the system, then the folders",
+		argv[1] == "/bin/sh" and argv[2] == "-c" and argv[3] == Past.SCRIPT and argv[4] == "sh" and argv[5] == tostring(C.LIMIT.past) and argv[6] == tostring(C.LIMIT.past_head) and argv[7] == "linux" and argv[8] == "/s/a" and argv[9] == "/s/b c" and #argv == 9
 	)
 	check("stdin: the base names of the live files, one per line", Past.stdin({ "/s/-@a/1_x.jsonl", "/s/-@b/2_y.jsonl" }) == "1_x.jsonl\n2_y.jsonl" and Past.stdin({}) == "")
 end
@@ -150,8 +150,10 @@ do
 	local s1 = { file = "/s/1.jsonl", title = "One", at = 10 }
 	local s2 = { file = "/s/2.jsonl", title = "Two", at = 5 }
 	local rev0 = Past.rev()
+	check("same: detects change without committing it", not Past.same({ ["/w"] = { s1, s2 } }) and Past.rev() == rev0 and next(Past.all()) == nil)
 	check("set: a change counts", Past.set({ ["/w"] = { s1, s2 } }) == true and Past.rev() == rev0 + 1)
 	check("set: the same sessions again change nothing", Past.set({ ["/w"] = { table.clone(s1), table.clone(s2) } }) == false and Past.rev() == rev0 + 1)
+	check("same: recognizes the committed sessions", Past.same({ ["/w"] = { table.clone(s1), table.clone(s2) } }))
 	check("set: a renamed session is a change", Past.set({ ["/w"] = { { file = s1.file, title = "One renamed", at = 10 }, s2 } }) == true)
 	Past.set({ ["/w"] = { s1, s2 } })
 

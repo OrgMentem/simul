@@ -11,9 +11,11 @@
 --    this half marks the file stale, so the SketchyBar item hides.
 -- 3. omp versions. For each omp pane, `tern process` names the omp process,
 --    its command line and the shell it runs in; Tern's managed omp names each
---    build's executable by its version. With the newest omp's own
---    `omp --version`, that goes to `tern.kv` (`versions`): the roster shows an
---    agent that runs an older omp, and a window restarts it from there.
+--    build's executable by its version, and the transcript's build stamp
+--    names it otherwise. With the newest omp (Tern's `omp/state.json`, or
+--    `omp --version` for another binary), that goes to `tern.kv`
+--    (`versions`): the roster shows an agent that runs an older omp, and a
+--    window restarts it from there.
 -- 4. Turn facts. One bounded reader process per changed transcript
 --    (`lib/transcript.luau`) gives its new candidate lines; the facts folded
 --    from them (to-do progress, the last tool, handoffs between agents, an open
@@ -37,23 +39,28 @@
 -- Pane ids. `tern.pane.list`, `tern inspect` and the windows all give a pane
 -- the same id, so this half keys what it stores by it.
 --
--- Cost: one `tern inspect --json` every ten seconds (about 90 ms), one `sh`
--- per two seconds that runs `stat` on each linked transcript and `tail` on the
--- ones that changed, and one `sh` every fifteen seconds that runs
--- `omp --version` and `tern process` per omp pane (about 40 ms each). Nothing
--- here runs in a window.
+-- Cost: one `tern inspect --json` every ten seconds (about 90 ms). Every two
+-- seconds one `stat` process for the transcripts that can have changed (a
+-- working agent's, one whose state or file changed in the last ten seconds,
+-- one no window has a state for; every linked one once a minute), then one
+-- `tail` per transcript that did. `tern process` runs per omp pane only when
+-- its process may have changed (a command started or ended in it, its
+-- program exited, `tern inspect` shows another program), when a window asks,
+-- every minute for an agent on an older omp and every five minutes for all.
+-- Nothing here runs in a window.
 --
 -- Turn facts add one `sh` per changed transcript (2 s at most), one at a time,
 -- and one judge call per finished turn. Past sessions add one `sh` when the
--- directories or the panes' session files change, and once a minute; it runs
--- `stat` and `head` on at most LIMIT.past files per directory.
+-- directories or the panes' session files change, and every TIME.past_s; it
+-- runs one `stat` per directory and `head` on at most LIMIT.past files each.
 
 -- The roster block draws what a window lists, on every platform.
 require("./roster")
 -- The isolated prototype starts no real backend: no inspect, no real panes, no
 -- judge unless asked. Its performance scenario (`fixture.files()`) runs only
--- the turn extractor, over synthetic transcripts (end of this file).
-local fixture = require("./prototype/fixture")
+-- the turn extractor, over synthetic transcripts (end of this file). Outside it
+-- the fixture's module (87 KB) is not loaded.
+local fixture: any = if tern.getenv("AGENT_RADAR_FIXTURE") == "1" then require("./prototype/fixture") else { enabled = false }
 
 if tern.runtime.os == "windows" and not fixture.enabled then
 	return
@@ -62,6 +69,7 @@ end
 local Contracts = require("./lib/contracts")
 local Reasons = require("./lib/reasons")
 local Transcript = require("./lib/transcript")
+local Feed = require("./lib/feed")
 local cache = require("./cache")
 local Past = require("./lib/past")
 local Layers = require("./lib/layers")
@@ -80,14 +88,31 @@ local WATCH_EVERY = 3
 local KEEP = 40
 local TAIL_BYTES = { 256 * 1024, 1024 * 1024, 4 * 1024 * 1024 }
 local TAIL_TIMEOUT_MS = 4000
--- The most one tail callback spends applying what it read, in milliseconds.
-local TAIL_BUDGET_MS = 20
-local VERSIONS_MS = 15000
+-- A transcript is looked at every tick while its agent works, for RECENT_S
+-- after its agent's state or the file changed, and while no window has a state
+-- for it; all of them every SWEEP_S, for anything that slipped by.
+local RECENT_S = 10
+local SWEEP_S = 60
+-- One `stat` for many files prints "<size> <mtime> <path>" for each it can read.
+local STAT_FORMAT = if tern.runtime.os == "macos" then "%z %m %N" else "%s %Y %n"
+local STAT_FLAG = if tern.runtime.os == "macos" then "-f" else "-c"
+-- The versions look: every omp pane's process every VERSIONS_MS; one that
+-- runs an older omp than the newest every OUTDATED_MS (a restart may come for
+-- it); one whose process may have changed PROCESS_SETTLE_MS after the event
+-- (the new process needs a moment to be the pane's foreground). Tern's
+-- `omp/state.json` names the newest managed omp; it is read every LATEST_MS.
+local VERSIONS_MS = 300000
+local OUTDATED_MS = 60000
+local PROCESS_SETTLE_MS = 1500
+local LATEST_MS = 30000
+local STATE_MAX_BYTES = 65536
 local VERSIONS_TIMEOUT_MS = 10000
 local HOME = tern.getenv("HOME") or ""
 local OMP_KEY = "omp"
-local VERSIONS_KEY = "versions"
--- A window sets this to `os.time()` after a restart, for a fresh look at once.
+local VERSIONS_KEY = Contracts.VERSIONS_KEY
+-- A window sets this to `os.time()` for a fresh look at every omp pane at once
+-- (after a restart); the `versions` it then stores carries an `at` from that
+-- look, also when nothing changed.
 local VERSIONS_REQUEST_KEY = "versions_request"
 -- The background look (the omp agents in the sessions of closed windows) runs
 -- every BACKGROUND_MS, at once when a window opens or closes, and when a
@@ -95,7 +120,9 @@ local VERSIONS_REQUEST_KEY = "versions_request"
 -- one). Tern names a closed window's key nowhere, so the look probes keys:
 -- from 2 to BACKGROUND_KEYS and BACKGROUND_PAST past the highest one seen.
 -- One probe is one `tern inspect` (about 13 ms on the user's Mac, 2026-11-04).
-local BACKGROUND_MS = 30000
+-- Between window changes and requests nothing moves sessions between windows,
+-- so the timed look is only a backstop.
+local BACKGROUND_MS = 300000
 local BACKGROUND_TIMEOUT_MS = 10000
 local BACKGROUND_KEYS = 12
 local BACKGROUND_PAST = 4
@@ -110,29 +137,6 @@ local TERN_PATHS = {
 	"/usr/bin/tern",
 }
 
--- The tail read. Arguments, per transcript: pane, path, size and mtime last read
--- ("-" when none) and how many bytes of tail to read. Prints, per transcript,
--- "@@ <pane> same" when the size and mtime did not change, "@@ <pane> gone" when
--- it cannot be read, else "@@ <pane> <size> <mtime> <bytes>", then that many
--- bytes of tail and a newline.
-local TAIL_SCRIPT = [==[
-PATH=/usr/bin:/bin
-tmp=$(mktemp) || exit 1
-trap 'rm -f "$tmp"' EXIT
-os=$(uname)
-while [ $# -ge 5 ]; do
-  pane=$1; path=$2; seen_size=$3; seen_mtime=$4; bytes=$5; shift 5
-  if [ "$os" = Darwin ]; then st=$(stat -f '%z %m' -- "$path" 2>/dev/null); else st=$(stat -c '%s %Y' -- "$path" 2>/dev/null); fi
-  if [ -z "$st" ]; then printf '@@ %s gone\n' "$pane"; continue; fi
-  size=${st% *}; mtime=${st#* }
-  if [ "$size" = "$seen_size" ] && [ "$mtime" = "$seen_mtime" ]; then printf '@@ %s same\n' "$pane"; continue; fi
-  tail -c "$bytes" -- "$path" > "$tmp" 2>/dev/null
-  n=$(wc -c < "$tmp" | tr -d ' ')
-  printf '@@ %s %s %s %s\n' "$pane" "$size" "$mtime" "$n"
-  cat "$tmp"; printf '\n'
-done
-]==]
-
 type Link = {
 	-- "exact", "cwd" or "ambiguous".
 	via: string,
@@ -142,6 +146,8 @@ type Link = {
 	-- Size and mtime when the transcript was last read.
 	size: string?,
 	mtime: string?,
+	-- Epoch seconds when a look last found the size or mtime changed.
+	changed: number?,
 	obs: cache.Obs?,
 	-- Epoch seconds when the host last looked at the transcript.
 	checked: number?,
@@ -155,6 +161,12 @@ type Link = {
 	xseen: string?,
 	xat: number?,
 	facts: Contracts.TurnFacts?,
+	feed_fresh: boolean?,
+	feed_detail: boolean?,
+	feed_key: string?,
+	feed_seq: number?,
+	feed_value: any?,
+	detail_facts: Contracts.TurnFacts?,
 }
 
 local links: { [number]: Link } = {}
@@ -184,14 +196,39 @@ local watch_at = 0
 local watching = false
 local warned: { [string]: boolean } = {}
 local channel = publish.channel()
--- The last look at the omp versions: the newest omp, the binary that said so
--- and each omp pane's launch; the panes it asked about, and when.
-local versions: radar.Versions = { panes = {} }
+-- The versions look. `info` is each omp pane's last `tern process --json`
+-- answer (the launch is built from it with the pane's current session file and
+-- build stamp, so neither needs a look); `due` is when a pane's process is
+-- looked at again (`tern.now()`), after an event that may have changed it;
+-- `looked` is when it last was; `program` is what `tern inspect` said each
+-- pane runs. `latest` and `bin` are the newest omp and its binary; `latest_at`
+-- when Tern's state file was last read, `version_at` when `omp --version` last
+-- ran. `dirty` asks for `versions` to be built and compared again.
+local Proc = {
+	info = {} :: { [number]: any },
+	due = {} :: { [number]: number },
+	looked = {} :: { [number]: number },
+	program = {} :: { [number]: string },
+	latest = nil :: string?,
+	bin = nil :: string?,
+	latest_at = -math.huge,
+	version_at = -math.huge,
+	dirty = false,
+	restored = { turns = false, cache = false, past = fixture.enabled },
+	restore_at = -math.huge,
+}
 local versions_at = -math.huge
 local versions_busy = false
-local versions_asked = ""
 local versions_request = 0
 local versions_published = ""
+-- The transcript look: when every linked transcript was last looked at, and
+-- the `checked` time and facts of each pane's `cache` entry as last stored.
+local Stat = {
+	sweep_at = -math.huge,
+	shown = {} :: { [number]: { checked: number, facts: string } },
+}
+-- Whether `turns_v2` may need storing again (see `publish_turns`).
+local turns_dirty = false
 -- What `parked` in `tern.kv` holds, encoded: the omp panes in no tab.
 local parked_published = ""
 -- The background look (the omp agents in the sessions of closed windows):
@@ -334,6 +371,9 @@ local function relink()
 			put(pane, match.via, match.path)
 		end
 		links = out
+		-- A link that went or came changes what `turns_v2` and `versions` hold.
+		turns_dirty = true
+		Proc.dirty = true
 		local paths: { [number]: string } = {}
 		for pane, link in out do
 			if link.path ~= nil then
@@ -461,6 +501,27 @@ local function note_windows(info: any)
 	end
 end
 
+-- Notes what each pane runs by an inspect answer: a pane whose program,
+-- session file or exit changed has its process looked at again (an omp that
+-- is its pane's own program has no shell to report a command start or end).
+local function note_programs(info: any)
+	if type(info) ~= "table" or type(info.panes) ~= "table" then
+		return
+	end
+	local seen: { [number]: string } = {}
+	for _, row in info.panes do
+		if type(row) == "table" and type(row.pane) == "number" then
+			local what = tostring(row.program) .. "\1" .. tostring(row.exited) .. "\1" .. tostring(row.omp_session_file)
+			local before = Proc.program[row.pane]
+			if before ~= nil and before ~= what then
+				Proc.due[row.pane] = tern.now()
+			end
+			seen[row.pane] = what
+		end
+	end
+	Proc.program = seen
+end
+
 local function run_inspect()
 	inspect_busy = true
 	inspect(function(info: any?)
@@ -486,105 +547,219 @@ local function run_inspect()
 			if not ok_windows then
 				warn_once("windows", "cannot note the open windows", tostring(failure_windows))
 			end
+			local ok_programs, failure_programs = pcall(note_programs, info)
+			if not ok_programs then
+				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
+			end
 		end
 	end)
 end
 
--- Applies one transcript's read to its link. `text` is the tail; `size` and
--- `mtime` are what `stat` said.
-local function apply_tail(link: Link, size: string, mtime: string, text: string, now: number)
-	local truncated = (tonumber(size) or 0) > #text
+-- Applies one transcript's read to its link. `text` is the tail, at most
+-- `bytes` long; `size` and `mtime` are what `stat` said.
+local function apply_tail(link: Link, size: string, mtime: string, text: string, bytes: number, now: number)
+	-- The file may have grown since `stat`: a tail of the full length starts
+	-- inside a line either way.
+	local truncated = #text >= bytes or (tonumber(size) or 0) > #text
 	local entries = cache.entries(text, truncated, function(line: string): any
 		local ok, value = pcall(tern.json.decode, line)
 		return if ok then value else nil
 	end, KEEP)
-	link.obs = cache.observe(entries)
-	link.checked = now
-	link.version = cache.runtime_version(entries)
-	link.written = cache.written(entries)
-	if link.obs == nil and truncated and link.level < #TAIL_BYTES then
+	local obs = cache.observe(entries)
+	if obs == nil and truncated and link.level < #TAIL_BYTES then
 		-- Not one complete turn fit in the tail: look again with a longer one.
+		-- What the last read found stands until then, so the stored entry does
+		-- not blank and come back.
 		link.level += 1
 		link.size, link.mtime = nil, nil
-	else
-		link.size, link.mtime = size, mtime
+		return
+	end
+	link.obs = obs
+	link.checked = now
+	local version = cache.runtime_version(entries)
+	if version ~= link.version then
+		link.version = version
+		Proc.dirty = true
+	end
+	link.written = cache.written(entries)
+	link.size, link.mtime = size, mtime
+	if obs ~= nil then
+		-- A turn that used the cache was found: the next read starts at the
+		-- shortest tail again. One large tool output had kept a working agent's
+		-- reads at 4 MB for good.
+		link.level = 1
 	end
 end
 
--- Reads the tails of the linked transcripts that changed. The callback applies
--- them for at most TAIL_BUDGET_MS: a hook past 50 ms is cut off and the plugin
--- loaded again, and the first read after a load, when every tail is new, would
--- loop that way. A tail it leaves keeps its old size and time, so the next read
--- (every TICK_MS) brings it again.
-local function run_tails(now: number)
-	local panes: { number } = {}
-	for pane, link in links do
-		if link.path ~= nil and (link.via == "exact" or link.via == "cwd") then
-			table.insert(panes, pane)
-		end
+-- Stats `paths` with one `stat` process. `done(found, gone)` gets the size
+-- and mtime of each file it read, by path, and the paths it could not read; a
+-- path in neither (the process failed or timed out) tells nothing. Returns
+-- whether the process started.
+local function stat_files(paths: { string }, done: (found: { [string]: { size: string, mtime: string } }, gone: { [string]: boolean }) -> ()): boolean
+	local args: { string } = { "/usr/bin/stat", STAT_FLAG, STAT_FORMAT, "--" }
+	for _, path in paths do
+		table.insert(args, path)
 	end
-	if #panes == 0 then
-		return
-	end
-	table.sort(panes)
-	local args: { string } = { "/bin/sh", "-c", TAIL_SCRIPT, "sh" }
-	for _, pane in panes do
-		local link = links[pane]
-		table.insert(args, tostring(pane))
-		table.insert(args, link.path :: string)
-		table.insert(args, link.size or "-")
-		table.insert(args, link.mtime or "-")
-		table.insert(args, tostring(TAIL_BYTES[link.level]))
-	end
-	tail_busy = true
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			tail_busy = false
-			local began = tern.now()
-			if result.status ~= 0 then
-				warn_once("tail", "transcript read failed", result.status, result.stderr)
-				return
-			end
-			local out = result.stdout
-			local at = 1
-			while true do
-				local header_start = string.find(out, "@@ ", at, true)
-				if header_start == nil then
-					break
+			local found: { [string]: { size: string, mtime: string } } = {}
+			local gone: { [string]: boolean } = {}
+			if not result.timed_out then
+				for line in string.gmatch(result.stdout, "[^\n]+") do
+					local size, mtime, path = string.match(line, "^(%d+) (%d+) (.+)$")
+					if size ~= nil and mtime ~= nil and path ~= nil then
+						found[path] = { size = size, mtime = mtime }
+					end
 				end
-				local newline = string.find(out, "\n", header_start, true)
-				if newline == nil then
-					break
-				end
-				local fields = string.split(string.sub(out, header_start + 3, newline - 1), " ")
-				local pane = tonumber(fields[1])
-				local link = if pane ~= nil then links[pane] else nil
-				at = newline + 1
-				if #fields >= 4 then
-					local count = tonumber(fields[4]) or 0
-					local body = string.sub(out, at, at + count - 1)
-					at += count + 1
-					if link ~= nil and tern.now() - began < TAIL_BUDGET_MS then
-						pcall(apply_tail, link, fields[2], fields[3], body, now)
-						-- A read that settled (its size is kept) replaces the carried entry;
-						-- one that asks for a longer tail does not yet.
-						if link.size ~= nil then
-							carried_cache[pane :: number] = nil
+				-- `stat` names each file it cannot read on stderr and goes on.
+				if result.status ~= 0 then
+					for _, path in paths do
+						if found[path] == nil and string.find(result.stderr, path, 1, true) ~= nil then
+							gone[path] = true
 						end
 					end
-				elseif link ~= nil and fields[2] == "same" then
-					link.checked = now
-				elseif link ~= nil and fields[2] == "gone" then
-					link.obs, link.checked, link.size, link.mtime = nil, now, nil, nil
-					carried_cache[pane :: number] = nil
 				end
+			else
+				warn_once("stat", "stat of the transcripts timed out")
 			end
-			kick_extract()
+			done(found, gone)
 		end)
 	end)
 	if not started then
+		warn_once("stat-spawn", "cannot run stat", tostring(err))
+	end
+	return started
+end
+
+-- Whether a pane's transcript is looked at this tick: while its agent works,
+-- for RECENT_S after the agent's state or the file changed, while no window
+-- has a state for it (`since` in tern.kv, the windows' own record), and until
+-- a read settled. An idle agent's file does not change.
+local function wanted(pane: number, link: Link, since: { [string]: any }, now: number): boolean
+	if link.size == nil or (link.changed ~= nil and now - link.changed < RECENT_S) then
+		return true
+	end
+	local spell = since[tostring(pane)]
+	if type(spell) ~= "table" or type(spell.at) ~= "number" then
+		return true
+	end
+	return spell.state == "working" or now - spell.at < RECENT_S
+end
+
+-- Reads the tails of `queue` (the transcripts whose size or mtime changed),
+-- one `tail` process at a time, each applied in its own callback, so a first
+-- read after a load, when every tail is new, never applies them all in one
+-- call and none is dropped to be read again. Clears `tail_busy` at the end.
+local function read_tails(queue: { { pane: number, link: Link, size: string, mtime: string } }, now: number)
+	local i = 0
+	local function next_tail()
+		i += 1
+		local job = queue[i]
+		while job ~= nil and (links[job.pane] ~= job.link or job.link.path == nil or (job.link.feed_fresh and not job.link.feed_detail)) do
+			i += 1
+			job = queue[i]
+		end
+		if job == nil then
+			tail_busy = false
+			kick_extract()
+			return
+		end
+		local link = job.link
+		local bytes = TAIL_BYTES[link.level]
+		local started, err = pcall(function()
+			tern.process.run({ "/usr/bin/tail", "-c", tostring(bytes), "--", link.path :: string }, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+				local ok, failure = pcall(function()
+					if result.status ~= 0 or result.timed_out then
+						-- Its size stays as it was, so the next look reads it again.
+						warn_once("tail", "transcript read failed", result.status, result.timed_out, result.stderr)
+					elseif links[job.pane] == link then
+						if link.feed_fresh then
+							-- Detail fallback must not replace the feed's cache or version.
+							if link.feed_detail then
+								link.size, link.mtime = job.size, job.mtime
+							end
+						else
+							apply_tail(link, job.size, job.mtime, result.stdout, bytes, now)
+						end
+						-- A read that settled (its size is kept) replaces the carried
+						-- entry; one that asks for a longer tail does not yet.
+						if link.size ~= nil then
+							carried_cache[job.pane] = nil
+						end
+					end
+					kick_extract()
+				end)
+				if not ok then
+					warn_once("tail-apply", "cannot apply a transcript read", tostring(failure))
+				end
+				next_tail()
+			end)
+		end)
+		if not started then
+			tail_busy = false
+			warn_once("tail-spawn", "cannot run tail", tostring(err))
+		end
+	end
+	next_tail()
+end
+
+-- Looks at the linked transcripts that can have changed (`wanted`; all of them
+-- every SWEEP_S) with one `stat`, and reads the tails of those whose size or
+-- mtime changed. An idle fleet costs one small `stat` a minute.
+local function run_tails(now: number, since: { [string]: any })
+	local sweep = now - Stat.sweep_at >= SWEEP_S
+	local panes_of: { [string]: { number } } = {}
+	local paths: { string } = {}
+	for pane, link in links do
+		local path = link.path
+		if path ~= nil and (not link.feed_fresh or link.feed_detail) and (link.via == "exact" or link.via == "cwd") and (sweep or wanted(pane, link, since, now)) then
+			local list = panes_of[path]
+			if list == nil then
+				list = {}
+				panes_of[path] = list
+				table.insert(paths, path)
+			end
+			table.insert(list, pane)
+		end
+	end
+	if sweep then
+		Stat.sweep_at = now
+	end
+	if #paths == 0 then
+		return
+	end
+	table.sort(paths)
+	tail_busy = true
+	local started = stat_files(paths, function(found, gone)
+		local queue: { { pane: number, link: Link, size: string, mtime: string } } = {}
+		local ok, failure = pcall(function()
+			for _, path in paths do
+				for _, pane in panes_of[path] do
+					local link = links[pane]
+					local seen = found[path]
+					if link == nil or link.path ~= path or (link.feed_fresh and not link.feed_detail) then
+						continue
+					elseif seen ~= nil and seen.size == link.size and seen.mtime == link.mtime then
+						link.checked = now
+					elseif seen ~= nil then
+						-- `checked` moves only once the tail is applied: a read the
+						-- windows trust must hold the file as it is now.
+						link.changed = now
+						table.insert(queue, { pane = pane, link = link, size = seen.size, mtime = seen.mtime })
+					elseif gone[path] and not link.feed_fresh then
+						-- A missing file is not evidence that the carried facts are empty.
+						link.size, link.mtime = nil, nil
+					end
+				end
+			end
+		end)
+		if not ok then
+			warn_once("stat-apply", "cannot apply a transcript look", tostring(failure))
+		end
+		read_tails(queue, now)
+	end)
+	if not started then
 		tail_busy = false
-		warn_once("tail-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
 
@@ -611,9 +786,11 @@ local function sources(): { [number]: Link }
 end
 
 local extracting = false
-local turns_dirty = false
 local turns_at = -math.huge
 local turns_published = ""
+-- The `at` of the last `turns_v2` stored: each store takes a later one, so a
+-- window can tell a new value by it without encoding the value.
+local turns_stamp = 0
 
 -- Reasons by pane: the finished turn each was set for. `attempted` is the
 -- newest turn the reasons were started for, so no turn is judged twice;
@@ -627,37 +804,70 @@ local judge_busy = false
 -- reason whose turn is still the pane's finished turn, so no turn is judged
 -- twice across reloads. Each is used on the pane's first fold or never.
 local stored: { [number]: { turn: string, reason: Contracts.Reason } } = {}
-do
-	local ok, value = pcall(tern.kv.get, Contracts.TURNS_KEY)
-	if ok and type(value) == "table" and value.schema == Contracts.SCHEMA and type(value.panes) == "table" then
-		for key, facts in value.panes do
-			local pane = tonumber(key)
-			if pane ~= nil and type(facts) == "table" and not FIXTURE then
-				carried_turns[pane] = facts :: Contracts.TurnFacts
+-- Retry each cold value independently. Acquisition must continue if a stored
+-- file is unavailable; each publisher waits for restoration or complete new data.
+local function restore_values()
+	if Proc.restored.turns and Proc.restored.cache and Proc.restored.past then return end
+	local now = tern.now()
+	if now - Proc.restore_at < 5000 then return end
+	Proc.restore_at = now
+	if not Proc.restored.turns then
+		local ok, value = pcall(require("./lib/store").restore, tern, Contracts.TURNS_KEY)
+		if ok then
+			if type(value) == "table" then
+				turns_stamp = math.max(turns_stamp, value.at)
+				for key, facts in value.panes do
+					local pane = tonumber(key)
+					local link = if pane ~= nil then sources()[pane] else nil
+					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) and (link == nil or link.facts == nil) then
+						carried_turns[pane] = facts
+						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and type(facts.reason.source) == "string" then
+							stored[pane] = { turn = facts.turn, reason = facts.reason }
+						end
+					end
+				end
 			end
-			if pane ~= nil and type(facts) == "table" and type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and type(facts.reason.source) == "string" then
-				stored[pane] = { turn = facts.turn, reason = facts.reason :: Contracts.Reason }
-			end
+			Proc.restored.turns = true
+			turns_dirty = true
 		end
 	end
-	-- The cache entries the last run stored (see `carried_cache`).
-	local ok_cache, cached = pcall(tern.kv.get, "cache")
-	if ok_cache and type(cached) == "table" and cached.v == 1 and type(cached.panes) == "table" and not FIXTURE then
-		for key, entry in cached.panes do
-			local pane = tonumber(key)
-			if pane ~= nil and type(entry) == "table" then
-				carried_cache[pane] = entry
+	if not Proc.restored.cache then
+		local ok, value = pcall(tern.kv.get, "cache")
+		if ok then
+			if type(value) == "table" and value.v == 1 and type(value.panes) == "table" and not FIXTURE then
+				for key, entry in value.panes do
+					local pane = tonumber(key)
+					local link = if pane ~= nil then links[pane] else nil
+					if pane ~= nil and type(entry) == "table" and (not inspected or listed[pane]) and (link == nil or link.checked == nil) then
+						carried_cache[pane] = entry
+					end
+				end
 			end
+			Proc.restored.cache = true
+		end
+	end
+	if not Proc.restored.past then
+		local ok, value = pcall(require("./lib/store").restore, tern, Past.KEY)
+		if ok then
+			Past.set(Past.read(value))
+			Proc.restored.past = true
 		end
 	end
 end
 
 local kick_judge: () -> ()
 
--- One pane's facts as stored. `level` drops the least useful parts for the
--- size limit (see `publish_turns`); an empty option list is tagged as an array.
+-- One pane's facts as stored, without its `at` (set by `publish_turns`): a new
+-- table, as the facts may be a read-only table from tern.kv. `level` drops the
+-- least useful parts for the size limit; an empty option list is tagged as an
+-- array.
 local function exported(facts: Contracts.TurnFacts, level: number): Contracts.TurnFacts
-	local out = table.clone(facts)
+	local out: any = {}
+	for key, value in facts :: any do
+		if key ~= "at" then
+			out[key] = value
+		end
+	end
 	if level >= 1 then
 		out.handoffs = nil
 		out.text = nil
@@ -695,7 +905,24 @@ local TRIM_LEVELS = 7
 -- options, the reason's sentence, the prompt prefix, the progress. The turn,
 -- its time, the handoff, the dialog's question and the reason's kind stay. A
 -- value still over then loses whole panes, oldest first.
+--
+-- Each pane is encoded once per level, and the value's size is the sum of its
+-- parts. Each pane's `at` (the time of its last read) is left out of the
+-- comparison: a read that found nothing new stores nothing. The value's own
+-- `at` grows with every store and only then.
 local function publish_turns()
+	if not Proc.restored.turns then
+		if not FIXTURE and not inspected then return end
+		for _, link in sources() do
+			if link.facts == nil then return end
+		end
+		if not FIXTURE then
+			for pane in exact do
+				if listed[pane] and links[pane] == nil then return end
+			end
+		end
+		turns_dirty = true
+	end
 	if not turns_dirty or tern.now() - turns_at < TICK_MS then
 		return
 	end
@@ -726,52 +953,73 @@ local function publish_turns()
 		end
 		return a < b
 	end)
+	local stamp = math.max(os.time(), turns_stamp + 1)
 	local levels: { [number]: number } = {}
-	local dropped: { [number]: boolean } = {}
+	local outs: { [number]: Contracts.TurnFacts } = {}
+	local texts: { [number]: string } = {}
+	local sizes: { [number]: number } = {}
+	-- What each pane's `"at":<time>,` adds to its encoded facts.
+	local at_sizes: { [number]: number } = {}
+	local function measure(pane: number)
+		local out = exported(facts_of[pane], levels[pane])
+		local text = tern.json.encode(out)
+		outs[pane], texts[pane] = out, text
+		-- `"<pane>":` before it, the comma after it.
+		sizes[pane] = #tostring(pane) + 4 + #text + at_sizes[pane]
+	end
+	-- `{"schema":2,"at":<stamp>,"panes":{}}`: the value with no pane.
+	local total = #tern.json.encode({ schema = Contracts.SCHEMA, at = stamp, panes = {} })
 	for _, pane in order do
 		levels[pane] = 0
+		local at = facts_of[pane].at
+		at_sizes[pane] = if type(at) == "number" then #tern.json.encode({ at = at }) - 1 else 0
+		measure(pane)
+		total += sizes[pane]
 	end
-	local function build(): { [string]: Contracts.TurnFacts }
-		local panes: { [string]: Contracts.TurnFacts } = {}
-		for _, pane in order do
-			if not dropped[pane] then
-				panes[tostring(pane)] = exported(facts_of[pane], levels[pane])
-			end
-		end
-		return panes
-	end
-	local now = os.time()
-	local function fits(panes: { [string]: Contracts.TurnFacts }): boolean
-		return #tern.json.encode({ schema = Contracts.SCHEMA, at = now, panes = panes }) <= Contracts.LIMIT.turns_bytes
-	end
-	local panes = build()
+	local limit = Contracts.LIMIT.turns_bytes
 	for level = 1, TRIM_LEVELS do
-		if fits(panes) then
+		if total <= limit then
 			break
 		end
 		for _, pane in order do
 			levels[pane] = level
-			panes = build()
-			if fits(panes) then
+			total -= sizes[pane]
+			measure(pane)
+			total += sizes[pane]
+			if total <= limit then
 				break
 			end
 		end
 	end
+	local dropped: { [number]: boolean } = {}
 	for _, pane in order do
-		if fits(panes) then
+		if total <= limit then
 			break
 		end
 		dropped[pane] = true
-		panes = build()
+		total -= sizes[pane]
 	end
-	local signature = tern.json.encode(panes)
+	table.sort(order)
+	local panes: { [string]: Contracts.TurnFacts } = {}
+	local parts: { string } = {}
+	for _, pane in order do
+		if not dropped[pane] then
+			local out = outs[pane]
+			out.at = facts_of[pane].at
+			panes[tostring(pane)] = out
+			table.insert(parts, tostring(pane) .. "=" .. texts[pane])
+		end
+	end
+	local signature = table.concat(parts, "\n")
 	if signature ~= turns_published then
 		-- The signature and the time count only once the store took the value;
 		-- a failed write is tried again on the next tick.
-		local stored_ok, failure = pcall(tern.kv.set, Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = now, panes = panes })
+		local stored_ok, failure = pcall(require("./lib/store").set, tern, Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = stamp, panes = panes })
 		if stored_ok then
 			turns_published = signature
 			turns_at = tern.now()
+			turns_stamp = stamp
+			Proc.restored.turns = true
 		else
 			turns_dirty = true
 			warn_once("turns-store", "cannot store turns_v2", tostring(failure))
@@ -973,20 +1221,20 @@ end
 local SLICE_MS = 20
 local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, result: ProcessResult, done: () -> ())
 	local now = os.time()
-	link.xseen = key
-	link.xat = now
-	if sources()[pane] ~= link then
+	if sources()[pane] ~= link or stat_key(link) ~= key or (link.feed_fresh and not link.feed_detail) then
 		return done()
 	end
 	if result.status ~= 0 or result.timed_out then
+		link.xseen, link.xat = key, now
 		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
 		return done()
 	end
+	local feed_key = link.feed_key
 	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
 	local at = 1
 	local first = true
 	local function slice()
-		if sources()[pane] ~= link then
+		if sources()[pane] ~= link or stat_key(link) ~= key or link.feed_key ~= feed_key then
 			return done()
 		end
 		local began = tern.now()
@@ -1001,9 +1249,15 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 				break
 			end
 		end
-		local facts = Transcript.parse(pane, entries, if first and restart then nil else link.facts, now)
+		local previous = if link.feed_fresh then link.detail_facts else link.facts
+		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now)
 		first = false
-		link.facts = facts
+		if link.feed_fresh then
+			link.detail_facts = facts
+			Transcript.adopt_feed(pane, link.feed_value, true)
+		else
+			link.facts = facts
+		end
 		if at <= #lines then
 			tern.timer(0, function()
 				local ok, failure = pcall(slice)
@@ -1015,8 +1269,9 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 			return
 		end
 		link.read = after
+		link.xseen, link.xat = key, now
 		carried_turns[pane] = nil
-		settle(pane, facts)
+		settle(pane, link.facts or facts)
 		turns_dirty = true
 		done()
 	end
@@ -1031,7 +1286,7 @@ local function next_extract(): (number?, Link?, string?)
 	local best_key: string? = nil
 	for pane, link in sources() do
 		local key = stat_key(link)
-		if link.path ~= nil and link.via ~= "ambiguous" and key ~= nil and key ~= link.xseen then
+		if link.path ~= nil and (not link.feed_fresh or link.feed_detail) and link.via ~= "ambiguous" and key ~= nil and key ~= link.xseen then
 			if best == nil or best_pane == nil or (link.xat or 0) < (best.xat or 0) or ((link.xat or 0) == (best.xat or 0) and pane < best_pane) then
 				best_pane, best, best_key = pane, link, key
 			end
@@ -1085,7 +1340,8 @@ local function drop_pane(pane: number)
 	turns_dirty = true
 end
 
--- Once per tick: forget gone panes, read what changed, publish.
+-- Once per tick: forget gone panes, read what changed, publish what changed
+-- (`turns_dirty`: a fold, a reason, a pane that went, a relink).
 local function step_turns()
 	local current = sources()
 	for pane in attempted do
@@ -1094,65 +1350,42 @@ local function step_turns()
 		end
 	end
 	kick_extract()
-	turns_dirty = true
 	publish_turns()
 end
 
--- The prototype's stat look: "<pane> <size> <mtime>" or "<pane> gone" per file.
-local STAT_SCRIPT = [==[
-PATH=/usr/bin:/bin
-os=$(uname)
-while [ $# -ge 2 ]; do
-  pane=$1; path=$2; shift 2
-  if [ "$os" = Darwin ]; then st=$(stat -f '%z %m' -- "$path" 2>/dev/null); else st=$(stat -c '%s %Y' -- "$path" 2>/dev/null); fi
-  printf '%s %s\n' "$pane" "${st:-gone}"
-done
-]==]
-
+-- The prototype's stat look over its synthetic files, with the same `stat`.
 local function run_fixture_stats()
 	if fx_stat_busy then
 		return
 	end
-	local panes: { number } = {}
-	for pane in fx_links do
-		table.insert(panes, pane)
+	local paths: { string } = {}
+	for _, link in fx_links do
+		table.insert(paths, link.path :: string)
 	end
-	if #panes == 0 then
+	if #paths == 0 then
 		return
 	end
-	table.sort(panes)
-	local args: { string } = { "/bin/sh", "-c", STAT_SCRIPT, "sh" }
-	for _, pane in panes do
-		table.insert(args, tostring(pane))
-		table.insert(args, fx_links[pane].path :: string)
-	end
+	table.sort(paths)
 	fx_stat_busy = true
-	local started, err = pcall(function()
-		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			fx_stat_busy = false
-			if result.status ~= 0 then
-				warn_once("fixture-stat", "stat of the synthetic transcripts failed", result.status, result.stderr)
-				return
+	local started = stat_files(paths, function(found, _gone)
+		fx_stat_busy = false
+		for _, link in fx_links do
+			local seen = found[link.path :: string]
+			if seen ~= nil then
+				link.size, link.mtime = seen.size, seen.mtime
 			end
-			for line in string.gmatch(result.stdout, "[^\n]+") do
-				local pane, size, mtime = string.match(line, "^(%d+) (%d+) (%d+)$")
-				local link = if pane ~= nil then fx_links[tonumber(pane) :: number] else nil
-				if link ~= nil then
-					link.size, link.mtime = size, mtime
-				end
-			end
-			kick_extract()
-		end)
+		end
+		kick_extract()
 	end)
 	if not started then
 		fx_stat_busy = false
-		warn_once("fixture-stat-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
 
 -- The prototype's tick: only the extractor, over the files its performance
 -- scenario names (pane ids from the map); no inspect, no real panes.
 local function fixture_step()
+	restore_values()
 	local files = fixture.files()
 	if files == nil then
 		if fx_active then
@@ -1184,17 +1417,27 @@ end
 
 -- Stores what the windows read: per pane the match, the last request, the
 -- measured lifetime, the provider and model, the reset and when it was
--- looked at. Written every tick while any transcript is linked (the windows
--- trust a read only if it is newer than the agent's last state change), and
--- once more when the last one goes. A pane this run has not read yet keeps the
--- entry the last run stored (`carried_cache`).
-local function publish_cache(now: number)
+-- looked at (`checked`). A window trusts a read only when it is at least
+-- cache.GRACE newer than the agent's last state change (`since` in tern.kv,
+-- which the windows write), so `checked` goes out when the facts change and
+-- when a window needs a newer one: once per state change, not per look (a
+-- `checked` that moved every tick rewrote kv.json every two seconds). The
+-- value is stored when an entry changed, and once more when the last one
+-- goes. A pane this run has not read yet keeps the entry the last run stored
+-- (`carried_cache`).
+local function publish_cache(now: number, since: { [string]: any })
+	if not Proc.restored.cache then
+		if not inspected then return end
+		for _, link in links do
+			if link.checked == nil then return end
+		end
+	end
 	local panes: { [string]: any } = {}
 	local count = 0
 	for pane, link in links do
 		local entry = carried_cache[pane]
 		if entry == nil then
-			entry = { via = link.via, checked = link.checked, written = link.written }
+			entry = { via = link.via, written = link.written }
 			local obs = link.obs
 			if obs ~= nil then
 				entry.at = obs.at
@@ -1203,9 +1446,34 @@ local function publish_cache(now: number)
 				entry.model = obs.model
 				entry.reset = obs.reset
 			end
+			local checked = link.checked
+			local shown = Stat.shown[pane]
+			if checked ~= nil then
+				local facts = table.concat({
+					link.via,
+					tostring(entry.written),
+					tostring(entry.at),
+					tostring(entry.ttl),
+					tostring(entry.provider),
+					tostring(entry.model),
+					tostring(entry.reset),
+				}, "\1")
+				local spell = since[tostring(pane)]
+				local need = if type(spell) == "table" and type(spell.at) == "number" then spell.at + cache.GRACE else nil
+				if shown == nil or shown.facts ~= facts or (need ~= nil and shown.checked < need and need <= checked) then
+					shown = { checked = checked, facts = facts }
+					Stat.shown[pane] = shown
+				end
+			end
+			entry.checked = if shown ~= nil then shown.checked else nil
 		end
 		panes[tostring(pane)] = entry
 		count += 1
+	end
+	for pane in Stat.shown do
+		if links[pane] == nil then
+			Stat.shown[pane] = nil
+		end
 	end
 	for pane, entry in carried_cache do
 		if links[pane] == nil then
@@ -1213,11 +1481,12 @@ local function publish_cache(now: number)
 			count += 1
 		end
 	end
-	local value = { v = 1, at = now, panes = panes }
-	local signature = if count == 0 then "empty" else tern.json.encode(value)
+	-- The value's own `at` is when it was stored, not part of the comparison.
+	local signature = if count == 0 then "empty" else tern.json.encode(panes)
 	if signature ~= published and (count > 0 or published ~= "empty") then
+		tern.kv.set("cache", { v = 1, at = now, panes = panes })
 		published = signature
-		tern.kv.set("cache", value)
+		Proc.restored.cache = true
 	end
 end
 
@@ -1239,27 +1508,46 @@ local function managed_omp(): { string }
 end
 
 -- The newest omp: kv `omp_bin`, else Tern's managed omp, else the first omp in
--- the usual places. Tern links `omp/bin/omp` to the build it installed last.
-local function omp_binary(): string?
+-- the usual places. Tern links `omp/bin/omp` to the build it installed last
+-- and names that build in `omp/state.json` (`installed.version`): the second
+-- value is that file for a managed omp, nil for any other binary.
+local function omp_binary(): (string?, string?)
 	local configured = tern.kv.get("omp_bin")
 	if type(configured) == "string" and configured ~= "" then
-		return configured
+		return configured, nil
 	end
-	local candidates = managed_omp()
-	for _, path in { HOME .. "/.local/bin/omp", HOME .. "/.bun/bin/omp", "/opt/homebrew/bin/omp", "/usr/local/bin/omp", "/usr/bin/omp" } do
-		table.insert(candidates, path)
-	end
-	for _, path in candidates do
+	for _, path in managed_omp() do
 		if tern.fs.exists(path) then
-			return path
+			return path, string.sub(path, 1, #path - #"/bin/omp") .. "/state.json"
 		end
 	end
-	return nil
+	for _, path in { HOME .. "/.local/bin/omp", HOME .. "/.bun/bin/omp", "/opt/homebrew/bin/omp", "/usr/local/bin/omp", "/usr/bin/omp" } do
+		if tern.fs.exists(path) then
+			return path, nil
+		end
+	end
+	return nil, nil
 end
 
--- The version look. Arguments: the Tern CLI, the newest omp ("" when none),
--- then the id of each omp pane. Prints "@@ latest <what omp --version printed>",
--- then per pane "@@ <pane id> " and `tern process --json` on one line.
+-- The version Tern's state file names as installed, or nil when it cannot be
+-- read (Tern may be writing it: the caller keeps what it had).
+local function installed_version(state: string): string?
+	local ok, text = pcall(tern.fs.read, state, STATE_MAX_BYTES)
+	if not ok or type(text) ~= "string" then
+		return nil
+	end
+	local decoded, value = pcall(tern.json.decode, text)
+	if not decoded or type(value) ~= "table" or type(value.installed) ~= "table" then
+		return nil
+	end
+	local version = value.installed.version
+	return if type(version) == "string" and string.match(version, "^%d+%.%d+%.%d+") ~= nil then version else nil
+end
+
+-- The version look. Arguments: the Tern CLI, the omp to ask for its version
+-- ("" for none), then the id of each omp pane to look at. Prints
+-- "@@ latest <what omp --version printed>", then per pane "@@ <pane id> " and
+-- `tern process --json` on one line.
 local VERSIONS_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; bin=$2; shift 2
@@ -1292,69 +1580,105 @@ local function version_panes(): { number }
 	return out
 end
 
--- Stores what the version look found (`versions`) when it changed.
-local function publish_versions(now: number)
-	local panes: { [string]: any } = {}
-	for pane, launch in versions.panes do
-		panes[tostring(pane)] = {
-			pid = launch.pid,
-			version = launch.version,
-			via = launch.via,
-			argv = launch.argv,
-			cwd = launch.cwd,
-			shell = launch.shell,
-			shell_cwd = launch.shell_cwd,
-			file = launch.file,
-		}
+-- A pane's launch from its last process look, with its current session file
+-- and the newest build stamp in that file.
+local function launch_of(pane: number): radar.Launch?
+	local info = Proc.info[pane]
+	if info == nil then
+		return nil
 	end
-	local value = { v = 1, latest = versions.latest, bin = versions.bin, panes = panes }
-	local signature = tern.json.encode(value)
-	if signature ~= versions_published then
-		versions_published = signature
-		value.at = now
-		tern.kv.set(VERSIONS_KEY, value)
-	end
+	local link = links[pane]
+	return radar.launch(info, exact[pane], if link ~= nil then link.version else nil)
 end
 
--- Looks at the newest omp and at each omp pane's process: one `sh` spawn.
-local function run_versions(panes: { number })
-	local cli = tern_cli()
-	if cli == nil then
-		return
+-- Stores the versions (`versions`) when they changed, and after a window
+-- asked (its `at` then tells the window the look is newer than its request).
+local function publish_versions(now: number, asked: boolean)
+	local panes: { [string]: any } = {}
+	local restored, carried = pcall(require("./lib/store").restore, tern, VERSIONS_KEY)
+	if not restored then
+		if not inspected then return end
+		for _, pane in version_panes() do
+			if Proc.info[pane] == nil then return end
+		end
+		carried = nil
 	end
-	local bin = omp_binary()
-	local args: { string } = { "/bin/sh", "-c", VERSIONS_SCRIPT, "sh", cli, bin or "" }
-	for _, pane in panes do
-		table.insert(args, tostring(pane))
+	if carried ~= nil and not fixture.enabled then
+		for key, entry in carried.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and listed[pane] and Proc.looked[pane] == nil then
+				panes[key] = entry
+			end
+		end
+	end
+	for pane in Proc.info do
+		local launch = launch_of(pane)
+		if launch ~= nil then
+			panes[tostring(pane)] = {
+				pid = launch.pid,
+				version = launch.version,
+				via = launch.via,
+				argv = launch.argv,
+				cwd = launch.cwd,
+				shell = launch.shell,
+				shell_cwd = launch.shell_cwd,
+				file = launch.file,
+			}
+		end
+	end
+	local value = { v = 1, latest = Proc.latest, bin = Proc.bin, panes = panes }
+	local signature = tern.json.encode(value)
+	if signature ~= versions_published or asked then
+		value.at = now
+		require("./lib/store").set(tern, VERSIONS_KEY, value)
+		versions_published = signature
+	end
+	Proc.dirty = false
+end
+
+-- Looks at the processes of `panes` and, with `bin`, asks that omp for its
+-- version: one `sh` spawn. `asked` passes a window's request on to the store.
+local function run_versions(cli: string?, panes: { number }, bin: string?, asked: boolean)
+	local args: { string } = { "/bin/sh", "-c", VERSIONS_SCRIPT, "sh", cli or "", bin or "" }
+	if cli ~= nil then
+		for _, pane in panes do
+			table.insert(args, tostring(pane))
+		end
 	end
 	versions_busy = true
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			versions_busy = false
-			versions_at = tern.now()
-			if result.status ~= 0 then
-				warn_once("versions", "version look failed", result.status, result.stderr)
+			if result.status ~= 0 or result.timed_out then
+				-- The panes' last looks stand; these are looked at again in 30 s.
+				warn_once("versions", "version look failed", result.status, result.timed_out, result.stderr)
+				for _, pane in panes do
+					Proc.due[pane] = tern.now() + 30000
+				end
 				return
 			end
-			local found: radar.Versions = { bin = bin, panes = {} }
-			for line in string.gmatch(result.stdout, "[^\n]+") do
-				local key, rest = string.match(line, "^@@ (%S+) ?(.*)$")
-				if key == "latest" then
-					found.latest = radar.version_line(rest)
-				elseif key ~= nil and rest ~= nil and rest ~= "" then
-					local pane = tonumber(key)
-					local ok, info = pcall(tern.json.decode, rest)
-					if pane ~= nil and ok then
-						local link = links[pane]
-						local launch = radar.launch(info, exact[pane], if link ~= nil then link.version else nil)
-						if launch ~= nil then
-							found.panes[pane] = launch
+			local ok, failure = pcall(function()
+				for line in string.gmatch(result.stdout, "[^\n]+") do
+					local key, rest = string.match(line, "^@@ (%S+) ?(.*)$")
+					if key == "latest" then
+						local latest = radar.version_line(rest)
+						if latest ~= nil then
+							Proc.latest = latest
+						end
+					elseif key ~= nil then
+						local pane = tonumber(key)
+						if pane ~= nil then
+							-- No answer: the pane runs no process `tern process` can name.
+							local decoded, info = false, nil
+							if rest ~= nil and rest ~= "" then
+								decoded, info = pcall(tern.json.decode, rest)
+							end
+							Proc.info[pane] = if decoded and type(info) == "table" then info else nil
 						end
 					end
 				end
-			end
-			versions = found
-			local ok, failure = pcall(publish_versions, os.time())
+				publish_versions(os.time(), asked)
+			end)
 			if not ok then
 				warn_once("versions-publish", "cannot store versions", tostring(failure))
 			end
@@ -1362,19 +1686,22 @@ local function run_versions(panes: { number })
 	end)
 	if not started then
 		versions_busy = false
-		versions_at = tern.now()
 		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
 
--- Looks at the versions every VERSIONS_MS, when the omp panes change, and when
--- a window asks after a restart.
+-- Looks at a pane's process when it is new here, when an event may have
+-- changed it (`Proc.due`), every OUTDATED_MS while it runs an older omp than
+-- the newest, at every VERSIONS_MS and at once for every pane when a window
+-- asks. The newest omp comes from Tern's state file (no process), or from
+-- `omp --version` for a binary Tern does not manage. Stores `versions` when
+-- anything in it changed (a pane's build stamp and session file come from the
+-- transcript links, so they change it without a look).
 local function check_versions()
 	if versions_busy then
 		return
 	end
-	local panes = version_panes()
-	local asked = tern.json.encode(panes)
+	local clock = tern.now()
 	local request = tern.kv.get(VERSIONS_REQUEST_KEY)
 	-- A number from a window; anything else (including nil) asks for nothing.
 	local stamp = tonumber(request)
@@ -1382,9 +1709,76 @@ local function check_versions()
 	if requested then
 		versions_request = stamp :: number
 	end
-	if asked ~= versions_asked or requested or tern.now() - versions_at >= VERSIONS_MS then
-		versions_asked = asked
-		run_versions(panes)
+	local heartbeat = clock - versions_at >= VERSIONS_MS
+	if heartbeat then
+		versions_at = clock
+	end
+	-- The newest omp.
+	local bin, state = omp_binary()
+	if bin ~= Proc.bin then
+		Proc.bin, Proc.latest = bin, nil
+		Proc.latest_at, Proc.version_at = -math.huge, -math.huge
+		Proc.dirty = true
+	end
+	local ask_bin: string? = nil
+	if bin ~= nil and (requested or clock - Proc.latest_at >= LATEST_MS) then
+		Proc.latest_at = clock
+		local found = if state ~= nil then installed_version(state) else nil
+		if found ~= nil then
+			if found ~= Proc.latest then
+				Proc.latest = found
+				Proc.dirty = true
+			end
+		elseif Proc.latest == nil or requested or clock - Proc.version_at >= VERSIONS_MS then
+			Proc.version_at = clock
+			ask_bin = bin
+		end
+	end
+	-- The panes whose process is due for a look.
+	local panes = version_panes()
+	local current: { [number]: boolean } = {}
+	local ask: { number } = {}
+	local latest = Proc.latest
+	for _, pane in panes do
+		current[pane] = true
+		local looked = Proc.looked[pane]
+		local due = Proc.due[pane]
+		local launch = if latest ~= nil and looked ~= nil then launch_of(pane) else nil
+		local outdated = launch ~= nil and launch.version ~= nil and radar.version_compare(launch.version :: string, latest :: string) < 0
+		if
+			requested
+			or heartbeat
+			or looked == nil
+			or (due ~= nil and due <= clock)
+			or (outdated and clock - (looked :: number) >= OUTDATED_MS)
+		then
+			table.insert(ask, pane)
+			Proc.looked[pane] = clock
+			Proc.due[pane] = nil
+		end
+	end
+	-- A pane no longer listed as an omp pane is forgotten.
+	for pane in Proc.due do
+		if not current[pane] then
+			Proc.due[pane] = nil
+		end
+	end
+	for pane in Proc.looked do
+		if not current[pane] then
+			Proc.looked[pane] = nil
+		end
+	end
+	for pane in Proc.info do
+		if not current[pane] then
+			Proc.info[pane] = nil
+			Proc.dirty = true
+		end
+	end
+	local cli = tern_cli()
+	if (cli ~= nil and #ask > 0) or ask_bin ~= nil then
+		run_versions(cli, ask, ask_bin, requested)
+	elseif Proc.dirty or requested then
+		publish_versions(os.time(), requested)
 	end
 end
 
@@ -1514,29 +1908,26 @@ local past_at = -math.huge
 -- The directories and live files of the last look, to notice a change.
 local past_seen = ""
 
--- A reload starts from the last look stored, not from blank lines.
-if not fixture.enabled then
-	local ok, raw = pcall(tern.kv.get, Past.KEY)
-	if ok then
-		Past.set(Past.read(raw))
-	end
-end
 
--- Keeps what a look found, and stores it when it changed (`Past.set` compares).
+-- Commit the in-memory signature only after the file and pointer succeed.
 local function publish_past(by_dir: { [string]: { Contracts.PastSession } })
-	if Past.set(by_dir) then
+	if not Proc.restored.past or not Past.same(by_dir) then
 		local value = Past.value(by_dir, os.time(), function(v: any): number
 			return #tern.json.encode(v)
 		end)
-		pcall(tern.kv.set, Past.KEY, value)
+		require("./lib/store").set(tern, Past.KEY, value)
+		Past.set(by_dir)
+		Proc.restored.past = true
 	end
 end
 
 -- Looks at the past sessions of the directories the rosters show
 -- (`Past.wanted`): one `sh` (`Past.SCRIPT`) when the directories or the session
--- files the panes write change, else every TIME.past_s. A file a pane writes (as
--- `tern inspect` names it, or as the newest of its directory) is live and left
--- out, so this waits for the first inspect: before it, any file could be live.
+-- files the panes write change, else every TIME.past_s (ten minutes: closing
+-- a pane or switching its session changes the live files, which looks at
+-- once). A file a pane writes (as `tern inspect` names it, or as the newest of
+-- its directory) is live and left out, so this waits for the first inspect:
+-- before it, any file could be live.
 -- With no roster open there is nothing to look at, and the last look stays.
 local function run_past(now: number)
 	if past_busy or not inspected then
@@ -1578,7 +1969,7 @@ local function run_past(now: number)
 	end
 	past_busy = true
 	local started, err = pcall(function()
-		tern.process.run(Past.argv(folders), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		tern.process.run(Past.argv(folders, tern.runtime.os), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			past_busy = false
 			if result.status ~= 0 then
 				warn_once("past", "listing past sessions failed", result.status, result.stderr)
@@ -1611,9 +2002,10 @@ end
 -- Layer facts run in one read-only process while a roster asks for them.
 -- A chip or folder change gets a fresh look; otherwise git and repos wait
 -- 30 seconds, rumen three minutes and forge five (network reads with an API
--- quota). Which chips this machine can fill (`layers.sh have`) is asked at
--- start and every ten minutes. The fixture uses canned facts unless
--- AGENT_RADAR_LAYERS=real.
+-- quota). Which chips this machine can fill (`layers.sh have`) is asked once
+-- per run (the bar offers the rumen and forge chips only where they can be
+-- filled), then every ten minutes while a chip is on. The fixture uses canned
+-- facts unless AGENT_RADAR_LAYERS=real.
 local LAYERS_S = 30
 local RUMEN_S = 180
 local FORGE_S = 300
@@ -1667,7 +2059,7 @@ local function run_layers(now: number)
 	if layers_busy or not LAYERS_REAL then
 		return
 	end
-	if now - have_at >= HAVE_S then
+	if have_at == -math.huge then
 		have_at = now
 		spawn_layers({ "have" }, Layers.set_have)
 		return
@@ -1675,6 +2067,11 @@ local function run_layers(now: number)
 	local on, dirs = Layers.wanted()
 	if not (on.git or on.rumen or on.forge or on.repos) then
 		layers_seen = ""
+		return
+	end
+	if now - have_at >= HAVE_S then
+		have_at = now
+		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
 	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.forge) .. tostring(on.repos) .. "\n" .. table.concat(dirs, "\n")
@@ -1767,7 +2164,88 @@ local function publish_cli()
 	end
 end
 
+-- File reads happen in the host. One batched pid check covers all due sessions,
+-- at most once a minute per session; no process is started per pane per tick.
+local feed_reader: any = nil
+local function poll_feeds(now: number)
+	if feed_reader == nil then
+		feed_reader = Feed.new({
+			read = tern.fs.read, decode = tern.json.decode, run = tern.process.run,
+			dir = tern.getenv("TERN_RADAR_FEED_DIR") or (HOME .. "/.omp/run/tern-radar"),
+			load_liveness = function()
+				return tern.kv.get(Contracts.FEED_PIDS_KEY)
+			end,
+			save_liveness = function(value)
+				tern.kv.set(Contracts.FEED_PIDS_KEY, value)
+			end,
+		})
+	end
+	local paths: { string } = {}
+	for _, link in links do
+		if link.via == "exact" and link.path ~= nil then
+			table.insert(paths, link.path)
+		end
+	end
+	feed_reader:poll(paths, now)
+	for pane, link in links do
+		local value, key = nil, nil
+		if link.via == "exact" and link.path ~= nil then
+			value, key = feed_reader:read(link.path, now)
+		end
+		if value ~= nil and key ~= nil then
+			local changed = link.feed_key ~= key
+			local refresh = changed or link.feed_seq ~= value.seq or not link.feed_fresh
+			link.feed_fresh = true
+			link.feed_detail = Transcript.feed_needs_detail(value)
+			link.checked = now
+			if refresh then
+				if changed then
+					link.detail_facts = nil
+					link.changed = now
+					if link.feed_detail then
+						link.size, link.mtime, link.xseen = nil, nil, nil
+						link.read = nil
+					end
+				end
+				link.feed_value, link.feed_key, link.feed_seq = value, key, value.seq
+				link.obs, link.written = Feed.obs(value), value.written_at
+				if link.version ~= value.omp_version then
+					link.version = value.omp_version
+					Proc.dirty = true
+				end
+				link.facts = Feed.facts(value, now, link.facts or carried_turns[pane])
+				Transcript.adopt_feed(pane, value, not changed)
+				carried_cache[pane], carried_turns[pane] = nil, nil
+				settle(pane, link.facts :: Contracts.TurnFacts)
+				turns_dirty = true
+			end
+		elseif link.feed_fresh or (link.facts ~= nil and link.facts.feed ~= nil)
+			or (carried_turns[pane] ~= nil and carried_turns[pane].feed ~= nil) then
+			-- Keep facts and memos until a successful fallback replaces them.
+			-- Removing only the feed marker prevents stale/dead data driving UI.
+			link.feed_fresh, link.feed_detail = false, false
+			link.feed_key, link.feed_seq, link.feed_value = nil, nil, nil
+			link.size, link.mtime, link.xseen, link.read = nil, nil, nil, nil
+			Transcript.clear_feed(pane)
+			if link.facts ~= nil then
+				local facts = table.clone(link.facts)
+				facts.feed = nil
+				link.facts = facts
+				turns_dirty = true
+			end
+			local carried = carried_turns[pane]
+			if carried ~= nil and carried.feed ~= nil then
+				carried = table.clone(carried)
+				carried.feed = nil
+				carried_turns[pane] = carried
+				turns_dirty = true
+			end
+		end
+	end
+end
+
 local function step()
+	restore_values()
 	local now = os.time()
 	local seen: { [number]: boolean } = {}
 	local fresh = false
@@ -1805,22 +2283,31 @@ local function step()
 	for pane in carried_turns do
 		if not seen[pane] then
 			carried_turns[pane] = nil
+			turns_dirty = true
 		end
 	end
 	if not inspect_busy and (fresh or tern.now() - inspect_at >= INSPECT_MS) then
 		run_inspect()
 	end
+	-- The windows' record of when each agent's state began (read-only here).
+	local ok_since, raw_since = pcall(tern.kv.get, "since")
+	local since: { [string]: any } = if ok_since and type(raw_since) == "table" then raw_since else {}
+	poll_feeds(now)
 	if not tail_busy then
-		run_tails(now)
+		run_tails(now, since)
 	end
 	publish_cli()
-	publish_cache(now)
+	publish_cache(now, since)
 	step_turns()
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)
 	end
-	check_versions()
+	local ok_versions, failure_versions = pcall(check_versions)
+	if not ok_versions then
+		versions_busy = false
+		warn_once("versions-step", "cannot look at the omp versions", tostring(failure_versions))
+	end
 	local ok_background, failure_background = pcall(check_background)
 	if not ok_background then
 		background_busy = false
@@ -1875,5 +2362,14 @@ if fixture.enabled then
 	end
 	tern.timer(0, fixture_tick)
 else
+	-- A command that starts or ends in a pane, or a pane's program that exits,
+	-- may change the omp it runs: its process is looked at shortly after.
+	for _, name in { "command_started", "command_finished", "pane_exited" } do
+		tern.on(name, function(ev: any, _cx: any)
+			if type(ev) == "table" and type(ev.pane) == "number" then
+				Proc.due[ev.pane] = tern.now() + PROCESS_SETTLE_MS
+			end
+		end)
+	end
 	tern.timer(0, tick)
 end

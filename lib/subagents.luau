@@ -87,6 +87,56 @@ function Subagents.label(path: string): (string, string)
 	return "agent", base
 end
 
+-- The feed owns current-process rows, including agents with no file yet.
+-- Older-process history still uses the directory reader below.
+function Subagents.feed_rows(value: any): { C.Subagent }
+	local rows: { C.Subagent } = {}
+	for _, sub in value.subagents do
+		local kind, name = Subagents.label(sub.path or sub.name or sub.id or sub.agent or "starting")
+		table.insert(rows, {
+			name = name,
+			kind = kind,
+			path = sub.path,
+			state = if sub.state == "done" then "done" else "running",
+			task = sub.task,
+			tool = if sub.state ~= "done" then sub.tool else nil,
+		})
+		if #rows >= C.LIMIT.subagents then
+			break
+		end
+	end
+	return rows
+end
+
+-- A turn from before bind can still own older-process agents. Eight rows
+-- can mean the size guard cut the list, so that boundary needs a listing too.
+function Subagents.feed_history(value: any): boolean
+	return (value.turn.started_at ~= nil and value.turn.started_at < value.bound_at)
+		or #value.subagents == 8
+		or #value.subagents == 16
+end
+
+-- Feed rows win by path. A historical listing supplies only missing rows.
+function Subagents.merge_feed(value: any, rows: { C.Subagent }, files: { [string]: number }): { C.Subagent }
+	local out = Subagents.feed_rows(value)
+	local seen: { [string]: boolean } = {}
+	for _, row in out do
+		if row.path ~= nil then
+			seen[row.path] = true
+		end
+	end
+	for _, row in rows do
+		local path = row.path
+		if #out >= C.LIMIT.subagents then
+			break
+		end
+		if path ~= nil and not seen[path] and files[path] ~= nil then
+			table.insert(out, row)
+		end
+	end
+	return out
+end
+
 export type Look = {
 	files: { [string]: number }, -- path -> mtime (parse_stat)
 	now: number,

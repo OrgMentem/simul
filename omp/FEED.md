@@ -1,0 +1,263 @@
+# tern-radar-feed: the omp status file (schema 1)
+
+`omp/tern-radar-feed.ts` is an omp extension. Inside every interactive omp
+(the TUI main session) it keeps one JSON file that holds what Agent Radar's
+host half otherwise derives from the session transcript. A fresh, validated
+file replaces transcript reads unless the writer omitted detail that the card
+needs. The host still batches pid checks. This document is the whole contract:
+a reader needs nothing from the TypeScript.
+
+## 1. Where and when
+
+| Item | Value |
+| --- | --- |
+| Folder | `~/.omp/run/tern-radar/` (mode 0700). The omp side honours `TERN_RADAR_FEED_DIR` (tests and canaries only). |
+| File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. |
+| Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
+| Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
+| Created | Within 250 ms after omp binds the session (`session_start`), before the first assistant message. omp itself writes no transcript until then, so this closes the "fresh omp has no file" gap (O10). |
+| Rewritten | Within 250 ms after any change, at most 4 times a second. A write with no change in content is skipped. |
+| Heartbeat | Rewritten every `heartbeat_s` (60) seconds even with no change: `updated_at` and `seq` move, `rev` does not. |
+| Removed | On `session_shutdown` (omp exits normally). When the session changes inside one process (`/new`, `/resume`, fork, branch), the file of the new `session_id` is written and the old file is removed. |
+| Stale files | A killed or crashed omp leaves its file. The next omp to start removes files whose `pid` is dead (5 s after its start). Until then the reader must reject them (§3). |
+
+Not written: omp in `print`, `json` or `rpc` mode (this includes ACP and
+headless RPC callers), omp with `--no-extensions`, and omp builds that do not
+load the extension. Subagent sessions write no file of their own: they appear
+as rows in their main session's `subagents`.
+
+## 2. Value rules
+
+- Times are epoch **seconds** as JSON numbers with millisecond precision
+  (`1793840123.456`). They come from the omp process clock.
+- `null` means "not known". A reader treats a missing key the same as `null`
+  (Luau: both are `nil` after `tern.json.decode`).
+- Text limits are in Unicode code points, as `utf8.len` counts them. A cut text
+  ends in `…`, exactly as `Progress.clip` (lib/progress.luau) cuts it.
+- A "line" value went through `Progress.line`: whitespace runs are one space,
+  one leading and one trailing space are dropped, then the clip.
+- Arrays are JSON arrays; an empty one is `[]`.
+- No key is a Luau keyword.
+
+## 3. Reader: which file, and when to trust it
+
+1. **Session id.** Tern names the session file of an omp pane in `tern inspect`
+   (`omp_session_file`): `…/<ISO-time>_<session_id>.jsonl`. The id is the part
+   after the last `_` and before `.jsonl`
+   (`string.match(base, "_([^_/]+)%.jsonl$")`). The status file is
+   `<folder>/<session_id>.json`.
+2. **Decode.** `pcall(tern.fs.read, path, 65536)`, then
+   `pcall(tern.json.decode, text)`. On failure keep the last good table for
+   this pane; on a missing file use the transcript path (§8).
+3. **Reject** the table, and use the transcript path, when any of these holds:
+   - `schema ~= 1` (a newer writer: fall back, never guess);
+   - `writer ~= "tern-radar-feed"`;
+   - `session_id` differs from the id in the file name;
+   - `session_file` is missing or differs from Tern's exact session file;
+   - the `pid` is dead or its liveness is unknown. The host batches due pids
+     into one `ps` call, at most once per 60 s per session; failed checks
+     cannot prove liveness. A successful answer expires after 60 s;
+   - `now - updated_at >= 60`, including files older than 120 s. Stale or
+     invalid files select transcript fallback without clearing carried facts.
+   The host stores only pid-check identity and times in `feed_pids_v1`, so
+   reloads do not restart the 60 s cadence. A write failure prevents a new
+   check from starting. Feed payloads never enter this key.
+4. **Changes.** `rev` grows by one with every write whose content changed; `seq`
+   with every write. The pair (`pid`, `bound_at`) names one writer: a new pair
+   is a new omp process or an extension reload. Re-run the folds that depend
+   on the content only when (`pid`, `bound_at`, `rev`) changed.
+5. **Freshness.** Adoption requires age below 60 s and a known live pid.
+   Timestamps at most one second ahead tolerate `os.time()` rounding;
+   farther-future timestamps fail validation before changing reader state.
+   Use read time for `Link.checked`; `cache.GRACE` covers the 250 ms debounce.
+   The writer's 60 s heartbeat can briefly cross the reader boundary when a
+   timer runs late. The fallback remains correct during that gap. Cached
+   liveness can delay dead-pid rejection by at most its check interval.
+6. **Unlinked panes (O10).** The writer emits its file before the transcript
+   exists, but this reader adopts it only after Tern supplies an exact
+   `omp_session_file` link. Cwd matching of feed files is not implemented;
+   ambiguous links keep the existing transcript fallback.
+
+## 4. Fields
+
+`T` is a number (epoch seconds), `N` a number, `S` a string, `B` a boolean.
+"Hook" says which omp extension event sets it. "Replaces" names the Agent
+Radar value it stands in for.
+
+### 4.1 Identity and liveness
+
+| Key | Type | Meaning | Hook | Replaces |
+| --- | --- | --- | --- | --- |
+| `schema` | N | `1`. | — | — |
+| `writer` | S | `"tern-radar-feed"`. | — | — |
+| `session_id` | S | omp session id (`sessionManager.getSessionId()`), `[A-Za-z0-9._-]+`. | `session_start`, `session_switch` | — |
+| `session_file` | S? | Absolute path of the session `.jsonl` (`getSessionFile()`). The file may not exist yet: omp writes it at the first assistant message. | same | `Link.path` |
+| `cwd` | S? | omp's working directory. | every write | the `cwd` fallback input (`cache.fallback`) |
+| `pid` | N | omp process id. | — | — |
+| `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
+| `bound_at` | T | When this extension instance bound the session (process start, or extension reload). | `session_start` | — |
+| `heartbeat_s` | N | Heartbeat period, seconds (60). | — | — |
+| `updated_at` | T | When this file was written. | every write | — |
+| `seq` | N | Writes by this writer, heartbeats included. | every write | — |
+| `rev` | N | Writes whose content changed. | every write | `Link.size`/`mtime`/`xseen` (the change key) |
+| `changed_at` | T? | When `rev` last grew. | every write | `Link.changed` |
+
+### 4.2 State
+
+| Key | Type | Meaning | Hook | Replaces |
+| --- | --- | --- | --- | --- |
+| `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt or a plan review. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved` | Tern's `agent_state` stays the card's source; this is a cross-check and the only state for panes Tern does not report |
+| `state_since` | T | When `state` last changed. | same | — |
+| `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T }`. `label`: the ask's first question (≤ 600), the approval reason, or the plan title. | same | — |
+| `compacting` | B | An automatic compaction runs. | `auto_compaction_start/end`, `session_compact` | — |
+| `retrying` | B | omp waits to retry a failed request. | `auto_retry_start/end` | — |
+| `run` | object | The agent loop: `{ started_at: T?, ended_at: T?, will_continue: B }`. `will_continue`: the last `agent_end` had a continuation scheduled. | `agent_start`, `agent_end` | — |
+| `step` | object | The last LLM step: `{ index: N?, started_at: T?, ended_at: T? }`. | `turn_start`, `turn_end` | — |
+
+### 4.3 Turn facts (lib/transcript.luau `Transcript.parse`)
+
+A **turn** starts at a user prompt that is neither `synthetic` nor
+`attribution = "agent"`, and ends at an assistant message whose `stopReason`
+is not `"toolUse"` (or that has no tool call). These are the transcript fold's
+rules, applied to the same messages as omp emits them (`message_end`), and at
+bind time to the session's own entries (so a resumed or reloaded session has
+its facts at once).
+
+| Key | Type | Meaning | Replaces |
+| --- | --- | --- | --- |
+| `turn.started_at` | T? | Time of the current turn's prompt. | `Transcript.turn_start(pane)` |
+| `turn.working` | B | A prompt, tool call or tool result came after the last ended turn, or no turn ended yet. | `not Transcript.finished(pane)` |
+| `turn.prompt_from` | S? | NAME of a prompt that starts with `[NAME session]` (NAME ≤ 40 bytes). | `TurnFacts.prompt_from` |
+| `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
+| `turn.handoff` | object? | `{ to: N, at: T }`: the last `tern run <pane>` / `tern send <pane>` command in a `bash` call of the current turn (same shell-word parser as `Transcript.handoff`). | `TurnFacts.handoff` |
+| `turn.handoffs` | T[] | Times of this session's handoffs in the last hour, oldest first, at most 60. | `TurnFacts.handoffs` |
+| `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
+| `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not judge a turn whose id is `null`. | `TurnFacts.turn` |
+| `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
+| `turn.last.stop` | S | omp `stopReason`: `"stop"`, `"length"`, `"error"` or `"aborted"`. | `Transcript.stop(pane)` |
+| `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
+| `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.judge_text)`. | the judge's input from `Transcript.final_text(pane)` |
+| `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |
+| `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
+| `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
+| `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
+
+### 4.4 To-do list (lib/progress.luau)
+
+`todo` is `null` until a `todo` tool result with valid details was seen.
+
+| Key | Type | Meaning | Replaces |
+| --- | --- | --- | --- |
+| `todo.at` | T | When that result came. | — |
+| `todo.progress` | object | `{ done: N, total: N, phase: S?, phase_i: N?, phase_n: N?, current: S? }`, computed exactly as `Progress.from_details(details, false)`. | `TurnFacts.progress` |
+| `todo.phases` | object[]? | omp's phases in its own shape, `{ name: S, tasks: { { content: S, status: S, blocker: S? } } }`, texts as lines of ≤ 200. Pass `{ phases = todo.phases }` to `Progress.from_details(…, true)` for the task list and to `Progress.blocked` for the reasons: the results equal those from the raw details. `null` when the list has more than 100 tasks or the size guard dropped it. | `Transcript.tasks(pane)` |
+| `todo.phases_omitted` | B | `todo.phases` is `null` for one of those reasons; `progress` and `blocked` are still exact. | — |
+| `todo.blocked` | S[] | The blocked tasks' reasons, as `Progress.blocked` (≤ 8 lines of ≤ 160). | `Transcript.blocked(pane)` |
+
+### 4.5 Usage, cache, context (cache.luau)
+
+| Key | Type | Meaning | Replaces |
+| --- | --- | --- | --- |
+| `usage` | object? | The last assistant message with tokens: `{ at: T (request start), provider: S?, model: S?, input: N?, output: N?, cache_read: N?, cache_write: N?, total: N, cost: N? (USD), stop: S? }`. | — (new) |
+| `cache` | object? | `null` when no request used the prompt cache. Else the last request with `cache_read + cache_write > 0`: | `Link.obs` (`cache.Obs`) |
+| `cache.at` | T | When that request began (the message's own timestamp). | `Obs.at` |
+| `cache.provider` | S? | | `Obs.provider` |
+| `cache.model` | S? | | `Obs.model` |
+| `cache.ttl_measured` | N? | The newest lifetime that provider's answers measured (`usage.cttl`): 300 or 3600 s; `null` when none did. Same rule as `cache.observe`. | `Obs.ttl` |
+| `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
+| `cache.reset` | S? | `"compaction"` or `"model"` when one happened after that request (`session_compact`, `auto_compaction_end`, a model change seen on `ctx.model`, or `compaction` / `model_change` entries at bind time). | `Obs.reset` |
+| `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N? }` (`percent` 0–100). Refreshed after each assistant message, compaction or model change. | the window's context meter (new for the host) |
+
+### 4.6 Subagents (lib/subagents.luau)
+
+`subagents` lists at most 16 rows: running and starting first, then the most
+recently changed. A finished row stays 600 s; a spawn with no session after
+120 s is dropped.
+
+| Key | Type | Meaning | Replaces |
+| --- | --- | --- | --- |
+| `id` | S? | omp agent registry id (`ctx.agent.id`, e.g. `"0-Explore"`); `null` while `starting`. | — |
+| `name` | S? | The file's base name without `.jsonl` (`OmpFeed`, `Parent.Child`, `Tan-1a2b3c`); the agent definition name while `starting`. | — |
+| `path` | S? | The subagent's session file relative to the session folder (`session_file` without `.jsonl`), e.g. `OmpFeed.jsonl` or `Parent/Parent.Child.jsonl`; its base name when it lies elsewhere; `null` while `starting`. `Subagents.label(path)` gives the card's kind and name unchanged. | `Subagent.path` and the `find` listing |
+| `file` | S? | Absolute path of that file. | — |
+| `agent` | S? | Agent definition (`"task"`, `"explore"`, `"sub"` for `/tan` clones). | — |
+| `invocation` | S? | `"task"` or `"eval"` (from `before_subagent_spawn`); `null` for `/tan` clones. | — |
+| `parent_id` | S? | Registry id of the agent that spawned it. | — |
+| `depth` | N? | `task` nesting depth. | — |
+| `state` | S | `"starting"` (spawn seen, no session yet), `"running"`, `"done"` (its loop ended with no continuation, or its session closed). Map `starting` to the card's `"running"`. | `Subagent.state` (and the `.md`/turn-end test) |
+| `task` | S? | First line of what the `task` call asked of it (line ≤ 120), for a direct (not nested) subagent whose name matches a task item. | `Subagent.task` |
+| `tool` | object? | While not done: its last tool call, `{ name: S, target: S? }`. | `Subagent.tool` (and the 64 KB tail) |
+| `spawned_at`, `started_at`, `ended_at`, `updated_at` | T? | Spawn, session bind, end, last change. | the files' mtimes |
+
+## 5. Mapping to Agent Radar, by consumer
+
+| Agent Radar today | From this file |
+| --- | --- |
+| host `Link.obs = cache.observe(entries)` | `{ at = cache.at, ttl = cache.ttl_measured, provider = cache.provider, model = cache.model, reset = cache.reset }`, or `nil` when `cache` is `null` |
+| host `Link.checked = now` | the read time, while the file is valid (§3.5) |
+| host `Link.version = cache.runtime_version(entries)` | `omp_version` |
+| host `Link.written = cache.written(entries)` | `written_at` |
+| host `Link.changed`, `size`, `mtime`, `xseen`, `xat`, `read`, `level` | not needed: `rev` and `changed_at` |
+| host `Link.facts` (`Contracts.TurnFacts`) | `{ at = read time, turn = turn.last.id, turn_at = turn.last.at, text = turn.last.text, progress = todo.progress, tool = { name = tool.name, target = tool.target }, handoff = turn.handoff, handoffs = turn.handoffs, prompt_from = turn.prompt_from, dialog = dialog }`; keep `reason` from the previous facts while `turn` is unchanged, as `Transcript.parse` does |
+| `Transcript.final_text(pane)` (judge) | `turn.last.final_tail` |
+| `Transcript.final_text(pane)` (open card) | `turn.last.final_tail` when `final_chars <= 6000`; else the transcript (§8) |
+| `Transcript.stop(pane)` | `turn.last.stop` |
+| `Transcript.finished(pane)` | `not turn.working` |
+| `Transcript.blocked(pane)` | `todo.blocked` (or `{}`) |
+| `Transcript.tasks(pane)` | `Progress.from_details({ phases = todo.phases }, true).tasks` when `todo.phases` is a table |
+| `Transcript.tools(pane)` | `tools` (`{ name, target, id, full, failed }` per row) |
+| `Transcript.say(pane)` | `turn.say` |
+| `Transcript.turn_start(pane)` | `turn.started_at` |
+| `Transcript.subagents(pane)` and roster `Subagents.rows(look)` (find + stat + 64 KB tail every second) | `subagents` (`name`/`kind` from `Subagents.label(path)`, `state`, `task`, `tool`) |
+| `cache.fallback` / `NEWEST_SCRIPT` ("cwd" link) | §3.6 |
+| host versions look (`omp --version` per pane, O2) | `omp_version` per session |
+
+## 6. Size guard
+
+The writer keeps the file at or under 61 440 bytes. When the encoded document
+is larger it drops, in this order, until it fits: every `tools[].full`
+(`null`), `turn.last.final_tail` (`null`), `todo.phases` (`null`,
+`phases_omitted = true`), `subagents` beyond the first 8, then `tools` (`[]`)
+and the dialog's options (question cut to 120). A reader treats each dropped
+value as unknown. In practice only a final message of several thousand
+non-ASCII characters comes near the limit.
+
+Schema 1 has no truncation marker for `subagents`, `tools`, `tools[].full`
+or `dialog.options`. Empty arrays therefore do not prove that the writer
+observed no items. The reader uses conservative detail fallback where the
+remaining fields show an omission. It cannot detect every dropped subagent
+row or dialog option from this schema alone. `todo.phases_omitted` and
+`turn.last.final_chars` do provide explicit evidence for their fields.
+No writer field changes accompany the schema-1 consumer.
+
+## 7. Example
+
+```json
+{"schema":1,"writer":"tern-radar-feed","session_id":"01a1a984-1c43-741b","session_file":"/Users/me/.omp/agent/sessions/-@dev-web/2026-11-05T02-22-49-923Z_01a1a984-1c43-741b.jsonl","cwd":"/Users/me/@dev/web","pid":48211,"omp_version":"18.16.0","bound_at":1793840100.12,"heartbeat_s":60,"state":"working","state_since":1793840190.5,"wait":null,"compacting":false,"retrying":false,"run":{"started_at":1793840190.5,"ended_at":null,"will_continue":false},"step":{"index":3,"started_at":1793840201.9,"ended_at":null},"turn":{"started_at":1793840190.4,"working":true,"prompt_from":null,"say":"The rounding happens in totals.ts; checking the tests next.","handoff":null,"handoffs":[],"last":{"id":"a012","at":1793840040.2,"stop":"stop","text":"Done: the export sorts by date.","final_tail":"Done: the export sorts by date.","final_chars":31}},"dialog":null,"tool":{"name":"bash","target":"bun test totals","started_at":1793840202.1,"ended_at":null,"failed":false},"tools":[{"id":"toolu_01","name":"read","target":"src/totals.ts","full":"src/totals.ts","failed":false,"started_at":1793840195.0,"ended_at":1793840195.1},{"id":"toolu_02","name":"bash","target":"bun test totals","full":"bun test totals","failed":false,"started_at":1793840202.1,"ended_at":null}],"todo":{"at":1793840192.0,"progress":{"done":1,"total":3,"phase":"Fix","phase_i":1,"phase_n":1,"current":"Make the totals round half up"},"phases":[{"name":"Fix","tasks":[{"content":"Reproduce the rounding bug","status":"completed"},{"content":"Make the totals round half up","status":"in_progress"},{"content":"Run the totals suite","status":"pending"}]}],"phases_omitted":false,"blocked":[]},"usage":{"at":1793840201.9,"provider":"anthropic","model":"claude-opus-5","input":12,"output":180,"cache_read":61234,"cache_write":904,"total":62330,"cost":0.041,"stop":"toolUse"},"cache":{"at":1793840201.9,"provider":"anthropic","model":"claude-opus-5","ttl_measured":3600,"ttl_requested":3600,"reset":null},"written_at":1793840202.0,"context":{"tokens":62150,"window":200000,"percent":31.075},"subagents":[],"updated_at":1793840202.35,"seq":41,"rev":38,"changed_at":1793840202.35}
+```
+
+## 8. What the file does not provide (the transcript path stays for these)
+
+1. **omp sessions without the extension**: non-TUI modes (print, json, rpc,
+   ACP), `--no-extensions`, omp builds started before the extension was
+   installed (they get it at their next start), and non-omp agents.
+2. **A final message longer than 6 000 code points in full**: the open card's
+   full text (`LIMIT.full_text`, 65 536) needs the transcript then
+   (`turn.last.final_chars > 6000`). The judge needs only `final_tail`.
+3. **BTW side questions** (`/btw`): omp keeps them in
+   `<session>/btw-history/entry-*.json`; the roster keeps reading those files
+   (lib/btw.luau). Extensions get no BTW event.
+4. **Subagents from before the extension bound** (an earlier omp process of
+   the same session) and the result `.md` files of subagents: not listed.
+   Rows cover the subagents this process started.
+5. **Streaming text**: `message_update` is not observed on purpose; `turn.say`
+   comes at each `message_end`. The transcript has no streaming text either.
+6. **Prompt-cache warming refreshes**: omp's cache warmer replays requests
+   that write no message; neither this file nor the transcript counts them, so
+   `cache.at` is the last real request.
+7. **Past sessions** (`lib/past.luau`): the file exists only while the session
+   is live.
+8. **Tool call times of replayed history**: `tools[].started_at` /
+   `ended_at` exist only for calls this process ran.

@@ -25,6 +25,8 @@
 
 local C = require("./contracts")
 local Progress = require("./progress")
+local Subagents = require("./subagents")
+local Feed = require("./feed")
 
 local Transcript = {}
 
@@ -264,12 +266,21 @@ local SHELL_KEYWORDS: { [string]: boolean } = {
 function Transcript.handoff(command: string): number?
 	local found: number? = nil
 	local words: { string } = {}
-	local word: string? = nil
+	-- The word being read, as pieces joined once it ends: joining a string per
+	-- character took quadratic time (80 ms for one 20 KB word).
+	local buf: { string } = {}
+	local in_word = false
+
+	local function add(piece: string)
+		table.insert(buf, piece)
+		in_word = true
+	end
 
 	local function end_word()
-		if word ~= nil then
-			table.insert(words, word)
-			word = nil
+		if in_word then
+			table.insert(words, table.concat(buf))
+			table.clear(buf)
+			in_word = false
 		end
 	end
 
@@ -294,12 +305,12 @@ function Transcript.handoff(command: string): number?
 			local escaped = string.sub(command, i + 1, i + 1)
 			-- A backslash before a newline joins the lines.
 			if escaped ~= "\n" then
-				word = (word or "") .. escaped
+				add(escaped)
 			end
 			i += 2
 		elseif c == "'" then
 			local close = string.find(command, "'", i + 1, true) or (n + 1)
-			word = (word or "") .. string.sub(command, i + 1, close - 1)
+			add(string.sub(command, i + 1, close - 1))
 			i = close + 1
 		elseif c == '"' then
 			local parts: { string } = {}
@@ -315,7 +326,7 @@ function Transcript.handoff(command: string): number?
 					j += 1
 				end
 			end
-			word = (word or "") .. table.concat(parts)
+			add(table.concat(parts))
 			i = j + 1
 		elseif c == " " or c == "\t" or c == "\r" then
 			end_word()
@@ -323,13 +334,16 @@ function Transcript.handoff(command: string): number?
 		elseif c == "\n" or c == ";" or c == "&" or c == "|" or c == "(" or c == ")" or c == "`" then
 			end_command()
 			i += 1
-		elseif c == "#" and word == nil then
+		elseif c == "#" and not in_word then
 			i = (string.find(command, "\n", i, true) or (n + 1))
 		elseif c == "$" and string.sub(command, i + 1, i + 1) == "(" then
 			i += 1
 		else
-			word = (word or "") .. c
-			i += 1
+			-- A run of plain characters at once, up to the next one the shell treats
+			-- specially ("#" and "$" are taken one at a time above).
+			local stop = string.find(command, "[\\'\" \t\r\n;&|()`#$]", i + 1) or (n + 1)
+			add(string.sub(command, i, stop - 1))
+			i = stop
 		end
 	end
 	end_command()
@@ -490,6 +504,10 @@ type Memo = {
 	say: string?, -- omp's newest text of the current turn, while it works
 	subs: { C.Subagent }, -- the `task` subagents of the current turn
 	started: number?, -- epoch s of the current turn's prompt, when its line was read
+	feed: any?, -- the last validated host payload; never evidence after it expires
+	full: boolean?, -- false when final contains only the judge's tail
+	final_id: string?,
+	full_text: string?, -- transcript-only full text, separate from the feed's judge tail
 }
 
 local memos: { [number]: Memo } = {}
@@ -498,10 +516,107 @@ local function fresh(): Memo
 	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true, tools = {}, say = nil, subs = {} }
 end
 
+-- The host validates the payload before adoption. A heartbeat keeps any
+-- transcript-only detail already read for this revision. A changed revision
+-- replaces it; the explicit detail pass may fill only fields the feed omits.
+function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolean?)
+	local old = memos[pane]
+	local previous = if old ~= nil then old.feed else nil
+	local same = previous ~= nil and previous.pid == value.pid and previous.bound_at == value.bound_at and previous.rev == value.rev
+	local detail = if preserve_detail or same then old else nil
+	local memo = fresh()
+	local turn = value.turn
+	local last = turn.last
+	memo.feed = value
+	memo.working = turn.working
+	memo.started = turn.started_at
+	memo.say = turn.say
+	memo.ask = if value.dialog ~= nil then "" else nil
+	memo.stop = if last ~= nil then last.stop else nil
+	memo.final_id = if last ~= nil then last.id else nil
+	memo.final = if last ~= nil then last.final_tail else nil
+	memo.full = last == nil or last.final_chars == 0 or (last.final_chars <= 6000 and last.final_tail ~= nil)
+	if not memo.full and detail ~= nil and detail.full ~= false and detail.final_id == memo.final_id and memo.final_id ~= nil then
+		memo.full_text = detail.full_text or detail.final
+		memo.full = memo.full_text ~= nil
+		if memo.final == nil then
+			memo.final = memo.full_text
+		end
+	end
+	if value.todo ~= nil then
+		memo.blocked = value.todo.blocked
+		if value.todo.phases ~= nil then
+			local progress = Progress.from_details({ phases = value.todo.phases }, true)
+			memo.tasks = if progress ~= nil then progress.tasks else nil
+		elseif value.todo.phases_omitted and detail ~= nil then
+			memo.tasks = detail.tasks
+		end
+	end
+	for _, tool in value.tools do
+		local full = tool.full
+		if full == nil and detail ~= nil and tool.id ~= nil then
+			for _, held in detail.tools do
+				if held.id == tool.id then
+					full = held.full
+					break
+				end
+			end
+		end
+		table.insert(memo.tools, { id = tool.id, name = tool.name, target = tool.target, full = full, failed = tool.failed })
+	end
+	if #memo.tools == 0 and value.tool ~= nil and detail ~= nil then
+		memo.tools = detail.tools
+	end
+	memo.subs = Subagents.feed_rows(value)
+	memos[pane] = memo
+end
+
+-- Size guards have no explicit marker for tools: a missing full argument or
+-- an empty trail with a last tool is conservatively unknown.
+function Transcript.feed_needs_detail(value: any): boolean
+	local last = value.turn.last
+	if last ~= nil and (last.final_chars > 6000 or (last.final_chars > 0 and last.final_tail == nil)) then
+		return true
+	end
+	if value.todo ~= nil and value.todo.phases_omitted then
+		return true
+	end
+	if #value.tools == 0 and value.tool ~= nil then
+		return true
+	end
+	for _, tool in value.tools do
+		if tool.full == nil then
+			return true
+		end
+	end
+	return false
+end
+
+function Transcript.feed(pane: number, now: number): any?
+	local memo = memos[pane]
+	local value = if memo ~= nil then memo.feed else nil
+	return if Feed.fresh(value, now) then value else nil
+end
+
+-- A failed host validation revokes feed authority without losing last-good
+-- detail while the ordinary transcript reader catches up.
+function Transcript.clear_feed(pane: number)
+	local memo = memos[pane]
+	if memo ~= nil then
+		memo.feed = nil
+	end
+end
+
+-- The judge may use the tail. The open card must never call it full text.
+function Transcript.full_final_text(pane: number): string?
+	local memo = memos[pane]
+	return if memo ~= nil and memo.full ~= false then memo.full_text or memo.final else nil
+end
+
 -- The whole to-do list of `pane` (at most Contracts.LIMIT.todo_items of
 -- LIMIT.todo_text), kept in memory by the host half. roster.luau runs in the
--- same VM (host.luau requires it), so the open card reads it here; kv's
--- turns_v2 carries progress without tasks.
+-- same VM (host.luau requires it), so the open card reads it here. The
+-- published turns also carry validated feed payloads for window consumers.
 function Transcript.tasks(pane: number): { C.Task }?
 	local memo = memos[pane]
 	return if memo ~= nil then memo.tasks else nil
@@ -564,9 +679,9 @@ function Transcript.turn_start(pane: number): number?
 	return if memo ~= nil then memo.started else nil
 end
 
--- The `task` subagents `pane`'s current turn started, in order (at most
--- Contracts.LIMIT.subagents); nil when there are none. Their state here is
--- "running"; the roster reads their files for the rest (lib/subagents.luau).
+-- At most Contracts.LIMIT.subagents rows; nil when there are none. A feed
+-- supplies current-process rows and their states. Transcript fallback knows
+-- only the turn's task calls; the roster reads their files for the rest.
 function Transcript.subagents(pane: number): { C.Subagent }?
 	local memo = memos[pane]
 	if memo == nil or #memo.subs == 0 then
@@ -677,6 +792,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.text = prev.text
 		memo = memos[pane] or memo
 	end
+	memo.feed = nil
 	local added: { number } = {}
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
@@ -714,6 +830,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.say = nil
 				memo.subs = {}
 				memo.final = nil
+				memo.full_text = nil
+				memo.final_id = nil
 				memo.stop = nil
 				memo.working = true
 			end
@@ -799,6 +917,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn_at = at
 				local text = text_of(message.content)
 				memo.final = if text ~= "" then Progress.clip(text, C.LIMIT.full_text) else nil
+				memo.full = true
+				memo.full_text = nil
+				memo.final_id = facts.turn
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
 				memo.stop = if type(stop) == "string" then stop else "stop"
 				memo.working = false

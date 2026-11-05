@@ -621,6 +621,7 @@ do
 	local list = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100), mk(3, "working", NOW - 100), mk(4, "idle", NOW - 100), mk(5, "exited", NOW - 100) })
 	local summary = WModel.summary(list)
 	check("the summary has the window's counts", summary.schema == C.SCHEMA and summary.window == "main" and summary.gen == "g1" and summary.at == NOW and summary.needs == 1 and summary.working == 2 and summary.idle == 1)
+	check("the summary names no list revs: the window fills them after the store", summary.lists == nil)
 end
 
 if failures > 0 then

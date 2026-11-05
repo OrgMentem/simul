@@ -1,0 +1,406 @@
+-- Run with: luau tests/feed.test.luau
+-- Synthetic feeds and injected IO only; no filesystem or process access.
+local Feed = require("../lib/feed")
+
+local failures = 0
+local function check(name: string, ok: boolean)
+	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
+end
+
+local NOW = 1000
+local PATH = "/sessions/2026-11-05_alpha.jsonl"
+local OTHER = "/sessions/2026-11-05_beta.jsonl"
+local function sample(path: string?, pid: number?)
+	return {
+		schema = 1, writer = "tern-radar-feed", session_id = if path == OTHER then "beta" else "alpha",
+		session_file = path or PATH, cwd = "/work", pid = pid or 42, omp_version = "18.16.0",
+		bound_at = 900, heartbeat_s = 60, updated_at = NOW, seq = 5, rev = 3, changed_at = 990,
+		state = "working", state_since = 980, compacting = false, retrying = false,
+		wait = { kind = "ask", label = "Which?", since = 981 },
+		run = { started_at = 980, will_continue = false }, step = { index = 2, started_at = 990 },
+		turn = { started_at = 980, working = true, prompt_from = "Peer", say = "Checking",
+			handoff = { to = 7, at = 985 }, handoffs = { 985 },
+			last = { id = "turn-1", at = 970, stop = "stop", text = "Done", final_tail = "Done", final_chars = 4 } },
+		dialog = { question = "Which?", options = { "One", "Two" } },
+		tool = { name = "read", target = "a.luau", started_at = 991, failed = false },
+		tools = { { id = "t1", name = "read", target = "a.luau", full = "read a.luau", failed = false } },
+		todo = { at = 990, progress = { done = 1, total = 2, phase = "Work", phase_i = 1, phase_n = 1, current = "Test" },
+			phases = { { name = "Work", tasks = { { content = "Test", status = "in_progress" } } } },
+			phases_omitted = false, blocked = { "Need input" } },
+		usage = { at = 990, provider = "anthropic", model = "test", input = 10, output = 20,
+			cache_read = 100, cache_write = 0, total = 130, cost = 0.1, stop = "stop" },
+		cache = { at = 990, provider = "anthropic", model = "test", ttl_measured = 300, ttl_requested = 3600, reset = "model" },
+		written_at = 990, context = { tokens = 10000, window = 200000, percent = 5 },
+		subagents = { { id = "sub-1", name = "Worker", path = "Worker.jsonl", file = "/sessions/Worker.jsonl",
+			agent = "task", invocation = "task", parent_id = "main", depth = 1, state = "running", task = "Read",
+			tool = { name = "read", target = "b.luau" }, spawned_at = 980, started_at = 981, updated_at = 990 } },
+	}
+end
+
+check("complete schema validates", Feed.validate(sample(), PATH) ~= nil)
+check("session suffix", Feed.session_id(PATH) == "alpha")
+check("last underscore wins", Feed.session_id("/sessions/time_with_underscores_alpha.jsonl") == "alpha")
+check("invalid suffix rejects", Feed.session_id("/sessions/time_bad id.jsonl") == nil)
+check("missing suffix rejects", Feed.session_id("/sessions/alpha.jsonl") == nil)
+check("different session path rejects", Feed.validate(sample(), OTHER) == nil)
+
+local malformed = {
+	{ "schema", function(v) v.schema = 2 end },
+	{ "writer", function(v) v.writer = "other" end },
+	{ "session id", function(v) v.session_id = "other" end },
+	{ "exact session path", function(v) v.session_file = "/elsewhere/2026-11-05_alpha.jsonl" end },
+	{ "missing session path", function(v) v.session_file = nil end },
+	{ "pid", function(v) v.pid = 1.5 end },
+	{ "nonfinite time", function(v) v.updated_at = math.huge end },
+	{ "NaN time", function(v) v.bound_at = 0 / 0 end },
+	{ "revision", function(v) v.rev = -1 end },
+	{ "heartbeat", function(v) v.heartbeat_s = "60" end },
+	{ "state", function(v) v.state = {} end },
+	{ "state time", function(v) v.state_since = "now" end },
+	{ "flag", function(v) v.retrying = "false" end },
+	{ "wait shape", function(v) v.wait = false end },
+	{ "wait label", function(v) v.wait.label = {} end },
+	{ "wait kind", function(v) v.wait.kind = "mystery" end },
+	{ "run shape", function(v) v.run = "working" end },
+	{ "run flag", function(v) v.run.will_continue = 1 end },
+	{ "step index", function(v) v.step.index = {} end },
+	{ "turn shape", function(v) v.turn = {} end },
+	{ "turn text", function(v) v.turn.say = {} end },
+	{ "handoff destination", function(v) v.turn.handoff.to = "7" end },
+	{ "handoff time", function(v) v.turn.handoffs = { "now" } end },
+	{ "array object", function(v) v.turn.handoffs = { bad = 1 } end },
+	{ "array hole", function(v) v.turn.handoffs = { [1] = 1, [3] = 3 } end },
+	{ "last shape", function(v) v.turn.last = 3 end },
+	{ "last id", function(v) v.turn.last.id = {} end },
+	{ "last stop", function(v) v.turn.last.stop = "toolUse" end },
+	{ "last chars", function(v) v.turn.last.final_chars = "4" end },
+	{ "dialog option", function(v) v.dialog.options = { {} } end },
+	{ "dialog size", function(v) v.dialog.options = table.create(9, "x") end },
+	{ "tool shape", function(v) v.tool = true end },
+	{ "tool failed", function(v) v.tool.failed = "false" end },
+	{ "tools full", function(v) v.tools[1].full = {} end },
+	{ "tools time", function(v) v.tools[1].ended_at = "now" end },
+	{ "todo shape", function(v) v.todo = false end },
+	{ "todo progress", function(v) v.todo.progress = {} end },
+	{ "todo phase index", function(v) v.todo.progress.phase_i = "one" end },
+	{ "todo task shape", function(v) v.todo.phases[1].tasks = { false } end },
+	{ "todo blocker", function(v) v.todo.phases[1].tasks[1].blocker = {} end },
+	{ "todo blocked", function(v) v.todo.blocked = { false } end },
+	{ "usage shape", function(v) v.usage = 1 end },
+	{ "usage tokens", function(v) v.usage.cache_read = "100" end },
+	{ "cache shape", function(v) v.cache = true end },
+	{ "cache ttl", function(v) v.cache.ttl_measured = 500 end },
+	{ "cache reset", function(v) v.cache.reset = {} end },
+	{ "context shape", function(v) v.context = true end },
+	{ "context tokens", function(v) v.context.tokens = "10000" end },
+	{ "context percent", function(v) v.context.percent = 101 end },
+	{ "subagent shape", function(v) v.subagents = { false } end },
+	{ "subagent state", function(v) v.subagents[1].state = "mystery" end },
+	{ "subagent path", function(v) v.subagents[1].path = {} end },
+	{ "subagent tool", function(v) v.subagents[1].tool.target = {} end },
+	{ "subagent time", function(v) v.subagents[1].updated_at = "now" end },
+}
+for _, case in malformed do
+	local value = sample()
+	case[2](value)
+	check("reject malformed " .. case[1], Feed.validate(value, PATH) == nil)
+end
+local nullable = sample()
+nullable.wait, nullable.dialog, nullable.tool, nullable.todo = nil, nil, nil, nil
+nullable.usage, nullable.cache, nullable.context, nullable.turn.last = nil, nil, nil, nil
+nullable.tools, nullable.subagents, nullable.turn.handoffs = {}, {}, {}
+check("optional nested values may be absent", Feed.validate(nullable, PATH) ~= nil)
+
+local function rig(persistence: any?)
+	local state = { values = {}, reads = 0, decodes = 0, calls = {}, callbacks = {}, mode = "ok" }
+	local reader = Feed.new({
+		dir = "/feeds",
+		load_liveness = if persistence then function()
+			persistence.loads += 1
+			if persistence.load_error then error("kv unavailable") end
+			return persistence.record
+		end else nil,
+		save_liveness = if persistence then function(record)
+			persistence.writes += 1
+			if persistence.save_error then error("kv unavailable") end
+			persistence.record = record
+		end else nil,
+		read = function(path, bound)
+			state.reads += 1
+			check("read bound", bound == 65536)
+			if state.mode == "read-error" then error("missing") end
+			if state.mode == "oversize" then return string.rep("x", 65537) end
+			return path
+		end,
+		decode = function(raw)
+			state.decodes += 1
+			if state.mode == "decode-error" then error("bad json") end
+			return state.values[raw]
+		end,
+		run = function(argv, options, callback)
+			table.insert(state.calls, argv)
+			table.insert(state.callbacks, callback)
+			check("ps timeout", options.timeout_ms == 2000)
+			if state.mode == "spawn-error" then error("spawn failed") end
+		end,
+	})
+	state.values["/feeds/alpha.json"] = sample()
+	state.values["/feeds/beta.json"] = sample(OTHER, 43)
+	return reader, state
+end
+
+local reader, io = rig()
+reader:poll({ PATH, OTHER, PATH }, NOW)
+check("batch reads unique paths once", io.reads == 2)
+check("one ps batch", #io.calls == 1)
+check("exact ps argv", table.concat(io.calls[1], " ") == "/bin/ps -p 42,43 -o pid=")
+check("unknown liveness not fresh", reader:read(PATH, NOW) == nil)
+io.callbacks[1]({ status = 0, stdout = " 42\n 43\n", timed_out = false })
+local value, key = reader:read(PATH, NOW)
+check("successful ps permits feed", value ~= nil and key == "42:900:3")
+check("read reuses poll IO", io.reads == 2)
+check("alive query", reader:alive(PATH, NOW) == true)
+reader:poll({ PATH, OTHER }, NOW + 1)
+check("ps cadence below sixty seconds", #io.calls == 1)
+check("heartbeat freshness boundary", not Feed.fresh(sample(), NOW + 60) and Feed.fresh(sample(), NOW + 59.99))
+check("one-second future timestamp tolerates clock flooring", Feed.fresh(sample(), NOW - 1))
+check("farther future timestamp rejects", not Feed.fresh(sample(), NOW - 1.001))
+check("sixty-second payload not fresh", reader:read(PATH, NOW + 60) == nil)
+reader:poll({ PATH, OTHER }, NOW + 60)
+check("ps refresh at sixty seconds", #io.calls == 2)
+check("old alive check expires", reader:alive(PATH, NOW + 60) == nil)
+io.callbacks[2]({ status = 0, stdout = "43\n", timed_out = false })
+check("dead pid rejects", reader:alive(PATH, NOW + 60) == false and reader:read(PATH, NOW + 60) == nil)
+
+local reloaded = sample()
+reloaded.updated_at, reloaded.seq = NOW + 61, 6
+io.values["/feeds/alpha.json"] = reloaded
+reader:poll({ PATH, OTHER }, NOW + 61)
+check("known dead rejects new heartbeat", reader:read(PATH, NOW + 61) == nil)
+check("dead pid does not hot retry", #io.calls == 2)
+
+local freshReader, freshIO = rig()
+freshReader:poll({ PATH }, NOW)
+freshIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+local first = freshReader:read(PATH, NOW)
+for i, mode in { "read-error", "decode-error", "oversize" } do
+	freshIO.mode = mode
+	freshReader:poll({ PATH }, NOW + i)
+	check(mode .. " never returns cached value as fresh", freshReader:read(PATH, NOW + i) == nil)
+end
+freshIO.mode = "ok"
+freshReader:poll({ PATH }, NOW + 4)
+check("last good recovers after failed reads", freshReader:read(PATH, NOW + 4) == first)
+local older = sample()
+older.rev, older.seq = 2, 4
+freshIO.values["/feeds/alpha.json"] = older
+freshReader:poll({ PATH }, NOW + 5)
+check("revision cannot roll back after failed reads", freshReader:read(PATH, NOW + 5) == nil)
+older = sample()
+older.seq = 4
+freshIO.values["/feeds/alpha.json"] = older
+freshReader:poll({ PATH }, NOW + 6)
+check("sequence cannot roll back", freshReader:read(PATH, NOW + 6) == nil)
+older = sample()
+older.updated_at = NOW - 1
+freshIO.values["/feeds/alpha.json"] = older
+freshReader:poll({ PATH }, NOW + 7)
+check("timestamp cannot roll back", freshReader:read(PATH, NOW + 7) == nil)
+local heartbeat = sample()
+heartbeat.updated_at, heartbeat.seq = NOW + 8, 6
+freshIO.values["/feeds/alpha.json"] = heartbeat
+freshReader:poll({ PATH }, NOW + 8)
+local beat, beatKey = freshReader:read(PATH, NOW + 8)
+check("heartbeat keeps content identity", beat == heartbeat and beatKey == key)
+local revision = sample()
+revision.updated_at, revision.seq, revision.rev = NOW + 9, 7, 4
+freshIO.values["/feeds/alpha.json"] = revision
+freshReader:poll({ PATH }, NOW + 9)
+local _, revisionKey = freshReader:read(PATH, NOW + 9)
+check("content revision changes identity", revisionKey == "42:900:4")
+local writer = sample(PATH, 44)
+writer.bound_at, writer.updated_at, writer.seq, writer.rev = NOW + 10, NOW + 10, 1, 1
+freshIO.values["/feeds/alpha.json"] = writer
+freshReader:poll({ PATH }, NOW + 10)
+check("new writer does not inherit old liveness", freshReader:read(PATH, NOW + 10) == nil)
+freshIO.values["/feeds/alpha.json"] = revision
+freshReader:poll({ PATH }, NOW + 11)
+check("old writer cannot return after new bind", freshReader:read(PATH, NOW + 11) == nil)
+freshIO.values["/feeds/alpha.json"] = writer
+freshReader:poll({ PATH }, NOW + 60)
+freshIO.callbacks[2]({ status = 0, stdout = "44", timed_out = false })
+local rebound, reboundKey = freshReader:read(PATH, NOW + 60)
+check("new writer may reset revision", rebound == writer and reboundKey == "44:1010:1")
+
+local restart, restartIO = rig()
+restart:poll({ PATH }, NOW)
+check("reload requires own liveness check", restart:read(PATH, NOW) == nil and #restartIO.calls == 1)
+restartIO.callbacks[1]({ status = 1, stdout = "", stderr = "", timed_out = false })
+check("ps no-process exit marks dead", restart:alive(PATH, NOW) == false)
+
+for _, result in {
+	{ status = -1, stdout = "42", timed_out = true },
+	{ status = 2, stdout = "42", timed_out = false },
+	{ status = 0, stdout = "bad", timed_out = false },
+	{ status = 0, stdout = "99", timed_out = false },
+} do
+	local bad, badIO = rig()
+	bad:poll({ PATH }, NOW)
+	badIO.callbacks[1](result)
+	check("failed ps stays unknown", bad:alive(PATH, NOW) == nil and bad:read(PATH, NOW) == nil)
+	bad:poll({ PATH }, NOW + 1)
+	check("failed ps respects cadence", #badIO.calls == 1)
+end
+local spawn, spawnIO = rig()
+spawnIO.mode = "spawn-error"
+spawn:poll({ PATH }, NOW)
+spawn:poll({ PATH }, NOW + 1)
+check("spawn failures do not hot retry", #spawnIO.calls == 1 and spawn:read(PATH, NOW + 1) == nil)
+
+local relink, relinkIO = rig()
+relink:poll({ PATH }, NOW)
+relink:poll({}, NOW + 1)
+relink:poll({ PATH }, NOW + 2)
+relinkIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+check("detached generation ignores late pid result", relink:alive(PATH, NOW + 2) == nil)
+local switched, switchedIO = rig()
+switched:poll({ PATH }, NOW)
+local changedWriter = sample(PATH, 44)
+changedWriter.bound_at = NOW
+switchedIO.values["/feeds/alpha.json"] = changedWriter
+switched:poll({ PATH }, NOW + 1)
+switchedIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+check("writer generation ignores late pid result", switched:alive(PATH, NOW + 1) == nil)
+local denied, deniedIO = rig()
+denied:poll({ PATH }, NOW)
+deniedIO.callbacks[1]({ status = 1, stdout = "", stderr = "permission denied", timed_out = false })
+check("ps errors do not prove dead", denied:alive(PATH, NOW) == nil)
+local expired, expiredIO = rig()
+expiredIO.values["/feeds/alpha.json"].updated_at = NOW - 121
+expired:poll({ PATH }, NOW)
+check("over-120s files reject without ps", expired:read(PATH, NOW) == nil and #expiredIO.calls == 0)
+local future, futureIO = rig()
+local futureValue = sample()
+futureValue.updated_at, futureValue.seq, futureValue.rev = NOW + 10000, 100, 100
+futureIO.values["/feeds/alpha.json"] = futureValue
+future:poll({ PATH }, NOW)
+check("future file rejects without ps", future:read(PATH, NOW) == nil and #futureIO.calls == 0)
+futureIO.values["/feeds/alpha.json"] = sample()
+future:poll({ PATH }, NOW + 1)
+futureIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+check("future file cannot poison monotonic cache", future:read(PATH, NOW + 1) ~= nil)
+
+local factValue = sample()
+local reason = { kind = "blocked", source = "signal", need = "Input" }
+local facts = Feed.facts(factValue, NOW, { at = NOW - 1, turn = "turn-1", reason = reason })
+check("facts carry validated payload", facts.feed == factValue and facts.at == NOW)
+check("facts map completed turn", facts.turn == "turn-1" and facts.turn_at == 970 and facts.text == "Done")
+check("facts map progress and dialog", facts.progress == factValue.todo.progress and facts.dialog == factValue.dialog)
+check("facts map handoff and prompt", facts.handoff.to == 7 and facts.prompt_from == "Peer")
+check("same turn retains reason", facts.reason == reason)
+check("different turn clears reason", Feed.facts(factValue, NOW, { at = NOW, turn = "old", reason = reason }).reason == nil)
+factValue.turn.last.id = nil
+check("missing final id remains unjudgeable", Feed.facts(factValue, NOW).turn == nil)
+local obs = Feed.obs(factValue)
+check("cache uses measured ttl", obs.ttl == 300 and obs.at == 990 and obs.reset == "model")
+factValue.cache = nil
+check("unknown cache remains absent", Feed.obs(factValue) == nil)
+local context = Feed.context(factValue, NOW)
+check("context maps percent and counts", context.value == 0.05 and context.label == "10000" and context.total == "200000")
+check("stale context is absent", Feed.context(factValue, NOW + 60) == nil)
+check("reported state wins", Feed.state(factValue, "idle", NOW) == "idle")
+check("unknown state uses feed", Feed.state(factValue, "unknown", NOW) == "working")
+factValue.state = "waiting-for-input"
+check("waiting state maps to radar", Feed.state(factValue, nil, NOW) == "waiting_input")
+check("stale state cannot replace unknown", Feed.state(factValue, "unknown", NOW + 60) == "unknown")
+
+local persisted = { loads = 0, writes = 0 }
+local durable, durableIO = rig(persisted)
+check("liveness load is lazy", persisted.loads == 0 and persisted.writes == 0)
+durable:poll({ PATH }, NOW)
+local queued = persisted.record.sessions[PATH]
+check("attempt checkpoint precedes spawn", persisted.writes == 1 and #durableIO.calls == 1
+	and queued.writer == "42:900" and queued.checked == NOW and queued.live == nil)
+local waiting, waitingIO = rig(persisted)
+waiting:poll({ PATH }, NOW + 1)
+check("reload preserves pending cadence", #waitingIO.calls == 0 and waiting:read(PATH, NOW + 1) == nil)
+durableIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+local saved = persisted.record.sessions[PATH]
+check("successful liveness persists", persisted.writes == 2 and saved.live == true and saved.alive_at == NOW)
+local savedFields = 0
+for _ in saved do savedFields += 1 end
+check("checkpoint contains no feed payload", savedFields == 4 and saved.good == nil and saved.candidate == nil)
+table.freeze(saved)
+table.freeze(persisted.record.sessions)
+table.freeze(persisted.record)
+local adopted, adoptedIO = rig(persisted)
+adopted:poll({ PATH }, NOW + 2)
+check("reload adopts matching live identity", #adoptedIO.calls == 0 and adopted:read(PATH, NOW + 2) ~= nil)
+local loadCount, writeCount = persisted.loads, persisted.writes
+adopted:poll({ PATH }, NOW + 3)
+check("ordinary ticks do not reload or checkpoint", persisted.loads == loadCount and persisted.writes == writeCount)
+local restoredWriter, restoredWriterIO = rig(persisted)
+local nextWriter = sample(PATH, 44)
+nextWriter.bound_at, nextWriter.updated_at = NOW + 1, NOW + 1
+restoredWriterIO.values["/feeds/alpha.json"] = nextWriter
+restoredWriter:poll({ PATH }, NOW + 2)
+check("restored new writer keeps cadence but clears live", #restoredWriterIO.calls == 0
+	and restoredWriter:read(PATH, NOW + 2) == nil)
+adoptedIO.values["/feeds/alpha.json"] = sample()
+adoptedIO.values["/feeds/alpha.json"].updated_at = NOW + 60
+adoptedIO.values["/feeds/alpha.json"].seq = 6
+adopted:poll({ PATH }, NOW + 60)
+check("restored cadence expires at sixty seconds", #adoptedIO.calls == 1 and persisted.writes == writeCount + 1)
+check("checkpoint never mutates restored kv tables", saved.live == true and saved.alive_at == NOW)
+
+for _, field in { "load_error", "save_error" } do
+	local brokenStore = { loads = 0, writes = 0, [field] = true }
+	local broken, brokenIO = rig(brokenStore)
+	broken:poll({ PATH }, NOW)
+	broken:poll({ PATH }, NOW + 1)
+	check(field .. " fails closed without spawn", #brokenIO.calls == 0 and broken:read(PATH, NOW + 1) == nil)
+	check(field .. " never loops kv writes", brokenStore.loads == 1 and brokenStore.writes <= 1)
+end
+
+for _, badSaved in {
+	{ writer = {}, checked = NOW, live = true, alive_at = NOW },
+	{ writer = "42:900", checked = "1000", live = true, alive_at = NOW },
+	{ writer = "42:900", checked = NOW + 2, live = true, alive_at = NOW + 2 },
+	{ writer = "42:900", checked = NOW - 60, live = true, alive_at = NOW - 60 },
+	{ writer = "42:900", checked = NOW, live = "true", alive_at = NOW },
+	{ writer = "42:900", checked = NOW, live = true, alive_at = NOW - 1 },
+	{ writer = "42:900", checked = NOW, live = true },
+} do
+	local invalidStore = { loads = 0, writes = 0, record = { schema = 1, sessions = { [PATH] = badSaved } } }
+	local invalid, invalidIO = rig(invalidStore)
+	invalid:poll({ PATH }, NOW)
+	check("invalid checkpoint cannot establish liveness", invalid:read(PATH, NOW) == nil and #invalidIO.calls == 1)
+end
+local tooMany = {}
+for i = 1, 1025 do tooMany["/sessions/time_" .. tostring(i) .. ".jsonl"] = { writer = "42:900", checked = NOW } end
+local bounded, boundedIO = rig({ loads = 0, writes = 0, record = { schema = 1, sessions = tooMany } })
+bounded:poll({ PATH }, NOW)
+check("oversized checkpoint fails closed", #boundedIO.calls == 0 and bounded:read(PATH, NOW) == nil)
+
+local failedResultStore = { loads = 0, writes = 0 }
+local failedResult, failedResultIO = rig(failedResultStore)
+failedResult:poll({ PATH }, NOW)
+failedResultStore.save_error = true
+failedResultIO.callbacks[1]({ status = 0, stdout = "42", timed_out = false })
+check("result checkpoint failure clears live result", failedResult:read(PATH, NOW) == nil)
+failedResultStore.save_error = false
+local failedReload, failedReloadIO = rig(failedResultStore)
+failedReload:poll({ PATH }, NOW + 1)
+check("failed result checkpoint retains attempt cadence", #failedReloadIO.calls == 0
+	and failedReload:read(PATH, NOW + 1) == nil)
+
+local deadStore = { loads = 0, writes = 0, record = { schema = 1, sessions = {
+	[PATH] = { writer = "42:900", checked = NOW, live = false, alive_at = NOW },
+} } }
+local deadReload, deadReloadIO = rig(deadStore)
+deadReload:poll({ PATH }, NOW + 1)
+check("dead checkpoint remains dead across reload", deadReload:alive(PATH, NOW + 1) == false
+	and #deadReloadIO.calls == 0 and deadReload:read(PATH, NOW + 1) == nil)
+
+if failures > 0 then error(tostring(failures) .. " feed test(s) failed") end
+print("feed tests passed")

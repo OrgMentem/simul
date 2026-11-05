@@ -40,7 +40,11 @@ local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
 local U = require("./lib/ui")
-local fixture = require("./prototype/fixture")
+-- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
+-- `enabled`, the only field read outside one.
+local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("AGENT_RADAR_FIXTURE") == "1"
+	then require("./prototype/fixture")
+	else { enabled = false } :: any
 local radar = require("./radar")
 
 -- How often the block looks for news, in milliseconds.
@@ -1203,8 +1207,18 @@ local function write_outbox(roster: Roster): boolean
 	return ok
 end
 
+-- Wakes the roster's home window: Tern hands the action link to the windows
+-- of this pane, whose link route handles the outbox at once (lib/jump.luau);
+-- the window's action loop (every second) is the fallback for a link a paused
+-- hook dropped.
+local function wake_window(roster: Roster)
+	pcall(function()
+		roster.cx:open(C.act_url(roster.pane))
+	end)
+end
+
 -- Writes the outbox; a failed write leaves `out_dirty` set, and the block timer
--- writes the same records again until it works.
+-- writes the same records again until it works (and then wakes the window).
 local function flush_outbox(roster: Roster)
 	roster.out_dirty = not write_outbox(roster)
 end
@@ -1266,6 +1280,7 @@ local function append(roster: Roster, record: C.Action): boolean
 		return false
 	end
 	roster.out_dirty = false
+	wake_window(roster)
 	return true
 end
 
@@ -1300,7 +1315,7 @@ local function local_text(pane: number): string?
 		return fixture.final_text(pane)
 	end
 	if Transcript.finished(pane) then
-		return Transcript.final_text(pane)
+		return Transcript.full_final_text(pane)
 	end
 	return nil
 end
@@ -1671,25 +1686,47 @@ end
 -- working (defined after `do_send`).
 local send_stopped: (roster: Roster) -> ()
 
--- One look at the keys. Returns whether the view must render.
+-- One look at the keys. Returns whether the view must render. The list
+-- (about 22 KB) is stored only when it changes; its window's summary (a few
+-- hundred bytes) names the rev of each roster's list and beats every
+-- TIME.heartbeat_s (`Model.beat`). So the summary is read first, the list only
+-- when the summary does not name the rev in hand (a new rev, another window
+-- half, or a window from before 0.49), and the list's age is the newer of
+-- the two `at`s.
 local function look(roster: Roster): boolean
 	local now = os.time()
 	local due = false
-	local ok, raw = pcall(tern.kv.get, C.list_key(roster.pane))
-	if ok and type(raw) == "table" then
-		local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
-		if roster.list == nil or key ~= roster.list_key then
-			roster.list_key = key
-			local list = Model.read(raw)
-			if list ~= nil then
-				adopt(roster, list, now)
-				send_stopped(roster)
-				due = true
-			end
-		elseif roster.list ~= nil and type(raw.at) == "number" then
-			-- A heartbeat: only the list's age changes.
-			roster.list.at = raw.at
+	local beat: number? = nil
+	local current = false
+	if roster.list ~= nil then
+		local ok_beat, raw_beat = pcall(tern.kv.get, C.win_key(roster.list.window))
+		if ok_beat then
+			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
+	end
+	if not current then
+		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
+		if ok and type(raw) == "table" then
+			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
+			if roster.list == nil or key ~= roster.list_key then
+				roster.list_key = key
+				local list = Model.read(raw)
+				if list ~= nil then
+					adopt(roster, list, now)
+					send_stopped(roster)
+					due = true
+					local ok_beat, raw_beat = pcall(tern.kv.get, C.win_key(list.window))
+					beat = if ok_beat then (Model.beat(list, raw_beat, roster.pane)) else nil
+				end
+			elseif roster.list ~= nil and type(raw.at) == "number" and raw.at > roster.list.at then
+				-- A heartbeat of a window from before 0.49, which beats in the list.
+				roster.list.at = raw.at
+			end
+		end
+	end
+	local list = roster.list
+	if list ~= nil and beat ~= nil and beat > list.at then
+		list.at = beat
 	end
 	if sync_acks(roster, now) then
 		due = true
@@ -1731,6 +1768,9 @@ local function look(roster: Roster): boolean
 	end
 	if roster.out_dirty then
 		flush_outbox(roster)
+		if not roster.out_dirty then
+			wake_window(roster)
+		end
 	end
 	local minute = now // 60
 	if minute ~= roster.minute then
@@ -1845,7 +1885,11 @@ end
 -- stale (Model.revive_next), the block reloads Agent Radar with the Tern CLI
 -- the host half publishes (kv `cli`), says so in a toast and writes kv
 -- `revive_v1`, so a stale spell gets only a few reloads, further and further
--- apart, and a window half that cannot load is not reloaded in a loop.
+-- apart, and a window half that cannot load is not reloaded in a loop. A
+-- reload restarts every plugin and, on a busy Mac, trips the next loads too
+-- (2026-11-05: each revive was followed by 3 failed loads), so none runs
+-- while the home window's hooks are paused (its pause key, `C.pause_key`):
+-- a paused hook stops the list by design and resumes on its own.
 local revive_watched: { [number]: number } = {} -- roster pane -> os.time() its list was first seen stale
 local revive_beat = os.time() -- the last tick's time: a longer gap (a sleep) restarts the watch
 local REVIVE_BEAT_S = 5
@@ -1893,6 +1937,15 @@ local function watch_windows()
 			end
 			record = Model.revive_next(list, revive_watched[pane], last, now)
 			if record ~= nil then
+				-- The pause key is read only when a reload is otherwise due.
+				local ok_pause, raw_pause = pcall(tern.kv.get, C.pause_key(list.window))
+				local hold = Model.revive_hold(if ok_pause then Model.read_pause(raw_pause) else nil)
+				record = Model.revive_next(list, revive_watched[pane], last, now, hold)
+				if record == nil then
+					warn_once("revive-hold", "the list is stale while the window's hooks are paused; no reload until", hold)
+				end
+			end
+			if record ~= nil then
 				due = roster
 			end
 		end
@@ -1917,26 +1970,46 @@ local btw_cached = 0
 -- The open card's subagents (lib/subagents.luau): every agent its agent
 -- started, from the session folder (`task` and eval subagents, their own
 -- subagents and `/tan` background agents), listed by one `stat` process per
--- look; the tail of one running agent's file per look gives its last tool
--- call and whether its turn ended. Returns whether the rows changed.
+-- look while the card's agent works, else every SUB_LIST_IDLE_MS (an agent at
+-- rest starts no subagent; a background one still shows its change then); the
+-- tail of one running agent's file per look gives its last tool call and
+-- whether its turn ended, and is read again only when the listing shows the
+-- file changed since (an mtime in whole seconds: a tail taken within a second
+-- of the change may have missed its end, so that one is read again). Returns
+-- whether the rows changed.
 local SUB_TAIL_BYTES = 65536
+local SUB_LIST_IDLE_MS = 5000
 local sub_tools: { [string]: C.Tool } = {}
 local sub_ended: { [string]: boolean } = {}
 local sub_files: { dir: string, files: { [string]: number } }? = nil
 local sub_listing, sub_reading = false, false
 local sub_turn = 0
+-- The folder last listed and when (`tern.now()`); per file, its mtime at its
+-- last tail and when (`os.time()`) that tail began.
+local sub_look: { dir: string, at: number, tailed: { [string]: { mtime: number, at: number } } } = { dir = "", at = -math.huge, tailed = {} }
 local function look_subs(roster: Roster): boolean
 	local pane = C.open_pane(roster.ui)
 	local agent = if pane ~= nil then find_agent(roster.list, pane) else nil
 	local dir = if pane ~= nil then Transcript.sub_dir(Transcript.session(pane)) else nil
 	local before = tern.json.encode(roster.subs or {})
+	local feed = if pane ~= nil then Transcript.feed(pane, os.time()) else nil
+	if feed ~= nil and pane ~= nil and agent ~= nil and (dir == nil or not Subagents.feed_history(feed)) then
+		local rows = Transcript.subagents(pane) or {}
+		roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
+		return tern.json.encode(roster.subs or {}) ~= before
+	end
 	if pane == nil or agent == nil or dir == nil then
 		roster.subs = nil
 		return before ~= "[]" and before ~= "{}"
 	end
 	local here = dir :: string
-	if not sub_listing then
+	local ms = tern.now()
+	if sub_look.dir ~= here then
+		sub_look.tailed = {}
+	end
+	if not sub_listing and (agent.state == "working" or sub_look.dir ~= here or ms - sub_look.at >= SUB_LIST_IDLE_MS) then
 		sub_listing = true
+		sub_look.dir, sub_look.at = here, ms
 		local now = os.time()
 		local since = Subagents.since(Transcript.turn_start(pane), agent.state == "working", now)
 		local started = pcall(tern.process.run, Subagents.argv(here, since, now), { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
@@ -1972,21 +2045,39 @@ local function look_subs(roster: Roster): boolean
 		ended = ended,
 		tools = tools,
 	})
+	local fed: { [string]: boolean } = {}
+	if feed ~= nil then
+		for _, sub in feed.subagents do
+			if sub.path ~= nil then
+				fed[sub.path] = true
+			end
+		end
+		rows = Subagents.merge_feed(feed, rows, listed)
+	end
 	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
-	-- One running agent's tail per look, in turn.
-	local running: { string } = {}
+	-- One running agent's tail per look, in turn, among those whose file
+	-- changed since their last tail.
+	local running: { { path: string, mtime: number } } = {}
 	for _, row in rows do
-		if row.state == "running" and row.path ~= nil then
-			table.insert(running, here .. "/" .. row.path)
+		local mtime = if row.path ~= nil then listed[row.path] else nil
+		if row.state == "running" and row.path ~= nil and mtime ~= nil and not fed[row.path] then
+			local full = here .. "/" .. row.path
+			local last = sub_look.tailed[full]
+			if last == nil or last.mtime ~= mtime or last.at <= mtime + 1 then
+				table.insert(running, { path = full, mtime = mtime })
+			end
 		end
 	end
 	if #running > 0 and not sub_reading then
 		sub_turn += 1
-		local path = running[(sub_turn - 1) % #running + 1]
+		local pick = running[(sub_turn - 1) % #running + 1]
+		local path = pick.path
 		sub_reading = true
+		sub_look.tailed[path] = { mtime = pick.mtime, at = os.time() }
 		local started = pcall(tern.process.run, { "/usr/bin/tail", "-c", tostring(SUB_TAIL_BYTES), path }, { timeout_ms = 2000 }, function(result: ProcessResult, _cx: any)
 			sub_reading = false
 			if result.status ~= 0 then
+				sub_look.tailed[path] = nil
 				return
 			end
 			local entries: { any } = {}
@@ -2006,6 +2097,7 @@ local function look_subs(roster: Roster): boolean
 		end)
 		if not started then
 			sub_reading = false
+			sub_look.tailed[path] = nil
 		end
 	end
 	return tern.json.encode(roster.subs or {}) ~= before

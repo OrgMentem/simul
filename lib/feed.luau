@@ -1,0 +1,375 @@
+--!strict
+-- Schema 1 of omp/FEED.md. No runtime work occurs until an injected reader polls.
+local C = require("./contracts")
+local Feed = {}
+
+export type Value = { [string]: any }
+export type IO = {
+	read: (string, number) -> string,
+	decode: (string) -> any,
+	run: ({ string }, { timeout_ms: number }, (any) -> ()) -> (),
+	dir: string,
+	load_liveness: (() -> any)?,
+	save_liveness: ((any) -> ())?,
+}
+
+type Entry = {
+	good: Value?, key: string?, writer: string?,
+	attempt: number?, candidate: Value?, active: boolean, generation: number,
+	checked: number?, alive_at: number?, live: boolean?,
+}
+
+local function number(value: any): boolean
+	return type(value) == "number" and value == value and value >= 0 and value < math.huge
+end
+
+local function integer(value: any): boolean
+	return number(value) and value % 1 == 0
+end
+
+local function text(value: any): boolean
+	return type(value) == "string"
+end
+
+local function optional(value: any, valid: (any) -> boolean): boolean
+	return value == nil or valid(value)
+end
+
+local function boolean(value: any): boolean
+	return type(value) == "boolean"
+end
+
+local function array(value: any, maximum: number, valid: (any) -> boolean): boolean
+	if type(value) ~= "table" or #value > maximum then return false end
+	local count = 0
+	for key, item in value do
+		if not integer(key) or key < 1 or key > #value or not valid(item) then return false end
+		count += 1
+	end
+	return count == #value
+end
+
+local function tool(value: any): boolean
+	return type(value) == "table" and text(value.name)
+		and optional(value.target, text) and optional(value.id, text) and optional(value.full, text)
+		and boolean(value.failed) and optional(value.started_at, number) and optional(value.ended_at, number)
+end
+
+local function task(value: any): boolean
+	return type(value) == "table" and text(value.content) and text(value.status) and optional(value.blocker, text)
+end
+
+local function phase(value: any): boolean
+	return type(value) == "table" and text(value.name) and array(value.tasks, 100, task)
+end
+
+local function subagent(value: any): boolean
+	if type(value) ~= "table" then return false end
+	if value.state ~= "starting" and value.state ~= "running" and value.state ~= "done" then return false end
+	if not (optional(value.id, text) and optional(value.name, text) and optional(value.path, text)
+		and optional(value.file, text) and optional(value.agent, text) and optional(value.invocation, text)
+		and optional(value.parent_id, text) and optional(value.depth, integer) and optional(value.task, text)
+		and optional(value.spawned_at, number) and optional(value.started_at, number)
+		and optional(value.ended_at, number) and optional(value.updated_at, number)) then return false end
+	local t = value.tool
+	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text))
+end
+
+function Feed.session_id(path: string): string?
+	local id = string.match(path, "_([^_/]+)%.jsonl$")
+	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
+end
+
+-- Reject the entire payload rather than letting malformed nested values reach consumers.
+function Feed.validate(value: any, path: string): Value?
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" then return nil end
+	local id = Feed.session_id(path)
+	if id == nil or value.session_id ~= id or value.session_file ~= path then return nil end
+	if not (integer(value.pid) and value.pid > 0 and number(value.bound_at)
+		and number(value.updated_at) and integer(value.seq) and integer(value.rev)
+		and number(value.heartbeat_s) and value.heartbeat_s > 0
+		and optional(value.changed_at, number) and optional(value.written_at, number)
+		and optional(value.cwd, text) and optional(value.omp_version, text)) then return nil end
+	if value.state ~= "working" and value.state ~= "idle" and value.state ~= "waiting-for-input" then return nil end
+	if not (number(value.state_since) and boolean(value.compacting) and boolean(value.retrying)) then return nil end
+	local wait = value.wait
+	if wait ~= nil and (type(wait) ~= "table" or not text(wait.label) or not number(wait.since)
+		or (wait.kind ~= "ask" and wait.kind ~= "approval" and wait.kind ~= "plan_review")) then return nil end
+	local run, step = value.run, value.step
+	if type(run) ~= "table" or not boolean(run.will_continue)
+		or not optional(run.started_at, number) or not optional(run.ended_at, number) then return nil end
+	if type(step) ~= "table" or not optional(step.index, integer)
+		or not optional(step.started_at, number) or not optional(step.ended_at, number) then return nil end
+	local turn = value.turn
+	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
+		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
+		or not array(turn.handoffs, 60, number) then return nil end
+	local handoff = turn.handoff
+	if handoff ~= nil and (type(handoff) ~= "table" or not integer(handoff.to)
+		or handoff.to < 1 or not number(handoff.at)) then return nil end
+	local last = turn.last
+	if last ~= nil then
+		if type(last) ~= "table" or not optional(last.id, text) or not number(last.at)
+			or not optional(last.text, text) or not optional(last.final_tail, text)
+			or not integer(last.final_chars) then return nil end
+		if last.stop ~= "stop" and last.stop ~= "length" and last.stop ~= "error" and last.stop ~= "aborted" then return nil end
+	end
+	local dialog = value.dialog
+	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
+		or not array(dialog.options, 8, text)) then return nil end
+	if not optional(value.tool, tool) or not array(value.tools, 8, tool) then return nil end
+	local todo = value.todo
+	if todo ~= nil then
+		if type(todo) ~= "table" or not number(todo.at) or not boolean(todo.phases_omitted)
+			or not array(todo.blocked, 8, text) then return nil end
+		local p = todo.progress
+		if type(p) ~= "table" or not integer(p.done) or not integer(p.total)
+			or not optional(p.phase, text) or not optional(p.phase_i, integer)
+			or not optional(p.phase_n, integer) or not optional(p.current, text) then return nil end
+		if todo.phases ~= nil then
+			if not array(todo.phases, 100, phase) then return nil end
+			local tasks = 0
+			for _, item in todo.phases do tasks += #item.tasks end
+			if tasks > 100 then return nil end
+		end
+	end
+	local usage = value.usage
+	if usage ~= nil and (type(usage) ~= "table" or not number(usage.at) or not number(usage.total)
+		or not optional(usage.provider, text) or not optional(usage.model, text)
+		or not optional(usage.input, number) or not optional(usage.output, number)
+		or not optional(usage.cache_read, number) or not optional(usage.cache_write, number)
+		or not optional(usage.cost, number) or not optional(usage.stop, text)) then return nil end
+	local cache = value.cache
+	if cache ~= nil then
+		if type(cache) ~= "table" or not number(cache.at) or not optional(cache.provider, text)
+			or not optional(cache.model, text) then return nil end
+		if cache.ttl_measured ~= nil and cache.ttl_measured ~= 300 and cache.ttl_measured ~= 3600 then return nil end
+		if cache.ttl_requested ~= nil and cache.ttl_requested ~= 300 and cache.ttl_requested ~= 3600
+			and cache.ttl_requested ~= 86400 then return nil end
+		if cache.reset ~= nil and cache.reset ~= "compaction" and cache.reset ~= "model" then return nil end
+	end
+	local context = value.context
+	if context ~= nil and (type(context) ~= "table" or not optional(context.tokens, number)
+		or not optional(context.window, number) or not optional(context.percent, number)
+		or (context.percent ~= nil and context.percent > 100)) then return nil end
+	if not array(value.subagents, 16, subagent) then return nil end
+	return value
+end
+
+function Feed.identity(value: Value): string
+	return tostring(value.pid) .. ":" .. tostring(value.bound_at) .. ":" .. tostring(value.rev)
+end
+
+function Feed.fresh(value: any, now: number): boolean
+	return type(value) == "table" and number(value.updated_at)
+		and value.updated_at <= now + 1 and now - value.updated_at < 60
+end
+
+function Feed.obs(value: Value): any
+	local cache = value.cache
+	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,
+		model = cache.model, reset = cache.reset } else nil
+end
+
+function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFacts
+	local last = value.turn.last
+	local facts: C.TurnFacts = {
+		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
+		text = if last then last.text else nil, progress = if value.todo then value.todo.progress else nil,
+		tool = value.tool, handoff = value.turn.handoff, handoffs = value.turn.handoffs,
+		prompt_from = value.turn.prompt_from, dialog = value.dialog, feed = value,
+	}
+	if previous and facts.turn == previous.turn then facts.reason = previous.reason end
+	return facts
+end
+
+function Feed.context(value: any, now: number): { value: number, label: string?, total: string? }?
+	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
+	local context = value.context
+	if not number(context.percent) then return nil end
+	return { value = math.clamp(context.percent / 100, 0, 1),
+		label = if number(context.tokens) then tostring(context.tokens) else nil,
+		total = if number(context.window) then tostring(context.window) else nil }
+end
+
+function Feed.state(value: any, reported: string?, now: number): string
+	if reported ~= nil and reported ~= "" and reported ~= "unknown" and reported ~= "unreported" then return reported end
+	if Feed.fresh(value, now) then
+		if value.state == "waiting-for-input" then return "waiting_input" end
+		if value.state == "working" or value.state == "idle" then return value.state end
+	end
+	return reported or "unknown"
+end
+
+function Feed.new(io: IO)
+	local entries: { [string]: Entry } = {}
+	local reader = {}
+	local restored, restore_ok = false, true
+	local clock = 0
+
+	local function restore(now: number)
+		if restored then return end
+		restored = true
+		if io.load_liveness == nil and io.save_liveness == nil then return end
+		if io.load_liveness == nil or io.save_liveness == nil then restore_ok = false; return end
+		local ok, record = pcall(io.load_liveness)
+		if not ok then restore_ok = false; return end
+		if record == nil then return end
+		if type(record) ~= "table" or record.schema ~= 1 or type(record.sessions) ~= "table" then
+			restore_ok = false
+			return
+		end
+		local count = 0
+		for _ in record.sessions do
+			count += 1
+			if count > 1024 then restore_ok = false; return end
+		end
+		for path, saved in record.sessions do
+			if type(path) ~= "string" or #path > 4096 or Feed.session_id(path) == nil
+				or type(saved) ~= "table" or type(saved.writer) ~= "string" or #saved.writer > 80
+				or not number(saved.checked) or saved.checked > now + 1 or now - saved.checked >= 60 then continue end
+			local pidText, boundText = string.match(saved.writer, "^(%d+):([%d%.]+)$")
+			local pid, bound = tonumber(pidText), tonumber(boundText)
+			if not integer(pid) or pid == 0 or not number(bound) or bound > saved.checked + 1
+				or saved.writer ~= tostring(pid) .. ":" .. tostring(bound) then continue end
+			if saved.live ~= nil or saved.alive_at ~= nil then
+				if not boolean(saved.live) or saved.alive_at ~= saved.checked then continue end
+			end
+			-- Copy only the checkpoint fields; kv values may be read-only.
+			entries[path] = { writer = saved.writer, checked = saved.checked,
+				live = saved.live, alive_at = saved.alive_at, active = false, generation = 0 }
+		end
+	end
+
+	local function checkpoint(): boolean
+		if io.save_liveness == nil then return true end
+		local sessions, count = {}, 0
+		for path, entry in entries do
+			if entry.checked == nil or clock - entry.checked >= 60 then continue end
+			count += 1
+			if count > 1024 or #path > 4096 then return false end
+			sessions[path] = { writer = entry.writer, checked = entry.checked,
+				live = entry.live, alive_at = entry.alive_at }
+		end
+		local ok = pcall(io.save_liveness, { schema = 1, sessions = sessions })
+		return ok
+	end
+
+	local function load(path: string, now: number): Entry
+		local entry = entries[path]
+		if not entry then
+			entry = { active = false, generation = 0 }
+			entries[path] = entry
+		end
+		if entry.attempt == now then return entry end
+		entry.attempt, entry.candidate = now, nil
+		local id = Feed.session_id(path)
+		if not id then return entry end
+		local ok, raw = pcall(io.read, io.dir .. "/" .. id .. ".json", 65536)
+		if not ok or type(raw) ~= "string" or #raw > 65536 then return entry end
+		local decoded, value = pcall(io.decode, raw)
+		if not decoded then return entry end
+		value = Feed.validate(value, path)
+		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return entry end
+		local old = entry.good
+		if old then
+			if value.bound_at < old.bound_at then return entry end
+			if value.pid == old.pid and value.bound_at == old.bound_at then
+				if value.rev < old.rev or value.seq < old.seq or value.updated_at < old.updated_at then return entry end
+			elseif value.bound_at <= old.bound_at then return entry end
+		end
+		local writer = tostring(value.pid) .. ":" .. tostring(value.bound_at)
+		if old == nil and entry.writer ~= nil and entry.writer ~= writer then
+			local _, boundText = string.match(entry.writer, "^(%d+):([%d%.]+)$")
+			local bound = tonumber(boundText)
+			if bound ~= nil and value.bound_at <= bound then return entry end
+		end
+		if entry.writer ~= writer then
+			entry.writer = writer
+			entry.generation += 1
+			entry.live, entry.alive_at = nil, nil
+		end
+		entry.good, entry.key, entry.candidate = value, Feed.identity(value), value
+		return entry
+	end
+
+	function reader:alive(path: string, now: number): boolean?
+		local entry = entries[path]
+		if not entry or not entry.active or entry.alive_at == nil or now - entry.alive_at >= 60 then return nil end
+		return entry.live
+	end
+
+	function reader:read(path: string, now: number): (Value?, string?)
+		local entry = load(path, now)
+		if entry.candidate and Feed.fresh(entry.candidate, now) and self:alive(path, now) == true then
+			return entry.candidate, entry.key
+		end
+		return nil, nil
+	end
+
+	function reader:poll(paths: { string }, now: number)
+		clock = now
+		restore(now)
+		local present: { [string]: boolean } = {}
+		local pending: { { entry: Entry, generation: number, pid: number } } = {}
+		local pids, seen = {}, {}
+		for _, path in paths do
+			if present[path] then continue end
+			present[path] = true
+			local entry = load(path, now)
+			entry.active = true
+			if not restore_ok or not entry.candidate or (entry.checked ~= nil and now - entry.checked < 60) then continue end
+			entry.checked = now
+			entry.live, entry.alive_at = nil, nil
+			local pid = entry.candidate.pid
+			table.insert(pending, { entry = entry, generation = entry.generation, pid = pid })
+			if not seen[pid] then
+				seen[pid] = true
+				table.insert(pids, tostring(pid))
+			end
+		end
+		for path, entry in entries do
+			if entry.active and not present[path] then
+				entry.active = false
+				entry.generation += 1
+				entry.live, entry.alive_at = nil, nil
+			end
+		end
+		if #pids == 0 then return end
+		-- Persist the attempt before spawning, including attempts that later fail.
+		if not checkpoint() then return end
+		pcall(io.run, { "/bin/ps", "-p", table.concat(pids, ","), "-o", "pid=" }, { timeout_ms = 2000 }, function(result)
+			-- ps exits 1 when no requested process exists. Other failures prove nothing.
+			if type(result) ~= "table" or result.timed_out == true or type(result.stdout) ~= "string"
+				or (result.status ~= 0 and result.status ~= 1) then return end
+			local live: { [number]: boolean } = {}
+			for token in string.gmatch(result.stdout, "%S+") do
+				local pid = tonumber(token)
+				if not pid or not integer(pid) or not seen[pid] then return end
+				live[pid] = true
+			end
+			if result.status == 1 and (next(live) ~= nil or result.stderr ~= "") then return end
+			local changed = false
+			for _, item in pending do
+				local entry = item.entry
+				if entry.active and entry.generation == item.generation and entry.checked == now
+					and (entry.live ~= (live[item.pid] == true) or entry.alive_at ~= now) then
+					entry.live, entry.alive_at = live[item.pid] == true, now
+					changed = true
+				end
+			end
+			if changed and not checkpoint() then
+				for _, item in pending do
+					local entry = item.entry
+					if entry.generation == item.generation and entry.checked == now then
+						entry.live, entry.alive_at = nil, nil
+					end
+				end
+			end
+		end)
+	end
+
+	return reader
+end
+
+return Feed

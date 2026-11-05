@@ -411,9 +411,24 @@ function Model.read(raw: any): C.List?
 	}
 end
 
--- Whether a list is too old to act on (Contracts.TIME.list_stale_s).
+-- Whether a list is too old to act on (Contracts.TIME.list_stale_s). A
+-- roster moves `list.at` up to its window's beat first (`Model.beat`).
 function Model.stale(list: C.List?, now: number): boolean
 	return list == nil or now - list.at > C.TIME.list_stale_s
+end
+
+-- The beat of a list from its window's summary (Contracts.Summary, `win_key`):
+-- when that summary was stored, if the window half that built `list` (the
+-- same gen) stored it, and whether the summary names `list`'s rev for roster
+-- `pane` (then the list key holds nothing newer, and needs no read). Nil and
+-- false for any other value.
+function Model.beat(list: C.List?, raw: any, pane: number): (number?, boolean)
+	if list == nil or type(raw) ~= "table" or raw.schema ~= C.SCHEMA or raw.gen ~= list.gen or type(raw.at) ~= "number" then
+		return nil, false
+	end
+	local lists = raw.lists
+	local rev = if type(lists) == "table" then lists[tostring(pane)] else nil
+	return raw.at, type(rev) == "number" and rev == list.rev
 end
 
 -- The last revive from kv (Contracts.REVIVE_KEY), or nil.
@@ -425,22 +440,50 @@ function Model.read_revive(raw: any): C.Revive?
 	return { at = raw.at, list_at = raw.list_at, tries = tries }
 end
 
+-- A window's paused hooks from kv (Contracts.pause_key), or nil.
+function Model.read_pause(raw: any): C.Pause?
+	if type(raw) ~= "table" or raw.schema ~= C.SCHEMA or type(raw.hook) ~= "string" or type(raw.paused_until) ~= "number" or type(raw.at) ~= "number" then
+		return nil
+	end
+	return { gen = if type(raw.gen) == "string" then raw.gen else "", hook = raw.hook, paused_until = raw.paused_until, at = raw.at }
+end
+
+-- Until when (`os.time()`) the home window's pauses hold off a reload: a
+-- paused hook leaves the list stale by design (5 s, doubling up to 5 min) and
+-- its polls come back on their own, so no reload runs while it lasts and
+-- TIME.pause_grace_s after. A `load` pause (a load that ran past its budget)
+-- holds TIME.revive_gap_s from when it was stored: a reload right after one
+-- trips the next load too. 0: nothing holds.
+function Model.revive_hold(pause: C.Pause?): number
+	if pause == nil then
+		return 0
+	end
+	if pause.hook == "load" then
+		return math.max(pause.paused_until, pause.at + C.TIME.revive_gap_s)
+	end
+	return pause.paused_until + C.TIME.pause_grace_s
+end
+
 -- The reload of Agent Radar the roster makes now because the window half that
 -- writes `list` stopped, or nil: Tern drops a window half whose load runs past
 -- its budget (500 ms of wall time on a busy Mac) and loads it again only at
 -- the next reload (2026-11-02, 10:22 to 10:24 in the user's Tern: no list, no
 -- sends, no bar). `watched`: when this host run first saw the list stale, if
 -- it has seen it stale on every tick since (nil: fresh, or a gap such as a
--- sleep). `last`: the last reload. A reload made after the list was written
--- belongs to the same stale spell: the spell gets LIMIT.revive_tries reloads,
--- each after four times the wait of the one before (TIME.revive_gap_s first),
--- so a window half that cannot load is not reloaded in a loop. A new spell
--- waits TIME.revive_gap_s after the last reload.
-function Model.revive_next(list: C.List?, watched: number?, last: C.Revive?, now: number): C.Revive?
+-- sleep). `last`: the last reload. `hold`: no reload before this time
+-- (`Model.revive_hold`). A reload made after the list was written belongs to
+-- the same stale spell: the spell gets LIMIT.revive_tries reloads, each after
+-- four times the wait of the one before (TIME.revive_gap_s first), so a window
+-- half that cannot load is not reloaded in a loop. A new spell waits
+-- TIME.revive_gap_s after the last reload.
+function Model.revive_next(list: C.List?, watched: number?, last: C.Revive?, now: number, hold: number?): C.Revive?
 	if list == nil or watched == nil then
 		return nil
 	end
 	if now - list.at < C.TIME.revive_after_s or now - watched < C.TIME.revive_watch_s then
+		return nil
+	end
+	if hold ~= nil and now < hold then
 		return nil
 	end
 	if last == nil then

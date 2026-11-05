@@ -8,8 +8,9 @@
 --
 -- The host half looks (host.luau, "Past sessions"): one `sh` (Past.SCRIPT)
 -- lists each folder newest first, skips the files the panes write (given on
--- stdin), and prints the head of the first LIMIT.past others. This module turns
--- that into sessions and keeps them for the roster, which shares the host VM.
+-- stdin), stats the first LIMIT.past others with one `stat` per folder and
+-- prints the head of each. This module turns that into sessions and keeps
+-- them for the roster, which shares the host VM.
 -- It also keeps what the rosters ask for:
 --   want   the project directories each roster shows (the host looks only at those)
 --   claim  a session being resumed: off its card's last line until a look that
@@ -28,29 +29,30 @@ local C = require("./contracts")
 
 local Past = {}
 
--- The host's last look in tern.kv (one writer: the host half), so a reload
--- shows the last lines at once instead of blank ones until it looks again.
-Past.KEY = "past"
+-- The host's last file-backed look (one writer), carried across reloads.
+Past.KEY = C.PAST_KEY
 
--- Arguments: how many sessions to print per folder, how many bytes of each, then
--- the folders. Stdin: the base names of the session files the panes write, one
--- per line (omp names a file `<start time>_<session id>.jsonl`, so a name is
--- unique). Prints, per folder, "@@@ dir <folder>", then per past session
--- "@@@ file <mtime> <path>", that many bytes of the file's start and a newline.
--- A JSON line never starts with "@@@ ", so the markers cannot be forged by a
--- session's text. Files in subfolders (subagents) are not sessions of the folder.
+-- Arguments: how many sessions to print per folder, how many bytes of each,
+-- the operating system as `tern.runtime.os` names it (it picks `stat`'s
+-- flags), then the folders. Stdin: the base names of the session files the
+-- panes write, one per line (omp names a file `<start time>_<session id>.jsonl`,
+-- so a name is unique). Prints, per folder, "@@@ dir <folder>", then per past
+-- session "@@@ file <mtime> <path>", that many bytes of the file's start and a
+-- newline. A JSON line never starts with "@@@ ", so the markers cannot be
+-- forged by a session's text. Files in subfolders (subagents) are not sessions
+-- of the folder. One `stat` per folder names the times of all its chosen files.
 Past.SCRIPT = [==[
 PATH=/usr/bin:/bin
 set -f
-keep=$1; bytes=$2; shift 2
+keep=$1; bytes=$2; os=$3; shift 3
 nl='
 '
 live=$nl$(cat)$nl
-os=$(uname)
 for d in "$@"; do
   printf '@@@ dir %s\n' "$d"
   names=$(ls -t -- "$d" 2>/dev/null) || continue
   n=0
+  files=
   IFS=$nl
   for name in $names; do
     case $name in
@@ -62,21 +64,28 @@ for d in "$@"; do
     esac
     f=$d/$name
     [ -f "$f" ] || continue
-    if [ "$os" = Darwin ]; then m=$(stat -f %m -- "$f" 2>/dev/null); else m=$(stat -c %Y -- "$f" 2>/dev/null); fi
-    [ -n "$m" ] || continue
-    printf '@@@ file %s %s\n' "$m" "$f"
-    head -c "$bytes" -- "$f" 2>/dev/null
-    printf '\n'
+    files=$files$f$nl
     n=$((n + 1))
     [ "$n" -lt "$keep" ] || break
   done
+  if [ -n "$files" ]; then
+    if [ "$os" = macos ]; then st=$(stat -f '%m %N' -- $files 2>/dev/null); else st=$(stat -c '%Y %n' -- $files 2>/dev/null); fi
+    for line in $st; do
+      m=${line%% *}; f=${line#* }
+      case $m in '' | *[!0-9]*) continue ;; esac
+      printf '@@@ file %s %s\n' "$m" "$f"
+      head -c "$bytes" -- "$f" 2>/dev/null
+      printf '\n'
+    done
+  fi
   unset IFS
 done
 ]==]
 
--- The script's command line for `folders`.
-function Past.argv(folders: { string }): { string }
-	local args: { string } = { "/bin/sh", "-c", Past.SCRIPT, "sh", tostring(C.LIMIT.past), tostring(C.LIMIT.past_head) }
+-- The script's command line for `folders` on operating system `os`
+-- (`tern.runtime.os`).
+function Past.argv(folders: { string }, os: string): { string }
+	local args: { string } = { "/bin/sh", "-c", Past.SCRIPT, "sh", tostring(C.LIMIT.past), tostring(C.LIMIT.past_head), os }
 	for _, folder in folders do
 		table.insert(args, folder)
 	end
@@ -202,7 +211,7 @@ function Past.parse(out: string, decode: (string) -> any): { [string]: { C.PastS
 	return result
 end
 
--- What tern.kv holds -----------------------------------------------------------
+-- The file-backed value --------------------------------------------------------
 
 local function session_of(raw: any): C.PastSession?
 	if type(raw) ~= "table" or type(raw.file) ~= "string" or type(raw.title) ~= "string" or type(raw.at) ~= "number" then
@@ -291,6 +300,11 @@ end
 -- Grows on every change of the sessions or the claims: the roster renders again.
 function Past.rev(): number
 	return revision
+end
+
+-- Compare before persistence, so a failed store does not commit the signature.
+function Past.same(by_dir: { [string]: { C.PastSession } }): boolean
+	return signature(by_dir) == store_sig
 end
 
 -- Replaces the sessions by directory. Returns whether they changed.

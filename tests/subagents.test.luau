@@ -74,6 +74,39 @@ check("since: a working agent's turn, else RECENT_S", Subagents.since(100, true,
 local under = Subagents.parse_stat("1000 /s/x/A.jsonl\n1001 /s/x/A/A.B.jsonl\n", "/s/x")
 check("parse_stat: find's paths become relative to the folder", under["A.jsonl"] == 1000 and under["A/A.B.jsonl"] == 1001)
 
+do
+	local feed = {
+		bound_at = 900,
+		turn = { started_at = 1000 },
+		subagents = {
+			{ name = "Starting", state = "starting", task = "Inspect" },
+			{ path = "FixTotals/FixTotals.Scout.jsonl", state = "running", tool = { name = "read", target = "a.ts" } },
+			{ path = "Tan-abcdef.jsonl", state = "done", tool = { name = "bash" } },
+		},
+	}
+	local fed = Subagents.feed_rows(feed)
+	check("feed rows: starting maps to running without a file", fed[1].name == "Starting" and fed[1].state == "running" and fed[1].path == nil and fed[1].task == "Inspect")
+	check("feed rows: nested and tan labels match directory rows", fed[2].kind == "nested" and fed[2].name == "FixTotals › Scout" and fed[2].tool.name == "read" and fed[3].name == "tan cdef" and fed[3].tool == nil)
+	check("feed history: a current-process turn needs no directory scan", not Subagents.feed_history(feed))
+	feed.turn.started_at = 800
+	check("feed history: pre-bind turn retains historical discovery", Subagents.feed_history(feed))
+	local merged = Subagents.merge_feed(feed, {
+		{ name = "Wrong", path = "FixTotals/FixTotals.Scout.jsonl", state = "done" },
+		{ name = "Older", path = "Older.jsonl", state = "running" },
+	}, { ["FixTotals/FixTotals.Scout.jsonl"] = 1000, ["Older.jsonl"] = 850 })
+	check("feed history: live rows win and older rows survive", #merged == 4 and merged[2].state == "running" and merged[4].name == "Older")
+	feed.turn.started_at = 1000
+	for i = 4, 8 do
+		table.insert(feed.subagents, { name = "A" .. i, state = "starting" })
+	end
+	check("feed history: size-guard boundary retains discovery", Subagents.feed_history(feed))
+	for i = 9, C.LIMIT.subagents do
+		table.insert(feed.subagents, { name = "A" .. i, state = "starting" })
+	end
+	local capped = Subagents.merge_feed(feed, { { name = "Older", path = "Older.jsonl", state = "running" } }, { ["Older.jsonl"] = 850 })
+	check("feed history: merged rows keep the card limit", #capped == C.LIMIT.subagents)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

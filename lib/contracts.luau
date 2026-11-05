@@ -10,8 +10,9 @@
 -- kv rules: `tern.kv` has only `get` and `set`, so every key below has ONE
 -- writer and is named after an id both sides already know (a roster pane, a
 -- window key). Every value carries `schema`; a reader ignores any other value.
--- The 0.13 keys (`roster`, `roster_action`, `roster_handled`) stay untouched for
--- a reload or a rollback; the new code never reads or writes them.
+-- The 0.13 keys (`roster`, `roster_action`, `roster_handled`) have no reader
+-- and no writer; `tools/kv-sweep.sh` removes them, and leaked `roster_v2:<pane>`
+-- lists of closed rosters, from a kv.json offline.
 
 local Contracts = {}
 
@@ -78,6 +79,20 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 
+-- Small liveness memo only; one writer: the host feed reader.
+Contracts.FEED_PIDS_KEY = "feed_pids_v1"
+
+-- Large values live in lib/store's A/B files. These names identify values;
+-- only the separate pointer key is written to kv after migration.
+Contracts.PAST_KEY = "past"
+Contracts.VERSIONS_KEY = "versions"
+Contracts.MERGED_KEY = "merged_rosters_v1"
+Contracts.STORE_SCHEMA = 1
+export type StorePointer = { file: string, rev: number }
+function Contracts.store_key(value_key: string): string
+	return "store_v1:" .. value_key
+end
+
 -- omp's resume notice: when omp resumes a session whose process exited, it
 -- writes an empty `aborted` assistant message with this `errorMessage` (a
 -- constant in omp), and Tern shows it as the agent's last message and in its
@@ -96,6 +111,17 @@ Contracts.BLOCKS_KEY = "roster_blocks"
 -- Writer: the block (host VM).
 Contracts.REVIVE_KEY = "revive_v1"
 export type Revive = { at: number, list_at: number, tries: number }
+
+-- A window half's paused hooks, as Tern's `budget` events told it (a block
+-- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
+-- of the longest pause and when (`os.time()`) that pause ends. The roster
+-- reloads no plugin while its home window's hooks are paused
+-- (`Model.revive_hold`). Written on a pause that ends later than the one
+-- stored, never on a resume. Writer: that window.
+function Contracts.pause_key(window_key: string?): string
+	return "roster_pause_v1:" .. Contracts.window_name(window_key)
+end
+export type Pause = { gen: string, hook: string, paused_until: number, at: number }
 
 -- The jump link -----------------------------------------------------------------
 
@@ -120,6 +146,20 @@ function Contracts.parse_jump(url: string): (number?, number?)
 	end
 	local session = string.match(url, "&session=(%d+)")
 	return tonumber(pane), if session ~= nil then tonumber(session) else nil
+end
+
+-- The roster's wake-up after it stored a new outbox record: Tern hands this
+-- link to the windows of the roster's pane (its home window), whose link route
+-- handles the outbox at once (lib/jump.luau). The window's action loop still
+-- looks every second, for a link a paused hook dropped.
+function Contracts.act_url(roster_pane: number): string
+	return "agent-radar:act?roster=" .. tostring(roster_pane)
+end
+
+-- The roster pane an action link names; nil for any other URL.
+function Contracts.parse_act(url: string): number?
+	local pane = string.match(url, "^agent%-radar:act%?roster=(%d+)$")
+	return if pane ~= nil then tonumber(pane) else nil
 end
 
 -- Limits ---------------------------------------------------------------------
@@ -147,12 +187,13 @@ Contracts.LIMIT = {
 	answers = 8, -- a dialog review's rows
 	answer = 200, -- one review row's answer, or a question's name
 	full_text = 65536, -- the open card's whole message
-	list_bytes = 49152, -- one roster list, encoded
+	list_bytes = 4194304, -- bounded file-backed roster list
 	out_records = 20,
 	out_bytes = 8192,
 	ack_records = 40,
 	ack_bytes = 32768, -- plus one full text while it waits to be consumed
-	turns_bytes = 24576,
+	turns_bytes = 4194304, -- includes bounded schema-1 feed payloads
+	store_bytes = 8388608, -- envelope cap, also for the merged window lists
 	judge_text = 6000, -- the end of the final message the judge sees
 	judge_sentences = 60,
 	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
@@ -176,8 +217,11 @@ Contracts.LIMIT = {
 -- Times ----------------------------------------------------------------------
 
 Contracts.TIME = {
-	heartbeat_s = 5, -- the list and the summary are rewritten at least this often
-	list_stale_s = 15, -- an older list shows `not updating` and turns actions off
+	-- The list (`list_key`) is stored only when it changes (its rev grows);
+	-- the window's summary (`win_key`) carries the beat, and a reader takes the
+	-- newer `at` of the two (`Model.beat`).
+	heartbeat_s = 10, -- the summary is rewritten at least this often
+	list_stale_s = 30, -- a list with no newer beat shows `not updating` and turns actions off
 	summary_stale_s = 60, -- an older summary drops out of the other-window note
 	write_min_ms = 1000, -- at most one list write per second
 	action_expiry_s = 600,
@@ -186,13 +230,13 @@ Contracts.TIME = {
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	receipt_last = 12, -- transcript messages read per receipt check
 	loop_stall_s = 300, -- both members idle with no handoff: `loop stopped`
-	judge_path_s = 5, -- each judge path (omp, then direct)
+	judge_path_s = 5, -- the keychain path; the omp fallback gets 7 s (tools/judge.sh)
 	judge_total_s = 15, -- the host's call to tools/judge.sh
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
 	progress_process_s = 2,
-	past_s = 60, -- the past sessions are looked at again at least this often
+	past_s = 600, -- the past sessions are looked at again at least this often (and on each change trigger)
 	past_claim_s = 60, -- a session being resumed stays off its card's last line this long, unless a look sees it run first
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
 	start_wait_s = 30, -- a new agent the window started but the list does not show by then loses its `starting` line
@@ -200,9 +244,14 @@ Contracts.TIME = {
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
-	revive_after_s = 30, -- a list this old, from a window that stopped writing it
+	-- A reload on a busy Mac makes the next load trip too, and every reload
+	-- restarts every plugin (the user's log, 2026-11-05: 12 of 12 reloads came
+	-- from revives, each followed by 3 failed loads), so the first waits past
+	-- the relay's 120 s takeover (radar.TAKEOVER_MS) and the next ones wait long.
+	revive_after_s = 150, -- a list this old, from a window that stopped writing it
 	revive_watch_s = 10, -- and seen stale this long, without a gap, by this host run
-	revive_gap_s = 120, -- between two reloads of the plugin; four times as long for each further one in a stale spell
+	revive_gap_s = 600, -- between two reloads of the plugin (a reload that did not bring the list back most likely failed its load); four times as long for each further one in a stale spell
+	pause_grace_s = 30, -- after a paused hook of the home window resumes, no reload for this long (Model.revive_hold)
 }
 
 -- Thresholds -----------------------------------------------------------------
@@ -425,7 +474,9 @@ export type Background = {
 }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token
--- the export lease stores); `rev` grows on each semantic change; `at` beats.
+-- the export lease stores); `rev` grows on each semantic change; `at` is when
+-- it was built, and the list is stored only on a change: the beat is in the
+-- window's summary.
 export type List = {
 	schema: number,
 	window: string,
@@ -438,7 +489,20 @@ export type List = {
 	background: { Background }?, -- nil in a list from before 0.36.0
 }
 
-export type Summary = { schema: number, window: string, gen: string, at: number, needs: number, working: number, idle: number }
+-- A window's summary (`win_key`): its counts for the other windows' note, and
+-- its beat. `lists`: the rev of each roster list this window stored, by roster
+-- pane, so a roster reads its 22 KB list only when its rev moved; stored after
+-- the lists, so a rev it names is already in its list.
+export type Summary = {
+	schema: number,
+	window: string,
+	gen: string,
+	at: number,
+	needs: number,
+	working: number,
+	idle: number,
+	lists: { [string]: number }?,
+}
 
 export type ActKind =
 	"dismiss"
@@ -516,6 +580,7 @@ export type Acks = { schema: number, window: string, gen: string, acks: { [strin
 -- Host facts per pane from the bounded transcript reader and the judge.
 export type TurnFacts = {
 	at: number,
+	feed: any?, -- validated schema-1 feed payload; consumers enforce freshness
 	turn: string?, -- id of the last finished turn (its last assistant message)
 	turn_at: number?, -- epoch s that message was written; a reason applies to the idle spell it began
 	-- The text of `turn` as written, cut at LIMIT.text. Cards take it over Tern's

@@ -95,10 +95,19 @@ do
 		{ command = "tern run 49 'x' 2>&1", want = 49 },
 		{ command = "# tern run 50\ngit status" },
 		{ command = "tern run '50' 'it'\\''s tern run 9'", want = 50 },
+		{ command = "te''rn run 53 x", want = 53 },
+		{ command = "x#y tern run 51 z" },
+		{ command = "t$ern run 52 z" },
 	}
 	for _, case in cases do
 		check("handoff(" .. string.format("%q", case.command) .. ")", Transcript.handoff(case.command) == case.want, tostring(Transcript.handoff(case.command)))
 	end
+	-- A pasted blob is one long word: reading it takes linear time.
+	local blob = string.rep("a", 20000) .. "; tern run 55 x"
+	local began = os.clock()
+	local found = Transcript.handoff(blob)
+	local took = os.clock() - began
+	check("handoff: a 20 KB word before the command, read in under 20 ms", found == 55 and took < 0.02, string.format("%s in %.1f ms", tostring(found), took * 1000))
 	check("prefix: NAME", Transcript.prefix("[PLAN session] do it") == "PLAN")
 	check("prefix: leading spaces", Transcript.prefix("  [OPS session] x") == "OPS")
 	check("prefix: nothing after the bracket", Transcript.prefix("[PLAN session]") == "PLAN")
@@ -748,6 +757,94 @@ do
 		{ type = "custom" },
 	})
 	check("last_tool: the newest call in a subagent's tail", last ~= nil and last.name == "bash" and last.target == "cd /x && ls", show(last))
+end
+
+-- Validated feed adoption uses the same memo accessors as transcript folding.
+do
+	local pane = 901
+	local value: any = {
+		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
+		turn = {
+			started_at = 90, working = false,
+			last = { id = "feed-end", at = 99, stop = "stop", final_chars = 4, final_tail = "Done" },
+		},
+		todo = {
+			blocked = { "Need access" }, phases_omitted = false,
+			phases = { { name = "Ship", tasks = { { content = "Publish", status = "blocked", blocker = "Need access" } } } },
+		},
+		tools = { { id = "read1", name = "read", target = "a.ts", full = "a.ts", failed = true } },
+		subagents = { { path = "Parent/Parent.Child.jsonl", state = "done", task = "Inspect" } },
+	}
+	Transcript.adopt_feed(pane, value)
+	check("feed: finished, stop, final text and start replace the fold", Transcript.finished(pane) and Transcript.stop(pane) == "stop" and Transcript.final_text(pane) == "Done" and Transcript.full_final_text(pane) == "Done" and Transcript.turn_start(pane) == 90)
+	check("feed: todo details and exact blockers seed the memo", #(Transcript.tasks(pane) or {}) == 1 and Transcript.blocked(pane)[1] == "Need access")
+	local tools = Transcript.tools(pane) or {}
+	local subs = Transcript.subagents(pane) or {}
+	check("feed: tools and nested completed subagents seed the memo", tools[1].failed == true and tools[1].full == "a.ts" and subs[1].kind == "nested" and subs[1].state == "done")
+	check("feed: complete payload needs no detail read", not Transcript.feed_needs_detail(value))
+	check("feed: freshness uses writer time and expires at 60 seconds", Transcript.feed(pane, 159) == value and Transcript.feed(pane, 160) == nil)
+
+	local running = table.clone(value)
+	running.rev = 2
+	running.turn = { started_at = 101, working = true, say = "Checking", last = value.turn.last }
+	running.todo, running.tools, running.subagents = nil, {}, {}
+	Transcript.adopt_feed(pane, running)
+	check("feed: a new turn clears stale lists and exposes say", not Transcript.finished(pane) and Transcript.say(pane) == "Checking" and Transcript.tasks(pane) == nil and #Transcript.blocked(pane) == 0 and Transcript.tools(pane) == nil and Transcript.subagents(pane) == nil)
+
+	local long = table.clone(value)
+	long.rev = 3
+	long.turn = { working = false, last = { id = "long", stop = "stop", final_chars = 7004, final_tail = "tail" } }
+	long.todo, long.tools, long.subagents = nil, {}, {}
+	Transcript.adopt_feed(pane, long)
+	check("feed: long final supplies the judge tail but never fake full text", Transcript.final_text(pane) == "tail" and Transcript.full_final_text(pane) == nil and Transcript.feed_needs_detail(long))
+	local text = string.rep("x", 7000) .. "tail"
+	Transcript.parse(pane, {
+		{ type = "message", id = "long", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = text } } } },
+	}, nil, 102)
+	Transcript.adopt_feed(pane, long, true)
+	check("feed: bounded detail fills full text without replacing judge tail", Transcript.full_final_text(pane) == text and Transcript.final_text(pane) == "tail")
+	local beat = table.clone(long)
+	beat.updated_at = 110
+	Transcript.adopt_feed(pane, beat)
+	check("feed: heartbeat keeps same-revision detail", Transcript.full_final_text(pane) == text)
+	local changed = table.clone(beat)
+	changed.rev = 4
+	Transcript.adopt_feed(pane, changed)
+	check("feed: new revision discards old transcript detail", Transcript.full_final_text(pane) == nil)
+
+	local omitted = table.clone(value)
+	omitted.rev = 5
+	omitted.todo = { blocked = { "Exact blocker" }, phases_omitted = true }
+	omitted.tools = { { id = "read1", name = "read", failed = false } }
+	omitted.turn = { working = false, last = { id = "feed-end", stop = "stop", final_chars = 4 } }
+	Transcript.adopt_feed(pane, omitted)
+	check("feed: size-guard omissions stay unknown and request fallback", Transcript.tasks(pane) == nil and Transcript.full_final_text(pane) == nil and Transcript.feed_needs_detail(omitted))
+	Transcript.parse(pane, {
+		{ type = "message", message = { role = "assistant", stopReason = "toolUse", content = {
+			{ type = "toolCall", id = "read1", name = "read", arguments = { path = "a.ts" } },
+		} } },
+		{ type = "message", message = { role = "toolResult", toolName = "todo", details = { phases = value.todo.phases } } },
+		{ type = "message", id = "feed-end", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } } } },
+	}, nil, 110)
+	Transcript.adopt_feed(pane, omitted, true)
+	local restored = Transcript.tools(pane) or {}
+	check("feed: detail restores omitted tasks and tool arguments", #(Transcript.tasks(pane) or {}) == 1 and restored[1].full == "a.ts")
+	check("feed: detail never overwrites authoritative stop, failure or blockers", Transcript.finished(pane) and restored[1].failed == false and Transcript.blocked(pane)[1] == "Exact blocker" and Transcript.full_final_text(pane) == "Done")
+	Transcript.clear_feed(pane)
+	check("feed: validation failure revokes authority without discarding detail", Transcript.feed(pane, 112) == nil and Transcript.full_final_text(pane) == "Done")
+	local facts = Transcript.parse(pane, {
+		{ type = "message", id = "fallback", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = "Fallback" } } } },
+	}, nil, 111)
+	check("feed: ordinary fallback parsing replaces adopted state", facts.turn == "fallback" and Transcript.full_final_text(pane) == "Fallback" and Transcript.feed(pane, 112) == nil)
+	local asking = table.clone(running)
+	asking.dialog = { question = "Which?", options = { "A", "B" } }
+	Transcript.adopt_feed(pane, asking)
+	local answered = Transcript.parse(pane, {
+		{ type = "message", message = { role = "toolResult", toolName = "ask", toolCallId = "unpublished-id" } },
+	}, { at = 112, dialog = asking.dialog }, 113)
+	check("feed: incremental transcript fallback can close an adopted ask", answered.dialog == nil)
+	Transcript.forget(pane)
+	check("feed: forget drops every adopted memo", Transcript.final_text(pane) == nil and Transcript.tools(pane) == nil)
 end
 
 if failures > 0 then

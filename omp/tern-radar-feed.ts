@@ -1,0 +1,1626 @@
+// tern-radar-feed: an omp extension that keeps one small status file per
+// interactive omp session for Agent Radar (the Tern plugin), so its host half
+// reads a few KB with `tern.fs.read` instead of tailing the session transcript.
+//
+// Contract: omp/FEED.md (schema 1). Every field there is written here; change
+// both together and bump SCHEMA when a field changes meaning.
+//
+// Rules this file keeps (omp://extensions.md, "Background work"):
+//   * every handler is wrapped in try/catch, returns at once and returns
+//     `undefined` (a `before_provider_request` return value would replace the
+//     payload);
+//   * all IO runs in one debounced `ctx.setTimeout` callback (FLUSH_MS) or the
+//     `ctx.setInterval` heartbeat, never in a handler and never from a raw
+//     timer (a throw there ends the omp session);
+//   * `message_update` is not observed: everything comes from `message_end`;
+//   * only the TUI main session writes a file; subagent sessions of the same
+//     process report into it (factories are rebound to every child session and
+//     module-level state is shared between them).
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const SCHEMA = 1;
+const WRITER = "tern-radar-feed";
+const FLUSH_MS = 250;
+const HEARTBEAT_S = 60;
+const SWEEP_DELAY_MS = 5000;
+const FEED_DIR = process.env.TERN_RADAR_FEED_DIR || path.join(os.homedir(), ".omp", "run", "tern-radar");
+// The file never exceeds this many bytes (FEED.md "Size"); the reader reads
+// with max_bytes 65536.
+const MAX_BYTES = 61440;
+// Session entries the bind-time replay folds (the newest of the branch).
+const REPLAY_ENTRIES = 4000;
+
+// Characters (Unicode code points), as Agent Radar's lib/contracts.luau LIMIT.
+const LIMIT = {
+	text: 600, // turn.last.text
+	final_tail: 6000, // turn.last.final_tail (LIMIT.judge_text)
+	say: 400,
+	tool: 120,
+	tool_full: 600,
+	tools: 8,
+	question: 600,
+	options: 8,
+	option: 80,
+	task_subagents: 8, // task names per task call (Transcript subagents_of)
+	todo_text: 200, // phases[].name, tasks[].content, tasks[].blocker before the reader's own cut
+	todo_tasks: 100, // more tasks than this: phases omitted, progress kept
+	step: 120,
+	need: 160,
+	blocked: 8,
+	handoffs: 60,
+	sub_rows: 16,
+	sub_keep_s: 600, // a finished subagent row stays this long
+	spawn_wait_s: 120, // a spawn with no child session by then is dropped
+	task_lines: 64,
+};
+
+// The parts of omp's extension API this file uses. omp passes its real
+// ExtensionAPI / ExtensionContext; every field is optional because older omp
+// builds lack some of them.
+type Obj = Record<string, unknown>;
+
+interface FeedCtx {
+	mode?: unknown;
+	cwd?: unknown;
+	agent?: { kind?: unknown; id?: unknown; name?: unknown; depth?: unknown; parentId?: unknown };
+	model?: { provider?: unknown; id?: unknown };
+	sessionManager?: {
+		getSessionId?(): unknown;
+		getSessionFile?(): unknown;
+		getLeafEntry?(): unknown;
+		getEntry?(id: string): unknown;
+		getBranch?(): unknown;
+	};
+	isIdle?(): boolean;
+	getContextUsage?(): unknown;
+	setTimeout?(callback: () => void, ms: number): unknown;
+	setInterval?(callback: () => void, ms: number): unknown;
+	clearTimer?(timer: unknown): void;
+}
+
+interface FeedApi {
+	on(event: string, handler: (event: unknown, ctx: FeedCtx) => undefined): void;
+	logger?: { warn?(message: string, data?: unknown): void };
+	pi?: { VERSION?: unknown };
+}
+
+function obj(value: unknown): Obj | undefined {
+	return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Obj) : undefined;
+}
+
+function str(value: unknown): string | null {
+	return typeof value === "string" && value !== "" ? value : null;
+}
+
+function num(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+// ---------------------------------------------------------------------------
+// Text helpers: ports of Agent Radar's lib/progress.luau and lib/transcript.luau
+// so the file's derived values equal what the transcript reader derives.
+
+const WS = "[ \\t\\n\\v\\f\\r]";
+const WS_RUN = new RegExp(`${WS}+`, "g");
+const NON_WS = /[^ \t\n\v\f\r]/;
+const PREFIX = new RegExp(`^${WS}*\\[([^\\]\\n]+) session\\]`);
+const HEADING = new RegExp(`^#+${WS}*`);
+
+// Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
+// as far as the cut, so a long text costs no more than a short one.
+function clip(text: string, limit: number): string {
+	if (text.length <= limit) return text;
+	let count = 0;
+	let keep = 0; // end of the first limit - 1 code points
+	let full = 0; // end of the first limit code points
+	for (const ch of text) {
+		count += 1;
+		if (count > limit) return limit <= 1 ? text.slice(0, full) : `${text.slice(0, keep)}…`;
+		full += ch.length;
+		if (count < limit) keep = full;
+	}
+	return text;
+}
+
+// What the file shows of an ended turn's text: its head (turn.last.text),
+// its last LIMIT.final_tail code points (the judge's input) and its length.
+function lastView(text: string): { text: string | null; final_tail: string | null; final_chars: number } {
+	if (text === "") return { text: null, final_tail: null, final_chars: 0 };
+	const chars = Array.from(text);
+	return {
+		text: clip(text, LIMIT.text),
+		final_tail: chars.length <= LIMIT.final_tail ? text : chars.slice(-LIMIT.final_tail).join(""),
+		final_chars: chars.length,
+	};
+}
+
+// Progress.line: one line, whitespace runs as one space, trimmed by one space.
+function line(text: string, limit: number): string {
+	const flat = text.replace(WS_RUN, " ");
+	const m = /^ ?([\s\S]*?) ?$/.exec(flat);
+	return clip(m ? m[1] : flat, limit);
+}
+
+function textOf(content: unknown): string {
+	if (typeof content === "string") return content;
+	const parts: string[] = [];
+	if (Array.isArray(content)) {
+		for (const item of content) {
+			const part = obj(item);
+			if (part?.type === "text" && typeof part.text === "string") parts.push(part.text);
+		}
+	}
+	return parts.join("\n");
+}
+
+// Whether an assistant message holds no text and no tool call.
+function isEmpty(content: unknown): boolean {
+	if (typeof content === "string") return !NON_WS.test(content);
+	if (Array.isArray(content)) {
+		for (const item of content) {
+			const part = obj(item);
+			if (part?.type === "toolCall") return false;
+			if (part?.type === "text" && typeof part.text === "string" && NON_WS.test(part.text)) return false;
+		}
+	}
+	return true;
+}
+
+// transcript.luau target_of: a command's first line, else a path, pattern,
+// query or URL, else the file an edit's input names.
+function targetOf(value: unknown): string | null {
+	const args = obj(value);
+	if (!args) return null;
+	let found: string | null = null;
+	if (typeof args.command === "string") {
+		for (const l of args.command.split("\n")) {
+			if (NON_WS.test(l)) {
+				found = l;
+				break;
+			}
+		}
+	}
+	for (const key of ["path", "file_path", "pattern", "query", "url"]) {
+		const v = args[key];
+		if (found === null && typeof v === "string") found = v;
+	}
+	if (found === null && typeof args.input === "string") {
+		const a = /\[([^\]\n]*?)#[0-9A-Fa-f]+\]/.exec(args.input);
+		const b = a ? null : /\*\*\* [A-Za-z]+ File: ([^\n]+)/.exec(args.input);
+		found = a ? a[1] : b ? b[1] : null;
+	}
+	if (found === null || found === "") return null;
+	return line(found, LIMIT.tool);
+}
+
+// transcript.luau full_of: the first non-blank text argument, cut.
+function fullOf(value: unknown): string | null {
+	const args = obj(value);
+	if (!args) return null;
+	for (const key of ["command", "input", "path", "file_path", "pattern", "query", "url", "task"]) {
+		const v = args[key];
+		if (typeof v === "string" && NON_WS.test(v)) return clip(v, LIMIT.tool_full);
+	}
+	return null;
+}
+
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
+
+// Transcript.handoff: the pane of the last `tern run <pane>` / `tern send
+// <pane>` command in a shell line, split with the shell's quoting.
+function handoffOf(command: string): number | null {
+	let found: number | null = null;
+	let words: string[] = [];
+	let word: string | null = null;
+	const endWord = () => {
+		if (word !== null) {
+			words.push(word);
+			word = null;
+		}
+	};
+	const endCommand = () => {
+		endWord();
+		let i = 0;
+		while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
+		const name = words[i];
+		const verb = words[i + 1];
+		const pane = words[i + 2];
+		if (
+			name !== undefined &&
+			(name === "tern" || name.endsWith("/tern")) &&
+			(verb === "run" || verb === "send") &&
+			pane !== undefined &&
+			/^[0-9]+$/.test(pane)
+		) {
+			found = Number(pane);
+		}
+		words = [];
+	};
+	const n = command.length;
+	let i = 0;
+	while (i < n) {
+		const c = command[i];
+		if (c === "\\") {
+			const escaped = i + 1 < n ? command[i + 1] : "";
+			if (escaped !== "\n") word = (word ?? "") + escaped;
+			i += 2;
+		} else if (c === "'") {
+			let close = command.indexOf("'", i + 1);
+			if (close < 0) close = n;
+			word = (word ?? "") + command.slice(i + 1, close);
+			i = close + 1;
+		} else if (c === '"') {
+			let parts = "";
+			let j = i + 1;
+			while (j < n && command[j] !== '"') {
+				const ch = command[j];
+				const after = command[j + 1];
+				if (ch === "\\" && (after === '"' || after === "\\" || after === "$" || after === "`")) {
+					parts += after;
+					j += 2;
+				} else {
+					parts += ch;
+					j += 1;
+				}
+			}
+			word = (word ?? "") + parts;
+			i = j + 1;
+		} else if (c === " " || c === "\t" || c === "\r") {
+			endWord();
+			i += 1;
+		} else if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") {
+			endCommand();
+			i += 1;
+		} else if (c === "#" && word === null) {
+			const nl = command.indexOf("\n", i);
+			i = nl < 0 ? n : nl;
+		} else if (c === "$" && command[i + 1] === "(") {
+			i += 1;
+		} else {
+			word = (word ?? "") + c;
+			i += 1;
+		}
+	}
+	endCommand();
+	return found;
+}
+
+type Dialog = { question: string; options: string[] };
+
+// transcript.luau dialog_of: the first question of an `ask` call.
+function dialogOf(value: unknown): Dialog | null {
+	const args = obj(value);
+	if (!args || !Array.isArray(args.questions)) return null;
+	const first = obj(args.questions[0]);
+	if (!first || typeof first.question !== "string") return null;
+	const options: string[] = [];
+	if (Array.isArray(first.options)) {
+		for (const option of first.options) {
+			const o = obj(option);
+			const label = o ? o.label : option;
+			if (typeof label === "string" && options.length < LIMIT.options) options.push(line(label, LIMIT.option));
+		}
+	}
+	return { question: clip(first.question, LIMIT.question), options };
+}
+
+// transcript.luau subagents_of: the `task` call's subagent names, each with
+// the first line of what it was asked (no heading mark, not "Target").
+function taskLinesOf(value: unknown): Array<{ name: string; task: string | null }> {
+	const out: Array<{ name: string; task: string | null }> = [];
+	const args = obj(value);
+	if (!args || !Array.isArray(args.tasks)) return out;
+	for (const entry of args.tasks) {
+		if (out.length >= LIMIT.task_subagents) break;
+		const item = obj(entry);
+		if (!item || typeof item.name !== "string" || !/^[A-Za-z0-9_-]+$/.test(item.name)) continue;
+		let task: string | null = null;
+		if (typeof item.task === "string") {
+			for (const text of item.task.split("\n")) {
+				const plain = text.replace(HEADING, "");
+				if (text !== "" && NON_WS.test(plain) && plain !== "Target") {
+					task = line(plain, LIMIT.tool);
+					break;
+				}
+			}
+		}
+		out.push({ name: item.name, task });
+	}
+	return out;
+}
+
+// To-do details (lib/progress.luau) ------------------------------------------
+
+type TodoTask = { content: string; status: string; blocker?: string };
+type TodoPhase = { name: string; tasks: TodoTask[] };
+
+// progress.luau phases_of: every phase a name and a task list, every task a
+// content and a status; anything else is not a todo result.
+function phasesOf(value: unknown): TodoPhase[] | null {
+	const details = obj(value);
+	if (!details || !Array.isArray(details.phases)) return null;
+	const out: TodoPhase[] = [];
+	for (const p of details.phases) {
+		const phase = obj(p);
+		if (!phase || typeof phase.name !== "string" || !Array.isArray(phase.tasks)) return null;
+		const tasks: TodoTask[] = [];
+		for (const t of phase.tasks) {
+			const task = obj(t);
+			if (!task || typeof task.content !== "string" || typeof task.status !== "string") return null;
+			tasks.push(
+				typeof task.blocker === "string"
+					? { content: task.content, status: task.status, blocker: task.blocker }
+					: { content: task.content, status: task.status },
+			);
+		}
+		out.push({ name: phase.name, tasks });
+	}
+	return out;
+}
+
+const CLOSED = new Set(["completed", "abandoned"]);
+
+type Progress = { done: number; total: number; phase?: string; phase_i?: number; phase_n?: number; current?: string };
+
+// Progress.from_details without the task list.
+function progressOf(phases: TodoPhase[]): Progress {
+	let total = 0;
+	let done = 0;
+	let active: number | null = null;
+	let activeText: string | null = null;
+	let firstOpen: number | null = null;
+	let nextText: string | null = null;
+	phases.forEach((phase, index) => {
+		for (const task of phase.tasks) {
+			total += 1;
+			if (CLOSED.has(task.status)) {
+				done += 1;
+				continue;
+			}
+			if (firstOpen === null) firstOpen = index + 1;
+			if (nextText === null) nextText = task.content;
+			if (task.status === "in_progress" && active === null) {
+				active = index + 1;
+				activeText = task.content;
+			}
+		}
+	});
+	const out: Progress = { done, total };
+	if (phases.length > 0) {
+		const shown: number = active ?? firstOpen ?? phases.length;
+		out.phase = line(phases[shown - 1].name, LIMIT.step);
+		out.phase_i = shown;
+		out.phase_n = phases.length;
+	}
+	const current: string | null = activeText ?? nextText;
+	if (current !== null) out.current = line(current, LIMIT.step);
+	return out;
+}
+
+// Progress.blocked.
+function blockedOf(phases: TodoPhase[]): string[] {
+	const out: string[] = [];
+	for (const phase of phases) {
+		for (const task of phase.tasks) {
+			if (task.status === "blocked" && task.blocker !== undefined && out.length < LIMIT.blocked) {
+				const text = line(task.blocker, LIMIT.need);
+				if (text !== "") out.push(text);
+			}
+		}
+	}
+	return out;
+}
+
+// The phases as written to the file: texts cut at LIMIT.todo_text (the
+// reader's own Progress.line cut gives the same result), or null over
+// LIMIT.todo_tasks tasks.
+function cappedPhases(phases: TodoPhase[]): TodoPhase[] | null {
+	let count = 0;
+	for (const phase of phases) count += phase.tasks.length;
+	if (count > LIMIT.todo_tasks) return null;
+	return phases.map(phase => ({
+		name: line(phase.name, LIMIT.todo_text),
+		tasks: phase.tasks.map(task =>
+			task.blocker !== undefined
+				? { content: line(task.content, LIMIT.todo_text), status: task.status, blocker: line(task.blocker, LIMIT.todo_text) }
+				: { content: line(task.content, LIMIT.todo_text), status: task.status },
+		),
+	}));
+}
+
+// Cache (cache.luau) -------------------------------------------------------
+
+// cache.measured: the lifetime a `usage.cttl` table says the request wrote;
+// both lifetimes at once take the shorter.
+function measuredTtl(value: unknown): number | null {
+	const cttl = obj(value);
+	if (!cttl) return null;
+	if (typeof cttl.ephemeral5m === "number" && cttl.ephemeral5m > 0) return 300;
+	if (typeof cttl.ephemeral1h === "number" && cttl.ephemeral1h > 0) return 3600;
+	return null;
+}
+
+// The lifetime a provider request asks for, from its payload: Anthropic
+// `cache_control` and Bedrock `cachePoint` markers (no `ttl` is 5 minutes),
+// OpenAI `prompt_cache_retention: "24h"`. The shortest when markers differ.
+// Bounded: system, the last two tools and the last four messages only.
+function requestedTtl(value: unknown): number | null {
+	const payload = obj(value);
+	if (!payload) return null;
+	if (payload.prompt_cache_retention === "24h") return 86400;
+	let best: number | null = null;
+	const take = (block: unknown) => {
+		const b = obj(block);
+		if (!b) return;
+		for (const m of [b.cache_control, b.cachePoint]) {
+			const marker = obj(m);
+			if (!marker) continue;
+			const ttl = marker.ttl === "1h" ? 3600 : marker.ttl === "5m" || marker.ttl === undefined ? 300 : null;
+			if (ttl !== null && (best === null || ttl < best)) best = ttl;
+		}
+	};
+	const scan = (list: unknown, keep: number) => {
+		if (!Array.isArray(list)) return;
+		for (let i = Math.max(0, list.length - keep); i < list.length; i += 1) take(list[i]);
+	};
+	if (Array.isArray(payload.system)) scan(payload.system, payload.system.length);
+	else take(payload.system);
+	scan(payload.tools, 2);
+	if (Array.isArray(payload.messages)) {
+		for (let i = Math.max(0, payload.messages.length - 4); i < payload.messages.length; i += 1) {
+			const message = obj(payload.messages[i]);
+			take(message);
+			if (message && Array.isArray(message.content)) scan(message.content, message.content.length);
+		}
+	}
+	return best;
+}
+
+// Time ---------------------------------------------------------------------
+
+function nowS(): number {
+	return Date.now() / 1000;
+}
+
+// omp's message timestamps are milliseconds; seconds pass through.
+function msToS(value: unknown): number | null {
+	const n = num(value);
+	if (n === null) return null;
+	return n > 1e11 ? n / 1000 : n;
+}
+
+function isoToS(value: unknown): number | null {
+	if (typeof value !== "string") return null;
+	const ms = Date.parse(value);
+	return Number.isFinite(ms) ? ms / 1000 : null;
+}
+
+// Epoch seconds with millisecond precision, or null.
+function round3(value: number | null | undefined): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null;
+}
+
+function ompVersion(pi: FeedApi): string | null {
+	try {
+		const v = str(pi.pi?.VERSION);
+		if (v !== null) return v;
+	} catch {}
+	// The managed omp binary is named after its version (…/omp/versions/18.16.0).
+	const base = path.basename(process.execPath || "");
+	return /^\d+\.\d+/.test(base) ? base : null;
+}
+
+function pidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return obj(err)?.code === "EPERM";
+	}
+}
+
+// ---------------------------------------------------------------------------
+// State of one main session.
+
+type ToolRow = {
+	id: string | null;
+	name: string;
+	target: string | null;
+	full: string | null;
+	failed: boolean;
+	started_at: number | null;
+	ended_at: number | null;
+};
+
+type LastTurn = {
+	id: string | null;
+	ts: number | null; // the assistant message's own timestamp (ms), to find its entry id
+	at: number;
+	stop: string;
+	raw: string; // its whole text; cut once, at the first write (the replay folds many turns)
+	view: { text: string | null; final_tail: string | null; final_chars: number } | null;
+	ended_local: number; // when this process saw it end (for the id fallback); 0 when replayed
+};
+
+type CacheFacts = {
+	at: number;
+	provider: string | null;
+	model: string | null;
+	ttl_requested: number | null;
+	reset: string | null;
+};
+
+type SubRow = {
+	id: string | null;
+	agent: string | null;
+	invocation: string | null;
+	file: string | null;
+	parent_id: string | null;
+	depth: number | null;
+	state: "starting" | "running" | "done";
+	tool: { name: string; target: string | null } | null;
+	spawned_at: number | null;
+	started_at: number | null;
+	ended_at: number | null;
+	updated_at: number;
+};
+
+type Wait = { kind: "ask" | "approval" | "plan_review"; label: string; since: number };
+
+type Usage = {
+	at: number | null;
+	provider: string | null;
+	model: string | null;
+	input: number | null;
+	output: number | null;
+	cache_read: number | null;
+	cache_write: number | null;
+	total: number;
+	cost: number | null;
+	stop: string | null;
+};
+
+let MAIN: Feed | undefined;
+let swept = false;
+
+class Feed {
+	readonly pi: FeedApi;
+	ctx: FeedCtx;
+	readonly boundAt = nowS();
+	readonly version: string | null;
+	closed = false;
+	#timer: unknown = undefined;
+	#heartbeat: unknown = undefined;
+	#needsReplay = true;
+	#lastBody: string | undefined;
+	#writtenPath: string | undefined;
+	#seq = 0; // writes, heartbeats included
+	#rev = 0; // writes whose content changed
+	#changedAt: number | null = null;
+	#contextDirty = true;
+	#context: { tokens: number | null; window: number | null; percent: number | null } | null = null;
+	#modelKey: string | null | undefined = undefined;
+
+	// Live state from lifecycle hooks.
+	agentActive = false;
+	stateName = "idle";
+	stateSince = nowS();
+	waits = new Map<string, Wait>();
+	compacting = false;
+	retrying = false;
+	run = { started_at: null as number | null, ended_at: null as number | null, will_continue: false };
+	step = { index: null as number | null, started_at: null as number | null, ended_at: null as number | null };
+
+	// Facts folded from messages (Transcript.parse, cache.observe).
+	turnStarted: number | null = null;
+	working = true;
+	promptFrom: string | null = null;
+	say: string | null = null;
+	handoff: { to: number; at: number } | null = null;
+	handoffs: number[] = [];
+	dialog: Dialog | null = null;
+	askId: string | null = null;
+	tool: { name: string; target: string | null } | null = null;
+	tools: ToolRow[] = [];
+	last: LastTurn | null = null;
+	todo: { at: number; progress: Progress; phases: TodoPhase[] | null; blocked: string[] } | null = null;
+	usage: Usage | null = null;
+	cache: CacheFacts | null = null;
+	ttls = new Map<string, number>();
+	requested = new Map<string, number | null>();
+	writtenAt: number | null = null;
+
+	// Subagents.
+	taskLines = new Map<string, string | null>();
+	subs = new Map<string, SubRow>();
+	spawns: SubRow[] = [];
+
+	// `writtenPath`: the file a retired binding of this process wrote, so a
+	// session change still removes it.
+	constructor(pi: FeedApi, ctx: FeedCtx, writtenPath?: string) {
+		this.pi = pi;
+		this.ctx = ctx;
+		this.version = ompVersion(pi);
+		this.#writtenPath = writtenPath;
+	}
+
+	start(): void {
+		this.#heartbeat = this.ctx.setInterval?.(() => {
+			if (this.#timer === undefined) this.flush(true);
+		}, HEARTBEAT_S * 1000);
+		if (!swept) {
+			swept = true;
+			this.ctx.setTimeout?.(() => void sweep(), SWEEP_DELAY_MS);
+		}
+		this.dirty();
+	}
+
+	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
+	// ride on it. At most one write per FLUSH_MS.
+	dirty(): void {
+		if (this.closed || this.#timer !== undefined) return;
+		this.#timer = this.ctx.setTimeout?.(() => {
+			this.#timer = undefined;
+			this.flush(false);
+		}, FLUSH_MS);
+	}
+
+	// A switch, branch or tree move: the facts belong to another history.
+	resetSession(): void {
+		this.#needsReplay = true;
+		this.#lastBody = undefined;
+		this.#contextDirty = true;
+		this.#modelKey = undefined;
+		this.waits.clear();
+		this.compacting = false;
+		this.retrying = false;
+		this.subs.clear();
+		this.spawns = [];
+		this.taskLines.clear();
+		this.requested.clear();
+		this.#clearFacts();
+	}
+
+	#clearFacts(): void {
+		this.turnStarted = null;
+		this.working = true;
+		this.promptFrom = null;
+		this.say = null;
+		this.handoff = null;
+		this.handoffs = [];
+		this.dialog = null;
+		this.askId = null;
+		this.tool = null;
+		this.tools = [];
+		this.last = null;
+		this.todo = null;
+		this.usage = null;
+		this.cache = null;
+		this.ttls.clear();
+		this.writtenAt = null;
+	}
+
+	// State -------------------------------------------------------------------
+
+	setState(): void {
+		const next = this.waits.size > 0 ? "waiting-for-input" : this.agentActive ? "working" : "idle";
+		if (next !== this.stateName) {
+			this.stateName = next;
+			this.stateSince = nowS();
+		}
+	}
+
+	addWait(key: string, wait: Wait): void {
+		this.waits.set(key, wait);
+		this.setState();
+	}
+
+	dropWait(key: string): void {
+		this.waits.delete(key);
+		this.setState();
+	}
+
+	dropWaits(kind: Wait["kind"]): void {
+		for (const [key, wait] of this.waits) if (wait.kind === kind) this.waits.delete(key);
+		this.setState();
+	}
+
+	// Fold (Transcript.parse, one message at a time) ---------------------------
+
+	foldMessage(message: Obj, at: number, entryId: string | null): void {
+		if (message.role === "user") this.#foldUser(message, at);
+		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
+		else if (message.role === "toolResult") this.#foldToolResult(message, at);
+	}
+
+	// A prompt typed or sent (not one omp or another agent injected) starts a
+	// turn: what the last turn handed over and asked ends.
+	#foldUser(message: Obj, at: number): void {
+		if (message.synthetic === true || message.attribution === "agent") return;
+		this.turnStarted = at;
+		this.handoff = null;
+		this.dialog = null;
+		this.askId = null;
+		this.working = true;
+		this.tools = [];
+		this.say = null;
+		this.promptFrom = PREFIX.exec(textOf(message.content))?.[1] ?? null;
+		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
+	}
+
+	#foldAssistant(message: Obj, at: number, entryId: string | null): void {
+		const stop = message.stopReason;
+		this.#observeCache(message, at);
+		this.writtenAt = at;
+		// The empty aborted message omp writes when it resumes a session whose
+		// process exited is not a turn.
+		if (stop === "aborted" && !this.working && isEmpty(message.content)) return;
+		this.dialog = null;
+		this.askId = null;
+		let calls = 0;
+		if (Array.isArray(message.content)) {
+			for (const item of message.content) {
+				const part = obj(item);
+				if (part?.type !== "toolCall" || typeof part.name !== "string") continue;
+				calls += 1;
+				const name = line(part.name, LIMIT.tool);
+				const args = obj(part.arguments);
+				const target = targetOf(args);
+				this.tool = { name, target };
+				this.tools.push({
+					id: str(part.id),
+					name,
+					target,
+					full: fullOf(args),
+					failed: false,
+					started_at: null,
+					ended_at: null,
+				});
+				if (this.tools.length > LIMIT.tools) this.tools.shift();
+				if (part.name === "bash" && typeof args?.command === "string") {
+					const to = handoffOf(args.command);
+					if (to !== null) {
+						this.handoff = { to, at };
+						this.handoffs.push(at);
+					}
+				} else if (part.name === "task") {
+					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
+				} else if (part.name === "ask") {
+					const dialog = dialogOf(args);
+					if (dialog !== null) {
+						this.dialog = dialog;
+						this.askId = typeof part.id === "string" ? part.id : "";
+					}
+				}
+			}
+		}
+		const ended = stop !== "toolUse" && (typeof stop === "string" || calls === 0);
+		if (!ended) {
+			const said = textOf(message.content);
+			if (said !== "") this.say = clip(said, LIMIT.say);
+			this.working = true;
+			return;
+		}
+		this.say = null;
+		this.last = {
+			id: entryId,
+			ts: num(message.timestamp),
+			at,
+			stop: typeof stop === "string" ? stop : "stop",
+			raw: textOf(message.content),
+			view: null,
+			ended_local: nowS(),
+		};
+		this.working = false;
+	}
+
+	#foldToolResult(message: Obj, at: number): void {
+		this.working = true;
+		if (message.isError === true && typeof message.toolCallId === "string") {
+			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
+				if (this.tools[i].id === message.toolCallId) {
+					this.tools[i].failed = true;
+					break;
+				}
+			}
+		}
+		if (message.toolName === "todo") {
+			this.setTodo(message.details, at);
+		} else if (message.toolName === "ask" && this.askId !== null) {
+			if (typeof message.toolCallId !== "string" || message.toolCallId === this.askId || this.askId === "") {
+				this.dialog = null;
+				this.askId = null;
+			}
+		}
+	}
+
+	// A `todo` result's details: the list, unless they are not shaped like one.
+	setTodo(details: unknown, at: number): void {
+		const phases = phasesOf(details);
+		if (phases !== null) {
+			this.todo = { at, progress: progressOf(phases), phases: cappedPhases(phases), blocked: blockedOf(phases) };
+		}
+	}
+
+	#taskLine(name: string, task: string | null): void {
+		this.taskLines.delete(name);
+		this.taskLines.set(name, task);
+		while (this.taskLines.size > LIMIT.task_lines) {
+			const oldest = this.taskLines.keys().next().value;
+			if (oldest === undefined) break;
+			this.taskLines.delete(oldest);
+		}
+	}
+
+	// cache.observe, one assistant message at a time; also the last usage.
+	#observeCache(message: Obj, at: number): void {
+		const usage = obj(message.usage);
+		if (!usage) return;
+		const requestAt = msToS(message.timestamp) ?? at;
+		const provider = str(message.provider);
+		const model = str(message.model);
+		this.#contextDirty = true;
+		const total = num(usage.totalTokens);
+		if (total !== null && total > 0) {
+			this.usage = {
+				at: round3(requestAt),
+				provider,
+				model,
+				input: num(usage.input),
+				output: num(usage.output),
+				cache_read: num(usage.cacheRead),
+				cache_write: num(usage.cacheWrite),
+				total,
+				cost: num(obj(usage.cost)?.total),
+				stop: str(message.stopReason),
+			};
+		}
+		const used = (num(usage.cacheRead) ?? 0) + (num(usage.cacheWrite) ?? 0);
+		if (used <= 0) return;
+		this.cache = {
+			at: requestAt,
+			provider,
+			model,
+			ttl_requested: this.requested.get(provider ?? "") ?? null,
+			reset: null,
+		};
+		const ttl = measuredTtl(usage.cttl);
+		if (ttl !== null) this.ttls.set(provider ?? "", ttl);
+	}
+
+	compaction(at: number): void {
+		if (this.cache !== null) this.cache.reset = "compaction";
+		this.writtenAt = at;
+		this.#contextDirty = true;
+	}
+
+	// A `model_change` to `model` ("provider/id"): the cache of the last
+	// request is cold unless it names that request's own model.
+	modelChange(model: string | null, at: number): void {
+		this.writtenAt = at;
+		this.#contextDirty = true;
+		const last = this.cache;
+		if (last === null || model === null) return;
+		const lm = last.model ?? "";
+		const full = last.provider !== null ? `${last.provider}/${lm}` : lm;
+		if (model !== full && model !== lm) last.reset = "model";
+	}
+
+	// Tools ----------------------------------------------------------------
+
+	toolTimes(id: unknown, change: (row: ToolRow) => void): void {
+		if (typeof id !== "string") return;
+		for (let i = this.tools.length - 1; i >= 0; i -= 1) {
+			if (this.tools[i].id === id) {
+				change(this.tools[i]);
+				return;
+			}
+		}
+	}
+
+	// Subagents ------------------------------------------------------------
+
+	spawn(event: Obj): void {
+		const at = nowS();
+		this.spawns.push({
+			id: null,
+			agent: str(event.agent),
+			invocation: str(event.invocationKind),
+			file: null,
+			parent_id: null,
+			depth: null,
+			state: "starting",
+			tool: null,
+			spawned_at: at,
+			started_at: null,
+			ended_at: null,
+			updated_at: at,
+		});
+		this.dirty();
+	}
+
+	// A subagent session bound: pair it with the oldest spawn of its agent.
+	subStarted(ctx: FeedCtx): string | undefined {
+		const agent = ctx.agent;
+		const id = str(agent?.id);
+		if (id === null) return undefined;
+		const at = nowS();
+		const known = this.subs.get(id);
+		if (known) {
+			known.state = "running";
+			known.ended_at = null;
+			known.updated_at = at;
+			this.dirty();
+			return id;
+		}
+		const name = str(agent?.name);
+		const index = this.spawns.findIndex(s => s.agent !== null && s.agent.toLowerCase() === name);
+		const spawn = index >= 0 ? this.spawns.splice(index, 1)[0] : undefined;
+		let file: string | null = null;
+		try {
+			file = str(ctx.sessionManager?.getSessionFile?.());
+		} catch {}
+		this.subs.set(id, {
+			id,
+			agent: spawn?.agent ?? name,
+			invocation: spawn?.invocation ?? null,
+			file,
+			parent_id: str(agent?.parentId),
+			depth: num(agent?.depth),
+			state: "running",
+			tool: null,
+			spawned_at: spawn?.spawned_at ?? null,
+			started_at: at,
+			ended_at: null,
+			updated_at: at,
+		});
+		this.dirty();
+		return id;
+	}
+
+	subUpdate(id: string, change: (row: SubRow, at: number) => void): void {
+		const row = this.subs.get(id);
+		if (!row) return;
+		const at = nowS();
+		change(row, at);
+		row.updated_at = at;
+		this.dirty();
+	}
+
+	// Write ------------------------------------------------------------------
+
+	flush(heartbeat: boolean): void {
+		if (this.closed) return;
+		const ctx = this.ctx;
+		const sm = ctx.sessionManager;
+		if (this.#needsReplay) {
+			this.#needsReplay = false;
+			this.#replay();
+		}
+		this.#watchModel();
+		const sessionId = str(sm?.getSessionId?.());
+		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		const sessionFile = str(sm?.getSessionFile?.());
+		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
+		if (this.#contextDirty) {
+			this.#contextDirty = false;
+			try {
+				const usage = obj(ctx.getContextUsage?.());
+				this.#context = usage
+					? { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: round3(num(usage.percent)) }
+					: null;
+			} catch {
+				this.#context = null;
+			}
+		}
+		const body = this.#body(sessionId, sessionFile);
+		const target = path.join(FEED_DIR, `${sessionId}.json`);
+		if (body !== this.#lastBody || heartbeat || target !== this.#writtenPath) {
+			this.#seq += 1;
+			if (body !== this.#lastBody) {
+				this.#rev += 1;
+				this.#changedAt = nowS();
+			}
+			try {
+				writeAtomic(target, this.#finish(body));
+				this.#lastBody = body;
+				if (this.#writtenPath !== undefined && this.#writtenPath !== target) removeQuietly(this.#writtenPath);
+				this.#writtenPath = target;
+			} catch (err) {
+				report(this.pi, "write", err);
+			}
+		}
+		// An ended turn whose entry id is not readable yet: look again soon.
+		if (this.last !== null && this.last.id === null) this.dirty();
+	}
+
+	// Stops this binding's timers and hands back its file, which stays.
+	retire(): string | undefined {
+		const written = this.#writtenPath;
+		this.#writtenPath = undefined;
+		this.close();
+		return written;
+	}
+
+	close(): void {
+		this.closed = true;
+		for (const timer of [this.#timer, this.#heartbeat]) {
+			if (timer === undefined) continue;
+			try {
+				this.ctx.clearTimer?.(timer);
+			} catch {}
+		}
+		this.#timer = undefined;
+		this.#heartbeat = undefined;
+		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
+		this.#writtenPath = undefined;
+	}
+
+	// The live model, compared with the one seen last: a switch after the last
+	// cache-using request resets the cache, as a `model_change` entry does.
+	#watchModel(): void {
+		let key: string | null = null;
+		try {
+			const model = this.ctx.model;
+			const id = str(model?.id);
+			const provider = str(model?.provider);
+			if (id !== null) key = provider !== null ? `${provider}/${id}` : id;
+		} catch {}
+		if (this.#modelKey === undefined) {
+			this.#modelKey = key;
+			return;
+		}
+		if (key !== null && key !== this.#modelKey) this.modelChange(key, nowS());
+		this.#modelKey = key;
+	}
+
+	// The session entry id of the last ended turn (what the transcript reader
+	// keys turns on): omp persists the message after `message_end`, so look it
+	// up from the leaf at write time.
+	#resolveTurnId(): void {
+		const last = this.last;
+		const sm = this.ctx.sessionManager;
+		if (last === null) return;
+		try {
+			let entry = obj(sm?.getLeafEntry?.());
+			for (let hops = 0; entry && hops < 40; hops += 1) {
+				const message = obj(entry.message);
+				if (entry.type === "message" && message?.role === "assistant" && last.ts !== null && message.timestamp === last.ts) {
+					last.id = str(entry.id);
+					last.at = isoToS(entry.timestamp) ?? last.at;
+					return;
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {}
+		// Not found within 5 s: an id of its own, as the transcript reader's
+		// fallback for an entry without one.
+		if (nowS() - last.ended_local > 5) last.id = last.ts !== null ? `ts:${last.ts}` : `at:${last.at}`;
+	}
+
+	// Rebuilds the folded facts from the session's own entries: after a
+	// resume, a switch, a branch, a reload or a late extension load.
+	#replay(): void {
+		this.#clearFacts();
+		let branch: unknown[] = [];
+		try {
+			const got = this.ctx.sessionManager?.getBranch?.();
+			if (Array.isArray(got)) branch = got;
+		} catch {}
+		const from = Math.max(0, branch.length - REPLAY_ENTRIES);
+		// The newest to-do result before the window, so a long turn keeps its list.
+		for (let i = from - 1; i >= 0; i -= 1) {
+			const entry = obj(branch[i]);
+			const message = entry?.type === "message" ? obj(entry.message) : undefined;
+			if (message?.role === "toolResult" && message.toolName === "todo" && phasesOf(message.details) !== null) {
+				this.#foldToolResult(message, isoToS(entry?.timestamp) ?? 0);
+				break;
+			}
+		}
+		for (let i = from; i < branch.length; i += 1) {
+			const entry = obj(branch[i]);
+			if (!entry) continue;
+			const message = obj(entry.message);
+			const at = isoToS(entry.timestamp) ?? msToS(message?.timestamp) ?? nowS();
+			if (entry.type === "message" && message) this.foldMessage(message, at, str(entry.id));
+			else if (entry.type === "compaction") this.compaction(at);
+			else if (entry.type === "model_change") this.modelChange(str(entry.model), at);
+		}
+		if (this.last !== null) this.last.ended_local = 0;
+		this.#contextDirty = true;
+	}
+
+	#subRows(sessionFile: string | null): unknown[] {
+		const now = nowS();
+		this.spawns = this.spawns.filter(s => now - (s.spawned_at ?? now) <= LIMIT.spawn_wait_s);
+		for (const [id, row] of this.subs) {
+			if (row.state === "done" && now - (row.ended_at ?? row.updated_at) > LIMIT.sub_keep_s) this.subs.delete(id);
+		}
+		const dir = sessionFile !== null && sessionFile.endsWith(".jsonl") ? `${sessionFile.slice(0, -6)}/` : null;
+		const rows = [...this.subs.values(), ...this.spawns];
+		rows.sort((a, b) => {
+			const ar = a.state !== "done" ? 1 : 0;
+			const br = b.state !== "done" ? 1 : 0;
+			return ar !== br ? br - ar : b.updated_at - a.updated_at;
+		});
+		return rows.slice(0, LIMIT.sub_rows).map(row => {
+			const rel =
+				row.file === null ? null : dir !== null && row.file.startsWith(dir) ? row.file.slice(dir.length) : path.basename(row.file);
+			const name = rel !== null ? path.basename(rel).replace(/\.jsonl$/, "") : row.agent;
+			const nested = rel !== null && rel.includes("/");
+			return {
+				id: row.id,
+				name,
+				path: rel,
+				file: row.file,
+				agent: row.agent,
+				invocation: row.invocation,
+				parent_id: row.parent_id,
+				depth: row.depth,
+				state: row.state,
+				task: !nested && name !== null ? (this.taskLines.get(name) ?? null) : null,
+				tool: row.state === "done" ? null : row.tool,
+				spawned_at: round3(row.spawned_at),
+				started_at: round3(row.started_at),
+				ended_at: round3(row.ended_at),
+				updated_at: round3(row.updated_at),
+			};
+		});
+	}
+
+	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
+	// `changed_at`), so an unchanged session is not written again (except by
+	// the heartbeat).
+	#body(sessionId: string, sessionFile: string | null): string {
+		const now = nowS();
+		this.handoffs = this.handoffs.filter(at => at > now - 3600).slice(-LIMIT.handoffs);
+		const waits = [...this.waits.values()];
+		const wait = waits.length > 0 ? waits[waits.length - 1] : null;
+		const lastTool = this.tools.length > 0 ? this.tools[this.tools.length - 1] : null;
+		const cache = this.cache;
+		const last = this.last;
+		return JSON.stringify({
+			schema: SCHEMA,
+			writer: WRITER,
+			session_id: sessionId,
+			session_file: sessionFile,
+			cwd: str(this.ctx.cwd),
+			pid: process.pid,
+			omp_version: this.version,
+			bound_at: round3(this.boundAt),
+			heartbeat_s: HEARTBEAT_S,
+			state: this.stateName,
+			state_since: round3(this.stateSince),
+			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since) } : null,
+			compacting: this.compacting,
+			retrying: this.retrying,
+			run: {
+				started_at: round3(this.run.started_at),
+				ended_at: round3(this.run.ended_at),
+				will_continue: this.run.will_continue,
+			},
+			step: {
+				index: this.step.index,
+				started_at: round3(this.step.started_at),
+				ended_at: round3(this.step.ended_at),
+			},
+			turn: {
+				started_at: round3(this.turnStarted),
+				working: this.working,
+				prompt_from: this.promptFrom,
+				say: this.working ? this.say : null,
+				handoff: this.handoff ? { to: this.handoff.to, at: round3(this.handoff.at) } : null,
+				handoffs: this.handoffs.map(at => round3(at)),
+				last: last
+					? {
+							id: last.id,
+							at: round3(last.at),
+							stop: last.stop,
+							...(last.view ??= lastView(last.raw)),
+						}
+					: null,
+			},
+			dialog: this.dialog,
+			tool: this.tool
+				? {
+						name: this.tool.name,
+						target: this.tool.target,
+						started_at: round3(lastTool?.started_at),
+						ended_at: round3(lastTool?.ended_at),
+						failed: lastTool?.failed ?? false,
+					}
+				: null,
+			tools: this.tools.map(t => ({
+				id: t.id,
+				name: t.name,
+				target: t.target,
+				full: t.full,
+				failed: t.failed,
+				started_at: round3(t.started_at),
+				ended_at: round3(t.ended_at),
+			})),
+			todo: this.todo
+				? {
+						at: round3(this.todo.at),
+						progress: this.todo.progress,
+						phases: this.todo.phases,
+						phases_omitted: this.todo.phases === null,
+						blocked: this.todo.blocked,
+					}
+				: null,
+			usage: this.usage,
+			cache: cache
+				? {
+						at: round3(cache.at),
+						provider: cache.provider,
+						model: cache.model,
+						ttl_measured: this.ttls.get(cache.provider ?? "") ?? null,
+						ttl_requested: cache.ttl_requested,
+						reset: cache.reset,
+					}
+				: null,
+			written_at: round3(this.writtenAt),
+			context: this.#context,
+			subagents: this.#subRows(sessionFile),
+		});
+	}
+
+	// Adds the write's own fields and keeps the file within MAX_BYTES by
+	// shedding, in this order: tools[].full, turn.last.final_tail, todo.phases,
+	// subagents beyond 8, tools and the dialog's options.
+	#finish(body: string): string {
+		const doc = JSON.parse(body) as FeedDoc;
+		doc.updated_at = round3(nowS());
+		doc.seq = this.#seq;
+		doc.rev = this.#rev;
+		doc.changed_at = round3(this.#changedAt);
+		let text = JSON.stringify(doc);
+		const steps: Array<() => void> = [
+			() => {
+				for (const t of doc.tools) t.full = null;
+			},
+			() => {
+				if (doc.turn.last) doc.turn.last.final_tail = null;
+			},
+			() => {
+				if (doc.todo) {
+					doc.todo.phases = null;
+					doc.todo.phases_omitted = true;
+				}
+			},
+			() => {
+				doc.subagents = doc.subagents.slice(0, 8);
+			},
+			() => {
+				doc.tools = [];
+				if (doc.dialog) doc.dialog = { question: clip(doc.dialog.question, LIMIT.tool), options: [] };
+			},
+		];
+		for (const step of steps) {
+			if (Buffer.byteLength(text) <= MAX_BYTES) break;
+			step();
+			text = JSON.stringify(doc);
+		}
+		return text;
+	}
+}
+
+// The parts of the written document that #finish sheds (it parsed what
+// #body produced, so the shape is known).
+type FeedDoc = {
+	updated_at: number | null;
+	seq: number;
+	rev: number;
+	changed_at: number | null;
+	tools: Array<{ full: string | null }>;
+	turn: { last: { final_tail: string | null } | null };
+	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
+	subagents: unknown[];
+	dialog: Dialog | null;
+};
+
+// IO ---------------------------------------------------------------------
+
+let dirReady = false;
+
+// temp file + rename in the same directory: a reader sees the old or the new
+// file whole, never a partial one. Mode 0600 in a 0700 directory.
+function writeAtomic(target: string, text: string): void {
+	const temp = path.join(FEED_DIR, `.${path.basename(target)}.${process.pid}.tmp`);
+	try {
+		if (!dirReady) {
+			fs.mkdirSync(FEED_DIR, { recursive: true, mode: 0o700 });
+			dirReady = true;
+		}
+		const fd = fs.openSync(temp, "w", 0o600);
+		try {
+			fs.fchmodSync(fd, 0o600);
+			fs.writeSync(fd, text);
+		} finally {
+			fs.closeSync(fd);
+		}
+		fs.renameSync(temp, target);
+	} catch (err) {
+		// The folder may be gone: make it again on the next write.
+		removeQuietly(temp);
+		dirReady = false;
+		throw err;
+	}
+}
+
+function removeQuietly(file: string): void {
+	try {
+		fs.rmSync(file, { force: true });
+	} catch {}
+}
+
+// Removes the files of omp processes that ended without `session_shutdown`
+// (killed, crashed) and their temp files. Once per process, deferred.
+async function sweep(): Promise<void> {
+	try {
+		for (const name of await fs.promises.readdir(FEED_DIR)) {
+			const file = path.join(FEED_DIR, name);
+			try {
+				let pid: number | null = null;
+				if (name.endsWith(".tmp")) pid = num(Number(/\.(\d+)\.tmp$/.exec(name)?.[1]));
+				else if (name.endsWith(".json")) pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid);
+				if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(file, { force: true });
+			} catch {}
+		}
+	} catch {}
+}
+
+const reported = new Set<string>();
+
+// Logs a failure once per place, never throws.
+function report(pi: FeedApi, where: string, err: unknown): void {
+	if (reported.has(where)) return;
+	reported.add(where);
+	try {
+		pi.logger?.warn?.(`${WRITER}: ${where} failed`, { error: err instanceof Error ? err.message : String(err) });
+	} catch {}
+}
+
+// ---------------------------------------------------------------------------
+
+export default function ternRadarFeed(pi: FeedApi) {
+	// What this binding is: the TUI main session (writes the file), a subagent
+	// session of a process whose main session writes one, or neither.
+	let role: "main" | "sub" | "off" | undefined;
+	let feed: Feed | undefined;
+	let subId: string | undefined;
+
+	const bind = (ctx: FeedCtx | undefined): typeof role => {
+		if (role !== undefined) {
+			if (role === "main" && feed !== undefined && ctx) feed.ctx = ctx;
+			return role;
+		}
+		if (!ctx) return undefined;
+		const kind = ctx.agent?.kind;
+		// A child session in an omp without `ctx.agent` must not take over
+		// the main feed: with a live main feed, no agent identity is "off".
+		if (kind === "sub" || (kind === undefined && MAIN !== undefined && !MAIN.closed)) {
+			role = kind === "sub" && MAIN !== undefined && !MAIN.closed ? "sub" : "off";
+			if (role === "sub") subId = MAIN?.subStarted(ctx);
+			return role;
+		}
+		if (ctx.mode !== "tui" || typeof ctx.setTimeout !== "function" || typeof ctx.setInterval !== "function") {
+			role = "off";
+			return role;
+		}
+		role = "main";
+		// A second main binding in this process (an extension reload rebinds
+		// the factory): the old one stops writing, the new one takes its file.
+		const previous = MAIN !== undefined && !MAIN.closed ? MAIN.retire() : undefined;
+		feed = new Feed(pi, ctx, previous);
+		MAIN = feed;
+		feed.agentActive = ctx.isIdle?.() === false;
+		feed.setState();
+		feed.start();
+		return role;
+	};
+
+	const on = (name: string, fn: (event: Obj, ctx: FeedCtx | undefined) => void) => {
+		pi.on(name, (event, ctx) => {
+			try {
+				fn(obj(event) ?? {}, ctx);
+			} catch (err) {
+				report(pi, name, err);
+			}
+			return undefined;
+		});
+	};
+
+	// The main binding only: run `change`, then schedule a write.
+	const main = (name: string, change: (f: Feed, event: Obj, ctx: FeedCtx | undefined) => void) => {
+		on(name, (event, ctx) => {
+			if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
+			change(feed, event, ctx);
+			feed.dirty();
+		});
+	};
+
+	// The subagent binding only: change its row in the main feed.
+	const sub = (change: (row: SubRow, at: number) => void) => {
+		if (subId !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subId, change);
+	};
+
+	// Session lifecycle ------------------------------------------------------
+
+	on("session_start", (_event, ctx) => {
+		bind(ctx);
+	});
+
+	const resession = (f: Feed, ctx: FeedCtx | undefined) => {
+		f.resetSession();
+		f.agentActive = ctx?.isIdle?.() === false;
+		f.setState();
+	};
+	main("session_switch", (f, _event, ctx) => resession(f, ctx));
+	main("session_branch", (f, _event, ctx) => resession(f, ctx));
+	main("session_tree", (f, _event, ctx) => resession(f, ctx));
+
+	main("session_compact", f => {
+		f.compacting = false;
+		f.compaction(nowS());
+	});
+	main("auto_compaction_start", f => {
+		f.compacting = true;
+	});
+	main("auto_compaction_end", (f, event) => {
+		f.compacting = false;
+		if (event.result && event.aborted !== true) f.compaction(nowS());
+	});
+	main("auto_retry_start", f => {
+		f.retrying = true;
+	});
+	main("auto_retry_end", f => {
+		f.retrying = false;
+	});
+
+	on("session_shutdown", () => {
+		if (role === "main" && feed !== undefined) {
+			feed.close();
+			if (MAIN === feed) MAIN = undefined;
+		} else if (role === "sub") {
+			sub((row, at) => {
+				row.state = "done";
+				row.ended_at = row.ended_at ?? at;
+				row.tool = null;
+			});
+		}
+	});
+
+	// Agent / turn ---------------------------------------------------------
+
+	on("agent_start", (_event, ctx) => {
+		const r = bind(ctx);
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			feed.agentActive = true;
+			feed.run = { started_at: nowS(), ended_at: null, will_continue: false };
+			feed.setState();
+			feed.dirty();
+		} else if (r === "sub") {
+			sub(row => {
+				row.state = "running";
+				row.ended_at = null;
+			});
+		}
+	});
+
+	on("agent_end", (event, ctx) => {
+		const r = bind(ctx);
+		const willContinue = event.willContinue === true;
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			feed.run.ended_at = nowS();
+			feed.run.will_continue = willContinue;
+			if (!willContinue) {
+				feed.agentActive = false;
+				feed.dropWaits("ask");
+				feed.dropWaits("approval");
+			}
+			feed.setState();
+			feed.dirty();
+		} else if (r === "sub" && !willContinue) {
+			sub((row, at) => {
+				row.state = "done";
+				row.ended_at = at;
+				row.tool = null;
+			});
+		}
+	});
+
+	main("turn_start", (f, event) => {
+		f.step = { index: num(event.turnIndex), started_at: nowS(), ended_at: null };
+	});
+	main("turn_end", (f, event) => {
+		f.step.index = num(event.turnIndex) ?? f.step.index;
+		f.step.ended_at = nowS();
+	});
+
+	main("message_end", (f, event) => {
+		const message = obj(event.message);
+		if (message) f.foldMessage(message, nowS(), null);
+	});
+
+	// Tools, dialogs, approvals ---------------------------------------------
+
+	on("tool_execution_start", (event, ctx) => {
+		const r = bind(ctx);
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			const at = nowS();
+			feed.toolTimes(event.toolCallId, row => {
+				row.started_at = at;
+			});
+			if (event.toolName === "ask") {
+				feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {
+					kind: "ask",
+					label: dialogOf(event.args)?.question ?? "waiting for user input",
+					since: at,
+				});
+			}
+			feed.dirty();
+		} else if (r === "sub") {
+			const name = str(event.toolName);
+			sub(row => {
+				row.tool = name !== null ? { name: line(name, LIMIT.tool), target: targetOf(event.args) } : null;
+			});
+		}
+	});
+
+	main("tool_execution_end", (f, event) => {
+		const at = nowS();
+		f.toolTimes(event.toolCallId, row => {
+			row.ended_at = at;
+			if (event.isError === true) row.failed = true;
+		});
+		if (event.toolName === "todo") {
+			// The same details its toolResult `message_end` carries; this also
+			// covers an omp that emits no `message_end` for tool results.
+			f.setTodo(obj(event.result)?.details, at);
+		} else if (event.toolName === "ask") {
+			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
+			f.dialog = null;
+			f.askId = null;
+		}
+	});
+
+	main("tool_approval_requested", (f, event) => {
+		f.addWait(`approval:${String(event.toolCallId ?? "")}`, {
+			kind: "approval",
+			label: line(str(event.reason) ?? `${str(event.toolName) ?? "Tool"} approval`, LIMIT.question),
+			since: nowS(),
+		});
+	});
+	main("tool_approval_resolved", (f, event) => {
+		f.dropWait(`approval:${String(event.toolCallId ?? "")}`);
+	});
+
+	main("plan_review_requested", (f, event) => {
+		f.addWait(`plan:${String(event.reviewId ?? "")}`, {
+			kind: "plan_review",
+			label: line(str(event.title) ?? "plan review", LIMIT.question),
+			since: nowS(),
+		});
+	});
+	main("plan_review_resolved", f => {
+		f.dropWaits("plan_review");
+	});
+
+	// The cache lifetime the request asks for, by provider; the next
+	// cache-using answer of that provider carries it.
+	main("before_provider_request", (f, event, ctx) => {
+		f.requested.set(str(ctx?.model?.provider) ?? "", requestedTtl(event.payload));
+	});
+
+	// Subagents -------------------------------------------------------------
+
+	on("before_subagent_spawn", (event, ctx) => {
+		const r = bind(ctx);
+		if ((r === "main" || r === "sub") && MAIN !== undefined && !MAIN.closed) MAIN.spawn(event);
+	});
+}

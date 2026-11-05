@@ -2,7 +2,8 @@
 -- Run with: luau tests/jump.test.luau
 -- The jump link (lib/contracts.luau) and its route (lib/jump.luau): a window
 -- that gets the link shows the agent and claims the link, a failed jump says
--- so, and other links go on to Tern.
+-- so, and other links go on to Tern. The roster's action link wakes the home
+-- window, which handles that roster's outbox at once.
 
 local C = require("../lib/contracts")
 local Jump = require("../lib/jump")
@@ -59,6 +60,34 @@ do
 	local cx = window()
 	local answer = failing({ url = C.jump_url(AGENT, nil), pane = ROSTER }, cx)
 	check("a jump that fails says so in a toast, and the link stays claimed", answer ~= nil and answer.handled == true and #cx.toasts == 1 and cx.toasts[1].level == "error" and cx.toasts[1].sub == "no such pane", #cx.toasts > 0 and cx.toasts[1].sub or "no toast")
+end
+
+do
+	local roster = C.parse_act(C.act_url(ROSTER))
+	check("an action link names its roster pane exactly", roster == ROSTER, tostring(roster))
+	check("jump links and others are not action links", C.parse_act(C.jump_url(AGENT, nil)) == nil and C.parse_act("agent-radar:act?roster=3x") == nil and C.parse_act("agent-radar:jump?pane=3") == nil)
+	check("an action link is not a jump link", C.parse_jump(C.act_url(ROSTER)) == nil)
+end
+
+do
+	local acted, shown = {}, {}
+	local route = Jump.route(function(_cx, pane)
+		table.insert(shown, pane)
+	end, function(_cx, roster)
+		table.insert(acted, roster)
+	end)
+	local cx = window()
+	local answer = route({ url = C.act_url(ROSTER), pane = ROSTER }, cx)
+	check("the home window acts on the roster's outbox at once and claims the link", answer ~= nil and answer.handled == true and #acted == 1 and acted[1] == ROSTER and #shown == 0)
+	local failing = Jump.route(function() end, function()
+		error("cannot read the actions", 0)
+	end)
+	local quiet = window()
+	local claimed = failing({ url = C.act_url(ROSTER), pane = ROSTER }, quiet)
+	check("an action that fails stays claimed and toasts nothing: the action loop tries again", claimed ~= nil and claimed.handled == true and #quiet.toasts == 0)
+	local phone = Jump.route(function() end)
+	local dropped = phone({ url = C.act_url(ROSTER), pane = ROSTER }, window())
+	check("a window that handles no outbox (the phone) claims an action link and drops it, so Tern opens nothing", dropped ~= nil and dropped.handled == true)
 end
 
 if failures > 0 then

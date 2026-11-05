@@ -296,6 +296,63 @@ do
 	check("revive: kv values are checked", (Model.read_revive({ schema = C.SCHEMA, at = 5, list_at = 2 }) :: any).tries == 1 and Model.read_revive({ schema = C.SCHEMA, at = "5", list_at = 2 }) == nil and Model.read_revive({ at = 5, list_at = 2 }) == nil and Model.read_revive(nil) == nil)
 end
 
+-- revive: a paused hook of the home window holds the reload off ------------------
+
+do
+	local list = sample.list
+	local at = list.at
+	local T = C.TIME
+	local late = at + T.revive_after_s
+	local watched = late - T.revive_watch_s
+	check("revive: the first reload waits past the relay's 2-minute takeover, as a paused timer leaves the list stale that long", T.revive_after_s > 120)
+	check("revive: a hold in the future stops a reload that is due", Model.revive_next(list, watched, nil, late, late + 1) == nil)
+	check("revive: a hold that has passed does not", (Model.revive_next(list, watched, nil, late, late) :: any).tries == 1 and (Model.revive_next(list, watched, nil, late, 0) :: any).tries == 1)
+	local paused = Model.read_pause({ schema = C.SCHEMA, gen = "g1", hook = "timer", paused_until = late + 40, at = late - 5 })
+	check("revive: a paused hook holds until its pause ends and pause_grace_s after", paused ~= nil and Model.revive_hold(paused) == late + 40 + T.pause_grace_s)
+	check(
+		"revive: so a pause of the home window stops the reload, and one that ended long ago does not",
+		Model.revive_next(list, watched, nil, late, Model.revive_hold(paused)) == nil
+			and Model.revive_next(list, watched, nil, late + 40 + T.pause_grace_s, Model.revive_hold(paused)) ~= nil
+	)
+	local load = Model.read_pause({ schema = C.SCHEMA, gen = "g1", hook = "load", paused_until = late + 5, at = late })
+	check("revive: a load pause holds revive_gap_s from when it was stored", load ~= nil and Model.revive_hold(load) == late + T.revive_gap_s)
+	check("revive: no pause holds nothing", Model.revive_hold(nil) == 0)
+	check(
+		"revive: pause values are checked",
+		Model.read_pause({ schema = C.SCHEMA, hook = "timer", paused_until = "5", at = 1 }) == nil
+			and Model.read_pause({ hook = "timer", paused_until = 5, at = 1 }) == nil
+			and Model.read_pause(nil) == nil
+			and (Model.read_pause({ schema = C.SCHEMA, hook = "timer", paused_until = 5, at = 1 }) :: any).gen == ""
+	)
+end
+
+-- beat: the list's age from its window's summary -----------------------------------
+
+do
+	local list = sample.list
+	local summary = { schema = C.SCHEMA, window = list.window, gen = list.gen, at = list.at + 25, needs = 0, working = 0, idle = 0, lists = { ["7"] = list.rev, ["9"] = list.rev + 1 } }
+	local beat, current = Model.beat(list, summary, 7)
+	check("beat: a summary of the same window half gives its time and names the list's rev", beat == list.at + 25 and current)
+	local _, newer = Model.beat(list, summary, 9)
+	check("beat: a rev the roster does not hold yet means a read of the list", not newer)
+	local _, unnamed = Model.beat(list, summary, 8)
+	check("beat: a roster the summary does not name reads its list", not unnamed)
+	local other = clone(summary)
+	other.gen = list.gen .. "x"
+	local other_beat, other_current = Model.beat(list, other, 7)
+	check("beat: another window half's summary neither beats nor vouches for the list", other_beat == nil and not other_current)
+	local old = clone(summary)
+	old.lists = nil
+	local old_beat, old_current = Model.beat(list, old, 7)
+	check("beat: a summary without revs (a window before 0.49) beats, and the list is read", old_beat == list.at + 25 and not old_current)
+	check("beat: no list or a broken summary gives nothing", Model.beat(nil, summary, 7) == nil and Model.beat(list, { schema = C.SCHEMA, gen = list.gen }, 7) == nil and Model.beat(list, "x", 7) == nil)
+	local quiet = clone(list)
+	quiet.at = list.at - C.TIME.list_stale_s - 10
+	local fresh = Model.beat(quiet, summary, 7)
+	quiet.at = math.max(quiet.at, fresh :: number)
+	check("beat: a list stored long ago is fresh while its window beats", not Model.stale(quiet, list.at + 25))
+end
+
 -- lane -----------------------------------------------------------------------------
 
 do

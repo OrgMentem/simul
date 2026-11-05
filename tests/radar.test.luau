@@ -88,8 +88,8 @@ do
 	check("track reports change", changed)
 	local _, again = radar.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 210)
 	check("track reports no change when nothing moved", not again)
-	local later, renewed = radar.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 240)
-	check("track renews seen of a listed pane", renewed and later["1"].seen == 240 and later["1"].at == 100)
+	local later, renewed = radar.track(out, { { pane = 1, state = "working" }, { pane = 2, state = "idle" }, { pane = 3, state = "idle" } }, 250)
+	check("track renews seen of a listed pane", renewed and later["1"].seen == 250 and later["1"].at == 100)
 	check("track drops the unlisted pane once stale", later["8"] == nil)
 end
 
@@ -540,16 +540,18 @@ end
 -- and never a window that lists no agents of its own.
 do
 	local lease = { owner = "A", at = 100, dir = "/state", n = 0 }
+	local renew, stale = radar.LEASE_RENEW, radar.LEASE_STALE
 	check("no lease is taken", radar.lease_step(nil, "A", 100, 0, 1) == "take")
-	check("a fresh lease of this window is kept", radar.lease_step(lease, "A", 101, 0, 1) == "keep")
-	check("a lease of this window is renewed when due", radar.lease_step(lease, "A", 103, 0, 1) == "renew")
-	check("a fresh lease of another window is yielded to", radar.lease_step(lease, "B", 101, 0, 1) == "yield" and radar.lease_step(lease, "B", 109, 0, 1) == "yield")
-	check("a stale lease is taken by any window that lists agents", radar.lease_step(lease, "B", 110, 0, 1) == "take" and radar.lease_step(lease, "A", 110, 0, 1) == "take")
-	check("stale means more than the limit since the last renewal", not radar.lease_stale(lease, 109) and radar.lease_stale(lease, 110) and radar.lease_stale(nil, 0))
+	check("a fresh lease of this window is kept", radar.lease_step(lease, "A", 101, 0, 1) == "keep" and radar.lease_step(lease, "A", 100 + renew - 1, 0, 1) == "keep")
+	check("a lease of this window is renewed when due", radar.lease_step(lease, "A", 100 + renew, 0, 1) == "renew")
+	check("a fresh lease of another window is yielded to", radar.lease_step(lease, "B", 101, 0, 1) == "yield" and radar.lease_step(lease, "B", 100 + stale, 0, 1) == "yield")
+	check("a stale lease is taken by any window that lists agents", radar.lease_step(lease, "B", 101 + stale, 0, 1) == "take" and radar.lease_step(lease, "A", 101 + stale, 0, 1) == "take")
+	check("stale means more than the limit since the last renewal", not radar.lease_stale(lease, 100 + stale) and radar.lease_stale(lease, 101 + stale) and radar.lease_stale(nil, 0))
+	check("a renewal leaves room for a paused hook: stale is three renewals and more than a 10 s pause", stale >= 3 * renew and stale > 10 + renew)
 	check("a window that lists no agents never takes a free or stale lease, so an empty window cannot blank the bar while the main window is away",
-		radar.lease_step(nil, "B", 100, 0, 0) == "yield" and radar.lease_step(lease, "B", 110, 0, 0) == "yield" and radar.lease_step(lease, "A", 110, 0, 0) == "yield")
+		radar.lease_step(nil, "B", 100, 0, 0) == "yield" and radar.lease_step(lease, "B", 101 + stale, 0, 0) == "yield" and radar.lease_step(lease, "A", 101 + stale, 0, 0) == "yield")
 	check("a holder that lost its agents keeps its fresh lease, so it writes the empty queue",
-		radar.lease_step(lease, "A", 101, 0, 0) == "keep" and radar.lease_step(lease, "A", 103, 0, 0) == "renew")
+		radar.lease_step(lease, "A", 101, 0, 0) == "keep" and radar.lease_step(lease, "A", 100 + renew, 0, 0) == "renew")
 	local empty = { owner = "B", at = 100, dir = "/state", n = 0 }
 	check("a window with agents that need the user takes a fresh lease from a window with none (an empty second window left the bar blank)",
 		radar.lease_step(empty, "A", 101, 4, 6) == "take")

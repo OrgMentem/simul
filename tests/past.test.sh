@@ -41,7 +41,9 @@ touch -t 202610030000 "$a/2026-10-03T00-00-00-000Z_s3.jsonl"
 touch -t 202610040000 "$a/2026-10-04T00-00-00-000Z_s4.jsonl"
 touch -t 202610050000 "$a/2026-10-02T00-00-00-000Z_s2.jsonl"
 
-run() { printf '%s' "$1" | sh -c "$script" sh "$2" "$3" "$a" "$b" "$tmp/sessions/-@dev-missing" > "$tmp/out"; }
+# The system's name as tern.runtime.os gives it: it picks stat's flags.
+case "$(uname)" in Darwin) os=macos ;; *) os=linux ;; esac
+run() { printf '%s' "$1" | sh -c "$script" sh "$2" "$3" "$os" "$a" "$b" "$tmp/sessions/-@dev-missing" > "$tmp/out"; }
 files() { grep '^@@@ file ' "$tmp/out" | cut -d' ' -f4-; }
 
 run "2026-10-03T00-00-00-000Z_s3.jsonl" 10 4096
@@ -71,7 +73,7 @@ many="$tmp/sessions/-@dev-many"
 mkdir -p "$many"
 for i in $(seq 1 400); do title "s$i" > "$many/2026-10-01T00-00-00-000Z_m$i.jsonl"; done
 start=$(date +%s)
-printf '' | sh -c "$script" sh 10 4096 "$many" > "$tmp/out"
+printf '' | sh -c "$script" sh 10 4096 "$os" "$many" > "$tmp/out"
 took=$(( $(date +%s) - start ))
 check "400 sessions: 10 listed, in under 2 seconds" '[ "$(grep -c "^@@@ file " "$tmp/out")" = 10 ] && [ "$took" -lt 2 ]'
 

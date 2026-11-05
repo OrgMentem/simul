@@ -1,0 +1,175 @@
+--!strict
+-- Large shared values: one writer per key, two files, one small kv pointer.
+-- Readers never scan slots. An envelope binds its key/revision to the pointer,
+-- including when a delayed reader meets a slot reused by two later writes.
+-- Pass the runtime API explicitly; new() gives tests an isolated reader cache.
+local C = require("./contracts")
+local Store = {}
+
+local function integer(n: any): boolean
+	return type(n) == "number" and n >= 0 and n < 9007199254740991 and n % 1 == 0
+end
+
+local function shape(key: string, value: any): boolean
+	if type(value) ~= "table" then return false end
+	if key == C.MERGED_KEY then
+		if type(value.owner) ~= "string" or not integer(value.rev) or type(value.at) ~= "number" or type(value.windows) ~= "table" then return false end
+		for window, entry in value.windows do
+			if type(window) ~= "string" or type(entry) ~= "table" or type(entry.key) ~= "string"
+				or not shape(C.list_key(0), entry.list) then return false end
+		end
+		return true
+	end
+	if key == C.VERSIONS_KEY then
+		if value.v ~= 1 or type(value.panes) ~= "table" then return false end
+		if value.latest ~= nil and type(value.latest) ~= "string" then return false end
+		if value.bin ~= nil and type(value.bin) ~= "string" then return false end
+		for pane, entry in value.panes do
+			if tonumber(pane) == nil or type(entry) ~= "table" or type(entry.pid) ~= "number" or type(entry.argv) ~= "table" then return false end
+			for _, arg in entry.argv do
+				if type(arg) ~= "string" then return false end
+			end
+		end
+		return true
+	end
+	if value.schema ~= C.SCHEMA or type(value.at) ~= "number" then return false end
+	if key == C.TURNS_KEY then
+		if type(value.panes) ~= "table" then return false end
+		for pane, facts in value.panes do
+			if tonumber(pane) == nil or type(facts) ~= "table" or type(facts.at) ~= "number" then return false end
+			for _, field in { "turn", "text", "prompt_from" } do
+				if facts[field] ~= nil and type(facts[field]) ~= "string" then return false end
+			end
+			for _, field in { "progress", "tool", "handoff", "handoffs", "dialog", "reason", "feed" } do
+				if facts[field] ~= nil and type(facts[field]) ~= "table" then return false end
+			end
+		end
+		return true
+	elseif key == C.PAST_KEY then
+		if type(value.dirs) ~= "table" then return false end
+		for dir, sessions in value.dirs do
+			if type(dir) ~= "string" or type(sessions) ~= "table" then return false end
+			for _, session in sessions do
+				if type(session) ~= "table" or type(session.file) ~= "string" or type(session.title) ~= "string" or type(session.at) ~= "number" then return false end
+			end
+		end
+		return true
+	elseif string.match(key, "^roster_v2:") or string.match(key, "^roster_winlist_v2:") then
+		if type(value.window) ~= "string" or type(value.gen) ~= "string"
+			or not integer(value.rev) or type(value.agents) ~= "table" or type(value.facts) ~= "table" then return false end
+		for index, agent in value.agents do
+			if not integer(index) or index < 1 or index > #value.agents or type(agent) ~= "table"
+				or type(agent.pane) ~= "number" or type(agent.lane) ~= "string" or type(agent.state) ~= "string"
+				or type(agent.since) ~= "number" or type(agent.title) ~= "string"
+				or type(agent.project) ~= "string" or type(agent.cwd) ~= "string" then return false end
+		end
+		return true
+	end
+	return false
+end
+
+function Store.new(api: any): any
+	local memo: { [string]: any } = {}
+	local cleaned: { [string]: boolean } = {}
+	local self = {}
+	local function state(key: string): any
+		if memo[key] == nil then memo[key] = { rev = 0, high = 0 } end
+		return memo[key]
+	end
+	local function filename(key: string, slot: string): string
+		local safe = string.gsub(key, "[^%w_-]", function(char)
+			return string.format("%%%02x", string.byte(char))
+		end)
+		return "store-" .. safe .. "-" .. slot .. ".json"
+	end
+	local function pointer(key: string, raw: any): boolean
+		return type(raw) == "table" and integer(raw.rev) and raw.rev > 0
+			and (raw.file == filename(key, "A") or raw.file == filename(key, "B"))
+	end
+	local function cleanup(key: string)
+		if cleaned[key] then return end
+		local ok = pcall(function()
+			if api.kv.get(key) ~= nil then api.kv.set(key, nil) end
+		end)
+		if ok then cleaned[key] = true end
+	end
+	function self.get(key: string): any
+		local held = state(key)
+		local ok, raw = pcall(api.kv.get, C.store_key(key))
+		if not ok or not pointer(key, raw) then return held.value end
+		held.high = math.max(held.high, raw.rev)
+		if raw.rev == held.rev and raw.file == held.file then return held.value end
+		if raw.rev < held.rev then return held.value end
+		local read_ok, text = pcall(api.fs.read, api.plugin.data .. "/" .. raw.file, C.LIMIT.store_bytes)
+		if not read_ok or type(text) ~= "string" or #text > C.LIMIT.store_bytes then return held.value end
+		local decode_ok, envelope = pcall(api.json.decode, text)
+		if not decode_ok or type(envelope) ~= "table" or envelope.schema ~= C.STORE_SCHEMA
+			or envelope.key ~= key or envelope.rev ~= raw.rev or envelope.file ~= raw.file then return held.value end
+		if envelope.deleted ~= true then
+			local valid, accepted = pcall(shape, key, envelope.value)
+			if not valid or not accepted then return held.value end
+		elseif envelope.value ~= nil then
+			return held.value
+		end
+		held.rev, held.file, held.value = raw.rev, raw.file, envelope.value
+		return held.value
+	end
+	-- Writes raise on failure. Callers commit their semantic signature only on
+	-- success. A failed pointer write leaves the old slot selected and reusable.
+	function self.set(key: string, value: any)
+		assert(value == nil or shape(key, value), "invalid stored value: " .. key)
+		local held = state(key)
+		local raw = api.kv.get(C.store_key(key))
+		assert(raw == nil or pointer(key, raw), "invalid store pointer: " .. key)
+		local rev = math.max(held.high, if raw ~= nil then raw.rev else 0) + 1
+		assert(integer(rev), "store revision exhausted")
+		local slot = if raw ~= nil and raw.file == filename(key, "A") then "B" else "A"
+		local file = filename(key, slot)
+		local text = api.json.encode({ schema = C.STORE_SCHEMA, key = key, rev = rev, file = file, value = value, deleted = if value == nil then true else nil })
+		assert(#text <= C.LIMIT.store_bytes, "stored value exceeds byte limit")
+		api.fs.write(api.plugin.data .. "/" .. file, text)
+		api.kv.set(C.store_key(key), { file = file, rev = rev })
+		held.high = rev
+		cleanup(key)
+	end
+	-- Writer-only reload/migration. Readers never accept legacy payload keys.
+	-- A cold writer cannot overwrite a committed value it could not restore.
+	function self.restore(key: string): any
+		local value = self.get(key)
+		local raw = api.kv.get(C.store_key(key))
+		if raw ~= nil then
+			assert(pointer(key, raw), "invalid store pointer: " .. key)
+			local held = state(key)
+			assert(value ~= nil or (held.rev == raw.rev and held.file == raw.file), "cannot restore stored value: " .. key)
+			cleanup(key)
+			return value
+		end
+		local old = api.kv.get(key)
+		if old ~= nil then
+			local valid, accepted = pcall(shape, key, old)
+			if valid and accepted then
+				local saved = pcall(self.set, key, old)
+				if saved then return self.get(key) end
+				return old
+			end
+		end
+		return value
+	end
+	return self
+end
+
+local runtimes: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+local function runtime(api: any): any
+	if runtimes[api] == nil then runtimes[api] = Store.new(api) end
+	return runtimes[api]
+end
+function Store.get(api: any, key: string): any
+	return runtime(api).get(key)
+end
+function Store.set(api: any, key: string, value: any)
+	runtime(api).set(key, value)
+end
+function Store.restore(api: any, key: string): any
+	return runtime(api).restore(key)
+end
+return Store

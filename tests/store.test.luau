@@ -1,0 +1,209 @@
+--!strict
+-- Pure injected filesystem/kv tests. No real files or runtime are used.
+local Store = require("../lib/store")
+local C = require("../lib/contracts")
+local failures = 0
+local function check(name: string, ok: boolean)
+	if ok then print("ok   " .. name) else failures += 1; print("FAIL " .. name) end
+end
+local function copy(value: any): any
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for key, item in value do out[key] = copy(item) end
+	return out
+end
+local function fixture(): any
+	local f: any = { kv = {}, files = {}, encoded = {}, reads = {}, events = {}, sequence = 0, fail_write = false, fail_pointer = false, fail_get = false }
+	f.api = {
+		plugin = { data = "/data" },
+		json = {
+			encode = function(value)
+				f.sequence += 1
+				local text = "json:" .. tostring(f.sequence)
+				f.encoded[text] = copy(value)
+				return text
+			end,
+			decode = function(text)
+				assert(f.encoded[text] ~= nil, "invalid JSON")
+				return copy(f.encoded[text])
+			end,
+		},
+		kv = {
+			get = function(key)
+				assert(not f.fail_get, "kv read failure")
+				return copy(f.kv[key])
+			end,
+			set = function(key, value)
+				if string.match(key, "^store_v1:") then assert(not f.fail_pointer, "kv write failure") end
+				table.insert(f.events, "kv:" .. key)
+				f.kv[key] = copy(value)
+			end,
+		},
+		fs = {
+			read = function(path, limit)
+				table.insert(f.reads, path)
+				check("read passes the native byte bound", limit == C.LIMIT.store_bytes)
+				if f.before_read ~= nil then f.before_read(path) end
+				local text = f.files[path]
+				assert(type(text) == "string" and #text <= limit, "read failure/oversize")
+				return text
+			end,
+			write = function(path, text)
+				assert(not f.fail_write, "file write failure")
+				table.insert(f.events, "file:" .. path)
+				f.files[path] = text
+			end,
+		},
+	}
+	return f
+end
+local function turns(at: number): any
+	return { schema = C.SCHEMA, at = at, panes = { ["7"] = { at = at, text = tostring(at) } } }
+end
+local function selected(f: any): string
+	return "/data/" .. f.kv[C.store_key(C.TURNS_KEY)].file
+end
+
+do
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	check("file precedes pointer publication", string.sub(f.events[1], 1, 5) == "file:" and f.events[2] == "kv:" .. C.store_key(C.TURNS_KEY))
+	local first_file = selected(f)
+	local first = reader.get(C.TURNS_KEY)
+	check("valid value reads", first.at == 1)
+	check("unchanged pointer reuses value identity", reader.get(C.TURNS_KEY) == first and #f.reads == 1)
+	writer.set(C.TURNS_KEY, turns(2))
+	check("second write selects the other slot", selected(f) ~= first_file)
+	check("reader reads only selected slot", reader.get(C.TURNS_KEY).at == 2 and f.reads[2] == selected(f))
+	Store.new(f.api).set(C.TURNS_KEY, turns(3))
+	check("reload revision grows and reuses A", f.kv[C.store_key(C.TURNS_KEY)].rev == 3 and selected(f) == first_file)
+	check("reload carries the committed value", Store.new(f.api).restore(C.TURNS_KEY).at == 3)
+end
+
+do
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	local good = reader.get(C.TURNS_KEY)
+	writer.set(C.TURNS_KEY, turns(2))
+	local path, bytes = selected(f), f.files[selected(f)]
+	f.files[path] = nil
+	check("cold writer refuses to replace an unreadable committed value", not pcall(Store.new(f.api).restore, C.TURNS_KEY))
+	check("missing file retains last good", reader.get(C.TURNS_KEY) == good)
+	f.files[path] = "partial JSON"
+	check("decode error retains last good", reader.get(C.TURNS_KEY) == good)
+	f.files[path] = string.rep("x", C.LIMIT.store_bytes + 1)
+	check("oversize read retains last good", reader.get(C.TURNS_KEY) == good)
+	f.files[path] = bytes
+	local envelope = f.encoded[bytes]
+	local valid = copy(envelope.value)
+	envelope.value = { schema = C.SCHEMA, at = 2, panes = "wrong" }
+	check("bad payload shape retains last good", reader.get(C.TURNS_KEY) == good)
+	envelope.value = valid
+	local rev = envelope.rev
+	envelope.rev += 2
+	check("reused slot envelope rejects a later revision", reader.get(C.TURNS_KEY) == good)
+	envelope.rev = rev
+	envelope.key = C.PAST_KEY
+	check("wrong envelope key retains last good", reader.get(C.TURNS_KEY) == good)
+	envelope.key = C.TURNS_KEY
+	f.fail_get = true
+	check("kv errors retain last good", reader.get(C.TURNS_KEY) == good)
+	f.fail_get = false
+	check("same pointer retries after errors", reader.get(C.TURNS_KEY).at == 2)
+	local pointer = f.kv[C.store_key(C.TURNS_KEY)]
+	f.kv[C.store_key(C.TURNS_KEY)] = { file = "../../outside", rev = 3 }
+	local count = #f.reads
+	check("untrusted pointer paths never reach fs", reader.get(C.TURNS_KEY).at == 2 and #f.reads == count)
+	f.kv[C.store_key(C.TURNS_KEY)] = pointer
+end
+
+do
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	local good = reader.get(C.TURNS_KEY)
+	writer.set(C.TURNS_KEY, turns(2))
+	f.before_read = function(_path)
+		f.before_read = nil
+		writer.set(C.TURNS_KEY, turns(3))
+		writer.set(C.TURNS_KEY, turns(4))
+	end
+	check("two writes during a delayed read reject A/B reuse", reader.get(C.TURNS_KEY) == good)
+	check("next pointer observes the newest complete value", reader.get(C.TURNS_KEY).at == 4)
+end
+
+do
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	local file = selected(f)
+	f.fail_write = true
+	check("failed file write raises", not pcall(writer.set, C.TURNS_KEY, turns(2)))
+	check("failed file write keeps pointer", selected(f) == file and f.kv[C.store_key(C.TURNS_KEY)].rev == 1)
+	f.fail_write, f.fail_pointer = false, true
+	check("failed pointer write raises", not pcall(writer.set, C.TURNS_KEY, turns(2)))
+	check("failed publication keeps the selected file intact", reader.get(C.TURNS_KEY).at == 1)
+	f.fail_pointer = false
+	writer.set(C.TURNS_KEY, turns(2))
+	check("failed publication retries", reader.get(C.TURNS_KEY).at == 2)
+	writer.set(C.TURNS_KEY, nil)
+	check("explicit tombstone clears reader", reader.get(C.TURNS_KEY) == nil)
+	Store.new(f.api).set(C.TURNS_KEY, turns(4))
+	check("tombstone retains revision across reload", f.kv[C.store_key(C.TURNS_KEY)].rev == 4)
+end
+
+do
+	local f = fixture()
+	f.kv[C.TURNS_KEY] = turns(10)
+	local reader, writer = Store.new(f.api), Store.new(f.api)
+	check("reader never accepts a legacy payload", reader.get(C.TURNS_KEY) == nil and #f.reads == 0)
+	check("writer migrates reload-carried value", writer.restore(C.TURNS_KEY).at == 10)
+	check("migration removes old key after publication", f.kv[C.TURNS_KEY] == nil and f.kv[C.store_key(C.TURNS_KEY)].rev == 1)
+	local writes = #f.events
+	writer.restore(C.TURNS_KEY)
+	check("migration cleanup runs once", #f.events == writes)
+	check("reader sees migrated value", reader.get(C.TURNS_KEY).at == 10)
+	f.kv[C.TURNS_KEY] = turns(99)
+	check("pointer wins over a legacy duplicate", Store.new(f.api).restore(C.TURNS_KEY).at == 10 and f.kv[C.TURNS_KEY] == nil)
+end
+
+do
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	local value = turns(1)
+	value.panes["7"].feed = { schema = 1, tail = string.rep("x", 61000) }
+	writer.set(C.TURNS_KEY, value)
+	check("full feed payload survives transport", #reader.get(C.TURNS_KEY).panes["7"].feed.tail == 61000)
+	local list = { schema = C.SCHEMA, at = 1, rev = 1, window = "main", gen = "owner", agents = {}, facts = {} }
+	for _, key in { C.list_key(42), C.win_list_key("main") } do
+		writer.set(key, list)
+		check("roster list shape accepted", reader.get(key).gen == "owner")
+	end
+	writer.set(C.MERGED_KEY, { owner = "owner", rev = 1, at = 1, windows = { main = { key = "semantic", list = list } } })
+	check("merged snapshot shape accepted", reader.get(C.MERGED_KEY).windows.main.key == "semantic")
+	writer.set(C.PAST_KEY, { schema = C.SCHEMA, at = 1, dirs = { ["/project"] = { { file = "session", title = "Title", at = 1 } } } })
+	check("past shape accepted", reader.get(C.PAST_KEY).dirs["/project"][1].title == "Title")
+	writer.set(C.VERSIONS_KEY, { v = 1, panes = { ["7"] = { pid = 7, argv = { "omp" } } } })
+	check("versions shape accepted", reader.get(C.VERSIONS_KEY).panes["7"].pid == 7)
+	check("invalid writes fail before publication", not pcall(writer.set, C.PAST_KEY, { schema = C.SCHEMA, at = 1, dirs = { bad = 42 } }))
+	list.agents = { { pane = "wrong" } }
+	check("invalid roster entries fail before publication", not pcall(writer.set, C.list_key(42), list))
+end
+
+do
+	local f = fixture()
+	local writer = Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	local first_revision = f.kv[C.store_key(C.TURNS_KEY)].rev
+	f.files[selected(f)] = "corrupt"
+	local cold = Store.new(f.api)
+	check("cold corrupt restore remains an error", not pcall(cold.restore, C.TURNS_KEY))
+	-- The caller can rebuild after its independent data sources settle.
+	cold.set(C.TURNS_KEY, turns(2))
+	check("complete new data repairs an unreadable committed file", cold.get(C.TURNS_KEY).at == 2)
+	check("repair preserves pointer revision monotonicity", f.kv[C.store_key(C.TURNS_KEY)].rev == first_revision + 1)
+end
+
+if failures > 0 then error(tostring(failures) .. " store tests failed") end

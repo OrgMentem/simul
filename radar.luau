@@ -141,8 +141,9 @@ export type Since = {
 }
 
 -- How often a listed pane's `seen` is renewed, and how long an unlisted entry
--- is kept, in seconds.
-local SEEN_EVERY = 30
+-- is kept, in seconds. Each renewal rewrites the shared `since` map (and the
+-- plugin's whole kv.json); half of KEEP_UNSEEN still keeps a listed pane.
+local SEEN_EVERY = 60
 local KEEP_UNSEEN = 120
 
 export type Counts = { working: number, waiting: number, idle: number }
@@ -1777,17 +1778,26 @@ end
 -- file stale when none does. `dir` is where the holder writes, so the host
 -- marks the same file. `n` is how many agents need the user in the holder's
 -- own view (`radar.lease_step`).
-export type Lease = { owner: string, at: number, dir: string, n: number? }
+export type Lease = { owner: string, at: number, dir: string, n: number?, rev: number?, merged_at: number?, merged_until: number? }
 
 -- A lease renews this often, and is stale this long after its last renewal,
--- in seconds.
-radar.LEASE_RENEW = 3
-radar.LEASE_STALE = 9
+-- in seconds. Each renewal rewrites the plugin's whole kv.json, and a window
+-- whose timer hook pauses (5 s, then 10 s, ...) must not lose the lease to a
+-- window with fewer agents (the bar then shows the wrong queue): 3 s and 9 s
+-- made 20 rewrites a minute and lost it on a 10 s pause.
+radar.LEASE_RENEW = 10
+radar.LEASE_STALE = 30
 
 -- The lease from what `tern.kv` holds: a complete entry, else nothing.
 function radar.lease(raw: any): Lease?
 	if type(raw) == "table" and type(raw.owner) == "string" and type(raw.at) == "number" and type(raw.dir) == "string" then
-		return { owner = raw.owner, at = raw.at, dir = raw.dir, n = if type(raw.n) == "number" then raw.n else nil }
+		return {
+			owner = raw.owner, at = raw.at, dir = raw.dir,
+			n = if type(raw.n) == "number" then raw.n else nil,
+			rev = if type(raw.rev) == "number" then raw.rev else nil,
+			merged_at = if type(raw.merged_at) == "number" then raw.merged_at else nil,
+			merged_until = if type(raw.merged_until) == "number" then raw.merged_until else nil,
+		}
 	end
 	return nil
 end
@@ -1795,6 +1805,18 @@ end
 -- Whether nobody holds the lease any more at `now`.
 function radar.lease_stale(lease: Lease?, now: number): boolean
 	return lease == nil or now - lease.at > radar.LEASE_STALE
+end
+
+-- A merged view needs its own successful-publish beat: export renewal alone
+-- must not make an old merged file look fresh. The export keeps its longer
+-- takeover grace, while readers fall back after two holder heartbeats.
+-- `merged_until` is the earliest source-window expiry, so sharing cannot
+-- extend an already old source's normal list-staleness limit.
+function radar.lease_merged_fresh(lease: Lease?, now: number): boolean
+	return lease ~= nil and lease.rev ~= nil and lease.merged_at ~= nil
+		and now >= lease.at and now - lease.at <= 2 * radar.LEASE_RENEW
+		and now >= lease.merged_at and now - lease.merged_at <= 2 * radar.LEASE_RENEW
+		and lease.merged_until ~= nil and now < lease.merged_until
 end
 
 -- What `owner` does with the lease at `now`, with `queued` agents that need the

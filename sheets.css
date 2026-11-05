@@ -28,8 +28,6 @@
 	flex-wrap: nowrap;
 	gap: 16px;
 	padding: 7px 16px 8px;
-	border-top: 1px solid var(--ar-line);
-	background: var(--ar-card);
 	overflow: hidden;
 	max-height: 56px;
 }

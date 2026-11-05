@@ -152,6 +152,7 @@
 	overflow-y: auto;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
+	-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	scroll-padding-bottom: 24px;
 }
@@ -467,6 +468,7 @@
 		padding-bottom: 0;
 		scroll-padding-top: 0;
 		scroll-padding-bottom: 0;
+		-webkit-mask-image: none;
 		mask-image: none;
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */

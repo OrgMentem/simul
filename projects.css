@@ -19,10 +19,14 @@
 	flex: 1 1 0;
 	min-height: 0;
 	min-width: 0;
-	padding: 10px;
+	padding: 10px 10px 24px;
 	overflow-y: auto;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
+	/* Keep the last project clear of the dock's faded scroll edge. */
+	-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+	scroll-padding-bottom: 24px;
 	box-sizing: border-box;
 	/* A tapped line, its open card or the new-agent field comes to the top
 	   under its project's header, which sticks there (.ar-phead). */
@@ -433,7 +437,7 @@
 @media (max-width: 520px) {
 	.ar-projects {
 		gap: 14px 8px;
-		padding: 8px;
+		padding: 8px 8px 24px;
 		scroll-padding-top: 44px;
 	}
 	.ar-phead {

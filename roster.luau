@@ -467,6 +467,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		now = now,
 		detail = nil,
 		past = if filtered ~= nil then filtered.past else Past.view(now),
+		summaries = Past.summaries(),
 		layers = Layers.view(),
 	}
 end
@@ -1774,6 +1775,10 @@ local function look(roster: Roster): boolean
 		check_editing(roster)
 		due = true
 	end
+	-- The open session explorer's sessions: the host half reads their summaries
+	-- (lib/past.luau); none while it is closed.
+	local sheet = roster.ui.sheet
+	Past.ask(roster.pane, if sheet ~= nil and sheet.kind == "sessions" then require("./lib/v_sessions").list(ctx_of(roster), sheet) else nil)
 	local rev = Past.rev()
 	if rev ~= roster.past_rev then
 		roster.past_rev = rev
@@ -2398,22 +2403,6 @@ local function past_session(file: string): (C.PastSession?, string?)
 	return nil, nil
 end
 
--- Brings the lines of these sessions into sight, in order ("nearest").
-local function reveal_files(roster: Roster, files: { string })
-	local paths: { string } = {}
-	local order = Projects.order(ctx_of(roster))
-	for _, file in files do
-		for _, entry in order do
-			if entry.file == file then
-				table.insert(paths, entry.path)
-			end
-		end
-	end
-	if #paths > 0 then
-		queue_frame(roster, paths, nil, "nearest")
-	end
-end
-
 -- Resumes a past session (a tap on its line, ⏎ on it): the window opens omp on
 -- it in a new tab of the project's session (`resume`), and its card shows a
 -- line with a spinner at the top until the agent is listed. The session is
@@ -2511,31 +2500,17 @@ local function toggle_fold(roster: Roster, value: string?)
 	set[name] = true
 end
 
--- Shows or hides a card's older sessions (its `older` button; `o` for the
--- cursor's card). Shown, the last of them comes into sight with the last line
--- above it; hidden, a cursor on one of them moves to the last line.
-local function toggle_older(roster: Roster, value: string?)
-	local ui = roster.ui
+-- Opens the session explorer of a card's directory (its `N older ›` button,
+-- `older=<directory>`; `o` for the cursor's card), on the cursor's session
+-- when it is one of the directory's (lib/v_sessions.luau).
+local function open_explorer(roster: Roster, value: string?)
 	local cwd = if value ~= nil and value ~= "" then value else selection_cwd(roster)
-	if cwd == nil then
+	if cwd == nil or cwd == "" then
 		return
 	end
-	local older = ui.older or {}
-	ui.older = older
-	local sessions = Past.view(os.time())[cwd] or {}
-	if older[cwd] == true then
-		older[cwd] = nil
-		local last = sessions[1]
-		for i = 2, #sessions do
-			if last ~= nil and sessions[i].file == ui.cursor_file then
-				ui.cursor_file = last.file
-				queue_frame(roster, reveal_paths(roster), nil, "nearest")
-			end
-		end
-	elseif #sessions > 1 then
-		older[cwd] = true
-		reveal_files(roster, { sessions[#sessions].file, sessions[1].file })
-	end
+	leave_editor(roster)
+	roster.ui.sheet = require("./lib/v_sessions").open(ctx_of(roster), cwd)
+	queue_frame(roster, { require("./lib/v_sessions").row_path(roster.ui.sheet.sel) }, nil)
 end
 
 local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
@@ -2740,6 +2715,14 @@ local function sheet_change(roster: Roster)
 		end
 	elseif sheet.kind == "new" then
 		pick_dir(roster, sheet.sel)
+	elseif sheet.kind == "sessions" then
+		-- ⏎ or `resume` in the session explorer resumes the selected session
+		-- (as a tap on its line does) and closes the sheet.
+		local session = require("./lib/v_sessions").selected(ctx_of(roster), sheet)
+		if session ~= nil then
+			resume_session(roster, session.file)
+			close_sheet(roster)
+		end
 	end
 end
 
@@ -3629,7 +3612,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if ui.sheet ~= nil then
 			Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
 			-- The cursor row stays in sight inside the sheet's own scroller.
-			local path = if ui.sheet.kind == "new" then "main.app.new.body.row-" .. ui.sheet.sel else C.path_sheet_row(ui.sheet.sel)
+			local path = if ui.sheet.kind == "new" then "main.app.new.body.row-" .. ui.sheet.sel elseif ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else C.path_sheet_row(ui.sheet.sel)
 			queue_frame(roster, { path }, nil)
 		end
 	elseif act == "sheet-toggle" then
@@ -3768,8 +3751,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A past session's line (`resume=<file>`), or ⏎ with the cursor on one.
 		resume_session(roster, if value ~= nil and value ~= "" then value else ui.cursor_file)
 	elseif act == "older" then
-		-- The `older` button (`older=<directory>`), or `o` for the cursor's card.
-		toggle_older(roster, value)
+		-- The `N older ›` button (`older=<directory>`), or `o` for the cursor's
+		-- card: the session explorer.
+		open_explorer(roster, value)
+	elseif act == "sessions-pick" or act == "sessions-back" then
+		-- A row of the session explorer, or its back control (the phone).
+		require("./lib/v_sessions").act(ui.sheet, act, value, Sheets.rows(ctx_of(roster)))
 	elseif act == "fold" then
 		-- A project card's header (`fold=p:<project name>`).
 		toggle_fold(roster, value)
@@ -4090,7 +4077,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		full = nil,
 		starts = {},
 		starting = {},
-		older = {},
 		folded = {},
 		layers = {},
 		resumes = {},

@@ -246,7 +246,6 @@ pctx.past = {
 		{ file = "/s/two.jsonl", title = "older chat", at = NOW - 7200 },
 	},
 }
-pctx.ui.older = { ["/work/ledger-app"] = true }
 local root = U.div("ar-app", { Projects.render(pctx) }, "app")
 local function with_menu(nodes: { Fake.Node }): boolean
 	for _, node in nodes do

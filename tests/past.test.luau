@@ -186,6 +186,87 @@ do
 	Past.reset()
 end
 
+-- Summaries: the file name's start time, the facts read back (a cut text, an
+-- omp URL), and the store the explorer asks (lib/past.luau `ask`, `asked`,
+-- `put`, `summaries`). The script itself runs in tests/summary.test.sh.
+do
+	check("started: the start time of an omp session file's name", Past.started("/s/-w/2026-11-05T02-42-17-496Z_01a1.jsonl") == 1793846537.496 and Past.started("/s/notes.jsonl") == nil)
+	local out = table.concat({
+		"@@@ sum /s/-w/2026-11-05T02-42-17-496Z_a.jsonl",
+		"S 123",
+		'A "content":"fix the \\"rounding\\"\\n',
+		'E "timestamp":"2026-11-05T03:00:17.496Z"',
+		'O "type":"text","text":"Done: **3** files\\u00e9"',
+		'M "model":"anthropic/claude-opus-5-5"',
+		"T 4",
+		"F lib/a.luau",
+		"F conflict://1",
+		"F lib/b.luau",
+		"@@@ sum /s/-w/2026-11-04T00-00-00-000Z_b.jsonl",
+		"S 9",
+		"A ",
+		"E ",
+		"M ",
+		"@@@ sum /s/-w/gone.jsonl",
+		"",
+	}, "\n")
+	local found = Past.parse_summaries(out, decode)
+	local a = found["/s/-w/2026-11-05T02-42-17-496Z_a.jsonl"]
+	check("parse_summaries: a prompt cut at the cap (its broken escape dropped) ends in an ellipsis", a ~= nil and a.prompt == 'fix the "rounding"…', a and a.prompt)
+	check("parse_summaries: the reply decoded, the model without its provider", a ~= nil and a.outcome == "Done: **3** filesé" and a.model == "claude-opus-5-5")
+	check("parse_summaries: 18 minutes from the name's time to the last message, 4 turns", a ~= nil and a.ended ~= nil and a.started ~= nil and a.ended - a.started == 18 * 60 and a.turns == 4)
+	check("parse_summaries: files without omp URLs", a ~= nil and a.files ~= nil and table.concat(a.files, ",") == "lib/a.luau,lib/b.luau" and a.more == nil)
+	check("parse_summaries: no prompt and no reply, or no facts at all, is no summary", found["/s/-w/2026-11-04T00-00-00-000Z_b.jsonl"] == nil and found["/s/-w/gone.jsonl"] == nil)
+	local many = { "@@@ sum /s/m.jsonl", 'O "type":"text","text":"ok"', "T 1" }
+	for i = 1, C.LIMIT.summary_files + 1 do
+		table.insert(many, "F f" .. tostring(i))
+	end
+	local m = Past.parse_summaries(table.concat(many, "\n"), decode)["/s/m.jsonl"]
+	check("parse_summaries: at most LIMIT.summary_files files, then `more`", m ~= nil and m.files ~= nil and #m.files == C.LIMIT.summary_files and m.more == true)
+	local big = Past.parse_summaries('@@@ sum /s/big.jsonl\nO "type":"text","text":"ok"\n', decode)["/s/big.jsonl"]
+	check("parse_summaries: no turn count (a file over the scan cap), no file list", big ~= nil and big.turns == nil and big.files == nil)
+	local argv = Past.summary_argv({ "/s/a.jsonl", "/s/b c.jsonl" }, "macos")
+	check("summary_argv: sh -c with the script, the caps, the system, then the files", argv[1] == "/bin/sh" and argv[3] == Past.SUMMARY_SCRIPT and argv[5] == tostring(C.LIMIT.summary_text) and argv[6] == tostring(C.LIMIT.summary_scan) and argv[7] == tostring(C.LIMIT.summary_files) and argv[8] == "macos" and argv[10] == "/s/b c.jsonl")
+
+	Past.reset()
+	local woke = 0
+	Past.wake = function()
+		woke += 1
+	end
+	local s1 = { file = "/s/1.jsonl", title = "One", at = 10 }
+	local s2 = { file = "/s/2.jsonl", title = "Two", at = 5 }
+	Past.ask(1, { s1, s2 })
+	check("ask: an explorer's list wakes the host once", woke == 1 and #Past.asked() == 2)
+	Past.ask(1, { s1, s2 })
+	check("ask: the same list again does not", woke == 1)
+	Past.ask(2, { s2 })
+	check("asked: each session once over every roster, by file", #Past.asked() == 2 and Past.asked()[1].file == s1.file)
+	local rev = Past.rev()
+	Past.put({ s1, s2 }, { [s1.file] = { prompt = "p", turns = 3 } })
+	local sums = Past.summaries()
+	check("put: a summary per session, false for one that gave none, and a render", (sums[s1.file] :: any).turns == 3 and sums[s2.file] == false and Past.rev() == rev + 1)
+	check("asked: nothing left to read", #Past.asked() == 0)
+	local woke_before = woke
+	Past.ask(1, { { file = s1.file, title = "One", at = 20 }, s2 })
+	check("asked: a session written again is read again, its old summary kept meanwhile", #Past.asked() == 1 and Past.asked()[1].at == 20 and sums[s1.file] ~= false and woke == woke_before + 1)
+	Past.want(1, nil)
+	Past.ask(2, nil)
+	check("want: a closed roster asks nothing more", #Past.asked() == 0)
+	local extra: { C.PastSession } = {}
+	for i = 1, C.LIMIT.summary_keep + 1 do
+		table.insert(extra, { file = "/s/x" .. tostring(i) .. ".jsonl", title = "x", at = 1 })
+	end
+	Past.ask(3, { s2 })
+	Past.put(extra, {})
+	local kept = 0
+	for _ in Past.summaries() do
+		kept += 1
+	end
+	check("put: past LIMIT.summary_keep, only the listed sessions' summaries stay", kept == 1 and Past.summaries()[s2.file] == false)
+	Past.reset()
+	check("reset: no summaries, no wake", next(Past.summaries()) == nil and Past.wake == nil)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

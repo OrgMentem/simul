@@ -344,9 +344,8 @@
 
 /* The last line: the project's last closed session (0.22; the user: "the last
    line of each card show the last closed session ... and a button (same
-   line) to open older sessions"), then the older ones while its button is
-   on. A session, not an agent: the history icon where a lamp would be (a slot
-   as wide on the older lines), its title in the second text colour until the
+   line) to open older sessions"). A session, not an agent: the history icon
+   where a lamp would be, its title in the second text colour until the
    pointer is on it. A tap resumes it. */
 .ar-ppast .ar-ptitle {
 	color: var(--ar-fg2);
@@ -363,25 +362,27 @@
 	height: 14px;
 	color: var(--ar-fg3);
 }
-/* The `older` button at the line's end: a small borderless chip, marked while
-   the older sessions show. */
+/* The `N older ›` button at the line's end (0.53.0): a small borderless chip
+   with a chevron; it opens the session explorer (sheets.css). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
 	display: inline-flex;
 	align-items: center;
+	gap: 3px;
 	flex: none;
 	height: 20px;
-	padding: 0 8px;
+	padding: 0 6px 0 9px;
 	border-radius: 10px;
 	background: var(--ar-card2);
 	font-size: 11.5px;
-	color: var(--ar-fg2);
+	color: var(--ar-fg);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold:hover {
-	color: var(--ar-fg);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold.is-on {
 	background: var(--ar-sel);
-	color: var(--ar-fg);
+}
+.ar-pold .sf-icon {
+	flex: none;
+	width: 13px;
+	height: 13px;
 }
 
 /* A card opened in place of its line, inside the project card. */

@@ -69,7 +69,7 @@ local KEYS: { Key } = {
 	{ scope = "projects", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
 	{ scope = "projects", keys = { "⏎" }, label = "resume the session", act = "resume", when = "past" },
 	{ scope = "projects", keys = { "n" }, label = "new agent in this project", act = "new-here", when = "always" },
-	{ scope = "projects", keys = { "o" }, label = "older sessions of this project", act = "older", when = "older" },
+	{ scope = "projects", keys = { "o" }, label = "explore the past sessions of this project", act = "older", when = "older" },
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
@@ -113,6 +113,9 @@ local KEYS: { Key } = {
 	{ scope = "new agent sheet", keys = { "⇥" }, label = "next field", when = "sheet:new" },
 	{ scope = "new agent sheet", keys = { "⌘", "⏎" }, label = "start the agent", act = "sheet-confirm", when = "sheet:new" },
 	{ scope = "new agent sheet", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:new" },
+	{ scope = "session explorer", keys = { "j", "k" }, label = "session (also ↑ ↓)", when = "sheet:sessions" },
+	{ scope = "session explorer", keys = { "⏎" }, label = "resume it", act = "sheet-change", when = "sheet:sessions" },
+	{ scope = "session explorer", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:sessions" },
 }
 
 return KEYS

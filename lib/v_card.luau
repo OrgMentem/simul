@@ -170,13 +170,18 @@ local function omp_pill(agent: C.Agent, now: number): any?
 	})
 end
 
--- The header row: an optional lead (lamp or spinner), the title, the window
--- tag of another window's agent, the older omp pill (by the cache at `now`),
--- the draft mark and the icons of its top right corner.
-local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, corner: { any }?): any
+-- The header row: an optional lead (lamp or spinner), the agents view's lead
+-- parts (the project's mark), the title, the window tag of another window's
+-- agent, the older omp pill (by the cache at `now`), the draft mark, the
+-- agents view's trail parts (reason pill, age) and the icons of its top right
+-- corner. With parts the row is `ar-hd`: the title takes at most two lines.
+local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, corner: { any }?, parts: HeadParts?): any
 	local kids: { any } = {}
 	if lead ~= nil then
 		table.insert(kids, lead)
+	end
+	for _, node in if parts ~= nil then parts.lead else {} do
+		table.insert(kids, node)
 	end
 	table.insert(kids, title_node(agent))
 	local window = U.window_tag(agent.window)
@@ -190,10 +195,13 @@ local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, cor
 	if mark ~= nil then
 		table.insert(kids, mark)
 	end
+	for _, node in if parts ~= nil then parts.trail else {} do
+		table.insert(kids, node)
+	end
 	for _, icon in corner or {} do
 		table.insert(kids, icon)
 	end
-	return U.div("ar-card-head", kids, "head")
+	return U.div(if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", kids, "head")
 end
 
 -- The corner icons (user, 2026-10-31). A needs-you card's check dismisses it
@@ -252,6 +260,101 @@ local function project_node(agent: C.Agent): any?
 		return nil
 	end
 	return U.text("ar-card-project", agent.project, "project")
+end
+
+-- The header parts (0.53.0; user, 2026-11-05, after the radar-trio
+-- prototype: "A - mark. but no "working" pill - that's already expressed by
+-- the column"). In the agents view a needs-you or working card has no meta
+-- line under its title: its facts move into the header row.
+--   lead   the project's mark (U.tile, in the project's colour as on the
+--          projects view), after a working card's lamp; the project's name in
+--          its tooltip. The unknown project has none.
+--   trail  a needs-you card's reason pill: its glyph and label in the
+--          reason's tone (warning; error for failed; muted for unsure,
+--          finished and the loop kinds), open to-dos as `4/6`, and in its
+--          tooltip the whole label, the age and `by rules` when the rules
+--          gave the reason. A working card has none, its lane says working;
+--          a loop waiter keeps a muted `⇄ waiting on <holder>`, which its lane
+--          does not say. Then the age as small text (a working-lane card that
+--          is not working says its state: `idle 2m`), its state and age in
+--          its tooltip.
+-- nil in the projects view: its card keeps the meta line (the project card
+-- around it already names the project).
+export type HeadParts = { lead: { any }, trail: { any } }
+
+local function reason_tone(kind: string): string
+	if kind == "failed" then
+		return "is-bad"
+	elseif kind == "unsure" or kind == "finished" or kind == "loop" or kind == "loop_stopped" then
+		return "is-mute"
+	end
+	return "is-warn"
+end
+
+-- The open to-dos, short: `4/6` against the to-do list, else `2 open`.
+local function todos_short(agent: C.Agent): string?
+	local reason = agent.reason
+	local open = if reason ~= nil and reason.open_todos ~= nil then math.floor(reason.open_todos) else 0
+	if open <= 0 then
+		return nil
+	end
+	local progress = agent.progress
+	if progress ~= nil and progress.total >= open then
+		return string.format("%d/%d", open, math.floor(progress.total))
+	end
+	return string.format("%d open", open)
+end
+
+local function reason_pill(agent: C.Agent, age: string): any?
+	local label = Model.reason_label(agent)
+	if label == nil then
+		return nil
+	end
+	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
+	local reason = agent.reason
+	local kind = if waiting then "loop" elseif reason ~= nil then reason.kind else "loop"
+	local tip = label .. " · " .. age
+	if not waiting and reason ~= nil and reason.source == "rules" then
+		tip ..= " · by rules"
+	end
+	local kids: { any } = {
+		U.text("ar-hd-ri", U.GLYPH[kind] or "•", "i"),
+		U.text("ar-hd-rl", if waiting then label else (string.match(label, "^(.-) · ") or label), "l"),
+	}
+	local todo = if waiting then nil else todos_short(agent)
+	if todo ~= nil then
+		table.insert(kids, U.text("ar-hd-rx", "· " .. todo, "x"))
+	end
+	return U.el("span", { class = "ar-hd-reason " .. reason_tone(kind), key = "reason", title = tip }, kids)
+end
+
+function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
+	if ctx.ui.view == "projects" then
+		return nil
+	end
+	local lead: { any } = {}
+	local trail: { any } = {}
+	local tile = U.tile(agent.project, ctx.logos)
+	if tile ~= nil then
+		table.insert(lead, U.el("span", {
+			class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)),
+			key = "mark",
+			title = "project: " .. agent.project,
+		}, { tile }))
+	end
+	local age = Model.age(math.max(0, ctx.now - agent.since))
+	local said = if agent.lane == "needs" then age else in_state(ctx, agent)
+	local pill = if agent.lane == "needs" or (agent.loop ~= nil and not agent.loop.holds) then reason_pill(agent, said) else nil
+	if pill ~= nil then
+		table.insert(trail, pill)
+	end
+	table.insert(trail, U.el("span", {
+		class = "ar-hd-age",
+		key = "age",
+		text = if agent.lane == "needs" or agent.state == "working" then age else said,
+		title = said,
+	}))
+	return { lead = lead, trail = trail }
 end
 
 -- The card's tap area (Route.tap): the header (`main`) of a card with an open
@@ -1100,17 +1203,21 @@ end
 local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any }, boolean)
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
+	-- In the agents view the header row says what the meta line said (Card.head_parts).
+	local parts = Card.head_parts(ctx, agent)
 	local main_kids: { any } = {
-		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), with_git({ dismiss_icon(agent) }, agent, open)),
-		joined(
+		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), with_git({ dismiss_icon(agent) }, agent, open), parts),
+	}
+	if parts == nil then
+		table.insert(main_kids, joined(
 			"ar-card-meta",
 			"meta",
 			reason_node(agent),
 			project_node(agent),
 			U.text("ar-card-time", Model.age(math.max(0, ctx.now - agent.since)), "time"),
 			if reason ~= nil and reason.source == "rules" then U.chip("by rules", nil, "rules") else nil
-		),
-	}
+		))
+	end
 	local body: { any } = {}
 	-- The rows and buttons of a dialog read from the pane, under the header.
 	-- The open card shows the message the agent wrote with the question (its
@@ -1303,12 +1410,21 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 		table.insert(corner, stop_icon(agent))
 	end
 	table.insert(corner, close_icon(agent))
+	-- In the agents view the header row says what the meta line said
+	-- (Card.head_parts); a loop pair's tail keeps its line (its state and
+	-- `waits on it`) under a header with its mark alone.
+	local parts = Card.head_parts(ctx, agent)
+	if parts ~= nil and tail then
+		parts.trail = {}
+	end
 	local main_kids: { any } = {
-		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), with_git(corner, agent, open)),
-		if tail
-			then joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits"))
-			else joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")),
+		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), with_git(corner, agent, open), parts),
 	}
+	if tail then
+		table.insert(main_kids, joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits")))
+	elseif parts == nil then
+		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+	end
 	if tail then
 		local out: { any } = { main_area(agent, "is-working", main_kids) }
 		if open then

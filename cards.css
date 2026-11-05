@@ -124,6 +124,89 @@
 .ar-sep {
 	color: var(--ar-fg3);
 }
+/* The header parts of the agents view (0.53.0; lib/v_card.luau
+   Card.head_parts): the project's mark leads the title, and a needs-you
+   card's reason pill and the age sit before the corner icons, in place of
+   the meta line under the title. The title takes at most two lines (an open
+   card's wraps in full); the mark, the pill and the age keep their size, so
+   a narrow card gives up the title's width first. */
+.ar-card-head.ar-hd {
+	gap: 6px;
+}
+.ar-card-head.ar-hd .ar-card-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-card.is-open .ar-card-head.ar-hd .ar-card-title {
+	display: block;
+	-webkit-line-clamp: none;
+	overflow: visible;
+}
+/* The project's mark (U.tile), in the project's colour as on the projects view. */
+.ar-hd-tile {
+	display: flex;
+	flex: none;
+}
+.ar-hd-tile.is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
+.ar-hd-tile.is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
+.ar-hd-tile.is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
+.ar-hd-tile.is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
+.ar-hd-tile.is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
+.ar-hd-tile.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
+.ar-hd-tile.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
+.ar-hd-tile.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+/* The reason pill: a tinted chip in the reason's tone (needs you: warning;
+   failed: error; unsure, finished and the loop kinds: muted). */
+.ar-hd-reason {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+	height: 20px;
+	padding: 0 7px;
+	box-sizing: border-box;
+	border-radius: 10px;
+	font-size: 11.5px;
+	font-weight: 500;
+	white-space: nowrap;
+	background: color-mix(in srgb, var(--ar-warn) 16%, transparent);
+	color: var(--ar-warn-t);
+}
+.ar-hd-reason.is-bad {
+	background: color-mix(in srgb, var(--ar-bad) 16%, transparent);
+	color: var(--ar-bad-t);
+}
+/* A loop waiter's `waiting on <title>` may be long: it gives way and ellipsizes. */
+.ar-hd-reason.is-mute {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 60%;
+	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
+	color: var(--ar-fg2);
+}
+.ar-hd-reason.is-mute .ar-hd-rl {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-hd-ri {
+	flex: none;
+}
+.ar-hd-rx {
+	flex: none;
+	opacity: 0.8;
+}
+.ar-hd-age {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+	white-space: nowrap;
+}
 /* The agent's words (the need sentence, the start of its last message, a
    dialog's question) are regular weight, so the session title above them,
    the card's one semibold line, reads apart from them (user, 2026-10-31: of

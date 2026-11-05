@@ -3,9 +3,10 @@
 -- View 2 (lib/v_projects.luau) through the fake `tern.ui`: project card order
 -- (plan 3.3), no strip, a line per agent in its card, the plus and the new
 -- agent's line (an input until its send, then `starting`), a card opened in
--- place, the past sessions' lines (the last one, its `older` button, the older
--- ones, a session being resumed), the cards of Tern sessions' projects with no
--- agent, the node paths j/k reveals, the acts and lowercase labels.
+-- place, the past sessions' last line (with its `N older ›` button, which
+-- opens the session explorer), a session being resumed), the cards of Tern
+-- sessions' projects with no agent, the node paths j/k reveals, the acts and
+-- lowercase labels.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
@@ -515,7 +516,7 @@ local PAST: { [string]: { C.PastSession } } = {
 local function past_ctx(cursor: number?): C.ViewCtx
 	local ctx = ctx_of(sample.list, nil, cursor)
 	ctx.past = PAST
-	ctx.ui.older = {}
+	ctx.summaries = {}
 	ctx.ui.resumes = {}
 	return ctx
 end
@@ -536,8 +537,11 @@ do
 		return n.k == "icon" and n.p.name == "history"
 	end) ~= nil and #Fake.by_class(last, "ar-lamp") == 0)
 	local older = if last ~= nil then Fake.by_key(last, "older") else nil
-	check("past: the older button is on the same line, at its end, and off", older ~= nil and last ~= nil and (last.c or {})[#(last.c or {})] == older and Fake.act(older :: Fake.Node) == "older=/work/ledger-app" and not Fake.has_class(older :: Fake.Node, "is-on"))
-	check("past: no older lines while the button is off", Fake.by_key(ledger, "o1") == nil)
+	check("past: the `N older ›` button is on the same line, at its end, and opens the explorer", older ~= nil and last ~= nil and (last.c or {})[#(last.c or {})] == older and Fake.act(older :: Fake.Node) == "older=/work/ledger-app")
+	check("past: the button counts the sessions before the last one and ends in a chevron", older ~= nil and Fake.text(older :: Fake.Node) == "2 older" and Fake.find(older :: Fake.Node, function(n)
+		return n.k == "icon" and n.p.name == "chev-r"
+	end) ~= nil)
+	check("past: the older sessions are not lines of the card (the explorer lists them)", Fake.by_key(ledger, "o1") == nil and string.find(Fake.text(ledger), "Audit the ledger tables", 1, true) == nil)
 	local papyrus = Fake.path(past_root, box_path(past_root, i_papyrus)) :: Fake.Node
 	local only = Fake.by_key(papyrus, "past")
 	check("past: one past session, no older button", only ~= nil and Fake.by_key(only :: Fake.Node, "older") == nil and state_of(only :: Fake.Node) == "10m")
@@ -549,24 +553,10 @@ do
 	end)
 	check("past: the unknown project has none", unknown_box ~= nil and Fake.by_key(unknown_box :: Fake.Node, "past") == nil)
 	check("past: no past sessions at all, no last line anywhere", #Fake.by_class(sample_root, "ar-ppast") == 0)
+	check("past: the last line's path, for the reveal", last ~= nil and Fake.path(past_root, C.path_past(col_of(past_root, i_ledger), i_ledger)) == last)
 
-	-- The older button on: the older sessions under the last line, each resumable.
-	local open_ctx = past_ctx()
-	open_ctx.ui.older = { ["/work/ledger-app"] = true }
-	local open_root = tree(open_ctx)
-	local open_box = Fake.path(open_root, box_path(open_root, i_ledger)) :: Fake.Node
-	local okids = open_box.c or {}
-	local o1, o2 = okids[#okids - 1], okids[#okids]
-	check("older: the older sessions follow the last line, newest first", o1 ~= nil and o2 ~= nil and o1.p.key == "o1" and o2.p.key == "o2" and okids[#okids - 2].p.key == "past")
-	check("older: each resumes its own session", Fake.act(o1) == "resume=/s/-work-ledger-app/2.jsonl" and Fake.act(o2) == "resume=/s/-work-ledger-app/1.jsonl" and state_of(o2) == "9d")
-	check("older: their lines have no button and no icon, only the slot", Fake.by_key(o1, "older") == nil and Fake.has_class(o1, "is-older") and #Fake.by_class(o1, "ar-picon") == 1 and Fake.find(o1, function(n)
-		return n.k == "icon"
-	end) == nil)
-	check("older: the button is on", Fake.has_class(Fake.by_key(open_box, "older") :: Fake.Node, "is-on"))
-	check("older: their paths, for the reveal", Fake.path(open_root, C.path_older(col_of(open_root, i_ledger), i_ledger, 2)) == o2 and Fake.path(open_root, C.path_past(col_of(open_root, i_ledger), i_ledger)) == okids[#okids - 2])
-
-	-- j/k: each card's agents, then its past lines on screen.
-	local order = Projects.order(open_ctx)
+	-- j/k: each card's agents, then its last line.
+	local order = Projects.order(past_ctx())
 	local files: { string } = {}
 	local after_agents = true
 	local box_now = 0
@@ -577,21 +567,13 @@ do
 		if entry.file ~= nil then
 			table.insert(files, entry.file)
 			after_agents = true
+			check("order: a past line's entry has its path and no pane", entry.pane == nil and Fake.path(past_root, entry.path) ~= nil)
 		elseif after_agents then
 			files = { "an agent after a past line" }
 			break
 		end
 	end
-	check("order: a card's past lines come after its agents, the older ones too while on", table.concat(files, ",") == "/s/-work-ledger-app/3.jsonl,/s/-work-ledger-app/2.jsonl,/s/-work-ledger-app/1.jsonl,/s/-work-papyrus/1.jsonl" or table.concat(files, ",") == "/s/-work-papyrus/1.jsonl,/s/-work-ledger-app/3.jsonl,/s/-work-ledger-app/2.jsonl,/s/-work-ledger-app/1.jsonl", table.concat(files, ","))
-	local closed = Projects.order(past_ctx())
-	local closed_files = 0
-	for _, entry in closed do
-		if entry.file ~= nil then
-			closed_files += 1
-			check("order: a past line's entry has its path and no pane", entry.pane == nil and Fake.path(past_root, entry.path) ~= nil)
-		end
-	end
-	check("order: with the button off, only the last lines", closed_files == 2)
+	check("order: a card's last line comes after its agents, and only the last lines", table.concat(files, ",") == "/s/-work-ledger-app/3.jsonl,/s/-work-papyrus/1.jsonl" or table.concat(files, ",") == "/s/-work-papyrus/1.jsonl,/s/-work-ledger-app/3.jsonl", table.concat(files, ","))
 
 	-- The cursor on a past line marks it, and only it.
 	local cursor_ctx = past_ctx()
@@ -635,7 +617,6 @@ do
 			{ file = "/s/-work-zeta-site/1.jsonl", title = "Pick a geocoder", at = NOW - 86400 },
 		},
 	}
-	ctx.ui.older = {}
 	ctx.ui.resumes = {}
 	place_root = tree(ctx)
 	local names = table.concat(box_names(place_root), ",")
@@ -645,7 +626,7 @@ do
 	local zeta = Fake.path(place_root, box_path(place_root, 3)) :: Fake.Node
 	local kids = zeta.c or {}
 	check(
-		"places: no agent line, then the last closed session with its older button",
+		"places: no agent line, then the last closed session with its `N older ›` button",
 		#kids == 3 and kids[3].p.key == "past" and Fake.by_key(kids[3], "older") ~= nil and Fake.text(kids[3]):find("Draw the map tiles", 1, true) ~= nil
 	)
 	local alpha = Fake.path(place_root, box_path(place_root, 2)) :: Fake.Node
@@ -803,15 +784,14 @@ end
 
 -- The carousel (0.52.0, lib/carousel.luau): the lines of the project card
 -- that holds the open card shrink and fade by their distance from it, its
--- agent lines first, then its past session lines; no other card's lines do,
--- and the open card has no rich fill here (that is the agents view's lane).
+-- agent lines first, then its last line; no other card's lines do, and the
+-- open card has no rich fill here (that is the agents view's lane).
 do
 	local Carousel = require("../lib/carousel")
 	local names = box_names(past_root)
 	local i_ledger = table.find(names, "ledger-app") :: number
 	local function drawn(open: number?)
 		local ctx = past_ctx(open)
-		ctx.ui.older = { ["/work/ledger-app"] = true }
 		ctx.ui.open, ctx.ui.open_in_projects = open, if open ~= nil then true else nil
 		local state = Carousel.new()
 		Carousel.decorate(state, ctx, 0)
@@ -822,7 +802,7 @@ do
 		local out = {}
 		for _, kid in box.c or {} do
 			local key = kid.p.key or ""
-			if string.match(key, "^a%d+$") or key == "past" or string.match(key, "^o%d+$") then
+			if string.match(key, "^a%d+$") or key == "past" then
 				local parts = {}
 				for _, class in { "cs-n0", "cs-n1", "cs-n2", "cs-n3", "cs-above", "cs-below" } do
 					if Fake.has_class(kid, class) then
@@ -838,8 +818,8 @@ do
 	check("carousel: no open card, no line has a distance", string.find(marks(closed, i_ledger), "cs-", 1, true) == nil, marks(closed, i_ledger))
 	local root, state = drawn(101)
 	local got = marks(root, i_ledger)
-	check("carousel: the open card's project lines name their distance, past lines after the agents", got == "a101:cs-n0 a103:cs-n1+cs-below past:cs-n2+cs-below o1:cs-n3+cs-below o2:cs-n3+cs-below", got)
-	check("carousel: the past lines are seen by their place", state.seen.p1 == 2 and state.seen.p3 == 4 and state.seen.a101 == 0)
+	check("carousel: the open card's project lines name their distance, the last line after the agents", got == "a101:cs-n0 a103:cs-n1+cs-below past:cs-n2+cs-below", got)
+	check("carousel: the last line is seen by its place", state.seen.p1 == 2 and state.seen.a101 == 0)
 	local i_radar = table.find(names, "radar-kit") :: number
 	check("carousel: another project card's lines have no distance", string.find(marks(root, i_radar), "cs-", 1, true) == nil, marks(root, i_radar))
 	check("carousel: a step between the card's agent lines rolls them", Carousel.step(state, 101, 103, 0))

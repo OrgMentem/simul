@@ -128,6 +128,24 @@ function U.ibutton(key: string, icon: string, label: string, act: string?, class
 	}, { U.icon(icon) })
 end
 
+-- A project's mark (user, 2026-11-01: "would be nice if it showed the logo of
+-- each project"): its logo, the PNG whose path the settings give for the
+-- project (`logos` holds the blob ids the roster made, ctx.logos), else the
+-- first letter or digit of its name as written, on a 20 px tile whose colour
+-- the parent's `is-c<n>` gives. Never a dot: a dot is an agent's lamp. The
+-- unknown project ("") has none. The projects view's card headers, the
+-- new-agent form's project cards and the agents view's card headers use it.
+function U.tile(name: string, logos: { [string]: string }?): any?
+	if name == "" then
+		return nil
+	end
+	local blob = if logos ~= nil then logos[name] else nil
+	if blob ~= nil then
+		return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
+	end
+	return U.text("ar-ptile", string.match(name, "%w") or string.sub(name, 1, 1), "tile")
+end
+
 export type Tone = "warn" | "bad" | "ok"
 
 -- The tag of an agent of another Tern window (the `all_windows` setting): the

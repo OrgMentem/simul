@@ -1,0 +1,269 @@
+--!strict
+-- The session explorer (0.53.0; user, 2026-11-05, after the radar-trio
+-- prototype: "B explorer for older"): a sheet (kind `sessions`, CSS in
+-- sheets.css) over the projects view with every past session of one project
+-- directory that the host lists (ctx.past: the last closed one and the nine
+-- before it, newest first), each with its title, age and turn count. The
+-- selected session's summary (ctx.summaries, read from its file on demand by
+-- the host half, lib/past.luau) shows on the right: how long ago, how long it
+-- ran, its turns and model, what it was asked, its outcome and the files it
+-- edited. At 520 px and narrower the sheet shows the list, and a tap on a row
+-- shows that session's summary in its place with a back control.
+--
+-- It opens from a project card's `N older ›` button (`older=<dir>`) or `o` on
+-- the cursor's card, on the cursor's session when that is one of the project's.
+-- j/k and ↑/↓ move (`sheet-move`), ⏎ and the primary `resume` button resume
+-- the selected session through the resume act and close the sheet
+-- (`sheet-change`), esc closes it. A tap on a row selects it
+-- (`sessions-pick=<n>`; on the phone it also shows the summary), `sessions-back`
+-- goes back to the list.
+--
+-- Node keys: layer > scrim > sheet > head | body > list > row-<n> | pane > d<n>
+-- > detail; foot > resume | close.
+
+local C = require("./contracts")
+local Keys = require("./keys")
+local Model = require("./model")
+local Route = require("./route")
+local U = require("./ui")
+
+local Sessions = {}
+
+-- The longest first prompt the detail shows; the rest is cut with `…`.
+local PROMPT_CHARS = 1200
+-- File chips the detail shows; the rest is `+N more`.
+local FILE_CHIPS = 12
+
+-- The sessions the sheet lists: its directory's in ctx.past (none once the
+-- directory has none).
+function Sessions.list(ctx: C.ViewCtx, sheet: C.Sheet): { C.PastSession }
+	local cwd = Route.extra(sheet).cwd
+	if cwd == nil or ctx.past == nil then
+		return {}
+	end
+	return ctx.past[cwd] or {}
+end
+
+-- A new explorer for `cwd`, on the cursor's session when it is one of the
+-- directory's (`cursor_file`).
+function Sessions.open(ctx: C.ViewCtx, cwd: string): C.Sheet
+	local sheet = Route.sheet("sessions")
+	local extra = Route.extra(sheet)
+	extra.cwd = cwd
+	extra.detail = false
+	for i, session in Sessions.list(ctx, sheet) do
+		if session.file == ctx.ui.cursor_file then
+			sheet.sel = i
+		end
+	end
+	return sheet
+end
+
+-- How many rows the cursor moves over.
+function Sessions.rows(ctx: C.ViewCtx, sheet: C.Sheet): number
+	return #Sessions.list(ctx, sheet)
+end
+
+-- The selected session, or nil when the list is empty.
+function Sessions.selected(ctx: C.ViewCtx, sheet: C.Sheet): C.PastSession?
+	local list = Sessions.list(ctx, sheet)
+	return list[math.clamp(sheet.sel, 1, math.max(1, #list))]
+end
+
+-- The node path of row `n`, for the reveal inside the list's scroller.
+function Sessions.row_path(n: number): string
+	return "layer.scrim.sheet.body.list.row-" .. tostring(n)
+end
+
+-- A tap in the sheet: `sessions-pick` selects row `value` and shows its
+-- summary (the phone's second step); `sessions-back` goes back to the list.
+-- Returns whether the act was the explorer's.
+function Sessions.act(sheet: C.Sheet?, act: string, value: string?, rows: number): boolean
+	if sheet == nil or sheet.kind ~= "sessions" then
+		return false
+	end
+	local extra = Route.extra(sheet)
+	if act == "sessions-pick" then
+		sheet.sel = math.clamp(tonumber(value) or 1, 1, math.max(1, rows))
+		extra.detail = true
+		return true
+	elseif act == "sessions-back" then
+		extra.detail = false
+		return true
+	end
+	return false
+end
+
+-- Parts -----------------------------------------------------------------------------
+
+local function basename(path: string): string
+	return string.match(path, "([^/]+)/*$") or path
+end
+
+local function plural(n: number, word: string): string
+	return tostring(n) .. " " .. word .. (if n == 1 then "" else "s")
+end
+
+-- How long a session ran, from its first entry to its last: `25 min`,
+-- `1 h 14 min`, `2 d 3 h`.
+function Sessions.ran(seconds: number): string
+	local m = math.floor(seconds / 60 + 0.5)
+	if m < 60 then
+		return tostring(math.max(m, 1)) .. " min"
+	end
+	local h = m // 60
+	if h < 24 then
+		local rest = m % 60
+		return if rest == 0 then tostring(h) .. " h" else string.format("%d h %d min", h, rest)
+	end
+	local d, hours = h // 24, h % 24
+	return if hours == 0 then tostring(d) .. " d" else string.format("%d d %d h", d, hours)
+end
+
+-- The facts line of a summary: `1d ago · ran 25 min · 4 turns · claude-opus-5-5`.
+function Sessions.facts(session: C.PastSession, summary: C.PastSummary, now: number): string
+	local parts = { Model.age(math.max(now - session.at, 0)) .. " ago" }
+	local started, ended = summary.started, summary.ended
+	if started ~= nil and ended ~= nil and ended >= started then
+		table.insert(parts, "ran " .. Sessions.ran(ended - started))
+	end
+	if summary.turns ~= nil then
+		table.insert(parts, plural(summary.turns, "turn"))
+	end
+	if summary.model ~= nil then
+		table.insert(parts, summary.model)
+	end
+	return table.concat(parts, " · ")
+end
+
+-- The summary of a session as the ctx has it: the summary, `false` (none),
+-- or nil while the host reads it.
+local function summary_of(ctx: C.ViewCtx, session: C.PastSession): C.PastSummary | false | nil
+	local sums = ctx.summaries
+	return if sums ~= nil then sums[session.file] else nil
+end
+
+local function cut(text: string, chars: number): string
+	if (utf8.len(text) or #text) <= chars then
+		return text
+	end
+	local stop = utf8.offset(text, chars + 1)
+	return if stop ~= nil then string.sub(text, 1, stop - 1) .. "…" else text
+end
+
+local function list_row(ctx: C.ViewCtx, session: C.PastSession, i: number, on: boolean): any
+	local sub = Model.age(math.max(ctx.now - session.at, 0))
+	local summary = summary_of(ctx, session)
+	if summary and summary.turns ~= nil then
+		sub ..= " · " .. plural(summary.turns, "turn")
+	end
+	return U.el("button", {
+		key = "row-" .. tostring(i),
+		class = "ar-ses-row" .. (if on then " is-sel" else ""),
+		title = session.title,
+		actions = { click = "sessions-pick=" .. tostring(i) },
+	}, {
+		U.el("span", { class = "ar-picon", key = "i" }, if i == 1 then { U.icon("history") } else nil),
+		U.div("ar-ses-row-t", {
+			U.text("ar-ses-row-title", session.title, "title"),
+			U.text("ar-ses-row-sub", sub, "sub"),
+		}, "t"),
+		U.el("span", { class = "ar-ses-row-go", key = "go" }, { U.icon("chev-r") }),
+	})
+end
+
+local function detail(ctx: C.ViewCtx, session: C.PastSession?): any
+	if session == nil then
+		return U.div("ar-ses-detail", { U.text("ar-ses-none", "no past sessions", "none") }, "detail")
+	end
+	local kids: { any } = {
+		U.el("button", { key = "back", class = "ar-ses-back", title = "back to the list", actions = { click = "sessions-back" } }, {
+			U.icon("arrow-left"),
+			U.text("ar-ses-back-l", "sessions", "l"),
+		}),
+		U.text("ar-ses-title", session.title, "title"),
+	}
+	local summary = summary_of(ctx, session)
+	if summary == nil then
+		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0)) .. " ago", "facts"))
+		table.insert(kids, U.text("ar-ses-none", "reading the session…", "none"))
+	elseif summary == false then
+		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0)) .. " ago", "facts"))
+		table.insert(kids, U.text("ar-ses-none", "no summary", "none"))
+	else
+		table.insert(kids, U.text("ar-ses-facts", Sessions.facts(session, summary, ctx.now), "facts"))
+		local prompt = summary.prompt
+		if prompt ~= nil then
+			table.insert(kids, U.text("ar-ses-k", "asked", "k-prompt"))
+			table.insert(kids, U.text("ar-ses-prompt", cut(prompt, PROMPT_CHARS), "prompt"))
+		end
+		local outcome = summary.outcome
+		if outcome ~= nil then
+			table.insert(kids, U.text("ar-ses-k", "outcome", "k-outcome"))
+			table.insert(kids, U.div("ar-ses-outcome", { U.md(outcome, "md") }, "outcome"))
+		end
+		local files = summary.files
+		if files ~= nil and #files > 0 then
+			table.insert(kids, U.text("ar-ses-k", "files", "k-files"))
+			local chips: { any } = {}
+			for i, path in files do
+				if i > FILE_CHIPS then
+					break
+				end
+				table.insert(chips, U.el("span", { class = "ar-ses-file", key = "f" .. tostring(i), text = basename(path), title = path }))
+			end
+			local more = #files - math.min(#files, FILE_CHIPS)
+			if more > 0 or summary.more == true then
+				table.insert(chips, U.text("ar-ses-more", if more > 0 then "+" .. tostring(more) .. (if summary.more == true then "+" else "") .. " more" else "more", "more"))
+			end
+			table.insert(kids, U.div("ar-ses-files", chips, "files"))
+		end
+	end
+	return U.div("ar-ses-detail", kids, "detail")
+end
+
+local function caps(act: string): Keys.Key?
+	for _, row in Keys do
+		if row.act == act and row.when == "sheet:sessions" then
+			return row
+		end
+	end
+	return nil
+end
+
+-- The sheet's node (the layer adds the scrim).
+function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
+	local extra = Route.extra(sheet)
+	local list = Sessions.list(ctx, sheet)
+	sheet.sel = math.clamp(sheet.sel, 1, math.max(1, #list))
+	local rows: { any } = {}
+	for i, session in list do
+		table.insert(rows, list_row(ctx, session, i, i == sheet.sel))
+	end
+	local current = list[sheet.sel]
+	local name = basename(extra.cwd or "")
+	local head = U.div("ar-sheet-h", {
+		U.icon("history"),
+		U.div("ar-sheet-t", {
+			U.text("ar-sheet-title", name .. " · past sessions", "title"),
+			U.text("ar-sheet-sub", plural(#list, "session") .. ", newest first; resume opens it in a new tab", "sub"),
+		}, "t"),
+	}, "head")
+	local body = U.div("ar-ses-panes", {
+		U.div("ar-ses-list", rows, "list"),
+		-- Keyed by the selection, so a new one starts at the top of the pane.
+		U.div("ar-ses-pane", { detail(ctx, current) }, "d" .. tostring(sheet.sel)),
+	}, "body")
+	local foot = U.div("ar-sheet-f", {
+		U.button("resume", "resume", if current ~= nil then "sheet-change" else nil, {
+			class = "is-primary" .. (if current == nil then " is-off" else ""),
+			caps = caps("sheet-change"),
+			title = "resume the selected session in a new tab",
+		}),
+		U.button("close", "close", "sheet-cancel", { caps = caps("sheet-cancel") }),
+		U.text("ar-sheet-note", "j k move", "note"),
+	}, "foot")
+	return U.div("ar-sheet is-sessions" .. (if extra.detail == true then " is-detail" else ""), { head, body, foot }, "sheet")
+end
+
+return Sessions

@@ -53,6 +53,8 @@ export type Extra = {
 	pending: string?,
 	error: string?,
 	background: C.Background?,
+	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
+	detail: boolean?, -- the session explorer shows the selected summary in place of the list (the phone)
 }
 
 -- What a confirmed sheet asks the window to do (the block adds id, gen, at).
@@ -520,6 +522,8 @@ local function sheet_key(state: State, key: any): Command?
 			return { act = "sheet-cancel" }
 		end
 		return if is_plain then none() else nil
+	elseif kind == "sessions" then
+		-- The session explorer's rows take j k ↑ ↓ and ⏎ below.
 	else
 		-- A confirmation: ⇥ ← → switch between Cancel and the confirm button.
 		if not is_plain then

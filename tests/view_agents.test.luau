@@ -616,47 +616,88 @@ do
 	check("no used slot, no button row", none == nil)
 end
 
--- Every reason kind draws its glyph and label.
+-- Every reason kind draws its glyph and label as the header's reason pill
+-- (0.53.0: the meta line is gone in the agents view), in the reason's tone.
+local function pill_of(card: Fake.Node): Fake.Node?
+	return Fake.find(card, function(n)
+		return Fake.has_class(n, "ar-hd-reason")
+	end)
+end
 do
 	local kinds = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "loop_stopped" }
+	local TONE = { failed = "is-bad", unsure = "is-mute", finished = "is-mute", loop_stopped = "is-mute" }
 	local all_ok, detail = true, ""
 	for _, kind in kinds do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
 		agent.reason = { kind = kind, source = "judge", open_todos = if kind == "blocked" then 2 else nil }
 		local card = card_of(app_of(ctx), agent)
-		local reason = Fake.find(card, function(n)
-			return Fake.has_class(n, "ar-reason")
-		end)
-		local glyph = reason and Fake.find(reason, function(n)
-			return Fake.has_class(n, "ar-reason-i")
-		end)
-		local label = reason and Fake.find(reason, function(n)
-			return Fake.has_class(n, "ar-reason-l")
-		end)
-		if reason == nil or glyph.p.text ~= U.GLYPH[kind] or label.p.text ~= Model.reason_label(agent) then
+		local pill = pill_of(card)
+		local glyph = pill and Fake.by_key(pill, "i")
+		local label = pill and Fake.by_key(pill, "l")
+		local full = Model.reason_label(agent) or ""
+		if pill == nil or glyph == nil or label == nil or glyph.p.text ~= U.GLYPH[kind] or label.p.text ~= (string.match(full, "^(.-) · ") or full) then
 			all_ok, detail = false, detail .. " " .. kind
-		end
-		if (kind == "failed") ~= (reason ~= nil and Fake.has_class(reason, "is-failed")) then
+		elseif not Fake.has_class(pill, TONE[kind] or "is-warn") then
 			all_ok, detail = false, detail .. " tone " .. kind
+		elseif string.sub(pill.p.title, 1, #full) ~= full then
+			all_ok, detail = false, detail .. " title " .. kind
 		end
 	end
-	check("every reason kind shows its glyph and label", all_ok, detail)
+	check("every reason kind shows its glyph and label in the header's pill, in its tone, the whole label in its tooltip", all_ok, detail)
 	local expected = { dialog = { "◇", "dialog" }, waiting = { "⏸", "waiting" }, failed = { "✕", "failed" }, blocked = { "◷", "blocked" }, asks = { "?", "asks" }, offers = { "→", "offers" }, done = { "✓", "done" } }
 	local plan_ok = true
 	for kind, want in expected do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
 		agent.reason = { kind = kind, source = "judge" }
-		local text = text_of(card_of(app_of(ctx), agent))
+		local text = text_of(pill_of(card_of(app_of(ctx), agent)) :: Fake.Node)
 		if string.find(text, want[1] .. " " .. want[2], 1, true) == nil then
 			plan_ok = false
 		end
 	end
 	check("the plan's glyph and label pairs appear on the card", plan_ok)
 	local ctx = ctx_of()
-	local blocked = card_of(app_of(ctx), by_pane(ctx.list, 104))
-	check("open to-dos show next to the label", string.find(text_of(blocked), "blocked · 2 to-dos open", 1, true) ~= nil)
+	local blocked = pill_of(card_of(app_of(ctx), by_pane(ctx.list, 104))) :: Fake.Node
+	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
+	local counted = ctx_of()
+	local agent = by_pane(counted.list, 104)
+	agent.progress = { done = 2, total = 6, current = "x" }
+	agent.reason = { kind = "asks", source = "judge", open_todos = 4 }
+	local four = pill_of(card_of(app_of(counted), agent)) :: Fake.Node
+	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
+end
+
+-- The header parts in the agents view (0.53.0; the user: "A - mark. but no
+-- "working" pill"): the mark leads the title, the pill and the age sit before
+-- the corner icons, and the meta line is gone; the projects view keeps it.
+do
+	local ctx = ctx_of()
+	local needs = card_of(app_of(ctx), by_pane(ctx.list, 101))
+	local head = Fake.by_key(Fake.by_key(needs, "main"), "head")
+	local keys = {}
+	for _, kid in head.c do
+		table.insert(keys, kid.p.key or "?")
+	end
+	local order = table.concat(keys, ",")
+	check("a needs card's header: mark, title, pill, age, then the check", string.find(order, "^mark,title,.*reason,age,dismiss$") ~= nil, order)
+	check("the header is an `ar-hd` row and the card has no meta line", Fake.has_class(head, "ar-hd") and Fake.by_key(needs, "meta") == nil)
+	local mark = Fake.by_key(head, "mark")
+	local agent = by_pane(ctx.list, 101)
+	check("the mark is the project's tile in its colour, the project in its tooltip", mark.p.title == "project: " .. agent.project and Fake.has_class(mark, "is-c" .. tostring(Model.color(agent.project))) and #Fake.by_class(mark, "ar-ptile") == 1)
+	local age = Fake.by_key(head, "age")
+	check("the age is small text, the same in its tooltip", age.p.text == "3m" and age.p.title == "3m")
+	local wctx = ctx_of({ lane = "working", cursor = { working = 105 } })
+	local working = card_of(app_of(wctx), by_pane(wctx.list, 105))
+	local whead = Fake.by_key(Fake.by_key(working, "main"), "head")
+	check("a working card: spinner, mark, title; no reason pill and no meta line", whead.c[1].k == "spinner" and whead.c[2].p.key == "mark" and whead.c[3].p.key == "title" and pill_of(working) == nil and Fake.by_key(working, "meta") == nil)
+	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "working 12m")
+	local unknown = ctx_of()
+	by_pane(unknown.list, 101).project = ""
+	check("the unknown project has no mark", Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(unknown), by_pane(unknown.list, 101)), "main"), "head"), "mark") == nil)
+	local projects = ctx_of({ view = "projects" })
+	local Card = require("../lib/v_card")
+	check("the projects view gives no header parts: its open card keeps the meta line", Card.head_parts(projects, by_pane(projects.list, 101)) == nil and Card.head_parts(ctx, by_pane(ctx.list, 101)) ~= nil)
 end
 
 -- The need sentence, the by-rules chip and the clock.
@@ -665,11 +706,11 @@ do
 	local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
 	check("a needs card shows the need sentence", Fake.by_key(card, "need").p.text == "Which do you want: migrate now, or keep both readers for a week?")
 	check("a needs card without a need shows its text", Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "text").p.text == "The index build failed: the disk is full.")
-	check("a judged card has no by-rules chip", Fake.by_key(card, "rules") == nil)
+	check("a judged card's pill does not say by rules", string.find((pill_of(card) :: Fake.Node).p.title, "by rules", 1, true) == nil)
 	local agent = by_pane(ctx.list, 101)
 	agent.reason.source = "rules"
-	local rules = Fake.by_key(card_of(app_of(ctx), agent), "rules")
-	check("a rules card shows the by-rules chip", rules ~= nil and rules.p.text == "by rules")
+	local rules = pill_of(card_of(app_of(ctx), agent)) :: Fake.Node
+	check("a rules card's pill says by rules in its tooltip", string.sub(rules.p.title, -#" · by rules") == " · by rules", rules.p.title)
 	check(
 		"a needs card shows its age after the reason, not the state word again",
 		string.find(text_of(card), "3m", 1, true) ~= nil
@@ -721,7 +762,7 @@ do
 	check("a working card has omp's spinner", Fake.find(Fake.by_key(Fake.by_key(card, "main"), "head"), function(n)
 		return n.k == "spinner" and n.p.style == "starburst" and n.p.tone == "accent"
 	end) ~= nil and #Fake.by_class(card, "ar-lamp") == 0)
-	check("a working card shows the time in its state", string.find(text_of(card), "working 12m", 1, true) ~= nil)
+	check("a working card shows the time in its state in its age's tooltip", Fake.by_key(card, "age").p.title == "working 12m")
 	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
 	local head = Fake.by_key(Fake.by_key(card, "main"), "head")
 	check("a working card's header ends with stop and close, folded too", Fake.act(head.c[#head.c - 1]) == "sheet-interrupt=105" and Fake.find(head.c[#head.c - 1], function(n)
@@ -970,7 +1011,7 @@ do
 	end
 	local closed = lost()
 	local closed_card = card_of(app_of(closed), by_pane(closed.list, 101))
-	local chip = Fake.by_class(closed_card, "ar-reason")[1]
+	local chip = pill_of(closed_card)
 	check("an undrawn card's reason reads `◌ not drawn`", chip ~= nil and string.find(text_of(chip), "◌", 1, true) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
 	check("a closed undrawn card has no restart yet", Fake.by_key(closed_card, "undrawn") == nil)
 	local open = lost({ open = 101 })
@@ -1585,15 +1626,14 @@ do
 			break
 		end
 	end
-	local chip = Fake.by_class(card_of(app_of(alone), by_pane(alone.list, 107)), "is-loop")
-	check("a loop waiter without its holder shows the loop chip with its own glyph", #chip == 1 and Fake.find(chip[1], function(n)
-		return Fake.has_class(n, "ar-reason-i") and n.p.text == "⇄"
-	end) ~= nil)
+	local lone = card_of(app_of(alone), by_pane(alone.list, 107))
+	local chip = pill_of(lone)
+	check("a loop waiter without its holder keeps a muted `⇄ waiting on` pill", chip ~= nil and Fake.has_class(chip, "is-mute") and Fake.by_key(chip, "i").p.text == "⇄" and string.find(text_of(chip), "waiting on", 1, true) ~= nil, chip and text_of(chip))
 	local stopped = ctx_of()
 	by_pane(stopped.list, 101).reason = { kind = "loop_stopped", source = "signal" }
-	local stopped_chip = Fake.by_class(card_of(app_of(stopped), by_pane(stopped.list, 101)), "is-loop")
-	check("a loop-stopped reason is the loop chip too and says loop stopped", #stopped_chip == 1 and string.find(text_of(stopped_chip[1]), "loop stopped", 1, true) ~= nil)
-	check("other reasons are not loop chips", #Fake.by_class(card_of(app_of(ctx), by_pane(ctx.list, 101)), "is-loop") == 0)
+	local stopped_chip = pill_of(card_of(app_of(stopped), by_pane(stopped.list, 101)))
+	check("a loop-stopped reason is a muted pill and says loop stopped", stopped_chip ~= nil and Fake.has_class(stopped_chip, "is-mute") and string.find(text_of(stopped_chip), "loop stopped", 1, true) ~= nil)
+	check("other reasons are not muted", not Fake.has_class(pill_of(card_of(app_of(ctx), by_pane(ctx.list, 101))) :: Fake.Node, "is-mute"))
 
 	local sent = ctx_of()
 	local draft = Reply.draft(sent.ui, by_pane(sent.list, 105), NOW)

@@ -19,7 +19,7 @@
 -- card that moves lanes (lib/glide.luau), roll nothing.
 --
 -- The projects view gives the lines of the project card that holds the open
--- card the same classes (agent lines `a<pane>`, past session lines `p<j>`).
+-- card the same classes (agent lines `a<pane>`, the last line `p1`).
 --
 -- State is per roster and transient: a reload rolls nothing.
 
@@ -36,7 +36,7 @@ export type Roll = C.CarouselRoll
 export type View = C.CarouselView
 
 export type State = {
-	-- By line key (`a<pane>`, `p<j>`), the signed distance from the open card
+	-- By line key (`a<pane>`, `p1`), the signed distance from the open card
 	-- in its stack as last drawn (negative above it).
 	seen: { [string]: number },
 	roll: Roll?,

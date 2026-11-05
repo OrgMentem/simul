@@ -1,7 +1,7 @@
 --!strict
 -- The layer (CSS in sheets.css): one sheet at a time over a scrim. Kinds
 -- (Contracts SheetKind): settings, keys (rows from lib/keys.luau), restart,
--- close, interrupt, new agent.
+-- close, interrupt, new agent, the session explorer (lib/v_sessions.luau).
 --
 -- Node keys: `layer` > `scrim` > `sheet` > `head` | `body` | `foot`; the
 -- cursor rows are `body` > `row-<n>` (Contracts.path_sheet_row). Close,
@@ -22,6 +22,7 @@ local Images = require("./images")
 local Model = require("./model")
 local Projects = require("./v_projects")
 local Route = require("./route")
+local Sessions = require("./v_sessions")
 local TextEdit = require("./textedit")
 local U = require("./ui")
 
@@ -178,6 +179,8 @@ function Sheets.rows(ctx: C.ViewCtx): number
 		return Sheets.LOGO_ROW + #Sheets.logo_names(ctx)
 	elseif sheet.kind == "new" then
 		return #Sheets.dirs(ctx.list)
+	elseif sheet.kind == "sessions" then
+		return Sessions.rows(ctx, sheet)
 	end
 	return 0
 end
@@ -621,7 +624,7 @@ end
 -- and the directory under them.
 local function pick_card(ctx: C.ViewCtx, dir: Dir, i: number, class: string): any
 	local head: { any } = {}
-	local mark = Projects.tile(dir.project, ctx)
+	local mark = U.tile(dir.project, ctx.logos)
 	if mark ~= nil then
 		table.insert(head, mark)
 	end
@@ -723,6 +726,8 @@ function Sheets.render(ctx: C.ViewCtx): any?
 		content = bring_sheet(ctx, sheet)
 	elseif sheet.kind == "interrupt" then
 		content = interrupt_sheet(ctx, sheet)
+	elseif sheet.kind == "sessions" then
+		content = Sessions.render(ctx, sheet)
 	else
 		return nil
 	end

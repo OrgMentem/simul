@@ -15,6 +15,8 @@
 --   want   the project directories each roster shows (the host looks only at those)
 --   claim  a session being resumed: off its card's last line until a look that
 --          left it out as running ends the claim, or the claim runs out
+--   ask    the sessions an open session explorer lists: the host reads their
+--          summaries (Past.SUMMARY_SCRIPT) once per file and modification time
 --
 -- Titles follow omp's picker (session-listing.ts, `sessionDisplayName`): the
 -- title slot (the first line, which omp rewrites in place when it renames the
@@ -26,6 +28,7 @@
 -- Pure: no `tern` call. The host and the roster pass `tern.json.decode` in.
 
 local C = require("./contracts")
+local Cache = require("../cache")
 
 local Past = {}
 
@@ -211,6 +214,165 @@ function Past.parse(out: string, decode: (string) -> any): { [string]: { C.PastS
 	return result
 end
 
+-- Summaries ------------------------------------------------------------------
+
+-- What the session explorer says of the sessions it lists (user, 2026-11-05:
+-- "a session explorer modal so the user can view session summaries before
+-- reviving"), read from each file only while an explorer lists it. Arguments:
+-- the byte caps (the first prompt and the last reply; a scan), how many file
+-- paths, the operating system as `tern.runtime.os` names it, then the files.
+-- Prints per file "@@@ sum <path>" and, when the file is there, one line per
+-- fact, a letter and a space first:
+--   S <bytes>                     the file's size
+--   A "text":"…  or "content":"…  the first user message's text (cut at the cap)
+--   E "timestamp":"…"             the last message's time
+--   O "type":"text","text":"…"    the last assistant text (cut at the cap)
+--   M "model":"…"                 that reply's model, else the first model_change's
+--   T <n>                         user messages
+--   F <path>                      a file an edit or write call named, each once,
+--                                 first named first, one more than the cap
+-- T and F need a scan of the whole file and are left out for a file over the
+-- scan cap; the last message and reply come from the file read backwards
+-- (`tail -r`, `tac` on Linux) and stop at the first match, within the scan
+-- cap. A JSON string holds no raw newline, so a fact is one line, and no
+-- line of a session can pose as a marker.
+Past.SUMMARY_SCRIPT = [==[
+PATH=/usr/bin:/bin
+LC_ALL=C
+export LC_ALL
+set -f
+textb=$1; scan=$2; nfiles=$3; os=$4; shift 4
+back() { if [ "$os" = macos ]; then tail -r -- "$1"; else tac -- "$1"; fi; }
+text='"(content|text)":"([^"\\]|\\.)*"?'
+for f in "$@"; do
+  printf '@@@ sum %s\n' "$f"
+  [ -f "$f" ] || continue
+  if [ "$os" = macos ]; then size=$(stat -f %z -- "$f" 2>/dev/null); else size=$(stat -c %s -- "$f" 2>/dev/null); fi
+  case $size in '' | *[!0-9]*) continue ;; esac
+  printf 'S %s\n' "$size"
+  printf 'A %s\n' "$(grep -m 1 -F '"role":"user"' -- "$f" | head -c $((textb + 4096)) | grep -oE "$text" | head -n 1 | head -c "$textb")"
+  printf 'E %s\n' "$(back "$f" | head -c "$scan" | grep -m 1 -F '"type":"message"' | grep -oE '"timestamp":"[0-9][0-9T:.Z-]*"' | head -n 1)"
+  last=$(back "$f" | head -c "$scan" | grep -F '"role":"assistant"' | grep -m 1 -F '"type":"text"')
+  if [ -n "$last" ]; then
+    printf 'O %s\n' "$(printf '%s\n' "$last" | grep -oE '"type":"text","text":"([^"\\]|\\.)*"' | tail -n 1 | head -c "$textb")"
+    printf 'M %s\n' "$(printf '%s\n' "$last" | grep -oE '"model":"[^"]*"' | head -n 1)"
+  else
+    printf 'M %s\n' "$(grep -m 1 -F '"type":"model_change"' -- "$f" | head -c 4096 | grep -oE '"model":"[^"]*"' | head -n 1)"
+  fi
+  if [ "$size" -le "$scan" ]; then
+    printf 'T %s\n' "$(grep -c -F '"role":"user"' -- "$f")"
+    grep -oE '"name":"(edit|write)","arguments":\{("_?i":"([^"\\]|\\.)*",)?"(path|input)":"\[?[^]"#\\]+' -- "$f" \
+      | sed -E 's/^.*"(path|input)":"\[?//' | awk '!seen[$0]++' | head -n $((nfiles + 1)) | sed 's/^/F /'
+  fi
+done
+exit 0
+]==]
+
+-- The summary script's command line for `files` on operating system `os`.
+function Past.summary_argv(files: { string }, os: string): { string }
+	local L = C.LIMIT
+	local args: { string } = { "/bin/sh", "-c", Past.SUMMARY_SCRIPT, "sh", tostring(L.summary_text), tostring(L.summary_scan), tostring(L.summary_files), os }
+	for _, file in files do
+		table.insert(args, file)
+	end
+	return args
+end
+
+-- The text of a JSON string's inside as grep cut it: with its closing quote,
+-- or cut at a byte cap (then a cut escape or UTF-8 character is dropped and
+-- the text ends in `…`). Trimmed; nil when nothing is left or it cannot be read.
+local function json_text(body: string, decode: (string) -> any): string?
+	local cut = true
+	if string.sub(body, -1) == '"' and #(string.match(body, '(\\*)"$') or "") % 2 == 0 then
+		body, cut = string.sub(body, 1, -2), false
+	end
+	if cut then
+		body = string.gsub(body, "\\[uU][dD][89abAB]%x%x$", "")
+		body = string.gsub(body, "\\u%x?%x?%x?$", "")
+		if #(string.match(body, "(\\*)$") or "") % 2 == 1 then
+			body = string.sub(body, 1, -2)
+		end
+		for _ = 1, 3 do
+			if utf8.len(body) ~= nil then
+				break
+			end
+			body = string.sub(body, 1, -2)
+		end
+	end
+	local ok, value = pcall(decode, '["' .. body .. '"]')
+	if not ok or type(value) ~= "table" or type(value[1]) ~= "string" then
+		return nil
+	end
+	local text = string.match(value[1], "^%s*(.-)%s*$") or ""
+	if text == "" then
+		return nil
+	end
+	return if cut then text .. "…" else text
+end
+
+-- When a session began, from its file's name (`<start time>_<id>.jsonl`, the
+-- time with `-` for `:` and `.`), in epoch seconds; nil for another name.
+function Past.started(file: string): number?
+	local y, mo, d, h, mi, s, ms = string.match(file, "(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d)%-(%d%d)%-(%d%d)%-(%d+)Z_[^/]*$")
+	if y == nil then
+		return nil
+	end
+	return Cache.iso(string.format("%s-%s-%sT%s:%s:%s.%sZ", y, mo :: string, d :: string, h :: string, mi :: string, s :: string, ms :: string))
+end
+
+-- The summary script's output: a summary per file that gave a first prompt or
+-- a last reply. A file that gave neither (gone, empty, unreadable) has none.
+function Past.parse_summaries(out: string, decode: (string) -> any): { [string]: C.PastSummary }
+	local result: { [string]: C.PastSummary } = {}
+	local file: string? = nil
+	local sum: C.PastSummary = {}
+	local files: { string } = {}
+	local function flush()
+		if file ~= nil and (sum.prompt ~= nil or sum.outcome ~= nil) then
+			if #files > C.LIMIT.summary_files then
+				files = table.move(files, 1, C.LIMIT.summary_files, 1, {})
+				sum.more = true
+			end
+			if sum.turns ~= nil then
+				sum.files = files
+			end
+			result[file] = sum
+		end
+		file, sum, files = nil, {}, {}
+	end
+	for line in string.gmatch(out, "([^\n]*)\n?") do
+		local path = string.match(line, "^@@@ sum (.+)$")
+		if path ~= nil then
+			flush()
+			file = path
+			sum.started = Past.started(path)
+		elseif file ~= nil and string.sub(line, 2, 2) == " " then
+			local tag, value = string.sub(line, 1, 1), string.sub(line, 3)
+			if tag == "A" then
+				local body = string.match(value, '^"content":"(.*)$') or string.match(value, '^"text":"(.*)$')
+				sum.prompt = if body ~= nil then json_text(body, decode) else nil
+			elseif tag == "O" then
+				local body = string.match(value, '^"type":"text","text":"(.*)$')
+				sum.outcome = if body ~= nil then json_text(body, decode) else nil
+			elseif tag == "E" then
+				sum.ended = Cache.iso(string.match(value, '^"timestamp":"([^"]*)"$'))
+			elseif tag == "M" then
+				local model = string.match(value, '^"model":"([^"]*)"$')
+				-- A model_change names its provider first (`anthropic/…`).
+				model = if model ~= nil then string.match(model, "([^/]+)$") else nil
+				sum.model = if model ~= nil and model ~= "" then model else nil
+			elseif tag == "T" then
+				sum.turns = tonumber(value)
+			elseif tag == "F" and value ~= "" and not string.find(value, "://", 1, true) then
+				-- An omp internal URL (`conflict://1`, `local://notes.md`) is no file of the project.
+				table.insert(files, value)
+			end
+		end
+	end
+	flush()
+	return result
+end
+
 -- The file-backed value --------------------------------------------------------
 
 local function session_of(raw: any): C.PastSession?
@@ -280,6 +442,10 @@ local store_sig = ""
 local revision = 0
 local claims: { [string]: number } = {}
 local wants: { [number]: { string } } = {}
+local asks: { [number]: { C.PastSession } } = {}
+-- The summaries read, by file, and the modification time each was read at.
+local sums: { [string]: C.PastSummary | false } = {}
+local sum_at: { [string]: number } = {}
 
 local function signature(by_dir: { [string]: { C.PastSession } }): string
 	local dirs: { string } = {}
@@ -297,7 +463,7 @@ local function signature(by_dir: { [string]: { C.PastSession } }): string
 	return table.concat(parts, "\2")
 end
 
--- Grows on every change of the sessions or the claims: the roster renders again.
+-- Grows on every change of the sessions, the claims or the summaries: the roster renders again.
 function Past.rev(): number
 	return revision
 end
@@ -392,9 +558,13 @@ function Past.view(now: number): { [string]: { C.PastSession } }
 	return out
 end
 
--- The project directories roster `owner` shows; nil forgets the roster.
+-- The project directories roster `owner` shows; nil forgets the roster, and
+-- what its explorer asked for.
 function Past.want(owner: number, dirs: { string }?)
 	wants[owner] = dirs
+	if dirs == nil then
+		asks[owner] = nil
+	end
 end
 
 -- Every directory some roster shows, sorted, each once.
@@ -413,9 +583,90 @@ function Past.wanted(): { string }
 	return out
 end
 
--- Forgets the store, the claims and the wants (tests).
+-- Set by the host half: reads the summaries asked for now (a timer, outside
+-- the caller's hook), so an explorer that opens gets them without waiting for
+-- the host's next tick.
+Past.wake = nil :: (() -> ())?
+
+-- The sessions roster `owner`'s open explorer lists; nil when none is open.
+-- A new list wakes the host half.
+function Past.ask(owner: number, sessions: { C.PastSession }?)
+	local before = asks[owner]
+	asks[owner] = sessions
+	local wake = Past.wake
+	if sessions == nil or wake == nil then
+		return
+	end
+	local same = before ~= nil and #before == #sessions
+	if same and before ~= nil then
+		for i, session in sessions do
+			if before[i].file ~= session.file or before[i].at ~= session.at then
+				same = false
+			end
+		end
+	end
+	if not same and #Past.asked() > 0 then
+		wake()
+	end
+end
+
+-- The asked sessions whose summary was not read at their modification time,
+-- each once, by file.
+function Past.asked(): { C.PastSession }
+	local seen: { [string]: boolean } = {}
+	local out: { C.PastSession } = {}
+	for _, sessions in asks do
+		for _, session in sessions do
+			if not seen[session.file] and (sums[session.file] == nil or sum_at[session.file] ~= session.at) then
+				seen[session.file] = true
+				table.insert(out, session)
+			end
+		end
+	end
+	table.sort(out, function(a: C.PastSession, b: C.PastSession): boolean
+		return a.file < b.file
+	end)
+	return out
+end
+
+-- Keeps what one read gave for `sessions`: each one's summary from `found`,
+-- else false (`no summary`). Past LIMIT.summary_keep summaries, the ones no
+-- explorer lists are forgotten.
+function Past.put(sessions: { C.PastSession }, found: { [string]: C.PastSummary })
+	for _, session in sessions do
+		sums[session.file] = found[session.file] or false
+		sum_at[session.file] = session.at
+	end
+	local n = 0
+	for _ in sums do
+		n += 1
+	end
+	if n > C.LIMIT.summary_keep then
+		local listed: { [string]: boolean } = {}
+		for _, list in asks do
+			for _, session in list do
+				listed[session.file] = true
+			end
+		end
+		for file in sums do
+			if not listed[file] then
+				sums[file], sum_at[file] = nil, nil
+			end
+		end
+	end
+	revision += 1
+end
+
+-- The summaries read, by file (false: the file gave none).
+function Past.summaries(): { [string]: C.PastSummary | false }
+	return sums
+end
+
+-- Forgets the store, the claims, the wants and the summaries (tests).
 function Past.reset()
 	store, store_sig, revision, claims, wants = {}, "", 0, {}, {}
+	asks, sums, sum_at = {}, {}, {}
+	Past.wake = nil
 end
 
 return Past

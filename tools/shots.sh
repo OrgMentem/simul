@@ -65,10 +65,11 @@ t key 1
 shot agents-wide-dark
 t key 2
 shot projects-wide-dark
-# The older button of the first card's last line: its older sessions under it.
+# The `N older ›` button of the first card's last line: the session explorer
+# with the newest session's summary; esc closes it.
 t click '.ar-pold'
 shot projects-older
-t click '.ar-pold'
+t key escape
 t theme light
 shot projects-wide-light
 t key 1
@@ -107,7 +108,7 @@ t size 1728 1050
 # past session's line. A menu stays open for the shot; esc closes it.
 menu_shot() { t ctl click "$1" right >/dev/null; sleep 0.5; shot "$2"; t key escape; sleep 0.3; }
 t key 1
-menu_shot '.ar-lane.is-needs .ar-card-meta' menu-card
+menu_shot '.ar-lane.is-needs .ar-card-title' menu-card
 t key 2
 menu_shot '.ar-prow' menu-project-line
 menu_shot '.ar-pbox .ar-pname' menu-project-card

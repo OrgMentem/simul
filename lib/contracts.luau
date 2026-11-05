@@ -215,6 +215,12 @@ Contracts.LIMIT = {
 	past = 10, -- past sessions per project directory: the last closed one and the nine before it
 	past_head = 4096, -- bytes read from the start of a session file for its title (omp's picker reads as many)
 	past_bytes = 49152, -- the host's `past` value in tern.kv, encoded
+	-- A session explorer's summaries (lib/past.luau SUMMARY_SCRIPT), per session file:
+	summary_tail = 262144, -- bytes read from the end (the last reply and the end time)
+	summary_text = 16384, -- bytes of the first prompt and of the last reply
+	summary_scan = 134217728, -- a larger file gets no turn count and no file list (no whole-file scan)
+	summary_files = 40, -- files edited or written, listed
+	summary_keep = 40, -- summaries kept in memory beyond the ones an open explorer shows
 	places = 32, -- Tern sessions whose project a window remembers and lists
 	place_path = 1024, -- a session project's directory
 	revive_tries = 3, -- reloads of the plugin for one stale list (Model.revive_next)
@@ -525,7 +531,7 @@ export type ActKind =
 	| "settings"
 	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once
 	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
-	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or an older one)
+	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or the session explorer)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
@@ -607,7 +613,7 @@ export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts }
 
 -- Block-side UI state, one per roster block (the Mac and the phone share it).
 export type View = "agents" | "projects"
-export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new" | "bring"
+export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new" | "bring" | "sessions"
 export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boolean }
 export type DraftState = "draft" | Status
 export type Draft = {
@@ -662,6 +668,23 @@ export type Starting = { id: string, cwd: string, text: string, at: number, pane
 -- that no pane writes, its title as omp's own picker shows it, and when it was
 -- last written (epoch s).
 export type PastSession = { file: string, title: string, at: number }
+-- What the session explorer says of a past session (lib/past.luau
+-- `parse_summaries`, read from its file on demand): the first user message,
+-- the last assistant text (Markdown), the times of its first and last entries
+-- (epoch s), the user messages, the model of the last reply and the files its
+-- edit and write calls named, first named first (`more`: there were more than
+-- LIMIT.summary_files). nil fields were not found; `turns` and `files` are nil
+-- for a file over LIMIT.summary_scan.
+export type PastSummary = {
+	prompt: string?,
+	outcome: string?,
+	started: number?,
+	ended: number?,
+	turns: number?,
+	model: string?,
+	files: { string }?,
+	more: boolean?,
+}
 -- A past session being resumed (`resume`): its record, its pane once the
 -- window answers. A line with a spinner at the top of its project card until
 -- its agent is listed.
@@ -694,9 +717,6 @@ export type Ui = {
 	-- The new agents whose first message was sent, by record id, until their
 	-- agent is listed. Not saved.
 	starting: { [string]: Starting }?,
-	-- The project directories whose cards show their older sessions (the
-	-- `older` button of the last line). Not saved.
-	older: { [string]: boolean }?,
 	-- The projects whose cards are folded to their header (a tap on it), by
 	-- project name ("" for the unknown project). Saved.
 	folded: { [string]: boolean }?,
@@ -931,7 +951,7 @@ export type LayersOn = { git: boolean, rumen: boolean, forge: boolean, repos: bo
 
 -- The carousel's part of a render (lib/carousel.luau `Carousel.decorate`);
 -- never saved. `seen` takes each line's signed distance from the open card
--- as it is drawn (key `a<pane>`, a projects view's past line `p<j>`); `roll`
+-- as it is drawn (key `a<pane>`, a projects view's last line `p1`); `roll`
 -- is the step that plays (where each line was, `prev`, and the alternating
 -- tag); `lane` and `at` the agents view's lane with the open card and its
 -- place there; `quiet` the `quiet` setting with a card open in that view.
@@ -949,6 +969,9 @@ export type CarouselView = {
 -- the roster (BlockCx:blob) from Settings.logos for the projects view.
 -- `past`: the past sessions by project directory, newest first, without the
 -- ones being resumed (lib/past.luau `Past.view`).
+-- `summaries`: what the session explorer says of the past sessions it lists,
+-- by file (lib/past.luau `Past.summaries`): false when the file gave none,
+-- missing while it is read.
 -- `images`: image blob ids (and a PNG's size) by file path, for the images
 -- the text fields hold (lib/images.luau), made by the roster (BlockCx:blob).
 -- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
@@ -962,6 +985,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	past: { [string]: { PastSession } }?,
+	summaries: { [string]: PastSummary | false }?,
 	images: { [string]: { blob: string, size: string?, fresh: boolean? } }?, -- fresh: pasted a moment ago (its tile scales in)
 	-- What changed a moment ago, for an animation that plays once as its node
 	-- appears (user, 2026-11-04, "all of them"): the cards that came into the
@@ -992,9 +1016,9 @@ export type ViewCtx = {
 -- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
 -- > a<pane>; the projects view: main > app > body > projects > c<k> (a
 -- column) > p<i> > new | s<n> (a new agent starting) | r<n> (a session being
--- resumed) | a<pane> | past (the last past session, with its `older` button)
--- | o<n> (the older ones) (a card open in place has the key of its line,
--- `a<pane>`, in the same parent).
+-- resumed) | a<pane> | past (the last past session, with its `N older`
+-- button) (a card open in place has the key of its line, `a<pane>`, in the
+-- same parent).
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
@@ -1020,14 +1044,9 @@ function Contracts.path_new_line(col: number, index: number): string
 	return string.format("main.app.body.projects.c%d.p%d.new", col, index)
 end
 
--- A project card's last line: its newest past session and the `older` button.
+-- A project card's last line: its newest past session and the `N older` button.
 function Contracts.path_past(col: number, index: number): string
 	return string.format("main.app.body.projects.c%d.p%d.past", col, index)
-end
-
--- The `n`th older session's line, under the last line while `older` is on.
-function Contracts.path_older(col: number, index: number, n: number): string
-	return string.format("main.app.body.projects.c%d.p%d.o%d", col, index, n)
 end
 
 -- The pane whose card is open in the view on screen: the agents view shows

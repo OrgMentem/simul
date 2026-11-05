@@ -277,7 +277,7 @@ do
 	local on_line = past({ view = "projects", cursor = {}, cursor_file = "/s/l3.jsonl" })
 	check("⏎ on a past session's line resumes it", act_of(route(on_line, { name = "enter" })) == "resume")
 	check("the cursor's card is the past line's", Route.cursor_cwd(on_line) == "/work/ledger-app")
-	check("o shows the older sessions of the cursor's card", act_of(route(on_line, { name = "o", text = "o" })) == "older")
+	check("o opens the session explorer of the cursor's card", act_of(route(on_line, { name = "o", text = "o" })) == "older")
 	local on_agent = past({ view = "projects", cursor = { projects = 101 } })
 	check(
 		"on an agent's line ⏎ still jumps, and o is for its card",
@@ -293,6 +293,24 @@ do
 		rows[row.act or row.label] = true
 	end
 	check("dock: on a past line ⏎ resumes and o is listed, no jump", rows["resume"] == true and rows["older"] == true and rows["jump"] == nil)
+	-- The session explorer (a sheet): j k ↑ ↓ move, ⏎ resumes, esc closes, and
+	-- no other plain key reaches the view under it.
+	local explorer = past({ view = "projects", cursor = {}, cursor_file = "/s/l3.jsonl", sheet = Route.sheet("sessions") })
+	local function cmd(key)
+		return route(explorer, key) or {}
+	end
+	check(
+		"explorer: j and ↓ move down, k and ↑ move up",
+		cmd({ name = "j", text = "j" }).act == "sheet-move" and cmd({ name = "j", text = "j" }).n == 1 and cmd({ name = "down" }).n == 1
+			and cmd({ name = "k", text = "k" }).n == -1 and cmd({ name = "up" }).n == -1
+	)
+	check("explorer: ⏎ resumes the selected session, esc closes the sheet", act_of(route(explorer, { name = "enter" })) == "sheet-change" and act_of(route(explorer, { name = "escape" })) == "sheet-cancel")
+	check("explorer: o, x and ⇥ do nothing under it", act_of(route(explorer, { name = "o", text = "o" })) == "none" and act_of(route(explorer, { name = "x", text = "x" })) == "none" and act_of(route(explorer, { name = "tab" })) == "none")
+	local sheet_rows = {}
+	for _, row in Route.rows(Route.state(explorer)) do
+		sheet_rows[row.label] = true
+	end
+	check("explorer: the dock lists its own keys only", sheet_rows["resume it"] == true and sheet_rows["close"] == true and sheet_rows["session (also ↑ ↓)"] == true and sheet_rows["resume the session"] == nil)
 end
 
 -- The first-message input of a new agent's line (the projects view's plus) -------------------------
@@ -540,7 +558,7 @@ do
 	local unknown = {}
 	for _, row in Keys do
 		local seen = false
-		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new" } do
+		for _, kind in { "settings", "keys", "restart", "close", "interrupt", "new", "sessions" } do
 			-- A working agent's rows and an idle one's exclude each other; only
 			-- a working agent's send waits for a mode (`choosing`). The restart
 			-- of an agent Tern no longer draws takes `r` from the restart review.

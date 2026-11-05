@@ -176,9 +176,21 @@ one SketchyBar item.
   **What a card shows.** Its colours come from Tern's theme, in light and dark:
   the theme's warning colour means needs you, and only that; its accent marks
   working and the selected card.
-  - *The reason:* a glyph and a label, set by the first signal that applies (see
-    [Why an agent needs you](#why-an-agent-needs-you)), then the project and
-    how long the agent has waited (`asks · ledger-app · 3m`).
+  - *The header* (0.53.0; user, 2026-11-05, after the radar-trio prototype:
+    "A - mark. but no "working" pill - that's already expressed by the
+    column"): the project's mark (its logo or letter tile, as on the projects
+    view; the project's name in its tooltip) leads the title, after a working
+    card's spinner. Before the corner icons a needs you card shows its reason
+    as a pill, a glyph and a label in the reason's tone, set by the first
+    signal that applies (see [Why an agent needs you](#why-an-agent-needs-you)),
+    with open to-dos as `4/6` (`? asks · 4/6`); the whole label, the age and
+    `by rules` are in its tooltip. Then the age as small text (`3m`). A
+    working card has no pill (its lane says working): mark, title and age; a
+    loop waiter keeps a muted `⇄ waiting on <holder>` pill, and a loop pair's
+    tail keeps its `idle 2m · waits on it` line. The title takes at most two
+    lines (the open card's wraps in full). The meta line under the title
+    (`asks · ledger-app · 3m`) is gone from the agents view; the card the
+    projects view opens in place keeps it.
   - *The need sentence:* the sentence the judge picked from the final message
     (for example `asks: Which layout: C or A?`), copied without its Markdown
     marks, never written by the model, under the semibold session title. It
@@ -374,13 +386,23 @@ one SketchyBar item.
   colour, and how long ago the session was last written (`3h`). The title is
   the one omp's picker shows: the session's title, else the first line of its
   first message; a session with neither never had a turn and is left out. At
-  the end of the line, the **older** button shows the older sessions under it,
-  one line each, newest first, nine at most (`LIMIT.past`); the button stays
-  marked while they show, and a second tap hides them. A card whose directory
-  has one past session has no button; one with none has no last line, and the
+  the end of the line, the **`N older ›`** button (0.53.0; the user: "B explorer
+  for older") opens the **session explorer** for the project: a sheet with
+  every past session the host lists (the last closed one and the nine
+  before it, `LIMIT.past`), newest first, each with its title, age and turn
+  count. The selected session's summary shows on the right: how long ago and
+  how long it ran (its first entry to its last message, idle time included),
+  its turns and model, what it was asked first, its last reply as Markdown
+  and the files its edit and write calls named. On a phone (520 px and
+  narrower) the sheet shows the list, and a tap shows the summary in its place
+  with a back control. `j`/`k` or `↑`/`↓` move, `⏎` or the **resume** button
+  resumes the selected session as a tap on a line does and closes the sheet,
+  `esc` closes it. A session whose file gives no first message and no reply
+  shows its title, age and `no summary`. A card whose directory has one past
+  session has no button; one with none has no last line, and the
   `unknown project` card never has one.
 
-  A tap on the last line, or on an older one, **resumes** that session: Agent
+  A tap on the last line, or ⏎ or **resume** in the explorer, **resumes** that session: Agent
   Radar runs `omp --resume <file>` in a new tab of the session you are in, without
   moving your focus, then moves into the project's session, as the plus's agent
   does. At the same moment the session leaves the lines and the card gets a
@@ -391,8 +413,8 @@ one SketchyBar item.
   line; if no agent shows up within 30 s, the dock says `the session did not
   resume` and the session is back too. When you close a resumed agent again,
   its session is the last line again within a few seconds. `j` and `k` move
-  over the past lines as well (after each card's agents), `⏎` on one resumes
-  it, and `o` shows or hides the older sessions of the cursor's card; with the
+  over the last lines as well (after each card's agents), `⏎` on one resumes
+  it, and `o` opens the session explorer of the cursor's card; with the
   cursor on a past line the dock names the session and how long ago it was
   written.
 
@@ -1085,7 +1107,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | projects | `⏎` | jump to the agent |
 | projects | `⏎` | resume the session (on a past session's line) |
 | projects | `n` | new agent in this project (the plus of the cursor's project card) |
-| projects | `o` | older sessions of this project (the card's `older` button) |
+| projects | `o` | explore the past sessions of this project (the card's `N older ›` button) |
 | open card, both views | `⇥` | reply |
 | open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
 | open card, both views | `x` | dismiss |
@@ -1119,6 +1141,9 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | new agent sheet | `⇥` | next field |
 | new agent sheet | `⌘⏎` | start the agent |
 | new agent sheet | `esc` | cancel |
+| session explorer | `j` `k` | session (also ↑ ↓) |
+| session explorer | `⏎` | resume it |
+| session explorer | `esc` | close |
 
 ### Right-click menus
 
@@ -1381,7 +1406,7 @@ is a version behind the Mac) draws them too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.52.1 Agent Radar … ready`.
+   `agent-radar 0.53.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1410,6 +1435,33 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.53.0
+
+Two choices from the radar-trio prototype (user, 2026-11-05: "A - mark. but
+no "working" pill - that's already expressed by the column. and B explorer
+for older"):
+
+- **Card headers** in the agents view: the project's mark leads the title, a
+  needs you card's reason is a pill at the right (`? asks · 4/6`, the whole
+  label and `by rules` in its tooltip), the age is small text, and the meta
+  line under the title is gone. Working cards get no `working` pill; a loop
+  waiter keeps `⇄ waiting on <holder>`. The projects view is unchanged. Code:
+  `Card.head_parts` in `lib/v_card.luau`, the mark is `U.tile` (moved from
+  `Projects.tile`), CSS in `cards.css`.
+- **Session explorer**: the last line's button reads `N older ›` and opens a
+  sheet (`lib/v_sessions.luau`, kind `sessions`) with every listed past
+  session and the selected one's summary; `o` opens it too. The older lines
+  inside the card are gone (`ui.older` and its `o<n>` paths). Summaries are
+  real: the host reads them on demand, only for the sessions an open explorer
+  lists (`Past.SUMMARY_SCRIPT` in `lib/past.luau`, see **Session summaries**
+  under How it works). The fixture has canned summaries (`fixture.summaries`),
+  one session without (`atlas-docs`' second).
+
+Not proven yet: this build has not run in a sandbox. No screenshot of the new
+headers or the explorer was taken, `docs/*.png` were not regenerated, and
+resume from the explorer was checked only by tests (route keys, the act and
+the store), not in a window.
 
 ## Changes in 0.52.1
 
@@ -1803,6 +1855,23 @@ measurement of this release. The sessions reach the roster through memory
 and the file store (`past`), so a load shows the last good look.
 Nothing is looked at while no roster is open. A resumed session is claimed in memory: no card shows it
 until a look leaves it out as running, or for a minute at most.
+
+**Session summaries** (0.53.0). Only while a session explorer is open, the
+roster asks for its sessions (`Past.ask`), and the host reads the ones not
+read at their modification time with one `sh` (`Past.SUMMARY_SCRIPT`, one at
+a time, 10 s limit, started at once by `Past.wake`, else on the host's next
+tick): per file `grep -m 1` for the first user message (16 KiB at most), the
+file read backwards (`tail -r`, `tac` on Linux) up to the first assistant
+text (16 KiB at most, with its model) and the last message's time, and for
+a file up to 128 MiB (`LIMIT.summary_scan`) one `grep -c` of the user
+messages and one `grep -o` of the edit and write calls' paths (40 at most,
+each once; omp URLs left out). The start time comes from the file's name.
+Summaries stay in memory (40 beyond the ones listed), never in `tern.kv`;
+a failed read shows `no summary` until the file changes. Measured on the user's
+real session files (read-only, 2026-11-05, the script run by hand): the ten
+newest of `-@dev-tern-plugins` (about 40 MB) 1.16 s and 30 KB of output, of
+`-@dev-orbit-maps` (169 MB) 3.38 s and 51 KB, and a 382 MB session of
+`-@dev-pixel-forge` 0.13 s (over the scan cap: no turns or files).
 
 **Session projects.** Every five seconds the window half reads its Tern
 sessions (`cx.session:sessions()`) and its panes (`cx.session:panes()`: each

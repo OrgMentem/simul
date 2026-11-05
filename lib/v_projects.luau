@@ -37,16 +37,16 @@
 -- line of each card show the last closed session (via omp session history?) and
 -- a button (same line) to open older sessions"): the newest omp session of the
 -- project's directory that no pane writes (ctx.past, lib/past.luau), with its
--- age and the `older` button, which shows the older ones under it. A tap on
--- either kind of line resumes that session (`resume=<file>`); a session being
--- resumed is a line with a spinner at the top of the lines until its agent is
--- listed.
+-- age and the `N older ›` button, which opens the session explorer of the
+-- directory (lib/v_sessions.luau, 0.53.0). A tap on the line resumes that
+-- session (`resume=<file>`); a session being resumed is a line with a spinner
+-- at the top of the lines until its agent is listed.
 --
 -- Node keys: `projects` > `c<k>` (a column, Projects.COLUMNS of them) > `p<i>`
 -- (one per Model.projects entry) > `head` and then `new` (the new agent's
 -- input line: `editor`, `send`), `s<n>` (a new agent starting), `r<n>` (a
 -- session being resumed), `a<pane>` (Contracts.path_project_agent), `past`
--- (with its `older` button) and `o<n>` (Contracts.path_past, path_older); a
+-- (with its `older` button; Contracts.path_past); a
 -- folded card has `head` alone, with `fold` (what it hides) in it. A tap
 -- on an agent's line (act `card=<pane>`) opens the agent's full card in place
 -- of the line, under the same key (Card.render); the view stays. A tap on the
@@ -171,12 +171,6 @@ local function past_of(project: Model.Project, ctx: C.ViewCtx): { C.PastSession 
 	return ctx.past[cwd] or {}
 end
 
--- Whether a card shows its older sessions (its `older` button is on).
-local function older_open(project: Model.Project, ctx: C.ViewCtx): boolean
-	local older = ctx.ui.older
-	return project.cwd ~= nil and older ~= nil and older[project.cwd] == true
-end
-
 -- Whether a card is folded to its header (`ui.folded`, by project name).
 local function folded(project: Model.Project, ctx: C.ViewCtx): boolean
 	local set = ctx.ui.folded
@@ -226,14 +220,9 @@ local function starting_of(project: Model.Project, ctx: C.ViewCtx): { C.Starting
 	return out
 end
 
--- How many past-session lines a card shows: the last one, and the older ones
--- while its button is on.
+-- How many past-session lines a card shows: the last one, if any.
 local function past_count(project: Model.Project, ctx: C.ViewCtx): number
-	local sessions = past_of(project, ctx)
-	if #sessions == 0 then
-		return 0
-	end
-	return if older_open(project, ctx) then #sessions else 1
+	return if #past_of(project, ctx) > 0 then 1 else 0
 end
 
 local function height_of(box: Box, ctx: C.ViewCtx): number
@@ -348,23 +337,6 @@ local function deadline_label(deadline: number, now: number): string?
 	return "cold in " .. Model.age(math.max(left, 60))
 end
 
--- The project's mark before its name (user, 2026-11-01: "would be nice if it
--- showed the logo of each project"): its logo, the PNG whose path the
--- settings give for the project (ctx.logos holds the blob ids the roster
--- made), else the first letter or digit of its name as written. Never a dot:
--- a dot is an agent's lamp. The unknown project has none.
--- `Projects.tile` also marks the new-agent form's project cards.
-function Projects.tile(name: string, ctx: C.ViewCtx): any?
-	if name == "" then
-		return nil
-	end
-	local blob = if ctx.logos ~= nil then ctx.logos[name] else nil
-	if blob ~= nil then
-		return U.el("span", { class = "ar-ptile is-logo", key = "tile" }, { U.node("image", { blob = blob }) })
-	end
-	return U.text("ar-ptile", string.match(name, "%w") or string.sub(name, 1, 1), "tile")
-end
-
 -- Whether version `a` is older than `b` ("18.13.3" before "18.14.0"):
 -- numeric parts compared in turn.
 local function older(a: string, b: string): boolean
@@ -460,7 +432,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
-	local mark = Projects.tile(project.name, ctx)
+	local mark = U.tile(project.name, ctx.logos)
 	if mark ~= nil then
 		table.insert(children, mark)
 	end
@@ -644,32 +616,30 @@ end
 
 -- Past sessions -----------------------------------------------------------------------
 
--- The `older` button at the end of the last line: shows or hides the older
--- sessions under it.
-local function older_button(cwd: string, open: boolean): any
+-- The `N older ›` button at the end of the last line (0.53.0; user,
+-- 2026-11-05: "B explorer for older"): opens the session explorer of the
+-- card's directory (lib/v_sessions.luau), as `o` does. `n`: how many sessions
+-- come before the last one.
+local function older_button(cwd: string, n: number): any
 	return U.el("button", {
 		key = "older",
-		class = if open then "ar-pold is-on" else "ar-pold",
-		text = "older",
-		title = if open then "hide the older sessions" else "show the older sessions",
+		class = "ar-pold",
+		title = "explore the past sessions (o)",
 		actions = { click = "older=" .. cwd },
-	})
+	}, { U.text("ar-pold-l", tostring(n) .. " older", "l"), U.icon("chev-r") })
 end
 
--- A past session's line: the history icon on the last one (a session, not an
--- agent: no lamp) and a slot as wide on the older ones, the title, how long
--- ago the session was last written and, on the last line, the `older` button
--- when there are older sessions. A tap resumes the session. `d` as for an
--- agent's line; `j` its place among the past lines (1 the last session's).
-local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx, button: any?, facts: Menus.ProjectFacts, j: number, d: number?): any
-	local last = key == "past"
-	local class = if last then "ar-prow ar-ppast" else "ar-prow ar-ppast is-older"
-	class ..= Carousel.classes(ctx.carousel, "p" .. tostring(j), d)
+-- The last line: the history icon (a session, not an agent: no lamp), the
+-- title, how long ago the session was last written and, when there are older
+-- sessions, the `N older ›` button. A tap resumes the session. `d` as for an
+-- agent's line.
+local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?, facts: Menus.ProjectFacts, d: number?): any
+	local class = "ar-prow ar-ppast" .. Carousel.classes(ctx.carousel, "p1", d)
 	if ctx.ui.cursor_file == session.file then
 		class ..= " is-cursor"
 	end
 	local kids: { any } = {
-		U.el("span", { class = "ar-picon" }, if last then { U.icon("history") } else nil),
+		U.el("span", { class = "ar-picon" }, { U.icon("history") }),
 		U.text("ar-ptitle", session.title),
 		U.text("ar-pstate", Model.age(math.max(ctx.now - session.at, 0))),
 	}
@@ -677,7 +647,7 @@ local function session_line(session: C.PastSession, key: string, ctx: C.ViewCtx,
 		table.insert(kids, button)
 	end
 	return U.el("button", {
-		key = key,
+		key = "past",
 		class = class,
 		title = "resume this session",
 		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts) },
@@ -719,8 +689,8 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
 	end
 	-- The carousel: the lines of the project card that holds the open card
-	-- shrink and fade by their distance from it (agent lines, then the past
-	-- sessions' lines after them), and a step between its agent lines rolls them.
+	-- shrink and fade by their distance from it (agent lines, then the last
+	-- line after them), and a step between its agent lines rolls them.
 	local at: number? = nil
 	if ctx.ui.open_in_projects == true then
 		for i, agent in box.rows do
@@ -739,16 +709,10 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	end
 	local sessions = past_of(project, ctx)
 	local cwd = project.cwd
-	-- A past line's distance: past the card's last agent line.
-	local past = if at ~= nil then #box.rows - at else nil
+	-- The last line's distance: past the card's last agent line.
 	if #sessions > 0 and cwd ~= nil then
-		local open = older_open(project, ctx)
-		table.insert(children, session_line(sessions[1], "past", ctx, if #sessions > 1 then older_button(cwd, open) else nil, facts, 1, if past ~= nil then past + 1 else nil))
-		if open then
-			for i = 2, #sessions do
-				table.insert(children, session_line(sessions[i], "o" .. tostring(i - 1), ctx, nil, facts, i, if past ~= nil then past + i else nil))
-			end
-		end
+		local button = if #sessions > 1 then older_button(cwd, #sessions - 1) else nil
+		table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil then #box.rows - at + 1 else nil))
 	end
 	-- A right-click on the card outside a line (a line has its own menu) and
 	-- outside its text fields, which keep their own (U.menu_around_fields).
@@ -842,9 +806,8 @@ end
 -- with its node path, so roster.luau can reveal the cursor, and its card.
 export type Entry = { pane: number?, file: string?, path: string, box: number }
 
--- The lines in reading order: each card's agents, then its past sessions on
--- screen (the last one, and the older ones while its button is on). A folded
--- card has none.
+-- The lines in reading order: each card's agents, then its last line (the
+-- last closed session). A folded card has none.
 function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
 	local boxes = layout(ctx)
@@ -855,10 +818,9 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		for _, agent in box.rows do
 			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.col, box.index, agent.pane), box = box.index })
 		end
-		local sessions = past_of(box.project, ctx)
-		for i = 1, past_count(box.project, ctx) do
-			local path = if i == 1 then C.path_past(box.col, box.index) else C.path_older(box.col, box.index, i - 1)
-			table.insert(out, { file = sessions[i].file, path = path, box = box.index })
+		local last = past_of(box.project, ctx)[1]
+		if last ~= nil then
+			table.insert(out, { file = last.file, path = C.path_past(box.col, box.index), box = box.index })
 		end
 	end
 	return out

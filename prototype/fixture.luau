@@ -296,6 +296,169 @@ function fixture.past(now: number): { [string]: { C.PastSession } }
 	return out
 end
 
+-- What the session explorer says of the fixture's past sessions (canned, as
+-- Past.parse_summaries would give them from the files), by `<project>/<n>` of
+-- their file names: how long each ran (it ended when it was last written), the
+-- user messages, the model, the first prompt, the last reply and the files it
+-- edited. atlas-docs's second session has none: its explorer shows `no
+-- summary`.
+local OPUS, SONNET, HAIKU = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5"
+local SUMMARIES: { [string]: { ran: number, turns: number, model: string, prompt: string, outcome: string, files: { string }? } } = {
+	["ledger-app/1"] = {
+		ran = 52 * 60, turns = 9, model = OPUS,
+		prompt = "The nightly import job takes 40 minutes and blocks the exports. Split it into a fetch step and a write step so the exports can run while the fetch waits on the bank API.",
+		outcome = "Split `import_job` into `fetch_statements` and `write_entries`, joined by a queue table. The exports no longer wait: **12 min** end to end in the staging run. Tests pass; the old job name stays as an alias until the cron change lands.",
+		files = { "jobs/import.py", "jobs/queue.py", "tests/test_import.py" },
+	},
+	["ledger-app/2"] = {
+		ran = 25 * 60, turns = 4, model = OPUS,
+		prompt = "Audit the ledger tables for rows that break double entry: every journal must sum to zero. Report, do not fix.",
+		outcome = "Found **3 journals** that do not balance, all from the 2025-09 migration (ids 88121, 88140, 88177), each off by a rounding cent. The report is in `ledger-audit.md`; nothing changed.",
+		files = { "notes/ledger-audit.md" },
+	},
+	["ledger-app/3"] = {
+		ran = 74 * 60, turns = 14, model = OPUS,
+		prompt = "The CSV export rounds each line, then sums, so the total is off by a cent on long statements. Fix it so the total matches the ledger.",
+		outcome = "Exports now sum in exact decimals and round once at the end. Added a property test over 10,000 random statements; the old snapshots needed one cent of change in two files.",
+		files = { "exports/csv.py", "tests/test_exports.py", "tests/snapshots/long.csv" },
+	},
+	["ledger-app/4"] = {
+		ran = 38 * 60, turns = 6, model = SONNET,
+		prompt = "Move the nightly job from cron to the job queue, with retries.",
+		outcome = "The nightly job is a queue task with 3 retries and a 10 min back-off. The cron entry is gone. Not deployed: the queue worker needs the new env var `LEDGER_QUEUE_URL` first.",
+		files = { "jobs/nightly.py", "deploy/cron.yml", "deploy/worker.yml" },
+	},
+	["ledger-app/5"] = {
+		ran = 18 * 60, turns = 3, model = SONNET,
+		prompt = "Draft schema notes for Thursday's review: the tables, their owners, and what changed since June.",
+		outcome = "Draft in `schema-notes.md`: 14 tables, 3 changed since June (`journals`, `accounts`, `fx_rates`). Open question for the review: who owns `fx_rates`.",
+		files = { "docs/schema-notes.md" },
+	},
+	["ledger-app/6"] = {
+		ran = 9 * 60, turns = 2, model = HAIKU,
+		prompt = "Rename the CSV columns to snake_case.",
+		outcome = "Renamed 11 columns in the export header. The import side reads both names for one release.",
+		files = { "exports/csv.py" },
+	},
+	["papyrus/1"] = {
+		ran = 31 * 60, turns = 5, model = OPUS,
+		prompt = "Tag the 2.4 release: bump the version, check the changelog, build, tag.",
+		outcome = "Tagged **v2.4.0** and pushed the tag. The build artefacts are in `dist/`. Did not publish to the registry: you asked to do that by hand.",
+		files = { "package.json", "CHANGELOG.md" },
+	},
+	["papyrus/2"] = {
+		ran = 22 * 60, turns = 4, model = SONNET,
+		prompt = "Write the changelog for 2.4 from the merged PRs since 2.3.",
+		outcome = "Changelog for 2.4: 6 features, 9 fixes, 1 breaking change (the `--legacy-fonts` flag is gone). Grouped by area, each with its PR number.",
+		files = { "CHANGELOG.md" },
+	},
+	["papyrus/3"] = {
+		ran = 47 * 60, turns = 8, model = OPUS,
+		prompt = "Some PDFs render with a fallback font on Linux. Find out which fonts are not embedded.",
+		outcome = "Two fonts were subset but not embedded when the input used a system font: `Inter` and `Source Serif`. Fixed the embed flag; the 12 sample PDFs now show no fallback in `pdffonts`.",
+		files = { "render/fonts.ts", "render/pdf.ts" },
+	},
+	["mailroom/1"] = {
+		ran = 15 * 60, turns = 3, model = SONNET,
+		prompt = "Rotate the old DKIM keys and the SMTP relay password. Keep the old ones valid for a day.",
+		outcome = "New DKIM selector `mr2026b` is published; the old one stays until tomorrow 10:00. The relay password is rotated in the vault. Remove `mr2025a` from DNS after the overlap.",
+	},
+	["radar-kit/1"] = {
+		ran = 12 * 60, turns = 3, model = OPUS,
+		prompt = "The lane tabs wrap on the phone at 390 px. Tidy them so they stay on one line.",
+		outcome = "The lane tabs drop their counts below 420 px and keep the dot, so all four fit at 390 px. Checked in the sandbox at 390 and 760.",
+		files = { "lanes.css" },
+	},
+	["radar-kit/2"] = {
+		ran = 41 * 60, turns = 7, model = OPUS,
+		prompt = "Probe which spinner icons Tern renders and how big they are.",
+		outcome = "`starburst` and `braille` render at about 16 px; `dots` and `line` draw nothing. The table is in `spinners.md`.",
+		files = { "notes/spinners.md" },
+	},
+	["radar-kit/3"] = {
+		ran = 66 * 60, turns = 11, model = OPUS,
+		prompt = "Port the cache rules from the old Python helper to Luau, same thresholds.",
+		outcome = "Ported to `cache.luau` with the same thresholds (warm under 5 min, cold over 60). 18 cases carried over to the Luau tests; all pass.",
+		files = { "lib/cache.luau", "tests/cache.test.luau" },
+	},
+	["radar-kit/4"] = {
+		ran = 20 * 60, turns = 3, model = SONNET,
+		prompt = "Write notes on the phone layout: what changes below 520 px and why.",
+		outcome = "Notes in `phone.md`: one lane at a time, tabs on top, no dock, sheets full width. Two open questions about landscape.",
+		files = { "docs/phone.md" },
+	},
+	["atlas-docs/1"] = {
+		ran = 28 * 60, turns = 5, model = SONNET,
+		prompt = "The link checker reports 23 broken anchors. Fix them.",
+		outcome = "Fixed 21 anchors (headings that were renamed). Two point into the API reference that is generated at build time; left them and opened an issue.",
+		files = { "guide/setup.md", "guide/deploy.md", "guide/faq.md" },
+	},
+	["quill-notes/1"] = {
+		ran = 58 * 60, turns = 10, model = OPUS,
+		prompt = "Import my old notes from the Evernote export in ~/Downloads/notes.enex.",
+		outcome = "Imported 312 notes and 41 attachments. 6 notes had broken HTML and came in as plain text; they carry the tag `import-check`.",
+		files = { "import/enex.ts" },
+	},
+	["quill-notes/2"] = {
+		ran = 35 * 60, turns = 6, model = OPUS,
+		prompt = "Compare sync formats for the notes: plain Markdown files, SQLite, or Automerge. Recommend one.",
+		outcome = "Recommendation: **plain Markdown files** with front matter, synced by the folder. SQLite is faster but merges badly; Automerge is heavy for one user. The write-up is in `sync.md`.",
+		files = { "docs/sync.md" },
+	},
+	["harbor-ci/1"] = {
+		ran = 14 * 60, turns = 3, model = SONNET,
+		prompt = "Pin the CI runner image so the builds stop breaking on upstream updates.",
+		outcome = "Pinned `runner:24.04` by digest in both workflows. Renovate now opens a PR when the digest changes.",
+		files = { ".github/workflows/ci.yml", ".github/workflows/release.yml", "renovate.json" },
+	},
+	["harbor-ci/2"] = {
+		ran = 49 * 60, turns = 8, model = OPUS,
+		prompt = "The test job takes 22 minutes. Split it so it runs in parallel.",
+		outcome = "Split into 4 shards by timing data; the slowest shard is 7 min. The integration tests stay in one shard because they share a database.",
+		files = { ".github/workflows/ci.yml", "scripts/shard.sh" },
+	},
+	["harbor-ci/3"] = {
+		ran = 21 * 60, turns = 4, model = SONNET,
+		prompt = "Cache the build tools between CI runs.",
+		outcome = "Cached the toolchain and the package store by lockfile hash. A warm run saves about 3 minutes.",
+		files = { ".github/workflows/ci.yml" },
+	},
+	["orbit-maps/1"] = {
+		ran = 83 * 60, turns = 15, model = OPUS,
+		prompt = "The tile cache draws stale tiles after a style change. Redraw it so a style change invalidates the right tiles only.",
+		outcome = "Tiles are now keyed by style hash and zoom. A style change drops only the layers whose rules changed; a full redraw at zoom 12 went from 9 s to 1.4 s.",
+		files = { "src/cache/tiles.rs", "src/style/hash.rs", "tests/cache.rs" },
+	},
+	["orbit-maps/2"] = {
+		ran = 44 * 60, turns = 7, model = OPUS,
+		prompt = "Swap the geocoder from the paid API to the self-hosted one. Keep the old one as a fallback.",
+		outcome = "The self-hosted geocoder answers first; the paid API is the fallback on a timeout over 800 ms. 97 of 100 sample addresses match the old results.",
+		files = { "src/geo/client.rs", "config/geocoder.toml" },
+	},
+}
+
+-- The canned summaries of these fixture sessions (by their files), as the
+-- host's read would keep them; a session with none is left out.
+function fixture.summaries(sessions: { C.PastSession }): { [string]: C.PastSummary }
+	local out: { [string]: C.PastSummary } = {}
+	for _, session in sessions do
+		local project, n = string.match(session.file, "/past/([^/]+)/(%d+)%.jsonl$")
+		local canned = if project ~= nil and n ~= nil then SUMMARIES[project .. "/" .. n] else nil
+		if canned ~= nil then
+			out[session.file] = {
+				prompt = canned.prompt,
+				outcome = canned.outcome,
+				started = session.at - canned.ran,
+				ended = session.at,
+				turns = canned.turns,
+				model = canned.model,
+				files = canned.files or {},
+			}
+		end
+	end
+	return out
+end
+
 -- Canned layer facts use the agents' /work folders. The git timestamps below
 -- are ages in seconds, converted to epochs by fixture.layers. Repos include
 -- the cards' own folders; the view leaves those out of the repos card.

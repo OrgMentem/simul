@@ -575,6 +575,30 @@
 .ar-new-panel.is-closed .ar-field-l {
 	display: none;
 }
+/* Closed, the launcher is a composer pill on the panel itself, as Homelab's
+   dock: no divider, no band of card colour, a soft fill instead of a border
+   (user, 2026-11-05: "attend to the style of the start an agent bar"). */
+.ar-new-panel.is-closed {
+	border-top: 0;
+	background: transparent;
+}
+.ar-new-panel.is-closed > .ar-new-body {
+	padding: 2px 12px 4px;
+}
+.ar-new-panel.is-closed .ar-field .sf-editor {
+	min-height: 36px;
+	padding: 7px 14px;
+	border-color: transparent;
+	border-radius: 18px;
+	background: color-mix(in srgb, var(--ar-fg) 6%, transparent);
+	cursor: text;
+}
+.ar-new-panel.is-closed .ar-field .sf-editor:hover {
+	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
+}
+.ar-new-panel.is-closed .ar-field.is-active .sf-editor {
+	border-color: var(--ar-cursor);
+}
 .ar-app.has-new-form > .ar-body {
 	display: none;
 }

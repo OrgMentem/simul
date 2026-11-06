@@ -589,16 +589,6 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 	margin-bottom: 0;
 }
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'],
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'],
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] {
-	height: 4px;
-}
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-track,
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-track,
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-track {
-	right: 0;
-}
 [data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
@@ -714,16 +704,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 		margin-bottom: -9px;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'],
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'],
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] {
-		height: 11px;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-track,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-track,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-track {
-		right: 44px;
 	}
 	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
 	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
@@ -868,16 +848,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 		margin-bottom: 0;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'],
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'],
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] {
-		height: 4px;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-track,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-track,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-track {
-		right: 0;
 	}
 	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
 	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,

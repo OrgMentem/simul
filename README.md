@@ -1485,6 +1485,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.7
+
+- **The cache time follows the end of its fill** (user, 2026-11-06: "the
+  time should follow the end of the indicator position. same effect as the
+  ctx window indicator and label"). The bar runs the card's full width, 4 px
+  tall, right under the title row, and its time sits just above the fill's
+  end on the title band, as the context line's percent does. No row is left
+  under the bar. Checked in a fixture sandbox at 1728 × 1050 and 390 × 844.
+  Not checked on the iPhone.
+
 ## Changes in 0.58.6
 
 - **Closed needs-you cards keep their cache bar on their bottom edge**

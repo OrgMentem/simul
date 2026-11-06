@@ -1021,7 +1021,19 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	end
 	if filled and not flying then
 		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
-		table.insert(kids, U.ibutton("clear", "x", label, "clear=" .. agent.pane, "ar-reply-clear"))
+		-- A transparent field over the × owns the tap (roster.luau `on_focus`
+		-- clears and gives the focus back to the reply): a tap on a plain
+		-- button drops the phone's keyboard mid-edit. No click act, or the
+		-- clear would run twice.
+		table.insert(kids, U.el("button", {
+			key = "clear",
+			class = "ar-ibtn ar-reply-clear",
+			title = label,
+			attrs = { ["aria-label"] = label },
+		}, {
+			U.icon("x"),
+			U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"),
+		}))
 	end
 	local typed_send = draft.quick == nil
 	local state = state_node(draft, if typed_send then true else chips)

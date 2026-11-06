@@ -3908,6 +3908,20 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
+	-- The × in a reply field is a transparent field (lib/v_card.luau
+	-- `reply_area`), so the phone's keyboard stays up: it clears the draft and
+	-- gives the focus back to the reply while you were typing there.
+	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$"))
+	if cleared ~= nil then
+		perform(roster, "clear", tostring(cleared), nil, nil)
+		local agent = find_agent(roster.list, cleared)
+		if agent ~= nil and ui.editing == cleared then
+			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+		else
+			queue_frame(roster, nil, "main.app")
+		end
+		return
+	end
 	local pane = tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
 	if pane == nil or ui.editing == pane then
 		return -- not an editor of ours, or Tern echoing the focus we sent

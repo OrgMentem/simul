@@ -22,7 +22,8 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
 	position: relative;
 }
-.ar-app .ar-naf-tap {
+.ar-app .ar-naf-tap,
+.ar-app .ar-tap {
 	position: absolute;
 	top: 0;
 	right: 0;
@@ -32,7 +33,8 @@
 	opacity: 0;
 	cursor: pointer;
 }
-.ar-app .ar-naf-tap .sf-editor {
+.ar-app .ar-naf-tap .sf-editor,
+.ar-app .ar-tap .sf-editor {
 	width: 100%;
 	height: 100%;
 	min-height: 0;

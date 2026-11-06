@@ -1526,6 +1526,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.6
+
+- **The reply field's × keeps the keyboard up** (user, 2026-11-07: "if im
+  in the on-card composer with the keyboard open, clicking x to clear the
+  prompt causes the keyboard to close"). A tap on a plain button drops the
+  iPhone's keyboard, so the × now carries a transparent field: its focus
+  clears the draft (or omp's guess) and gives the focus back to the reply
+  field when you were typing there. With no field in use (a Mac click), the
+  × clears and no field takes the keys.
+
+Checked in Tern's phone shell at 390 × 844: after a tap on the reply field and
+typed text, a tap on the × left `softkeys.typing` true (0.64.5: false), the
+field empty and focused, and new typing went into it. A Mac click on the ×
+of an unused field cleared omp's guess and left no field active. Not checked
+on the iPhone.
+
 ## Changes in 0.64.5
 
 - **Step 2's details scroll with the keyboard up** (user, 2026-11-07: "id

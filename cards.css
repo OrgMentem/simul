@@ -1280,6 +1280,18 @@
 	background: var(--ar-hover);
 	color: var(--ar-fg);
 }
+/* The transparent field over the × (new-agent.css `.ar-tap`) takes the tap,
+   so the phone's keyboard stays up. It must fill the × alone: the reply's
+   own `.ar-reply .sf-editor` rules would pad and widen it over the text. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
+	flex: none;
+	align-self: auto;
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	padding: 0;
+	border: none;
+}
 /* Send: a round accent arrow inside the field's right border, so it takes
    no row of its own (user, 2026-11-04). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,

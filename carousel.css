@@ -567,6 +567,43 @@
 	padding-bottom: 0;
 	background: none;
 }
+/* A needs-you card's cache bar stays on: its bottom edge, without its time
+   (user, 2026-11-06: "can you also show the line in the bottom edge of
+   non-active cards?"). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
+	position: relative;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	margin: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
+	margin-bottom: 0;
+}
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'],
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'],
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] {
+	height: 4px;
+}
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-track,
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-track,
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-track {
+	right: 0;
+}
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+	visibility: hidden;
+}
 .ar-card.is-needs.cs-above .ar-card-title,
 .ar-card.is-needs.cs-below .ar-card-title,
 .ar-card.is-needs.cs-quiet .ar-card-title,
@@ -659,6 +696,39 @@
 		padding-top: 9px;
 		padding-bottom: 8px;
 		background: var(--ar-head);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
+		position: static;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
+		position: static;
+		margin-left: -10px;
+		margin-right: -10px;
+		margin-top: -4px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
+		margin-bottom: -9px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'],
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'],
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] {
+		height: 11px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-track,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-track,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-track {
+		right: 44px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+		visibility: visible;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,
@@ -776,6 +846,43 @@
 		padding-top: 0;
 		padding-bottom: 0;
 		background: none;
+	}
+	/* A needs-you card's cache bar stays on: its bottom edge, without its time
+	   (user, 2026-11-06: "can you also show the line in the bottom edge of
+	   non-active cards?"). */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
+		position: relative;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		margin: 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main > .ar-card-cache:last-child,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
+		margin-bottom: 0;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'],
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'],
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] {
+		height: 4px;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-track,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-track,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-track {
+		right: 0;
+	}
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
+	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+		visibility: hidden;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,

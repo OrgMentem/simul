@@ -1485,6 +1485,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.6
+
+- **Closed needs-you cards keep their cache bar on their bottom edge**
+  (user, 2026-11-06: "can you also show the line in the bottom edge of
+  non-active cards?"). In the carousel the cards around the open one show
+  their header alone; the bar now runs along that header's bottom edge, the
+  full width, without its time. `tools/carousel-css.py` writes it for every
+  carousel layout and undoes it in the two stacks. Checked in a fixture
+  sandbox at 1728 × 1050, 1000 × 800 and 390 × 844. Not checked on the iPhone.
+
 ## Changes in 0.58.5
 
 - **A dialog card's question has no rule above it** (user, 2026-11-06:

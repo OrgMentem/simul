@@ -816,12 +816,54 @@ function Transcript.release(pane: number)
 	held[pane] = nil
 end
 
+-- The feed's tool rows (every omp's feed sends the turn's last calls with
+-- `started_at` and `ended_at` as they happen) over a stream read from the
+-- transcript, which lags them: its calls take the feed's times, and a call
+-- the feed says runs and the stream does not hold yet ends the stream (user,
+-- 2026-11-07: "sometimes the active tool call is nested under a fold, so no
+-- activity is visible").
+local function overlay(stream: C.Stream, feed: any)
+	local tools = feed.tools
+	if type(tools) ~= "table" then
+		return
+	end
+	local by_id: { [string]: C.StreamItem } = {}
+	for _, item in stream.items do
+		if item.k == "call" and item.id ~= nil then
+			by_id[item.id] = item
+		end
+	end
+	-- A stream of another turn (its prompt more than a few seconds from the
+	-- feed's) takes no call of this one.
+	local turn_started = feed.turn.started_at
+	local same_turn = stream.started == nil or turn_started == nil or math.abs(stream.started - turn_started) <= 5
+	for _, tool in tools do
+		local id = tool.id
+		if type(id) ~= "string" then
+			continue
+		end
+		local item = by_id[id]
+		if item ~= nil then
+			item.started = tool.started_at or item.started
+			item.ended = tool.ended_at or item.ended
+			if tool.failed == true then item.failed = true end
+		elseif same_turn and feed.turn.working and tool.started_at ~= nil and tool.ended_at == nil
+			and type(tool.name) == "string" and string.lower(tool.name) ~= "todo" and string.lower(tool.name) ~= "ask" then
+			table.insert(stream.items, { k = "call", id = id, name = tool.name, target = tool.target, full = tool.full, started = tool.started_at })
+		end
+	end
+end
+
 function Transcript.stream(pane: number): C.Stream?
 	local memo = memos[pane]
 	local hold = held[pane]
 	local stream = if hold ~= nil then hold.stream elseif memo ~= nil then memo.stream else nil
 	if stream == nil then return nil end
-	return copy_stream(stream)
+	local copy = copy_stream(stream)
+	if memo ~= nil and memo.feed ~= nil then
+		overlay(copy, memo.feed)
+	end
+	return copy
 end
 
 function Transcript.jobs(pane: number): { C.Job }?

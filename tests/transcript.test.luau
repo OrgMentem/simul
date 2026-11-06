@@ -1116,6 +1116,47 @@ do
 	Transcript.forget(pane)
 end
 
+-- The feed's tool rows over a stream read from the transcript: the read lags
+-- the feed (and holds the stream while it starts over), so the call that runs
+-- comes from the feed.
+do
+	local pane = 906
+	local function msg(role: string, content: any, extra: any?): any
+		local message = extra or {}
+		message.role, message.content = role, content
+		return { type = "message", timestamp = "2026-11-07T01:00:00.000Z", message = message }
+	end
+	local T0 = 1794013200 -- 2026-11-07T01:00:00Z
+	local function feed(rev: number, started: number, tools: { any }): any
+		return { pid = 1, bound_at = 1, rev = rev, turn = { working = true, started_at = started }, tools = tools, subagents = {} }
+	end
+	local first = feed(1, T0, { { id = "c1", name = "bash", target = "ls", started_at = T0 + 1, ended_at = T0 + 2 } })
+	Transcript.adopt_feed(pane, first)
+	Transcript.parse(pane, {
+		msg("user", { { type = "text", text = "Go" } }),
+		msg("assistant", { { type = "toolCall", id = "c1", name = "bash", arguments = { command = "ls" } } }, { stopReason = "toolUse" }),
+	}, nil, T0 + 1)
+	Transcript.adopt_feed(pane, first, true)
+	local items = (Transcript.stream(pane) :: C.Stream).items
+	check("feed tools: a call the transcript has not seen end takes the feed's end", #items == 1 and items[1].ended == T0 + 2 and items[1].started == T0 + 1)
+	-- Revision 2: a new call runs; the transcript read starts over and holds.
+	local second = feed(2, T0, {
+		{ id = "c1", name = "bash", target = "ls", started_at = T0 + 1, ended_at = T0 + 2 },
+		{ id = "t1", name = "todo", started_at = T0 + 3 },
+		{ id = "c2", name = "bash", target = "npm test", full = "npm test", started_at = T0 + 3 },
+	})
+	Transcript.hold(pane, second)
+	Transcript.adopt_feed(pane, second, false)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("feed tools: the running call ends the held stream, todo left out", #items == 2 and items[2].id == "c2" and items[2].started == T0 + 3 and items[2].ended == nil and items[2].target == "npm test")
+	-- A stream of another turn takes no call of this one.
+	local other = feed(3, T0 + 600, { { id = "c9", name = "bash", target = "ls", started_at = T0 + 601 } })
+	Transcript.adopt_feed(pane, other, true)
+	local stream = Transcript.stream(pane)
+	check("feed tools: another turn's stream takes no running call", stream == nil or #stream.items == 1)
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

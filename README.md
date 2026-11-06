@@ -1526,6 +1526,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.7
+
+- **The running call shows even when the transcript lags** (user,
+  2026-11-07: "sometimes the active tool call is nested under a fold, so no
+  activity is visible"). An omp started before 0.63.0 gives the card its
+  stream from the transcript, which the host reads after omp writes it, and
+  holds while a read starts over; the call that runs now was then missing or
+  still sat in a fold. Every omp's feed sends the turn's last calls with
+  their start and end as they happen, so the stream now takes those times,
+  and a call the feed says runs that the stream does not hold yet ends the
+  stream with its spinner.
+
+Checked with transcript tests (each fails before the change) and in a
+sandbox with a real omp on the pre-0.63.0 feed and a 3.7 MB session, where
+the running call stayed last with its spinner. Not checked on the iPhone.
+
 ## Changes in 0.64.6
 
 - **The reply field's × keeps the keyboard up** (user, 2026-11-07: "if im

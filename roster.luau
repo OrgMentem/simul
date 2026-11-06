@@ -1154,7 +1154,7 @@ end
 
 -- One attempt to write the outbox.
 local function write_outbox(roster: Roster): boolean
-	local ok, err = pcall(tern.kv.set, C.out_key(roster.pane), outbox_value(roster))
+	local ok, err = pcall(require("./lib/kv").set, tern, C.out_key(roster.pane), outbox_value(roster))
 	if not ok then
 		warn_once("outbox", "cannot write the outbox", tostring(err))
 	end
@@ -1793,7 +1793,7 @@ local function publish_blocks()
 		for _, pane in extra do
 			table.insert(over, pane)
 		end
-		tern.kv.set(C.BLOCKS_KEY, { panes = list, excess = over })
+		require("./lib/kv").set(tern, C.BLOCKS_KEY, { panes = list, excess = over })
 	end
 end
 
@@ -1829,7 +1829,7 @@ local function consume_settings_open()
 		return
 	end
 	open_seen = at
-	pcall(tern.kv.set, SETTINGS_SEEN_KEY, at)
+	pcall(require("./lib/kv").set, tern, SETTINGS_SEEN_KEY, at)
 	if type(raw.time) == "number" and os.time() - raw.time > 60 then
 		return
 	end
@@ -1863,7 +1863,7 @@ local REVIVE_BEAT_S = 5
 
 local function revive(roster: Roster, record: C.Revive)
 	local now = record.at
-	tern.kv.set(C.REVIVE_KEY, { schema = C.SCHEMA, at = now, list_at = record.list_at, tries = record.tries })
+	require("./lib/kv").set(tern, C.REVIVE_KEY, { schema = C.SCHEMA, at = now, list_at = record.list_at, tries = record.tries })
 	local raw = tern.kv.get("cli")
 	local cli = if type(raw) == "table" and type(raw.path) == "string" and raw.path ~= "" then raw.path else nil
 	if cli == nil then
@@ -2120,6 +2120,11 @@ local function tick()
 	-- Armed first, so an error below never stops the loop.
 	tern.timer(LOOK_MS, tick)
 	ticks += 1
+	-- A kv write that the other process's write undid goes out again (lib/kv.luau).
+	local ok_kv, wrote = pcall(require("./lib/kv").check, tern)
+	if ok_kv and #wrote > 0 then
+		tern.log.warn("agent-radar roster: a kv write was lost; written again", table.concat(wrote, ", "))
+	end
 	if ticks % PANES_EVERY == 0 then
 		local ok, err = pcall(publish_blocks)
 		if not ok then

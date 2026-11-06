@@ -14,6 +14,7 @@
 -- now" is the one left that drops a live pane, so it is gone.
 
 local C = require("./contracts")
+local Kv = require("./kv")
 
 local Registry = {}
 
@@ -65,11 +66,11 @@ function Registry.note(raw: any, pane: number, now: number): any
 	return { schema = C.SCHEMA, panes = kept }
 end
 
--- Notes in kv that the roster `pane` closed; `kv` is `tern.kv`. True when it
--- wrote a new report.
-function Registry.report(kv: any, window_key: string?, pane: number, now: number): boolean
+-- Notes in kv that the roster `pane` closed; `api` is `tern` (its write goes
+-- through lib/kv.luau). True when it wrote a new report.
+function Registry.report(api: any, window_key: string?, pane: number, now: number): boolean
 	local key = C.closed_key(window_key)
-	local ok, raw = pcall(kv.get, key)
+	local ok, raw = pcall(api.kv.get, key)
 	if not ok then
 		return false
 	end
@@ -77,7 +78,7 @@ function Registry.report(kv: any, window_key: string?, pane: number, now: number
 	if value == nil then
 		return false
 	end
-	kv.set(key, value)
+	Kv.set(api, key, value)
 	return true
 end
 

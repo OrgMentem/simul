@@ -490,7 +490,7 @@ Cross.StartOptions = require("./lib/start_options")
 -- the model and thinking with omp's own chords (lib/omp_keys.luau). A field
 -- of Cross, not a top-level local (this file sits at Luau's local limit).
 function Cross.read_omp_keys(text: string?)
-	local stored, why = pcall(tern.kv.set, "omp_keys", require("./lib/omp_keys").parse(text))
+	local stored, why = pcall(require("./lib/kv").shared, tern, "omp_keys", require("./lib/omp_keys").parse(text))
 	if not stored then
 		tern.log.warn("agent-radar: cannot cache omp keybindings", tostring(why))
 	end
@@ -505,7 +505,7 @@ end
 function Cross.refresh_model_roles(now: number)
 	if fixture.enabled then
 		if Cross.model_roles_at == nil then
-			tern.kv.set("model_roles", fixture.model_roles)
+			require("./lib/kv").shared(tern, "model_roles", fixture.model_roles)
 			Cross.read_omp_keys(fixture.omp_keybindings)
 			Cross.model_roles_at = now
 		end
@@ -526,7 +526,7 @@ function Cross.refresh_model_roles(now: number)
 		return
 	end
 	Cross.model_roles_at = now
-	local claimed, claim_error = pcall(tern.kv.set, "model_roles_checked_at", now)
+	local claimed, claim_error = pcall(require("./lib/kv").shared, tern, "model_roles_checked_at", now)
 	if not claimed then
 		tern.log.warn("agent-radar: cannot cache model role check", tostring(claim_error))
 		return
@@ -558,7 +558,7 @@ function Cross.refresh_model_roles(now: number)
 				roles[role] = model
 			end
 		end
-		local stored, why = pcall(tern.kv.set, "model_roles", roles)
+		local stored, why = pcall(require("./lib/kv").shared, tern, "model_roles", roles)
 		if not stored then
 			tern.log.warn("agent-radar: cannot cache omp model roles", tostring(why))
 		end
@@ -698,7 +698,7 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 			if current.rev ~= snapshot.rev or current.merged_at == nil or now - current.merged_at >= radar.LEASE_RENEW
 				or current.merged_until == nil or now >= current.merged_until or expires < current.merged_until then
 				current.rev, current.merged_at, current.merged_until = snapshot.rev, now, expires
-				tern.kv.set(LEASE_KEY, current)
+				require("./lib/kv").shared(tern, LEASE_KEY, current)
 			end
 			shared = if needed then M.select(snapshot, current, list, now) else nil
 		end)
@@ -837,7 +837,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	-- A list just stored is named at once, so its roster reads it.
 	if summary_due and (stored or ms - summary_written.ms >= TIME.write_min_ms) then
 		summary_written = { key = summary_key, ms = ms, s = now }
-		Perf.timed(perf, "set.summary", tern.kv.set, Contracts.win_key(window), summary)
+		Perf.timed(perf, "set.summary", require("./lib/kv").set, tern, Contracts.win_key(window), summary)
 	elseif summary_due then
 		dirty = true
 	end
@@ -922,7 +922,7 @@ local function claim(pane: number, kind: string, began: number): boolean
 	if not won then
 		return false
 	end
-	if not pcall(tern.kv.set, CLAIMS_KEY, claims) then
+	if not pcall(require("./lib/kv").shared, tern, CLAIMS_KEY, claims) then
 		return true
 	end
 	local ok_back, back = pcall(tern.kv.get, CLAIMS_KEY)
@@ -1290,7 +1290,7 @@ local function report_omp(list: { Agent }, locals: { [number]: boolean }?)
 	local encoded = tern.json.encode(omp)
 	if encoded ~= omp_sent then
 		omp_sent = encoded
-		tern.kv.set(OMP_KEY, omp)
+		require("./lib/kv").shared(tern, OMP_KEY, omp)
 	end
 end
 
@@ -1583,7 +1583,7 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	local sig = Places.signature(kept)
 	if sig ~= place_memory_sig then
 		place_memory_sig = sig
-		pcall(tern.kv.set, key, Places.memory_value(kept))
+		pcall(require("./lib/kv").set, tern, key, Places.memory_value(kept))
 	end
 end
 
@@ -1651,7 +1651,7 @@ local function export_step(now: number, focused: number?)
 	-- The merged-view election also runs with the external bar switched off.
 	if not settings.export and not settings.all_windows then
 		if held ~= nil and held.owner == OWNER then
-			tern.kv.set(LEASE_KEY, nil)
+			require("./lib/kv").shared(tern, LEASE_KEY, nil)
 		end
 		return
 	end
@@ -1663,7 +1663,7 @@ local function export_step(now: number, focused: number?)
 		return
 	end
 	if step ~= "keep" then
-		Perf.timed(perf, "set.lease", tern.kv.set, LEASE_KEY, {
+		Perf.timed(perf, "set.lease", require("./lib/kv").shared, tern, LEASE_KEY, {
 			owner = OWNER, at = now, dir = dir, n = #queue,
 			rev = if held ~= nil and held.owner == OWNER then held.rev else nil,
 			merged_at = if held ~= nil and held.owner == OWNER then held.merged_at else nil,
@@ -1726,7 +1726,7 @@ local function poll_fixture(cx: WindowCx)
 	dialogs = read_dialogs(cx, list)
 	local bound, bound_changed = radar.bind(load_since(), list)
 	if bound_changed then
-		tern.kv.set(SINCE_KEY, bound)
+		require("./lib/kv").shared(tern, SINCE_KEY, bound)
 	end
 	bound_since = bound
 	radar.pairs(list, now, bound)
@@ -1753,7 +1753,7 @@ local function poll_fixture(cx: WindowCx)
 	publish_rosters(cx)
 	if tern.kv.get("fixture_stall") == true then
 		-- A stall of the app while this hook runs: Tern turns the hook off.
-		tern.kv.set("fixture_stall", false)
+		require("./lib/kv").shared(tern, "fixture_stall", false)
 		local stall_at = tern.now()
 		while tern.now() - stall_at < 70 do end
 	end
@@ -1823,11 +1823,11 @@ local function poll(cx: WindowCx)
 		local settled, left, moved = radar.settle_restarts(times, pending_restarts, now, RESTART_SETTLE_S, RESTART_GRACE_S)
 		if moved then
 			times, changed = settled, true
-			Perf.timed(perf, "set.restarts", tern.kv.set, RESTARTS_KEY, left)
+			Perf.timed(perf, "set.restarts", require("./lib/kv").shared, tern, RESTARTS_KEY, left)
 		end
 	end
 	if changed then
-		Perf.timed(perf, "set.since", tern.kv.set, SINCE_KEY, times)
+		Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, times)
 	end
 	Perf.mark(perf, "since")
 	-- From here on the poll only reads `times`. A wait at a safe point can let
@@ -1906,7 +1906,7 @@ local function poll(cx: WindowCx)
 	end
 	local bound, bound_changed = radar.bind(current, list)
 	if bound_changed then
-		Perf.timed(perf, "set.since", tern.kv.set, SINCE_KEY, bound)
+		Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, bound)
 	end
 	bound_since = bound
 	radar.pairs(list, now, bound)
@@ -1953,7 +1953,7 @@ local function poll(cx: WindowCx)
 	local history = tern.json.encode({ recent = recent, back = back or tern.json.null })
 	if history ~= history_sent then
 		history_sent = history
-		pcall(Perf.timed, perf, "set.history", tern.kv.set, HISTORY_KEY, { recent = recent, back = back or tern.json.null })
+		pcall(Perf.timed, perf, "set.history", require("./lib/kv").shared, tern, HISTORY_KEY, { recent = recent, back = back or tern.json.null })
 	end
 	Perf.mark(perf, "states")
 	if part() then
@@ -2166,6 +2166,11 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 		watch_started = true
 		watch_loop(nil, nil)
 	end
+	-- A kv write that the other process's write undid goes out again (lib/kv.luau).
+	local ok_kv, wrote = pcall(require("./lib/kv").check, tern)
+	if ok_kv and #wrote > 0 then
+		tern.log.warn("agent-radar: a kv write was lost; written again", table.concat(wrote, ", "))
+	end
 	local line = Perf.flush(perf)
 	if line ~= nil then
 		tern.log.warn("agent-radar perf (ms p50/p90/max, 10 min)", line)
@@ -2208,7 +2213,7 @@ for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "ti
 		if name == "pane_closed" and cx ~= nil and type(ev) == "table" and type(ev.pane) == "number" then
 			pcall(function()
 				if table.find(roster_blocks(true), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
-					require("./lib/registry").report(tern.kv, cx:window_key(), ev.pane, os.time())
+					require("./lib/registry").report(tern, cx:window_key(), ev.pane, os.time())
 				end
 			end)
 		end
@@ -2396,7 +2401,7 @@ end
 -- block (`roster.luau`), which opens it when `settings_open.at` differs from
 -- the value it saw at its start; `tern.now()` differs on each run.
 local function request_settings()
-	tern.kv.set("settings_open", { at = tern.now() })
+	require("./lib/kv").shared(tern, "settings_open", { at = tern.now() })
 end
 
 -- Focuses the next agent in `state`, or toasts `none` when there is none.
@@ -2505,7 +2510,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent)
 		fixture.dismiss(agent.pane)
 		fixture.verbs.seen(agent.pane)
 	else
-		tern.kv.set(SINCE_KEY, radar.dismiss(load_since(), agent.pane))
+		require("./lib/kv").shared(tern, SINCE_KEY, radar.dismiss(load_since(), agent.pane))
 		Alert.clear(cx, agent.pane)
 	end
 	agent.dismissed = true
@@ -2614,7 +2619,7 @@ local function background_done(pane: number)
 	dirty = true
 	-- A publish that waits with the row in its list must not store it.
 	Cross.published += 1
-	pcall(tern.kv.set, BACKGROUND_REQUEST_KEY, os.time())
+	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
 -- One restart, in the pane's shell. Arguments: the Tern CLI, the id
@@ -2704,7 +2709,7 @@ local function forget_restart(pane: number)
 	local marks = radar.restarts(if ok then raw else nil)
 	if marks[tostring(pane)] ~= nil then
 		marks[tostring(pane)] = nil
-		pcall(tern.kv.set, RESTARTS_KEY, marks)
+		pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, marks)
 	end
 end
 
@@ -2730,7 +2735,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 		if pending > 0 then
 			return
 		end
-		pcall(tern.kv.set, VERSIONS_REQUEST_KEY, os.time())
+		pcall(require("./lib/kv").shared, tern, VERSIONS_REQUEST_KEY, os.time())
 		local text, detail = radar.restart_notice(done, failed, latest)
 		if #failed > 0 then
 			tern.log.warn("agent-radar restart", text, detail or "")
@@ -2776,7 +2781,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 			local ok_raw, raw = pcall(tern.kv.get, RESTARTS_KEY)
 			local marks = radar.restarts(if ok_raw then raw else nil)
 			marks[tostring(pane)] = radar.restart_mark(agent, os.time())
-			pcall(tern.kv.set, RESTARTS_KEY, marks)
+			pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, marks)
 			pending += 1
 			local started, err = pcall(tern.process.run, args, { timeout_ms = RESTART_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 				pending -= 1
@@ -2798,7 +2803,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 							moved.done = nil
 							held[tostring(new)] = moved
 						end
-						pcall(tern.kv.set, RESTARTS_KEY, held)
+						pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, held)
 					end
 				else
 					local reason = radar.clip(result.stderr or "", 120)
@@ -3006,7 +3011,7 @@ if fixture.enabled then
 		id = "fixture-stall",
 		title = "Stall the next fixture poll past the hook budget",
 		run = function()
-			tern.kv.set("fixture_stall", true)
+			require("./lib/kv").shared(tern, "fixture_stall", true)
 		end,
 	})
 	-- On, then off again: each of the fixture poll's two parts takes 25 ms more,
@@ -3015,7 +3020,7 @@ if fixture.enabled then
 		id = "fixture-slow",
 		title = "Make the fixture poll as slow as in App Nap, or fast again",
 		run = function()
-			tern.kv.set("fixture_slow", tern.kv.get("fixture_slow") ~= true)
+			require("./lib/kv").shared(tern, "fixture_slow", tern.kv.get("fixture_slow") ~= true)
 		end,
 	})
 end
@@ -3023,7 +3028,7 @@ end
 -- Records how a turn ended on the pane's state spell (`radar.finish`), for the
 -- reason on its card, and keeps it in the shared times.
 local function record_finish(pane: number, result: string)
-	tern.kv.set(SINCE_KEY, radar.finish(load_since(), pane, result, os.time()))
+	require("./lib/kv").shared(tern, SINCE_KEY, radar.finish(load_since(), pane, result, os.time()))
 end
 
 -- A turn that ends is announced from its event, as it happens. Only `done` and
@@ -3776,7 +3781,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			settings = radar.toggle(settings, name)
 		end
 	end
-	tern.kv.set(SETTINGS_KEY, {
+	require("./lib/kv").shared(tern, SETTINGS_KEY, {
 		toast_waiting = settings.toast_waiting,
 		toast_finished = settings.toast_finished,
 		show_idle = settings.show_idle,
@@ -3851,7 +3856,7 @@ local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ct
 		receipt_at[key] = ms
 		local ticked, changed = require("./lib/actions").tick(cx, acks, ctx)
 		if changed then
-			tern.kv.set(key, ticked)
+			require("./lib/kv").set(tern, key, ticked)
 		end
 	end
 end
@@ -3891,11 +3896,11 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	local ctx = make_ctx(cx, pane)
 	local acks, changed = Actions.handle(cx, outbox, held, ctx)
 	if changed then
-		tern.kv.set(key, acks)
+		require("./lib/kv").set(tern, key, acks)
 	end
 	acks, changed = Actions.dispatch(cx, acks, ctx)
 	if changed then
-		tern.kv.set(key, acks)
+		require("./lib/kv").set(tern, key, acks)
 	end
 	tick_receipts(cx, key, acks, ctx)
 end
@@ -3949,15 +3954,15 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	if remote ~= true then
 		if cx.session:pane(pane) == nil and table.find(roster_blocks(), pane) ~= nil then
-			pcall(require("./lib/registry").report, tern.kv, cx:window_key(), pane, os.time())
+			pcall(require("./lib/registry").report, tern, cx:window_key(), pane, os.time())
 		end
-		tern.kv.set(Contracts.out_key(pane), nil)
+		require("./lib/kv").shared(tern, Contracts.out_key(pane), nil)
 		local ok_list, raw_list = pcall(require("./lib/store").get, tern, Contracts.list_key(pane))
 		if ok_list and type(raw_list) == "table" and raw_list.gen == OWNER then
 			require("./lib/store").set(tern, Contracts.list_key(pane), nil)
 		end
 	end
-	tern.kv.set(key, nil)
+	require("./lib/kv").set(tern, key, nil)
 	if remote == true then
 		Cross.serving[pane] = nil
 	else
@@ -4104,7 +4109,7 @@ tern.on("budget", function(ev: BudgetEvent, cx: WindowCx)
 		if ends > Cross.paused_until or ev.hook == "load" then
 			Cross.paused_until = math.max(ends, Cross.paused_until)
 			pcall(function()
-				tern.kv.set(Contracts.pause_key(cx:window_key()), {
+				require("./lib/kv").set(tern, Contracts.pause_key(cx:window_key()), {
 					schema = Contracts.SCHEMA,
 					gen = OWNER,
 					hook = ev.hook,

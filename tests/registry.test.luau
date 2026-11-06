@@ -82,9 +82,10 @@ do
 			store[key] = value
 		end,
 	}
-	check("report writes the window's key", Registry.report(kv, "", 7, 4000) and store["roster_closed_v1:main"] ~= nil)
-	check("report of a noted pane writes nothing", not Registry.report(kv, nil, 7, 4001))
-	check("report of window 2 uses its key", Registry.report(kv, "2", 9, 4002) and store["roster_closed_v1:2"] ~= nil)
+	local api = { kv = kv }
+	check("report writes the window's key", Registry.report(api, "", 7, 4000) and store["roster_closed_v1:main"] ~= nil)
+	check("report of a noted pane writes nothing", not Registry.report(api, nil, 7, 4001))
+	check("report of window 2 uses its key", Registry.report(api, "2", 9, 4002) and store["roster_closed_v1:2"] ~= nil)
 	store["roster_closed_v1:3"] = { schema = C.SCHEMA, panes = { { pane = 7, at = 4100 } } }
 	local closed = Registry.closed(kv.get)
 	check("closed merges the windows' reports", closed[7] == 4100 and closed[9] == 4002 and closed[8] == nil)
@@ -98,7 +99,7 @@ do
 		end,
 		set = kv.set,
 	}
-	check("report gives up when kv cannot be read", not Registry.report(failing, "", 11, 4003))
+	check("report gives up when kv cannot be read", not Registry.report({ kv = failing }, "", 11, 4003))
 end
 
 if failures > 0 then

@@ -4,6 +4,7 @@
 -- including when a delayed reader meets a slot reused by two later writes.
 -- Pass the runtime API explicitly; new() gives tests an isolated reader cache.
 local C = require("./contracts")
+local Kv = require("./kv")
 local Store = {}
 
 local function integer(n: any): boolean
@@ -89,7 +90,7 @@ function Store.new(api: any): any
 	local function cleanup(key: string)
 		if cleaned[key] then return end
 		local ok = pcall(function()
-			if api.kv.get(key) ~= nil then api.kv.set(key, nil) end
+			if api.kv.get(key) ~= nil then Kv.set(api, key, nil) end
 		end)
 		if ok then cleaned[key] = true end
 	end
@@ -128,7 +129,7 @@ function Store.new(api: any): any
 		local text = api.json.encode({ schema = C.STORE_SCHEMA, key = key, rev = rev, file = file, value = value, deleted = if value == nil then true else nil })
 		assert(#text <= C.LIMIT.store_bytes, "stored value exceeds byte limit")
 		api.fs.write(api.plugin.data .. "/" .. file, text)
-		api.kv.set(C.store_key(key), { file = file, rev = rev })
+		Kv.set(api, C.store_key(key), { file = file, rev = rev })
 		held.high = rev
 		cleanup(key)
 	end

@@ -1,0 +1,147 @@
+--!strict
+-- kv writes that survive a lost update. Tern keeps one `kv.json` per plugin;
+-- the window halves (app process) and the host half and blocks (daemon
+-- process) each write the WHOLE file from their own copy, and read it again
+-- only when it changes on disk. Two writes from two processes a few ms apart
+-- lose one: the later file still holds the earlier writer's key as it was
+-- before (Agent Radar 0.64.10, 2026-11-07, sandbox probes: the host's
+-- `roster_blocks = [11]` 1 ms after the window's pointer to roster 11's list
+-- dropped the pointer, and the roster showed "loading agents…" for good; the
+-- mirror case dropped `roster_blocks`). One writer per key does not help.
+--
+-- `Kv.set` is for keys with ONE writer (one VM): it writes, then remembers for
+-- GUARD_S what it wrote and every value the key held before its writes in that
+-- time. `Kv.check` (each VM's loop) writes again a key that is back to one of
+-- those values: that is the lost update's mark. Any other value ends the
+-- guard. A key several windows write (settings, `since`, the export lease)
+-- goes through `Kv.shared`: another window may set the old value back on
+-- purpose, and a guard could not tell that from a lost update.
+local Kv = {}
+
+Kv.GUARD_S = 10 -- how long a write is watched
+Kv.TRIES = 3 -- writes again at most this often per guard
+Kv.BEFORES = 8 -- earlier values a guard keeps
+
+type Guard = { value: any, befores: { any }, at: number, tries: number }
+
+local function equal(a: any, b: any): boolean
+	if a == b then
+		return true
+	end
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return false
+	end
+	for k, v in a do
+		if not equal(v, b[k]) then
+			return false
+		end
+	end
+	for k in b do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+Kv.equal = equal
+
+-- A deep copy that keeps each table's metatable (`tern.json.array()` marks an
+-- empty array with one), so a write again encodes as the first did.
+local function copy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in value do
+		out[k] = copy(v)
+	end
+	local mt = getmetatable(value)
+	if type(mt) == "table" then
+		pcall(setmetatable, out, mt)
+	end
+	return out
+end
+
+-- One guard table per runtime (`api` is `tern`, or a test's fake).
+local guards: { [any]: { [string]: Guard } } = setmetatable({}, { __mode = "k" }) :: any
+local function guards_of(api: any): { [string]: Guard }
+	local held = guards[api]
+	if held == nil then
+		held = {}
+		guards[api] = held
+	end
+	return held
+end
+-- The earlier value of a key that was absent.
+local ABSENT = table.freeze({})
+
+-- Writes a one-writer `key` (raises as `kv.set` does) and watches it. A write
+-- while the last one is still watched keeps that one's earlier values: after
+-- rev 2 and rev 3, a lost update can put back rev 1.
+function Kv.set(api: any, key: string, value: any)
+	local ok, before = pcall(api.kv.get, key)
+	api.kv.set(key, value)
+	local held = guards_of(api)
+	local now = os.time()
+	local last = held[key]
+	local befores: { any } = {}
+	if last ~= nil and now - last.at <= Kv.GUARD_S then
+		befores = last.befores
+	end
+	if ok and not equal(before, value) then
+		-- A list cannot hold nil: an absent key is ABSENT.
+		table.insert(befores, if before == nil then ABSENT else copy(before))
+	end
+	while #befores > Kv.BEFORES do
+		table.remove(befores, 1)
+	end
+	if #befores == 0 then
+		held[key] = nil
+	else
+		held[key] = { value = copy(value), befores = befores, at = now, tries = 0 }
+	end
+end
+
+-- Writes a key several VMs write, unwatched (see the header).
+function Kv.shared(api: any, key: string, value: any)
+	guards_of(api)[key] = nil
+	api.kv.set(key, value)
+end
+
+local function seen(befores: { any }, value: any): boolean
+	for _, before in befores do
+		if (before == ABSENT and value == nil) or equal(before, value) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Writes again each watched key a lost update put back; returns the keys it
+-- wrote (for the log).
+function Kv.check(api: any, now: number?): { string }
+	local at = now or os.time()
+	local held = guards_of(api)
+	local wrote: { string } = {}
+	for key, guard in held do
+		if at - guard.at > Kv.GUARD_S then
+			held[key] = nil
+			continue
+		end
+		local ok, current = pcall(api.kv.get, key)
+		if not ok or equal(current, guard.value) then
+			continue
+		end
+		if not seen(guard.befores, current) or guard.tries >= Kv.TRIES then
+			held[key] = nil
+			continue
+		end
+		guard.tries += 1
+		if pcall(api.kv.set, key, guard.value) then
+			table.insert(wrote, key)
+		end
+	end
+	return wrote
+end
+
+return Kv

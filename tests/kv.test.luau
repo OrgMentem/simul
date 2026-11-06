@@ -1,0 +1,139 @@
+--!strict
+-- Run with: luau tests/kv.test.luau
+-- Lost kv updates (lib/kv.luau): the app and the daemon each write the whole
+-- kv.json from their own copy, so one process's write can put back what a key
+-- held before the other's. A key back to its old value is written again; a
+-- third value is another writer's and stays; a guard ends after GUARD_S.
+local Kv = require("../lib/kv")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function fake(): (any, { [string]: any }, { string })
+	local store: { [string]: any } = {}
+	local sets: { string } = {}
+	local api = {
+		kv = {
+			get = function(key: string): any
+				return store[key]
+			end,
+			set = function(key: string, value: any)
+				table.insert(sets, key)
+				store[key] = value
+			end,
+		},
+	}
+	return api, store, sets
+end
+
+local NOW = os.time()
+
+do
+	local api, store = fake()
+	store.blocks = { panes = {} }
+	Kv.set(api, "blocks", { panes = { 11 } })
+	-- The other process writes its copy, which still holds the old value.
+	store.blocks = { panes = {} }
+	local wrote = Kv.check(api, NOW)
+	check("a key put back to its old value is written again", #wrote == 1 and store.blocks.panes[1] == 11)
+	check("a key that holds the write needs nothing", #Kv.check(api, NOW) == 0)
+end
+
+do
+	local api, store = fake()
+	Kv.set(api, "store_v1:roster_v2:11", { file = "A", rev = 1 })
+	store["store_v1:roster_v2:11"] = nil
+	Kv.check(api, NOW)
+	check("a new key the other process dropped comes back", store["store_v1:roster_v2:11"] ~= nil and store["store_v1:roster_v2:11"].rev == 1)
+end
+
+do
+	local api, store = fake()
+	store.out = { a = 1 }
+	Kv.set(api, "out", nil)
+	store.out = { a = 1 }
+	Kv.check(api, NOW)
+	check("a deleted key that came back is deleted again", store.out == nil)
+end
+
+do
+	local api, store = fake()
+	store.since = { [1] = 10 }
+	Kv.set(api, "since", { [1] = 20 })
+	-- Another window changes the shared key after this write.
+	store.since = { [1] = 30 }
+	local wrote = Kv.check(api, NOW)
+	check("another writer's value stays", #wrote == 0 and store.since[1] == 30)
+	store.since = { [1] = 10 }
+	check("and ends the guard", #Kv.check(api, NOW) == 0 and store.since[1] == 10)
+end
+
+do
+	local api, store = fake()
+	store.blocks = 1
+	Kv.set(api, "blocks", 2)
+	store.blocks = 1
+	check("a guard ends after GUARD_S", #Kv.check(api, NOW + Kv.GUARD_S + 1) == 0 and store.blocks == 1)
+end
+
+do
+	local api, store, sets = fake()
+	store.blocks = 1
+	Kv.set(api, "blocks", 2)
+	for _ = 1, Kv.TRIES + 2 do
+		store.blocks = 1
+		Kv.check(api, NOW)
+	end
+	check("a key is written again at most TRIES times", #sets == 1 + Kv.TRIES, tostring(#sets))
+end
+
+do
+	local api, _store, sets = fake()
+	Kv.set(api, "same", 5)
+	Kv.set(api, "same", 5)
+	check("a write of the value already there leaves no guard", #Kv.check(api, NOW) == 0 and #sets == 2)
+end
+
+do
+	local api, store = fake()
+	local value = { panes = { 3 } }
+	Kv.set(api, "blocks", value)
+	value.panes[1] = 4
+	store.blocks = nil
+	Kv.check(api, NOW)
+	check("the guard keeps what was written, not the caller's later change", store.blocks.panes[1] == 3)
+end
+
+do
+	local api, store = fake()
+	store.ptr = { rev = 1 }
+	Kv.set(api, "ptr", { rev = 2 })
+	Kv.set(api, "ptr", { rev = 3 })
+	-- The other process's copy still holds rev 1.
+	store.ptr = { rev = 1 }
+	Kv.check(api, NOW)
+	check("after two writes, a lost update back to the first value is written again", store.ptr.rev == 3)
+end
+
+do
+	local api, store, sets = fake()
+	store.settings = { quiet = false }
+	Kv.set(api, "settings", { quiet = true })
+	Kv.shared(api, "settings", { quiet = true, sound = true })
+	-- Another window sets the old value back on purpose.
+	store.settings = { quiet = false }
+	local wrote = Kv.check(api, NOW)
+	check("a shared write is never written again", #wrote == 0 and store.settings.quiet == false and #sets == 2)
+end
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

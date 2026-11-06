@@ -472,7 +472,7 @@ local function publish_parked(info: any)
 	local encoded = tern.json.encode(panes)
 	if encoded ~= parked_published then
 		parked_published = encoded
-		tern.kv.set("parked", { panes = panes })
+		require("./lib/kv").set(tern, "parked", { panes = panes })
 	end
 end
 
@@ -1491,7 +1491,7 @@ local function publish_cache(now: number, since: { [string]: any })
 	-- The value's own `at` is when it was stored, not part of the comparison.
 	local signature = if count == 0 then "empty" else tern.json.encode(panes)
 	if signature ~= published and (count > 0 or published ~= "empty") then
-		tern.kv.set("cache", { v = 1, at = now, panes = panes })
+		require("./lib/kv").set(tern, "cache", { v = 1, at = now, panes = panes })
 		published = signature
 		Proc.restored.cache = true
 	end
@@ -1815,7 +1815,7 @@ local function publish_background(found: { [string]: any }, closed: { string }, 
 	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",")
 	if encoded ~= background_published or asked then
 		background_published = encoded
-		tern.kv.set(BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
+		require("./lib/kv").set(tern, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
 	end
 end
 
@@ -2202,7 +2202,7 @@ local function watch_export(now: number)
 	end
 	local current = publish.read(lease.dir)
 	if type(current) ~= "table" or current.live ~= true then
-		tern.kv.set("export_lease", nil)
+		require("./lib/kv").shared(tern, "export_lease", nil)
 		return
 	end
 	watching = true
@@ -2218,7 +2218,7 @@ local function watch_export(now: number)
 			return
 		end
 		channel.send(lease.dir, radar.attention_file({}, false, stamp))
-		tern.kv.set("export_lease", nil)
+		require("./lib/kv").shared(tern, "export_lease", nil)
 	end)
 end
 
@@ -2230,7 +2230,7 @@ local function publish_cli()
 	local path = if cli ~= nil then cli else ""
 	if path ~= cli_published then
 		cli_published = path
-		tern.kv.set("cli", { path = if cli ~= nil then cli else tern.json.null })
+		require("./lib/kv").set(tern, "cli", { path = if cli ~= nil then cli else tern.json.null })
 	end
 end
 
@@ -2246,7 +2246,7 @@ local function poll_feeds(now: number)
 				return tern.kv.get(Contracts.FEED_PIDS_KEY)
 			end,
 			save_liveness = function(value)
-				tern.kv.set(Contracts.FEED_PIDS_KEY, value)
+				require("./lib/kv").set(tern, Contracts.FEED_PIDS_KEY, value)
 			end,
 		})
 	end
@@ -2407,9 +2407,18 @@ local function step()
 	end
 end
 
+-- A kv write that the other process's write undid goes out again (lib/kv.luau).
+local function check_kv()
+	local ok, wrote = pcall(require("./lib/kv").check, tern)
+	if ok and #wrote > 0 then
+		tern.log.warn("agent-radar host: a kv write was lost; written again", table.concat(wrote, ", "))
+	end
+end
+
 local function tick()
 	-- Armed first, so an error below never stops the loop.
 	tern.timer(TICK_MS, tick)
+	check_kv()
 	local ok, err = pcall(step)
 	if not ok then
 		warn_once("step", "tick failed", tostring(err))
@@ -2420,6 +2429,7 @@ if fixture.enabled then
 	-- Armed first, so an error below never stops the loop.
 	local function fixture_tick()
 		tern.timer(TICK_MS, fixture_tick)
+		check_kv()
 		local ok, err = pcall(fixture_step)
 		if not ok then
 			warn_once("fixture-step", "tick failed", tostring(err))

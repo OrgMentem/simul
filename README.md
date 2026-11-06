@@ -1537,6 +1537,35 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.10
+
+- **A new roster no longer shows "loading agents…" for good** (user,
+  2026-11-07, "yes" to tracing the empty roster). The window halves (the app)
+  and the host half and blocks (the daemon) each write the whole `kv.json`
+  from their own copy. When the host wrote `roster_blocks` 1 ms after the
+  window wrote the pointer to a new roster's list, the pointer was gone: the
+  block never found its list, and the window, which writes a list only when it
+  changes, never wrote it again. The mirror case dropped `roster_blocks`, and
+  the window then wrote no list for the roster. Any key could be lost this way,
+  including the roster's outbox (a send), the acks and settings.
+- **Every one-writer kv write is watched** (`lib/kv.luau`): for 10 s after a
+  write, a key that is back to a value it held before (any of the writer's
+  earlier values in that time) is written again, at most 3 times; any other
+  value is left alone. This covers the list pointers, `roster_blocks`, the
+  outboxes, the acks, the window summary and the host's keys. Keys that every
+  window writes (settings, `since`, `restarts`, `history`, the export lease,
+  claims) are not watched, since another window may set the old value back on
+  purpose; they can still lose a write. The window half checks every second,
+  the block every 250 ms and the host half every 2 s; each write again goes to
+  the log (`a kv write was lost; written again`).
+
+Checked in a sandbox at 1280 × 860 by closing the roster's tab and opening a
+roster at once: before, 2 of 2 fixture rounds showed "loading agents…" for
+good; after, 8 of 8 fixture rounds showed all 20 agents and 5 of 5 real-mode
+rounds did not show "loading agents…"; 6 of the 13 logged a lost write written
+again (the list pointer, `roster_blocks`, the outbox and the window summary).
+Not checked on the iPhone.
+
 ## Changes in 0.64.9
 
 - **Keep typing while using nearby controls** (user, 2026-11-07: "checks
@@ -2762,7 +2791,14 @@ wakes it.
 
 **The roster, in three parts.** Each part has one job, and each `tern.kv` key
 has one writer (`tern.kv` has only `get` and `set`, and cannot swap a value
-only if it is unchanged).
+only if it is unchanged). One writer per key is not enough on its own: the
+window halves run in the app and the host half and blocks in the daemon, and
+each process writes the whole `kv.json` from its own copy, so a write a few ms
+after the other process's can put back what that process's key held before.
+Every one-writer write goes through `Kv.set` (`lib/kv.luau`), which watches it
+for 10 s and writes it again when the key is back to one of its earlier
+values; the log names each key written again. Keys several windows write go
+through `Kv.shared`, unwatched, and can still lose a write.
 
 - **The window half lists, publishes and acts** (`window.luau`,
   `lib/wmodel.luau`, `lib/actions.luau`; 50 ms per hook call). The window that

@@ -91,10 +91,8 @@ type Roster = {
 	pane: number,
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
-	-- When `init` ran (`os.time()`), and whether `tern.pane.list()` has listed
-	-- the pane since (`publish_blocks`, lib/registry.luau).
+	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
 	opened_at: number,
-	listed: boolean,
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
@@ -1827,14 +1825,12 @@ end
 
 -- Stores the open rosters' ids when they changed; closed ones drop out and
 -- blocks past the limit are marked (they show a line and stay empty). A roster
--- drops out only on evidence that its pane closed (lib/registry.luau): a
--- window reported `pane_closed` for it, or `tern.pane.list()` listed its pane
--- and no longer does. In the user's Tern on 2026-11-05 (a daemon of 29 October
--- under app 0.9.12) the host's list did not show the roster's block pane, at
--- first (0.51.1 waited 30 s for it) and after a plugin reload not at all:
--- 0.51.1 then dropped the live roster 30 s after the reload, no window served
--- it, and it showed its last list for good. The windows' reports are read
--- only while some roster's pane has not been listed.
+-- drops out only when a window reported its pane closed (lib/registry.luau):
+-- The user's daemon (29 October, under app 0.9.12) leaves a live roster's block
+-- pane out of the host's `tern.pane.list()`, so absence from it says nothing.
+-- The windows' reports are read only while some roster's pane is not listed.
+-- Each drop and each new set of rosters goes to the log, so a roster that
+-- stops getting its list can be traced.
 local function publish_blocks()
 	local Registry = require("./lib/registry")
 	local live: { [number]: boolean } = {}
@@ -1845,14 +1841,14 @@ local function publish_blocks()
 	local ordered: { Roster } = {}
 	for pane, roster in rosters do
 		local now_live = live[pane] == true
-		if closed == nil and not now_live and not roster.listed then
+		if closed == nil and not now_live then
 			closed = Registry.closed(tern.kv.get)
 		end
-		local keep, listed = Registry.keep(roster.listed, now_live, if closed ~= nil then closed[pane] else nil, roster.opened_at)
-		roster.listed = listed
-		if keep then
+		local closed_at = if closed ~= nil then closed[pane] else nil
+		if Registry.keep(now_live, closed_at, roster.opened_at) then
 			table.insert(ordered, roster)
 		else
+			tern.log.warn("agent-radar roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
 			Past.want(pane, nil)
 			Layers.want(pane, nil)
@@ -1878,6 +1874,7 @@ local function publish_blocks()
 	local signature = table.concat(panes, ",")
 	if signature ~= blocks_published then
 		blocks_published = signature
+		tern.log.warn("agent-radar roster:", "rosters served: " .. (if signature == "" then "none" else signature))
 		local list = tern.json.array()
 		for _, pane in panes do
 			table.insert(list, pane)
@@ -4211,7 +4208,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		seq = next_seq,
 		excess = false,
 		opened_at = os.time(),
-		listed = false,
 		ui = ui,
 		list = nil,
 		list_key = nil,

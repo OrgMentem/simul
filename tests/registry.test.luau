@@ -1,9 +1,8 @@
 --!strict
 -- Run with: luau tests/registry.test.luau
 -- The roster registry's drop rules (lib/registry.luau): a roster leaves
--- `roster_blocks` only when a window reported its pane closed or when
--- `tern.pane.list()` listed it and no longer does; the windows' reports are
--- bounded and pruned.
+-- `roster_blocks` only when a window reported its pane closed; the windows'
+-- reports are bounded, pruned and refreshed after REFRESH_S.
 local C = require("../lib/contracts")
 local Registry = require("../lib/registry")
 
@@ -22,42 +21,22 @@ local OPENED = 1000
 -- Drop rules ------------------------------------------------------------------
 
 do
-	local keep, listed = Registry.keep(false, true, nil, OPENED)
-	check("a listed pane stays and counts as listed", keep and listed)
+	check("a listed pane stays", Registry.keep(true, nil, OPENED))
+	check("a listed pane stays despite a report", Registry.keep(true, OPENED + 5, OPENED))
 end
 
 do
-	-- The user's daemon after a reload: the pane is never listed. 0.51.1 dropped
-	-- such a roster 30 s after its init; it now stays for good.
-	local keep, listed = Registry.keep(false, false, nil, OPENED)
-	check("a never-listed pane with no report stays", keep and not listed)
+	-- The user's daemon: the host's list leaves a live roster's pane out, also
+	-- after it showed it (2026-11-06). Absence alone keeps the roster.
+	check("an unlisted pane with no report stays", Registry.keep(false, nil, OPENED))
 end
 
 do
-	local keep = Registry.keep(false, false, OPENED + 5, OPENED)
-	check("a never-listed pane reported closed drops", not keep)
-end
-
-do
-	local keep = Registry.keep(false, false, OPENED, OPENED)
-	check("a report in the init's second drops", not keep)
-end
-
-do
+	check("an unlisted pane reported closed drops", not Registry.keep(false, OPENED + 5, OPENED))
+	check("a report in the init's second drops", not Registry.keep(false, OPENED, OPENED))
 	-- A report written before the block's init (a reload ran init again with
 	-- the pane in place) is no evidence against it.
-	local keep, listed = Registry.keep(false, false, OPENED - 1, OPENED)
-	check("a report older than the init is ignored", keep and not listed)
-end
-
-do
-	local keep, listed = Registry.keep(true, false, nil, OPENED)
-	check("a pane listed before and not now drops (0.51.1)", not keep and listed)
-end
-
-do
-	local keep = Registry.keep(true, true, OPENED + 5, OPENED)
-	check("a listed pane stays despite a report", keep)
+	check("a report older than the init is ignored", Registry.keep(false, OPENED - 1, OPENED))
 end
 
 -- Reports ---------------------------------------------------------------------
@@ -65,7 +44,9 @@ end
 do
 	local value = Registry.note(nil, 7, 2000)
 	check("a first report is stored", value ~= nil and value.schema == C.SCHEMA and #value.panes == 1 and value.panes[1].pane == 7 and value.panes[1].at == 2000)
-	check("a pane reported already writes nothing", Registry.note(value, 7, 2010) == nil)
+	check("a pane reported less than REFRESH_S ago writes nothing", Registry.note(value, 7, 2000 + Registry.REFRESH_S - 1) == nil)
+	local again = Registry.note(value, 7, 2000 + Registry.REFRESH_S)
+	check("an older report of the pane gets the new time (a close after a reload counts)", again ~= nil and #again.panes == 1 and again.panes[1].at == 2000 + Registry.REFRESH_S)
 	local more = Registry.note(value, 9, 2010)
 	check("a second pane is appended", more ~= nil and #more.panes == 2 and more.panes[2].pane == 9)
 end

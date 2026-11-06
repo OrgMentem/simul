@@ -1524,6 +1524,37 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.60.2
+
+- **A live roster stays served** (user, 2026-11-06: "it seems stuck - it
+  shows this session as working before i prompted it"). The roster opened at
+  22:23:40 kept the list it got when it opened: the registry (kv
+  `roster_blocks`) was empty while its pane was live (`tern ls`, `tern
+  inspect`), so no window stored its list. A roster left the registry when a
+  window reported its pane closed, or when the host's `tern.pane.list()` had
+  listed its pane and no longer did; the user's daemon (29 October, under app
+  0.9.12) leaves roster block panes out of that list, so the second rule is
+  the one that can drop a live roster, and it is gone. A plugin reload brought
+  the roster back (registry `[549]`, list revs 2 and 3 within 4 s).
+- **A close after a reload counts**: a window reports a closed roster again
+  60 s after its last report (`Registry.REFRESH_S`). Before, a report written
+  before a reload was never renewed, and a report from before the block's
+  `init` is ignored, so that roster stayed in the registry.
+- **The host logs the registry**: each new set of served rosters and each
+  roster that leaves it, with the report's time.
+
+Checked with `bash tests/run.sh` (`tests/registry.test.luau` covers the new
+rules). The cause is inferred: no log said which rule dropped the roster at
+22:23; the new log lines will.
+
+## Changes in 0.60.1
+
+- **A confirmation starts on its confirm button** (user, 2026-11-06: "x
+  then enter should close the card (per the tooltip), but enter actually
+  cancels"). The ⏎ cap was on the confirm button while the cursor started on
+  Cancel. Close, interrupt, restart and bring now start on the button with
+  the ⏎ cap, so `x` `⏎` closes; `⇥` `←` `→` go to Cancel and `esc` cancels.
+
 ## Changes in 0.60.0
 
 - **Open card setting: Tabs, Stream or Rows** (user, 2026-11-06, after the
@@ -1548,14 +1579,6 @@ it.
 - Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
   390 × 844 and 874 × 402. Not checked on the iPhone, nor with a real omp
   feed.
-
-## Changes in 0.59.2
-
-- **A confirmation starts on its confirm button** (user, 2026-11-06: "x
-  then enter should close the card (per the tooltip), but enter actually
-  cancels"). The ⏎ cap was on the confirm button while the cursor started on
-  Cancel. Close, interrupt, restart and bring now start on the button with
-  the ⏎ cap, so `x` `⏎` closes; `⇥` `←` `→` go to Cancel and `esc` cancels.
 
 ## Changes in 0.59.1
 
@@ -2447,8 +2470,8 @@ only if it is unchanged).
   open roster (`roster_blocks`), so **Show Agent Radar** goes to the open
   roster in any session instead of opening another; a parked roster comes back
   as the last tab of the current session. A roster leaves that list only when
-  a window reports its pane closed (`roster_closed_v1:<window>`) or the host's
-  `tern.pane.list()` stops listing a pane it listed (`lib/registry.luau`).
+  a window reports its pane closed (`roster_closed_v1:<window>`,
+  `lib/registry.luau`); the host's `tern.pane.list()` is no evidence.
 - **The host half reads status files or transcripts and runs the judge**
   (`lib/feed.luau`, `lib/transcript.luau`, `lib/reasons.luau`, `tools/judge.sh`).
   It stores file-backed `turns_v2` per pane: the progress, last tool, last handoff,

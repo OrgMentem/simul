@@ -3,13 +3,15 @@
 -- `publish_blocks` in roster.luau), and the windows' reports of roster panes
 -- that closed (kv `Contracts.closed_key`).
 --
--- A roster leaves the registry only on evidence that its pane closed: a
--- window saw `pane_closed` for it, or `tern.pane.list()` listed the pane and
--- no longer does. Absence from `tern.pane.list()` alone is no evidence: in
--- the user's Tern on 2026-11-05 (a daemon of 29 October under app 0.9.12) the
--- host half's list never showed the roster's block pane after a plugin
--- reload, so 0.51.1 dropped the live roster 30 s after the reload, no window
--- served it, and it showed its last list for good.
+-- A roster leaves the registry only when a window reported its pane closed
+-- (it saw `pane_closed`, or the pane left the window for 30 s). Absence from
+-- `tern.pane.list()` is no evidence, also after the list showed the pane: in
+-- the user's Tern (a daemon of 29 October under app 0.9.12) the host half's list
+-- does not show a roster's block pane after a plugin reload (2026-11-05:
+-- 0.51.1 dropped the live roster 30 s after the reload), and on 2026-11-06 a
+-- roster opened at 22:23:40 never got its list: the registry was empty while
+-- the pane was live (`tern ls`, `tern inspect`). The rule "listed once, not
+-- now" is the one left that drops a live pane, so it is gone.
 
 local C = require("./contracts")
 
@@ -20,6 +22,10 @@ local Registry = {}
 Registry.KEEP_S = 600
 -- The most reports one window keeps (the newest).
 Registry.MAX = 16
+-- A pane reported again this many seconds after its report gets a new time,
+-- so a close after a reload counts: a report from before the block's `init`
+-- is ignored, and the window reports a pane only once otherwise.
+Registry.REFRESH_S = 60
 
 export type Report = { pane: number, at: number }
 
@@ -39,14 +45,16 @@ end
 
 -- The value to store after `pane` closed at `now`: the stored reports
 -- without those older than KEEP_S, plus this one, at most MAX. Nil when
--- `pane` is reported already (nothing to write).
+-- `pane` was reported less than REFRESH_S ago (nothing to write); an older
+-- report of it is replaced.
 function Registry.note(raw: any, pane: number, now: number): any
 	local kept: { Report } = {}
 	for _, report in Registry.read(raw) do
 		if report.pane == pane then
-			return nil
-		end
-		if now - report.at <= Registry.KEEP_S then
+			if now - report.at < Registry.REFRESH_S then
+				return nil
+			end
+		elseif now - report.at <= Registry.KEEP_S then
 			table.insert(kept, report)
 		end
 	end
@@ -91,23 +99,16 @@ function Registry.closed(get: (string) -> any): { [number]: number }
 	return out
 end
 
--- Whether a roster stays in the registry, and whether its pane counts as
--- listed from now on. `listed`: `tern.pane.list()` listed it at some publish
--- since its `init`; `live`: it lists it now; `closed_at`: the newest window
--- report of its pane (nil: none, or not read); `opened_at`: its `init`
--- (`os.time()`). A report from before the `init` is ignored: the block ran
--- `init` after it, so its pane was there (a reload starts the roster afresh).
-function Registry.keep(listed: boolean, live: boolean, closed_at: number?, opened_at: number): (boolean, boolean)
+-- Whether a roster stays in the registry. `live`: `tern.pane.list()` lists
+-- its pane now; `closed_at`: the newest window report of its pane (nil: none,
+-- or not read); `opened_at`: its `init` (`os.time()`). A report from before
+-- the `init` is ignored: the block ran `init` after it, so its pane was there
+-- (a reload starts the roster afresh).
+function Registry.keep(live: boolean, closed_at: number?, opened_at: number): boolean
 	if live then
-		return true, true
+		return true
 	end
-	if closed_at ~= nil and closed_at >= opened_at then
-		return false, listed
-	end
-	if listed then
-		return false, true
-	end
-	return true, false
+	return closed_at == nil or closed_at < opened_at
 end
 
 return Registry

@@ -1469,6 +1469,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.56.1
+
+- **No lane panel where one lane shows at a time** (user, 2026-11-06: the
+  panel "looks good in desktop mode where each lane shows but not in mobile
+  mode when there are chips instead of lanes"). At 640 px wide or less (the
+  phone) and 500 px high or less (a phone on its side), the lane chips choose
+  one lane and the lane drops its `--well` fill and rounded corners, so the
+  carousel's cards sit on the pane. Wider layouts keep the panels.
+
+Checked in a fixture sandbox with Tern glass at 80 %: 390 × 844 dark and
+light, 874 × 402, 600 × 900 and 1728 × 1050. Not checked on the iPhone.
+
 ## Changes in 0.56.0
 
 - Added the shared **Return key** setting with Auto, Send and New line buttons.

@@ -418,6 +418,14 @@
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
 	}
+	/* One lane at a time under the chips: no lane panel, so the carousel's
+	   cards sit on the pane itself (user, 2026-11-06: the panel "looks good
+	   in desktop mode where each lane shows but not in mobile mode when there
+	   are chips instead of lanes"). */
+	.ar-lane {
+		background: none;
+		border-radius: 0;
+	}
 	/* The tabs name the lane and count it; the header keeps only its facts, at
 	   the right over the cards, and a lane with none has no header. */
 	.ar-lhead-n,
@@ -523,6 +531,11 @@
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
+	}
+	/* One lane at a time, as at 640 px: no lane panel. */
+	.ar-lane {
+		background: none;
+		border-radius: 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 		display: none;

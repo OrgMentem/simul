@@ -452,9 +452,13 @@ local Cross: {
 	-- every call (about 0.07 ms awake, four times that in App Nap), and the
 	-- poll's safe points and drivers ask for it many times a second.
 	Slice: any,
+	-- Counts the calls of `publish_rosters` and the changes to what it reads
+	-- outside a poll (`background_done`): a publish that waited at a safe point
+	-- stops when the count moved meanwhile, as its facts are old.
+	published: number,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0 } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0 } :: any
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 
@@ -607,6 +611,22 @@ end
 -- beat. A change held back by `TIME.write_min_ms` sets `dirty`, so the next
 -- action step (within a second) stores it.
 local function publish_rosters(cx: WindowCx, opened: number?)
+	Cross.published += 1
+	local run = Cross.published
+	-- Safe points (`lib/slice.luau`) between the steps: in a poll's run a call
+	-- that has run Slice.MS waits there, and the next call goes on with its
+	-- own cx; called from anywhere else, they pass through. True when this
+	-- publish must stop: another one ran while it waited, with the same or
+	-- newer facts (a bring or close took its row out of `background`).
+	local function superseded(): boolean
+		local waited
+		cx, waited = Cross.Slice.check(Cross.slice, cx)
+		if not waited then
+			return false
+		end
+		Perf.resume(perf)
+		return Cross.published ~= run
+	end
 	local now = os.time()
 	local ms = tern.now()
 	local window = cx:window_key()
@@ -626,8 +646,14 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
 	local summary = WModel.summary(list)
+	if superseded() then
+		return
+	end
 
 	Cross.publish(list, window, now, ms)
+	if superseded() then
+		return
+	end
 
 	local home = home_rosters(cx)
 	if opened ~= nil and not table.find(home, opened) then
@@ -640,6 +666,9 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		whole = Cross.merge(list, window, now, #home > 0)
 	elseif next(Cross.owner) ~= nil then
 		Cross.owner = {}
+	end
+	if superseded() then
+		return
 	end
 	local open: { [number]: boolean } = {}
 	local revs: { [string]: number } = {}
@@ -665,6 +694,10 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		if held ~= nil then
 			revs[tostring(pane)] = held.rev
 			table.insert(rev_parts, string.format("%d=%d", pane, held.rev))
+		end
+		-- One safe point per roster: each store writes a whole list.
+		if superseded() then
+			return
 		end
 	end
 	for pane in list_written do
@@ -2449,6 +2482,8 @@ local function background_done(pane: number)
 		end
 	end
 	dirty = true
+	-- A publish that waits with the row in its list must not store it.
+	Cross.published += 1
 	pcall(tern.kv.set, BACKGROUND_REQUEST_KEY, os.time())
 end
 

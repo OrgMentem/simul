@@ -18,7 +18,8 @@ local Slice = {}
 
 -- A call ends its part at the first safe point after this many ms. A whole
 -- poll of a large window takes about 12 ms awake (one call) and 48 ms in App
--- Nap (up to four calls, one for each of its parts).
+-- Nap (several calls: since 0.55.1 the poll has a safe point after each of
+-- its parts and after each agent).
 Slice.MS = 12
 
 export type State = {

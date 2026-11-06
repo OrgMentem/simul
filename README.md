@@ -1452,6 +1452,35 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.55.1
+
+The big part of the poll is split too (user, 2026-11-06: "can we fix the
+plugin so the big poll part gets split too?"). In 0.51.0 the poll had safe
+points only after the agent rows, after the states and after the export. The
+part between the agent rows and the states held the turns, `since`, the list,
+the contexts, the caches, the dialogs and the queue, and in App Nap it alone
+took up to 250 ms.
+
+- **Safe points** (`lib/slice.luau`) now come after the turns, after the
+  store of `since`, after each agent of the list, after the list, after the
+  contexts, after the caches and versions, after the dialogs and background,
+  and after the queue. The poll times these parts under the same names
+  (`poll.turns`, `poll.since`, `poll.cache`, `poll.dialogs`, `poll.queue`).
+- **No lost dismissal:** no safe point sits between the read of `since` and
+  its store. When the poll waited after that store, it reads `since` again
+  before it binds the handoffs and stores them, and the list takes the
+  dismissals and finished turns stored meanwhile.
+- **One set at a time:** the turns view, the dialogs and the background stay
+  local until the list is done. A command that runs while the poll waits sees
+  the last poll's list with its own views and dialogs.
+
+Checked with `bash tests/run.sh`, and in two real-mode Tern 0.9.12 sandboxes
+with a test copy that adds 20 ms of Lua to each part after the agent rows (as
+in App Nap). The 0.55.0 copy tripped 7 times in its first 2 minutes,
+including its `open` command, so its roster never opened. The 0.55.1 copy
+tripped no hook in 3 minutes. Its roster showed a haiku omp's finished turn,
+and a dismissal (`x`) stayed through 45 s of polls.
+
 ## Changes in 0.54.0
 
 The shared-style prototype, approved by the user on 2026-11-06:
@@ -2316,12 +2345,14 @@ every card itself, not with Tern's `agent` widget.
   four times slower, and the budget counts that time. On 2026-11-05 every poll
   of a 19-agent window then ran past 50 ms and was stopped before it stored its
   list, for 47 minutes. Since 0.51.0 a poll that one call cannot finish goes
-  on in the next calls (`lib/slice.luau`): it has safe points after the agent
-  rows, after the states and after the export, and a call that has run 12 ms
-  ends its part at the next one. The list then comes a few calls later. One
-  part that alone runs past the budget still trips: on 2026-11-06, with the
-  Mac locked from 14:14, one part took 118 ms, the hooks paused for up to
-  5 minutes, and every send said `not updating, try again later`. Tern 0.9.12
+  on in the next calls (`lib/slice.luau`), and a call that has run 12 ms ends
+  its part at the next safe point. The list then comes a few calls later. In
+  0.51.0 the poll had three safe points, and its middle part alone could run
+  past the budget: on 2026-11-06, with the Mac locked from 14:14, one part
+  took 118 ms, the hooks paused for up to 5 minutes, and every send said
+  `not updating, try again later`. Since 0.55.1 the poll has a safe point after
+  each of its parts (see 0.55.1) and one after each agent. One native call
+  (`cx.agents:list()`, a kv read) still cannot be split. Tern 0.9.12
   does not keep its app out of App Nap (item 16 of `../tern-bug-notes.md`),
   but a macOS setting does: `defaults write so.stencil.tern NSAppSleepDisabled
   -bool YES`, then `tern restart`. With the screen locked, a sandbox app

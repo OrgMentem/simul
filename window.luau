@@ -1626,6 +1626,8 @@ local function poll(cx: WindowCx)
 	local now = os.time()
 	local locals = local_panes(cx)
 	local turns = read_turns()
+	Perf.mark(perf, "turns")
+	part()
 	local Feed = require("./lib/feed")
 	local states: { { pane: number, state: string, focused: boolean } } = {}
 	for i, item in rows do
@@ -1658,6 +1660,11 @@ local function poll(cx: WindowCx)
 	if changed then
 		Perf.timed(perf, "set.since", tern.kv.set, SINCE_KEY, times)
 	end
+	Perf.mark(perf, "since")
+	-- From here on the poll only reads `times`. A wait at a safe point can let
+	-- a dismissal or a finished turn into the stored `since`: `waited` makes
+	-- the poll read it again before it binds and stores.
+	local waited = part()
 
 	local list: { Agent } = {}
 	local parked, parked_ids = parked_agents(rows)
@@ -1680,22 +1687,57 @@ local function poll(cx: WindowCx)
 			agent.state = "parked"
 		end
 		table.insert(list, agent)
+		-- `make_agent` may read the agent's pane: a safe point per agent.
+		if part() then
+			waited = true
+		end
 	end
 	for _, agent in parked do
 		table.insert(list, agent)
 	end
 	radar.sort(list)
 	Perf.mark(perf, "agents")
-	turns_view = attach_turns(list, locals, turns)
-	local docks = refresh_contexts(cx, list, turns_view)
+	if part() then
+		waited = true
+	end
+	-- What the views read stays local until the list is done, so a command
+	-- that runs while the poll waits sees the last poll's set, all of a piece.
+	local view = attach_turns(list, locals, turns)
+	local docks = refresh_contexts(cx, list, view)
 	mark_undrawn(list, locals, now)
 	Perf.mark(perf, "contexts")
+	if part() then
+		waited = true
+	end
 	attach_cache(list, locals)
 	attach_versions(list, locals)
-	dialogs = read_dialogs(cx, list, docks)
+	Perf.mark(perf, "cache")
+	if part() then
+		waited = true
+	end
+	local found = read_dialogs(cx, list, docks)
+	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
+	local found_background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
+	Perf.mark(perf, "dialogs")
+	if part() then
+		waited = true
+	end
 	-- Who waits on whom, before anything sorts or counts the queue. Each
-	-- handoff is first bound to the omp its partner pane runs.
-	local bound, bound_changed = radar.bind(times, list)
+	-- handoff is first bound to the omp its partner pane runs. After a wait,
+	-- the binding starts from `since` as stored now, and the list takes the
+	-- dismissals and finished turns stored meanwhile.
+	local current = times
+	if waited then
+		current = load_since()
+		for _, agent in list do
+			local entry = current[tostring(agent.pane)]
+			if entry ~= nil then
+				agent.dismissed = entry.dismissed
+				agent.result = entry.result
+			end
+		end
+	end
+	local bound, bound_changed = radar.bind(current, list)
 	if bound_changed then
 		Perf.timed(perf, "set.since", tern.kv.set, SINCE_KEY, bound)
 	end
@@ -1705,13 +1747,16 @@ local function poll(cx: WindowCx)
 	radar.sort(list)
 	report_omp(list, locals)
 	-- The queue orders cold and unknown caches by the reason each card shows.
-	WModel.mark_reasons(list, turns_view, dialogs)
+	WModel.mark_reasons(list, view, found)
 	agents = list
+	turns_view = view
+	dialogs = found
+	background = found_background
 	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now, panes)
 	add_place_sessions()
-	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
-	background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
+	Perf.mark(perf, "queue")
+	part()
 
 	if prev ~= nil then
 		-- A finished turn is not here: its event announces it.

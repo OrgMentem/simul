@@ -13,6 +13,17 @@ the agents that need you in one queue, and shows the head of that queue where yo
 can always see it: in the roster, with a hotkey that works from any app, and in
 one SketchyBar item.
 
+Version 0.55 uses Tern's native empty states and first-load skeleton.
+Empty lanes distinguish filtered results from the needs-you lane's all-clear state.
+Session summary file chips open a native glimpse through the host-to-window route.
+Relative file paths use the project's directory; absolute paths stay unchanged.
+These controls add no keyboard bindings.
+The Mac sandbox checks mouse and simulated-touch file opening and outside-click dismissal.
+They do not prove glimpse routing or appearance on a physical iPhone.
+Run `bash tools/shots.sh native` for the five-size state matrix in `docs/native-*.png`.
+The loading fixture holds the first read; it does not measure real startup time.
+The glimpse uses Tern's own chrome, including its translucent background.
+
 - **Status line:** `2 needs you · 1 working · 1 idle`, as three segments. The
   needs you count turns amber while any agent needs you; a click on it jumps to
   the agent that needs you most, a click on the other two opens the roster.

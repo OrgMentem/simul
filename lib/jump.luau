@@ -70,6 +70,7 @@ end
 -- that raises is left to `act` (the loop tries again).
 function Jump.route(show: (cx: any, pane: number, session: number?) -> (), act: ((cx: any, roster: number) -> ())?): (link: any, cx: any) -> any
 	return function(link: any, cx: any): any
+		if require("./glimpse").open(link, cx) then return { handled = true } end
 		local roster = C.parse_act(link.url)
 		if roster ~= nil then
 			if act ~= nil then

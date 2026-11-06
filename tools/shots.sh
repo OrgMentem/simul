@@ -24,6 +24,7 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 # One sandbox per checkout: two worktrees shooting at once each drive their own
 # window (2026-11-04: two runs that shared the name `phone` drove one window).
 NAME=shots-$(basename "$here")
+if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -54,6 +55,48 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [ "${1:-}" = native ]; then
+	export AGENT_RADAR_FIXTURE_ROOT="$here/prototype/files"
+	matrix() {
+		local state=$1
+		for spec in wide:1280:860:dark light:1280:860:light narrow:760:900:dark phone:390:844:dark landscape:874:402:dark; do
+			IFS=: read -r label width height theme <<<"$spec"
+			t size "$width" "$height"
+			t theme "$theme"
+			shot "native-$state-$label"
+		done
+	}
+	export AGENT_RADAR_FIXTURE_LOADING=1
+	t start
+	matrix loading
+	t log
+	t stop
+	unset AGENT_RADAR_FIXTURE_LOADING
+	t start
+	scenario empty
+	matrix empty
+	scenario calm
+	matrix clear
+	scenario baseline
+	t key /
+	t type zzzz-no-match
+	t key enter
+	matrix filtered
+	t key /
+	t key escape
+	t key 2
+	t click '.ar-pold'
+	t click '.ar-ses-row.is-sel'
+	matrix session
+	t ctl move 600 180
+	t ctl wheel 0 800
+	shot native-session-files-landscape
+	t size 1280 860
+	t click '.ar-ses-file.is-glimpse'
+	matrix glimpse
+	t log
+	exit
+fi
 t start
 sleep 2
 

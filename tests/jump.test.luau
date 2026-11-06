@@ -90,6 +90,19 @@ do
 	check("a window that handles no outbox (the phone) claims an action link and drops it, so Tern opens nothing", dropped ~= nil and dropped.handled == true)
 end
 
+do
+	local path = "/work/a project/é #1%=x.luau"
+	local opened = {}
+	local cx = window()
+	function cx:open(target, how) table.insert(opened, { target, how }) end
+	local route = Jump.route(function() error("not a pane jump") end)
+	local answer = route({ url = require("../lib/glimpse").url(path) }, cx)
+	check("file links preserve spaces, Unicode and URL punctuation", answer.handled and opened[1][1] == path and opened[1][2] == "glimpse")
+	function cx:open() error("file is missing", 0) end
+	route({ url = require("../lib/glimpse").url(path) }, cx)
+	check("a missing file reports the preview failure", #cx.toasts == 1 and cx.toasts[1].sub == "file is missing")
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

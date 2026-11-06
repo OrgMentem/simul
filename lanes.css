@@ -188,32 +188,11 @@
 	flex: 0 0 auto;
 	overflow-y: visible;
 }
-.ar-lane-empty {
-	flex: none;
-	padding: 6px 4px;
-	color: var(--ar-fg3);
-}
 
-.ar-clear {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	flex: none;
-	padding: 12px;
-	border: 0;
-	border-radius: 8px;
-	color: var(--ar-fg2);
-	overflow-wrap: anywhere;
-}
-.ar-clear-t {
-	color: var(--ar-fg);
-	font-size: 15px;
-	font-weight: 600;
-}
-.ar-clear-d {
-	font-size: 13px;
-	color: var(--ar-fg2);
-}
+.ar-loading { width: 100%; max-width: 680px; display: flex; flex-direction: column; gap: 22px; padding: 20px; }
+[data-role='ar.native-empty'] { min-width: 0; width: 100%; box-sizing: border-box; padding: 24px 12px; }
+[data-role='ar.native-empty'] .sf-empty-title,
+[data-role='ar.native-empty'] .sf-empty-text { white-space: normal; overflow: visible; }
 
 /* Fleet: care cards (they do not count), then the start card. */
 .ar-care {
@@ -291,22 +270,10 @@
 	align-items: center;
 	justify-content: center;
 }
-.ar-empty {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 8px;
-	color: var(--ar-fg2);
-}
 .ar-empty-t {
 	color: var(--ar-fg);
 	font-size: 15px;
 	font-weight: 600;
-}
-.ar-empty-d {
-	color: var(--ar-fg2);
-	font-size: 13px;
-	text-align: center;
 }
 .ar-lanes.is-loading .ar-empty-t {
 	font-size: 13px;
@@ -584,8 +551,7 @@
 	}
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
-	.ar-clear,
-	.ar-lane-empty,
+	[data-role='ar.native-empty'],
 	.ar-bg-head {
 		flex: 1 1 100%;
 	}
@@ -609,8 +575,7 @@
 	.ar-lane.is-fleet .ar-care,
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
-	.ar-clear,
-	.ar-lane-empty,
+	[data-role='ar.native-empty'],
 	.ar-bg-head {
 		flex: none;
 	}

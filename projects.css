@@ -154,14 +154,14 @@
 .ar-ptile.is-logo {
 	background: none;
 }
-.ar-pbox.is-c1 .ar-ptile:not(.is-logo), .ar-pick.is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
-.ar-pbox.is-c2 .ar-ptile:not(.is-logo), .ar-pick.is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
-.ar-pbox.is-c3 .ar-ptile:not(.is-logo), .ar-pick.is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
-.ar-pbox.is-c4 .ar-ptile:not(.is-logo), .ar-pick.is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
-.ar-pbox.is-c5 .ar-ptile:not(.is-logo), .ar-pick.is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
-.ar-pbox.is-c6 .ar-ptile:not(.is-logo), .ar-pick.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
-.ar-pbox.is-c7 .ar-ptile:not(.is-logo), .ar-pick.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
-.ar-pbox.is-c8 .ar-ptile:not(.is-logo), .ar-pick.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
+:is(.ar-pbox, .ar-pick).is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
 .ar-ptile .sf-image,
 .ar-ptile .sf-img-frame {
 	width: 20px;

@@ -172,7 +172,7 @@ local function list_row(ctx: C.ViewCtx, session: C.PastSession, i: number, on: b
 	})
 end
 
-local function detail(ctx: C.ViewCtx, session: C.PastSession?): any
+local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 	if session == nil then
 		return U.div("ar-ses-detail", { U.text("ar-ses-none", "no past sessions", "none") }, "detail")
 	end
@@ -210,7 +210,11 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?): any
 				if i > FILE_CHIPS then
 					break
 				end
-				table.insert(chips, U.el("span", { class = "ar-ses-file", key = "f" .. tostring(i), text = basename(path), title = path }))
+				local target = if string.sub(path, 1, 1) == "/" then path else cwd .. "/" .. path
+				table.insert(chips, U.el("button", {
+					class = "ar-ses-file is-glimpse", key = "f" .. tostring(i),
+					text = basename(path), title = target, actions = { click = "session-glimpse=" .. target },
+				}))
 			end
 			local more = #files - math.min(#files, FILE_CHIPS)
 			if more > 0 or summary.more == true then
@@ -252,7 +256,7 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local body = U.div("ar-ses-panes", {
 		U.div("ar-ses-list", rows, "list"),
 		-- Keyed by the selection, so a new one starts at the top of the pane.
-		U.div("ar-ses-pane", { detail(ctx, current) }, "d" .. tostring(sheet.sel)),
+		U.div("ar-ses-pane", { detail(ctx, current, extra.cwd or "") }, "d" .. tostring(sheet.sel)),
 	}, "body")
 	local foot = U.div("ar-sheet-f", {
 		U.button("resume", "resume", if current ~= nil then "sheet-change" else nil, {

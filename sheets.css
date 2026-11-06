@@ -369,6 +369,15 @@
 	font: 11.5px var(--mono, monospace);
 	color: var(--ar-fg2);
 }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ses-file.is-glimpse {
+	color: var(--accent);
+	cursor: pointer;
+	padding: 10px 9px;
+	border-radius: 9px;
+	background: var(--ar-card2);
+	font: 11.5px var(--mono, monospace);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ses-file.is-glimpse:hover { background: var(--sf-shade); }
 .ar-ses-more {
 	background: none;
 	font-family: var(--sans);

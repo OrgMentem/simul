@@ -30,6 +30,11 @@ local enabled = tern.getenv("AGENT_RADAR_FIXTURE") == "1"
 local fixture = {}
 fixture.enabled = enabled
 
+local function project_dir(project: string): string
+	local root = tern.getenv("AGENT_RADAR_FIXTURE_ROOT")
+	return (root or "/work") .. "/" .. project
+end
+
 export type Call = { verb: string, pane: number, at: number }
 
 -- A transcript message as `Verbs.transcript` (lib/actions.luau) returns it.
@@ -290,7 +295,7 @@ function fixture.past(now: number): { [string]: { C.PastSession } }
 			end
 		end
 		if #list > 0 then
-			out["/work/" .. project] = list
+			out[project_dir(project)] = list
 		end
 	end
 	return out
@@ -1306,7 +1311,7 @@ end
 
 local function agent_of(view: View, t0: number): radar.Agent
 	local spec = view.spec
-	local cwd = if spec.project == "" then "" else "/work/" .. spec.project
+	local cwd = if spec.project == "" then "" else project_dir(spec.project)
 	local live = view.state == "idle" or view.state == "working" or view.state == "waiting_input"
 	local launch: radar.Launch? = nil
 	if live and not spec.nolaunch then

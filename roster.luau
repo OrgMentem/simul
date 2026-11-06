@@ -1736,7 +1736,7 @@ local function look(roster: Roster): boolean
 			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
 	end
-	if not current then
+	if not current and not (fixture.enabled and tern.getenv("AGENT_RADAR_FIXTURE_LOADING") == "1") then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
 		if ok and type(raw) == "table" then
 			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
@@ -3525,6 +3525,10 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "session-glimpse" and value ~= nil then
+		roster.cx:open(require("./lib/glimpse").url(value))
+		return
+	end
 	local typing = if ui.search_open then C.open_pane(ui) else ui.editing
 	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
 		close_search(roster, false)

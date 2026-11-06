@@ -158,16 +158,14 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
 	if #agents == 0 and not held then
-		if ctx.matched_projects ~= nil then
-			table.insert(kids, U.text("ar-lane-empty", "the filter hides this lane's cards", "empty"))
-		elseif lane == "needs" then
-			table.insert(kids, U.div("ar-clear", {
-				U.text("ar-clear-t", "all clear", "t"),
-				U.text("ar-clear-d", "nothing waits on you", "d"),
-			}, "clear"))
-		elseif EMPTY_TEXT[lane] ~= nil then
-			table.insert(kids, U.text("ar-lane-empty", EMPTY_TEXT[lane], "empty"))
-		end
+		local filtered = ctx.matched_projects ~= nil
+		table.insert(kids, U.node("empty", {
+			key = "empty", role = "ar.native-empty",
+			icon = if filtered then "search" elseif lane == "needs" then "check" else "inbox",
+			title = if filtered then "no matching agents" elseif lane == "needs" then "all clear" else EMPTY_TEXT[lane],
+			text = if filtered then "the filter hides this lane's cards" elseif lane == "needs" then "nothing waits on you" else nil,
+			variant = "center",
+		}))
 	end
 	local lead = #kids
 	-- A loop pair is one card: the holder, and right beneath it the member that
@@ -266,15 +264,19 @@ end
 function Lanes.render(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
 	if list == nil then
-		return U.div("ar-lanes is-loading", { U.text("ar-empty-t", "loading agents…", "empty") }, "lanes")
+		return U.div("ar-lanes is-loading", { U.div("ar-loading", {
+			U.text("ar-empty-t", "loading agents…", "label"),
+			U.node("skeleton", { key = "placeholder", shape = "rows", rows = 5, variant = "pulse", aria = "Loading agents" }),
+		}, "loading") }, "lanes")
 	end
 	if #list.agents == 0 and #(list.background or {}) == 0 then
 		local filtered = ctx.matched_projects ~= nil
-		local kids: { any } = {
-			U.text("ar-empty-t", if filtered then "no matching agents" else "no agents running", "t"),
-			U.text("ar-empty-d", if filtered then "search hides the agents · clear or change the search" else "use start an agent below to begin", "d"),
-		}
-		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
+		return U.div("ar-lanes is-none", { U.node("empty", {
+			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
+			title = if filtered then "no matching agents" else "no agents running",
+			text = if filtered then "search hides the agents · clear or change the search" else "use start an agent below to begin",
+			variant = "center", grow = 1,
+		}) }, "lanes")
 	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
 	local b, in_b = stack_node(ctx, list, "b", "idle", "fleet")

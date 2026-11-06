@@ -161,7 +161,10 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		if ctx.matched_projects ~= nil then
 			table.insert(kids, U.text("ar-lane-empty", "the filter hides this lane's cards", "empty"))
 		elseif lane == "needs" then
-			table.insert(kids, U.div("ar-clear", { U.text("ar-clear-t", "all clear · nothing waits on you", "t") }, "clear"))
+			table.insert(kids, U.div("ar-clear", {
+				U.text("ar-clear-t", "all clear", "t"),
+				U.text("ar-clear-d", "nothing waits on you", "d"),
+			}, "clear"))
 		elseif EMPTY_TEXT[lane] ~= nil then
 			table.insert(kids, U.text("ar-lane-empty", EMPTY_TEXT[lane], "empty"))
 		end
@@ -265,8 +268,12 @@ function Lanes.render(ctx: C.ViewCtx): any
 	if list == nil then
 		return U.div("ar-lanes is-loading", { U.text("ar-empty-t", "loading agents…", "empty") }, "lanes")
 	end
-	if #list.agents == 0 and #(list.background or {}) == 0 and ctx.matched_projects == nil then
-		local kids: { any } = { U.text("ar-empty-t", "no agents run · start one with n", "t") }
+	if #list.agents == 0 and #(list.background or {}) == 0 then
+		local filtered = ctx.matched_projects ~= nil
+		local kids: { any } = {
+			U.text("ar-empty-t", if filtered then "no matching agents" else "no agents running", "t"),
+			U.text("ar-empty-d", if filtered then "search hides the agents · clear or change the search" else "use start an agent below to begin", "d"),
+		}
 		return U.div("ar-lanes is-none", { U.div("ar-empty", kids, "empty") }, "lanes")
 	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")

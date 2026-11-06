@@ -1221,7 +1221,7 @@ do
 	local clear_root = app_of(all_clear)
 	check("with nobody waiting the root is all clear", string.find(Fake.by_key(clear_root, "app").p.class, "is-all-clear", 1, true) ~= nil)
 	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.clear")
-	check("the all-clear panel says nothing waits on you", clear ~= nil and string.find(text_of(clear), "all clear · nothing waits on you", 1, true) ~= nil)
+	check("the all-clear panel says nothing waits on you", clear ~= nil and string.find(text_of(clear), "nothing waits on you", 1, true) ~= nil)
 	check("the all-clear needs lane holds no card", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body").c == 1 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
 	check("a busy roster has no all-clear panel and is not all clear", Fake.by_key(busy, "clear") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
@@ -1409,7 +1409,7 @@ do
 	empty.list.agents = {}
 	empty.list.facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	local none = Lanes.render(empty)
-	check("with no agents the lanes say how to start one", string.find(text_of(none), "no agents run · start one with n", 1, true) ~= nil)
+	check("with no agents the lanes say how to start one", string.find(text_of(none), "use start an agent below to begin", 1, true) ~= nil)
 	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
 end
 

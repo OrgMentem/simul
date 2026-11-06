@@ -22,14 +22,13 @@
 }
 /* A needs-you card is marked by its lane, its reason glyph and the cache line
    along its top edge; it keeps the normal border on the other sides. */
-.ar-card.is-cursor,
-.ar-card.is-open {
-	border-color: var(--ar-cursor);
-}
 /* The selection wash over the card's own fill: the card is a step below its
    lane, so a translucent wash alone would show the lane through it. */
 .ar-card.is-cursor {
-	background: color-mix(in srgb, var(--ar-cursor) 10%, var(--ar-surface));
+	background: color-mix(in srgb, var(--ar-cursor) 14%, var(--ar-surface));
+}
+.ar-card.is-cursor .ar-card-title {
+	font-weight: 650;
 }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
@@ -445,18 +444,16 @@
 .ar-card.is-idle.is-cursor,
 .ar-card.is-fleet.is-cursor {
 	background: var(--ar-sel);
-	border-color: var(--ar-cursor);
 }
 .ar-card.is-idle.is-open {
-	background: var(--ar-surface);
-	border-color: var(--ar-cursor);
+	background: var(--ar-sel);
 }
-/* A lane's remembered card (not the active lane): a faint left marker only. */
+/* Remembered cards keep a quiet tint without a separate edge marker. */
 .ar-card.is-needs.is-remembered,
 .ar-card.is-working.is-remembered,
 .ar-card.is-idle.is-remembered,
 .ar-card.is-fleet.is-remembered {
-	border-left-color: var(--ar-fg3);
+	background: var(--ar-sel);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
 	flex-direction: row;
@@ -730,10 +727,6 @@
 .ar-card.is-open > .sf-meter {
 	margin-top: auto;
 }
-/* A working card's steer chips: no key cap, the accent outline of a steer. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.is-steer {
-	border-color: rgb(from var(--ar-accent) r g b / 45%);
-}
 
 /* Quick replies and the reply area. */
 .ar-quicks {
@@ -745,17 +738,17 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
-	min-height: 26px;
+	gap: 6px;
+	min-height: 30px;
 	padding: 0 10px;
 	box-sizing: border-box;
-	border: 1px solid var(--ar-line2);
-	border-radius: 13px;
-	background: var(--ar-bg);
+	border: 0;
+	border-radius: 8px;
+	background: var(--chip-bg);
 	white-space: nowrap;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick:hover {
-	background: var(--ar-card2);
+	background: var(--sf-shade);
 }
 .ar-quick .kbds {
 	color: var(--ar-fg3);
@@ -1442,17 +1435,17 @@
 	.ar-quicks {
 		gap: 8px;
 	}
-	/* Quick replies: 32 px pills that share a row and wrap when they do not
+	/* Quick replies: compact controls that share a row and wrap when they do not
 	   fit (user, 2026-11-04: "can the quick reply buttons be smaller too,
 	   they take a lot of space on the phone"). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick {
 		flex: 0 1 auto;
 		justify-content: center;
 		min-width: 56px;
-		min-height: 32px;
+		min-height: 34px;
 		padding: 3px 12px;
 		white-space: normal;
-		border-radius: 16px;
+		border-radius: 8px;
 		font-size: 13px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,

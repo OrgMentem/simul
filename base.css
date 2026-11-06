@@ -58,9 +58,9 @@
 	--ar-lane: var(--well);
 	--ar-accent: var(--accent);
 	--ar-cursor: var(--accent);
-	--ar-sel: rgb(from var(--accent) r g b / 10%);
-	--ar-primary: var(--accent-fill);
-	--ar-primary-fg: #fff; /* as on Tern's own checked boxes */
+	--ar-sel: rgb(from var(--accent) r g b / 14%);
+	--ar-primary: rgb(from var(--accent) r g b / 18%);
+	--ar-primary-fg: var(--sf-c-accent);
 	/* Project colours: the theme's terminal colours, without red and yellow,
 	   which read as states. Only a project card's band and edge show them
 	   (projects.css), never a dot: a dot reads as an agent's lamp (user,
@@ -165,8 +165,9 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	flex: none;
 	height: 20px;
 	padding: 0 7px;
-	border-radius: 10px;
-	border: 1px solid var(--ar-line2);
+	border-radius: 8px;
+	border: 0;
+	background: var(--chip-bg);
 	font-size: 11.5px;
 	color: var(--ar-fg2);
 	white-space: nowrap;
@@ -191,10 +192,10 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	align-items: center;
 	gap: 6px;
 	flex: none;
-	min-height: 28px;
+	min-height: 30px;
 	padding: 0 10px;
-	border-radius: 6px;
-	border: 1px solid var(--ar-line2);
+	border-radius: 8px;
+	border: 0;
 	background: var(--ar-card);
 	white-space: nowrap;
 }
@@ -216,10 +217,31 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	width: 28px;
-	height: 28px;
-	border-radius: 6px;
+	width: 32px;
+	height: 32px;
+	border-radius: 8px;
 	color: var(--ar-fg2);
+}
+
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn:hover {
+	background: var(--sf-shade);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .sf-list .sf-item.sel::after,
+.sf-region[data-surface='plugin.agent-radar.roster'] .pk-selbar::before {
+	display: none;
+}
+
+/* Include editor carets and all present/future motion; state-specific rules
+   retain their static visibility treatment in their owning stylesheets. */
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] * {
+		animation: none !important;
+		transition: none !important;
+	}
 }
 
 /* A state lamp: idle agents show their project dot instead, and a working

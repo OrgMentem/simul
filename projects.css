@@ -234,7 +234,10 @@
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-cursor {
 	background: var(--ar-sel);
-	box-shadow: inset 3px 0 0 var(--ar-cursor);
+	box-shadow: none;
+}
+.ar-prow.is-cursor .ar-ptitle {
+	font-weight: 650;
 }
 .ar-ptitle {
 	flex: 1 1 0;

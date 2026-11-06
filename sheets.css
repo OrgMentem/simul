@@ -286,7 +286,8 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ses-row.is-sel {
 	background: var(--ar-sel);
 	color: var(--ar-fg);
-	box-shadow: inset 0 0 0 1px var(--ar-cursor);
+	box-shadow: none;
+	font-weight: 600;
 }
 .ar-ses-row-t {
 	display: flex;

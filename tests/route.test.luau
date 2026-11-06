@@ -491,10 +491,11 @@ do
 		if kind == "restart" then
 			Route.extra(sheet).targets = Route.targets(sample.list)
 		end
-		check(kind .. " starts on Cancel", sheet.cancel == true)
-		check(kind .. " on Cancel makes no action", Route.outcome(sheet, sample.list) == nil)
+		check(kind .. " starts on its confirm button (the ⏎ cap)", sheet.cancel == false)
+		local outcome = Route.outcome(sheet, sample.list)
+		check(kind .. " confirmed makes one action", outcome ~= nil and outcome.act == kind)
 		local ctx = make({ sheet = sheet })
-		check(kind .. ": ⏎ on Cancel asks for the chosen button", act_of(route(ctx, { name = "enter" })) == "sheet-confirm")
+		check(kind .. ": ⏎ does the chosen button", act_of(route(ctx, { name = "enter" })) == "sheet-confirm")
 		check(kind .. ": esc cancels", act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
 		local moves = {}
 		for _, key in { { name = "tab" }, { name = "right" }, { name = "left" } } do
@@ -502,11 +503,9 @@ do
 		end
 		check(kind .. ": ⇥ ← → switch", table.concat(moves, ",") == "sheet-toggle,sheet-toggle,sheet-toggle")
 		Route.toggle(sheet)
-		check(kind .. ": a switch leaves Cancel", sheet.cancel == false)
-		local outcome = Route.outcome(sheet, sample.list)
-		check(kind .. " confirmed makes one action", outcome ~= nil and outcome.act == kind)
+		check(kind .. ": a switch goes to Cancel, which makes no action", sheet.cancel == true and Route.outcome(sheet, sample.list) == nil)
 		Route.toggle(sheet)
-		check(kind .. ": switching back returns to Cancel", sheet.cancel == true and Route.outcome(sheet, sample.list) == nil)
+		check(kind .. ": switching back returns to the confirm button", sheet.cancel == false and Route.outcome(sheet, sample.list) ~= nil)
 	end
 	local close = Route.sheet("close", 105)
 	close.identity = { pane = 105, cwd = "/work/radar-kit", session = 5, state = "working", since = 1 }
@@ -768,12 +767,12 @@ end
 
 -- A background agent's sheets: a confirmed bring names its pane, window and
 -- session file; its close names them instead of an identity (no window call
--- reaches it). Both start on Cancel and take the confirm keys.
+-- reaches it). Both start on the confirm button and take the confirm keys.
 do
 	local row: C.Background = { pane = 4294967298, window = "2", title = "PILOT", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = 0 }
 	local bring = Route.sheet("bring", row.pane)
 	Route.extra(bring).background = row
-	check("a bring sheet starts on Cancel and asks for nothing", Route.confirmation("bring") and Route.outcome(bring, sample.list) == nil)
+	check("a bring sheet starts on its confirm button", Route.confirmation("bring") and bring.cancel == false)
 	local ctx = make({ sheet = bring })
 	check("bring: ⏎ asks for the chosen button, esc cancels", act_of(route(ctx, { name = "enter" })) == "sheet-confirm" and act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
 	bring.cancel = false

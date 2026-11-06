@@ -922,11 +922,11 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
-    **omp versions and restart**. Cancel starts selected.
+    **omp versions and restart**. The confirm button starts selected.
   - *close* (`X`, or the × of an open card): ends the agent's program (`cx.agents:stop`, with no question
     from Tern; a parked agent through `tern close`, see **Closing a parked
-    pane**), so it always goes through a sheet that names the agent and
-    starts on cancel.
+    pane**), so it always goes through a sheet that names the agent; it
+    starts on its confirm button, so `x` then `⏎` closes.
   - *interrupt* (`i` on a working card): stops the turn after its own
     confirmation, as omp's own interrupt does (the TSP `interrupt` action on
     omp's composer; the running tool is aborted, a queued steer goes back
@@ -1039,7 +1039,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
   row (**bring back**) moves one into the current session as a new tab and
   focuses it. `X` or the row's right-click menu (**close the agent**) closes
-  one through its Cancel-first sheet, also one that bring back cannot reach.
+  one through its confirmation sheet, also one that bring back cannot reach.
 - **Agents Tern stops drawing** (0.35.0; user, 2026-11-04: "can you
   differentiate between agents that stopped drawing (prob a tern bug or
   upgrade flake) from user closed sessions?"): Tern can lose an omp's agent
@@ -1080,7 +1080,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   in the session that holds most of its project's agents; a working agent's
   turn stops, and its sheet says so. To keep an agent as it is, restart Tern
   instead (or quit it and open it again): every closed window opens again
-  with its agents. **Close** ends it through its Cancel-first sheet. A closed
+  with its agents. **Close** ends it through its confirmation sheet. A closed
   window's summary also leaves the other-window note at once.
 - **Several windows** (0.40.0; user, 2026-11-04: "its probably worth building
   the feature and having a user toggle"): each Tern window has its own
@@ -1211,7 +1211,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
 | settings sheet, quick-reply edit | `⇥` / `⇧⇥` | button text or prompt |
 | keys sheet | `esc` | close |
-| confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on cancel) |
+| confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on confirm) |
 | confirm sheets | `⏎` | do the chosen button |
 | confirm sheets | `esc` | cancel |
 | new agent sheet | `⇥` | next field |
@@ -1262,7 +1262,7 @@ replies opened the agent's menu.
 
 | Where | Entries |
 | --- | --- |
-| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp whose cache is not cold: a cold one has the pill on its card), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its Cancel-first sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
+| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp whose cache is not cold: a cold one has the pill on its card), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
 | A project card (its header and the space between its lines) | copy the path, open a terminal here, open in the git block, dismiss all that need you (two or more agents in its needs-you lane) |
 | A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
 
@@ -1549,6 +1549,14 @@ it.
   390 × 844 and 874 × 402. Not checked on the iPhone, nor with a real omp
   feed.
 
+## Changes in 0.59.2
+
+- **A confirmation starts on its confirm button** (user, 2026-11-06: "x
+  then enter should close the card (per the tooltip), but enter actually
+  cancels"). The ⏎ cap was on the confirm button while the cursor started on
+  Cancel. Close, interrupt, restart and bring now start on the button with
+  the ⏎ cap, so `x` `⏎` closes; `⇥` `←` `→` go to Cancel and `esc` cancels.
+
 ## Changes in 0.59.1
 
 - **`x` closes a needs-you card and `d` marks it done** (user, 2026-11-06:
@@ -1570,7 +1578,7 @@ they could long press and select from menu".
 - **No wait time in a needs-you card's header**: the cache bar carries the
   time.
 - **The header's check is now the close x** (`sheet-close`): it opens the
-  close sheet (cancel first), which ends the agent's program.
+  close sheet, which ends the agent's program.
 - **Mark as done is in the card's menu** (right-click or long press): it
   dismisses the agent, which moves it to idle. The `x` key still dismisses.
 

@@ -9,7 +9,7 @@
 -- Agent and project text is untrusted: every label here is this file's own
 -- string. A name appears only in a `header`, which Tern draws as dim text,
 -- clipped here. A destructive entry (close the agent) is `danger` and still
--- opens its Cancel-first sheet.
+-- opens its confirmation sheet.
 
 local C = require("./contracts")
 local Keys = require("./keys")

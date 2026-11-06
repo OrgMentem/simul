@@ -117,7 +117,7 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "button text or prompt", when = "sheet:settings-field" },
 	{ scope = "keys sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:keys" },
-	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "cancel or confirm (starts on cancel)", when = "sheet:confirm" },
+	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "cancel or confirm (starts on confirm)", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:confirm" },
 	{ scope = "new agent sheet", keys = { "⇥" }, label = "next field", when = "sheet:new" },

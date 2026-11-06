@@ -804,9 +804,12 @@ end
 
 -- Sheets ----------------------------------------------------------------------------
 
--- A newly opened sheet. A confirmation starts on Cancel, always.
+-- A newly opened sheet. A confirmation starts on its confirm button, the one
+-- with the ⏎ cap, so the key that opened it and ⏎ do it (user, 2026-11-06:
+-- "x then enter should close the card (per the tooltip), but enter actually
+-- cancels"); ⇥ ← → go to Cancel and esc cancels.
 function Route.sheet(kind: C.SheetKind, pane: number?): C.Sheet
-	return { kind = kind, pane = pane, sel = 1, cancel = true }
+	return { kind = kind, pane = pane, sel = 1, cancel = false }
 end
 
 function Route.confirmation(kind: C.SheetKind): boolean

@@ -267,7 +267,9 @@
    is left; the short block sizes the box to the window.
    Tern shows the scrollbar only while the pointer is in the box, so text that
    goes on below fades out at its bottom (the bottom padding keeps the last
-   line clear of the fade at the end), and the thumb and its track are drawn
+   line clear of the fade at the end), and text scrolled past its top fades
+   the same way at its top (user, 2026-11-06: "symetrical to the blur at the
+   bottom of the card content"), and the thumb and its track are drawn
    in colours that read on a card (the user: "low contrast"). */
 .ar-card-body {
 	display: flex;
@@ -276,11 +278,11 @@
 	min-width: 0;
 	max-height: 260px;
 	overflow-y: auto;
-	padding: 10px 12px 18px;
+	padding: 18px 12px;
 	border-top: 1px solid var(--ar-line);
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
-	mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
+	mask-image: linear-gradient(180deg, #000 1px, transparent 1px, #000 19px, #000 calc(100% - 18px), transparent);
 }
 /* An open dialog card has one scroller (lib/v_card.luau `scroll`; user,
    2026-11-03: "can this be a single section/scroller", there was "too
@@ -297,10 +299,11 @@
 .ar-card.is-open > .ar-card-scroll {
 	max-height: 440px;
 	overflow-y: auto;
+	padding-top: 8px;
 	padding-bottom: 6px;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
-	mask-image: linear-gradient(180deg, #000 calc(100% - 18px), transparent);
+	mask-image: linear-gradient(180deg, #000 1px, transparent 1px, #000 19px, #000 calc(100% - 18px), transparent);
 }
 .ar-card.is-dialog > .ar-card-scroll > .ar-card-body {
 	flex: none;
@@ -436,9 +439,16 @@
 	background: var(--ar-head);
 }
 /* Under the title row, inside the header: it reaches the card's edges as the
-   row does and meets the row's band (the header's 4 px gap). */
+   row does and meets the row's band (the header's 4 px gap). It sits on the
+   need line's fill, not the band's (user, 2026-11-06: "it's background fill
+   should be the same as the need line below it"); with no need line under it
+   the header ends at its labels, so no empty line is left. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache {
 	margin: -4px -12px 0;
+	background: none;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache:last-child {
+	margin-bottom: -10px;
 }
 .ar-card-cache.is-seen > .sf-meter {
 	opacity: 0.6;
@@ -1377,6 +1387,12 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
 		margin: -9px -10px 0;
 		padding: 9px 10px 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache {
+		margin: -4px -10px 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache:last-child {
+		margin-bottom: -9px;
 	}
 	.ar-card-body,
 	.ar-quicks,

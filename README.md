@@ -1485,6 +1485,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.2
+
+- **The cache line sits on the need line's fill** (user, 2026-11-06: "it's
+  background fill should be the same as the need line below it"), not on the
+  title row's band. With no need line under it, the header ends at its
+  labels: no empty line is left above the text's rule.
+- **The open text fades at its top too** ("with a blur to the card content
+  (symetrical to the blur at the bottom of the card content)"): an 18 px fade
+  and 18 px of padding at the top, as at the bottom; the rule above the text
+  stays sharp. Checked in a fixture sandbox at 1728 × 1050 and 390 × 844.
+  Not checked on the iPhone.
+
 ## Changes in 0.58.1
 
 - **The cache line sits directly under the title row** (user, 2026-11-06:

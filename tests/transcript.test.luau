@@ -846,7 +846,7 @@ do
 	local subs = Transcript.subagents(pane) or {}
 	check("feed: tools and nested completed subagents seed the memo", tools[1].failed == true and tools[1].full == "a.ts" and subs[1].kind == "nested" and subs[1].state == "done")
 	check("feed: complete payload needs no detail read", not Transcript.feed_needs_detail(value))
-	check("feed: freshness uses writer time and expires at 60 seconds", Transcript.feed(pane, 159) == value and Transcript.feed(pane, 160) == nil)
+	check("feed: freshness uses writer time and expires at 90 seconds", Transcript.feed(pane, 189) == value and Transcript.feed(pane, 190) == nil)
 
 	local running = table.clone(value)
 	running.rev = 2
@@ -1149,6 +1149,26 @@ do
 	Transcript.adopt_feed(pane, second, false)
 	items = (Transcript.stream(pane) :: C.Stream).items
 	check("feed tools: the running call ends the held stream, todo left out", #items == 2 and items[2].id == "c2" and items[2].started == T0 + 3 and items[2].ended == nil and items[2].target == "npm test")
+	-- The call ends before the transcript has it: it stays, ended.
+	local ended = feed(3, T0, {
+		{ id = "c1", name = "bash", target = "ls", started_at = T0 + 1, ended_at = T0 + 2 },
+		{ id = "c2", name = "bash", target = "npm test", started_at = T0 + 3, ended_at = T0 + 9, failed = true },
+	})
+	Transcript.hold(pane, ended)
+	Transcript.adopt_feed(pane, ended, false)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("feed tools: a call that ended before the transcript has it stays, ended", #items == 2 and items[2].id == "c2" and items[2].ended == T0 + 9 and items[2].failed == true)
+	-- The feed is lost for a poll (a late heartbeat, a pid check): the host
+	-- holds, clears the feed and reads again from the start; the feed comes back.
+	Transcript.hold(pane, nil)
+	Transcript.clear_feed(pane)
+	Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "An older turn" } }) }, nil, T0 + 10)
+	check("feed tools: a lost feed keeps the stream", Transcript.stream(pane) ~= nil and #(Transcript.stream(pane) :: C.Stream).items == 1)
+	local back = feed(4, T0, ended.tools)
+	Transcript.hold(pane, back)
+	Transcript.adopt_feed(pane, back, false)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("feed tools: the same turn's feed coming back keeps the stream", #items == 2 and items[1].id == "c1" and items[2].id == "c2")
 	-- A stream of another turn takes no call of this one.
 	local other = feed(3, T0 + 600, { { id = "c9", name = "bash", target = "ls", started_at = T0 + 601 } })
 	Transcript.adopt_feed(pane, other, true)

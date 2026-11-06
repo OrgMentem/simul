@@ -1526,6 +1526,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.8
+
+- **The stream no longer drops to one line every minute** (user,
+  2026-11-07: "i still see the history disappear, replaced by one line at the
+  top, and reappear"). Each minute the host checks that every omp still runs
+  (one `ps`), and it cleared the last answer while the check ran, so for one
+  poll every agent's feed counted as lost; a quiet agent's 60 s heartbeat
+  also met the reader's 60 s age limit. For an omp started before 0.63.0 the
+  lost feed dropped the open card's stream, leaving the header's step line,
+  until a full transcript read ended. Now the last answer holds while the
+  next check runs, a feed is fresh for 90 s (1.5 heartbeats), and a feed that
+  comes back for the same turn keeps the stream it had.
+- **A call that ends before the transcript has it stays in the stream**,
+  ended, instead of leaving the card until the next read.
+
+Watched in a sandbox with a real omp, 150 s per run sampled every 0.2 s,
+with a 70 s call: on 0.64.7 (pre-0.63.0 feed) the stream vanished for 3 s
+after each minute's check with only the step line left; on 0.64.8 it never
+vanished, on the old feed and on the current one. Not checked on the iPhone.
+
 ## Changes in 0.64.7
 
 - **The running call shows even when the transcript lags** (user,
@@ -2391,14 +2411,15 @@ the temporary development worktree. `TERN_RADAR_FEED_DIR` changes the folder
 for an isolated canary; set it for both omp and the sandbox daemon.
 
 The host accepts only schema 1 with matching session identity, valid nested
-fields, an age below 60 s and a pid that passed its liveness check.
-One batched `ps` checks due sessions at most once per 60 s per session.
+fields, an age below 90 s and a pid that passed its liveness check.
+One batched `ps` checks due sessions at most once per 60 s per session; an
+answer holds for 90 s, so it covers the next check while that one runs.
 The small host-owned `feed_pids_v1` memo keeps that cadence through reloads.
 Unknown or dead pids do not qualify. A failed read never empties carried
 facts. A missing, invalid or stale feed returns the pane to transcript
-reading. The 60 s writer heartbeat meets the reader's strict 60 s boundary,
-so scheduling delay can briefly select the fallback. Dead-pid detection
-can lag by the cached check interval; pid reuse remains a limit.
+reading. The 60 s writer heartbeat stays inside the 90 s age, so a late
+timer no longer selects the fallback. Dead-pid detection can lag by up to
+90 s; pid reuse remains a limit.
 
 The feed does not replace BTW history, past sessions, or older-process
 subagent history. A long final message or an omitted detail needs the

@@ -215,9 +215,18 @@ function Feed.identity(value: Value): string
 	return tostring(value.pid) .. ":" .. tostring(value.bound_at) .. ":" .. tostring(value.rev)
 end
 
+-- A feed is fresh for 1.5 heartbeats: the writer's 60 s heartbeat lands late
+-- by a timer's slack and the reader's poll tick, and a boundary at 60 s made a
+-- quiet working agent (one long tool call) lose its feed for a tick each
+-- minute (user, 2026-11-07: "i still see the history disappear").
+Feed.FRESH_S = 90
+-- A pid check's answer holds this long; the next check starts at 60 s, so its
+-- answer lands before the last one expires.
+Feed.LIVE_S = 90
+
 function Feed.fresh(value: any, now: number): boolean
 	return type(value) == "table" and number(value.updated_at)
-		and value.updated_at <= now + 1 and now - value.updated_at < 60
+		and value.updated_at <= now + 1 and now - value.updated_at < Feed.FRESH_S
 end
 
 function Feed.obs(value: Value): any
@@ -320,8 +329,11 @@ function Feed.new(io: IO)
 			if entry.checked == nil or clock - entry.checked >= 60 then continue end
 			count += 1
 			if count > 1024 or #path > 4096 then return false end
+			-- An answer older than this attempt stays in memory only: a restore
+			-- accepts an answer from its own check.
+			local own = entry.alive_at ~= nil and entry.alive_at == entry.checked
 			sessions[path] = { writer = entry.writer, checked = entry.checked,
-				live = entry.live, alive_at = entry.alive_at }
+				live = if own then entry.live else nil, alive_at = if own then entry.alive_at else nil }
 		end
 		local ok = pcall(io.save_liveness, { schema = 1, sessions = sessions })
 		return ok
@@ -367,7 +379,7 @@ function Feed.new(io: IO)
 
 	function reader:alive(path: string, now: number): boolean?
 		local entry = entries[path]
-		if not entry or not entry.active or entry.alive_at == nil or now - entry.alive_at >= 60 then return nil end
+		if not entry or not entry.active or entry.alive_at == nil or now - entry.alive_at >= Feed.LIVE_S then return nil end
 		return entry.live
 	end
 
@@ -391,8 +403,8 @@ function Feed.new(io: IO)
 			local entry = load(path, now)
 			entry.active = true
 			if not restore_ok or not entry.candidate or (entry.checked ~= nil and now - entry.checked < 60) then continue end
+			-- The last answer holds while this check runs (Feed.LIVE_S).
 			entry.checked = now
-			entry.live, entry.alive_at = nil, nil
 			local pid = entry.candidate.pid
 			table.insert(pending, { entry = entry, generation = entry.generation, pid = pid })
 			if not seen[pid] then

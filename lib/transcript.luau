@@ -527,6 +527,11 @@ type Memo = {
 
 local memos: { [number]: Memo } = {}
 
+-- The writer and turn of the last feed adopted for a pane. A lost feed
+-- (`clear_feed`) and a transcript read that starts over both drop `memo.feed`;
+-- `hold` still tells the same turn from a new one when the feed comes back.
+local adopted: { [number]: { pid: number, bound_at: number, started: number? } } = {}
+
 local function fresh(): Memo
 	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true,
 		tools = {}, work = nil, work_kinds = {}, work_calls = {}, say = nil, subs = {} }
@@ -589,6 +594,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	local detail = if preserve_detail or same then old else nil
 	local memo = fresh()
 	local turn = value.turn
+	adopted[pane] = { pid = value.pid, bound_at = value.bound_at, started = turn.started_at }
 	local last = turn.last
 	memo.feed = value
 	memo.working = turn.working
@@ -798,10 +804,10 @@ end
 -- stream in hand stays only for the same omp and the same turn; a second hold
 -- during the read keeps the first one's stream.
 function Transcript.hold(pane: number, value: any?)
+	local last = adopted[pane]
 	local memo = memos[pane]
-	local previous = if memo ~= nil then memo.feed else nil
-	local same = value == nil or (previous ~= nil and previous.pid == value.pid and previous.bound_at == value.bound_at
-		and previous.turn.started_at == value.turn.started_at)
+	local same = value == nil or (last ~= nil and last.pid == value.pid and last.bound_at == value.bound_at
+		and last.started == value.turn.started_at)
 	local hold = held[pane]
 	if hold == nil then
 		local stream = if same and memo ~= nil then memo.stream else nil
@@ -837,19 +843,29 @@ local function overlay(stream: C.Stream, feed: any)
 	-- feed's) takes no call of this one.
 	local turn_started = feed.turn.started_at
 	local same_turn = stream.started == nil or turn_started == nil or math.abs(stream.started - turn_started) <= 5
-	for _, tool in tools do
-		local id = tool.id
-		if type(id) ~= "string" then
-			continue
-		end
-		local item = by_id[id]
+	-- The feed's rows are the turn's last calls, oldest first: the ones after
+	-- the last the stream holds are newer than the stream. Each is added, a
+	-- call that ended too, so it never leaves the card while the transcript
+	-- catches up.
+	local after = 0
+	for i, tool in tools do
+		local item = if type(tool.id) == "string" then by_id[tool.id] else nil
 		if item ~= nil then
 			item.started = tool.started_at or item.started
 			item.ended = tool.ended_at or item.ended
 			if tool.failed == true then item.failed = true end
-		elseif same_turn and feed.turn.working and tool.started_at ~= nil and tool.ended_at == nil
-			and type(tool.name) == "string" and string.lower(tool.name) ~= "todo" and string.lower(tool.name) ~= "ask" then
-			table.insert(stream.items, { k = "call", id = id, name = tool.name, target = tool.target, full = tool.full, started = tool.started_at })
+			after = i
+		end
+	end
+	if not same_turn or not feed.turn.working then
+		return
+	end
+	for i = after + 1, #tools do
+		local tool = tools[i]
+		local name = if type(tool.name) == "string" then string.lower(tool.name) else nil
+		if type(tool.id) == "string" and tool.started_at ~= nil and name ~= nil and name ~= "todo" and name ~= "ask" then
+			table.insert(stream.items, { k = "call", id = tool.id, name = tool.name, target = tool.target, full = tool.full,
+				started = tool.started_at, ended = tool.ended_at, failed = if tool.failed == true then true else nil })
 		end
 	end
 end
@@ -951,6 +967,7 @@ end
 -- Frees what the memory holds for a pane that is gone.
 function Transcript.forget(pane: number)
 	memos[pane] = nil
+	adopted[pane] = nil
 	Transcript.release(pane)
 end
 

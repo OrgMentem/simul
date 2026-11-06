@@ -255,13 +255,17 @@ check("read reuses poll IO", io.reads == 2)
 check("alive query", reader:alive(PATH, NOW) == true)
 reader:poll({ PATH, OTHER }, NOW + 1)
 check("ps cadence below sixty seconds", #io.calls == 1)
-check("heartbeat freshness boundary", not Feed.fresh(sample(), NOW + 60) and Feed.fresh(sample(), NOW + 59.99))
+check("heartbeat freshness boundary", not Feed.fresh(sample(), NOW + 90) and Feed.fresh(sample(), NOW + 89.99))
 check("one-second future timestamp tolerates clock flooring", Feed.fresh(sample(), NOW - 1))
 check("farther future timestamp rejects", not Feed.fresh(sample(), NOW - 1.001))
-check("sixty-second payload not fresh", reader:read(PATH, NOW + 60) == nil)
+check("a payload a heartbeat old is still fresh", reader:read(PATH, NOW + 60) ~= nil)
+check("a payload 1.5 heartbeats old is not fresh", reader:read(PATH, NOW + 90) == nil)
 reader:poll({ PATH, OTHER }, NOW + 60)
 check("ps refresh at sixty seconds", #io.calls == 2)
-check("old alive check expires", reader:alive(PATH, NOW + 60) == nil)
+-- The last answer holds while the new check runs (2026-11-07: clearing it made
+-- every feed drop for a poll each minute).
+check("a check in flight keeps the last answer", reader:alive(PATH, NOW + 60) == true and reader:read(PATH, NOW + 60) ~= nil)
+check("an answer expires after 90 seconds", reader:alive(PATH, NOW + 90) == nil)
 io.callbacks[2]({ status = 0, stdout = "43\n", timed_out = false })
 check("dead pid rejects", reader:alive(PATH, NOW + 60) == false and reader:read(PATH, NOW + 60) == nil)
 
@@ -402,12 +406,12 @@ local context = Feed.context(factValue, NOW)
 check("context maps percent and counts", context.value == 0.05 and context.label == "10000" and context.total == "200K")
 check("the context window is written as omp writes it", Feed.compact(1000000) == "1M" and Feed.compact(1500000) == "1.5M"
 	and Feed.compact(272000) == "272K" and Feed.compact(8192) == "8.2K" and Feed.compact(999) == "999" and Feed.compact(10000000) == "10M")
-check("stale context is absent", Feed.context(factValue, NOW + 60) == nil)
+check("stale context is absent", Feed.context(factValue, NOW + 90) == nil)
 check("reported state wins", Feed.state(factValue, "idle", NOW) == "idle")
 check("unknown state uses feed", Feed.state(factValue, "unknown", NOW) == "working")
 factValue.state = "waiting-for-input"
 check("waiting state maps to radar", Feed.state(factValue, nil, NOW) == "waiting_input")
-check("stale state cannot replace unknown", Feed.state(factValue, "unknown", NOW + 60) == "unknown")
+check("stale state cannot replace unknown", Feed.state(factValue, "unknown", NOW + 90) == "unknown")
 
 local persisted = { loads = 0, writes = 0 }
 local durable, durableIO = rig(persisted)

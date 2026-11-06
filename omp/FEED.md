@@ -57,9 +57,11 @@ as rows in their main session's `subagents`.
    - `session_file` is missing or differs from Tern's exact session file;
    - the `pid` is dead or its liveness is unknown. The host batches due pids
      into one `ps` call, at most once per 60 s per session; failed checks
-     cannot prove liveness. A successful answer expires after 60 s;
-   - `now - updated_at >= 60`, including files older than 120 s. Stale or
-     invalid files select transcript fallback without clearing carried facts.
+     cannot prove liveness. A successful answer holds for 90 s, so it covers
+     the next check while that one runs;
+   - `now - updated_at >= 90` (1.5 heartbeats), including files older than
+     120 s. Stale or invalid files select transcript fallback without clearing
+     carried facts.
    The host stores only pid-check identity and times in `feed_pids_v1`, so
    reloads do not restart the 60 s cadence. A write failure prevents a new
    check from starting. Feed payloads never enter this key.
@@ -67,13 +69,15 @@ as rows in their main session's `subagents`.
    with every write. The pair (`pid`, `bound_at`) names one writer: a new pair
    is a new omp process or an extension reload. Re-run the folds that depend
    on the content only when (`pid`, `bound_at`, `rev`) changed.
-5. **Freshness.** Adoption requires age below 60 s and a known live pid.
+5. **Freshness.** Adoption requires age below 90 s and a known live pid.
    Timestamps at most one second ahead tolerate `os.time()` rounding;
    farther-future timestamps fail validation before changing reader state.
    Use read time for `Link.checked`; `cache.GRACE` covers the 250 ms debounce.
-   The writer's 60 s heartbeat can briefly cross the reader boundary when a
-   timer runs late. The fallback remains correct during that gap. Cached
-   liveness can delay dead-pid rejection by at most its check interval.
+   A 60 s boundary (before 0.64.8) let the heartbeat cross it when a timer ran
+   late, and cleared liveness while each check ran: a quiet working agent lost
+   its feed for a poll every minute, and an omp before 0.63.0 its open card's
+   stream until a transcript read ended. Cached liveness can delay dead-pid
+   rejection by at most 90 s.
 6. **Unlinked panes (O10).** The writer emits its file before the transcript
    exists, but this reader adopts it only after Tern supplies an exact
    `omp_session_file` link. Cwd matching of feed files is not implemented;

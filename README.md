@@ -1485,6 +1485,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.57.5
+
+- **The context rail is a border** (user, 2026-11-06: "still no bar on the
+  phone until i tap in the composer, then a thin line appears near the
+  percentage"). The rail and its fill were 1px tall boxes; the iPhone app drew
+  neither on an open card until a tap moved the line, while the Mac drew both
+  at every window height and offset tried. Each is now a 3px box with a 1px
+  bottom border (`cards.css`, `ar.context` only), the same look on the Mac.
+  Not checked on the iPhone: force-quit the app so it loads the new CSS.
+
 ## Changes in 0.57.4
 
 - **The context line writes its window as omp does** (user, 2026-11-06: "the

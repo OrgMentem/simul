@@ -374,6 +374,29 @@
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-fill {
 	background-color: var(--bad);
 }
+/* The context rail is a 1px border at the bottom of a 3px box, not a 1px tall
+   box: the iPhone app drew no rail and no fill on an open card until a tap in
+   the reply field moved the line (user, 2026-11-06: "still no bar on the
+   phone until i tap in the composer"); the Mac drew both at every height. */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-track {
+	height: 3px;
+	box-sizing: border-box;
+	background: none;
+	border-bottom: 1px solid color-mix(in srgb, var(--t1) 9%, transparent);
+	overflow: visible;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-fill {
+	top: 0;
+	bottom: -1px;
+	height: auto;
+	box-sizing: border-box;
+	background: none;
+	border-bottom: 1px solid color-mix(in srgb, var(--t1) 42%, transparent);
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='bad'] .sf-mt-fill {
+	background: none;
+	border-bottom-color: var(--bad);
+}
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-total,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,

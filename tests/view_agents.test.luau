@@ -285,7 +285,7 @@ do
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
 		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
 		check(label .. " says to answer in its pane", string.find(text_of(card), "answer in its pane", 1, true) ~= nil)
-		check(label .. " has the dismiss icon", Fake.act(Fake.by_key(card, "dismiss")) == "dismiss=102" and Fake.act(Fake.by_key(card, "main")) == "head=102")
+		check(label .. " has the close icon", Fake.act(Fake.by_key(card, "close")) == "sheet-close=102" and Fake.act(Fake.by_key(card, "main")) == "head=102")
 		check(label .. " has no md body", #Fake.all(card, function(n)
 			return n.k == "md"
 		end) == 0)
@@ -680,13 +680,11 @@ do
 		table.insert(keys, kid.p.key or "?")
 	end
 	local order = table.concat(keys, ",")
-	check("a needs card's header: mark, title, pill, age, then the check", string.find(order, "^mark,title,.*reason,age,dismiss$") ~= nil, order)
+	check("a needs card's header: mark, title, pill, then the close x (no age: the cache bar has it)", string.find(order, "^mark,title,.*reason,close$") ~= nil, order)
 	check("the header is an `ar-hd` row and the card has no meta line", Fake.has_class(head, "ar-hd") and Fake.by_key(needs, "meta") == nil)
 	local mark = Fake.by_key(head, "mark")
 	local agent = by_pane(ctx.list, 101)
 	check("the mark is the project's tile in its colour, the project in its tooltip", mark.p.title == "project: " .. agent.project and Fake.has_class(mark, "is-c" .. tostring(Model.color(agent.project))) and #Fake.by_class(mark, "ar-ptile") == 1)
-	local age = Fake.by_key(head, "age")
-	check("the age is small text, the same in its tooltip", age.p.text == "3m" and age.p.title == "3m")
 	local wctx = ctx_of({ lane = "working", cursor = { working = 105 } })
 	local working = card_of(app_of(wctx), by_pane(wctx.list, 105))
 	local whead = Fake.by_key(Fake.by_key(working, "main"), "head")
@@ -712,8 +710,8 @@ do
 	local rules = pill_of(card_of(app_of(ctx), agent)) :: Fake.Node
 	check("a rules card's pill says by rules in its tooltip", string.sub(rules.p.title, -#" · by rules") == " · by rules", rules.p.title)
 	check(
-		"a needs card shows its age after the reason, not the state word again",
-		string.find(text_of(card), "3m", 1, true) ~= nil
+		"a needs card's header shows no age and no state word (its cache bar has the time)",
+		Fake.by_key(card, "age") == nil
 			and string.find(text_of(card), "finished", 1, true) == nil
 			and string.find(text_of(card_of(app_of(ctx), by_pane(ctx.list, 102))), "waiting", 1, true) == nil
 	)
@@ -732,10 +730,10 @@ do
 	local open = ctx_of({ open = 101, cursor = { needs = 101 } })
 	local open_card = card_of(app_of(open), by_pane(open.list, 101))
 	local head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
-	check("a needs card's dismiss icon is the last part of its header, open or not", Fake.act(head.c[#head.c]) == "dismiss=101" and Fake.act(Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 104)), "dismiss")) == "dismiss=104")
-	check("the dismiss icon is a check, not the × that closes, and a needs card has no close", Fake.find(head.c[#head.c], function(n)
-		return n.k == "icon" and n.p.name == "check"
-	end) ~= nil and Fake.by_key(open_card, "close") == nil)
+	check("a needs card's close x is the last part of its header, open or not", Fake.act(head.c[#head.c]) == "sheet-close=101" and Fake.act(Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 104)), "close")) == "sheet-close=104")
+	check("the close icon is the ×, and a needs card has no check (mark as done is in its menu)", Fake.find(head.c[#head.c], function(n)
+		return n.k == "icon" and n.p.name == "x"
+	end) ~= nil and Fake.by_key(open_card, "dismiss") == nil)
 	check("an open needs card's header closes it and its text jumps (their acts)", Fake.act(Fake.by_key(open_card, "main")) == "head=101" and Fake.act(Fake.by_key(open_card, "body")) == "card=101")
 	check("no card offers a jump button", not has_act(open_card, "jump=101"))
 
@@ -1465,7 +1463,7 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "quick", "send" }
+	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-interrupt", "sheet-close", "jump", "unpark", "quick", "send" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then

@@ -114,7 +114,7 @@ RULES = [
      "flex: none;\nheight: 57px;\nmargin-top: 0;\npadding-top: 0;\npadding-bottom: 0;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
-    ("A needs-you card's cache bar stays on: its bottom edge, without its time\n"
+    ("A needs-you card's cache bar stays on: its bottom edge, with its time\n"
      "(user, 2026-11-06: \"can you also show the line in the bottom edge of\n"
      "non-active cards?\").",
      sides(R + " .ar-card.{s}"), "position: relative;", "position: static;", None),
@@ -123,8 +123,6 @@ RULES = [
      "position: static;\nmargin-left: -10px;\nmargin-right: -10px;\nmargin-top: -4px;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-cache:last-child"),
      "margin-bottom: 0;", "margin-bottom: -9px;", None),
-    (None, sides("[data-surface^='plugin.agent-radar.'] .ar-card.{s} .sf-meter[data-role='ar.cache'] .sf-mt-lbl"),
-     "visibility: hidden;", "visibility: visible;", None),
     (None, heads(".ar-card.{k}.{s} .ar-card-title"),
      "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
      "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),

@@ -213,10 +213,6 @@ end
 -- does), on every working card, an open idle card and an exited agent's row;
 -- the close sheet asks first. A parked agent's row ends with bring back (as
 -- `b` does): an arrow into a tab, Tern's `log-in` icon.
-local function dismiss_icon(agent: C.Agent): any
-	return U.ibutton("dismiss", "check", "dismiss (the pane stays open)", "dismiss=" .. agent.pane, "ar-card-x")
-end
-
 local function stop_icon(agent: C.Agent): any
 	return U.ibutton("interrupt", "stop", "stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, "ar-card-x is-stop")
 end
@@ -349,6 +345,11 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local pill = if agent.lane == "needs" or (agent.loop ~= nil and not agent.loop.holds) then reason_pill(agent, said) else nil
 	if pill ~= nil then
 		table.insert(trail, pill)
+	end
+	-- A needs-you card's header has no wait time: its cache bar says how long
+	-- (user, 2026-11-06: "remove the wait time from the header").
+	if agent.lane == "needs" then
+		return { lead = lead, trail = trail }
 	end
 	table.insert(trail, U.el("span", {
 		class = "ar-hd-age",
@@ -1210,7 +1211,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- In the agents view the header row says what the meta line said (Card.head_parts).
 	local parts = Card.head_parts(ctx, agent)
 	local main_kids: { any } = {
-		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), with_git({ dismiss_icon(agent) }, agent, open), parts),
+		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), with_git({ close_icon(agent) }, agent, open), parts),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined(

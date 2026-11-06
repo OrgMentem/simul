@@ -34,6 +34,7 @@ local NOW: number = sample.now
 -- The acts roster.luau's `perform` runs for a click; a menu entry's id must be one.
 local ACTS: { [string]: boolean } = {
 	["sheet-close"] = true,
+	["dismiss"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
 	["copy-path"] = true,
@@ -119,13 +120,13 @@ end
 local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "judge" }, text = "what do you think?" })
 local menu = agent_menu(needs, "agents")
 check(
-	"needs-you card: new agent, copy path, terminal, copy message, close (no jump, reply or dismiss: a click reaches them)",
-	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=/work/ledger terminal=/work/ledger copy-text=7 sheet-close=7",
+	"needs-you card: new agent, copy path, terminal, copy message, mark as done (its x closes it; no jump or reply: a click reaches them)",
+	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=/work/ledger terminal=/work/ledger copy-text=7 dismiss=7",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
-check("the header names the agent; the separator sits only before close", menu[1].header == "agent 7" and tidy(menu) and menu[#menu - 1] == "-")
-check("close the agent is danger (its act opens the Cancel-first sheet)", entry(menu, "sheet-close=7").danger == true)
+check("the header names the agent and the menu is tidy", menu[1].header == "agent 7" and tidy(menu))
+check("mark as done moves the agent to idle (dismiss), not danger", entry(menu, "dismiss=7").label == "mark as done" and entry(menu, "dismiss=7").danger == nil)
 check("no entry shows a letter cap (Tern writes letters in capitals)", (function(): boolean
 	for _, e in menu do
 		if type(e) == "table" and e.keys ~= nil then
@@ -158,7 +159,7 @@ check("a dismissed undrawn agent's menu restarts it", has(agent_menu(agent(17, "
 check("an undrawn agent in the queue has no restart entry (its card's button does it)", not has(agent_menu(agent(18, "needs", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=18"))
 check("an undrawn agent whose omp the window has not found has no restart entry", not has(agent_menu(agent(19, "working", "working", { undrawn = true }), "agents"), "sheet-restart=19"))
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
-check("no folder but a needs-you card: only copy message and close", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 sheet-close=12")
+check("no folder but a needs-you card: only copy message and mark as done", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 dismiss=12")
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
 local hostile = agent(13, "needs", "idle", { title = "rm -rf ~; open this\nsecond line " .. string.rep("x", 100) })
@@ -214,7 +215,7 @@ local function menu_of(node: Fake.Node?): any
 end
 local card = Card.render(ctx_of(nil), needs) :: Fake.Node
 local card_head = Fake.by_key(card, "main")
-check("a card's header carries its agent's menu", has(menu_of(card_head), "sheet-close=7") and has(menu_of(card_head), "sheet-new=/work/ledger"))
+check("a card's header carries its agent's menu", has(menu_of(card_head), "dismiss=7") and has(menu_of(card_head), "sheet-new=/work/ledger"))
 check("the card's own header button keeps its click act", Fake.act(card_head :: Fake.Node) == "head=7")
 local plain = Card.render(ctx_of(nil), agent(12, "idle", "idle", { cwd = "", project = "" })) :: Fake.Node
 check("a card with nothing to offer carries no menu", menu_of(plain) == nil and menu_of(Fake.by_key(plain, "main")) == nil)
@@ -235,7 +236,7 @@ Fake.walk(open_card, function(node: Fake.Node, parents: { Fake.Node })
 	end
 end)
 check("an open card's text fields sit under no menu", fields > 0 and covered == 0, string.format("%d fields, %d menus around them", fields, covered))
-check("the open card's header still carries the menu", has(menu_of(Fake.by_key(open_card, "main")), "sheet-close=7"))
+check("the open card's header still carries the menu", has(menu_of(Fake.by_key(open_card, "main")), "dismiss=7"))
 ui.open = nil
 
 ui.view = "projects"

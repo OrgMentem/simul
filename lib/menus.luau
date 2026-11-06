@@ -120,8 +120,16 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	if agent.text ~= nil and agent.text ~= "" then
 		table.insert(out, item("copy-text=" .. pane, "copy the last message"))
 	end
-	-- The x is on a working card, an open idle card and an exited row.
-	if agent.lane == "needs" or (agent.lane == "fleet" and agent.state == "parked") then
+	-- A needs-you card's x closes it, so marking it done (it moves to idle)
+	-- is here (user, 2026-11-06: "change the tick to a cancel x in the
+	-- header - it will kill the session. if the user wants to mark as done
+	-- (move to idle) they could long press and select from menu").
+	if agent.lane == "needs" then
+		table.insert(out, item("dismiss=" .. pane, "mark as done", "dismiss"))
+	end
+	-- The x is on a working card, an open idle card, a needs-you card and an
+	-- exited row.
+	if agent.lane == "fleet" and agent.state == "parked" then
 		table.insert(out, "-")
 		table.insert(out, item("sheet-close=" .. pane, "close the agent", "sheet-close", { danger = true }))
 	end

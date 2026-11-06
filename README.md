@@ -1485,6 +1485,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.59.0
+
+User, 2026-11-06: "can the closed cards show the time too? and remove the
+wait time from the header. and change the tick to a cancel x in the header -
+it will kill the session. if the user wants to mark as done (move to idle)
+they could long press and select from menu".
+
+- **Closed cards show the cache time** above the end of the fill on their
+  bottom-edge bar, as the open card does.
+- **No wait time in a needs-you card's header**: the cache bar carries the
+  time.
+- **The header's check is now the close x** (`sheet-close`): it opens the
+  close sheet (cancel first), which ends the agent's program.
+- **Mark as done is in the card's menu** (right-click or long press): it
+  dismisses the agent, which moves it to idle. The `x` key still dismisses.
+
+Checked with `bash tests/run.sh` and in a fixture sandbox at 1728 × 1050 and
+390 × 844 (the x opens the close sheet). Not checked on the iPhone.
+
 ## Changes in 0.58.7
 
 - **The cache time follows the end of its fill** (user, 2026-11-06: "the

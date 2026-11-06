@@ -567,7 +567,7 @@
 	padding-bottom: 0;
 	background: none;
 }
-/* A needs-you card's cache bar stays on: its bottom edge, without its time
+/* A needs-you card's cache bar stays on: its bottom edge, with its time
    (user, 2026-11-06: "can you also show the line in the bottom edge of
    non-active cards?"). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
@@ -588,11 +588,6 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 	margin-bottom: 0;
-}
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
-	visibility: hidden;
 }
 .ar-card.is-needs.cs-above .ar-card-title,
 .ar-card.is-needs.cs-below .ar-card-title,
@@ -704,11 +699,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 		margin-bottom: -9px;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
-		visibility: visible;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,
@@ -827,7 +817,7 @@
 		padding-bottom: 0;
 		background: none;
 	}
-	/* A needs-you card's cache bar stays on: its bottom edge, without its time
+	/* A needs-you card's cache bar stays on: its bottom edge, with its time
 	   (user, 2026-11-06: "can you also show the line in the bottom edge of
 	   non-active cards?"). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
@@ -848,11 +838,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 		margin-bottom: 0;
-	}
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-above .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-below .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-	[data-surface^='plugin.agent-radar.'] .ar-card.cs-quiet .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
-		visibility: hidden;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,

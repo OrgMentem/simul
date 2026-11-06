@@ -99,10 +99,9 @@
 /* Tern 0.9.9 draws every plugin button as one of its own chips:
    `button:where(.sf-el)`: inline-flex, centred, 28px high, no wrap, an 8px
    radius, a 1px ring (`inset 0 0 0 1px var(--l2)`) and a press scale. The
-   roster's buttons stay borderless, as Tern drew them before 0.9.9 and as an
-   older Tern (the iPhone app, a version behind the Mac on 2026-11-01) still
-   does (user, 2026-11-01, of the ring drawn on the phone: "I think the
-   additional borders are worse"). A card's header and a lane header are
+   roster's buttons stay borderless on both the Mac and the iPhone, which
+   now draws the chip too (Tern 0.9.12). User, 2026-11-01, of the ring:
+   "I think the additional borders are worse". A card's header and a lane header are
    buttons that their classes lay out, and Tern's centring, height and no-wrap
    would collapse them into one cut line. So this takes the whole chip back
    off, at (0,0,2): above Tern's (0,0,1) and below any class rule, so a

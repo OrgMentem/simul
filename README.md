@@ -1212,9 +1212,7 @@ on the clipboard and say so in the dock (`path copied`, `message copied`,
 `resume command copied`). On a touch screen a **touch and hold** opens the same
 menu, and the hold does not also tap what is under it (Tern 0.9.9; proven in a
 sandbox with Tern's simulated touch, on a card and on a project card's header,
-not on the iPhone). The iPhone app must run Tern 0.9.9 for it: on 2026-11-02 it
-still spoke the older handshake (`client=4 ours=5` in `tern-remote.log`), and
-Tern serves such an app only what both versions know.
+not yet checked on the iPhone). The iPhone now runs Tern 0.9.12.
 
 ## The prompt cache
 
@@ -1393,8 +1391,8 @@ On Tern 0.9.9 or later, use 0.18.6 or later. Tern 0.9.9 draws every plugin
 button as one of its own chips (centred, 28px high, no wrap, with a ring and
 rounded corners), and an older version's card headers and lane headers then
 collapse into one centred line. `base.css` takes that look back off, so the
-roster's buttons stay borderless, as an older Tern (the iPhone app, when it
-is a version behind the Mac) draws them too.
+roster's buttons stay borderless on both the Mac and the iPhone. The iPhone
+now runs Tern 0.9.12 and draws the chip too.
 
 1. Add the plugin. Either link this folder, so edits here load on the next
    reload:
@@ -2800,10 +2798,9 @@ the finger sent nothing and jumped. In those sandboxes Tern did not always
 call the block's `resize` hook when the window was resized (a window behind
 others); when it did, the open card came back to its place after the
 keyboard (390 × 464), on its side (874 × 402) and at Mac sizes, and leaving
-the reply field (esc, or a tap on its card) places the card too. Not tested
-on the iPhone; on 2026-11-03 the iPhone app still spoke an older handshake
-than the Mac (`client=4 ours=6` in `tern-remote.log`), so the CSS uses plain
-lengths. Before 0.31.0 an open card had only a cap, so a short card sat at
+the reply field (esc, or a tap on its card) places the card too. Not yet checked
+on the iPhone. The CSS uses plain lengths. Before 0.31.0 an open card had only
+a cap, so a short card sat at
 the top with whole cards under it and a card near the end of the lane
 could not reach its place; a quick tap on the next header counted as the
 second tap of a double tap and jumped; and each tap sent two reveals (the

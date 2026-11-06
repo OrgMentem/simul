@@ -442,8 +442,7 @@
 }
 
 /* ------------------------------------------------ phone (max-width 520px) */
-/* Starting an agent needs typed text: the start card is hidden and the fleet
-   lane says `start agents on the Mac`. */
+/* The phone keeps the start-agent editor and inline form below either view. */
 
 @media (max-width: 520px) {
 	/* No padding under the lanes: the lane runs to the bottom of the roster

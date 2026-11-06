@@ -65,8 +65,8 @@ RULES = [
     (None, ".ar-lane.is-idle .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
-     "whatever it holds (plain lengths: the iPhone app runs an older Tern than\n"
-     "the Mac). The lane's first card starts at the lane's top edge and takes\n"
+     "whatever it holds (plain lengths). The lane's first card starts at the\n"
+     "lane's top edge and takes\n"
      "that room; the last keeps the room below it empty, so a tap past the end\n"
      "lands on the lane, not on its answer area. A parked or exited row has no\n"
      "open form.",

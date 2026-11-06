@@ -1462,8 +1462,8 @@ Fixes from a review of 0.55.1:
   could be acted on again. The poll now reads it with no safe point before it
   sets it.
 - **`lib/slice.luau` is loaded once** (`Cross.Slice`). A `require` resolves
-  its path on every call: 200 calls took 14.6 ms in a Tern 0.9.12 sandbox,
-  about four times that in App Nap. 0.55.1 asked for it at every safe point,
+  its path on every call: 200 calls took 14.6 ms in an awake Tern 0.9.12
+  sandbox. 0.55.1 asked for it at every safe point,
   once per agent too. On 2026-11-06 several hook trips (`500 ms, native calls
   included`) stopped inside that `require` in `drive` and `safe_poll`.
 

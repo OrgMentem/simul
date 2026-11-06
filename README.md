@@ -897,25 +897,35 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Codex) still gets Ctrl-C. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
-  - *new agent* (0.62.0): the **start an agent…** field and `n` in agents
-    open **1 where**. Both steps fill the block and hide its header and roster.
-    Compact project cards show recent activity first, with each project's
-    mark, agent lamps, needs-you count and age. The phone shows two columns.
+  - *new agent* (0.62.0, redrawn in 0.64.0): the **start an agent…** field and
+    `n` in agents open **1 where**. Both steps fill the block and hide its
+    header and roster. The form is one column (860 px at most) whose head,
+    content and field sit together on the field at the foot; the slack is
+    above them, and the content scrolls once taller than the room.
+    Project cards show recent activity first, three across (two at 640 px or
+    less), each with the project's mark, name and age, its agent lamps, agent
+    count and needs-you count, and what it was last about: the title of the
+    agent whose state changed last, else of the newest past session. The phone
+    keeps the lamps and the needs-you count.
     Type to filter project names or paths; `↑↓←→` choose adjacent cards and
     `⏎` continues. CSS chooses columns per client, so all arrows move one card.
     A filter starting with `/` or `~` that matches no project offers
     **start in &lt;path&gt;**, so a new folder needs no separate directory field.
     `esc` clears a nonempty filter, then closes.
-    **2 what** shows the directory, counts, up to five running agents and three
-    past sessions above the options and message. Open an agent instead, or
-    resume a past session, to close the form. Details scroll and give way on
-    short screens; the options and composer stay visible.
+    **2 what** shows the project chip, its directory and needs-you count, then
+    up to five running agents and three past sessions (side by side where
+    there is room), above the composer. Open an agent instead, or resume a
+    past session, to close the form. On short screens the details go; the
+    composer stays.
     The back chip returns to step 1. On an empty message, a fresh `⌫` also
     returns; repeats within 400 ms never do. Timing uses `tern.now()`,
     Tern's monotonic wall clock in milliseconds.
     The project plus, repo plus, `n` in projects and a card's **new agent in
     this project** skip step 1. The message follows the Return key setting
-    and supports pasted images. The round arrow starts when the form is ready.
+    and supports pasted images.
+    The composer is one box: the message, then its own bar with the start
+    options at the left and the round start arrow at the right (user,
+    2026-11-07: "the send button must be in the composer box, no new line").
     **Worktree** toggles an omp-managed linked worktree through a config overlay
     containing `worktree.onStart: create`; omp chooses its base directory.
     **Model** cycles `default`, then configured `slow`, `plan`, and `smol` roles
@@ -925,9 +935,16 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Default sends no model flag. A chosen role sends its model ID without the
     thinking suffix; auto preserves that suffix as `--thinking`, while an
     explicit thinking choice wins. Model roles refresh on the Mac only.
-    Tap each option to change it, or use `⌃⌥w`, `⌃⌥m` (`⌃⌥M` for previous), and
-    `⌃⌥t`. Control keeps macOS from turning these chords into typed characters.
-    `Tab` stays reserved in both steps. `esc` or × closes step 2.
+    Tap each option to change it, or use omp's own chords (user, 2026-11-07:
+    "the shortcuts should be same as omp for role/effort"): the window reads
+    omp's `~/.omp/agent/keybindings.yml` (or `.json`) with the model roles and
+    takes `app.model.cycleForward`, `app.model.cycleBackward` and
+    `app.thinking.cycle` from it, over omp's defaults `⌃p`, `⌃P` and `⇧⇥`. The
+    dock shows the chord the file sets. Tern hands Option and a letter to a
+    plugin as the letter's Option character (`π`) without the Option flag, so
+    an `alt+<letter>` chord also matches that character (US layout).
+    `⌃⌥w` toggles the worktree (omp has no chord for it).
+    `Tab` alone stays reserved in both steps. `esc` or × closes step 2.
     The editor keeps `main.app.new.body.prompt.editor` in all three states:
     launcher, filter and message. Project cards, options and the back chip
     carry invisible fields so a tap keeps the phone keyboard open.
@@ -1198,9 +1215,9 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | new agent, what | `⏎` when Return sends; `⌘⏎` otherwise | start the agent |
 | new agent, what | `⇧⏎` when Return sends; `⏎` otherwise | new line |
 | new agent, what, empty message | fresh `⌫` | back; repeats within 400 ms stay in the message |
+| new agent, what | `⌃p` / `⌃P` (omp's model chords; your omp keybindings file wins) | next / previous configured model role |
+| new agent, what | `⇧⇥` (omp's thinking chord; your omp keybindings file wins) | cycle thinking: auto, off, low, medium, high, xhigh, max |
 | new agent, what | `⌃⌥w` | toggle the omp-managed worktree |
-| new agent, what | `⌃⌥m` / `⌃⌥M` | next / previous configured model role |
-| new agent, what | `⌃⌥t` | cycle thinking: auto, off, low, medium, high, xhigh, max |
 | new agent, what | `esc` | cancel |
 | session explorer | `j` `k` | session (also ↑ ↓) |
 | session explorer | `⏎` | resume it |
@@ -1505,6 +1522,37 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.64.0
+
+- **The new-agent form, redrawn** (user, 2026-11-07: "it doesnt look great
+  yet"). One column (860 px at most) whose head, content and field sit
+  together on the field at the foot, so the form rises out of the launcher.
+  **Where**: denser project cards, three across, each with what the project
+  was last about. **What**: the project's agents and past sessions side by
+  side, then the composer.
+- **The start arrow is in the composer** ("the send button must be in the
+  composer box, no new line"): the message, then the box's own bar with the
+  worktree, model and thinking pills and the round arrow.
+- **omp's own keys for model and thinking** ("the shortcuts should be same as
+  omp for role/effort"): the form reads omp's keybindings file and cycles the
+  model role with `app.model.cycleForward` / `cycleBackward` and the thinking
+  level with `app.thinking.cycle` (omp's defaults `⌃p`, `⌃P`, `⇧⇥`). Option
+  chords work as macOS types them (`⌥p` arrives as `π`). The worktree is `⌃⌥w`.
+- **A worktree agent's card keeps the main checkout** (0.62.0 put such agents
+  on their repo's card, but a project whose agents all ran in worktrees took
+  a worktree folder as its directory, so its plus started there): an agent
+  now carries its folder's place in the main checkout (`home`, from the
+  worktree's `gitdir:`), and the card's directory counts that.
+
+Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
+874 × 402, and in Tern's phone shell at 390 × 844 and 390 × 464: launcher,
+card, option and back-chip taps kept `softkeys.typing` true, the plus opened
+the composer with the keyboard up, × dropped it. Real key presses on the
+sandbox window: `⌃p` chose slow, `⌥p` twice went back through default to
+smol (the fixture binds omp's backward chord to `alt+p`, as the user's file
+does), `⇧⇥` chose thinking off, and no `π` reached the message. Not checked on
+the iPhone.
 
 ## Changes in 0.63.0
 

@@ -579,6 +579,9 @@ do
 		agent(8, "fleet", "exited", NOW, { project = "d", cwd = "/d" }),
 		agent(9, "idle", "idle", NOW, { project = "d", cwd = "/d", omp = { outdated = true } }),
 		agent(10, "idle", "idle", NOW, { project = "d", cwd = "/d" }),
+		-- Agents in linked worktrees (omp's `worktree.onStart`) only: the card keeps the main checkout.
+		agent(11, "working", "working", NOW, { project = "e", cwd = "/wt/wt-1", home = "/e" }),
+		agent(12, "idle", "idle", NOW, { project = "e", cwd = "/wt/wt-2", home = "/e" }),
 	})
 	local by: { [string]: Model.Project } = {}
 	for _, p in Model.projects(list, NOW) do
@@ -587,6 +590,7 @@ do
 	check("projects: the most common directory wins", by["a"].cwd == "/y")
 	check("projects: a tie takes the first directory seen", by["b"].cwd == "/p")
 	check("projects: agents without a directory leave none", by["c"].cwd == nil)
+	check("projects: worktree agents count as their main checkout", by["e"].cwd == "/e", tostring(by["e"].cwd))
 	check("projects: an agent counts once for care", by["d"].care == 3 and by["d"].outdated == 2 and by["d"].parked == 1, string.format("%d %d %d", by["d"].care, by["d"].outdated, by["d"].parked))
 end
 

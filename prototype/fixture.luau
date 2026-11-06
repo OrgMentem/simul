@@ -36,6 +36,9 @@ fixture.model_roles = {
 	plan = "openai/gpt-6-astra:high",
 	smol = "openai-codex/gpt-6.1-terra:auto",
 }
+-- A keybindings file like the user's (2026-11-07): omp's backward model chord
+-- moved to Option-P; the rest stay omp's defaults.
+fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"
 
 local function project_dir(project: string): string
 	local root = tern.getenv("AGENT_RADAR_FIXTURE_ROOT")

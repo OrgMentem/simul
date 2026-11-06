@@ -146,6 +146,7 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?): C.Shee
 		filter = { text = "", cursor = 0 }, form = { cwd = cwd or "", prompt = { text = "", cursor = 0 } },
 		options = { worktree = false, model = "default", thinking = "auto" },
 		model_roles = ctx.model_roles or {},
+		omp_keys = ctx.omp_keys,
 	}
 	NewAgent.back(sheet, ctx)
 	if direct == true and cwd ~= nil and cwd ~= "" then NewAgent.select(sheet, ctx, cwd) end

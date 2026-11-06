@@ -401,6 +401,7 @@ function WModel.build(input: Input): C.List
 			title = d.title,
 			project = d.project_cut,
 			cwd = agent.cwd,
+			home = agent.home,
 			session = agent.session,
 			model = agent.model,
 			text = d.text,

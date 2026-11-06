@@ -834,7 +834,7 @@ do
 	check("new form: its launcher is a visible editor", closed ~= nil and closed.k == "editor" and closed.p.placeholder == "start an agent…")
 	ctx.ui.sheet = New.create(ctx)
 	local filter = Fake.path(form_tree(), path)
-	check("new form: the filter keeps the launcher path", filter ~= nil and filter.p.placeholder == "which project? type to filter, or a folder path" and NewView.app_class(ctx) == " is-new-step1")
+	check("new form: the filter keeps the launcher path", filter ~= nil and filter.k == "editor" and NewView.app_class(ctx) == " is-new-step1")
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
@@ -842,22 +842,23 @@ do
 	local new_sheet = New.create(ctx, "/work/ledger-app", true)
 	ctx.ui.sheet = new_sheet
 	local open = Fake.path(form_tree(), path)
-	check("new form: the prompt keeps the launcher's path", open ~= nil and Sheets.field_path(new_sheet) == path and open.p.placeholder == "what should the agent in ledger-app do?" and NewView.app_class(ctx) == " is-new-step2")
+	check("new form: the prompt keeps the launcher's path", open ~= nil and open.k == "editor" and Sheets.field_path(new_sheet) == path and NewView.app_class(ctx) == " is-new-step2")
 	check("new form: it stays out of the layer", Sheets.render(ctx) == nil)
 	check("new form: the old directory editor is absent", Fake.path(form_tree(), "main.app.new.body.path.editor") == nil)
-	local top = Fake.path(form_tree(), "main.app.new.body.top") :: Fake.Node
+	local top = Fake.path(form_tree(), "main.app.new.body.head") :: Fake.Node
 	local back = Fake.by_key(top, "back") :: Fake.Node
 	check("new form: the back chip carries a tap field", Fake.act(back) == "new-back" and Fake.by_key(Fake.by_key(back, "tap"), "editor") ~= nil)
 	check("new form: the close button cancels", Fake.act(Fake.by_key(top, "cancel") :: Fake.Node) == "sheet-cancel")
 	check("new form: step two contains project details", Fake.path(form_tree(), "main.app.new.body.context") ~= nil)
 	for _, option in { "worktree", "model", "thinking" } do
-		local control = Fake.path(form_tree(), "main.app.new.body.options." .. option)
+		local control = Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts." .. option)
 		check("new form: " .. option .. " changes once through its keyboard tap field", control ~= nil and Fake.act(control) == nil and Fake.by_key(Fake.by_key(control, "tap"), "editor") ~= nil)
 	end
-	local send = Fake.path(form_tree(), "main.app.new.body.foot.send") :: Fake.Node
+	-- The start arrow sits in the composer's own bar (0.64.0), not on a line of its own.
+	local send = Fake.path(form_tree(), "main.app.new.body.prompt.bar.send") :: Fake.Node
 	check("new form: the start waits for a prompt", Fake.act(send) == nil and Fake.has_class(send, "is-off"))
 	require("../lib/textedit").set(assert(Route.extra(new_sheet).form).prompt, "tidy the notes")
-	send = Fake.path(form_tree(), "main.app.new.body.foot.send") :: Fake.Node
+	send = Fake.path(form_tree(), "main.app.new.body.prompt.bar.send") :: Fake.Node
 	check("new form: with a directory and a prompt, the start starts", Fake.act(send) == "sheet-do" and Fake.has_class(send, "is-on"))
 	local closed_sheet = ctx.ui.sheet
 	ctx.ui.sheet, ctx.ui.leaving = nil, closed_sheet

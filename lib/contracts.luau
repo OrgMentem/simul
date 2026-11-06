@@ -467,6 +467,7 @@ export type Agent = {
 	title: string, -- the omp session title as omp names it (icon and tag included)
 	project: string, -- "" when unknown
 	cwd: string,
+	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
 	session: number?,
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
@@ -1069,6 +1070,7 @@ export type ViewCtx = {
 	detail: Detail?,
 	logos: { [string]: string }?,
 	model_roles: { [string]: string }?, -- omp roles, snapshotted when the new-agent form opens
+	omp_keys: any?, -- omp's model and thinking chords (lib/omp_keys.luau), read with the roles
 	past: { [string]: { PastSession } }?,
 	summaries: { [string]: PastSummary | false }?,
 	images: { [string]: { blob: string, size: string?, fresh: boolean? } }?, -- fresh: pasted a moment ago (its tile scales in)

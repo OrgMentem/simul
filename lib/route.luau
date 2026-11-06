@@ -14,6 +14,7 @@ local Images = require("./images")
 local Keys = require("./keys")
 local Model = require("./model")
 local ReturnKey = require("./return_key")
+local OmpKeys = require("./omp_keys")
 local New = require("./new_agent")
 
 local Route = {}
@@ -51,6 +52,7 @@ export type Extra = {
 	filter: any?,
 	options: { worktree: boolean, model: string, thinking: string }?,
 	model_roles: { [string]: string }?,
+	omp_keys: any?, -- omp's chords (lib/omp_keys.luau), snapshotted when the form opens
 	backspace_at: number?,
 	identity: C.Identity?,
 	title: string?,
@@ -80,6 +82,7 @@ export type State = {
 	new_step: number?,
 	new_filter: boolean?, -- the project filter contains text
 	new_prompt: boolean?, -- the message contains text
+	omp_keys: OmpKeys.Bindings?, -- the open form's omp chords for model and thinking
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
 	card: boolean, -- an agent is selected
 	open: boolean, -- a card is open
@@ -306,6 +309,7 @@ function Route.state(ctx: C.ViewCtx): State
 		new_step = if extra ~= nil then extra.step or 1 else nil,
 		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
 		new_prompt = extra ~= nil and extra.form ~= nil and extra.form.prompt.text ~= "",
+		omp_keys = if extra ~= nil then OmpKeys.read(extra.omp_keys) else nil,
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
 		card = agent ~= nil,
 		open = open ~= nil,
@@ -400,8 +404,19 @@ function Route.holds(state: State, when: string?): boolean
 	return kind == state.sheet
 end
 
--- Resolve only the key rows that depend on the Return setting.
-function Route.binding(row: Keys.Key, sends: boolean): Keys.Key
+-- Resolve the key rows that depend on the Return setting, and the rows of omp's
+-- own chords (`omp`, lib/omp_keys.luau) from the open form's snapshot.
+function Route.binding(row: Keys.Key, sends: boolean, omp: OmpKeys.Bindings?): Keys.Key
+	if row.omp ~= nil and omp ~= nil then
+		-- The first of omp's chords for the action, as omp's own file sets it.
+		local chord = ((omp :: any)[row.omp] or {})[1]
+		if type(chord) == "string" then
+			local resolved = table.clone(row)
+			local caps, upper = OmpKeys.caps(chord)
+			resolved.keys, resolved.upper = caps, upper or nil
+			return resolved
+		end
+	end
 	if sends or row.newline_keys == nil then return row end
 	local resolved = table.clone(row)
 	resolved.keys = row.newline_keys
@@ -438,7 +453,7 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 				or (scope == "editor" and row.act == "send" and state.can_send)
 		end
 		if include and Route.holds(state, row.when) then
-			table.insert(out, Route.binding(row, state.return_sends ~= false))
+			table.insert(out, Route.binding(row, state.return_sends ~= false, state.omp_keys))
 		end
 	end
 	return out
@@ -531,7 +546,7 @@ function Route.sheet_key(state: State, key: any): Command?
 	local k = char(key)
 	local is_plain = plain(key)
 	if kind == "new" then
-		if name == "tab" then return none() end
+		if name == "tab" and not (state.new_step == 2 and state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.thinking, key)) then return none() end
 		if is_escape(key) then
 			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
 		end
@@ -541,12 +556,16 @@ function Route.sheet_key(state: State, key: any): Command?
 			elseif name == "enter" and not key.shift and not key.alt and not key.ctrl then
 				return { act = "new-next" }
 			end
-		elseif key.alt == true and key.ctrl == true and not key.meta then
-			-- Control prevents macOS text input from discarding the Option flag.
-			local option = if name == "w" then "worktree" elseif name == "m" then "model" elseif name == "t" then "thinking" else nil
-			if option ~= nil then
-				return { act = "new-option", value = option, n = if key.shift then -1 else 1 }
-			end
+		elseif state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.model_next, key) then
+			-- omp's own chords (lib/omp_keys.luau), before the editor sees the key.
+			return { act = "new-option", value = "model", n = 1 }
+		elseif state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.model_prev, key) then
+			return { act = "new-option", value = "model", n = -1 }
+		elseif state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.thinking, key) then
+			return { act = "new-option", value = "thinking", n = 1 }
+		elseif key.alt == true and key.ctrl == true and not key.meta and name == "w" then
+			-- omp has no worktree chord; Control keeps macOS from typing the Option character.
+			return { act = "new-option", value = "worktree", n = 1 }
 		elseif is_plain and name == "backspace" then
 			return { act = "new-backspace", key = key }
 		elseif ReturnKey.submit(key, state.return_sends ~= false) then

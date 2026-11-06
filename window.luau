@@ -207,8 +207,9 @@ local back: { pane: number, session: number? }? = stored_history.back
 local recent: { number } = stored_history.recent
 -- The history as last stored, encoded; written again only when it changed.
 local history_sent = tern.json.encode({ recent = recent, back = back or tern.json.null })
--- Project name per working directory.
-local projects: { [string]: string } = {}
+-- Project name per working directory, and the directory's place in the main
+-- checkout when it is a linked worktree (radar.repo).
+local projects: { [string]: { name: string, home: string? } } = {}
 -- omp's context and composer per pane and when `tern.now()` they were read;
 -- each is nil for a pane that reports none, which is asked again like any other.
 -- `drawn` is whether the pane had a surface at that read (nil when the read
@@ -320,15 +321,17 @@ local function local_panes(cx: WindowCx): { [number]: boolean }?
 end
 
 -- `.git` checks read this machine only, so a remote agent's project is the
--- name of its directory.
-local function project_of(cwd: string, is_local: boolean): string
+-- name of its directory. The second result: `cwd` in the main checkout when
+-- `cwd` is in a linked worktree (an omp `worktree.onStart` start), else nil.
+local function project_of(cwd: string, is_local: boolean): (string, string?)
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
-		known = radar.project(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
+		local name, home = radar.repo(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
+		known = { name = name, home = home }
 		projects[key] = known
 	end
-	return known
+	return known.name, known.home
 end
 
 -- The persisted entry times, shared by every window through `tern.kv`.
@@ -475,21 +478,35 @@ local Cross: {
 	model_roles_at: number?,
 	overlay_ready: boolean?,
 	refresh_model_roles: (now: number) -> (),
+	read_omp_keys: (text: string?) -> (),
 	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0 } :: any
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
 
+-- omp's keybindings file (`~/.omp/agent/keybindings.yml`, else `.json`),
+-- parsed over omp's defaults into kv `omp_keys`, so the new-agent form cycles
+-- the model and thinking with omp's own chords (lib/omp_keys.luau). A field
+-- of Cross, not a top-level local (this file sits at Luau's local limit).
+function Cross.read_omp_keys(text: string?)
+	local stored, why = pcall(tern.kv.set, "omp_keys", require("./lib/omp_keys").parse(text))
+	if not stored then
+		tern.log.warn("agent-radar: cannot cache omp keybindings", tostring(why))
+	end
+end
+
 -- The host's versions scan already discovers omp (configured override,
 -- Tern-managed binary, then the usual paths). Wait for that result rather
 -- than spawn a second discovery process or trust the app's PATH.
 -- Claim the five-minute slot in kv before spawning, so reloads and other
 -- windows share the limit. A failed read keeps the last good role record.
+-- The keybindings file is read in the same slot.
 function Cross.refresh_model_roles(now: number)
 	if fixture.enabled then
 		if Cross.model_roles_at == nil then
 			tern.kv.set("model_roles", fixture.model_roles)
+			Cross.read_omp_keys(fixture.omp_keybindings)
 			Cross.model_roles_at = now
 		end
 		return
@@ -514,6 +531,16 @@ function Cross.refresh_model_roles(now: number)
 		tern.log.warn("agent-radar: cannot cache model role check", tostring(claim_error))
 		return
 	end
+	local dir = (tern.getenv("HOME") or "") .. "/.omp/agent/keybindings"
+	local text: string? = nil
+	for _, ext in { ".yml", ".json" } do
+		local ok, body = pcall(tern.fs.read, dir .. ext, 65536)
+		if ok and type(body) == "string" then
+			text = body
+			break
+		end
+	end
+	Cross.read_omp_keys(text)
 	local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
 		if result.status ~= 0 then
 			tern.log.warn("agent-radar: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
@@ -1085,7 +1112,7 @@ local function make_agent(
 ): Agent
 	local extra = item :: any
 	local cwd = str(item.cwd) or ""
-	local project = project_of(cwd, locals == nil or locals[item.pane] == true)
+	local project, home = project_of(cwd, locals == nil or locals[item.pane] == true)
 	local title = str(extra.title)
 	if title == nil then
 		local info = cx.session:pane(item.pane)
@@ -1097,6 +1124,7 @@ local function make_agent(
 		name = radar.name(title, str(item.command) or str(extra.program), project, item.pane),
 		project = project,
 		cwd = cwd,
+		home = home,
 		model = str(item.model),
 		program = radar.program(str(item.command) or str((item :: any).program)),
 		session = if type(extra.session) == "number" then extra.session else nil,
@@ -1139,7 +1167,7 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 			ids[pane] = true
 			if not listed[pane] then
 				local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
-				local project = project_of(cwd, true)
+				local project, home = project_of(cwd, true)
 				local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
 				table.insert(out, {
 					pane = pane,
@@ -1147,6 +1175,7 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 					name = radar.name(title, "omp", project, pane),
 					project = project,
 					cwd = cwd,
+					home = home,
 					program = "omp",
 					since = now,
 					focused = false,
@@ -1187,7 +1216,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			and entry.file ~= ""
 		then
 			local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
-			local project = project_of(cwd, true)
+			local project = (project_of(cwd, true))
 			local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
 			table.insert(out, {
 				pane = pane,
@@ -1513,7 +1542,7 @@ end
 local PLACE_IO: Places.Io = {
 	home = tern.getenv("HOME"),
 	project = function(cwd: string): string
-		return project_of(cwd, true)
+		return (project_of(cwd, true))
 	end,
 	folder = function(dir: string): boolean
 		local ok, yes = pcall(tern.fs.exists, dir .. "/.")

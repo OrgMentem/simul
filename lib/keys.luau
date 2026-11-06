@@ -38,6 +38,9 @@ export type Key = {
 	when: string?,
 	upper: boolean?,
 	newline_keys: { string }?,
+	-- An omp action whose chord the form takes from omp's keybindings
+	-- (lib/omp_keys.luau): `keys` is omp's default, shown until kv has the file's.
+	omp: string?,
 }
 
 local KEYS: { Key } = {
@@ -123,11 +126,11 @@ local KEYS: { Key } = {
 	{ scope = "new agent sheet", keys = { "⏎" }, label = "next", act = "new-next", when = "sheet:new1" },
 	{ scope = "new agent sheet", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "start the agent", act = "sheet-confirm", when = "sheet:new2" },
 	{ scope = "new agent sheet", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "new line", when = "sheet:new2" },
-	{ scope = "new agent sheet", keys = { "⌫" }, label = "fresh press: back", act = "new-back", when = "sheet:new2-empty" },
+	{ scope = "new agent sheet", keys = { "⌫" }, label = "back", act = "new-back", when = "sheet:new2-empty" },
+	{ scope = "new agent sheet", keys = { "⌃", "p" }, label = "next model", act = "new-option=model", when = "sheet:new2", omp = "model_next" },
+	{ scope = "new agent sheet", keys = { "⌃", "P" }, label = "previous model", act = "new-model-prev", when = "sheet:new2", upper = true, omp = "model_prev" },
+	{ scope = "new agent sheet", keys = { "⇧", "⇥" }, label = "thinking", act = "new-option=thinking", when = "sheet:new2", omp = "thinking" },
 	{ scope = "new agent sheet", keys = { "⌃", "⌥", "w" }, label = "worktree", act = "new-option=worktree", when = "sheet:new2" },
-	{ scope = "new agent sheet", keys = { "⌃", "⌥", "m" }, label = "next model", act = "new-option=model", when = "sheet:new2" },
-	{ scope = "new agent sheet", keys = { "⌃", "⌥", "M" }, label = "previous model", act = "new-model-prev", when = "sheet:new2", upper = true },
-	{ scope = "new agent sheet", keys = { "⌃", "⌥", "t" }, label = "thinking", act = "new-option=thinking", when = "sheet:new2" },
 	{ scope = "new agent sheet", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:new" },
 	{ scope = "session explorer", keys = { "j", "k" }, label = "session (also ↑ ↓)", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "⏎" }, label = "resume it", act = "sheet-change", when = "sheet:sessions" },

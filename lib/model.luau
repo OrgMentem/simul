@@ -266,6 +266,7 @@ local function read_agent(v: any): C.Agent?
 		since = since,
 		title = title,
 		project = project,
+		home = str(t.home),
 		cwd = cwd,
 		session = num(t.session),
 		model = str(t.model),
@@ -788,16 +789,19 @@ function Model.color(project: string): number
 	return PALETTE[hash % #PALETTE + 1]
 end
 
--- The directory most of a project's agents run in; the first one met wins a tie.
+-- The directory most of a project's agents run in; the first one met wins a
+-- tie. An agent in a linked worktree counts as its place in the main checkout
+-- (`home`), so the card's plus and past sessions stay there (0.64.0).
 local function common_cwd(agents: { C.Agent }): string?
 	local counts: { [string]: number } = {}
 	local best: string? = nil
 	for _, agent in agents do
-		if agent.cwd ~= "" then
-			local n = (counts[agent.cwd] or 0) + 1
-			counts[agent.cwd] = n
+		local cwd = agent.home or agent.cwd
+		if cwd ~= "" then
+			local n = (counts[cwd] or 0) + 1
+			counts[cwd] = n
 			if best == nil or n > counts[best] then
-				best = agent.cwd
+				best = cwd
 			end
 		end
 	end

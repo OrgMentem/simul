@@ -427,7 +427,7 @@ do
 	local new = NewAgent.create(make(), "/work/ledger-app", true)
 	local form = make({ sheet = new })
 	check("⌘⏎ starts the new agent", act_of(route(form, { name = "enter", meta = true })) == "sheet-confirm")
-	check("⇥ and ⇧⇥ do nothing", act_of(route(form, { name = "tab" })) == "none" and act_of(route(form, { name = "tab", shift = true })) == "none")
+	check("⇥ does nothing; ⇧⇥ is omp's thinking cycle", act_of(route(form, { name = "tab" })) == "none" and act_of(route(form, { name = "tab", shift = true })) == "new-option" and route(form, { name = "tab", shift = true }).value == "thinking")
 	check("a prompt takes typing", act_of(route(form, { name = "q", text = "q" })) == "field-key")
 end
 
@@ -524,11 +524,19 @@ do
 	check("newline shift Return stays in message", act_of(route(ctx, { name = "enter", shift = true })) == "field-key")
 	check("paste reaches the message", act_of(route(ctx, { name = "paste", text = "hello" })) == "field-key")
 	check("step-two dock includes start, not next", Route.holds(Route.state(ctx), "sheet:new2") and not Route.holds(Route.state(ctx), "sheet:new1"))
-	for _, entry in { { "w", "∑", "worktree" }, { "m", "µ", "model" }, { "t", "†", "thinking" } } do
-		local command = route(ctx, { name = entry[1], text = entry[2], alt = true, ctrl = true })
-		check("Control-Option-" .. entry[1] .. " changes option without inserting text", command.act == "new-option" and command.value == entry[3])
-	end
-	check("shift Control-Option-M selects previous model", route(ctx, { name = "m", text = "Â", alt = true, ctrl = true, shift = true }).n == -1)
+	-- omp's own chords (lib/omp_keys.luau): its defaults, then the form's snapshot of the file.
+	check("⌃P is omp's next model", route(ctx, { name = "p", ctrl = true }).value == "model" and route(ctx, { name = "p", ctrl = true }).n == 1)
+	check("⇧⌃P is omp's previous model", route(ctx, { name = "p", ctrl = true, shift = true }).n == -1)
+	check("⇧⇥ is omp's thinking cycle", route(ctx, { name = "tab", shift = true }).value == "thinking")
+	check("Control-Option-W toggles the worktree without inserting text", route(ctx, { name = "w", text = "∑", alt = true, ctrl = true }).value == "worktree")
+	extra.omp_keys = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "shift+tab" } }
+	check("a remapped previous model: ⌥P, as macOS types it", route(ctx, { name = "π", text = "π" }).n == -1)
+	check("the dock shows the file's chord", (function()
+		for _, row in Route.rows(Route.state(ctx)) do
+			if row.act == "new-model-prev" then return row.keys[1] == "⌥" and row.keys[2] == "p" end
+		end
+		return false
+	end)())
 	check("step two Tab stays reserved", act_of(route(ctx, { name = "tab" })) == "none")
 	extra.options = { worktree = true, model = "smol", thinking = "low" }
 	extra.model_roles = { smol = "provider/small:max" }

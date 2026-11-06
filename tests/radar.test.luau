@@ -644,6 +644,10 @@ do
 	end
 	check("a linked worktree is its repo's project", radar.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "radar")
 	check("a repo whose .git is a folder keeps its name", radar.project("/Users/me/@dev/radar", wt_git, git_file) == "radar")
+	local _, home = radar.repo("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file)
+	check("a linked worktree's folder in the main checkout", home == "/Users/me/@dev/radar/src", tostring(home))
+	local _, none = radar.repo("/Users/me/@dev/radar/src", wt_git, git_file)
+	check("the main checkout has no home of its own", none == nil)
 	files["/Users/me/.omp/wt/x"] = "gitdir: /Users/me/@dev/radar/.git/modules/sub\n"
 	wt["/Users/me/.omp/wt/x"] = true
 	check("a submodule's .git file keeps its folder's name", radar.project("/Users/me/.omp/wt/x", wt_git, git_file) == "x")

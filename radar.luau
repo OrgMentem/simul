@@ -15,6 +15,7 @@ export type Agent = {
 	name: string,
 	project: string,
 	cwd: string,
+	home: string?, -- `cwd` in the main checkout when `cwd` is in a linked worktree (radar.repo)
 	model: string?,
 	session: number?,
 	since: number, -- os.time() when it entered `state`
@@ -1288,10 +1289,12 @@ end
 -- `git_file(dir)` gives the text of `dir/.git` when it is a file (a linked
 -- worktree's `gitdir: <repo>/.git/worktrees/<name>`), so an agent omp started
 -- in `~/.omp/wt/wt-<stamp>` (`worktree.onStart: create`) stays on its repo's
--- card.
-function radar.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): string
+-- card. The second result is then `cwd`'s place in the main checkout (the
+-- same folder under the repo's own root): the project card's directory, so
+-- its plus and its past sessions stay in the main checkout (0.64.0).
+function radar.repo(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): (string, string?)
 	if cwd == "" then
-		return ""
+		return "", nil
 	end
 	local dir: string? = if has_git then cwd else nil
 	while dir ~= nil do
@@ -1299,13 +1302,17 @@ function radar.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_fi
 			local text = if git_file ~= nil then git_file(dir) else nil
 			local main = if text ~= nil then string.match(text, "^gitdir:%s*(.-)/%.git/worktrees/[^/\r\n]+%s*$") else nil
 			if main ~= nil and main ~= "" then
-				return basename(main)
+				return basename(main), main .. string.sub(cwd, #(dir :: string) + 1)
 			end
-			return basename(dir)
+			return basename(dir), nil
 		end
 		dir = parent(dir)
 	end
-	return basename(cwd)
+	return basename(cwd), nil
+end
+
+function radar.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): string
+	return (radar.repo(cwd, has_git, git_file))
 end
 
 -- `text` on one line, cut to `max` characters with a trailing ellipsis.

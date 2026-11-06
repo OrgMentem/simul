@@ -2451,6 +2451,8 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 		ctx.past = Past.view(ctx.now)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
+		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
+		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct)
 		ui.sheet = sheet
 		ui.leaving = nil
@@ -3827,10 +3829,11 @@ local function on_focus(roster: Roster, id: string)
 			if row ~= nil and extra.step == 1 then
 				local project = New.rows(ctx_of(roster), extra.filter.text)[row]
 				if project ~= nil then new_step(roster, project.cwd) end
-			elseif string.match(id, "%.top%.back%.tap%.editor$") ~= nil and extra.step == 2 then
+			elseif string.match(id, "%.head%.back%.tap%.editor$") ~= nil and extra.step == 2 then
 				new_step(roster, nil)
 			elseif extra.step == 2 then
-				local option = string.match(id, "%.options%.(%w+)%.tap%.editor$")
+				-- The composer's own bar (lib/v_new.luau `options`).
+				local option = string.match(id, "%.prompt%.bar%.opts%.(%w+)%.tap%.editor$")
 				if option ~= nil then
 					New.option(sheet, option)
 					focus_field(roster, sheet, "prompt")

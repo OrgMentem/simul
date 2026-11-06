@@ -1,0 +1,157 @@
+--!strict
+-- omp's own chords for the new-agent options, so the form's model and
+-- thinking keys are the ones the user uses in omp's composer (0.64.0; user,
+-- 2026-11-07: "the shortcuts should be same as omp for role/effort").
+-- The window reads omp's keybindings file (`~/.omp/agent/keybindings.yml` or
+-- `.json`) and stores the parsed chords in kv `omp_keys`; omp's defaults fill
+-- what the file leaves out. Pure: plain `luau` runs tests/omp_keys.test.luau.
+
+local OmpKeys = {}
+
+export type Bindings = { model_next: { string }, model_prev: { string }, thinking: { string } }
+
+-- omp 18.17's defaults (`app.model.cycleForward`, `app.model.cycleBackward`,
+-- `app.thinking.cycle`).
+OmpKeys.DEFAULTS = {
+	model_next = { "ctrl+p" },
+	model_prev = { "shift+ctrl+p" },
+	thinking = { "shift+tab" },
+} :: Bindings
+
+local ACTIONS: { [string]: string } = {
+	["app.model.cycleForward"] = "model_next",
+	["app.model.cycleBackward"] = "model_prev",
+	["app.thinking.cycle"] = "thinking",
+}
+
+-- The chords of one value: `ctrl+p`, `"ctrl+p"` or `["ctrl+p", "alt+p"]`.
+local function chords(value: string): { string }
+	local out: { string } = {}
+	for chord in string.gmatch(value, "[%w%+%-]+") do
+		if string.find(chord, "%a") ~= nil then
+			table.insert(out, string.lower(chord))
+		end
+	end
+	return out
+end
+
+-- The bindings of a keybindings file's text (YAML lines `action: chord` or
+-- `action: [a, b]`, or the JSON object omp also reads), over omp's defaults.
+function OmpKeys.parse(text: string?): Bindings
+	local out: Bindings = {
+		model_next = OmpKeys.DEFAULTS.model_next,
+		model_prev = OmpKeys.DEFAULTS.model_prev,
+		thinking = OmpKeys.DEFAULTS.thinking,
+	}
+	if type(text) ~= "string" then
+		return out
+	end
+	for line in string.gmatch(text, "[^\r\n]+") do
+		local action, value = string.match(line, "^%s*\"?([%w%.]+)\"?%s*:%s*(.-)%s*,?%s*$")
+		local name = if action ~= nil then ACTIONS[action] else nil
+		if name ~= nil and value ~= nil then
+			local found = chords(value)
+			if #found > 0 then
+				(out :: any)[name] = found
+			end
+		end
+	end
+	return out
+end
+
+-- Kv's stored record, or omp's defaults when it holds nothing usable.
+function OmpKeys.read(record: any): Bindings
+	if type(record) ~= "table" then
+		return OmpKeys.DEFAULTS
+	end
+	local out: any = {}
+	for name, default in OmpKeys.DEFAULTS :: any do
+		local list = record[name]
+		local ok = type(list) == "table" and #list > 0
+		if ok then
+			for _, chord in list do
+				if type(chord) ~= "string" then ok = false end
+			end
+		end
+		out[name] = if ok then list else default
+	end
+	return out
+end
+
+-- What macOS types for Option and a letter on the US layout: Tern hands such
+-- a key to a plugin as that character without the Option flag (Tern 0.9.12),
+-- so `alt+p` must also match `π`.
+local OPTION_TEXT: { [string]: string } = {
+	a = "å", b = "∫", c = "ç", d = "∂", f = "ƒ", g = "©", h = "˙", j = "∆", k = "˚", l = "¬", m = "µ",
+	o = "ø", p = "π", q = "œ", r = "®", s = "ß", t = "†", v = "√", w = "∑", x = "≈", z = "Ω",
+}
+
+-- Whether a Tern key event is `chord` (`shift+ctrl+p`, `alt+p`, `shift+tab`).
+function OmpKeys.matches(chord: string, key: any): boolean
+	if type(key) ~= "table" then
+		return false
+	end
+	local want = { ctrl = false, alt = false, shift = false, meta = false }
+	local base: string? = nil
+	for part in string.gmatch(chord, "[^%+]+") do
+		if part == "ctrl" or part == "alt" or part == "shift" or part == "meta" then
+			(want :: any)[part] = true
+		elseif part == "cmd" or part == "super" then
+			want.meta = true
+		elseif part == "option" then
+			want.alt = true
+		else
+			base = part
+		end
+	end
+	if base == nil then
+		return false
+	end
+	local name = if type(key.name) == "string" then string.lower(key.name) else ""
+	local text = if type(key.text) == "string" then key.text else ""
+	local same = (key.ctrl == true) == want.ctrl and (key.meta == true) == want.meta
+	if same and (key.alt == true) == want.alt and (key.shift == true) == want.shift and (name == base or string.lower(text) == base) then
+		return true
+	end
+	-- Option and a letter, delivered as the letter's Option character.
+	return want.alt and not want.ctrl and not want.meta and key.ctrl ~= true and key.meta ~= true
+		and OPTION_TEXT[base] ~= nil and (text == OPTION_TEXT[base] or name == OPTION_TEXT[base])
+end
+
+function OmpKeys.any(list: { string }, key: any): boolean
+	for _, chord in list do
+		if OmpKeys.matches(chord, key) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The key caps of a chord in the plugin's style: `shift+ctrl+p` is `⌃ P`
+-- (a shift+letter shows one uppercase cap), `shift+tab` is `⇧ ⇥`.
+function OmpKeys.caps(chord: string): ({ string }, boolean)
+	local mods: { [string]: boolean } = {}
+	local base = ""
+	for part in string.gmatch(chord, "[^%+]+") do
+		if part == "ctrl" or part == "alt" or part == "shift" or part == "meta" or part == "cmd" or part == "option" or part == "super" then
+			mods[part] = true
+		else
+			base = part
+		end
+	end
+	local letter = #base == 1 and string.find(base, "%a") ~= nil
+	local out: { string } = {}
+	if mods.shift and not letter then table.insert(out, "⇧") end
+	if mods.ctrl then table.insert(out, "⌃") end
+	if mods.alt or mods.option then table.insert(out, "⌥") end
+	if mods.meta or mods.cmd or mods.super then table.insert(out, "⌘") end
+	local names: { [string]: string } = { tab = "⇥", enter = "⏎", space = "space", backspace = "⌫", escape = "esc" }
+	local cap = names[base] or base
+	if letter and mods.shift then
+		cap = string.upper(cap)
+	end
+	table.insert(out, cap)
+	return out, letter and mods.shift == true
+end
+
+return OmpKeys

@@ -78,7 +78,7 @@ if [ "${1:-}" = new-agent ]; then
 			phone) shot phone-new-agent ;;
 		esac
 		t key enter
-		t key ctrl+alt+w ctrl+alt+m ctrl+alt+m ctrl+alt+m ctrl+alt+t ctrl+alt+t
+		t key ctrl+alt+w ctrl+p shift+tab shift+tab
 		t type 'Tidy the release notes'
 		case "$label" in
 			wide) shot new-agent-message ;;

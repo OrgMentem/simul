@@ -579,21 +579,15 @@
 	text-overflow: ellipsis;
 }
 
-/* The open working card: the whole to-do list and the last tool calls, in
-   its body. */
-.ar-todos,
-.ar-tools {
+/* The open card's to-do rows and subagent rows (lib/v_card.luau), which its
+   parts lay out (lib/v_body.luau). */
+.ar-todos {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
 }
-.ar-card-sec {
-	font-size: 11.5px;
-	color: var(--ar-fg3);
-}
-.ar-todo-list,
-.ar-tool-list {
+.ar-todo-list {
 	display: flex;
 	flex-direction: column;
 	gap: 3px;
@@ -622,29 +616,289 @@
 .ar-todo.is-in_progress .ar-todo-m {
 	color: var(--ar-info-t);
 }
-/* The body's sections (user, 2026-11-05: working cards "more useful"):
-   omp's newest words, its subagents, the to-dos by phase and the tool calls,
-   newest first. */
 .ar-todos,
-.ar-tools,
-.ar-say,
 .ar-subs {
 	flex: none;
 }
-.ar-say {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
+
+/* The open card's parts by the card_style setting (lib/v_body.luau; user,
+   2026-11-06, after the card-overhaul prototype). Every style folds the
+   turn's calls as Tern's agent view does; `is-tabs` (the default) shows one
+   part under a tab strip, `is-stream` folded lines that open in place,
+   `is-rows` a label column. */
+.ar-parts {
+	gap: 10px;
 }
-.ar-say-t {
+.ar-part-say {
 	line-height: 1.45;
 	color: var(--ar-fg);
 	overflow-wrap: anywhere;
+}
+.ar-part-note {
+	font-size: 12px;
+	color: var(--ar-fg3);
+}
+.ar-part-sum {
+	display: block;
+	line-height: 1.4;
+}
+.ar-part-sum .ar-part-note {
+	margin-right: 4px;
+}
+.ar-part-bad {
+	color: var(--ar-bad-t);
+}
+.ar-part-sum .ar-part-bad {
+	font-size: 12px;
+}
+.ar-part-spin {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	overflow: hidden;
+}
+/* The call it runs now. */
+.ar-live {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	min-width: 0;
+	color: var(--ar-fg2);
+}
+.ar-live-t {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-family: var(--mono, monospace);
+	font-size: 11.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-calls {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+.ar-tool.is-live .ar-tool-t {
+	color: var(--ar-fg);
+}
+.ar-chev {
+	display: inline-flex;
+	flex: none;
+	align-self: center;
+	width: 14px;
+	height: 14px;
+	color: var(--ar-fg3);
+}
+.ar-chev .sf-icon {
+	width: 14px;
+	height: 14px;
+}
+.ar-mini {
+	display: block;
+	flex: none;
+	width: 64px;
+}
+.ar-mini .ar-meter {
+	height: 4px;
+}
+.ar-mini.is-warn .ar-meter-fill {
+	background: var(--ar-warn);
+}
+.ar-mini.is-bad .ar-meter-fill {
+	background: var(--ar-bad);
+}
+
+/* Stream: Tern's folded line, one quiet line that wraps as text does, its
+   chevron at the end; it opens in place over a rule at its left. */
+.ar-folds {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1px;
+	min-width: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold {
+	display: block;
+	white-space: normal;
+	max-width: 100%;
+	padding: 3px 6px;
+	margin: 0 -6px;
+	border-radius: 6px;
+	background: none;
+	color: var(--ar-fg2);
+	font: inherit;
+	font-size: 13px;
+	line-height: 1.4;
+	text-align: left;
+	cursor: pointer;
+	box-sizing: border-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold:hover {
+	background: var(--ar-hover);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold.is-static {
+	cursor: default;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold.is-static:hover {
+	background: none;
+}
+.ar-fold-t,
+.ar-fold .ar-part-bad {
+	margin-right: 4px;
+}
+.ar-fold.is-open .ar-fold-t {
+	color: var(--ar-fg);
+}
+.ar-fold .ar-chev {
+	vertical-align: -2px;
+}
+.ar-fold-open {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	align-self: stretch;
+	min-width: 0;
+	margin: 2px 0 6px 6px;
+	padding: 2px 0 2px 10px;
+	border-left: 1px solid var(--ar-line2);
+}
+
+/* Rows: a label column and one line each; a row that opens has a chevron. */
+.ar-part-rows {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	min-width: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-part-row {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	width: auto;
+	min-width: 0;
+	padding: 6px;
+	margin: 0 -6px;
+	border-radius: 6px;
+	background: none;
+	color: var(--ar-fg);
+	font: inherit;
+	font-size: 13px;
+	text-align: left;
+	box-sizing: border-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-part-row.is-opener {
+	cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-part-row.is-opener:hover {
+	background: var(--ar-hover);
+}
+.ar-part-k {
+	flex: none;
+	width: 58px;
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
+.ar-part-v {
+	display: flex;
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	min-width: 0;
+}
+.ar-part-t {
+	min-width: 0;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+.ar-part-t.is-mute {
+	color: var(--ar-fg2);
+}
+.ar-part-t.is-warn {
+	color: var(--ar-warn-t);
+}
+.ar-part-t.is-bad {
+	color: var(--ar-bad-t);
+}
+.ar-part-row .ar-part-say {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 4;
 	overflow: hidden;
+}
+.ar-part-row .ar-live {
+	flex: 1 1 auto;
+}
+.ar-part-open {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	padding: 2px 0 8px 68px;
+}
+.ar-parts-text {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+}
+.ar-parts-text.is-after {
+	padding-top: 10px;
+	border-top: 1px solid var(--ar-line);
+}
+
+/* Tabs: filled tab buttons under the header (filled as options are: 8%, 14%
+   on hover), the chosen one in the primary tint. No rule above or below
+   them, as no rule parts an open card's header from its text (0.58.3). */
+.ar-ptabs {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 12px 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ptab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--ar-fg) 8%, transparent);
+	color: var(--ar-fg2);
+	font: inherit;
+	font-size: 12.5px;
+	white-space: nowrap;
+	cursor: pointer;
+	box-sizing: border-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ptab:hover {
+	background: color-mix(in srgb, var(--ar-fg) 14%, transparent);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ptab.is-on {
+	background: var(--ar-primary);
+	color: var(--ar-primary-fg);
+	font-weight: 600;
+}
+.ar-ptab-n {
+	font-family: var(--mono, monospace);
+	font-size: 11px;
+	font-weight: 400;
+	color: var(--ar-fg3);
+}
+.ar-ptab.is-on .ar-ptab-n {
+	color: var(--ar-primary-fg);
+}
+.ar-ptab-n.is-bad {
+	color: var(--ar-bad-t);
 }
 .ar-subs {
 	display: flex;

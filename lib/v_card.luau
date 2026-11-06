@@ -54,6 +54,7 @@ local Reply = require("./reply")
 local Route = require("./route")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
+local Body = require("./v_body")
 
 local Card = {}
 
@@ -724,17 +725,7 @@ local function todo_nodes(tasks: { C.Task }): any
 			}, "p" .. i))
 		end
 	end
-	return U.div("ar-todos", {
-		U.text("ar-card-sec", "to-dos", "label"),
-		U.div("ar-todo-list", rows, "list"),
-	}, "todos")
-end
-
-local function tool_line(tool: C.Tool): string
-	if tool.target ~= nil and tool.target ~= "" then
-		return tool.name .. " " .. tool.target
-	end
-	return tool.name
+	return U.div("ar-todos", { U.div("ar-todo-list", rows, "list") }, "todos")
 end
 
 -- The last part of a path (a read's line range stays); a URL keeps its host.
@@ -784,52 +775,6 @@ function Card.tool_summary(tool: C.Tool): (string, string)
 	return icon, name .. " " .. target
 end
 
--- The turn's tool calls, newest first: icon, summary and, failed, the error
--- colour. A tap shows the call's whole input under its line (`tool=<pane>:<id>`).
-local function tool_nodes(ctx: C.ViewCtx, agent: C.Agent, tools: { C.Tool }): any
-	local rows: { any } = {}
-	local count = 0
-	for i = #tools, 1, -1 do
-		local tool = tools[i]
-		count += 1
-		if count > C.LIMIT.tools then
-			break
-		end
-		local id = tostring(agent.pane) .. ":" .. (tool.id or tostring(i))
-		local open = ctx.ui.tool_open == id and tool.full ~= nil
-		local icon, line = Card.tool_summary(tool)
-		local kids: { any } = {
-			U.el("span", { class = "ar-tool-i" }, { U.icon(icon) }),
-			U.text("ar-tool-t", line, "t"),
-		}
-		if tool.failed then
-			table.insert(kids, U.text("ar-tool-x", "failed", "x"))
-		end
-		local row = U.el("button", {
-			key = "l" .. count,
-			class = "ar-tool" .. (if tool.failed then " is-failed" else "") .. (if open then " is-open" else ""),
-			title = tool.full or tool_line(tool),
-			actions = if tool.full ~= nil then { click = "tool=" .. id } else nil,
-		}, kids)
-		table.insert(rows, row)
-		if open then
-			table.insert(rows, U.text("ar-tool-full", tool.full :: string, "f" .. count))
-		end
-	end
-	return U.div("ar-tools", {
-		U.text("ar-card-sec", "tool calls", "label"),
-		U.div("ar-tool-list", rows, "list"),
-	}, "tools")
-end
-
--- omp's newest words in the turn: what it is doing now.
-local function say_node(say: string): any
-	return U.div("ar-say", {
-		U.text("ar-card-sec", "now", "label"),
-		U.text("ar-say-t", say, "t"),
-	}, "say")
-end
-
 -- The agents it started (lib/subagents.luau): name, what it was asked, and
 -- while one runs its last tool call; a done one is dimmed with a check, a
 -- `/tan` agent says `background`.
@@ -856,22 +801,11 @@ local function sub_nodes(subs: { C.Subagent }): any
 		end
 		table.insert(rows, U.div("ar-sub is-" .. (if running then "running" else "done"), kids, "s" .. i))
 	end
-	return U.div("ar-subs", {
-		U.text("ar-card-sec", "subagents", "label"),
-		U.div("ar-sub-list", rows, "list"),
-	}, "subs")
+	return U.div("ar-subs", { U.div("ar-sub-list", rows, "list") }, "subs")
 end
 
--- An idle or needs-you card's agents still at work (a `/tan` agent outlives
--- the turn that started it), above its text.
-local function with_subs(ctx: C.ViewCtx, agent: C.Agent, body: { any }): { any }
-	local detail = ctx.detail
-	if detail == nil or detail.pane ~= agent.pane or detail.subagents == nil or #detail.subagents == 0 then
-		return body
-	end
-	table.insert(body, 1, sub_nodes(detail.subagents))
-	return body
-end
+-- The builders the open card's body (lib/v_body.luau) lays out.
+local KIT: Body.Kit = { todo_nodes = todo_nodes, sub_nodes = sub_nodes, tool_summary = Card.tool_summary }
 
 -- Reply: quick replies, the editor, the draft state --------------------------------
 
@@ -1263,7 +1197,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			table.insert(main_kids, U.text("ar-card-todo", "to-do: " .. current, "todo"))
 		end
 		if open then
-			body = with_subs(ctx, agent, open_text(ctx, agent))
+			body = open_text(ctx, agent)
 			-- An agent Tern no longer draws may be mid-turn, with no final
 			-- message to read: Tern's last message stands in, so its open card
 			-- is not blank (its current to-do is in the header already).
@@ -1295,6 +1229,9 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(main_kids, 2, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
+	-- Whether the card's parts (lib/v_body.luau) drew its body; a dialog's
+	-- card keeps its own and its context line.
+	local shown = false
 	if now_dialog ~= nil or dialog then
 		local scroll: { any } = {}
 		if #body > 0 then
@@ -1309,11 +1246,15 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		if #scroll > 0 then
 			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
 		end
-	elseif #body > 0 then
-		table.insert(out, body_area(agent, body))
+	elseif open then
+		-- The message among the card's parts, by the card_style setting
+		-- (lib/v_body.luau).
+		shown = Body.render(ctx, agent, KIT, out, body, nil)
 	end
 	if open then
-		table.insert(out, U.context_line(agent.context, agent.context_total))
+		if not shown or Body.context_line(ctx) then
+			table.insert(out, U.context_line(agent.context, agent.context_total))
+		end
 		answer_area(ctx, agent, out)
 	end
 	return out, cache ~= nil
@@ -1448,12 +1389,16 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	if step ~= nil then
 		table.insert(main_kids, U.text("ar-card-step", step, "step"))
 	end
+	-- The open card's body holds the loop line and, once its to-do list is
+	-- read, the plan (lib/v_body.luau); the header keeps the step.
+	local detail = if open and ctx.detail ~= nil and ctx.detail.pane == agent.pane then ctx.detail else nil
+	local planned = detail ~= nil and detail.tasks ~= nil and #detail.tasks > 0
 	local loop = agent.loop
-	if loop ~= nil and loop.holds then
+	if loop ~= nil and loop.holds and not open then
 		table.insert(main_kids, U.text("ar-card-loop", string.format("%s ⇄ %s · %d handoffs/h", agent.title, loop.partner_title, math.floor(loop.handoffs_hour)), "loop"))
 	end
 	local progress = agent.progress
-	if progress ~= nil and (progress.total > 0 or progress.unavailable == true) then
+	if progress ~= nil and not planned and (progress.total > 0 or progress.unavailable == true) then
 		-- Every to-do closed while the turn goes on: it is wrapping up, and a full
 		-- bar would say it is done (user, 2026-11-05: "a truthful progress line").
 		local wrapping = progress.total > 0 and not progress.unavailable and progress.done >= progress.total
@@ -1467,31 +1412,17 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	end
 	local out: { any } = { main_area(agent, "is-working", main_kids) }
 	if open then
-		local detail = ctx.detail
-		local body: { any } = {}
-		if detail ~= nil and detail.pane == agent.pane then
-			if detail.say ~= nil and agent.state == "working" then
-				table.insert(body, say_node(detail.say))
-			end
-			if detail.subagents ~= nil and #detail.subagents > 0 then
-				table.insert(body, sub_nodes(detail.subagents))
-			end
-			if detail.tasks ~= nil and #detail.tasks > 0 then
-				table.insert(body, todo_nodes(detail.tasks))
-			end
-			if detail.tools ~= nil and #detail.tools > 0 then
-				table.insert(body, tool_nodes(ctx, agent, detail.tools))
-			end
-		end
-		if #body > 0 then
-			table.insert(out, body_area(agent, body))
-		else
+		local shown = Body.render(ctx, agent, KIT, out, {}, nil)
+		if not shown then
 			local box = if fill then fill_box(ctx, agent, role) else nil
 			if box ~= nil then
 				table.insert(out, box)
 			end
 		end
-		table.insert(out, U.context_line(agent.context, agent.context_total))
+		-- The rows style shows the context as a row of its body.
+		if not shown or Body.context_line(ctx) then
+			table.insert(out, U.context_line(agent.context, agent.context_total))
+		end
 		answer_area(ctx, agent, out)
 	end
 	return out
@@ -1528,14 +1459,11 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }
 	if open then
-		local body: { any } = {
-			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
-		}
-		for _, node in with_subs(ctx, agent, open_text(ctx, agent)) do
-			table.insert(body, node)
+		local where = joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil)
+		local shown = Body.render(ctx, agent, KIT, out, open_text(ctx, agent), where)
+		if not shown or Body.context_line(ctx) then
+			table.insert(out, U.context_line(agent.context, agent.context_total))
 		end
-		table.insert(out, body_area(agent, body))
-		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
 	return out

@@ -501,6 +501,9 @@ type Memo = {
 	ask: string?, -- the id of the open `ask` tool call
 	working: boolean, -- a prompt or a tool call came after the last finished turn, or none finished yet
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
+	work: C.Work?,
+	work_kinds: { [string]: C.Tally },
+	work_calls: { [string]: boolean }, -- counted ids; true once their failure was counted
 	say: string?, -- omp's newest text of the current turn, while it works
 	subs: { C.Subagent }, -- the `task` subagents of the current turn
 	started: number?, -- epoch s of the current turn's prompt, when its line was read
@@ -513,7 +516,41 @@ type Memo = {
 local memos: { [number]: Memo } = {}
 
 local function fresh(): Memo
-	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true, tools = {}, say = nil, subs = {} }
+	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true,
+		tools = {}, work = nil, work_kinds = {}, work_calls = {}, say = nil, subs = {} }
+end
+
+local function reset_work(memo: Memo, started: number?, complete: boolean)
+	memo.work = { kinds = {}, calls = 0, failed = 0, thoughts = 0, started = started, whole = complete }
+	memo.work_kinds = {}
+	memo.work_calls = {}
+end
+
+local function work_of(memo: Memo): C.Work
+	if memo.work == nil then reset_work(memo, nil, false) end
+	return memo.work :: C.Work
+end
+
+local function count_call(memo: Memo, raw_name: string, id: any)
+	local name = string.lower(raw_name)
+	if name == "todo" or name == "ask" then return end
+	local work = work_of(memo)
+	local kind = memo.work_kinds[name]
+	if kind == nil then
+		kind = { name = name, n = 0 }
+		memo.work_kinds[name] = kind
+		table.insert(work.kinds, kind)
+	end
+	kind.n += 1
+	work.calls += 1
+	if type(id) == "string" and memo.work_calls[id] == nil then memo.work_calls[id] = false end
+end
+
+local function count_failure(memo: Memo, id: string)
+	if memo.work_calls[id] == false then
+		work_of(memo).failed += 1
+		memo.work_calls[id] = true
+	end
 end
 
 -- The host validates the payload before adoption. A heartbeat keeps any
@@ -562,10 +599,36 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 				end
 			end
 		end
-		table.insert(memo.tools, { id = tool.id, name = tool.name, target = tool.target, full = full, failed = tool.failed })
+		-- Running: the feed saw the call start (tool_execution_start) and not end.
+		local running = tool.started_at ~= nil and tool.ended_at == nil and turn.working
+		table.insert(memo.tools, { id = tool.id, name = tool.name, target = tool.target, full = full, failed = tool.failed, running = running })
 	end
 	if #memo.tools == 0 and value.tool ~= nil and detail ~= nil then
 		memo.tools = detail.tools
+	end
+	reset_work(memo, turn.started_at, turn.work ~= nil)
+	local work = work_of(memo)
+	work.ended = if not turn.working and last ~= nil then last.at else nil
+	if turn.work ~= nil then
+		for _, kind in turn.work.kinds do
+			local tally = { name = kind.name, n = kind.n }
+			table.insert(work.kinds, tally)
+			memo.work_kinds[tally.name] = tally
+		end
+		work.calls, work.failed, work.thoughts = turn.work.calls, turn.work.failed, turn.work.thoughts
+		for _, tool in value.tools do
+			local name = string.lower(tool.name)
+			if tool.id ~= nil and name ~= "todo" and name ~= "ask" then memo.work_calls[tool.id] = tool.failed == true end
+		end
+	else
+		work.thoughts = nil
+		for _, tool in value.tools do
+			count_call(memo, tool.name, tool.id)
+			local name = string.lower(tool.name)
+			if tool.failed and name ~= "todo" and name ~= "ask" then
+				if tool.id ~= nil then count_failure(memo, tool.id) else work.failed += 1 end
+			end
+		end
 	end
 	memo.subs = Subagents.feed_rows(value)
 	memos[pane] = memo
@@ -662,6 +725,17 @@ function Transcript.tools(pane: number): { C.Tool }?
 		return nil
 	end
 	return table.clone(memo.tools)
+end
+
+-- Whole-turn counts are independent of the bounded tool trail.
+function Transcript.work(pane: number): C.Work?
+	local memo = memos[pane]
+	local work = if memo ~= nil then memo.work else nil
+	if work == nil then return nil end
+	local copy = table.clone(work)
+	copy.kinds = {}
+	for _, kind in work.kinds do table.insert(copy.kinds, table.clone(kind)) end
+	return copy
 end
 
 -- omp's newest text of `pane`'s current turn while it works (what it said
@@ -803,6 +877,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.ask = nil
 		memo.working = true
 		memo.tools = {}
+		reset_work(memo, at, text ~= nil)
 		memo.say = nil
 		memo.subs = {}
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
@@ -827,6 +902,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.dialog = nil
 				memo.ask = nil
 				memo.tools = {}
+				memo.started = nil
+				reset_work(memo, nil, false)
 				memo.say = nil
 				memo.subs = {}
 				memo.final = nil
@@ -841,6 +918,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.blocked = {}
 			elseif gap == "user" then
 				prompted(nil)
+			elseif gap == "line" then
+				work_of(memo).whole = false
 			end
 			continue
 		end
@@ -865,15 +944,20 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if stop == "aborted" and not memo.working and empty(message.content) then
 				continue
 			end
+			local work = work_of(memo)
 			-- Any assistant message after an `ask` call means it was answered.
 			facts.dialog = nil
 			memo.ask = nil
 			local calls = 0
 			if type(message.content) == "table" then
 				for _, part in message.content do
+					if type(part) == "table" and part.type == "thinking" then
+						work.thoughts = (work.thoughts or 0) + 1
+					end
 					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
 						calls += 1
 						local name = part.name :: string
+						count_call(memo, name, part.id)
 						local target = target_of(part.arguments)
 						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target }
 						table.insert(memo.tools, {
@@ -911,6 +995,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			end
 			if ended then
+				work.ended = at
 				memo.say = nil
 				local id = entry.id
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
@@ -927,13 +1012,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- A tool call with no prompt before it (omp goes on by itself after
 				-- a compaction or another agent's message) is a turn in progress too.
 				memo.working = true
+				work.ended = nil
 			end
 		elseif role == "toolResult" then
 			-- A tool result is a turn at work: in a normal turn one never follows
 			-- the turn's end, but omp runs a pending call again when it resumes
 			-- a session, so an abort after that result is a real turn end.
 			memo.working = true
+			if memo.work ~= nil then memo.work.ended = nil end
 			if message.isError == true and type(message.toolCallId) == "string" then
+				count_failure(memo, message.toolCallId)
 				for i = #memo.tools, 1, -1 do
 					if memo.tools[i].id == message.toolCallId then
 						memo.tools[i].failed = true

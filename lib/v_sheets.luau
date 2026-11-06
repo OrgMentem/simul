@@ -42,6 +42,7 @@ Sheets.SETTINGS = {
 	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
 	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
+	{ name = "card_style", label = "Open card", hint = "Tabs: one part at a time; Stream: folded lines, as Tern folds tool calls; Rows: a label and one line each", default = "tabs" },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -328,18 +329,20 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local body: { any } = {}
 	if page == 1 then
 	for i, field in Sheets.SETTINGS do
-		local choice = field.name == "return_key"
+		local options = C.CHOICES[field.name]
+		local choice = options ~= nil
 		local on = values[field.name] == true
 		local right: { any } = {}
-		if choice then
+		if options ~= nil then
+			local current = C.read_choice(field.name, values[field.name])
 			local segments: { any } = {}
-			for _, option in { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } } do
-				table.insert(segments, U.button(option[1], option[2], "return-key=" .. option[1], {
-					class = "ar-return-choice" .. (if (values.return_key or "auto") == option[1] then " is-primary" else ""),
+			for _, option in options do
+				table.insert(segments, U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
+					class = "ar-choice" .. (if current == option[1] then " is-primary" else ""),
 				}))
 			end
-			table.insert(right, U.div("ar-return-segments", segments, "segments"))
-			if (values.return_key or "auto") ~= "auto" then
+			table.insert(right, U.div("ar-choice-segments", segments, "segments"))
+			if current ~= options[1][1] then
 				table.insert(right, reset_button(true, i))
 			end
 		else
@@ -349,7 +352,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
-			class = "ar-set" .. (if choice then " ar-return-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
+			class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
 			actions = if choice then nil else { click = "set=" .. field.name },
 		}, {
 			U.div("ar-set-b", { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }, "b"),

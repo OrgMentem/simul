@@ -1546,20 +1546,48 @@ function fixture.say(pane: number): string?
 	return "The keychain lookup reads the generic password by service name, so I will match the account too before the browser starts."
 end
 
--- The fixture's tool calls of a working agent's turn: a read, a search, an
--- edit, a failed test run and the call it is on now.
+-- Short tool trails for current working and finished turns; fleet has none.
 function fixture.tools(pane: number): { C.Tool }?
 	local spec = spec_of(pane)
-	if not enabled or spec == nil or spec.state ~= "working" then
+	if not enabled or spec == nil or (spec.state ~= "working" and spec.state ~= "idle" and spec.state ~= "waiting_input") then
 		return nil
+	end
+	if spec.state ~= "working" then
+		return {
+			{ name = "read", target = "/work/ledger-app/src/totals.ts", full = "/work/ledger-app/src/totals.ts:40-120" },
+			{ name = "grep", target = "roundCents", full = "roundCents" },
+			{ name = "bash", target = "npm test -- totals", full = "npm test -- totals", failed = true },
+			{ name = "edit", target = "/work/ledger-app/src/totals.ts", full = "[src/totals.ts#3F2A]\nPUT 88.=91:\n+  return Math.round(cents)" },
+			{ name = "bash", target = "npm test -- totals", full = "npm test -- totals" },
+		}
 	end
 	return {
 		{ name = "read", target = "/work/ledger-app/src/totals.ts", full = "/work/ledger-app/src/totals.ts:40-120" },
 		{ name = "search", target = "roundCents", full = "roundCents" },
 		{ name = "edit", target = "/work/ledger-app/src/totals.ts", full = "[src/totals.ts#3F2A]\nPUT 88.=91:\n+  return Math.round(cents)" },
 		{ name = "bash", target = "cd /work/ledger-app && npm test -- totals", full = "cd /work/ledger-app && npm test -- totals 2>&1 | tail -20", failed = true },
-		{ name = "bash", target = "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8", full = "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8; cd ~/@dev/courier-kit && sed -n 1,40p gallery.py" },
+		{ name = "bash", target = "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8", full = "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8; cd ~/@dev/courier-kit && sed -n 1,40p gallery.py", running = true },
 	}
+end
+
+function fixture.work(pane: number): C.Work?
+	local spec = spec_of(pane)
+	if not enabled or spec == nil then return nil end
+	local at = epoch(os.time()) - spec.age
+	if spec.state == "working" and spec.progress ~= nil then
+		return {
+			kinds = { { name = "read", n = 4 }, { name = "grep", n = 1 }, { name = "find", n = 1 },
+				{ name = "bash", n = 3 }, { name = "search", n = 1 }, { name = "edit", n = 1 } },
+			calls = 11, failed = 1, thoughts = 3, started = at, whole = true,
+		}
+	elseif spec.state == "idle" or spec.state == "waiting_input" then
+		return {
+			kinds = { { name = "read", n = 4 }, { name = "grep", n = 2 }, { name = "bash", n = 3 },
+				{ name = "edit", n = 3 }, { name = "task", n = 1 } },
+			calls = 13, failed = 1, thoughts = 2, started = at - 360, ended = at, whole = true,
+		}
+	end
+	return nil
 end
 
 -- The agents a working fixture agent started: a task subagent, its own

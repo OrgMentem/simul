@@ -626,6 +626,67 @@ do
 	check("tool: a call with no obvious target has the name only", plain ~= nil and plain.name == "todo" and plain.target == nil, show(plain))
 end
 
+-- Whole-turn work is not limited by the visible tool trail.
+do
+	local pane = 902
+	local function msg(role: string, content: any, extra: any?, at: number?): any
+		local message: any = { role = role, content = content, timestamp = (at or 10) * 1000 }
+		for key, value in extra or {} do message[key] = value end
+		return { type = "message", message = message }
+	end
+	local function call(id: string, name: string): any
+		return { type = "toolCall", id = id, name = name, arguments = {} }
+	end
+	local prompt = msg("user", "Count all calls", nil, 10)
+	local content: { any } = { { type = "thinking" }, call("first", "bash") }
+	for i = 1, C.LIMIT.tools + 3 do table.insert(content, call("read" .. i, "read")) end
+	table.insert(content, call("todo", "todo"))
+	table.insert(content, call("ask", "ask"))
+	table.insert(content, { type = "thinking" })
+	local failure = msg("toolResult", nil, { toolCallId = "first", isError = true })
+	check("work: unknown pane has no tally", Transcript.work(pane) == nil)
+	local facts = Transcript.parse(pane, {
+		prompt, msg("assistant", content, { stopReason = "toolUse" }, 20), failure, failure,
+		msg("toolResult", nil, { toolCallId = "todo", toolName = "todo", isError = true }),
+		msg("toolResult", nil, { toolCallId = "ask", toolName = "ask", isError = true }),
+	}, nil, 20)
+	local work = Transcript.work(pane) :: C.Work
+	check("work: counts past LIMIT.tools and excludes todo and ask", work.calls == C.LIMIT.tools + 4 and #(Transcript.tools(pane) or {}) == C.LIMIT.tools)
+	check("work: kinds stay in first-call order", #work.kinds == 2 and work.kinds[1].name == "bash" and work.kinds[1].n == 1 and work.kinds[2].name == "read" and work.kinds[2].n == C.LIMIT.tools + 3)
+	check("work: an evicted call fails once across duplicate results", work.failed == 1)
+	check("work: thinking blocks count, not just assistant messages", work.thoughts == 2)
+	check("work: prompt starts a whole running turn", work.whole and work.started == 10 and work.ended == nil)
+	facts = Transcript.parse(pane, {
+		failure, msg("assistant", { { type = "thinking" }, { type = "text", text = "Done" } }, { stopReason = "stop" }, 30),
+	}, facts, 30)
+	work = Transcript.work(pane) :: C.Work
+	check("work: failures stay deduplicated across reads", work.failed == 1)
+	check("work: final assistant time ends the turn", work.ended == 30 and work.thoughts == 3)
+	facts = Transcript.parse(pane, { msg("user", "Next", nil, 40) }, facts, 40)
+	work = Transcript.work(pane) :: C.Work
+	check("work: a new prompt resets every count and time", #work.kinds == 0 and work.calls == 0 and work.failed == 0 and work.thoughts == 0 and work.started == 40 and work.ended == nil and work.whole)
+	facts = Transcript.parse(pane, {
+		msg("assistant", { call("first", "read") }, { stopReason = "toolUse" }), failure,
+	}, facts, 41)
+	work = Transcript.work(pane) :: C.Work
+	check("work: reused ids can fail again in a new turn", work.calls == 1 and work.failed == 1 and work.kinds[1].name == "read")
+	facts = Transcript.parse(pane, { { gap = "line" } }, facts, 42)
+	work = Transcript.work(pane) :: C.Work
+	check("work: a cut assistant line makes counts a floor", not work.whole and work.calls == 1)
+	facts = Transcript.parse(pane, { { gap = "read" }, msg("assistant", { call("new", "grep") }, { stopReason = "toolUse" }) }, facts, 43)
+	work = Transcript.work(pane) :: C.Work
+	check("work: a read gap drops possibly older-turn counts", not work.whole and work.calls == 1 and work.kinds[1].name == "grep" and work.started == nil)
+	facts = Transcript.parse(pane, { prompt }, facts, 44)
+	check("work: a prompt after a gap restores whole-turn knowledge", (Transcript.work(pane) :: C.Work).whole)
+	facts = Transcript.parse(pane, { { gap = "user" } }, facts, 45)
+	work = Transcript.work(pane) :: C.Work
+	check("work: a cut prompt starts an incomplete new tally", not work.whole and work.calls == 0 and work.started == nil)
+	Transcript.parse(pane, { msg("assistant", { call("orphan", "read") }, { stopReason = "toolUse" }) }, nil, 46)
+	work = Transcript.work(pane) :: C.Work
+	check("work: without the prompt counts are a floor", not work.whole and work.calls == 1 and work.started == nil)
+	Transcript.forget(pane)
+end
+
 -- tools(): the last LIMIT.tools calls of the current turn ------------------------
 
 do
@@ -776,6 +837,9 @@ do
 		subagents = { { path = "Parent/Parent.Child.jsonl", state = "done", task = "Inspect" } },
 	}
 	Transcript.adopt_feed(pane, value)
+	local partial = Transcript.work(pane) :: C.Work
+	check("feed work: absent tally derives a floor from tools", not partial.whole and partial.calls == 1 and partial.failed == 1 and partial.thoughts == nil and partial.kinds[1].name == "read" and partial.kinds[1].n == 1)
+	check("feed work: partial counts keep finished turn times", partial.started == 90 and partial.ended == 99)
 	check("feed: finished, stop, final text and start replace the fold", Transcript.finished(pane) and Transcript.stop(pane) == "stop" and Transcript.final_text(pane) == "Done" and Transcript.full_final_text(pane) == "Done" and Transcript.turn_start(pane) == 90)
 	check("feed: todo details and exact blockers seed the memo", #(Transcript.tasks(pane) or {}) == 1 and Transcript.blocked(pane)[1] == "Need access")
 	local tools = Transcript.tools(pane) or {}
@@ -790,6 +854,18 @@ do
 	running.todo, running.tools, running.subagents = nil, {}, {}
 	Transcript.adopt_feed(pane, running)
 	check("feed: a new turn clears stale lists and exposes say", not Transcript.finished(pane) and Transcript.say(pane) == "Checking" and Transcript.tasks(pane) == nil and #Transcript.blocked(pane) == 0 and Transcript.tools(pane) == nil and Transcript.subagents(pane) == nil)
+	local timed = table.clone(running)
+	timed.rev = 21
+	timed.tools = {
+		{ id = "t1", name = "bash", target = "ls", failed = false, started_at = 101, ended_at = 102 },
+		{ id = "t2", name = "read", target = "b.ts", failed = false, started_at = 103 },
+	}
+	Transcript.adopt_feed(pane, timed)
+	local held = Transcript.tools(pane) or {}
+	check("feed: only a call that started and has not ended runs", held[1].running == false and held[2].running == true)
+	timed.rev, timed.turn = 22, { started_at = 101, working = false, last = value.turn.last }
+	Transcript.adopt_feed(pane, timed)
+	check("feed: no call runs once the turn ended", ((Transcript.tools(pane) or {})[2] or {}).running == false)
 
 	local long = table.clone(value)
 	long.rev = 3
@@ -845,6 +921,38 @@ do
 	check("feed: incremental transcript fallback can close an adopted ask", answered.dialog == nil)
 	Transcript.forget(pane)
 	check("feed: forget drops every adopted memo", Transcript.final_text(pane) == nil and Transcript.tools(pane) == nil)
+end
+
+do
+	local pane = 903
+	local value: any = {
+		pid = 11, bound_at = 10, rev = 1, updated_at = 100,
+		turn = { started_at = 10, working = false,
+			work = { kinds = { { name = "read", n = 12 }, { name = "bash", n = 3 } }, calls = 15, failed = 2, thoughts = 4 },
+			last = { id = "end", at = 90, stop = "stop", final_chars = 0 } },
+		tools = {}, subagents = {},
+	}
+	Transcript.adopt_feed(pane, value)
+	local work = Transcript.work(pane) :: C.Work
+	check("feed work: whole counts survive a shed tool trail", work.whole and work.calls == 15 and work.failed == 2 and work.thoughts == 4 and #work.kinds == 2 and work.kinds[1].n == 12)
+	check("feed work: whole counts use current turn times", work.started == 10 and work.ended == 90)
+	value.turn.working = true
+	value.turn.started_at = 100
+	value.rev = 2
+	Transcript.adopt_feed(pane, value)
+	check("feed work: working turn never inherits previous end time", (Transcript.work(pane) :: C.Work).ended == nil)
+	value.turn.work = nil
+	value.tools = {
+		{ id = "a", name = "ask", failed = true },
+		{ id = "t", name = "todo", failed = true },
+		{ id = "r", name = "read", failed = true },
+		{ id = "r", name = "read", failed = true },
+	}
+	value.rev = 3
+	Transcript.adopt_feed(pane, value)
+	work = Transcript.work(pane) :: C.Work
+	check("feed work: partial tally excludes ask and todo and deduplicates failure ids", not work.whole and work.calls == 2 and work.failed == 1 and #work.kinds == 1 and work.kinds[1].n == 2 and work.thoughts == nil)
+	Transcript.forget(pane)
 end
 
 if failures > 0 then

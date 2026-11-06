@@ -301,6 +301,7 @@ local function read_settings(raw: any): C.Settings
 		all_windows = base.all_windows,
 		quiet = base.quiet,
 		return_key = base.return_key,
+		card_style = base.card_style,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -327,7 +328,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet),
-		tostring(s.return_key),
+		tostring(s.return_key), tostring(s.card_style),
 		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end
@@ -1711,6 +1712,7 @@ local function build_detail(roster: Roster): C.Detail?
 		tools = tools,
 		say = if fixture.enabled then fixture.say(pane) else Transcript.say(pane),
 		subagents = if fixture.enabled then fixture.subagents(pane) elseif roster.subs ~= nil and roster.subs.pane == pane then roster.subs.rows else nil,
+		work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane),
 	}
 end
 
@@ -2669,12 +2671,25 @@ local function commit_logo(roster: Roster)
 	end
 end
 
-local function toggle_setting(roster: Roster, name: string, chosen: string?)
+-- A choice (C.CHOICES) takes `chosen`, or steps `step` places from its value
+-- (wrapping; one when nil); a switch flips.
+local function toggle_setting(roster: Roster, name: string, chosen: string?, step: number?)
 	local values: any = roster.settings
 	local value: any
-	if name == "return_key" then
-		local modes = { "auto", "send", "newline" }
-		value = chosen or modes[(table.find(modes, values[name]) or 1) % #modes + 1]
+	local options = C.CHOICES[name]
+	if options ~= nil then
+		if chosen ~= nil then
+			if C.read_choice(name, chosen) ~= chosen then return end
+			value = chosen
+		else
+			local at = 1
+			for i, option in options do
+				if option[1] == values[name] then
+					at = i
+				end
+			end
+			value = options[(at - 1 + (step or 1)) % #options + 1][1]
+		end
 	else
 		if type(values[name]) ~= "boolean" then return end
 		value = not values[name]
@@ -2692,8 +2707,9 @@ local function reset_setting(roster: Roster, row: number?)
 	local index = row or sheet.sel
 	local field = Sheets.SETTINGS[index]
 	if field ~= nil then
-		if field.name == "return_key" then
-			toggle_setting(roster, field.name, "auto")
+		local options = C.CHOICES[field.name]
+		if options ~= nil then
+			toggle_setting(roster, field.name, options[1][1])
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
 		end
@@ -3701,16 +3717,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if at ~= nil then
 			pick_dir(roster, at)
 		end
-	elseif act == "return-key" then
-		if value == "auto" or value == "send" or value == "newline" then
-			toggle_setting(roster, "return_key", value)
+	elseif act == "choice" then
+		-- `choice=<name>:<value>`: a segment of a choice row in settings.
+		local name, chosen = string.match(value or "", "^([%w_]+):(.+)$")
+		if name ~= nil and C.CHOICES[name] ~= nil then
+			toggle_setting(roster, name, chosen)
 		end
 	elseif act == "setting-step" then
 		local setting = if ui.sheet ~= nil then Sheets.SETTINGS[ui.sheet.sel] else nil
-		if setting ~= nil and setting.name == "return_key" then
-			local modes = { "auto", "send", "newline" }
-			local at = table.find(modes, roster.settings.return_key) or 1
-			toggle_setting(roster, "return_key", if n == 0 then "auto" else modes[(at - 1 + (n or 1)) % #modes + 1])
+		local options = if setting ~= nil then C.CHOICES[setting.name] else nil
+		if setting ~= nil and options ~= nil then
+			if n == 0 then
+				toggle_setting(roster, setting.name, options[1][1])
+			else
+				toggle_setting(roster, setting.name, nil, n or 1)
+			end
 		end
 	elseif act == "set" then
 		if value ~= nil then
@@ -3886,6 +3907,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A tap on a tool call's line shows its whole input; a second tap folds it.
 		if type(value) == "string" and value ~= "" then
 			ui.tool_open = if ui.tool_open == value then nil else value
+		end
+	elseif act == "part" then
+		-- A tap on a part of the open card: its tab, row or folded line (lib/v_body.luau).
+		require("./lib/v_body").tap(ctx_of(roster), ui, value)
+	elseif act == "step-part" then
+		-- `[` and `]`: the open card's previous or next part.
+		local agent = find_agent(roster.list, C.open_pane(ui))
+		if agent ~= nil then
+			local ctx = ctx_of(roster)
+			ctx.detail = build_detail(roster)
+			require("./lib/v_body").step(ctx, ui, agent, n or 1)
 		end
 	elseif act == "btw-dismiss" then
 		-- The × on the card's side question: it stays closed.

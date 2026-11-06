@@ -244,12 +244,48 @@ The glimpse uses Tern's own chrome, including its translucent background.
     when a cap stopped the reader. With every to-do closed while the turn
     goes on, the bar goes and the line says `all 18 to-dos done · wrapping
     up` (0.48.0).
-  - *An open working card's body* (0.48.0; user, 2026-11-05: "how can we
-    improve the cards for working agents so they're more useful"), top to
-    bottom:
-    - **now:** omp's newest words in the turn, what it wrote before its last
-      tool calls (up to four lines; gone when the turn ends).
-    - **subagents:** every agent it started this turn, of every kind
+  - *An open card's body* (0.60.0; user, 2026-11-06, after the
+    card-overhaul prototype: "i actually like all of them ... a three way
+    toggle for the user to select? (C as default)"). The **Open card**
+    setting picks one of three layouts for the same parts. Tern's agent view
+    folds a stretch of work into one line, `Worked for 4.5s · Read ×2 · Bash
+    ×3 · Grep · 2 thoughts ›`, and every layout folds the turn's calls that
+    way, in the roster's lower case (`working for 14m · read ×4 · bash ×3 ·
+    3 thoughts · 1 failed ›`):
+    - **Tabs** (the default): a row of tabs under the header, `now` (a
+      working agent: its newest words, the loop line and the call it runs
+      now with a spinner) or `message` (a finished turn: its whole message),
+      then `plan 3/7`, `calls 11` (red when a call failed) and `agents 4`.
+      The body shows the chosen tab alone.
+    - **Stream**: Tern's transcript. Folded lines first (the calls line,
+      `plan · 3 of 7 done · phase 1 of 2 ›`, `4 subagents · 3 running · 1
+      done ›`, the loop line), then the newest words or the message, then the
+      call it runs now. A tap opens a line in place; several can be open.
+    - **Rows**: a label column (now, running, plan, calls, agents, loop,
+      context), one line each; a tap opens one row at a time. The context is
+      a row here, so the card has no context line; a message follows under a
+      rule.
+
+    `[` and `]` step through the parts: the tab, the open row, or the one
+    open line (in Stream, the others close). The parts:
+    - **calls**: the turn's calls by kind in the order each first ran, how
+      long it has worked (or worked), its thoughts and its failed calls. It
+      opens to the calls themselves, oldest first as in a transcript: an
+      icon by kind and a short line (a command without its `cd … &&`, a file
+      by its name and range, `edit totals.ts`); a failed call is red. A call
+      runs (a spinner in place of its icon, and the `now` tab's last line)
+      only while the omp feed shows it started and not ended: a call that
+      ended while omp writes its next reply does not, and without the feed
+      no call does (the header's step still names the last one). A tap on a
+      call shows its whole
+      input. The counts cover the whole turn when the reader saw all of it;
+      otherwise they come from the last eight calls and read as a floor
+      (`calls 8+`, `read ×3+`, and `the last 8 calls` over the list).
+    - **plan**: the to-dos by phase: a phase that is done or has not begun is
+      one line with its count; the phase at work lists its to-dos. Once the
+      list is read, the open card's header keeps the current step and leaves
+      the bar and phase line to this part.
+    - **agents**: every agent it started this turn, of every kind
       (0.48.1; the user: "only task subagents? what about other types?"): a
       `task` subagent, one an eval cell started (`agent()`, `workpool`), a
       subagent's own (`Parent › Child`) and a `/tan` background agent
@@ -264,12 +300,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
       began (or in the last 3 minutes), with one `stat` for all of them:
       0.03 s on a folder of 1493 agent files, where a `stat` per file
       (0.48.1) took 8.8 s and ran past its 2 s limit every second (0.48.2).
-    - **to-dos** by phase: a phase that is done or has not begun is one line
-      with its count; the phase at work lists its to-dos.
-    - **tool calls**, newest first, the last eight: an icon by kind and a
-      short line (a command without its `cd … &&`, a file by its name and
-      range, `edit totals.ts`); a call whose result was an error is red and
-      says `failed`. A tap shows the whole input under its line.
+
+    A card that shows a dialog's options keeps its own layout.
   - *Steer chips* (0.48.0): a working card offers chips where a finished turn
     has quick replies (`status?`, `wrap up` and an empty slot by default); a
     tap sends the chip's prompt as a steer. Set them under **steer chips** in
@@ -849,8 +881,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
   - *settings* (`,` or the sliders icon): a native glass side sheet on wide
     panes, or a bottom drawer at 60 columns or less or 22 rows or less.
-    **General** holds the eight switches and the **Return key** choice from
-    0.56.0. **Replies** holds four quick replies and three steer chips, each
+    **General** holds the eight switches and two choices: **Return key**
+    (0.56.0) and **Open card** (0.60.0). **Replies** holds four quick replies and three steer chips, each
     with button text and prompt fields. **Logos** lists up to 64 projects with
     a PNG path field (`~/` works), or an empty state when no projects exist.
     Tabs keep the growing lists separate. The phone has one sideways-scrolling
@@ -859,8 +891,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     While editing a quick reply or steer chip, Tab keeps its old job: switching
     between button text and prompt. Digits type into the active field.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
-    toggles a switch or edits text. Only the Return key choice takes `←→`
-    or `h/l`; switches do not change on those keys.
+    toggles a switch, steps a choice or edits text. Only the choices take
+    `←→` or `h/l`; switches do not change on those keys.
     Changed rows offer a quiet **Reset** button; Backspace restores the
     selected row's default when no field is open. Reset clears a logo path.
     Switch clicks and keyboard changes save through the same shared settings
@@ -886,6 +918,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | Return key | Auto |
+    | Open card | Tabs |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -1155,6 +1188,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `g` | its folder in the git block (also on a selected card) |
 | open card, both views | `r` | restart review (an agent runs an older omp) |
 | open card, both views | `r` | restart it (Tern stopped drawing it: its card says `not drawn`) |
+| open card, both views | `[` `]` | the previous or next part: tab, row or line (see **An open card's body**) |
 | open card, both views | `esc` | close the card |
 | open card, both views | `⌃1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
@@ -1171,7 +1205,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
 | settings sheet | `1` / `2` / `3` | General / Replies / Logos |
 | settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick-reply edit |
-| settings sheet | `←` `→` / `h` `l` | change the Return key choice |
+| settings sheet | `←` `→` / `h` `l` | change a choice (Return key, Open card) |
 | settings sheet | `⌫` | reset the selected row, outside a field |
 | settings sheet | `⏎` / Space | change it |
 | settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
@@ -1195,6 +1229,10 @@ The field hints, dock and keys sheet resolve the bindings from `lib/keys.luau`.
 Auto uses pane size: fewer than 65 columns or 25 rows counts as touch.
 A small Mac pane therefore counts as touch too; the setting overrides that guess.
 The Mac sandbox checks these sizes, not the physical iPhone.
+
+**Open card** is the same kind of row: **Tabs** (the default), **Stream** or
+**Rows** (see **An open card's body**). ⏎, Space or ←→ step it, and Backspace
+or **Reset** restores Tabs.
 
 
 ### Right-click menus
@@ -1486,6 +1524,31 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.60.0
+
+- **Open card setting: Tabs, Stream or Rows** (user, 2026-11-06, after the
+  card-overhaul prototype: "i actually like all of them ... a three way
+  toggle for the user to select? (C as default)"). The open card's body is
+  laid out by `lib/v_body.luau`. Tabs is the default. See **An open card's
+  body**. The setting is a segmented row in settings, under Return key, and
+  `[` `]` step through the card's parts. Screenshots: `docs/card-style-*.png`
+  (`bash tools/shots.sh card-style`).
+- **The turn's calls fold as Tern folds them**: `working for 14m · read ×4 ·
+  bash ×3 · 3 thoughts · 1 failed`. `Transcript.work(pane)` counts every call
+  of the turn by tool, the failed ones once each, and the thinking blocks.
+  The old count stopped at the last eight. A read that began inside the turn
+  marks the counts as a floor (`calls 8+`).
+- **The omp feed sends the count**: an optional `turn.work` in schema 1
+  (`omp/FEED.md`). An omp started before the feed file changed sends none, so
+  its card counts the last eight calls as a floor until it restarts.
+- The open working card's header keeps its step. Once the to-do list is read,
+  the bar and phase line move to the plan part, and the loop line moves to
+  the body. The labelled sections (now, subagents, to-dos, tool calls) are
+  gone.
+- Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
+  390 × 844 and 874 × 402. Not checked on the iPhone, nor with a real omp
+  feed.
+
 ## Changes in 0.59.1
 
 - **`x` closes a needs-you card and `d` marks it done** (user, 2026-11-06:
@@ -1493,6 +1556,7 @@ it.
   close sheet as the header's × does; `d` dismisses (moves the agent to
   idle). `X` still closes any card. Checked with `bash tests/run.sh` and in a
   fixture sandbox (the dock lists both; `x` opened the close sheet).
+
 
 ## Changes in 0.59.0
 

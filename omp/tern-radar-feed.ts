@@ -535,6 +535,8 @@ type ToolRow = {
 	ended_at: number | null;
 };
 
+type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
+
 type LastTurn = {
 	id: string | null;
 	ts: number | null; // the assistant message's own timestamp (ms), to find its entry id
@@ -625,6 +627,9 @@ class Feed {
 	askId: string | null = null;
 	tool: { name: string; target: string | null } | null = null;
 	tools: ToolRow[] = [];
+	work: Work | null = null; // omitted until a prompt proves the whole turn is known
+	workKinds = new Map<string, { name: string; n: number }>();
+	workCalls = new Map<string, boolean>(); // false: counted; true: failure already counted
 	last: LastTurn | null = null;
 	todo: { at: number; progress: Progress; phases: TodoPhase[] | null; blocked: string[] } | null = null;
 	usage: Usage | null = null;
@@ -695,6 +700,9 @@ class Feed {
 		this.askId = null;
 		this.tool = null;
 		this.tools = [];
+		this.work = null;
+		this.workKinds.clear();
+		this.workCalls.clear();
 		this.last = null;
 		this.todo = null;
 		this.usage = null;
@@ -746,9 +754,42 @@ class Feed {
 		this.askId = null;
 		this.working = true;
 		this.tools = [];
+		this.work = { kinds: [], calls: 0, failed: 0, thoughts: 0 };
+		this.workKinds.clear();
+		this.workCalls.clear();
 		this.say = null;
 		this.promptFrom = PREFIX.exec(textOf(message.content))?.[1] ?? null;
 		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
+	}
+
+	#countCall(name: string, id: unknown): void {
+		const work = this.work;
+		if (work === null || name === "todo" || name === "ask") return;
+		let kind = this.workKinds.get(name);
+		if (!kind) {
+			// Schema 1 allows 32 kinds of nonempty names. A call the tally cannot
+			// name, or a 33rd kind, drops the tally for the turn: never publish a
+			// partial tally as whole, nor one the reader rejects with the payload.
+			if (name === "" || work.kinds.length === 32) {
+				this.work = null;
+				this.workKinds.clear();
+				this.workCalls.clear();
+				return;
+			}
+			kind = { name, n: 0 };
+			this.workKinds.set(name, kind);
+			work.kinds.push(kind);
+		}
+		kind.n += 1;
+		work.calls += 1;
+		if (typeof id === "string" && !this.workCalls.has(id)) this.workCalls.set(id, false);
+	}
+
+	countFailure(id: unknown): void {
+		if (this.work !== null && typeof id === "string" && this.workCalls.get(id) === false) {
+			this.work.failed += 1;
+			this.workCalls.set(id, true);
+		}
 	}
 
 	#foldAssistant(message: Obj, at: number, entryId: string | null): void {
@@ -764,9 +805,11 @@ class Feed {
 		if (Array.isArray(message.content)) {
 			for (const item of message.content) {
 				const part = obj(item);
+				if (part?.type === "thinking" && this.work !== null) this.work.thoughts += 1;
 				if (part?.type !== "toolCall" || typeof part.name !== "string") continue;
 				calls += 1;
 				const name = line(part.name, LIMIT.tool);
+				this.#countCall(name.toLowerCase(), part.id);
 				const args = obj(part.arguments);
 				const target = targetOf(args);
 				this.tool = { name, target };
@@ -820,6 +863,7 @@ class Feed {
 	#foldToolResult(message: Obj, at: number): void {
 		this.working = true;
 		if (message.isError === true && typeof message.toolCallId === "string") {
+			this.countFailure(message.toolCallId);
 			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
 				if (this.tools[i].id === message.toolCallId) {
 					this.tools[i].failed = true;
@@ -1215,6 +1259,7 @@ class Feed {
 				say: this.working ? this.say : null,
 				handoff: this.handoff ? { to: this.handoff.to, at: round3(this.handoff.at) } : null,
 				handoffs: this.handoffs.map(at => round3(at)),
+				...(this.work !== null ? { work: this.work } : {}),
 				last: last
 					? {
 							id: last.id,
@@ -1574,6 +1619,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 
 	main("tool_execution_end", (f, event) => {
 		const at = nowS();
+		if (event.isError === true) f.countFailure(event.toolCallId);
 		f.toolTimes(event.toolCallId, row => {
 			row.ended_at = at;
 			if (event.isError === true) row.failed = true;

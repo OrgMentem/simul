@@ -412,11 +412,11 @@
 	color: var(--ar-fg3);
 	flex-basis: 100%;
 }
-.ar-return-segments {
+.ar-choice-segments {
 	display: flex;
 	gap: 2px;
 }
-.ar-return-setting .ar-set-r {
+.ar-choice-setting .ar-set-r {
 	flex-wrap: wrap;
 }
 
@@ -939,11 +939,11 @@
 		min-height: 44px;
 		align-items: flex-start;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-return-setting {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-choice-setting {
 		flex-direction: column;
 		gap: 8px;
 	}
-	.ar-return-setting .ar-set-r {
+	.ar-choice-setting .ar-set-r {
 		flex-direction: row;
 	}
 	.ar-set-r {

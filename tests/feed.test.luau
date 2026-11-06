@@ -44,6 +44,46 @@ check("invalid suffix rejects", Feed.session_id("/sessions/time_bad id.jsonl") =
 check("missing suffix rejects", Feed.session_id("/sessions/alpha.jsonl") == nil)
 check("different session path rejects", Feed.validate(sample(), OTHER) == nil)
 
+do
+	check("work: absent optional tally validates", Feed.validate(sample(), PATH) ~= nil)
+	local value: any = sample()
+	value.turn.work = { kinds = { { name = "read", n = 11 }, { name = "bash", n = 2 } },
+		calls = 13, failed = 1, thoughts = 3 }
+	check("work: whole-turn counts validate beyond the tool trail limit", Feed.validate(value, PATH) ~= nil)
+	value.turn.work = { kinds = {}, calls = 0, failed = 0, thoughts = 0 }
+	check("work: empty new-turn tally validates", Feed.validate(value, PATH) ~= nil)
+	local bad = {
+		{ "shape", false },
+		{ "missing thoughts", { kinds = {}, calls = 0, failed = 0 } },
+		{ "fractional calls", { kinds = {}, calls = 0.5, failed = 0, thoughts = 0 } },
+		{ "negative failures", { kinds = {}, calls = 0, failed = -1, thoughts = 0 } },
+		{ "infinite thoughts", { kinds = {}, calls = 0, failed = 0, thoughts = math.huge } },
+		{ "NaN calls", { kinds = {}, calls = 0 / 0, failed = 0, thoughts = 0 } },
+		{ "failed above calls", { kinds = {}, calls = 0, failed = 1, thoughts = 0 } },
+		{ "wrong total", { kinds = { { name = "read", n = 1 } }, calls = 2, failed = 0, thoughts = 0 } },
+		{ "bad kind shape", { kinds = { "read" }, calls = 1, failed = 0, thoughts = 0 } },
+		{ "empty name", { kinds = { { name = "", n = 1 } }, calls = 1, failed = 0, thoughts = 0 } },
+		{ "uppercase name", { kinds = { { name = "Read", n = 1 } }, calls = 1, failed = 0, thoughts = 0 } },
+		{ "todo", { kinds = { { name = "todo", n = 1 } }, calls = 1, failed = 0, thoughts = 0 } },
+		{ "ask", { kinds = { { name = "ask", n = 1 } }, calls = 1, failed = 0, thoughts = 0 } },
+		{ "zero kind count", { kinds = { { name = "read", n = 0 } }, calls = 0, failed = 0, thoughts = 0 } },
+		{ "fractional kind count", { kinds = { { name = "read", n = 0.5 } }, calls = 0, failed = 0, thoughts = 0 } },
+		{ "duplicate kinds", { kinds = { { name = "read", n = 1 }, { name = "read", n = 1 } }, calls = 2, failed = 0, thoughts = 0 } },
+		{ "object kinds", { kinds = { read = 2 }, calls = 2, failed = 0, thoughts = 0 } },
+	}
+	for _, case in bad do
+		value.turn.work = case[2]
+		check("work: rejects malformed " .. tostring(case[1]), Feed.validate(value, PATH) == nil)
+	end
+	local kinds = {}
+	for i = 1, 32 do table.insert(kinds, { name = "tool" .. i, n = 1 }) end
+	value.turn.work = { kinds = kinds, calls = 32, failed = 0, thoughts = 0 }
+	check("work: accepts 32 kinds", Feed.validate(value, PATH) ~= nil)
+	table.insert(kinds, { name = "tool33", n = 1 })
+	value.turn.work.calls = 33
+	check("work: rejects more than 32 kinds", Feed.validate(value, PATH) == nil)
+end
+
 local malformed = {
 	{ "schema", function(v) v.schema = 2 end },
 	{ "writer", function(v) v.writer = "other" end },

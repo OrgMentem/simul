@@ -386,9 +386,10 @@ export type Progress = {
 
 -- A tool call. `target` is its one-line target (`facts.tool` carries only
 -- name and target); the open card's memory also keeps `id` (to match the
--- result), `full` (the whole input, cut at LIMIT.tool_full) and `failed` (its
--- result was an error).
-export type Tool = { name: string, target: string?, id: string?, full: string?, failed: boolean? }
+-- result), `full` (the whole input, cut at LIMIT.tool_full), `failed` (its
+-- result was an error) and `running` (the feed saw it start and not end; a
+-- call read from the transcript alone never says so).
+export type Tool = { name: string, target: string?, id: string?, full: string?, failed: boolean?, running: boolean? }
 
 -- A to-do of the open card, with the name of its phase.
 export type Task = { text: string, status: string, phase: string? }
@@ -727,6 +728,11 @@ export type Ui = {
 	layers: { [string]: boolean }?,
 	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
 	tool_open: string?, -- the open card's tool call shown whole: `<pane>:<id>` (a tap on its line); not saved
+	-- The open card's parts (lib/v_body.luau, by the card_style setting).
+	-- `folds`: the stream style's open lines, as `<pane>:<part>`; `picks`: the
+	-- tabs style's chosen tab and the rows style's open row, by pane. Not saved.
+	folds: { [string]: boolean }?,
+	picks: { [number]: string }?,
 	-- Whether the repos card shows its repos with no commit in
 	-- Layers.RECENT_S too (its `N more` line). Not saved.
 	repos_all: boolean?,
@@ -777,6 +783,10 @@ export type Settings = {
 	-- carousel); lib/carousel.luau, carousel.css. Off by default.
 	quiet: boolean,
 	return_key: string?,
+	-- How the open card lays out its parts (user, 2026-11-06, after the
+	-- card-overhaul prototype: "a three way toggle ... (C as default)"):
+	-- tabs, stream or rows (CHOICES.card_style); lib/v_body.luau.
+	card_style: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -785,6 +795,30 @@ export type Settings = {
 	-- path per project in settings"); Contracts.read_logos. Absent: none.
 	logos: { [string]: string }?,
 }
+
+-- The settings that pick one of a few values: their values and button
+-- labels, the default first. The settings sheet draws each as one segmented
+-- row (`choice=<name>:<value>`), ← → step through it, and the window accepts
+-- only these values.
+Contracts.CHOICES = {
+	return_key = { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } },
+	card_style = { { "tabs", "Tabs" }, { "stream", "Stream" }, { "rows", "Rows" } },
+} :: { [string]: { { string } } }
+
+-- `value` when it is one of the choice's values, else its default; nil for a
+-- name that is not a choice.
+function Contracts.read_choice(name: string, value: any): string?
+	local options = Contracts.CHOICES[name]
+	if options == nil then
+		return nil
+	end
+	for _, option in options do
+		if option[1] == value then
+			return value
+		end
+	end
+	return options[1][1]
+end
 
 -- User, 2026-10-31: yes, continue (omp reads a lone period as "go on") and a
 -- plain-language explanation as a side question; the fourth slot is empty.
@@ -921,6 +955,25 @@ export type Detail = {
 	tools: { Tool }?, -- oldest first
 	say: string?, -- omp's newest text of the current turn (working only)
 	subagents: { Subagent }?,
+	work: Work?, -- the turn's calls folded (the open card's calls line)
+}
+
+-- The current turn's calls, folded as Tern folds them ("Read ×2 · Bash ×3 ·
+-- 2 thoughts"): each tool's count in the order it first ran (omp's tool
+-- names, `todo` and `ask` left out), all the calls, the failed ones, the
+-- thinking blocks (nil: not counted), when the turn began and when it ended
+-- (epoch s; `ended` nil while it works). `whole` is false when only part of
+-- the turn was seen (a read that began mid-file, a feed without the count):
+-- the counts are then a floor.
+export type Tally = { name: string, n: number }
+export type Work = {
+	kinds: { Tally },
+	calls: number,
+	failed: number,
+	thoughts: number?,
+	started: number?,
+	ended: number?,
+	whole: boolean,
 }
 
 -- Layers: what the projects view's layer chips add (lib/layers.luau holds

@@ -106,7 +106,7 @@ if [ "${1:-}" = settings ]; then
 	t key backspace
 	t key 1
 	for _ in 1 2 3 4 5 6 7 8; do t key down; done
-	t click '.ar-return-choice:nth-child(2)'
+	t click '.ar-choice:nth-child(2)'
 	check_shot settings-return-choice
 	t key backspace
 	t key escape
@@ -198,6 +198,50 @@ if [[ "${1:-}" = return-key* ]]; then
 			t key backspace
 		done
 	done
+	t log
+	exit
+fi
+# The open card's three layouts (the Open card setting, lib/v_body.luau): the
+# working PILOT card at 1280 x 860 and 390 x 844 with a part opened by `]`,
+# and the LEDGER needs-you card at 1280 x 860, in each of tabs, stream and rows;
+# then the settings row.
+if [ "${1:-}" = card-style ]; then
+	t start
+	t theme dark
+	steps=0
+	for style in tabs stream rows; do
+		for spec in wide:1280:860 phone:390:844; do
+			IFS=: read -r label width height <<<"$spec"
+			t size "$width" "$height"
+			t key escape
+			t key escape
+			scenario baseline
+			t key 1
+			# Row 10 of General is Open card; → steps it from Tabs.
+			t key ,
+			for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
+			t key backspace
+			for ((i = 0; i < steps; i++)); do t key right; done
+			t key escape
+			if [ "$label" = phone ]; then t click '.ar-tab.is-working'; else t key l; fi
+			t key ]
+			if [ "$style" != rows ]; then t key ]; fi
+			shot "card-style-$style-$label"
+			if [ "$label" = wide ]; then
+				# The needs lane's first card, LEDGER.
+				t click '.ar-lane.is-needs .ar-card:first-child .ar-card-main'
+				sleep 0.6
+				t key ]
+				shot "card-style-$style-needs"
+			fi
+		done
+		steps=$((steps + 1))
+	done
+	t size 1280 860
+	t key ,
+	for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
+	shot card-style-settings
+	t key backspace
 	t log
 	exit
 fi

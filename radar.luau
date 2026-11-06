@@ -1127,16 +1127,19 @@ export type Settings = {
 	-- (the quiet carousel, 0.52.0); off by default.
 	quiet: boolean,
 	return_key: string?,
+	-- How the open card lays out its parts (Contracts.CHOICES.card_style).
+	card_style: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, return_key = "auto" }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, return_key = "auto", card_style = "tabs" }
 	if type(raw) ~= "table" then
 		return out
 	end
 	out.return_key = require("./lib/return_key").read(raw.return_key)
+	out.card_style = Contracts.read_choice("card_style", raw.card_style)
 	if type(raw.toast_waiting) == "boolean" then
 		out.toast_waiting = raw.toast_waiting
 	end

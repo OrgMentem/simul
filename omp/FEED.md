@@ -130,6 +130,7 @@ its facts at once).
 | `turn.working` | B | A prompt, tool call or tool result came after the last ended turn, or no turn ended yet. | `not Transcript.finished(pane)` |
 | `turn.prompt_from` | S? | NAME of a prompt that starts with `[NAME session]` (NAME ≤ 40 bytes). | `TurnFacts.prompt_from` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
+| `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
 | `turn.handoff` | object? | `{ to: N, at: T }`: the last `tern run <pane>` / `tern send <pane>` command in a `bash` call of the current turn (same shell-word parser as `Transcript.handoff`). | `TurnFacts.handoff` |
 | `turn.handoffs` | T[] | Times of this session's handoffs in the last hour, oldest first, at most 60. | `TurnFacts.handoffs` |
 | `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
@@ -142,6 +143,24 @@ its facts at once).
 | `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
+
+`turn.work` counts every assistant `toolCall` in the current turn, including
+calls no longer in `tools`. It excludes `todo` and `ask`. `kinds` contains at
+most 32 unique, nonempty lowercase names in first-call order. Each `n` is a
+positive integer. `calls` equals their sum. `failed` counts each call id once
+when its result reports `isError`; it cannot exceed `calls`. `thoughts` counts
+assistant content blocks with `type = "thinking"`. All counts are finite,
+nonnegative integers. A new user prompt resets them.
+
+The writer omits `turn.work` until it sees the prompt, including when the
+4,000-entry replay starts inside the turn. It also omits the field if a turn
+exceeds 32 tool kinds. Older writers omit it too. The reader accepts absence,
+but rejects the whole payload when a present tally fails these rules.
+
+With `turn.work`, the reader sets `whole = true`, takes `started` from
+`turn.started_at`, and takes `ended` from `turn.last.at` only when the turn
+does not work. Without it, the reader counts the available `tools`, sets
+`whole = false`, and leaves `thoughts` unknown. Those counts are a floor.
 
 ### 4.4 To-do list (lib/progress.luau)
 
@@ -208,6 +227,7 @@ recently changed. A finished row stays 600 s; a spawn with no session after
 | `Transcript.blocked(pane)` | `todo.blocked` (or `{}`) |
 | `Transcript.tasks(pane)` | `Progress.from_details({ phases = todo.phases }, true).tasks` when `todo.phases` is a table |
 | `Transcript.tools(pane)` | `tools` (`{ name, target, id, full, failed }` per row) |
+| `Transcript.work(pane)` | `turn.work` plus turn times; otherwise a partial count from `tools` (§4.3) |
 | `Transcript.say(pane)` | `turn.say` |
 | `Transcript.turn_start(pane)` | `turn.started_at` |
 | `Transcript.subagents(pane)` and roster `Subagents.rows(look)` (find + stat + 64 KB tail every second) | `subagents` (`name`/`kind` from `Subagents.label(path)`, `state`, `task`, `tool`) |
@@ -221,8 +241,8 @@ is larger it drops, in this order, until it fits: every `tools[].full`
 (`null`), `turn.last.final_tail` (`null`), `todo.phases` (`null`,
 `phases_omitted = true`), `subagents` beyond the first 8, then `tools` (`[]`)
 and the dialog's options (question cut to 120). A reader treats each dropped
-value as unknown. In practice only a final message of several thousand
-non-ASCII characters comes near the limit.
+value as unknown. The size guard never drops `turn.work`. In practice only
+a final message of several thousand non-ASCII characters comes near the limit.
 
 Schema 1 has no truncation marker for `subagents`, `tools`, `tools[].full`
 or `dialog.options`. Empty arrays therefore do not prove that the writer
@@ -230,7 +250,6 @@ observed no items. The reader uses conservative detail fallback where the
 remaining fields show an omission. It cannot detect every dropped subagent
 row or dialog option from this schema alone. `todo.phases_omitted` and
 `turn.last.final_chars` do provide explicit evidence for their fields.
-No writer field changes accompany the schema-1 consumer.
 
 ## 7. Example
 

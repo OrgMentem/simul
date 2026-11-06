@@ -55,6 +55,26 @@ local function tool(value: any): boolean
 		and boolean(value.failed) and optional(value.started_at, number) and optional(value.ended_at, number)
 end
 
+local function tally(value: any): boolean
+	return type(value) == "table" and text(value.name) and value.name ~= ""
+		and value.name == string.lower(value.name) and value.name ~= "todo" and value.name ~= "ask"
+		and integer(value.n) and value.n > 0
+end
+
+local function work(value: any): boolean
+	if type(value) ~= "table" or not array(value.kinds, 32, tally)
+		or not integer(value.calls) or not integer(value.failed) or not integer(value.thoughts)
+		or value.failed > value.calls then return false end
+	local seen: { [string]: boolean } = {}
+	local calls = 0
+	for _, kind in value.kinds do
+		if seen[kind.name] then return false end
+		seen[kind.name] = true
+		calls += kind.n
+	end
+	return calls == value.calls
+end
+
 local function task(value: any): boolean
 	return type(value) == "table" and text(value.content) and text(value.status) and optional(value.blocker, text)
 end
@@ -103,7 +123,7 @@ function Feed.validate(value: any, path: string): Value?
 	local turn = value.turn
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
-		or not array(turn.handoffs, 60, number) then return nil end
+		or not array(turn.handoffs, 60, number) or not optional(turn.work, work) then return nil end
 	local handoff = turn.handoff
 	if handoff ~= nil and (type(handoff) ~= "table" or not integer(handoff.to)
 		or handoff.to < 1 or not number(handoff.at)) then return nil end

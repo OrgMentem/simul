@@ -3606,11 +3606,15 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		logos = read
-	elseif name == "return_key" then
-		if value ~= "auto" and value ~= "send" and value ~= "newline" then
-			error("Return key must be auto, send or newline", 0)
+	elseif Contracts.CHOICES[name] ~= nil then
+		if Contracts.read_choice(name, value) ~= value then
+			local values: { string } = {}
+			for _, option in Contracts.CHOICES[name] do
+				table.insert(values, option[1])
+			end
+			error(name .. " must be one of " .. table.concat(values, ", "), 0)
 		end
-		settings.return_key = value
+		(settings :: any)[name] = value
 	else
 		local current = (settings :: any)[name]
 		if type(current) ~= "boolean" then
@@ -3633,6 +3637,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,
 		return_key = settings.return_key,
+		card_style = settings.card_style,
 		quick = quick,
 		steers = steers,
 		logos = logos,

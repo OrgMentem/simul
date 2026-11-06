@@ -51,12 +51,28 @@
 	width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
-	border: 1px solid var(--ar-line);
 	border-radius: 8px;
 	background: var(--ar-lane);
 	/* clip, not hidden: hidden would make the box the header's scroller. */
 	overflow: clip;
 	order: 99;
+}
+/* The card's edge is a layer over its lines (a hovered line no longer hides
+   it) and under its header, which draws its own edge (.ar-phead::before). A
+   real border would sit outside the clip, where the stuck header's round
+   corners cannot cover it. */
+.ar-pbox::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 1;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line);
+	border-radius: 8px;
+	pointer-events: none;
 }
 
 /* A card's own place, where the columns dissolve (Projects: `ar-ord-<i>`);
@@ -126,6 +142,30 @@
 	padding: 6px 8px 6px 10px;
 	background-color: var(--ar-surface);
 	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--ar-lane), var(--ar-lane));
+}
+/* The header's own edge with the card's round top corners, and outside them
+   the pane's fill (the gap between cards). At the card's top the box's clip
+   hides that fill; once the header sticks lower in the card, it covers the
+   lines under the corners, so the stuck header keeps round corners (user,
+   2026-11-06: "the rounded edges become square"). */
+.ar-phead::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line);
+	border-bottom: 0;
+	border-radius: 8px 8px 0 0;
+	box-shadow: 0 -4px 0 4px var(--ar-surface);
+	pointer-events: none;
+}
+/* A folded card is its header alone: the header's edge closes at the bottom. */
+.ar-pbox.is-folded .ar-phead::before {
+	border-bottom: 1px solid var(--ar-line);
+	border-radius: 8px;
 }
 .ar-phead:hover {
 	background-image: linear-gradient(color-mix(in srgb, var(--ar-fg) 10%, transparent), color-mix(in srgb, var(--ar-fg) 10%, transparent)), linear-gradient(var(--ar-lane), var(--ar-lane));

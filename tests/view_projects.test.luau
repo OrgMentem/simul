@@ -581,9 +581,10 @@ do
 	local cursor_root = tree(cursor_ctx)
 	local marked = Fake.by_class(cursor_root, "is-cursor")
 	check("cursor: ui.cursor_file marks the past line", #marked == 1 and marked[1].p.key == "past")
+	-- The dock names no session or agent: the card shows it (user, 2026-11-06).
 	local Dock = require("../lib/v_dock")
-	local summary = Fake.text(Fake.by_key(Dock.render(cursor_ctx) :: Fake.Node, "summary") :: Fake.Node)
-	check("dock: the past session under the cursor, and how long ago", string.find(summary, "LEDGER: Split the import job", 1, true) ~= nil and string.find(summary, "3h ago", 1, true) ~= nil, summary)
+	local dock = Dock.render(cursor_ctx) :: Fake.Node
+	check("dock: no summary of the line under the cursor", Fake.by_key(dock, "summary") == nil and string.find(Fake.text(dock), "LEDGER: Split the import job", 1, true) == nil, Fake.text(dock))
 
 	-- A session being resumed: a line with a spinner at the top of its card's
 	-- lines, until its agent is listed (lib/past.luau keeps it off the last line).

@@ -2220,7 +2220,7 @@ local function bring_back(cx: WindowCx, pane: number): boolean
 		end)
 	end
 	if not moved then
-		-- Short: the dock's summary gives way to the key hints on a narrow window.
+		-- Short: the dock's notice gives way to the key hints on a narrow window.
 		error("out of reach · X closes it", 0)
 	end
 	unparked[pane] = os.time()

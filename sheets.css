@@ -32,6 +32,7 @@
 	max-height: 56px;
 }
 
+/* A notice while it lasts (the dock names no agent or session: its card does). */
 .ar-dock-summary {
 	display: inline-flex;
 	align-items: center;
@@ -44,28 +45,11 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.ar-dock-title {
-	color: var(--ar-fg);
-}
-/* The warning colour means needs you, and only that: the cache text is muted
-   for every other lane, warning for a needs-you agent, red in its last quarter. */
-.ar-dock-cache {
-	color: var(--ar-fg2);
-}
-.ar-dock-cache.is-needs {
-	color: var(--ar-warn-t);
-}
-.ar-dock-cache.is-needs.is-expiring {
-	color: var(--ar-bad-t);
-}
-.ar-dock-cache.is-cold {
-	color: var(--ar-fg3);
-}
 .ar-dock-notice {
 	color: var(--ar-fg);
 }
 
-/* One row at every width: the summary gives way first, then the hints scroll
+/* One row at every width: a notice gives way first, then the hints scroll
    sideways; the low-priority hints go at 1100 px or less. */
 .ar-hints {
 	display: flex;

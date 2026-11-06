@@ -120,9 +120,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   comes a note for each other Tern window that has an agent that needs you
   (`window 2: 1 needs you · open the roster there`, and `the bar follows window
   2` when that window holds the export); a window with nothing that needs you
-  has no line. The dock at the bottom names the selected agent and its cache
-  deadline, and shows only the keys that work right now, `? keys` always among
-  them; every chip does what its key does. A touch screen has no dock (see
+  has no line. The dock at the bottom shows only the keys that work right
+  now, `? keys` always among them, and a notice while one lasts; it does not
+  name the selected agent (its card does). Every chip does what its key does.
+  A touch screen has no dock (see
   [Phone](#phone)).
 
   **Search:** tap the search icon or press `/` in either view. Each typed key
@@ -1451,6 +1452,28 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.55.4
+
+- **A stuck project header keeps its round corners** (user, 2026-11-06:
+  "the rounded edges become square"). The header that sticks to the top of
+  the projects view while its card scrolls under it drew square corners, the
+  card's straight sides running up past them. The card's edge is now a layer
+  over its lines (`.ar-pbox::after`) and the header draws its own edge with
+  the card's top corners, filling outside them with the pane's colour
+  (`.ar-phead::before`). At the card's top the box's clip hides that fill;
+  lower in the card it covers the lines under the corners. A hovered or
+  selected line no longer hides the card's edge.
+- **The dock no longer names the selected agent** (user, 2026-11-06: "This
+  is unnecessary"). Its left end showed the selected agent's title and cache
+  deadline, or the past session under the projects cursor; the card already
+  shows both. The dock now shows only the valid keys, and a notice while one
+  lasts.
+
+Checked with `bash tests/run.sh` and fixture sandbox shots at 1280 × 600 and
+1280 × 860 (dark, light, Tern glass at 80 %), 390 × 844 and 874 × 402: the
+stuck header's corner fill measured 22,22,22 against the gap's 21,21,21 under
+glass. Not checked on the iPhone.
 
 ## Changes in 0.55.3
 

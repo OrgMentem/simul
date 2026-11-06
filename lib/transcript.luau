@@ -96,8 +96,12 @@ index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
   if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
   next
 }
-index($0, "\"role\":\"toolResult\"") && index($0, "\"isError\":true") && match($0, /"toolCallId":"[^"]*"/) {
-  print "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"isError\":true," substr($0, RSTART, RLENGTH) "}}"
+index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
+  id = substr($0, RSTART, RLENGTH)
+  err = index($0, "\"isError\":true") ? "\"isError\":true," : ""
+  ts = match($0, /^\{[^{]*"timestamp":"[^"]*"/) ? substr($0, RSTART, RLENGTH) : ""
+  if (ts != "" && match(ts, /"timestamp":"[^"]*"/)) ts = substr(ts, RSTART, RLENGTH) ","; else ts = ""
+  print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err id "}}"
 }' > "$dir/cand"
 cp "$dir/cand" "$dir/out"
 if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
@@ -1024,7 +1028,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			continue
 		end
 		local role = message.role
-		local at = entry_time(entry, message) or now
+		local stamped = entry_time(entry, message) -- nil when the entry carries no time
+		local at = stamped or now
 		if role == "user" then
 			if message.synthetic ~= true and message.attribution ~= "agent" then
 				prompted(text_of(message.content), at)
@@ -1064,7 +1069,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						local lower = string.lower(name)
 						if lower ~= "todo" and lower ~= "ask" then
 							add_item(memo, { k = "call", id = if type(part.id) == "string" then part.id else nil,
-								name = Progress.line(name, C.LIMIT.tool), target = target, full = full_of(part.arguments) })
+								name = Progress.line(name, C.LIMIT.tool), target = target, full = full_of(part.arguments), started = stamped })
 						end
 						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target }
 						table.insert(memo.tools, {
@@ -1127,6 +1132,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- a session, so an abort after that result is a real turn end.
 			memo.working = true
 			if memo.work ~= nil then memo.work.ended = nil end
+			-- The result ends its call: a call that started and has no result yet
+			-- is the one running (the open card's spinner); with no time in the
+			-- entry it ends when it started.
+			if type(message.toolCallId) == "string" then
+				for _, item in stream_of(memo).items do
+					if item.k == "call" and item.id == message.toolCallId and item.ended == nil then
+						item.ended = stamped or item.started
+					end
+				end
+			end
 			if message.isError == true and type(message.toolCallId) == "string" then
 				count_failure(memo, message.toolCallId)
 				for _, item in stream_of(memo).items do

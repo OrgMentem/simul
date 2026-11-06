@@ -987,6 +987,27 @@ do
 	stream.items[1].text = "mutated"
 	check("stream: accessor copies item rows", (Transcript.stream(pane) :: C.Stream).items[1].text == "I will check.")
 	check("stream: transcript has no jobs", Transcript.jobs(pane) == nil)
+	-- With entry times, a call starts at its message and ends at its result;
+	-- the newest call with no result yet is the one that runs (own pane: the
+	-- checks below go on from this pane's memo).
+	local tpane = 9040
+	Transcript.parse(tpane, {
+		{ type = "message", timestamp = "2026-11-07T01:00:00.000Z", message = { role = "user", content = "Go" } },
+		{ type = "message", timestamp = "2026-11-07T01:00:02.000Z", message = { role = "assistant", stopReason = "toolUse", content = {
+			{ type = "toolCall", id = "s1", name = "bash", arguments = { command = "sleep 3" } },
+		} } },
+		{ type = "message", timestamp = "2026-11-07T01:00:05.000Z", message = { role = "toolResult", toolCallId = "s1" } },
+		{ type = "message", timestamp = "2026-11-07T01:00:06.000Z", message = { role = "assistant", stopReason = "toolUse", content = {
+			{ type = "toolCall", id = "s2", name = "bash", arguments = { command = "sleep 4" } },
+		} } },
+	}, nil, 200)
+	local timed = (Transcript.stream(tpane) :: C.Stream).items
+	check("stream: a call's result ends it at the result's time", timed[1].ended ~= nil and timed[1].ended - timed[1].started == 3)
+	check("stream: a call with no result yet has started and runs", timed[2].started ~= nil and timed[2].ended == nil)
+	Transcript.parse(tpane, { msg("toolResult", nil, { toolCallId = "s2" }) }, { at = 201 }, 201)
+	local untimed = (Transcript.stream(tpane) :: C.Stream).items[2]
+	check("stream: a result with no time still ends its call", untimed.ended == untimed.started)
+	Transcript.forget(tpane)
 	local parts = {}
 	for i = 1, 65 do table.insert(parts, { type = "text", text = tostring(i) }) end
 	facts = Transcript.parse(pane, { msg("assistant", parts, { stopReason = "toolUse" }) }, facts, 101)

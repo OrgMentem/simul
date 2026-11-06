@@ -38,6 +38,8 @@ U='{"type":"message","id":"u1","message":{"role":"user","content":"hello","attri
 T='{"type":"message","id":"t1","message":{"role":"toolResult","toolCallId":"c","toolName":"todo","details":{"phases":[]}}}'
 K='{"type":"message","id":"k1","message":{"role":"toolResult","toolCallId":"c","toolName":"ask","content":[]}}'
 R='{"type":"message","id":"r1","message":{"role":"toolResult","toolCallId":"c","toolName":"read","content":[]}}'
+# Any other tool result: a stub with its call id, so its call ends.
+R_STUB='{"type":"message","message":{"role":"toolResult","toolCallId":"c"}}'
 S='{"type":"session","id":"s1"}'
 
 f="$tmp/session.jsonl"
@@ -54,7 +56,7 @@ numbered() { # COUNT: assistant lines n1..nCOUNT
 # First sight of a small file: the candidates only, in order.
 printf '%s\n' "$S" "$U" "$R" "$T" "$A" "$K" > "$f"
 reader "$f" -1 - $big 65536 262144
-check "first read: user, todo result, assistant and ask result only" 'body_is "$U" "$T" "$A" "$K"'
+check "first read: user, a stub per other result, todo result, assistant and ask result" 'body_is "$U" "$R_STUB" "$T" "$A" "$K"'
 check "first read: size, restart and no gap" '[ "$size" = "$(bytes "$f")" ] && [ "$restart" = 1 ] && [ "$gap" = 0 ]'
 check "first read: the offset is the end of the last line" '[ "$next" = "$(bytes "$f")" ]'
 check "first read: the identity is reported" '[ -n "$id" ]'
@@ -64,7 +66,7 @@ old_next=$next
 # A continuing read: only the new bytes.
 printf '%s\n' "$U" "$R" >> "$f"
 reader "$f" "$old_next" "$old_id" $big 65536 262144
-check "continuing read: only the new candidate" 'body_is "$U"'
+check "continuing read: only the new candidates" 'body_is "$U" "$R_STUB"'
 check "continuing read: no restart, no gap, offset at the end" '[ "$restart" = 0 ] && [ "$gap" = 0 ] && [ "$next" = "$(bytes "$f")" ]'
 old_next=$next
 
@@ -156,5 +158,10 @@ elapsed=$((SECONDS - started))
 check "cut read: the last to-do result is kept in front of the newest lines" '[ "$(head -n 1 "$tmp/body")" = "$T" ] && [ "$gap" = 1 ] && [ "$elapsed" -lt 2 ]'
 check "cut read: the rest is within the output cap" '[ "$(bytes "$tmp/body")" -le $((262144 + ${#T} + 1)) ]'
 
+
+# A stub keeps the entry's time and the error mark, never the output.
+printf '%s\n' '{"type":"message","id":"e1","parentId":"x","timestamp":"2026-11-07T01:00:00.000Z","message":{"role":"toolResult","toolCallId":"e","toolName":"bash","content":[{"type":"text","text":"\"timestamp\":\"bad\""}],"isError":true}}' >> "$f"
+reader "$f" "$next" "$id" $big 65536 262144
+check "stub: time, error mark and call id" 'body_is "{\"type\":\"message\",\"timestamp\":\"2026-11-07T01:00:00.000Z\",\"message\":{\"role\":\"toolResult\",\"isError\":true,\"toolCallId\":\"e\"}}"'
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

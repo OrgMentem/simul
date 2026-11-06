@@ -262,8 +262,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     A pill at the bottom right opens a hovercard above it:
     - **prompt** appears only when the turn's prompt is known.
     - **plan N/M** appears only while a to-do remains open. Counts come from
-      the agent's progress. The panel groups to-dos by phase. Once the list
-      is read, the header keeps the step without the bar or phase line.
+      the agent's progress. The panel groups to-dos by phase. While the
+      stream shows, the header has no step, bar or phase line (0.64.4): the
+      stream ends with the call it runs.
     - **agents & jobs** appears only while a subagent or an omp background
       job runs. Running rows come first, then recent finished rows. Each
       row shows time, state, name and work. Running times tick; finished
@@ -1522,6 +1523,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.64.4
+
+- **The running call is last in the stream, not under the title** (user,
+  2026-11-07: "the current command shows immediately after the header, which
+  breaks the oldest > newest sequencing"). While an open working card shows
+  its stream, its header has no step line; the call that runs ends the
+  stream with a spinner.
+- **An older omp's calls have times**: the transcript reader keeps a one-line
+  stub of every tool result (its call id, its time, whether it failed), so a
+  call starts at its message and ends at its result. A call with no result
+  yet runs. Before, only failed, `todo` and `ask` results were read, so an
+  omp started before 0.63.0 never showed a running call or a fold's time.
+
+Checked in a sandbox with a real omp on the pre-0.63.0 feed at 1728 × 1050:
+folds read `worked 3s · bash`, and the call that runs sits last under
+`working 1s · bash` with a spinner. Not checked on the iPhone.
 
 ## Changes in 0.64.3
 

@@ -833,7 +833,7 @@ do
 	check("stream: stable body and tail path", Fake.act(body) == "card=105" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.tail") ~= nil)
 	check("stream: the running call is last, before the tail", body.c[#body.c - 1].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
 	check("stream: only the running call has a spinner", #Fake.all(body, function(n) return n.k == "spinner" end) == 1)
-	check("read to-dos leave the header's step but not its bar", Fake.by_key(Fake.by_key(open_card, "main"), "progress") == nil and Fake.by_key(Fake.by_key(open_card, "main"), "step") ~= nil)
+	check("an open working card with a stream has no step line or bar in its header (the stream ends with the call it runs)", Fake.by_key(Fake.by_key(open_card, "main"), "progress") == nil and Fake.by_key(Fake.by_key(open_card, "main"), "step") == nil)
 	Stream.toggle(c.ui, "105:f3")
 	Stream.toggle(c.ui, "105:c6")
 	Stream.toggle(c.ui, "105:t4")

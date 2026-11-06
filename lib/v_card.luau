@@ -1391,7 +1391,12 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 		end
 		return out
 	end
-	local step = step_of(agent)
+	-- The open card's stream ends with the call it runs now, so the header
+	-- keeps no step line above it (user, 2026-11-07: "the current command
+	-- shows immediately after the header, which breaks the oldest > newest
+	-- sequencing").
+	local streamed = open and ctx.detail ~= nil and ctx.detail.pane == agent.pane and ctx.detail.stream ~= nil
+	local step = if streamed then nil else step_of(agent)
 	if step ~= nil then
 		table.insert(main_kids, U.text("ar-card-step", step, "step"))
 	end

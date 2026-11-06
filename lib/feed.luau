@@ -183,13 +183,30 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	return facts
 end
 
+-- A token count the way omp writes its context window (pi-utils formatNumber):
+-- "999", "1.5K", "200K", "1M", "1.5M". The feed sends the bare number
+-- (1000000), which ran wide on the context line (user, 2026-11-06: "the
+-- total size should be fewer chars, ie 1M").
+function Feed.compact(n: number): string
+	local function trim1(x: number): string
+		local s = string.format("%.1f", x)
+		return if string.sub(s, -2) == ".0" then string.sub(s, 1, -3) else s
+	end
+	if n < 1e3 then return tostring(math.floor(n + 0.5)) end
+	if n < 1e4 then return trim1(n / 1e3) .. "K" end
+	if n < 1e6 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
+	if n < 1e7 then return trim1(n / 1e6) .. "M" end
+	if n < 1e9 then return tostring(math.floor(n / 1e6 + 0.5)) .. "M" end
+	return trim1(n / 1e9) .. "B"
+end
+
 function Feed.context(value: any, now: number): { value: number, label: string?, total: string? }?
 	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
 	local context = value.context
 	if not number(context.percent) then return nil end
 	return { value = math.clamp(context.percent / 100, 0, 1),
 		label = if number(context.tokens) then tostring(context.tokens) else nil,
-		total = if number(context.window) then tostring(context.window) else nil }
+		total = if number(context.window) and context.window > 0 then Feed.compact(context.window) else nil }
 end
 
 function Feed.state(value: any, reported: string?, now: number): string

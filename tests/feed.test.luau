@@ -306,7 +306,9 @@ check("cache uses measured ttl", obs.ttl == 300 and obs.at == 990 and obs.reset 
 factValue.cache = nil
 check("unknown cache remains absent", Feed.obs(factValue) == nil)
 local context = Feed.context(factValue, NOW)
-check("context maps percent and counts", context.value == 0.05 and context.label == "10000" and context.total == "200000")
+check("context maps percent and counts", context.value == 0.05 and context.label == "10000" and context.total == "200K")
+check("the context window is written as omp writes it", Feed.compact(1000000) == "1M" and Feed.compact(1500000) == "1.5M"
+	and Feed.compact(272000) == "272K" and Feed.compact(8192) == "8.2K" and Feed.compact(999) == "999" and Feed.compact(10000000) == "10M")
 check("stale context is absent", Feed.context(factValue, NOW + 60) == nil)
 check("reported state wins", Feed.state(factValue, "idle", NOW) == "idle")
 check("unknown state uses feed", Feed.state(factValue, "unknown", NOW) == "working")

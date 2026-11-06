@@ -1485,6 +1485,21 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.57.4
+
+- **The context line writes its window as omp does** (user, 2026-11-06: "the
+  total size should be fewer chars, ie 1M"). Since 0.49.0 the context comes
+  from the radar feed first, and the feed sends the window as a bare number,
+  so the line said `1000000`. `Feed.compact` writes it the way omp's composer
+  does (pi-utils `formatNumber`): `1M`, `1.5M`, `272K`, `8.2K`.
+- **The missing rail** (same message: "occasionally the ctx window bar is not
+  visible") was not reproduced. The Mac sandbox draws the rail with either
+  total, and the iPhone app is an older Tern (handshake client 4, Mac 6). The
+  phone screenshots with a rail (2026-11-04) predate the feed path; the one
+  without it shows the feed's `1000000`. With this fix both paths hand the
+  line the same props, so the phone gets the node it drew before.
+  That link is a guess; not checked on the iPhone.
+
 ## Changes in 0.57.3
 
 - **The last card fills to the bottom** (user, 2026-11-06: "i already have

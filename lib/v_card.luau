@@ -1287,10 +1287,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- above or below the open card (carousel.css).
 	local out: { any } = {}
 	local cache = U.cache_line(agent.cache, ctx.now, "head=" .. agent.pane)
+	table.insert(out, main_area(agent, "is-needs", main_kids))
+	-- The cache line sits under the header (user, 2026-11-06: "try the cache
+	-- ttl bar under the header, not top").
 	if cache ~= nil then
 		table.insert(out, cache)
 	end
-	table.insert(out, main_area(agent, "is-needs", main_kids))
 	if now_dialog ~= nil or dialog then
 		local scroll: { any } = {}
 		if #body > 0 then

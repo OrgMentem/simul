@@ -102,7 +102,7 @@ RULES = [
     ("The other cards of the open card's lane, and under the `quiet` setting\n"
      "every card of the other lanes: the header alone, 59 px (a header and its\n"
      "gap make the 67 px above), on the header's band. The header takes the\n"
-     "band (40 px under a cache line) and centres its row; the rest of the\n"
+     "band and centres its row; the rest of the\n"
      "card comes after it, past the card's edge, where the card (overflow\n"
      "hidden) clips it: no `display` changes, so the two stacks can undo it.\n"
      "A one-line idle or fleet row is a header already.",
@@ -114,7 +114,6 @@ RULES = [
      "flex: none;\nheight: 57px;\nmargin-top: 0;\npadding-top: 0;\npadding-bottom: 0;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
-    (None, sides(R + " .ar-card.has-cache.{s} > .ar-card-main > .ar-card-head"), "height: 40px;", "height: auto;", None),
     (None, heads(".ar-card.{k}.{s} .ar-card-title"),
      "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
      "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),

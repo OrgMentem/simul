@@ -431,9 +431,6 @@
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-full .sf-mt-total {
 	display: none;
 }
-.ar-card.has-cache {
-	border-top-width: 0;
-}
 .ar-card-cache {
 	flex: none;
 	background: var(--ar-head);

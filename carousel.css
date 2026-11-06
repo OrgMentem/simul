@@ -537,7 +537,7 @@
 /* The other cards of the open card's lane, and under the `quiet` setting
    every card of the other lanes: the header alone, 59 px (a header and its
    gap make the 67 px above), on the header's band. The header takes the
-   band (40 px under a cache line) and centres its row; the rest of the
+   band and centres its row; the rest of the
    card comes after it, past the card's edge, where the card (overflow
    hidden) clips it: no `display` changes, so the two stacks can undo it.
    A one-line idle or fleet row is a header already. */
@@ -566,11 +566,6 @@
 	padding-top: 0;
 	padding-bottom: 0;
 	background: none;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-above > .ar-card-main > .ar-card-head,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-below > .ar-card-main > .ar-card-head,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-quiet > .ar-card-main > .ar-card-head {
-	height: 40px;
 }
 .ar-card.is-needs.cs-above .ar-card-title,
 .ar-card.is-needs.cs-below .ar-card-title,
@@ -665,11 +660,6 @@
 		padding-bottom: 8px;
 		background: var(--ar-head);
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-above > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-below > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-quiet > .ar-card-main > .ar-card-head {
-		height: auto;
-	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,
 	.ar-card.is-needs.cs-quiet .ar-card-title,
@@ -757,7 +747,7 @@
 	/* The other cards of the open card's lane, and under the `quiet` setting
 	   every card of the other lanes: the header alone, 59 px (a header and its
 	   gap make the 67 px above), on the header's band. The header takes the
-	   band (40 px under a cache line) and centres its row; the rest of the
+	   band and centres its row; the rest of the
 	   card comes after it, past the card's edge, where the card (overflow
 	   hidden) clips it: no `display` changes, so the two stacks can undo it.
 	   A one-line idle or fleet row is a header already. */
@@ -786,11 +776,6 @@
 		padding-top: 0;
 		padding-bottom: 0;
 		background: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-above > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-below > .ar-card-main > .ar-card-head,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.has-cache.cs-quiet > .ar-card-main > .ar-card-head {
-		height: 40px;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,

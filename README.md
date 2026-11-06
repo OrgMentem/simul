@@ -1485,6 +1485,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.0
+
+- **The cache line sits under the header** (user, 2026-11-06: "i'd also like
+  to try the cache ttl bar under the header, not top"). A needs-you card's
+  cache line follows its header (and the need sentence) instead of being the
+  card's top edge; the card keeps its top border, and the carousel's
+  neighbours show the header alone at 59 px. Checked in a fixture sandbox at
+  1728 × 1050 and 390 × 844. Not checked on the iPhone.
+
 ## Changes in 0.57.5
 
 - **The context rail is a border** (user, 2026-11-06: "still no bar on the

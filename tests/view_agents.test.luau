@@ -243,7 +243,7 @@ do
 	for _, child in card.c do
 		table.insert(order, child.p.key)
 	end
-	check("an open card orders its parts: the cache line, the header, the message, the context line, then the answer area", table.concat(order, ",") == "cache,main,body,ctx,quick,reply", table.concat(order, ","))
+	check("an open card orders its parts: the header, the cache line, the message, the context line, then the answer area", table.concat(order, ",") == "main,cache,body,ctx,quick,reply", table.concat(order, ","))
 	local reply_at, body_at
 	for i, child in card.c do
 		if child.p.key == "reply" then
@@ -719,7 +719,7 @@ do
 	)
 	local cache = Fake.by_key(card, "cache")
 	local meter = Fake.by_key(cache, "line")
-	check("a needs card starts with its cache line, its top edge: the time left on the line, the lifetime at its end", card.c[1] == cache and Fake.has_class(card, "has-cache") and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
+	check("a needs card has its cache line under its header: the time left on the line, the lifetime at its end", card.c[2] == cache and Fake.has_class(card, "has-cache") and meter.k == "meter" and meter.p.role == "ar.cache" and math.abs(meter.p.value - 0.8) < 1e-9 and meter.p.label == "4m" and meter.p.total == "5m")
 	local cold = card_of(app_of(ctx), by_pane(ctx.list, 104))
 	check("an unknown or a cold cache has no line and the card keeps its top border, and a seen one is marked", Fake.by_key(cold, "cache") == nil and not Fake.has_class(cold, "has-cache") and Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 103)), "cache") == nil and Fake.has_class(cache, "is-seen") and not Fake.has_class(cache, "is-expiring"))
 	local expiring = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 102)), "cache")

@@ -13,16 +13,20 @@
 -- GUARD_S what it wrote and every value the key held before its writes in that
 -- time. `Kv.check` (each VM's loop) writes again a key that is back to one of
 -- those values: that is the lost update's mark. Any other value ends the
--- guard. A key several windows write (settings, `since`, the export lease)
--- goes through `Kv.shared`: another window may set the old value back on
--- purpose, and a guard could not tell that from a lost update.
+-- guard. A key several VMs write (settings, `since`, a lease) goes through
+-- `Kv.shared`, which also writes a stamp key `<key>~w` = `{ w, n }`: a value
+-- check could not tell a lost update from another window setting the old
+-- value back on purpose, but a lost update also puts back the old STAMP, and
+-- any deliberate write brings a new one. Every writer of a shared key must use
+-- `Kv.shared`. Readers read `<key>` as before.
 local Kv = {}
 
 Kv.GUARD_S = 10 -- how long a write is watched
 Kv.TRIES = 3 -- writes again at most this often per guard
 Kv.BEFORES = 8 -- earlier values a guard keeps
 
-type Guard = { value: any, befores: { any }, at: number, tries: number }
+-- `stamp`: set for a shared key's guard (`befores` then holds stamps).
+type Guard = { value: any, befores: { any }, at: number, tries: number, stamp: any? }
 
 local function equal(a: any, b: any): boolean
 	if a == b then
@@ -102,10 +106,40 @@ function Kv.set(api: any, key: string, value: any)
 	end
 end
 
--- Writes a key several VMs write, unwatched (see the header).
+-- The stamp key of a shared key: `{ w = writer, n = count }`, written with it.
+function Kv.stamp_key(key: string): string
+	return key .. "~w"
+end
+
+-- This VM's writer id, and its count of shared writes.
+local WRITER = string.format("%x.%x", os.time(), math.random(0, 0x7fffffff))
+local count = 0
+
+-- Writes a key several VMs write (raises as `kv.set` does) with a new stamp,
+-- and watches it. A lost update puts back the old value AND the old stamp;
+-- another window's write, even of the old value, has a stamp of its own.
 function Kv.shared(api: any, key: string, value: any)
-	guards_of(api)[key] = nil
+	local skey = Kv.stamp_key(key)
+	local ok, before = pcall(api.kv.get, skey)
+	count += 1
+	local stamp = { w = WRITER, n = count }
 	api.kv.set(key, value)
+	api.kv.set(skey, stamp)
+	local held = guards_of(api)
+	local now = os.time()
+	local last = held[key]
+	local befores: { any } = {}
+	if last ~= nil and last.stamp ~= nil and now - last.at <= Kv.GUARD_S then
+		befores = last.befores
+		table.insert(befores, last.stamp)
+	end
+	if ok then
+		table.insert(befores, if before == nil then ABSENT else copy(before))
+	end
+	while #befores > Kv.BEFORES do
+		table.remove(befores, 1)
+	end
+	held[key] = { value = copy(value), stamp = stamp, befores = befores, at = now, tries = 0 }
 end
 
 local function seen(befores: { any }, value: any): boolean
@@ -126,6 +160,32 @@ function Kv.check(api: any, now: number?): { string }
 	for key, guard in held do
 		if at - guard.at > Kv.GUARD_S then
 			held[key] = nil
+			continue
+		end
+		if guard.stamp ~= nil then
+			-- A shared key: its stamp says whose write the file holds.
+			local ok_s, stamp = pcall(api.kv.get, Kv.stamp_key(key))
+			local ok_v, current = pcall(api.kv.get, key)
+			if not ok_s or not ok_v then
+				continue
+			end
+			if equal(stamp, guard.stamp) then
+				if not equal(current, guard.value) and guard.tries < Kv.TRIES then
+					guard.tries += 1
+					if pcall(api.kv.set, key, guard.value) then
+						table.insert(wrote, key)
+					end
+				end
+				continue
+			end
+			if not seen(guard.befores, stamp) or guard.tries >= Kv.TRIES then
+				held[key] = nil
+				continue
+			end
+			guard.tries += 1
+			if pcall(api.kv.set, key, guard.value) and pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then
+				table.insert(wrote, key)
+			end
 			continue
 		end
 		local ok, current = pcall(api.kv.get, key)

@@ -123,14 +123,46 @@ do
 end
 
 do
-	local api, store, sets = fake()
+	-- Another window writes the old value back on purpose: a new stamp.
+	local api, store = fake()
+	local other = { kv = api.kv }
 	store.settings = { quiet = false }
-	Kv.set(api, "settings", { quiet = true })
-	Kv.shared(api, "settings", { quiet = true, sound = true })
-	-- Another window sets the old value back on purpose.
-	store.settings = { quiet = false }
+	Kv.shared(api, "settings", { quiet = true })
+	Kv.shared(other, "settings", { quiet = false })
 	local wrote = Kv.check(api, NOW)
-	check("a shared write is never written again", #wrote == 0 and store.settings.quiet == false and #sets == 2)
+	check("another window's deliberate write of the old value stays", #wrote == 0 and store.settings.quiet == false)
+end
+
+do
+	-- A lost update puts back the old value and the old stamp.
+	local api, store = fake()
+	local other = { kv = api.kv }
+	Kv.shared(other, "since", { a = 1 })
+	local old_value, old_stamp = store.since, store["since~w"]
+	Kv.shared(api, "since", { a = 2 })
+	store.since, store["since~w"] = old_value, old_stamp
+	local wrote = Kv.check(api, NOW)
+	check("a lost shared write is written again with its stamp", #wrote == 1 and store.since.a == 2 and store["since~w"].n ~= nil and store["since~w"] ~= old_stamp)
+	check("and then holds", #Kv.check(api, NOW) == 0)
+end
+
+do
+	-- A shared key that was absent, lost back to absent.
+	local api, store = fake()
+	Kv.shared(api, "lease", { w = "a" })
+	store.lease, store["lease~w"] = nil, nil
+	Kv.check(api, NOW)
+	check("a lost first shared write comes back", store.lease ~= nil and store["lease~w"] ~= nil)
+end
+
+do
+	-- A deliberate delete by another writer stays deleted.
+	local api, store = fake()
+	local other = { kv = api.kv }
+	Kv.shared(api, "lease", { w = "a" })
+	Kv.shared(other, "lease", nil)
+	Kv.check(api, NOW)
+	check("another writer's delete stays", store.lease == nil)
 end
 
 if failures > 0 then

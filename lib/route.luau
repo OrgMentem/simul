@@ -668,7 +668,12 @@ local function view_key(state: State, key: any): Command?
 		else
 			act = "reply"
 		end
-	elseif k == "x" then
+	-- A needs-you card's x key closes it, as its header's x does; d marks it
+	-- done (user, 2026-11-06: "make the x key match the icon, and use d for
+	-- mark as done").
+	elseif k == "x" and state.needs then
+		act = "sheet-close"
+	elseif k == "d" then
 		act = "dismiss"
 	elseif k == "b" then
 		act = "unpark"

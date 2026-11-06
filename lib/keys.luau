@@ -75,7 +75,8 @@ local KEYS: { Key } = {
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-quick" },
-	{ scope = "cards", keys = { "x" }, label = "dismiss", act = "dismiss", when = "needs" },
+	{ scope = "cards", keys = { "x" }, label = "close the agent", act = "sheet-close", when = "needs" },
+	{ scope = "cards", keys = { "d" }, label = "mark as done", act = "dismiss", when = "needs" },
 	{ scope = "cards", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
 	{ scope = "cards", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },

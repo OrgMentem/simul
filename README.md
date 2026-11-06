@@ -163,7 +163,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   card instead, so quick taps step through the cards). A parked or exited
   agent's row has nothing to close, so a
   click on the open one jumps. The ✓ at the top right of a needs you card dismisses
-  it (as `x` does): the agent leaves the queue until its state changes, and its
+  it (as `d` does): the agent leaves the queue until its state changes, and its
   pane stays open. It moves to idle (fleet when it is parked), where a check
   before its age marks it, and the dock (the bar on a phone) says
   `moved to idle until it changes`. The × at the top right of an open card, or
@@ -702,7 +702,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
   | the open card steps to another card of its lane, or to another line of its project card (0.52.0, the carousel) | the stack rolls in 180 ms: each card whose distance from the open card changed grows, shrinks and moves from where it was |
   | a lane's count goes up | the number pops in the accent colour |
-  | a card is dismissed (✓, `x`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
+  | a card is dismissed (mark as done, `d`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
   | omp takes a steer or follow-up | its pinned row drops in over the field |
   | a side question is asked | its box grows in, and `answering…` breathes |
   | an image is pasted | its tile scales in |
@@ -1025,7 +1025,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   older omp restart leaves those alone), so Tern draws it again. A session you
   closed is never `not drawn`: quitting omp leaves no agent in Tern's list
   (its shell is back at its prompt and Tern names no session file), and
-  closing its pane, tab or session removes the pane. Dismissed (`x`), the card
+  closing its pane, tab or session removes the pane. Dismissed (`d`), the card
   goes to its state's lane, and its right-click menu keeps the restart.
 - **Agents in the background** (0.36.0; user, 2026-11-04: "I think I ought
   to have background jobs available somehow, perhaps under the idle or fleet
@@ -1147,7 +1147,8 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | projects | `o` | explore the past sessions of this project (the card's `N older ›` button) |
 | open card, both views | `⇥` | reply |
 | open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
-| open card, both views | `x` | dismiss |
+| open card, both views | `x` | close the agent (a needs-you card) |
+| open card, both views | `d` | mark as done (a needs-you card) |
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
 | open card, both views | `X` | close the agent |
@@ -1484,6 +1485,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.59.1
+
+- **`x` closes a needs-you card and `d` marks it done** (user, 2026-11-06:
+  "make the x key match the icon, and use d for mark as done"). `x` opens the
+  close sheet as the header's × does; `d` dismisses (moves the agent to
+  idle). `X` still closes any card. Checked with `bash tests/run.sh` and in a
+  fixture sandbox (the dock lists both; `x` opened the close sheet).
 
 ## Changes in 0.59.0
 

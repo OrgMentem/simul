@@ -227,7 +227,9 @@ do
 	local parked = make({ lane = "fleet", cursor = { fleet = 110 } })
 	local idle = make({ lane = "idle", cursor = { idle = 109 } })
 	local x = { name = "x", text = "x" }
-	check("x dismisses a needs-you card", act_of(route(needs, x)) == "dismiss")
+	check("x closes a needs-you card, as its header's x does", act_of(route(needs, x)) == "sheet-close")
+	check("d marks a needs-you card done", act_of(route(needs, { name = "d", text = "d" })) == "dismiss")
+	check("d does nothing on a working card", route(working, { name = "d", text = "d" }) == nil)
 	check("x does nothing on a working card", route(working, x) == nil)
 	local b = { name = "b", text = "b" }
 	check("b brings a parked agent back", act_of(route(parked, b)) == "unpark")
@@ -261,7 +263,7 @@ do
 	check("the card keys wait for a card open in place", route(ctx, { name = "x", text = "x" }) == nil and route(ctx, { name = "tab" }) == nil and route(ctx, { name = "escape" }) == nil)
 	-- A card open in place (0.20.0): its verbs work as in the agents view, and esc closes it.
 	local strip = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
-	check("on a card open in place ⇥ replies, x dismisses and esc closes it", act_of(route(strip, { name = "tab" })) == "reply" and act_of(route(strip, { name = "x", text = "x" })) == "dismiss" and act_of(route(strip, { name = "escape" })) == "close-card")
+	check("on a card open in place ⇥ replies, d marks it done and esc closes it", act_of(route(strip, { name = "tab" })) == "reply" and act_of(route(strip, { name = "d", text = "d" })) == "dismiss" and act_of(route(strip, { name = "escape" })) == "close-card")
 	check("on a card open in place ⏎ jumps and j and k still step", act_of(route(strip, { name = "enter" })) == "jump" and act_of(route(strip, { name = "j", text = "j" })) == "step-card")
 	check("the lane keys stay the agents view's", route(strip, { name = "h", text = "h" }) == nil and route(strip, { name = "right" }) == nil)
 	local working = make({ view = "projects", cursor = { projects = 105 }, open = 105, open_in_projects = true })

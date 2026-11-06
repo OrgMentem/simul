@@ -63,6 +63,7 @@ local Menus = require("./menus")
 local U = require("./ui")
 local Layers = require("./layers")
 local Search = require("./search")
+local Route = require("./route")
 
 local Projects = {}
 
@@ -585,9 +586,10 @@ local function new_line(cwd: string, start: C.Start?, ctx: C.ViewCtx, closed: bo
 	if string.find(text, "%S") ~= nil then
 		table.insert(
 			kids,
-			U.button("send", "send", "send-new=" .. cwd, { class = "is-primary", caps = Card.key("send", "editor") })
+			U.button("send", "send", "send-new=" .. cwd, { class = "is-primary", caps = Card.key("send", "editor", ctx) })
 		)
 	end
+	if not closed then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	return U.div("ar-pnew" .. (if closed then " is-closed" elseif editing then " is-active" else ""), kids, "new")
 end
 

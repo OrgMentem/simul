@@ -55,14 +55,15 @@ local function route(ctx, key)
 	return Route.key(Route.state(ctx), key)
 end
 
--- Sending: only ⌘⏎ in the editor makes a send command ----------------------------
+-- The desktop Auto default sends on Return or ⌘⏎.
 do
 	local ctx = make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "go ahead") } })
 	local state = Route.state(ctx)
 	check("⌘⏎ in the editor sends", act_of(Route.key(state, { name = "enter", meta = true })) == "send")
+	check("Return in the desktop editor sends", act_of(Route.key(state, { name = "enter" })) == "send")
 
 	local others = {
-		{ name = "enter" }, { name = "enter", shift = true }, { name = "enter", alt = true }, { name = "enter", ctrl = true },
+		{ name = "enter", shift = true }, { name = "enter", alt = true }, { name = "enter", ctrl = true },
 		{ name = "tab" }, { name = "tab", shift = true }, { name = "escape" }, { name = "space", text = " " },
 		{ name = "1", ctrl = true }, { name = "2", ctrl = true }, { name = "3", ctrl = true }, { name = "4", ctrl = true },
 		{ name = "1", alt = true, text = "¡" }, { name = "4", text = "¢" },
@@ -88,6 +89,26 @@ do
 	check("⌘⏎ while a send is on its way sends nothing", act_of(route(flying, { name = "enter", meta = true })) ~= "send")
 	check("an unowned chord in the editor goes back to Tern", route(ctx, { name = "j", meta = true, alt = true }) == nil)
 	check("⌘c in the editor goes back to Tern", route(ctx, { name = "c", meta = true }) == nil)
+end
+
+for _, mode in { "auto", "send", "newline" } do
+	for _, touch in { false, true } do
+		local ctx = make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "hello") } })
+		ctx.settings.return_key, ctx.ui.return_touch = mode, touch
+		for _, chord in { {}, { shift = true }, { meta = true } } do
+			local key = table.clone(chord)
+			key.name = "enter"
+			local sends = chord.meta or (not chord.shift and (mode == "send" or (mode == "auto" and not touch)))
+			check("reply route matrix " .. mode .. "/" .. tostring(touch), act_of(route(ctx, key)) == (if sends then "send" else "edit"))
+			ctx.ui.choosing = 101
+			local state = Route.state(ctx)
+			state.choosing = true
+			check("working send choice matrix", act_of(Route.key(state, key)) == (if sends then "send-mode" else "edit"))
+			ctx.ui.choosing = nil
+			state.sheet, state.field = "new", "prompt"
+			check("new prompt matrix", act_of(Route.key(state, key)) == (if sends then "sheet-confirm" else "field-key"))
+		end
+	end
 end
 
 -- Outside the editor no key sends -----------------------------------------------------

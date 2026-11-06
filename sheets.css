@@ -386,6 +386,19 @@
 	font: 12.5px var(--sans);
 }
 
+.ar-return-hint {
+	font: 11px/1.4 var(--sans);
+	color: var(--ar-fg3);
+	flex-basis: 100%;
+}
+.ar-return-segments {
+	display: flex;
+	gap: 2px;
+}
+.ar-return-setting .ar-set-r {
+	flex-wrap: wrap;
+}
+
 /* Settings rows: label and one-line effect on the left, the value on the right. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-set {
 	display: flex;
@@ -828,6 +841,7 @@
 	}
 	/* The footer key notes and the key caps go. */
 	.ar-sheet-note,
+	.ar-return-hint,
 	.ar-sheet .kbds {
 		display: none;
 	}
@@ -868,6 +882,13 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-set {
 		min-height: 44px;
 		align-items: flex-start;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-return-setting {
+		flex-direction: column;
+		gap: 8px;
+	}
+	.ar-return-setting .ar-set-r {
+		flex-direction: row;
 	}
 	.ar-set-r {
 		flex-direction: column;
@@ -940,6 +961,7 @@
 		padding: 8px 14px 10px;
 	}
 	.ar-sheet-note,
+	.ar-return-hint,
 	.ar-sheet .kbds {
 		display: none;
 	}

@@ -25,6 +25,7 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 # window (2026-11-04: two runs that shared the name `phone` drove one window).
 NAME=shots-$(basename "$here")
 if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
+if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -55,6 +56,70 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [[ "${1:-}" = return-key* ]]; then
+	t start
+	t theme dark
+	specs="wide:1280:860 phone:390:844 landscape:874:402"
+	if [ "${1:-}" = return-key-phone ]; then specs="phone:390:844 landscape:874:402"; fi
+	for spec in $specs; do
+		IFS=: read -r label width height <<<"$spec"
+		t size "$width" "$height"
+		t key escape
+		t key escape
+		t key ,
+		for _ in 1 2 3 4 5 6 7 8; do t key down; done
+		shot "return-key-settings-$label"
+		t key escape
+		for field in reply answer note project new; do
+			t key escape
+			t key escape
+			scenario baseline
+			t key 1
+			if [ "$label" != wide ]; then t click '.ar-tab.is-needs'; fi
+			t key escape
+			case "$field" in
+				reply)
+					t click '.ar-lane.is-needs .ar-card:first-child .ar-card-head'
+					sleep 0.6
+					t click '.ar-card.is-open .ar-reply .sf-editor'
+					t key cmd+a
+					;;
+				answer|note)
+					t click '.ar-card.is-needs.is-dialog .ar-card-main'
+					sleep 0.6
+					if [ "$field" = answer ]; then
+						t click '.ar-card.is-dialog .ar-ask-field.is-other .sf-editor'
+					else
+						t click '.ar-card.is-dialog .ar-ask-field.is-note2 .sf-editor'
+					fi
+					sleep 1
+					;;
+				project)
+					t key 2
+					t click '.ar-pbox.ar-ord-1 .ar-pnew .sf-editor'
+					;;
+				new)
+					t key n
+					t click '[title="start in /work/radar-kit"]'
+					;;
+			esac
+			t type "Review the migration"
+			if [ "$label" = wide ]; then t key shift+enter; else t key enter; fi
+			t type "Keep the old reader for a week."
+			if [ "$label" = landscape ] && [ "$field" = new ]; then
+				t ctl move 700 300
+				t ctl wheel 0 550
+			fi
+			shot "return-key-$field-$label"
+			# Clear without sending: the regular screenshot round below keeps
+			# the fixture's baseline intact too.
+			t key cmd+a
+			t key backspace
+		done
+	done
+	t log
+	exit
+fi
 if [ "${1:-}" = native ]; then
 	export AGENT_RADAR_FIXTURE_ROOT="$here/prototype/files"
 	matrix() {
@@ -176,9 +241,8 @@ shot settings-sheet
 t theme light
 shot settings-sheet-light
 t theme dark
-# Quick reply 2 (row 10, after the eight switches): its button text and its
-# prompt, the prompt focused.
-for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
+# Quick reply 2 (row 11, after the eight switches and Return key).
+for _ in 1 2 3 4 5 6 7 8 9 10; do t key down; done
 t key enter
 t key tab
 shot settings-quick

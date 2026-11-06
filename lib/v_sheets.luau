@@ -28,7 +28,7 @@ local U = require("./ui")
 
 local Sheets = {}
 
-export type Setting = { name: string, label: string, hint: string, default: boolean }
+export type Setting = { name: string, label: string, hint: string, default: boolean | string }
 
 -- The settings rows. The values live in `tern.kv` `settings` (the window
 -- writes them); the labels and hints live here with the sheet.
@@ -41,6 +41,7 @@ Sheets.SETTINGS = {
 	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
 	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
 	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
+	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -223,7 +224,7 @@ end
 -- whose switch it names, or nil for any other node.
 function Sheets.parse_switch(id: string): number?
 	local row = tonumber(string.match(id, "%.body%.row%-(%d+)%.r%.sw$"))
-	if row ~= nil and row >= 1 and row <= #Sheets.SETTINGS then
+	if row ~= nil and Sheets.SETTINGS[row] ~= nil and type(Sheets.SETTINGS[row].default) == "boolean" then
 		return row
 	end
 	return nil
@@ -301,22 +302,29 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local values: any = ctx.settings
 	local body: { any } = { U.text("ar-sheet-group", "settings", "g-toggles") }
 	for i, field in Sheets.SETTINGS do
+		local choice = field.name == "return_key"
 		local on = values[field.name] == true
-		-- Tern's own switch (a pointer-only control: its click sends `change`,
-		-- roster.luau reads the row from the id, `Sheets.parse_switch`; ↑↓ ⏎
-		-- and a click on the row's text flip the same setting and this `on`
-		-- follows). No label of its own: the row's text is the label.
-		local right: { any } = {
-			U.node("switch", { key = "sw", on = on, aria = field.label }),
-		}
-		local marker = default_marker(on == field.default)
-		if marker ~= nil then
-			table.insert(right, marker)
+		local right: { any } = {}
+		if choice then
+			local segments: { any } = {}
+			for _, option in { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } } do
+				table.insert(segments, U.button(option[1], option[2], "return-key=" .. option[1], {
+					class = "ar-return-choice" .. (if (values.return_key or "auto") == option[1] then " is-primary" else ""),
+				}))
+			end
+			table.insert(right, U.div("ar-return-segments", segments, "segments"))
+			if (values.return_key or "auto") ~= "auto" then
+				table.insert(right, U.button("reset", "Reset", "return-key=auto"))
+			end
+		else
+			table.insert(right, U.node("switch", { key = "sw", on = on, aria = field.label }))
+			local marker = default_marker(on == field.default)
+			if marker ~= nil then table.insert(right, marker) end
 		end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
-			class = "ar-set" .. (if sheet.sel == i then " is-cur" else ""),
-			actions = { click = "set=" .. field.name },
+			class = "ar-set" .. (if choice then " ar-return-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
+			actions = if choice then nil else { click = "set=" .. field.name },
 		}, {
 			U.div("ar-set-b", { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }, "b"),
 			U.div("ar-set-r", right, "r"),
@@ -404,9 +412,10 @@ end
 -- Keys ----------------------------------------------------------------------------------
 
 local function keys_sheet(ctx: C.ViewCtx): any
-	local valid: { [Keys.Key]: boolean } = {}
+	local state = Route.state(ctx)
+	local valid: { [string]: boolean } = {}
 	for _, row in Dock.valid(ctx) do
-		valid[row] = true
+		valid[row.scope .. ":" .. row.label] = true
 	end
 	local body: { any } = {}
 	local last: string? = nil
@@ -415,8 +424,8 @@ local function keys_sheet(ctx: C.ViewCtx): any
 			last = row.scope
 			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or row.scope, "g-" .. index))
 		end
-		local now = valid[row] == true
-		local children = { U.keycap(row), U.text("ar-key-l", row.label) }
+		local now = valid[row.scope .. ":" .. row.label] == true
+		local children = { U.keycap(Route.binding(row, state.return_sends ~= false)), U.text("ar-key-l", row.label) }
 		if now then
 			table.insert(children, U.text("ar-key-now", "now"))
 		end
@@ -676,10 +685,11 @@ function Sheets.new_form(ctx: C.ViewCtx): any
 		local ready = extra.pending == nil and Route.outcome(sheet :: C.Sheet, ctx.list) ~= nil
 		buttons = {
 			U.ibutton("cancel", "x", "cancel (esc)", "sheet-cancel", "ar-reply-clear"),
-			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting…" else "start the agent (⌘⏎)", if ready then "sheet-do" else nil, "ar-reply-send " .. (if ready then "is-on" else "is-off")),
+			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting…" else "start the agent · " .. Route.editor_hint(ctx), if ready then "sheet-do" else nil, "ar-reply-send " .. (if ready then "is-on" else "is-off")),
 		}
 	end
 	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", field == "prompt", buttons))
+	if open then table.insert(body, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	local images = Images.strip(ctx, form.prompt, "f")
 	if images ~= nil then
 		table.insert(body, images)

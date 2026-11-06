@@ -13,6 +13,7 @@ local C = require("./contracts")
 local Images = require("./images")
 local Keys = require("./keys")
 local Model = require("./model")
+local ReturnKey = require("./return_key")
 
 local Route = {}
 
@@ -63,6 +64,7 @@ export type Outcome = { act: C.ActKind, pane: number?, identity: C.Identity?, pa
 -- The state routing needs, taken from the view context.
 export type State = {
 	view: C.View,
+	return_sends: boolean?,
 	sheet: C.SheetKind?,
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
@@ -286,6 +288,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local step = if live ~= nil then live.step else nil
 	return {
 		view = ui.view,
+		return_sends = ReturnKey.sends(ctx.settings.return_key, ui.return_touch),
 		sheet = if sheet ~= nil then sheet.kind else nil,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
@@ -376,6 +379,25 @@ function Route.holds(state: State, when: string?): boolean
 	return kind == state.sheet
 end
 
+-- Resolve only the key rows that depend on the Return setting.
+function Route.binding(row: Keys.Key, sends: boolean): Keys.Key
+	if sends or row.newline_keys == nil then return row end
+	local resolved = table.clone(row)
+	resolved.keys = row.newline_keys
+	return resolved
+end
+
+function Route.editor_hint(ctx: C.ViewCtx): string
+	local sends = ReturnKey.sends(ctx.settings.return_key, ctx.ui.return_touch)
+	local parts: { string } = {}
+	for _, row in Keys do
+		if row.scope == "editor" and row.newline_keys ~= nil then
+			table.insert(parts, table.concat(Route.binding(row, sends).keys, "") .. " " .. row.label)
+		end
+	end
+	return table.concat(parts, " · ")
+end
+
 -- The rows valid in the focus, in the input order: the open sheet's keys, else
 -- the editor's, else both views' keys and the current view's. With `behind`,
 -- an open sheet is ignored (the keys sheet marks the rows of the view under
@@ -395,7 +417,7 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 				or (scope == "editor" and row.act == "send" and state.can_send)
 		end
 		if include and Route.holds(state, row.when) then
-			table.insert(out, row)
+			table.insert(out, Route.binding(row, state.return_sends ~= false))
 		end
 	end
 	return out
@@ -491,7 +513,7 @@ local function sheet_key(state: State, key: any): Command?
 		return { act = "sheet-cancel" }
 	end
 	if kind == "new" then
-		if key.meta == true and key.ctrl ~= true and key.alt ~= true and name == "enter" then
+		if (key.meta == true or state.field == "prompt") and ReturnKey.submit(key, state.return_sends ~= false) then
 			return { act = "sheet-confirm" }
 		end
 		if is_plain and name == "tab" then
@@ -516,6 +538,9 @@ local function sheet_key(state: State, key: any): Command?
 		end
 		if is_plain and k == "," then
 			return { act = "sheet-cancel" }
+		end
+		if is_plain and (name == "left" or name == "right" or name == "backspace") then
+			return { act = "setting-step", n = if name == "left" then -1 elseif name == "right" then 1 else 0 }
 		end
 	elseif kind == "keys" then
 		if is_plain and k == "?" then
@@ -567,15 +592,15 @@ local function editor_key(state: State, key: any): Command?
 		if mode ~= nil then
 			return { act = "send-mode", n = mode }
 		end
-		if key.name == "enter" and key.meta == true and key.ctrl ~= true and key.alt ~= true then
+		if ReturnKey.submit(key, state.return_sends ~= false) then
 			return { act = "send-mode", n = 1 }
 		end
 	end
 	if is_escape(key) then
 		return { act = "leave-editor" }
 	end
-	if key.name == "enter" and key.meta == true and key.ctrl ~= true and key.alt ~= true then
-		-- Only ⌘⏎ sends, and only a draft with text that is not on its way.
+	if ReturnKey.submit(key, state.return_sends ~= false) then
+		-- The same send guard applies to Return and ⌘⏎.
 		return if state.draft then { act = "send" } else none()
 	end
 	if editor_owns(key) then

@@ -27,7 +27,7 @@ local function typed(draft, text: string)
 	end
 end
 
--- Only ⌘⏎ sends: every other key gives something else and no action.
+-- In New line mode only ⌘⏎ sends.
 do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(5), 1000)
@@ -42,7 +42,7 @@ do
 	}
 	local sent = {}
 	for _, key in keys do
-		local result = Reply.key(draft, key)
+		local result = Reply.key(draft, key, "newline", false)
 		if result == "send" then table.insert(sent, key.name) end
 	end
 	check("no key but cmd+enter gives send", #sent == 0, table.concat(sent, ","))
@@ -75,7 +75,23 @@ do
 	local draft = Reply.draft(ui, agent(5), 1000)
 	check("escape leaves", Reply.key(draft, { name = "escape" }) == "leave")
 	typed(draft, "ab")
-	check("enter types a newline", Reply.key(draft, { name = "enter" }) == nil and Reply.text(draft) == "ab\n")
+	check("enter types a newline", Reply.key(draft, { name = "enter" }, "newline", false) == nil and Reply.text(draft) == "ab\n")
+end
+
+-- The setting × pane size × Return chord matrix applies to every reply field.
+for _, mode in { "auto", "send", "newline" } do
+	for _, touch in { false, true } do
+		for _, chord in { {}, { shift = true }, { meta = true } } do
+			local draft = Reply.draft(new_ui(), agent(5), 1000)
+			typed(draft, "hello")
+			local key = table.clone(chord)
+			key.name = "enter"
+			local sends = chord.meta or (not chord.shift and (mode == "send" or (mode == "auto" and not touch)))
+			local result = Reply.key(draft, key, mode, touch)
+			check(mode .. "/" .. tostring(touch) .. "/" .. (if chord.meta then "cmd" elseif chord.shift then "shift" else "return"),
+				if sends then result == "send" and Reply.text(draft) == "hello" else result == nil and Reply.text(draft) == "hello\n")
+		end
+	end
 end
 
 -- ⌃1..⌃4 ask the block to send that quick reply at once; the typed text stays.
@@ -289,7 +305,7 @@ do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(5), 1000)
 	typed(draft, "héllo 😀")
-	Reply.key(draft, { name = "enter" })
+	Reply.key(draft, { name = "enter", shift = true })
 	typed(draft, "second")
 	draft.last_sent = "earlier"
 	local back = Reply.restore(Reply.dump(draft))

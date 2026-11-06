@@ -1,7 +1,7 @@
 --!strict
 -- Drafts and the reply editor, block side. One draft per agent in the roster's
--- UI state (lib/contracts.luau `Draft`), edited with lib/textedit.luau. Only
--- ⌘⏎ (or the send button) sends the typed text. A quick reply button (or
+-- UI state (lib/contracts.luau `Draft`), edited with lib/textedit.luau.
+-- The Return key setting or send button sends typed text. A quick reply (or
 -- ⌃1..⌃4) sends its own prompt at once through the same draft: the send
 -- takes the draft's place in flight, and the typed text stays. A failed send
 -- keeps the text.
@@ -9,6 +9,7 @@
 local C = require("./contracts")
 local Images = require("./images")
 local TextEdit = require("./textedit")
+local ReturnKey = require("./return_key")
 
 local Reply = {}
 
@@ -140,9 +141,9 @@ end
 -- An editor key. Returns "send", "leave", "quick:<n>" (⌃1..⌃4: the block
 -- sends that quick reply and the draft stays), "cut" (⌘X; the second value is
 -- the cut text, for the clipboard), or nil when the editor handled the key itself.
-function Reply.key(draft: C.Draft, key: any): (string?, string?)
+function Reply.key(draft: C.Draft, key: any, mode: string?, touch: boolean?): (string?, string?)
 	local name = key.name
-	if name == "enter" and key.meta then
+	if ReturnKey.submit(key, ReturnKey.sends(mode, touch)) then
 		return (if blank(draft.buf.text) then nil else "send"), nil
 	end
 	if name == "escape" or name == "esc" then return "leave", nil end

@@ -1126,15 +1126,17 @@ export type Settings = {
 	-- While a card is open, the other lanes show their cards' headers alone
 	-- (the quiet carousel, 0.52.0); off by default.
 	quiet: boolean,
+	return_key: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, return_key = "auto" }
 	if type(raw) ~= "table" then
 		return out
 	end
+	out.return_key = require("./lib/return_key").read(raw.return_key)
 	if type(raw.toast_waiting) == "boolean" then
 		out.toast_waiting = raw.toast_waiting
 	end

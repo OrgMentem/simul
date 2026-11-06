@@ -301,11 +301,15 @@ do
 	local switches = Fake.all(layer, function(n: Fake.Node): boolean
 		return n.k == "switch"
 	end)
-	check("each on/off setting is a native switch", #switches == #Sheets.SETTINGS, tostring(#switches))
+	local toggles = 0
+	for _, field in Sheets.SETTINGS do
+		if type(field.default) == "boolean" then toggles += 1 end
+	end
+	check("each on/off setting is a native switch", #switches == toggles, tostring(#switches))
 	local values: any = settings
 	local follows = true
 	for i, field in Sheets.SETTINGS do
-		follows = follows and switches[i].p.on == values[field.name]
+		if type(field.default) == "boolean" then follows = follows and switches[i].p.on == values[field.name] end
 	end
 	check("a switch's on is its setting's value", follows)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-4") :: Fake.Node) == "set=" .. Sheets.SETTINGS[4].name)

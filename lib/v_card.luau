@@ -51,16 +51,18 @@ local Images = require("./images")
 local Menus = require("./menus")
 local Model = require("./model")
 local Reply = require("./reply")
+local Route = require("./route")
+local ReturnKey = require("./return_key")
 local U = require("./ui")
 
 local Card = {}
 
 -- The KEYS row for an act (the first one, or the first of `scope`); nil when
 -- the table has none. Views use it to draw the caps of a button.
-function Card.key(act: string, scope: string?): Keys.Key?
+function Card.key(act: string, scope: string?, ctx: C.ViewCtx?): Keys.Key?
 	for _, row in Keys do
 		if row.act == act and (scope == nil or row.scope == scope) then
-			return row
+			return if ctx ~= nil then Route.binding(row, ReturnKey.sends(ctx.settings.return_key, ctx.ui.return_touch)) else row
 		end
 	end
 	return nil
@@ -500,9 +502,10 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "add note" else "answer", if busy then nil else "send=" .. agent.pane, {
 			class = if busy then "is-primary is-off" else "is-primary",
-			caps = Card.key("send", "editor"),
+			caps = Card.key("send", "editor", ctx),
 		}))
 	end
+	if active then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	if active and draft.detail ~= nil then
 		table.insert(kids, U.text("ar-draft-state", draft.detail, "state"))
 	end
@@ -1089,12 +1092,13 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		if flying and typed_send and quiet_send(draft) then
 			send_class ..= " is-flying"
 		end
-		table.insert(kids, U.ibutton("send", "arrow-up", "send (⌘⏎)", send_act, "ar-reply-send " .. send_class))
+		table.insert(kids, U.ibutton("send", "arrow-up", Route.editor_hint(ctx), send_act, "ar-reply-send " .. send_class))
 	elseif draft.state == "sent" and typed_send and quiet_send(draft) then
 		-- The emptied field's arrow flies off once (same key, so the node
 		-- that pulsed is the one that leaves) and stays gone until you type.
 		table.insert(kids, U.ibutton("send", "arrow-up", "sent", nil, "ar-reply-send is-sent"))
 	end
+	if editing then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	local class = "ar-reply"
 	if editing then
 		class ..= " is-active"

@@ -698,6 +698,7 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- TIME.answer_wait_s passed.
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number }
 export type Ui = {
+	return_touch: boolean?,
 	view: View,
 	search: any?, -- UTF-8 text buffer; shared by both views, not saved
 	search_open: boolean?, -- the search editor owns the keys
@@ -773,6 +774,7 @@ export type Settings = {
 	-- alone, shrunk and faded (user, 2026-11-05: "G as a toggle", the quiet
 	-- carousel); lib/carousel.luau, carousel.css. Off by default.
 	quiet: boolean,
+	return_key: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.

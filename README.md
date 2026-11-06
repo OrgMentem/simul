@@ -13,6 +13,12 @@ the agents that need you in one queue, and shows the head of that queue where yo
 can always see it: in the roster, with a hotkey that works from any app, and in
 one SketchyBar item.
 
+Version 0.56 adds **Return key** to settings: **Auto**, **Send**, or **New line**.
+Auto sends on Return in a Mac-sized pane and inserts a line on the phone.
+Shift-Return always inserts a line; Command-Return always sends.
+This applies to replies, dialog answers and notes, and both new-agent prompts.
+Search, directory paths and settings fields keep their existing keys.
+
 Version 0.55 uses Tern's native empty states and first-load skeleton.
 Empty lanes distinguish filtered results from the needs-you lane's all-clear state.
 Session summary file chips open a native glimpse through the host-to-window route.
@@ -374,7 +380,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   so the tap itself focuses the field and opens the phone keyboard. The same
   editor expands into the first-message line. No agent runs yet (0.22.1; the user:
   "it should only spawn the agent when the user sends the prompt"). The input
-  types and sends like the reply field (`⌘⏎`, the send button). Sending starts
+  follows the Return key setting, as the reply field does, and keeps its send button. Sending starts
   the agent as the inline new-agent form does (see **Sheets**): omp opens in the project's
   directory, in a new tab, without moving your focus, gets the message at once,
   and moves into the project's session. The line becomes a `starting` line,
@@ -573,7 +579,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Replying.** An agent that is idle or working takes a reply from its card;
   one in `waiting_input` answers through its dialog, and an exited or parked
   one takes none. Press `⇥` (or click the editor) to type;
-  only `⌘⏎` or the **send** button sends the typed text. The quick reply
+  Return follows the **Return key** setting; `⌘⏎` and the **send** button always send. The quick reply
   buttons send their own prompt at once: by default **yes** (`yes`),
   **continue** (`.`, which omp reads as "go on") and **explain** (`/btw give a
   concise plain language explanation`, a side question). `⌃1` to `⌃4` press
@@ -1142,7 +1148,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌥⏎` | show the question (a dialog hidden in its pane) |
 | open card, both views | `⇥` | your own answer (a dialog that takes one) |
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
-| editor | `⌘⏎` | send (to a working agent: then pick how omp takes it) |
+| editor | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | send (to a working agent: then pick how omp takes it) |
 | editor | `⌃1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
@@ -1158,11 +1164,21 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | confirm sheets | `⏎` | do the chosen button |
 | confirm sheets | `esc` | cancel |
 | new agent sheet | `⇥` | next field |
-| new agent sheet | `⌘⏎` | start the agent |
+| new agent sheet, prompt | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | start the agent |
 | new agent sheet | `esc` | cancel |
 | session explorer | `j` `k` | session (also ↑ ↓) |
 | session explorer | `⏎` | resume it |
 | session explorer | `esc` | close |
+
+**Return key** is one segmented settings row. **Auto** is the default;
+**Send** sends on Return everywhere, and **New line** inserts a line everywhere.
+Use ↑↓ to select the row, ⏎ or ←→ to change it, and Backspace or **Reset**
+to restore Auto. Shift-Return always adds a line, and Command-Return always sends.
+The field hints, dock and keys sheet resolve the bindings from `lib/keys.luau`.
+Auto uses pane size: fewer than 65 columns or 25 rows counts as touch.
+A small Mac pane therefore counts as touch too; the setting overrides that guess.
+The Mac sandbox checks these sizes, not the physical iPhone.
+
 
 ### Right-click menus
 
@@ -1452,6 +1468,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.56.0
+
+- Added the shared **Return key** setting with Auto, Send and New line buttons.
+- Applied the setting to card replies, dialog answers and option notes, project
+  start-agent prompts, and the common new-agent form. Existing send buttons and
+  in-flight guards remain; working replies keep their delivery-choice step.
+- Field hints, key caps, the dock and the keys sheet show the active binding.
+- Added mode × pane-size × Return-chord tests. Pane size is a touch heuristic;
+  the physical iPhone is not checked.
 
 ## Changes in 0.55.4
 

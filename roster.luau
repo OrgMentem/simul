@@ -300,6 +300,7 @@ local function read_settings(raw: any): C.Settings
 		stack = base.stack,
 		all_windows = base.all_windows,
 		quiet = base.quiet,
+		return_key = base.return_key,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -326,6 +327,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet),
+		tostring(s.return_key),
 		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end
@@ -2667,12 +2669,16 @@ local function commit_logo(roster: Roster)
 	end
 end
 
-local function toggle_setting(roster: Roster, name: string)
+local function toggle_setting(roster: Roster, name: string, chosen: string?)
 	local values: any = roster.settings
-	if type(values[name]) ~= "boolean" then
-		return
+	local value: any
+	if name == "return_key" then
+		local modes = { "auto", "send", "newline" }
+		value = chosen or modes[(table.find(modes, values[name]) or 1) % #modes + 1]
+	else
+		if type(values[name]) ~= "boolean" then return end
+		value = not values[name]
 	end
-	local value = not values[name]
 	if make_action(roster, "settings", nil, nil, { name = name, value = value }) ~= nil then
 		roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
 		values[name] = value
@@ -3283,7 +3289,7 @@ local function edit_key(roster: Roster, key: any)
 			leave_editor(roster)
 			return
 		end
-		local result, payload = Reply.key(start.draft, key)
+		local result, payload = Reply.key(start.draft, key, roster.settings.return_key, ui.return_touch)
 		if result == "send" then
 			send_new(roster, cwd)
 		elseif result == "leave" then
@@ -3300,7 +3306,7 @@ local function edit_key(roster: Roster, key: any)
 		leave_editor(roster)
 		return
 	end
-	local result, payload = Reply.key(Reply.draft(ui, agent, os.time()), key)
+	local result, payload = Reply.key(Reply.draft(ui, agent, os.time()), key, roster.settings.return_key, ui.return_touch)
 	local quick = if result ~= nil then tonumber(string.match(result, "^quick:(%d+)$")) else nil
 	if result == "send" then
 		do_send(roster, agent.pane, nil)
@@ -3642,6 +3648,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local at = tonumber(value)
 		if at ~= nil then
 			pick_dir(roster, at)
+		end
+	elseif act == "return-key" then
+		if value == "auto" or value == "send" or value == "newline" then
+			toggle_setting(roster, "return_key", value)
+		end
+	elseif act == "setting-step" then
+		local setting = if ui.sheet ~= nil then Sheets.SETTINGS[ui.sheet.sel] else nil
+		if setting ~= nil and setting.name == "return_key" then
+			local modes = { "auto", "send", "newline" }
+			local at = table.find(modes, roster.settings.return_key) or 1
+			toggle_setting(roster, "return_key", if n == 0 then "auto" else modes[(at - 1 + (n or 1)) % #modes + 1])
 		end
 	elseif act == "set" then
 		if value ~= nil then
@@ -4083,6 +4100,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	next_seq += 1
 	local ui: C.Ui = {
 		view = "agents",
+		return_touch = require("./lib/return_key").touch(cx.cols, cx.rows),
 		lane = "needs",
 		cursor = {},
 		open = nil,
@@ -4217,9 +4235,10 @@ tern.block.define("roster", {
 	-- or the pane took the size of the other device's window). Tern 0.9.10
 	-- did not always call this hook on a window resize in a sandbox (a
 	-- window behind others), so leaving the field places the card too.
-	resize = function(roster: Roster, _cols: number, _rows: number, cx: BlockCx)
+	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
 		local ui = roster.ui
+		ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		if ui.search_open then
 			queue_frame(roster, { Search.REVEAL }, nil)
 			return

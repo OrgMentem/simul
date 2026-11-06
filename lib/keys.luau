@@ -37,6 +37,7 @@ export type Key = {
 	act: string?,
 	when: string?,
 	upper: boolean?,
+	newline_keys: { string }?,
 }
 
 local KEYS: { Key } = {
@@ -89,8 +90,9 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⇥" }, label = "your own answer", act = "answer-other", when = "dialog-other" },
 	{ scope = "cards", keys = { "⇥" }, label = "your note", act = "answer-other", when = "dialog-note" },
 
-	-- The reply editor (after ⇥). Letters, digits and ⏎ type text.
-	{ scope = "editor", keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
+	-- LLM editors: keys resolve from the Return key setting and pane size.
+	{ scope = "editor", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
+	{ scope = "editor", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "new line", when = "not-search" },
 	{ scope = "editor", keys = { "⌃", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
 	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode).
 	{ scope = "editor", keys = { "⌃", "1" }, label = "steer: at its next step", when = "choosing" },
@@ -111,7 +113,8 @@ local KEYS: { Key } = {
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:confirm" },
 	{ scope = "new agent sheet", keys = { "⇥" }, label = "next field", when = "sheet:new" },
-	{ scope = "new agent sheet", keys = { "⌘", "⏎" }, label = "start the agent", act = "sheet-confirm", when = "sheet:new" },
+	{ scope = "new agent sheet", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "start the agent", act = "sheet-confirm", when = "sheet:new" },
+	{ scope = "new agent sheet", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "new line", when = "sheet:new" },
 	{ scope = "new agent sheet", keys = { "esc" }, label = "cancel", act = "sheet-cancel", when = "sheet:new" },
 	{ scope = "session explorer", keys = { "j", "k" }, label = "session (also ↑ ↓)", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "⏎" }, label = "resume it", act = "sheet-change", when = "sheet:sessions" },

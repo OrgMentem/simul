@@ -3606,6 +3606,11 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		logos = read
+	elseif name == "return_key" then
+		if value ~= "auto" and value ~= "send" and value ~= "newline" then
+			error("Return key must be auto, send or newline", 0)
+		end
+		settings.return_key = value
 	else
 		local current = (settings :: any)[name]
 		if type(current) ~= "boolean" then
@@ -3627,6 +3632,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		stack = settings.stack,
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,
+		return_key = settings.return_key,
 		quick = quick,
 		steers = steers,
 		logos = logos,

@@ -1485,6 +1485,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.1
+
+- **The cache line sits directly under the title row** (user, 2026-11-06:
+  "move it directly under the title row, above the need line"). It is part of
+  the header now (`ar-card-main`), between the title row and the need line,
+  edge to edge. Checked in a fixture sandbox at 1728 × 1050 and 390 × 844.
+  Not checked on the iPhone.
+
 ## Changes in 0.58.0
 
 - **The cache line sits under the header** (user, 2026-11-06: "i'd also like

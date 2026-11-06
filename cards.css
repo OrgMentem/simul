@@ -435,6 +435,11 @@
 	flex: none;
 	background: var(--ar-head);
 }
+/* Under the title row, inside the header: it reaches the card's edges as the
+   row does and meets the row's band (the header's 4 px gap). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache {
+	margin: -4px -12px 0;
+}
 .ar-card-cache.is-seen > .sf-meter {
 	opacity: 0.6;
 }

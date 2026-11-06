@@ -1452,6 +1452,30 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.55.3
+
+The publish is split too. After 0.55.1 it was the largest part of the poll
+that one call had to finish: on the user's main window, awake, it took 30.1 ms at
+the 90th percentile and 38.1 ms at most (`poll.publish`, 2026-11-06 15:16 to
+15:26) of the 50 ms a call may run, and 148.7 ms in App Nap.
+
+- **Safe points in `publish_rosters`:** after the list is built, after this
+  window's own list is stored, after the merge with the other windows, and
+  after each roster's store. In a poll's run a call that has run 12 ms waits
+  there; called from anywhere else (a roster's open, an action, the action
+  loop) the publish runs in one call, as before.
+- **A waiting publish stops when its facts are old:** `Cross.published`
+  counts the publishes and the background rows taken out by a bring or close
+  (`background_done`). A publish that waited and finds the count moved stops
+  there; the other publish, or the next action step (`dirty`), stores the
+  newer list.
+
+Checked with `bash tests/run.sh` and two real-mode sandboxes, each with a test
+copy that adds 25 ms of Lua to `WModel.build` and to `WModel.key`. In 90 s,
+0.55.2 tripped the timer hook 5 times and stored no list. 0.55.3 tripped no
+timer, and its summary beat stayed 2 s old. Both tripped once in the roster's
+`open` command, whose publish runs outside a poll.
+
 ## Changes in 0.55.2
 
 Fixes from a review of 0.55.1:
@@ -2371,8 +2395,10 @@ every card itself, not with Tern's `agent` widget.
   past the budget: on 2026-11-06, with the Mac locked from 14:14, one part
   took 118 ms, the hooks paused for up to 5 minutes, and every send said
   `not updating, try again later`. Since 0.55.1 the poll has a safe point after
-  each of its parts (see 0.55.1) and one after each agent. One native call
-  (`cx.agents:list()`, a kv read) still cannot be split. Tern 0.9.12
+  each of its parts (see 0.55.1) and one after each agent, and since 0.55.3
+  its publish has safe points too. One native call (`cx.agents:list()`, a kv
+  read) still cannot be split, nor can a publish that runs outside a poll
+  (a roster's open, an action, the action loop's held-back write). Tern 0.9.12
   does not keep its app out of App Nap (item 16 of `../tern-bug-notes.md`),
   but a macOS setting does: `defaults write so.stencil.tern NSAppSleepDisabled
   -bool YES`, then `tern restart`. With the screen locked, a sandbox app

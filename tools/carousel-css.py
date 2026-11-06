@@ -66,10 +66,10 @@ RULES = [
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
      "whatever it holds (plain lengths). The lane's first card starts at the\n"
-     "lane's top edge and takes\n"
-     "that room; the last keeps the room below it empty, so a tap past the end\n"
-     "lands on the lane, not on its answer area. A parked or exited row has no\n"
-     "open form.",
+     "lane's top edge and takes that room, and the last runs to the lane's\n"
+     "bottom edge the same way (user, 2026-11-06: \"give the same treatment\n"
+     "to the bottom card, so it fills to the bottom\"); a lone card takes the\n"
+     "whole lane. A parked or exited row has no open form.",
      f"{OPEN}:not(.is-fleet)", "height: calc(100% - 134px);", "height: auto;", "height: auto;"),
     (None, IDLE_OPEN, "height: calc(100% - 76px);", "height: auto;", "height: auto;"),
     (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
@@ -77,8 +77,10 @@ RULES = [
      ".ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet)",
      "margin-top: 0;", "margin-top: 8px;", "margin-top: 8px;"),
     (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
-    (None, f"{OPEN}.is-last:not(.is-fleet)", "margin-bottom: 67px;", "margin-bottom: 0;", "margin-bottom: 0;"),
-    (None, f"{IDLE_OPEN}.is-last", "margin-bottom: 38px;", "margin-bottom: 0;", "margin-bottom: 0;"),
+    (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
+    (None, f"{IDLE_OPEN}.is-last", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first.is-last:not(.is-fleet)", "height: 100%;", "height: auto;", "height: auto;"),
+    (None, f"{IDLE_OPEN}.is-first.is-last", "height: 100%;", "height: auto;", "height: auto;"),
     ("A short lane (a short window; the idle lane over fleet) would leave the\n"
      "open card too little room for its header, text and reply field: it\n"
      "keeps 320 px (an idle card 226 px: its row, the text box at its 64 px\n"

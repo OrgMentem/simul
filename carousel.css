@@ -476,10 +476,10 @@
 /* The open card is as tall as the lane body's content box leaves between
    the header of the card before it and the header of the card after it,
    whatever it holds (plain lengths). The lane's first card starts at the
-   lane's top edge and takes
-   that room; the last keeps the room below it empty, so a tap past the end
-   lands on the lane, not on its answer area. A parked or exited row has no
-   open form. */
+   lane's top edge and takes that room, and the last runs to the lane's
+   bottom edge the same way (user, 2026-11-06: "give the same treatment
+   to the bottom card, so it fills to the bottom"); a lone card takes the
+   whole lane. A parked or exited row has no open form. */
 .ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet) {
 	height: calc(100% - 134px);
 }
@@ -497,10 +497,16 @@
 	height: calc(100% - 38px);
 }
 .ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
-	margin-bottom: 67px;
+	height: calc(100% - 67px);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
-	margin-bottom: 38px;
+	height: calc(100% - 38px);
+}
+.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	height: 100%;
+}
+.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+	height: 100%;
 }
 /* A short lane (a short window; the idle lane over fleet) would leave the
    open card too little room for its header, text and reply field: it
@@ -603,10 +609,16 @@
 		height: auto;
 	}
 	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
-		margin-bottom: 0;
+		height: auto;
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
-		margin-bottom: 0;
+		height: auto;
+	}
+	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+		height: auto;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+		height: auto;
 	}
 	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
 		min-height: 0;
@@ -684,10 +696,10 @@
 	/* The open card is as tall as the lane body's content box leaves between
 	   the header of the card before it and the header of the card after it,
 	   whatever it holds (plain lengths). The lane's first card starts at the
-	   lane's top edge and takes
-	   that room; the last keeps the room below it empty, so a tap past the end
-	   lands on the lane, not on its answer area. A parked or exited row has no
-	   open form. */
+	   lane's top edge and takes that room, and the last runs to the lane's
+	   bottom edge the same way (user, 2026-11-06: "give the same treatment
+	   to the bottom card, so it fills to the bottom"); a lone card takes the
+	   whole lane. A parked or exited row has no open form. */
 	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet) {
 		height: calc(100% - 134px);
 	}
@@ -705,10 +717,16 @@
 		height: calc(100% - 38px);
 	}
 	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
-		margin-bottom: 67px;
+		height: calc(100% - 67px);
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
-		margin-bottom: 38px;
+		height: calc(100% - 38px);
+	}
+	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+		height: 100%;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+		height: 100%;
 	}
 	/* A short lane (a short window; the idle lane over fleet) would leave the
 	   open card too little room for its header, text and reply field: it
@@ -807,10 +825,16 @@
 		height: auto;
 	}
 	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
-		margin-bottom: 0;
+		height: auto;
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
-		margin-bottom: 0;
+		height: auto;
+	}
+	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+		height: auto;
+	}
+	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+		height: auto;
 	}
 	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
 		min-height: 0;

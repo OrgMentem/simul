@@ -1485,6 +1485,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.57.3
+
+- **The last card fills to the bottom** (user, 2026-11-06: "i already have
+  the first card taller to fill to the top. can you give the same treatment
+  to the bottom card, so it fills to the bottom?"). The carousel's open card,
+  when it is the lane's last, takes the room the next card's header would
+  have had (`calc(100% - 67px)`, 38 px in the idle lane) instead of keeping
+  it empty; a lone card takes the whole lane. `tools/carousel-css.py` writes
+  it for every layout that has the carousel.
+
+Checked in a fixture sandbox at 390 × 844 (needs you 6/6, idle 4/4) and
+1728 × 1050 (idle 4 of 4). Not checked on the iPhone.
+
 ## Changes in 0.57.2
 
 - **The open card on the phone is whole again** (user, 2026-11-06: "These

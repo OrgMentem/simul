@@ -579,8 +579,7 @@
 	text-overflow: ellipsis;
 }
 
-/* The open card's to-do rows and subagent rows (lib/v_card.luau), which its
-   parts lay out (lib/v_body.luau). */
+/* The open card's to-do rows and subagent rows (lib/v_card.luau). */
 .ar-todos {
 	display: flex;
 	flex-direction: column;
@@ -634,110 +633,31 @@
 	color: var(--ar-fg3);
 }
 
-/* An open working card's parts by the card_style setting (lib/v_body.luau;
-   user, 2026-11-06, after the card-overhaul prototype). Every style folds the
-   turn's calls as Tern's agent view does; `is-tabs` (the default) shows one
-   part under a tab strip, `is-stream` folded lines that open in place,
-   `is-rows` a label column. */
-.ar-parts {
-	gap: 10px;
+/* ---------------------------------------------------------- the stream */
+
+.ar-card-body.ar-s-body {
+	gap: 2px;
+	font-size: 13px;
 }
-.ar-part-say {
-	line-height: 1.45;
-	color: var(--ar-fg);
-	overflow-wrap: anywhere;
-}
-.ar-part-note {
-	font-size: 12px;
-	color: var(--ar-fg3);
-}
-.ar-part-sum {
+.ar-s-tail {
 	display: block;
-	line-height: 1.4;
-}
-.ar-part-sum .ar-part-note {
-	margin-right: 4px;
-}
-.ar-part-bad {
-	color: var(--ar-bad-t);
-}
-.ar-part-sum .ar-part-bad {
-	font-size: 12px;
-}
-.ar-part-spin {
-	display: inline-flex;
+	height: 1px;
 	flex: none;
-	align-items: center;
-	justify-content: center;
-	width: 14px;
-	height: 14px;
-	overflow: hidden;
-}
-/* The call it runs now. */
-.ar-live {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	min-width: 0;
-	color: var(--ar-fg2);
-}
-.ar-live-t {
-	flex: 1 1 auto;
-	min-width: 0;
-	font-family: var(--mono, monospace);
-	font-size: 11.5px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.ar-calls {
-	display: flex;
-	flex: none;
-	flex-direction: column;
-	gap: 3px;
-	min-width: 0;
-}
-.ar-tool.is-live .ar-tool-t {
-	color: var(--ar-fg);
-}
-.ar-chev {
-	display: inline-flex;
-	flex: none;
-	align-self: center;
-	width: 14px;
-	height: 14px;
-	color: var(--ar-fg3);
-}
-.ar-chev .sf-icon {
-	width: 14px;
-	height: 14px;
-}
-.ar-mini {
-	display: block;
-	flex: none;
-	width: 64px;
-}
-.ar-mini .ar-meter {
-	height: 4px;
-}
-.ar-mini.is-warn .ar-meter-fill {
-	background: var(--ar-warn);
-}
-.ar-mini.is-bad .ar-meter-fill {
-	background: var(--ar-bad);
 }
 
-/* Stream: Tern's folded line, one quiet line that wraps as text does, its
-   chevron at the end; it opens in place over a rule at its left. */
-.ar-folds {
+/* A fold: Tern's quiet work line, a chevron at its end. */
+.ar-s-foldw,
+.ar-s-thinkw,
+.ar-s-callw {
 	display: flex;
 	flex: none;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: 1px;
 	min-width: 0;
+	max-width: 100%;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-fold,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think {
 	display: block;
 	white-space: normal;
 	max-width: 100%;
@@ -747,160 +667,429 @@
 	background: none;
 	color: var(--ar-fg2);
 	font: inherit;
-	font-size: 13px;
+	font-size: 12.5px;
 	line-height: 1.4;
 	text-align: left;
 	cursor: pointer;
-	box-sizing: border-box;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold:hover {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-fold:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call:hover {
 	background: var(--ar-hover);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold.is-static {
-	cursor: default;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fold.is-static:hover {
-	background: none;
-}
-.ar-fold-t,
-.ar-fold .ar-part-bad {
+.ar-s-fold-t {
 	margin-right: 4px;
 }
-.ar-fold.is-open .ar-fold-t {
+.ar-s-fold.is-open .ar-s-fold-t {
 	color: var(--ar-fg);
 }
-.ar-fold .ar-chev {
+.ar-s-chev {
+	display: inline-flex;
+	width: 13px;
+	height: 13px;
 	vertical-align: -2px;
+	color: var(--ar-fg3);
 }
-.ar-fold-open {
+.ar-s-chev .sf-icon {
+	width: 13px;
+	height: 13px;
+}
+.ar-s-fold-in {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
+	gap: 1px;
 	align-self: stretch;
 	min-width: 0;
-	margin: 2px 0 6px 6px;
-	padding: 2px 0 2px 10px;
+	margin: 1px 0 4px 6px;
+	padding-left: 8px;
 	border-left: 1px solid var(--ar-line2);
 }
 
-/* Rows: a label column and one line each; a row that opens has a chevron. */
-.ar-part-rows {
-	display: flex;
-	flex: none;
-	flex-direction: column;
-	min-width: 0;
+/* A thought: an italic title line; open, its text. */
+.ar-s-think-t {
+	font-style: italic;
+	margin-right: 4px;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-part-row {
-	display: flex;
-	align-items: baseline;
-	gap: 10px;
-	width: auto;
-	min-width: 0;
-	padding: 6px;
-	margin: 0 -6px;
-	border-radius: 6px;
-	background: none;
-	color: var(--ar-fg);
-	font: inherit;
-	font-size: 13px;
-	text-align: left;
-	box-sizing: border-box;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-part-row.is-opener {
-	cursor: pointer;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-part-row.is-opener:hover {
-	background: var(--ar-hover);
-}
-.ar-part-k {
-	flex: none;
-	width: 58px;
-	font-size: 11.5px;
-	color: var(--ar-fg3);
-}
-.ar-part-v {
-	display: flex;
-	flex: 1 1 auto;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 4px 10px;
-	min-width: 0;
-}
-.ar-part-t {
-	min-width: 0;
-	line-height: 1.4;
+.ar-s-think-body {
+	display: block;
+	margin: 0 0 6px 0;
+	padding: 2px 0 2px 10px;
+	border-left: 2px solid var(--ar-line2);
+	font-size: 12.5px;
+	line-height: 1.45;
+	font-style: italic;
+	color: var(--ar-fg2);
 	overflow-wrap: anywhere;
 }
-.ar-part-t.is-mute {
-	color: var(--ar-fg2);
-}
-.ar-part-t.is-warn {
-	color: var(--ar-warn-t);
-}
-.ar-part-t.is-bad {
-	color: var(--ar-bad-t);
-}
-.ar-part-row .ar-part-say {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 4;
-	overflow: hidden;
-}
-.ar-part-row .ar-live {
-	flex: 1 1 auto;
-}
-.ar-part-open {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-	padding: 2px 0 8px 68px;
-}
 
-/* Tabs: filled tab buttons under the header (filled as options are: 8%, 14%
-   on hover), the chosen one in the primary tint. No rule above or below
-   them, as no rule parts an open card's header from its text (0.58.3). */
-.ar-ptabs {
+/* A call: icon, its line, failed, its time; open, input and output. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call {
 	display: flex;
-	flex: none;
-	flex-wrap: wrap;
-	gap: 6px;
-	padding: 8px 12px 0;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ptab {
-	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	height: 28px;
-	padding: 0 10px;
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--ar-fg) 8%, transparent);
+	gap: 7px;
+	width: 100%;
+	min-width: 0;
+	min-height: 22px;
+	padding: 1px 6px;
+	margin: 0 -6px;
+	border-radius: 5px;
+	background: none;
 	color: var(--ar-fg2);
 	font: inherit;
-	font-size: 12.5px;
-	white-space: nowrap;
+	text-align: left;
 	cursor: pointer;
-	box-sizing: border-box;
+	box-sizing: content-box;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ptab:hover {
-	background: color-mix(in srgb, var(--ar-fg) 14%, transparent);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ptab.is-on {
-	background: var(--ar-primary);
-	color: var(--ar-primary-fg);
-	font-weight: 600;
-}
-.ar-ptab-n {
-	font-family: var(--mono, monospace);
-	font-size: 11px;
-	font-weight: 400;
+.ar-s-ic,
+.ar-s-spin {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	overflow: hidden;
 	color: var(--ar-fg3);
 }
-.ar-ptab.is-on .ar-ptab-n {
-	color: var(--ar-primary-fg);
+.ar-s-ic .sf-icon {
+	width: 14px;
+	height: 14px;
 }
-.ar-ptab-n.is-bad {
+.ar-s-call-t {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-family: var(--mono, monospace);
+	font-size: 11.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-s-call.is-live .ar-s-call-t,
+.ar-s-call.is-open .ar-s-call-t {
+	color: var(--ar-fg);
+}
+.ar-s-call.is-failed .ar-s-call-t,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-call.is-failed .ar-s-ic {
 	color: var(--ar-bad-t);
+}
+.ar-s-bad {
+	flex: none;
+	font-size: 11.5px;
+	color: var(--ar-bad-t);
+}
+.ar-s-dur {
+	flex: none;
+	font-family: var(--mono, monospace);
+	font-size: 11px;
+	color: var(--ar-fg3);
+}
+.ar-s-io-box {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	align-self: stretch;
+	min-width: 0;
+	margin: 2px 0 6px 21px;
+}
+.ar-s-io-k {
+	font-size: 10.5px;
+	color: var(--ar-fg3);
+}
+.ar-s-io {
+	display: block;
+	max-height: 140px;
+	overflow-y: auto;
+	padding: 5px 8px;
+	border-radius: 6px;
+	background: var(--ar-bg);
+	font-family: var(--mono, monospace);
+	font-size: 11px;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--ar-fg);
+	scrollbar-width: thin;
+}
+.ar-s-io.is-failed {
+	color: var(--ar-bad-t);
+}
+
+/* omp's messages, whole. */
+.ar-s-msg {
+	flex: none;
+	margin: 4px 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.ar-s-msg .sf-md,
+.ar-s-msg .ar-md {
+	line-height: 1.5;
+}
+.ar-s-msg .sf-md p {
+	margin: 0;
+}
+
+/* ------------------------------------------------------------- the pill */
+
+/* The pill's box: a zero-height anchor before the body (top, rail) or after
+   it (foot); the pill and the hovercard hang from it over the stream. */
+.ar-s-box {
+	position: relative;
+	flex: none;
+	height: 0;
+	z-index: 6;
+}
+/* omp's HUD in Tern (`omp.hud.pill`): a round pill with a 1px ring, its
+   segments an icon and a count, split by hairlines. Glass, so the stream
+   reads on under it. */
+.ar-s-pill {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	gap: 0;
+	padding: 2px;
+	border-radius: 999px;
+	background: var(--pop-bg, var(--ar-card));
+	backdrop-filter: blur(20px) saturate(180%);
+	box-shadow: inset 0 0 0 1px var(--l2), 0 4px 14px -6px rgb(0 0 0 / 45%);
+	font: 500 11.5px/1 var(--tv-font, var(--mono, monospace));
+	font-variant-numeric: tabular-nums;
+	color: var(--t2);
+}
+.ar-s-pill {
+	bottom: 8px;
+	right: 16px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-seg {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 20px;
+	padding: 0 8px;
+	border-radius: 999px;
+	background: none;
+	color: var(--t2);
+	font: inherit;
+	cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-seg:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-seg.is-on {
+	background: var(--l1);
+	color: var(--t1);
+}
+.ar-s-seg + .ar-s-seg::before {
+	content: '';
+	position: absolute;
+	top: 5px;
+	bottom: 5px;
+	left: -0.5px;
+	width: 1px;
+	background: var(--l2);
+}
+.ar-s-seg .sf-icon {
+	width: 13px;
+	height: 13px;
+}
+.ar-s-seg-n {
+	font-size: 11px;
+}
+/* Something runs: a small accent dot at the segment's corner. */
+.ar-s-seg-live {
+	position: absolute;
+	top: 3px;
+	right: 4px;
+	width: 5px;
+	height: 5px;
+	border-radius: 3px;
+	background: var(--accent);
+}
+.ar-card-body.ar-s-body.has-pill {
+	padding-bottom: 40px;
+}
+
+/* --------------------------------------------- the panel as a hovercard */
+
+/* Tern's `.sf-hovercard`: --pop-bg glass (blur 32px, saturate 190%), a 1px
+   ring, the top glass highlight, a long soft shadow, 10px corners, 12px
+   type, popping in over 0.16 s. */
+.ar-s-hc {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	left: max(10px, calc(100% - 390px));
+	right: 10px;
+	max-height: min(280px, calc(100vh - 260px));
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--pop-bg);
+	backdrop-filter: blur(32px) saturate(190%);
+	box-shadow:
+		0 0 0 1px var(--l2),
+		inset 0 1px 0 var(--glass-hi, rgb(255 255 255 / 6%)),
+		0 18px 44px -12px rgb(0 0 0 / 72%);
+	color: var(--tv-fg, var(--t1));
+	font: 12px/1.35 var(--sans);
+	animation: sf-pop 0.16s var(--out, ease-out);
+	bottom: 40px;
+}
+.ar-s-hc-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-height: 34px;
+	padding: 0 6px 0 12px;
+	box-shadow: inset 0 -1px 0 var(--l1);
+	white-space: nowrap;
+}
+.ar-s-hc-ic {
+	display: inline-flex;
+	color: var(--t3);
+}
+.ar-s-hc-ic .sf-icon {
+	width: 13px;
+	height: 13px;
+}
+.ar-s-hc-title {
+	font: 550 12.5px/1.3 var(--sans);
+	color: var(--t1);
+}
+.ar-s-hc-meta {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--t3);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hc-x {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	border-radius: 6px;
+	background: none;
+	color: var(--t3);
+	cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hc-x:hover {
+	background: var(--l1);
+	color: var(--t1);
+}
+.ar-s-hc-body {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 8px 12px 10px;
+	scrollbar-width: thin;
+}
+/* ------------------------------------------- the agent hub (agents, jobs) */
+
+/* Tern's hub rows (`omp.hub.activity.row`): the time first in mono, then
+   the name and what it does, muted, one line. */
+.ar-s-hub-g {
+	padding: 8px 0 2px;
+	font: 500 11.5px/16px var(--sans);
+	color: var(--t3);
+}
+.ar-s-hub-g:first-child {
+	padding-top: 0;
+}
+.ar-s-hub-w {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	min-width: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hub-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	height: 24px;
+	padding: 0 4px;
+	margin: 0 -4px;
+	border-radius: 5px;
+	background: none;
+	color: var(--t2);
+	font: inherit;
+	font-size: 12px;
+	white-space: nowrap;
+	text-align: left;
+	box-sizing: content-box;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hub-row.sf-act {
+	cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-hub-row:hover {
+	background: var(--l1);
+}
+.ar-s-hub-t {
+	flex: none;
+	min-width: 48px;
+	font-family: var(--tv-font, var(--mono, monospace));
+	font-variant-numeric: tabular-nums;
+	color: var(--t3);
+}
+.ar-s-hub-t.is-live {
+	color: var(--t2);
+}
+.ar-s-hub-m {
+	display: inline-flex;
+	flex: none;
+	justify-content: center;
+	width: 14px;
+	color: var(--t3);
+}
+.ar-s-hub-m.is-bad {
+	color: var(--ar-bad-t);
+}
+.ar-s-hub-n {
+	flex: none;
+	color: var(--t1);
+	font-weight: 500;
+}
+.ar-s-hub-row.is-completed .ar-s-hub-n {
+	color: var(--t3);
+}
+.ar-s-hub-row.is-failed .ar-s-hub-n {
+	color: var(--ar-bad-t);
+}
+.ar-s-hub-d {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-family: var(--tv-font, var(--mono, monospace));
+	font-size: 11.5px;
+	color: var(--t3);
+}
+.ar-s-hub-out {
+	display: block;
+	margin: 2px 0 6px 22px;
+	padding: 5px 8px;
+	border-radius: 6px;
+	background: var(--code-bg, var(--ar-bg));
+	font-family: var(--tv-font, var(--mono, monospace));
+	font-size: 11px;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--t2);
+}
+.ar-s-note {
+	flex: none;
+	font-size: 12px;
+	color: var(--ar-fg3);
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-s-hc { animation: none; }
 }
 .ar-subs {
 	display: flex;
@@ -973,74 +1162,6 @@
 }
 .ar-todo.is-phased {
 	padding-left: 14px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tool {
-	display: flex;
-	align-items: center;
-	justify-content: flex-start;
-	gap: 7px;
-	width: 100%;
-	min-width: 0;
-	height: auto;
-	min-height: 22px;
-	padding: 1px 4px;
-	margin: 0 -4px;
-	border: none;
-	border-radius: 5px;
-	background: none;
-	color: var(--ar-fg2);
-	font: inherit;
-	font-size: 12px;
-	text-align: left;
-	cursor: pointer;
-	box-sizing: content-box;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tool:hover {
-	background: var(--ar-card2);
-}
-.ar-tool-i {
-	display: flex;
-	flex: none;
-	width: 14px;
-	height: 14px;
-	color: var(--ar-fg3);
-}
-.ar-tool-i .sf-icon {
-	width: 14px;
-	height: 14px;
-}
-.ar-tool-t {
-	flex: 1 1 auto;
-	min-width: 0;
-	font-family: var(--mono, monospace);
-	font-size: 11.5px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.ar-tool-x {
-	flex: none;
-	font-size: 11px;
-	color: var(--ar-bad-t);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tool.is-failed .ar-tool-i,
-.ar-tool.is-failed .ar-tool-t {
-	color: var(--ar-bad-t);
-}
-.ar-tool.is-open .ar-tool-t {
-	color: var(--ar-fg);
-}
-.ar-tool-full {
-	margin: 0 0 4px 21px;
-	padding: 6px 8px;
-	border-radius: 6px;
-	background: var(--ar-bg);
-	font-family: var(--mono, monospace);
-	font-size: 11.5px;
-	line-height: 1.45;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	color: var(--ar-fg);
 }
 .ar-card-progress.is-wrapping {
 	color: var(--ar-ok-t);

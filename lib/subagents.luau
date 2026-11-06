@@ -100,6 +100,8 @@ function Subagents.feed_rows(value: any): { C.Subagent }
 			state = if sub.state == "done" then "done" else "running",
 			task = sub.task,
 			tool = if sub.state ~= "done" then sub.tool else nil,
+			started = sub.started_at or sub.spawned_at,
+			ended = sub.ended_at,
 		})
 		if #rows >= C.LIMIT.subagents then
 			break

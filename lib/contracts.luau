@@ -190,6 +190,16 @@ Contracts.LIMIT = {
 	tool_full = 600, -- a tool call's whole input, shown when its line is tapped
 	say = 400, -- omp's newest text of the current turn, on the open card
 	subagents = 8, -- `task` subagents of the current turn, on the open card
+	-- The open working card's stream (lib/v_stream.luau): the current turn's
+	-- items, newest kept; an omp message, a thought's text, a call's output
+	-- tail; the prompt that began the turn; omp's background jobs.
+	stream_items = 60,
+	stream_text = 2000,
+	stream_think = 1200,
+	stream_title = 120,
+	call_out = 600,
+	prompt = 2000,
+	jobs = 12,
 	question = 600, -- a dialog's question; also an answer of your own (the card's field, omp's field)
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
 	option = 80,
@@ -399,7 +409,46 @@ export type Task = { text: string, status: string, phase: string? }
 -- subagent's own, "tan": a `/tan` background agent), its file (relative to
 -- the session folder), what a `task` call asked of it (one line), "running"
 -- or "done", and while it runs its last tool call.
-export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool? }
+-- `started` and `ended` (epoch s) come with the feed; a transcript-only row
+-- has none.
+export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
+
+-- One item of the open working card's stream, in the turn's order:
+--   text   omp's message (`text`, cut at LIMIT.stream_text)
+--   think  a thinking block: `title` (its bold heading, else its first words,
+--          at most LIMIT.stream_title) and `text` (cut at LIMIT.stream_think;
+--          nil when omp wrote none, a redacted block)
+--   call   a tool call: `id`, `name`, `target` (one line), `full` (its input,
+--          LIMIT.tool_full), `out` (the end of its result, LIMIT.call_out;
+--          nil when not read: the transcript keeps only errors), `failed`,
+--          `started` and `ended` (epoch s; `ended` nil while it runs; both nil
+--          when unknown)
+-- `todo` and `ask` calls are left out (the plan and the dialog show them).
+export type StreamItem = {
+	k: string,
+	text: string?,
+	title: string?,
+	id: string?,
+	name: string?,
+	target: string?,
+	full: string?,
+	out: string?,
+	failed: boolean?,
+	started: number?,
+	ended: number?,
+}
+
+-- The current turn as a stream: its last LIMIT.stream_items items, oldest
+-- first; `omitted` items before them were left out (or not read: `whole`
+-- false); the prompt that began it (LIMIT.prompt; nil when not read) and
+-- when (epoch s).
+export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number? }
+
+-- One of omp's background jobs (its async job manager, through the feed):
+-- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,
+-- status "running" | "completed" | "failed" | "cancelled", caption (omp's
+-- one-line summary of its progress), started and ended (epoch s).
+export type Job = { id: string, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
 
 -- Two agents that hand work to each other. `holds`: this agent holds the
 -- turn and the partner waits on it; false: this agent waits on the partner.
@@ -710,10 +759,9 @@ export type Ui = {
 	-- The projects view's layer chips that are on (git, rumen, repos). Saved.
 	layers: { [string]: boolean }?,
 	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
-	tool_open: string?, -- the open card's tool call shown whole: `<pane>:<id>` (a tap on its line); not saved
-	-- The open card's parts (lib/v_body.luau, by the card_style setting).
-	-- `folds`: the stream style's open lines, as `<pane>:<part>`; `picks`: the
-	-- tabs style's chosen tab and the rows style's open row, by pane. Not saved.
+	-- The open working card's stream (lib/v_stream.luau): `folds` holds the
+	-- folds, calls, thoughts and hub rows that are open, as `<pane>:<id>`;
+	-- `picks` the pill segment whose hovercard is open, by pane. Not saved.
 	folds: { [string]: boolean }?,
 	picks: { [number]: string }?,
 	-- Whether the repos card shows its repos with no commit in
@@ -765,10 +813,6 @@ export type Settings = {
 	-- carousel); lib/carousel.luau, carousel.css. Off by default.
 	quiet: boolean,
 	return_key: string?,
-	-- How the open card lays out its parts (user, 2026-11-06, after the
-	-- card-overhaul prototype: "a three way toggle ... (C as default)"):
-	-- tabs, stream or rows (CHOICES.card_style); lib/v_body.luau.
-	card_style: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -784,7 +828,6 @@ export type Settings = {
 -- only these values.
 Contracts.CHOICES = {
 	return_key = { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } },
-	card_style = { { "tabs", "Tabs" }, { "stream", "Stream" }, { "rows", "Rows" } },
 } :: { [string]: { { string } } }
 
 -- `value` when it is one of the choice's values, else its default; nil for a
@@ -937,7 +980,9 @@ export type Detail = {
 	tools: { Tool }?, -- oldest first
 	say: string?, -- omp's newest text of the current turn (working only)
 	subagents: { Subagent }?,
-	work: Work?, -- the turn's calls folded (the open card's calls line)
+	work: Work?, -- the turn's calls counted (the stream's line for the items it left out)
+	stream: Stream?, -- the turn as a stream (working cards)
+	jobs: { Job }?, -- omp's background jobs, running first, then recent ones
 }
 
 -- The current turn's calls, folded as Tern folds them ("Read ×2 · Bash ×3 ·

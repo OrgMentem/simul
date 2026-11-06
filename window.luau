@@ -3757,7 +3757,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,
 		return_key = settings.return_key,
-		card_style = settings.card_style,
 		quick = quick,
 		steers = steers,
 		logos = logos,

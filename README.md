@@ -244,66 +244,40 @@ The glimpse uses Tern's own chrome, including its translucent background.
     when a cap stopped the reader. With every to-do closed while the turn
     goes on, the bar goes and the line says `all 18 to-dos done · wrapping
     up` (0.48.0).
-  - *An open working card's body* (0.60.0; user, 2026-11-06, after the
-    card-overhaul prototype: "i actually like all of them ... a three way
-    toggle for the user to select? (C as default)"; 0.60.4: "it was only
-    meant to apply to working cards"). The **Working card** setting picks one
-    of three layouts for the same parts of an open working-lane card. A
-    needs-you or idle card keeps its whole message, with the subagents still
-    at work above it. Tern's agent view
-    folds a stretch of work into one line, `Worked for 4.5s · Read ×2 · Bash
-    ×3 · Grep · 2 thoughts ›`, and every layout folds the turn's calls that
-    way, in the roster's lower case (`working for 14m · read ×4 · bash ×3 ·
-    3 thoughts · 1 failed ›`):
-    - **Tabs** (the default): a row of tabs under the header, `now` (its
-      newest words, the loop line and the call it runs now with a spinner),
-      then `plan 3/7`, `calls 11` (red when a call failed) and `agents 4`.
-      The body shows the chosen tab alone.
-    - **Stream**: Tern's transcript. Folded lines first (the calls line,
-      `plan · 3 of 7 done · phase 1 of 2 ›`, `4 subagents · 3 running · 1
-      done ›`, the loop line), then the newest words, then the call it runs
-      now. A tap opens a line in place; several can be open.
-    - **Rows**: a label column (now, running, plan, calls, agents, loop,
-      context), one line each; a tap opens one row at a time. The context is
-      a row here, so the card has no context line.
+  - *An open working card's body* (0.62.0) shows the current turn as one
+    stream, in Tern's transcript shape. Messages show in full within the
+    reader's limits. A quiet line folds each stretch of work between
+    messages: `worked 42s · read ×2 · bash · 1 thought · 1 failed ›`.
+    A tap opens its calls and thoughts in order. A call shows its icon and
+    short summary; a second tap opens its input and output. A thought has
+    an italic title that opens to its text. A thought-only stretch needs
+    no fold. The running call comes last, with a spinner only while the
+    agent works and the feed reports a start without an end.
 
-    On an open working card `[` and `]` step through the parts: the tab, the
-    open row, or the one open line (in Stream, the others close). The parts:
-    - **calls**: the turn's calls by kind in the order each first ran, how
-      long it has worked (or worked), its thoughts and its failed calls. It
-      opens to the calls themselves, oldest first as in a transcript: an
-      icon by kind and a short line (a command without its `cd … &&`, a file
-      by its name and range, `edit totals.ts`); a failed call is red. A call
-      runs (a spinner in place of its icon, and the `now` tab's last line)
-      only while the omp feed shows it started and not ended: a call that
-      ended while omp writes its next reply does not, and without the feed
-      no call does (the header's step still names the last one). A tap on a
-      call shows its whole
-      input. The counts cover the whole turn when the reader saw all of it;
-      otherwise they come from the last eight calls and read as a floor
-      (`calls 8+`, `read ×3+`, and `the last 8 calls` over the list).
-    - **plan**: the to-dos by phase: a phase that is done or has not begun is
-      one line with its count; the phase at work lists its to-dos. Once the
-      list is read, the open card's header keeps the current step and leaves
-      the bar and phase line to this part.
-    - **agents**: every agent it started this turn, of every kind
-      (0.48.1; the user: "only task subagents? what about other types?"): a
-      `task` subagent, one an eval cell started (`agent()`, `workpool`), a
-      subagent's own (`Parent › Child`) and a `/tan` background agent
-      (`tan bcac`, tagged `background`). omp writes each beside the session
-      file, in the folder of its name: `<name>.jsonl`, then `<name>.md` when
-      it is done; `Tan-<id>.jsonl` with no `.md` (its turn's end in the file
-      says it is done). Running ones (▸, with the last tool call from the
-      tail of the file) come first, then done ones (✓, with what a `task` call
-      asked of them). An idle or needs-you card lists the agents still at
-      work under a `subagents` label above its message (a `/tan` agent
-      outlives its turn), until one is quiet for 3
-      minutes. One `find` lists only the files changed since the turn
-      began (or in the last 3 minutes), with one `stat` for all of them:
-      0.03 s on a folder of 1493 agent files, where a `stat` per file
-      (0.48.1) took 8.8 s and ran past its 2 s limit every second (0.48.2).
+    The body keeps its newest item in view as the turn grows. A loop holder
+    keeps `⇄ PARTNER · N handoffs/h` at the top. A bounded stream says
+    `earlier: N items` before its retained items. No stream yet keeps the
+    existing muted fill.
 
-    A working card with nothing read yet keeps its muted fill.
+    A pill at the bottom right opens a hovercard above it:
+    - **prompt** appears only when the turn's prompt is known.
+    - **plan N/M** appears only while a to-do remains open. Counts come from
+      the agent's progress. The panel groups to-dos by phase. Once the list
+      is read, the header keeps the step without the bar or phase line.
+    - **agents & jobs** appears only while a subagent or an omp background
+      job runs. Running rows come first, then recent finished rows. Each
+      row shows time, state, name and work. Running times tick; finished
+      times show duration; unknown times stay blank. A job opens to its
+      command and caption.
+
+    One hovercard opens per card. Its × or selected segment closes it.
+    No segments means no pill. The context line stays under the body.
+    Needs-you and idle cards keep their message and labelled subagents.
+    The former layout setting and bracket keys no longer exist.
+
+    Screenshots: [wide dark](docs/stream-wide-dark.png),
+    [wide light](docs/stream-wide-light.png), [phone](docs/stream-phone.png).
+    Regenerate them with `bash tools/shots.sh stream`.
   - *Steer chips* (0.48.0): a working card offers chips where a finished turn
     has quick replies (`status?`, `wrap up` and an empty slot by default); a
     tap sends the chip's prompt as a steer. Set them under **steer chips** in
@@ -869,8 +843,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
   - *settings* (`,` or the sliders icon): a native glass side sheet on wide
     panes, or a bottom drawer at 60 columns or less or 22 rows or less.
-    **General** holds the eight switches and two choices: **Return key**
-    (0.56.0) and **Working card** (0.60.0). **Replies** holds four quick replies and three steer chips, each
+    **General** holds the eight switches and the **Return key** choice
+    (0.56.0). **Replies** holds four quick replies and three steer chips, each
     with button text and prompt fields. **Logos** lists up to 64 projects with
     a PNG path field (`~/` works), or an empty state when no projects exist.
     Tabs keep the growing lists separate. The phone has one sideways-scrolling
@@ -906,7 +880,6 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | Return key | Auto |
-    | Working card | Tabs |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -1194,7 +1167,6 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `g` | its folder in the git block (also on a selected card) |
 | open card, both views | `r` | restart review (an agent runs an older omp) |
 | open card, both views | `r` | restart it (Tern stopped drawing it: its card says `not drawn`) |
-| open working card, both views | `[` `]` | the previous or next part: tab, row or line (see **An open working card's body**) |
 | open card, both views | `esc` | close the card |
 | open card, both views | `⌃1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
@@ -1211,7 +1183,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
 | settings sheet | `1` / `2` / `3` | General / Replies / Logos |
 | settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick-reply edit |
-| settings sheet | `←` `→` / `h` `l` | change a choice (Return key, Working card) |
+| settings sheet | `←` `→` / `h` `l` | change the Return key choice |
 | settings sheet | `⌫` | reset the selected row, outside a field |
 | settings sheet | `⏎` / Space | change it |
 | settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
@@ -1243,9 +1215,6 @@ Auto uses pane size: fewer than 65 columns or 25 rows counts as touch.
 A small Mac pane therefore counts as touch too; the setting overrides that guess.
 The Mac sandbox checks these sizes, not the physical iPhone.
 
-**Working card** is the same kind of row: **Tabs** (the default), **Stream** or
-**Rows** (see **An open working card's body**). ⏎, Space or ←→ step it, and Backspace
-or **Reset** restores Tabs.
 
 
 ### Right-click menus
@@ -1537,6 +1506,27 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.63.0
+
+- **The open working card is a stream** (user, 2026-11-06/07, after the
+  stream prototype: "foot + hovercard. make sure they're conditional on
+  active jobs/to-do. deploy"). One body replaces the three layouts of 0.60
+  (the Working card setting and `[` `]` are gone). Whole messages alternate
+  with folded stretches of calls and thoughts.
+- **A foot pill** opens the prompt, the open plan, or the running agents and
+  jobs in a hovercard. Finished-only activity and a closed plan add no
+  segment; with none, there is no pill.
+- **Follow the turn:** the open working card reveals its tail when new
+  items arrive. Stable turn indexes keep open calls open as older items drop.
+- **The omp feed sends the turn's items, the prompt and omp's background
+  jobs** (`turn.items`, `turn.prompt`, `jobs`; omp/FEED.md). An omp started
+  before this version's feed file sends none until it restarts: its card
+  falls back to the transcript (no call outputs, no jobs).
+- Needs-you and idle cards keep their message body.
+- Reader limits: 60 stream items; 2,000 characters per message and prompt;
+  1,200 per thought; 120 per thought title; 600 per input and output;
+  12 background jobs.
+
 ## Changes in 0.62.0
 
 - **The new-agent form takes the block** (user, 2026-11-06): both steps hide
@@ -1649,13 +1639,8 @@ rules). The cause is inferred: no log said which rule dropped the roster at
 
 ## Changes in 0.60.0
 
-- **Open card setting: Tabs, Stream or Rows** (user, 2026-11-06, after the
-  card-overhaul prototype: "i actually like all of them ... a three way
-  toggle for the user to select? (C as default)"). The open card's body is
-  laid out by `lib/v_body.luau`. Tabs is the default. See **An open card's
-  body**. The setting is a segmented row in settings, under Return key, and
-  `[` `]` step through the card's parts. Screenshots: `docs/card-style-*.png`
-  (`bash tools/shots.sh card-style`).
+- The release added three working-body layouts. Version 0.62.0 replaces
+  them with the stream described above.
 - **The turn's calls fold as Tern folds them**: `working for 14m · read ×4 ·
   bash ×3 · 3 thoughts · 1 failed`. `Transcript.work(pane)` counts every call
   of the turn by tool, the failed ones once each, and the thinking blocks.

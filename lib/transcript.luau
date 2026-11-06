@@ -442,6 +442,12 @@ local function full_of(args: any): string?
 	return nil
 end
 
+local function thought(part: any): C.StreamItem
+	local text = if type(part.thinking) == "string" then part.thinking else nil
+	return { k = "think", title = if text ~= nil then Progress.line(string.match(text, "%*%*(.-)%*%*") or text, C.LIMIT.stream_title) else "Thinking",
+		text = if text ~= nil and text ~= "" then Progress.clip(text, C.LIMIT.stream_think) else nil }
+end
+
 -- Adds the subagents a `task` call starts (its `tasks`, each with a `name`
 -- and a `task`) to `subs`, at most LIMIT.subagents in all.
 local function subagents_of(subs: { C.Subagent }, args: any)
@@ -502,6 +508,8 @@ type Memo = {
 	working: boolean, -- a prompt or a tool call came after the last finished turn, or none finished yet
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
 	work: C.Work?,
+	stream: C.Stream?,
+	jobs: { C.Job }?,
 	work_kinds: { [string]: C.Tally },
 	work_calls: { [string]: boolean }, -- counted ids; true once their failure was counted
 	say: string?, -- omp's newest text of the current turn, while it works
@@ -553,6 +561,20 @@ local function count_failure(memo: Memo, id: string)
 	end
 end
 
+local function stream_of(memo: Memo): C.Stream
+	if memo.stream == nil then memo.stream = { items = {}, omitted = 0, whole = false } end
+	return memo.stream :: C.Stream
+end
+
+local function add_item(memo: Memo, item: C.StreamItem)
+	local stream = stream_of(memo)
+	table.insert(stream.items, item)
+	if #stream.items > C.LIMIT.stream_items then
+		table.remove(stream.items, 1)
+		stream.omitted += 1
+	end
+end
+
 -- The host validates the payload before adoption. A heartbeat keeps any
 -- transcript-only detail already read for this revision. A changed revision
 -- replaces it; the explicit detail pass may fill only fields the feed omits.
@@ -568,6 +590,17 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.working = turn.working
 	memo.started = turn.started_at
 	memo.say = turn.say
+	if turn.items ~= nil then
+		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
+			prompt = turn.prompt, started = turn.started_at }
+		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
+	elseif detail ~= nil then
+		memo.stream = detail.stream
+	end
+	if value.jobs ~= nil then
+		memo.jobs = {}
+		for _, job in value.jobs do table.insert(memo.jobs :: { C.Job }, table.clone(job)) end
+	end
 	memo.ask = if value.dialog ~= nil then "" else nil
 	memo.stop = if last ~= nil then last.stop else nil
 	memo.final_id = if last ~= nil then last.id else nil
@@ -637,6 +670,7 @@ end
 -- Size guards have no explicit marker for tools: a missing full argument or
 -- an empty trail with a last tool is conservatively unknown.
 function Transcript.feed_needs_detail(value: any): boolean
+	if value.turn.working and value.turn.items == nil then return true end
 	local last = value.turn.last
 	if last ~= nil and (last.final_chars > 6000 or (last.final_chars > 0 and last.final_tail == nil)) then
 		return true
@@ -735,6 +769,24 @@ function Transcript.work(pane: number): C.Work?
 	local copy = table.clone(work)
 	copy.kinds = {}
 	for _, kind in work.kinds do table.insert(copy.kinds, table.clone(kind)) end
+	return copy
+end
+
+function Transcript.stream(pane: number): C.Stream?
+	local memo = memos[pane]
+	local stream = if memo ~= nil then memo.stream else nil
+	if stream == nil then return nil end
+	local copy = table.clone(stream)
+	copy.items = {}
+	for _, item in stream.items do table.insert(copy.items, table.clone(item)) end
+	return copy
+end
+
+function Transcript.jobs(pane: number): { C.Job }?
+	local memo = memos[pane]
+	if memo == nil or memo.feed == nil or memo.jobs == nil then return nil end
+	local copy = {}
+	for _, job in memo.jobs do table.insert(copy, table.clone(job)) end
 	return copy
 end
 
@@ -867,6 +919,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo = memos[pane] or memo
 	end
 	memo.feed = nil
+	memo.jobs = nil
 	local added: { number } = {}
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
@@ -878,6 +931,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.working = true
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
+		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at,
+			prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil }
 		memo.say = nil
 		memo.subs = {}
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
@@ -904,6 +959,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.tools = {}
 				memo.started = nil
 				reset_work(memo, nil, false)
+				memo.stream = { items = {}, omitted = 0, whole = false }
 				memo.say = nil
 				memo.subs = {}
 				memo.final = nil
@@ -920,6 +976,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				prompted(nil)
 			elseif gap == "line" then
 				work_of(memo).whole = false
+				stream_of(memo).whole = false
 			end
 			continue
 		end
@@ -949,16 +1006,27 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			facts.dialog = nil
 			memo.ask = nil
 			local calls = 0
+			if type(message.content) == "string" and message.content ~= "" then
+				add_item(memo, { k = "text", text = Progress.clip(message.content, C.LIMIT.stream_text) })
+			end
 			if type(message.content) == "table" then
 				for _, part in message.content do
 					if type(part) == "table" and part.type == "thinking" then
 						work.thoughts = (work.thoughts or 0) + 1
+						add_item(memo, thought(part))
+					elseif type(part) == "table" and part.type == "text" and type(part.text) == "string" and part.text ~= "" then
+						add_item(memo, { k = "text", text = Progress.clip(part.text, C.LIMIT.stream_text) })
 					end
 					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
 						calls += 1
 						local name = part.name :: string
 						count_call(memo, name, part.id)
 						local target = target_of(part.arguments)
+						local lower = string.lower(name)
+						if lower ~= "todo" and lower ~= "ask" then
+							add_item(memo, { k = "call", id = if type(part.id) == "string" then part.id else nil,
+								name = Progress.line(name, C.LIMIT.tool), target = target, full = full_of(part.arguments) })
+						end
 						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target }
 						table.insert(memo.tools, {
 							name = Progress.line(name, C.LIMIT.tool),
@@ -1022,6 +1090,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if memo.work ~= nil then memo.work.ended = nil end
 			if message.isError == true and type(message.toolCallId) == "string" then
 				count_failure(memo, message.toolCallId)
+				for _, item in stream_of(memo).items do
+					if item.k == "call" and item.id == message.toolCallId then item.failed = true end
+				end
 				for i = #memo.tools, 1, -1 do
 					if memo.tools[i].id == message.toolCallId then
 						memo.tools[i].failed = true

@@ -83,7 +83,6 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "g" }, label = "its folder in the git block", act = "git-agent", when = "card" },
 	{ scope = "cards", keys = { "r" }, label = "restart review", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "r" }, label = "restart it (Tern stopped drawing it)", act = "sheet-restart", when = "undrawn" },
-	{ scope = "cards", keys = { "[", "]" }, label = "the working card's tab, row or line", when = "working" },
 	{ scope = "cards", keys = { "esc" }, label = "close the card", act = "close-card", when = "open" },
 	-- A dialog read from the agent's pane: the card answers it (lib/ask.luau).
 	{ scope = "cards", keys = { "⌃", "1–8" }, label = "answer with that option", when = "dialog" },

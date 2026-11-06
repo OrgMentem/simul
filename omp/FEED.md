@@ -131,6 +131,10 @@ its facts at once).
 | `turn.prompt_from` | S? | NAME of a prompt that starts with `[NAME session]` (NAME ≤ 40 bytes). | `TurnFacts.prompt_from` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
+| `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points. | `Transcript.stream(pane).prompt` |
+| `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
+| `turn.items_omitted` | N? | Nonnegative integer: oldest items removed by the 60-item cap or size guard. Defaults to zero for older writers. | `Stream.omitted` |
+| `turn.items_whole` | B? | True only after the writer sees this turn's prompt. False when replay begins mid-turn; unknown defaults to false. The omitted count separately describes the bounded tail. | `Stream.whole` |
 | `turn.handoff` | object? | `{ to: N, at: T }`: the last `tern run <pane>` / `tern send <pane>` command in a `bash` call of the current turn (same shell-word parser as `Transcript.handoff`). | `TurnFacts.handoff` |
 | `turn.handoffs` | T[] | Times of this session's handoffs in the last hour, oldest first, at most 60. | `TurnFacts.handoffs` |
 | `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
@@ -161,6 +165,26 @@ With `turn.work`, the reader sets `whole = true`, takes `started` from
 `turn.started_at`, and takes `ended` from `turn.last.at` only when the turn
 does not work. Without it, the reader counts the available `tools`, sets
 `whole = false`, and leaves `thoughts` unknown. Those counts are a floor.
+
+The optional stream fields extend schema 1 without changing existing fields.
+The reader accepts their absence but rejects the whole payload if a present
+field fails validation. A new prompt resets the items and omitted count.
+Each assistant content part produces one item in its original order:
+
+| Item | Fields |
+| --- | --- |
+| Text | `k: "text"`, `text: S` (≤ 2 000). |
+| Thought | `k: "think"`, `title: S` (line ≤ 120), `text: S?` (≤ 1 200). The title is the first bold `**…**` heading, else the first words. A block without readable thinking text uses `Thinking` and omits `text`. |
+| Call | `k: "call"`, `id: S?`, `name: S` (nonempty line ≤ 120), `target: S?` (line ≤ 120, same `target_of` as tools), `full: S?` (≤ 600, same `full_of`), `out: S?` (last 600 code points of result text), `failed: B?`, `started: T?`, `ended: T?`. |
+
+Calls exclude `todo` and `ask`, case-insensitively. Execution hooks supply
+call times; replay leaves them unknown. Both `tool_execution_end` and
+`toolResult` supply output and failure state. Output tails keep their exact
+ending without adding an ellipsis. Transcript fallback supplies no output
+and marks failed calls from its compact `isError` result stubs.
+For an older working feed without `turn.items`, the reader requests transcript
+detail and keeps that stream through same-revision heartbeats.
+
 
 ### 4.4 To-do list (lib/progress.luau)
 
@@ -210,6 +234,32 @@ recently changed. A finished row stays 600 s; a spawn with no session after
 | `tool` | object? | While not done: its last tool call, `{ name: S, target: S? }`. | `Subagent.tool` (and the 64 KB tail) |
 | `spawned_at`, `started_at`, `ended_at`, `updated_at` | T? | Spawn, session bind, end, last change. | the files' mtimes |
 
+The reader maps `started_at` (or `spawned_at` when no start exists) to
+`C.Subagent.started`, and `ended_at` to `C.Subagent.ended`.
+
+### 4.7 Background jobs
+
+`jobs` is an optional array of at most 12 `C.Job` rows. The writer reads
+`ctx.getAsyncJobSnapshot()` on tool events and writes. While any job runs,
+it polls at the existing 250 ms timer cadence. Only a changed list signature
+marks the feed dirty; the write debounce and 60 s heartbeat still apply.
+Running rows precede recent finished rows, preserving snapshot order.
+Older omp versions without this method omit `jobs`.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id` | S | Nonempty omp job id, such as `bg_3`. |
+| `kind` | S? | Snapshot `type`, such as `bash` or `task`. |
+| `label` | S | Snapshot label, else intent, else id; line ≤ 120. |
+| `command` | S? | Snapshot command, clipped to 600. |
+| `status` | S | `running`, `completed`, `failed`, or `cancelled`. |
+| `caption` | S? | Snapshot caption, clipped to 600. |
+| `started`, `ended` | T? | Snapshot `startTime` and `endTime`, converted from milliseconds to epoch seconds. |
+
+`Transcript.jobs(pane)` returns copied rows only from the feed; transcript
+fallback returns nil. `Transcript.stream(pane)` also returns copied items.
+
+
 ## 5. Mapping to Agent Radar, by consumer
 
 | Agent Radar today | From this file |
@@ -237,12 +287,21 @@ recently changed. A finished row stays 600 s; a spawn with no session after
 ## 6. Size guard
 
 The writer keeps the file at or under 61 440 bytes. When the encoded document
-is larger it drops, in this order, until it fits: every `tools[].full`
-(`null`), `turn.last.final_tail` (`null`), `todo.phases` (`null`,
-`phases_omitted = true`), `subagents` beyond the first 8, then `tools` (`[]`)
-and the dialog's options (question cut to 120). A reader treats each dropped
-value as unknown. The size guard never drops `turn.work`. In practice only
-a final message of several thousand non-ASCII characters comes near the limit.
+is larger, it sheds these fields in order and stops when the document fits:
+
+1. Every `turn.items[].out`.
+2. Every thought item's `text`.
+3. Every `turn.items[].full`.
+4. Oldest stream items, one at a time, increasing `turn.items_omitted`.
+5. Every job's `caption`.
+6. Every `tools[].full` (`null`).
+7. `turn.last.final_tail` (`null`).
+8. `todo.phases` (`null`, with `phases_omitted = true`).
+9. `subagents` beyond the first eight.
+10. `tools` (`[]`) and the dialog's options (question cut to 120).
+
+A reader treats each dropped value as unknown. The size guard never drops
+`turn.work`, even when it removes all stream items.
 
 Schema 1 has no truncation marker for `subagents`, `tools`, `tools[].full`
 or `dialog.options`. Empty arrays therefore do not prove that the writer

@@ -955,6 +955,81 @@ do
 	Transcript.forget(pane)
 end
 
+do
+	local pane = 904
+	local function msg(role: string, content: any, extra: any?): any
+		local message = extra or {}
+		message.role, message.content = role, content
+		return { type = "message", message = message }
+	end
+	local facts = Transcript.parse(pane, {
+		msg("user", { { type = "text", text = "First prompt" } }),
+		msg("assistant", {
+			{ type = "text", text = "I will check." },
+			{ type = "thinking", thinking = "Before\n**Find the caller**\nThe body." },
+			{ type = "toolCall", id = "r1", name = "read", arguments = { path = "a.ts" } },
+			{ type = "toolCall", id = "t1", name = "todo", arguments = {} },
+			{ type = "toolCall", id = "a1", name = "ask", arguments = {} },
+			{ type = "thinking", thinking = "First words\n  without a heading" },
+			{ type = "thinking", thinkingSignature = "redacted" },
+		}, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "r1", isError = true }),
+	}, nil, 100)
+	local stream = Transcript.stream(pane) :: C.Stream
+	check("stream: keeps ordered text, thought and call parts; excludes todo/ask", #stream.items == 5
+		and stream.items[1].k == "text" and stream.items[2].k == "think" and stream.items[3].k == "call")
+	check("stream: thought titles prefer first bold heading then first words", stream.items[2].title == "Find the caller"
+		and stream.items[4].title == "First words without a heading")
+	check("stream: redacted thought has a title without text", stream.items[5].title == "Thinking" and stream.items[5].text == nil)
+	check("stream: error stub marks call without inventing output or times", stream.items[3].failed == true
+		and stream.items[3].out == nil and stream.items[3].started == nil and stream.items[3].full == "a.ts")
+	check("stream: prompt and whole flag", stream.prompt == "First prompt" and stream.whole and stream.started == 100 and stream.omitted == 0)
+	stream.items[1].text = "mutated"
+	check("stream: accessor copies item rows", (Transcript.stream(pane) :: C.Stream).items[1].text == "I will check.")
+	check("stream: transcript has no jobs", Transcript.jobs(pane) == nil)
+	local parts = {}
+	for i = 1, 65 do table.insert(parts, { type = "text", text = tostring(i) }) end
+	facts = Transcript.parse(pane, { msg("assistant", parts, { stopReason = "toolUse" }) }, facts, 101)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: keeps newest 60 and counts omitted items", #stream.items == 60 and stream.omitted == 10
+		and stream.items[1].text == "6" and stream.items[60].text == "65")
+	facts = Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: prompt resets items and omitted count", #stream.items == 0 and stream.omitted == 0 and stream.prompt == "Next prompt" and stream.whole)
+	Transcript.parse(pane, { { gap = "line" } }, facts, 103)
+	check("stream: cut line makes whole false", not (Transcript.stream(pane) :: C.Stream).whole)
+	Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "Tail" } }) }, nil, 104)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: mid-file read has unknown prompt and whole false", not stream.whole and stream.prompt == nil and #stream.items == 1)
+	Transcript.parse(pane, { msg("assistant", { { type = "thinking", thinking = string.rep("x", 2000) } }) }, nil, 105)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: bounded thought and title", utf8.len(stream.items[1].text :: string) == 1200
+		and utf8.len(stream.items[1].title :: string) == 120 and not stream.whole)
+	local value: any = { pid = 1, bound_at = 1, rev = 1, turn = { working = true, started_at = 90,
+		prompt = "Feed prompt", items = { { k = "call", id = "c", name = "bash", out = "Output", started = 91 } },
+		items_omitted = 7, items_whole = true }, tools = {},
+		jobs = { { id = "bg_1", label = "Tests", status = "running", started = 80 } },
+		subagents = { { name = "Worker", state = "done", started_at = 70, ended_at = 89 } } }
+	Transcript.adopt_feed(pane, value)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: feed maps all turn fields", stream.prompt == "Feed prompt" and stream.started == 90
+		and stream.whole and stream.omitted == 7 and stream.items[1].out == "Output")
+	local jobs = Transcript.jobs(pane) :: { C.Job }
+	check("jobs: feed rows map", #jobs == 1 and jobs[1].started == 80)
+	jobs[1].label = "mutated"
+	check("jobs: accessor copies rows", (Transcript.jobs(pane) :: { C.Job })[1].label == "Tests")
+	local subs = Transcript.subagents(pane) :: { C.Subagent }
+	check("subagents: feed times map", subs[1].started == 70 and subs[1].ended == 89)
+	value.turn.items = nil
+	check("stream: older working feed requests transcript detail", Transcript.feed_needs_detail(value))
+	Transcript.adopt_feed(pane, value, true)
+	check("stream: older feed keeps explicitly read stream detail", (Transcript.stream(pane) :: C.Stream).items[1].out == "Output")
+	Transcript.clear_feed(pane)
+	check("jobs: revoked feed has no jobs", Transcript.jobs(pane) == nil)
+	Transcript.forget(pane)
+	check("stream: forget removes stream", Transcript.stream(pane) == nil)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

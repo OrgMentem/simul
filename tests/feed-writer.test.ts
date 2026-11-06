@@ -12,9 +12,11 @@ const timers = new Map<number, { callback: () => void; ms: number }>();
 type Entry = { type: string; id?: string; timestamp?: string; message?: Record<string, unknown> };
 let serial = 0;
 let branch: Entry[] = [];
+let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	isIdle: () => true,
+	getAsyncJobSnapshot: () => snapshot,
 	setTimeout(callback: () => void, ms: number) {
 		const id = ++serial;
 		timers.set(id, { callback, ms });
@@ -62,13 +64,21 @@ const document = (raw: string) => {
 		for (const key of ["calls", "failed", "thoughts"]) assert.equal(typeof tally[key], "number");
 		work = { kinds, calls: tally.calls as number, failed: tally.failed as number, thoughts: tally.thoughts as number };
 	}
-	return { tools: value.tools, turn: { working: turn.working as boolean, work } };
+	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
+		turn: { working: turn.working as boolean, work, prompt: turn.prompt, items: (turn.items as unknown[]).map(record),
+			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
 const flush = () => {
-	const pending = [...timers].find(([, timer]) => timer.ms === 250);
-	assert.ok(pending, "a write is pending");
-	timers.delete(pending[0]);
-	pending[1].callback();
+	// Poll timers and debounced writes can share a cadence. Two rounds let a
+	// changed snapshot arm its write without draining the repeating job poll.
+	assert.ok([...timers.values()].some(timer => timer.ms === 250), "a timer is pending");
+	for (let round = 0; round < 2; round += 1) {
+		for (const [id, timer] of [...timers]) {
+			if (timer.ms !== 250) continue;
+			timers.delete(id);
+			timer.callback();
+		}
+	}
 	return document(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"));
 };
 const call = (id: string, name: string) => ({ type: "toolCall", id, name, arguments: { path: "a.ts" } });
@@ -134,6 +144,8 @@ try {
 	emit("session_switch");
 	value = flush();
 	assert.equal(value.turn.work, undefined);
+	assert.equal(value.turn.whole, false);
+	assert.equal(value.turn.prompt, undefined);
 	assert.equal(value.tools.length, 1);
 	console.log("ok   writer: replay without a prompt omits whole counts");
 
@@ -144,6 +156,98 @@ try {
 	assert.deepEqual(flush().turn.work, { kinds: [{ name: "read", n: 1 }], calls: 1, failed: 1, thoughts: 1 });
 	assert.deepEqual(warnings, []);
 	console.log("ok   writer: replay restores a whole turn");
+
+	message("user", "Show the stream");
+	message("assistant", [
+		{ type: "text", text: "Checking the caller." },
+		{ type: "thinking", thinking: "Before\n**Find the caller**\nThe body." },
+		call("stream-read", "read"), call("stream-todo", "todo"), call("stream-ask", "ask"),
+		{ type: "thinking", thinking: "First words\n without a heading" }, { type: "thinking" },
+	], { stopReason: "toolUse" });
+	emit("tool_execution_start", { toolCallId: "stream-read", toolName: "read" });
+	emit("tool_execution_end", { toolCallId: "stream-read", toolName: "read", isError: true,
+		result: { content: [{ type: "text", text: "prefix" + "界".repeat(605) + "END" }] } });
+	value = flush();
+	assert.deepEqual(value.turn.items.map(item => item.k), ["text", "think", "call", "think", "think"]);
+	assert.equal(value.turn.prompt, "Show the stream");
+	assert.equal(value.turn.whole, true);
+	assert.equal(value.turn.items[1].title, "Find the caller");
+	assert.equal(value.turn.items[3].title, "First words without a heading");
+	assert.equal(value.turn.items[4].text, undefined);
+	assert.equal(value.turn.items[4].title, "Thinking");
+	assert.equal(value.turn.items[2].out, "界".repeat(597) + "END");
+	assert.equal(value.turn.items[2].failed, true);
+	assert.equal(typeof value.turn.items[2].started, "number");
+	assert.equal(typeof value.turn.items[2].ended, "number");
+	message("toolResult", [{ type: "text", text: "result fallback" }], { toolCallId: "stream-read" });
+	assert.equal(flush().turn.items[2].out, "result fallback");
+	console.log("ok   writer: ordered stream, title rules, exclusions, execution times and Unicode output tails");
+
+	message("assistant", Array.from({ length: 65 }, (_, i) => ({ type: "text", text: `${i}` })), { stopReason: "toolUse" });
+	value = flush();
+	assert.equal(value.turn.items.length, 60);
+	assert.equal(value.turn.omitted, 10);
+	assert.equal(value.turn.items[0].text, "5");
+	message("user", "Reset stream");
+	value = flush();
+	assert.equal(value.turn.items.length, 0);
+	assert.equal(value.turn.omitted, 0);
+	console.log("ok   writer: stream cap and new-prompt reset");
+
+	const startTime = Date.now() - 10000;
+	snapshot = {
+		running: [{ id: "bg_1", type: "bash", status: "running", label: "Tests", intent: "Check tests",
+			caption: "Running", command: "npm test", startTime }],
+		recent: [{ id: "bg_0", type: "bash", status: "failed", label: "Install", caption: "Failed",
+			command: "npm ci", startTime: startTime - 1000, endTime: startTime }],
+		delivery: {},
+	};
+	emit("tool_execution_end", { toolCallId: "missing" });
+	value = flush();
+	assert.equal(value.jobs?.length, 2);
+	assert.deepEqual(value.jobs?.map(job => job.id), ["bg_1", "bg_0"]);
+	assert.deepEqual(value.jobs?.[0], { id: "bg_1", kind: "bash", label: "Tests", command: "npm test",
+		status: "running", caption: "Running", started: startTime / 1000 });
+	assert.equal(value.jobs?.[1].ended, startTime / 1000);
+	const unchanged = value.seq;
+	value = flush();
+	assert.equal(value.seq, unchanged, "unchanged snapshot never rewrites");
+	snapshot.running = [];
+	snapshot.recent.unshift({ id: "bg_1", type: "bash", status: "completed", label: "Tests",
+		startTime, endTime: startTime + 9000, caption: "Passed" });
+	value = flush();
+	assert.equal(value.jobs?.[0].status, "completed", "poll catches completion without another tool event");
+	snapshot.recent = Array.from({ length: 20 }, (_, i) => ({ id: `b${i}`, status: "completed", intent: "Job" }));
+	emit("tool_execution_end");
+	assert.equal(flush().jobs?.length, 12);
+	const jobsMethod = ctx.getAsyncJobSnapshot;
+	// Simulate an older omp build without the optional context API.
+	delete (ctx as Partial<typeof ctx>).getAsyncJobSnapshot;
+	emit("tool_execution_end");
+	assert.equal(flush().jobs, undefined);
+	ctx.getAsyncJobSnapshot = jobsMethod;
+	snapshot = { running: [], recent: [], delivery: {} };
+	console.log("ok   writer: jobs mapping, cap, signature-only writes, polling and older omp");
+
+	message("user", "Large stream");
+	message("assistant", [
+		{ type: "thinking", thinking: "**Heading**" + "界".repeat(1200) },
+		...Array.from({ length: 35 }, (_, i) => ({ type: "text", text: `${i}` + "界".repeat(2000) })),
+		...Array.from({ length: 20 }, (_, i) => ({ type: "toolCall", id: `large${i}`, name: "bash",
+			arguments: { command: "界".repeat(600) } })),
+	], { stopReason: "toolUse" });
+	for (let i = 0; i < 20; i += 1) emit("tool_execution_end", {
+		toolCallId: `large${i}`, result: { content: [{ type: "text", text: "界".repeat(600) }] },
+	});
+	value = flush();
+	assert.ok(fs.statSync(path.join(dir, "fixture.json")).size <= 61440);
+	assert.equal(value.turn.work?.calls, 20);
+	assert.equal(value.turn.work?.thoughts, 1);
+	assert.ok((value.turn.omitted as number) > 0);
+	assert.ok(value.turn.items.every(item => item.out === undefined && item.full === undefined
+		&& (item.k !== "think" || item.text === undefined)));
+	console.log("ok   writer: size shedding removes stream detail before whole-turn work");
+	assert.deepEqual(warnings, []);
 } finally {
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });

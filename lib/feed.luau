@@ -75,6 +75,37 @@ local function work(value: any): boolean
 	return calls == value.calls
 end
 
+local function bounded(value: any, maximum: number): boolean
+	if not text(value) then return false end
+	local length = utf8.len(value)
+	return length ~= nil and length <= maximum
+end
+
+local function stream_item(value: any): boolean
+	if type(value) ~= "table" then return false end
+	if value.k ~= "text" and value.k ~= "think" and value.k ~= "call" then return false end
+	if value.k == "text" and not text(value.text) then return false end
+	if value.k == "think" and not bounded(value.title, C.LIMIT.stream_title) then return false end
+	if value.k == "call" and (not bounded(value.name, C.LIMIT.tool) or value.name == ""
+		or string.lower(value.name) == "todo" or string.lower(value.name) == "ask") then return false end
+	return (value.text == nil or bounded(value.text, if value.k == "think" then C.LIMIT.stream_think else C.LIMIT.stream_text))
+		and (value.title == nil or bounded(value.title, C.LIMIT.stream_title))
+		and optional(value.id, text) and optional(value.name, text)
+		and (value.target == nil or bounded(value.target, C.LIMIT.tool))
+		and (value.full == nil or bounded(value.full, C.LIMIT.tool_full))
+		and (value.out == nil or bounded(value.out, C.LIMIT.call_out))
+		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
+end
+
+local function job(value: any): boolean
+	if type(value) ~= "table" or not text(value.id) or value.id == ""
+		or not bounded(value.label, C.LIMIT.tool) or not optional(value.kind, text)
+		or (value.command ~= nil and not bounded(value.command, C.LIMIT.tool_full))
+		or (value.caption ~= nil and not bounded(value.caption, C.LIMIT.call_out))
+		or not optional(value.started, number) or not optional(value.ended, number) then return false end
+	return value.status == "running" or value.status == "completed" or value.status == "failed" or value.status == "cancelled"
+end
+
 local function task(value: any): boolean
 	return type(value) == "table" and text(value.content) and text(value.status) and optional(value.blocker, text)
 end
@@ -124,6 +155,10 @@ function Feed.validate(value: any, path: string): Value?
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
 		or not array(turn.handoffs, 60, number) or not optional(turn.work, work) then return nil end
+	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
+		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
+		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
+	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
 	local handoff = turn.handoff
 	if handoff ~= nil and (type(handoff) ~= "table" or not integer(handoff.to)
 		or handoff.to < 1 or not number(handoff.at)) then return nil end

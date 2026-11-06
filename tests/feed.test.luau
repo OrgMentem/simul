@@ -84,6 +84,59 @@ do
 	check("work: rejects more than 32 kinds", Feed.validate(value, PATH) == nil)
 end
 
+do
+	local value: any = sample()
+	check("stream/jobs: absence accepts older writers", Feed.validate(value, PATH) ~= nil)
+	value.turn.prompt, value.turn.items_omitted, value.turn.items_whole = "Prompt", 2, true
+	value.turn.items = {
+		{ k = "text", text = "Message" }, { k = "think", title = "Thinking" },
+		{ k = "call", id = "r1", name = "read", full = "a.ts", out = "tail", started = 990, ended = 991, failed = false },
+	}
+	value.jobs = { { id = "bg_1", kind = "bash", label = "Tests", command = "npm test",
+		status = "running", caption = "Checking", started = 990 } }
+	check("stream/jobs: valid optional fields", Feed.validate(value, PATH) ~= nil)
+	for _, change in {
+		function(v) v.turn.prompt = {} end,
+		function(v) v.turn.prompt = string.rep("x", 2001) end,
+		function(v) v.turn.items_omitted = -1 end,
+		function(v) v.turn.items_omitted = 0.5 end,
+		function(v) v.turn.items_whole = "true" end,
+		function(v) v.turn.items = false end,
+		function(v) v.turn.items = { { k = "unknown" } } end,
+		function(v) v.turn.items = { { k = "text", text = {} } } end,
+		function(v) v.turn.items = { { k = "text", text = string.rep("x", 2001) } } end,
+		function(v) v.turn.items = { { k = "think", title = "Thought", text = string.rep("x", 1201) } } end,
+		function(v) v.turn.items = { { k = "think", title = false } } end,
+		function(v) v.turn.items = { { k = "call", name = "ask" } } end,
+		function(v) v.turn.items = { { k = "call", name = "todo" } } end,
+		function(v) v.turn.items = { { k = "call", name = "read", failed = "true" } } end,
+		function(v) v.turn.items = { { k = "call", name = "read", started = math.huge } } end,
+		function(v) v.turn.items = { { k = "call", name = "read", out = string.rep("x", 601) } } end,
+		function(v)
+			v.turn.items = {}
+			for _ = 1, 61 do table.insert(v.turn.items, { k = "text", text = "x" }) end
+		end,
+		function(v) v.turn.items = { [2] = { k = "text", text = "hole" } } end,
+		function(v) v.jobs = "jobs" end,
+		function(v) v.jobs = { { id = "", label = "Job", status = "running" } } end,
+		function(v) v.jobs = { { id = "b", label = {}, status = "running" } } end,
+		function(v) v.jobs = { { id = "b", label = "Job", status = "done" } } end,
+		function(v) v.jobs = { { id = "b", label = "Job", status = "failed", ended = -1 } } end,
+		function(v) v.jobs = { { id = "b", label = "Job", status = "running", caption = false } } end,
+		function(v)
+			v.jobs = {}
+			for i = 1, 13 do table.insert(v.jobs, { id = tostring(i), label = "Job", status = "running" }) end
+		end,
+	} do
+		local bad = table.clone(value)
+		bad.turn = table.clone(value.turn)
+		change(bad)
+		check("stream/jobs: malformed optional field rejects payload", Feed.validate(bad, PATH) == nil)
+	end
+	value.turn.items = { { k = "text", text = string.rep("界", 2000) } }
+	check("stream: text limit counts code points", Feed.validate(value, PATH) ~= nil)
+end
+
 local malformed = {
 	{ "schema", function(v) v.schema = 2 end },
 	{ "writer", function(v) v.writer = "other" end },

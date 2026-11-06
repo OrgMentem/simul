@@ -223,6 +223,8 @@ end
 do
 	local needs = make({ cursor = { needs = 101 }, open = 101 })
 	local working = make({ lane = "working", cursor = { working = 105 } })
+	local open_working = make({ lane = "working", cursor = { working = 105 }, open = 105 })
+	check("brackets no longer change a working card", route(open_working, { name = "[", text = "[" }) == nil and route(open_working, { name = "]", text = "]" }) == nil)
 	local parked = make({ lane = "fleet", cursor = { fleet = 110 } })
 	local idle = make({ lane = "idle", cursor = { idle = 109 } })
 	local x = { name = "x", text = "x" }

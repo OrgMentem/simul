@@ -54,7 +54,7 @@ local Reply = require("./reply")
 local Route = require("./route")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
-local Body = require("./v_body")
+local Stream = require("./v_stream")
 
 local Card = {}
 
@@ -804,13 +804,10 @@ local function sub_nodes(subs: { C.Subagent }): any
 	return U.div("ar-subs", { U.div("ar-sub-list", rows, "list") }, "subs")
 end
 
--- The builders the open working card's body (lib/v_body.luau) lays out.
-local KIT: Body.Kit = { todo_nodes = todo_nodes, sub_nodes = sub_nodes, tool_summary = Card.tool_summary }
+-- Builders shared with the working card's stream and plan hovercard.
+local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary }
 
--- An idle or needs-you card's agents still at work (a `/tan` agent outlives
--- the turn that started it), labelled, above its text. The card_style
--- setting shapes working cards only (user, 2026-11-06: "it was only meant
--- to apply to working cards").
+-- An idle or needs-you card keeps its message and subagents above it.
 local function with_subs(ctx: C.ViewCtx, agent: C.Agent, body: { any }): { any }
 	local detail = ctx.detail
 	if detail == nil or detail.pane ~= agent.pane or detail.subagents == nil or #detail.subagents == 0 then
@@ -1399,7 +1396,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 		table.insert(main_kids, U.text("ar-card-step", step, "step"))
 	end
 	-- The open card's body holds the loop line and, once its to-do list is
-	-- read, the plan (lib/v_body.luau); the header keeps the step.
+	-- read, the plan (lib/v_stream.luau); the header keeps the step.
 	local detail = if open and ctx.detail ~= nil and ctx.detail.pane == agent.pane then ctx.detail else nil
 	local planned = detail ~= nil and detail.tasks ~= nil and #detail.tasks > 0
 	local loop = agent.loop
@@ -1421,17 +1418,14 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	end
 	local out: { any } = { main_area(agent, "is-working", main_kids) }
 	if open then
-		local shown = Body.render(ctx, agent, KIT, out)
+		local shown = Stream.render(ctx, agent, KIT, out)
 		if not shown then
 			local box = if fill then fill_box(ctx, agent, role) else nil
 			if box ~= nil then
 				table.insert(out, box)
 			end
 		end
-		-- The rows style shows the context as a row of its body.
-		if not shown or Body.context_line(ctx) then
-			table.insert(out, U.context_line(agent.context, agent.context_total))
-		end
+		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
 	return out

@@ -28,6 +28,7 @@ if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
 if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
 if [ "${1:-}" = settings ]; then NAME=set-agent-radar; fi
 if [ "${1:-}" = new-agent ]; then NAME=shots-new-agent; fi
+if [ "${1:-}" = stream ]; then NAME=stream-ui; fi
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -240,39 +241,28 @@ if [[ "${1:-}" = return-key* ]]; then
 	t log
 	exit
 fi
-# The open working card's three layouts (the Working card setting,
-# lib/v_body.luau): the working PILOT card at 1280 x 860 and 390 x 844 with a
-# part opened by `]`, in each of tabs, stream and rows; then the settings row.
-if [ "${1:-}" = card-style ]; then
+# The open PILOT stream: a fold and call open, with agents & jobs above its
+# foot pill. This mode also checks the narrow and landscape layouts.
+if [ "${1:-}" = stream ]; then
 	t start
-	t theme dark
-	steps=0
-	for style in tabs stream rows; do
-		for spec in wide:1280:860 phone:390:844; do
-			IFS=: read -r label width height <<<"$spec"
-			t size "$width" "$height"
-			t key escape
-			t key escape
-			scenario baseline
-			t key 1
-			# Row 10 of General is Working card; → steps it from Tabs.
-			t key ,
-			for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
-			t key backspace
-			for ((i = 0; i < steps; i++)); do t key right; done
-			t key escape
-			if [ "$label" = phone ]; then t click '.ar-tab.is-working'; else t key l; fi
-			t key ]
-			if [ "$style" != rows ]; then t key ]; fi
-			shot "card-style-$style-$label"
-		done
-		steps=$((steps + 1))
-	done
 	t size 1280 860
-	t key ,
-	for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
-	shot card-style-settings
-	t key backspace
+	t theme dark
+	scenario baseline
+	t key 1
+	t key l
+	t click '.ar-s-fold'
+	t click '.ar-s-fold-in .ar-s-call'
+	t click '.ar-s-seg[title="agents & jobs"]'
+	for layout in wide-dark wide-light narrow phone side; do
+		case "$layout" in
+			wide-dark) t size 1280 860; t theme dark ;;
+			wide-light) t size 1280 860; t theme light ;;
+			narrow) t size 760 900; t theme dark ;;
+			phone) t ctl phone on; t size 390 844; t click '.ar-tab.is-working' ;;
+			side) t size 874 402 ;;
+		esac
+		shot "stream-$layout"
+	done
 	t log
 	exit
 fi

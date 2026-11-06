@@ -1,0 +1,538 @@
+--!strict
+-- The open working card's body: the current turn as a stream, condensed
+-- from Tern's own omp transcript (user, 2026-11-06/07, after the stream
+-- prototype, branch prototype/stream: "foot + hovercard. make sure they're
+-- conditional on active jobs/to-do"). From `ctx.detail.stream` (lib/
+-- transcript.luau: the feed's turn items, or the transcript's), top to
+-- bottom:
+--   note      `⇄ PARTNER · N handoffs/h` for a loop holder; `earlier: N
+--             items` when the stream left older items out
+--   message   omp's text, whole
+--   fold      a stretch of work between two messages, one quiet line
+--             (`worked 42s · read ×2 · bash · 1 thought · 1 failed ›`); open,
+--             its calls and thoughts in order
+--   thought   a step with thoughts and no calls: an italic title line that
+--             opens to its text
+--   live      the call that runs now (started, not ended), with a spinner
+-- A call opens to its input and the end of its output. At the body's foot a
+-- pill in the style of omp's HUD in Tern holds the segments that have
+-- something: the turn's prompt (when read), the plan (while a to-do is
+-- open) and agents & jobs (while a subagent or one of omp's background jobs
+-- runs). A segment opens its hovercard above the pill (Tern's hovercard
+-- chrome, cards.css); no segment, no pill.
+--
+-- Acts: `stream-toggle=<pane>:<id>` opens or closes a fold (`f<n>`), a call
+-- (`c<n>`), a thought (`t<n>`) or a hub row (`h<key>`), in `ui.folds`;
+-- `stream-pick=<pane>:<segment>` opens or closes a segment's hovercard, in
+-- `ui.picks` (one per pane). Item numbers count from the turn's first item
+-- (`stream.omitted` included), so a tap's id survives the turn growing.
+
+local C = require("./contracts")
+local U = require("./ui")
+
+local Stream = {}
+
+-- The card's own builders (lib/v_card.luau), so this module never requires it.
+export type Kit = {
+	todo_nodes: ({ C.Task }) -> any,
+	tool_summary: (C.Tool) -> (string, string),
+}
+
+function Stream.toggle(ui: C.Ui, value: string?)
+	local pane, id = string.match(value or "", "^(%d+):(.+)$")
+	if pane == nil or id == nil then
+		return
+	end
+	local folds = ui.folds or {}
+	local key = pane .. ":" .. id
+	folds[key] = if folds[key] then nil else true
+	ui.folds = folds
+end
+
+function Stream.pick(ui: C.Ui, value: string?)
+	local p, id = string.match(value or "", "^(%d+):(%a+)$")
+	local pane = tonumber(p)
+	if pane == nil or (id ~= "prompt" and id ~= "plan" and id ~= "activity") then
+		return
+	end
+	local picks = ui.picks or {}
+	picks[pane] = if picks[pane] == id then nil else id
+	ui.picks = picks
+end
+
+local function is_open(ui: C.Ui, pane: number, id: string): boolean
+	return ui.folds ~= nil and ui.folds[tostring(pane) .. ":" .. id] == true
+end
+
+
+local function plural(n: number, one: string, many: string): string
+	return tostring(n) .. " " .. (if n == 1 then one else many)
+end
+
+local function span(secs: number): string
+	if secs < 60 then
+		return string.format("%ds", math.floor(secs))
+	end
+	return string.format("%dm", math.floor(secs / 60))
+end
+
+type Group = { kind: string, first: number, items: { C.StreamItem }, idx: { number } }
+
+-- The stream's units: a message, a lone thought, or a fold of work (calls
+-- and the thoughts among them) between two messages.
+local function group(items: { C.StreamItem }, offset: number): { Group }
+	local out: { Group } = {}
+	local work: Group? = nil
+	for i, item in items do
+		if item.k == "text" then
+			work = nil
+			table.insert(out, { kind = "text", first = offset + i, items = { item }, idx = { offset + i } })
+		else
+			if work == nil then
+				work = { kind = "work", first = offset + i, items = {}, idx = {} }
+				table.insert(out, work :: Group)
+			end
+			local w = work :: Group
+			table.insert(w.items, item)
+			table.insert(w.idx, offset + i)
+		end
+	end
+	-- A fold with no calls is its thoughts, each a title line (Tern's
+	-- `Thought ›`).
+	for _, g in out do
+		if g.kind == "work" then
+			local calls = 0
+			for _, item in g.items do
+				if item.k == "call" then
+					calls += 1
+				end
+			end
+			if calls == 0 then
+				g.kind = "thoughts"
+			end
+		end
+	end
+	return out
+end
+
+local function fold_text(g: Group, live: boolean, now: number): (string, number)
+	local order: { string } = {}
+	local by: { [string]: number } = {}
+	local secs, thoughts, failed = 0, 0, 0
+	local timed = false
+	for _, item in g.items do
+		if item.k == "think" then
+			thoughts += 1
+		elseif item.k == "call" then
+			local name = string.gsub(item.name or "", "_", " ")
+			if by[name] == nil then
+				by[name] = 0
+				table.insert(order, name)
+			end
+			by[name] += 1
+			if item.started ~= nil then
+				timed = true
+				secs += math.max(0, (item.ended or now) - item.started)
+			end
+			if item.failed then
+				failed += 1
+			end
+		end
+	end
+	local parts: { string } = { (if live then "working" else "worked") .. (if timed then " " .. span(secs) else "") }
+	for _, name in order do
+		table.insert(parts, if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name)
+	end
+	if thoughts > 0 then
+		table.insert(parts, plural(thoughts, "thought", "thoughts"))
+	end
+	return table.concat(parts, " · "), failed
+end
+
+local function chev(isopen: boolean): any
+	return U.el("span", { class = "ar-s-chev", key = "chev" }, { U.icon(if isopen then "chev" else "chev-r") })
+end
+
+local function spinner(): any
+	return U.el("span", { class = "ar-s-spin" }, { U.node("spinner", { style = "braille", tone = "accent" }) })
+end
+
+local function as_tool(item: C.StreamItem): C.Tool
+	return { name = item.name or "", target = item.target, full = item.full, failed = item.failed }
+end
+
+-- One call: its line, and open, its input and output.
+local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, kit: Kit, live: boolean): any
+	local id = "c" .. tostring(i)
+	local isopen = is_open(ui, pane, id)
+	local icon, line = kit.tool_summary(as_tool(item))
+	local kids: { any } = {
+		if live then spinner() else U.el("span", { class = "ar-s-ic" }, { U.icon(icon) }),
+		U.text("ar-s-call-t", line, "t"),
+	}
+	if item.failed then
+		table.insert(kids, U.text("ar-s-bad", "failed", "x"))
+	end
+	local secs = if item.started ~= nil and item.ended ~= nil then item.ended - item.started else nil
+	if not live and secs ~= nil and secs >= 5 then
+		table.insert(kids, U.text("ar-s-dur", span(secs), "d"))
+	end
+	local row = U.el("button", {
+		key = "r",
+		class = "ar-s-call" .. (if item.failed then " is-failed" else "") .. (if isopen then " is-open" else "") .. (if live then " is-live" else ""),
+		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
+	}, kids)
+	if not isopen then
+		return U.div("ar-s-callw", { row }, "i" .. tostring(i))
+	end
+	local io: { any } = {}
+	if item.full ~= nil then
+		table.insert(io, U.text("ar-s-io-k", "input", "ik"))
+		table.insert(io, U.text("ar-s-io", item.full :: string, "in"))
+	end
+	if item.out ~= nil then
+		table.insert(io, U.text("ar-s-io-k", if live then "output so far" else "output", "ok"))
+		table.insert(io, U.text("ar-s-io" .. (if item.failed then " is-failed" else ""), item.out :: string, "out"))
+	end
+	return U.div("ar-s-callw", { row, U.div("ar-s-io-box", io, "io") }, "i" .. tostring(i))
+end
+
+-- One thought: an italic title line; open, its text.
+local function think_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem): any
+	local id = "t" .. tostring(i)
+	local isopen = is_open(ui, pane, id)
+	local row = U.el("button", {
+		key = "r",
+		class = "ar-s-think" .. (if isopen then " is-open" else ""),
+		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
+	}, { U.text("ar-s-think-t", item.title or "thought", "t"), chev(isopen) })
+	if not isopen then
+		return U.div("ar-s-thinkw", { row }, "i" .. tostring(i))
+	end
+	return U.div("ar-s-thinkw", { row, U.text("ar-s-think-body", item.text or "", "body") }, "i" .. tostring(i))
+end
+
+-- omp's message, whole.
+local function text_node(i: number, item: C.StreamItem): any
+	return U.el("div", { key = "i" .. tostring(i), class = "ar-s-msg" }, { U.md(item.text or "", "md") })
+end
+
+-- The stream -------------------------------------------------------------------------
+
+local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit: Kit, working: boolean): { any }
+	local items, offset, ui = stream.items, stream.omitted, ctx.ui
+	local groups = group(items, offset)
+	local kids: { any } = {}
+	for gi, g in groups do
+		local is_last = gi == #groups
+		if g.kind == "text" then
+			table.insert(kids, text_node(g.first, g.items[1]))
+		elseif g.kind == "thoughts" then
+			for k, item in g.items do
+				table.insert(kids, think_node(ui, pane, g.idx[k], item))
+			end
+		else
+			-- The calls that run now: started and not ended, in the turn's last
+			-- stretch of work while the agent works. omp runs a message's calls
+			-- together, so any of them, not only the last, may still run.
+			local runs: { [number]: boolean } = {}
+			local live = false
+			if working and is_last then
+				for k, item in g.items do
+					if item.k == "call" and item.started ~= nil and item.ended == nil and not item.failed then
+						runs[g.idx[k]] = true
+						live = true
+					end
+				end
+			end
+			local id = "f" .. tostring(g.first)
+			local isopen = is_open(ui, pane, id)
+			local line, failed = fold_text(g, live, ctx.now)
+			local row: { any } = { U.text("ar-s-fold-t", line, "t") }
+			if failed > 0 then
+				table.insert(row, U.text("ar-s-fold-t", "·", "dot"))
+				table.insert(row, U.text("ar-s-bad", tostring(failed) .. "\u{a0}failed", "bad"))
+			end
+			table.insert(row, chev(isopen))
+			local fold: { any } = {
+				U.el("button", {
+					key = "r",
+					class = "ar-s-fold" .. (if isopen then " is-open" else ""),
+					actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
+				}, row),
+			}
+			if isopen then
+				local inner: { any } = {}
+				for k, item in g.items do
+					local at = g.idx[k]
+					if item.k == "call" and not runs[at] then
+						table.insert(inner, call_node(ui, pane, at, item, kit, false))
+					elseif item.k == "think" then
+						table.insert(inner, think_node(ui, pane, at, item))
+					end
+				end
+				if #inner > 0 then
+					table.insert(fold, U.div("ar-s-fold-in", inner, "in"))
+				end
+			end
+			table.insert(kids, U.div("ar-s-foldw", fold, "g" .. tostring(g.first)))
+			-- The calls it runs now, after their fold, in the turn's order.
+			for k, item in g.items do
+				if runs[g.idx[k]] then
+					table.insert(kids, call_node(ui, pane, g.idx[k], item, kit, true))
+				end
+			end
+		end
+	end
+	table.insert(kids, U.el("span", { key = "tail", class = "ar-s-tail" }))
+	return kids
+end
+
+-- The pill and its hovercard ------------------------------------------------------------
+
+-- A time as Tern's agent hub ticks it: `42s`, `8m16s`, `1h05m`.
+local function clock(secs: number): string
+	secs = math.max(0, math.floor(secs))
+	if secs < 60 then
+		return string.format("%ds", secs)
+	elseif secs < 3600 then
+		return string.format("%dm%02ds", secs // 60, secs % 60)
+	end
+	return string.format("%dh%02dm", secs // 3600, secs % 3600 // 60)
+end
+
+-- How long it has run (while it runs) or ran; blank when not known.
+local function duration(now: number, started: number?, ended: number?, running: boolean): string
+	if started == nil or (not running and ended == nil) then
+		return ""
+	end
+	return clock((if running then now else ended :: number) - started)
+end
+
+-- The subagents and jobs that run now.
+local function running(detail: C.Detail): (number, number)
+	local agents, jobs = 0, 0
+	for _, sub in detail.subagents or {} do
+		if sub.state == "running" then
+			agents += 1
+		end
+	end
+	for _, job in detail.jobs or {} do
+		if job.status == "running" then
+			jobs += 1
+		end
+	end
+	return agents, jobs
+end
+
+-- Whether the to-do list has a to-do still open.
+local function has_plan(detail: C.Detail): boolean
+	for _, task in detail.tasks or {} do
+		if task.status ~= "completed" and task.status ~= "abandoned" then
+			return true
+		end
+	end
+	return false
+end
+
+-- One hub row, as Tern's agent hub draws it: the time first (ticking while
+-- it runs), a mark (spinner, check, cross, square), the name, then what it
+-- does. A row with more to say (a job's command and caption) opens on a tap.
+local function hub_row(ctx: C.ViewCtx, pane: number, key: string, time: string, state: string, name: string, detail: string?, extra: string?): any
+	local id = "h" .. key
+	local opened = extra ~= nil and is_open(ctx.ui, pane, id)
+	local mark = if state == "running"
+		then spinner()
+		else U.el("span", { class = "ar-s-hub-m" .. (if state == "failed" then " is-bad" else ""), key = "m" }, {
+			U.icon(if state == "failed" then "x" elseif state == "cancelled" then "minus" else "check"),
+		})
+	local kids: { any } = {
+		U.text("ar-s-hub-t" .. (if state == "running" then " is-live" else ""), time, "t"),
+		mark,
+		U.text("ar-s-hub-n", name, "n"),
+	}
+	if detail ~= nil then
+		table.insert(kids, U.text("ar-s-hub-d", detail, "d"))
+	end
+	local row = U.el(if extra ~= nil then "button" else "div", {
+		key = "r",
+		class = "ar-s-hub-row is-" .. state .. (if opened then " is-open" else ""),
+		actions = if extra ~= nil then { click = "stream-toggle=" .. tostring(pane) .. ":" .. id } else nil,
+	}, kids)
+	return U.div("ar-s-hub-w", { row, if opened then U.text("ar-s-hub-out", extra :: string, "out") else nil }, key)
+end
+
+type Hub = { key: string, state: string, name: string, detail: string?, extra: string?, started: number?, ended: number? }
+
+-- Running rows first, then the newest finished ones.
+local function by_activity(a: Hub, b: Hub): boolean
+	if (a.state == "running") ~= (b.state == "running") then
+		return a.state == "running"
+	end
+	local at, bt = a.ended or a.started or 0, b.ended or b.started or 0
+	if at ~= bt then
+		return at > bt
+	end
+	return a.key < b.key
+end
+
+-- The agents & jobs hovercard: the agents, then omp's background jobs, each
+-- group running first (as the prototype the user chose showed them).
+local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
+	local agents: { Hub } = {}
+	for i, sub in detail.subagents or {} do
+		local line = sub.task
+		if sub.state == "running" and sub.tool ~= nil then
+			local _, summary = kit.tool_summary(sub.tool)
+			line = summary
+		end
+		table.insert(agents, {
+			key = "a" .. (sub.path or sub.name .. tostring(i)),
+			state = sub.state,
+			name = sub.name .. (if sub.kind == "tan" then " · background" else ""),
+			detail = line,
+			started = sub.started,
+			ended = sub.ended,
+		})
+	end
+	local jobs: { Hub } = {}
+	for _, job in detail.jobs or {} do
+		local extra = job.command
+		if job.caption ~= nil then
+			extra = if extra ~= nil then extra .. "\n\n" .. job.caption else job.caption
+		end
+		table.insert(jobs, { key = "j" .. job.id, state = job.status, name = job.id, detail = job.label, extra = extra, started = job.started, ended = job.ended })
+	end
+	local kids: { any } = {}
+	for _, part in { { "agents", agents }, { "jobs", jobs } } do
+		local rows = part[2] :: { Hub }
+		if #rows > 0 then
+			table.sort(rows, by_activity)
+			table.insert(kids, U.text("ar-s-hub-g", part[1] :: string, "g-" .. (part[1] :: string)))
+			for _, row in rows do
+				table.insert(kids, hub_row(ctx, detail.pane, row.key, duration(ctx.now, row.started, row.ended, row.state == "running"), row.state, row.name, row.detail, row.extra))
+			end
+		end
+	end
+	return kids
+end
+
+type Segment = { id: string, icon: string, label: string, count: string? }
+
+-- The pill's segments that have something to show.
+local function segments(detail: C.Detail, agent: C.Agent): { Segment }
+	local segs: { Segment } = {}
+	local stream = detail.stream
+	if stream ~= nil and stream.prompt ~= nil and stream.prompt ~= "" then
+		table.insert(segs, { id = "prompt", icon = "message", label = "your last prompt" })
+	end
+	if has_plan(detail) then
+		local p = agent.progress
+		table.insert(segs, { id = "plan", icon = "list-checks", label = "plan", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
+	end
+	local a, j = running(detail)
+	if a + j > 0 then
+		table.insert(segs, { id = "activity", icon = "users", label = "agents & jobs", count = tostring(a + j) })
+	end
+	return segs
+end
+
+-- The pill: segments of an icon and a count split by hairlines; agents &
+-- jobs carries an accent dot (something runs, or it would not show).
+local function pill(ctx: C.ViewCtx, detail: C.Detail, segs: { Segment }): any
+	local kids: { any } = {}
+	for _, s in segs do
+		local on = ctx.ui.picks ~= nil and ctx.ui.picks[detail.pane] == s.id
+		local inner: { any } = { U.icon(s.icon) }
+		if s.count ~= nil then
+			table.insert(inner, U.text("ar-s-seg-n", s.count, "n"))
+		end
+		if s.id == "activity" then
+			table.insert(inner, U.el("span", { class = "ar-s-seg-live", key = "live" }))
+		end
+		table.insert(kids, U.el("button", {
+			key = "s-" .. s.id,
+			class = "ar-s-seg" .. (if on then " is-on" else ""),
+			title = s.label,
+			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. s.id },
+		}, inner))
+	end
+	return U.div("ar-s-pill", kids, "pill")
+end
+
+-- The open segment's hovercard, above the pill; nil when none is open or its
+-- segment went (the plan closed, the jobs ended).
+local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: Kit, segs: { Segment }): any?
+	local id = if ctx.ui.picks ~= nil then ctx.ui.picks[detail.pane] else nil
+	local selected: Segment? = nil
+	for _, s in segs do
+		if s.id == id then
+			selected = s
+		end
+	end
+	if selected == nil then
+		return nil
+	end
+	local kids: { any } = {}
+	local meta: string? = nil
+	if id == "prompt" then
+		local stream = detail.stream :: C.Stream
+		kids = { U.md(stream.prompt :: string, "md") }
+		if stream.started ~= nil then
+			meta = "sent " .. clock(ctx.now - stream.started) .. " ago"
+		end
+	elseif id == "plan" then
+		kids = { kit.todo_nodes(detail.tasks :: { C.Task }) }
+		local p = agent.progress
+		if p ~= nil then
+			meta = string.format("%d of %d done", p.done, p.total)
+		end
+	else
+		kids = hub_nodes(ctx, detail, kit)
+		local a, j = running(detail)
+		meta = string.format("%s · %s running", plural(a, "agent", "agents"), plural(j, "job", "jobs"))
+	end
+	local head: { any } = {
+		U.el("span", { class = "ar-s-hc-ic", key = "ic" }, { U.icon(selected.icon) }),
+		U.text("ar-s-hc-title", selected.label, "title"),
+		U.text("ar-s-hc-meta", meta or "", "meta"),
+		U.el("button", {
+			key = "x",
+			class = "ar-s-hc-x",
+			title = "close",
+			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. (id :: string) },
+		}, { U.icon("x") }),
+	}
+	return U.div("ar-s-hc", { U.div("ar-s-hc-head", head, "head"), U.div("ar-s-hc-body", kids, "body") }, "hc")
+end
+
+-- Adds the open working card's body to `out`: the stream, then the pill's
+-- box (a zero-height anchor after the body that the pill and its hovercard
+-- hang from). False when the turn was not read yet: the card keeps its fill.
+function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): boolean
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
+		return false
+	end
+	local stream = detail.stream
+	local kids = stream_nodes(ctx, agent.pane, stream, kit, agent.state == "working")
+	if stream.omitted > 0 then
+		table.insert(kids, 1, U.text("ar-s-note", "earlier: " .. plural(stream.omitted, "item", "items"), "earlier"))
+	end
+	local loop = agent.loop
+	if loop ~= nil and loop.holds then
+		table.insert(kids, 1, U.text("ar-s-note", string.format("⇄ %s · %d handoffs/h", loop.partner_title, math.floor(loop.handoffs_hour)), "loop"))
+	end
+	local segs = segments(detail, agent)
+	table.insert(out, U.el("div", {
+		key = "body",
+		class = "ar-card-body ar-s-body" .. (if #segs > 0 then " has-pill" else ""),
+		actions = { click = "card=" .. tostring(agent.pane) },
+	}, kids))
+	if #segs > 0 then
+		table.insert(out, U.div("ar-s-box", { pill(ctx, detail, segs), hovercard(ctx, detail, agent, kit, segs) }, "pillbox"))
+	end
+	return true
+end
+
+return Stream

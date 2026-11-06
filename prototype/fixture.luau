@@ -1579,6 +1579,114 @@ function fixture.tools(pane: number): { C.Tool }?
 	}
 end
 
+-- Static copies of the approved stream scripts; the last call remains running.
+type ScriptItem = C.StreamItem & { secs: number? }
+local function stream_call(name: string, target: string, secs: number, out: string, failed: boolean?, full: string?): ScriptItem
+	return { k = "call", name = name, target = target, full = full or target, out = out, failed = failed, secs = secs }
+end
+local function stream_think(title: string, text: string): ScriptItem
+	return { k = "think", title = title, text = text }
+end
+local function stream_say(text: string): ScriptItem
+	return { k = "text", text = text }
+end
+
+local PILOT_PROMPT = "[PILOT session] Rotate the signing keys for the mail relay: the old key expires on Friday. Generate the new pair, put it in the vault, update the relay config and the DKIM record, and check that a test mail verifies before you retire the old key. Do not touch the production DNS without asking me first."
+local PILOT: { ScriptItem } = {
+	stream_think("Mapping the key setup", "The relay signs with a key read at start. I need to find where the key path comes from (config or env), how the vault stores it, and what reads the DKIM selector, before I generate anything."),
+	stream_call("read", "/work/mailroom/README.md", 1, "# mailroom\n\nThe relay reads its signing key from the vault at start (see src/vault.ts).\nRotate keys with `npm run keys:rotate`; never edit keys.json by hand."),
+	stream_call("grep", "keychain", 2, "src/vault.ts:14:  const item = await keychain.find(service)\nsrc/vault.ts:31:  // keychain lookups are by service only\nscripts/rotate.ts:8:import { keychain } from '../src/vault'"),
+	stream_call("read", "/work/mailroom/src/vault.ts", 1, "export async function signingKey(service: string) {\n  const item = await keychain.find(service)\n  if (!item) throw new Error('no key for ' + service)\n  return item.secret\n}"),
+	stream_say("The relay reads its key from the login keychain by service name only. Two keys share that service during a rotation, so the lookup could return the old one."),
+	stream_call("find", "**/*.keys.json", 1, "config/relay.keys.json\nconfig/staging.keys.json"),
+	stream_call("read", "/work/mailroom/config/relay.keys.json", 1, "{\n  \"service\": \"mailroom-dkim\",\n  \"selector\": \"m2025\",\n  \"account\": null\n}"),
+	stream_think("Choosing how to pick the key", "Matching by account as well as service makes the lookup exact. The config already has an account field, set to null. I can fill it with the new selector and keep the old entry until the test mail verifies."),
+	stream_say("I will match the account too: the config has an unused `account` field, so the new key can live beside the old one until the test mail verifies."),
+	stream_call("edit", "/work/mailroom/src/vault.ts", 2, "[src/vault.ts#3F2A]\nPUT 14.=14:\n+  const item = await keychain.find(service, account)", nil, "[src/vault.ts#3F2A]\nPUT 14.=14:\n+  const item = await keychain.find(service, account)"),
+	stream_call("edit", "/work/mailroom/config/relay.keys.json", 1, "[config/relay.keys.json#91C0]\nPUT 4.=4:\n+  \"account\": \"m2026\""),
+	stream_call("bash", "npm test -- vault", 38, "FAIL test/vault.test.ts\n  ● signingKey › finds the key by service\n    expected keychain.find to be called with ('mailroom-dkim')\n    received ('mailroom-dkim', 'm2026')\n\nTests: 1 failed, 11 passed, 12 total", true),
+	stream_think("Reading the failing test", "The test pins the old call shape. It should accept the account argument now; the behaviour it guards (a missing key throws) still holds."),
+	stream_call("edit", "/work/mailroom/test/vault.test.ts", 1, "[test/vault.test.ts#77D1]\nPUT 22.=22:\n+    expect(find).toHaveBeenCalledWith('mailroom-dkim', 'm2026')"),
+	stream_call("bash", "npm test -- vault", 35, "PASS test/vault.test.ts\n\nTests: 12 passed, 12 total"),
+	stream_say("The vault tests pass with the account match. Next I generate the new pair with the rotate script and store it under the new account."),
+	stream_call("bash", "npm run keys:rotate -- --selector m2026 --dry-run", 6, "would create keychain item mailroom-dkim / m2026\nwould write DKIM TXT for m2026._domainkey.mailroom.example\n(dry run: nothing changed)"),
+	stream_think("Checking the DNS step", "The rotate script would also write the DKIM TXT record. The user asked me not to touch production DNS without asking, so I run it with --no-dns and ask before publishing the record."),
+	stream_call("bash", "npm run keys:rotate -- --selector m2026 --no-dns", 9, "created keychain item mailroom-dkim / m2026\nskipped DNS (--no-dns)\npublic key: config/m2026.pub"),
+	stream_say("The new key is in the keychain as m2026. I skipped the DNS record: you asked me to check before touching production DNS. I will send a test mail through staging first."),
+	stream_call("bash", "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8", 3, "41:    config = load_config(path)\n77:    save_config(path, config)"),
+}
+local REDESIGN_PROMPT = "Redesign the roster lanes: the lane headers should carry the control-room facts, and the cards should breathe on the phone."
+local REDESIGN: { ScriptItem } = {
+	stream_call("read", "/work/radar-kit/lanes.css", 1, ".lane { display: flex; }\n.lane-head { gap: 8px; }"),
+	stream_call("read", "/work/radar-kit/lib/v_lanes.luau", 1, "local Lanes = {}\n…"),
+	stream_say("The lane header has room for the counts and the oldest wait. I will add them and tighten the card gaps on the phone."),
+	stream_call("edit", "/work/radar-kit/lanes.css", 1, "[lanes.css#A1B2]\nPUT 12.=14:\n+  gap: 6px;"),
+	stream_think("Phone spacing", "At 390 px the cards need 6 px gaps, not 10, or the third card falls below the fold."),
+	stream_call("edit", "/work/radar-kit/lanes.css", 1, "[lanes.css#C3D4]\nPUT >40:\n+@media (max-width: 640px) { .lane { gap: 6px; } }"),
+	stream_call("bash", "bash tests/run.sh", 24, "ok tests/view_lanes.test.luau (88 checks)\nok tests/route.test.luau (140 checks)"),
+}
+
+local function working_view(pane: number): View?
+	if not enabled then return nil end
+	for _, view in views(os.time()) do
+		if view.spec.pane == pane and view.state == "working" then return view end
+	end
+	return nil
+end
+
+function fixture.stream(pane: number): C.Stream?
+	local view = working_view(pane)
+	if view == nil then return nil end
+	local script = if pane == 9003 then PILOT elseif pane == 9005 then REDESIGN else {
+		stream_say("I will read the project notes and check the current change."),
+		stream_call("read", project_dir(view.spec.project) .. "/README.md", 2, "Project notes and test commands."),
+		stream_think("Checking the change", "The current change needs a focused test before I continue."),
+		stream_call("bash", "npm test", 3, ""),
+	}
+	local duration = 0
+	for _, item in script do duration += item.secs or 2 end
+	local at = epoch(os.time()) - duration
+	local stream: C.Stream = { items = {}, omitted = 0, whole = true, started = at,
+		prompt = if pane == 9003 then PILOT_PROMPT elseif pane == 9005 then REDESIGN_PROMPT else "Check the current change and run its tests." }
+	for i, item in script do
+		local copy: C.StreamItem = { k = item.k, text = item.text, title = item.title, name = item.name,
+			id = "fixture-" .. tostring(i), target = item.target, full = item.full, out = item.out, failed = item.failed }
+		if item.k == "call" then
+			copy.started = at
+			copy.ended = if i < #script then at + (item.secs or 1) else nil
+			if i == #script then copy.out = nil end
+		end
+		at += item.secs or 2
+		table.insert(stream.items, copy)
+	end
+	return stream
+end
+
+type FixtureJob = { id: string, cmd: string, ago: number, state: string, took: number?, out: string }
+local JOBS: { [number]: { FixtureJob } } = {
+	[9003] = {
+		{ id = "bg_3", cmd = "npm run dev -- --port 5173", ago = 780, state = "running", out = "  ➜  Local:   http://localhost:5173/\n  ready in 412 ms\n  page reload src/vault.ts" },
+		{ id = "bg_5", cmd = "tail -f logs/relay.log", ago = 310, state = "running", out = "23:41:07 relay: signed with m2025\n23:41:09 relay: queued 3\n23:41:12 relay: delivered 3" },
+		{ id = "bg_4", cmd = "npm test -- --watch vault", ago = 200, state = "running", out = "PASS test/vault.test.ts\nTests: 12 passed, 12 total\nWatching for file changes…" },
+		{ id = "bg_1", cmd = "openssl genrsa -out /tmp/m2026.pem 2048", ago = 600, state = "failed", took = 1, out = "Can't open /tmp/m2026.pem for writing, Permission denied" },
+		{ id = "bg_2", cmd = "npm ci", ago = 1500, state = "completed", took = 48, out = "added 812 packages in 48s" },
+	},
+	[9005] = {
+		{ id = "bg_1", cmd = "npx vite --port 4173", ago = 400, state = "running", out = "ready on http://localhost:4173/" },
+	},
+}
+
+function fixture.jobs(pane: number): { C.Job }?
+	if working_view(pane) == nil then return nil end
+	local rows: { C.Job } = {}
+	local now = epoch(os.time())
+	for _, job in JOBS[pane] or {} do
+		table.insert(rows, { id = job.id, kind = "bash", label = job.cmd, command = job.cmd, status = job.state,
+			caption = job.out, started = now - job.ago, ended = if job.took ~= nil then now - job.ago + job.took else nil })
+	end
+	return rows
+end
+
 function fixture.work(pane: number): C.Work?
 	local spec = spec_of(pane)
 	if not enabled or spec == nil then return nil end
@@ -1603,14 +1711,15 @@ end
 -- subagent, a /tan background agent and a done one.
 function fixture.subagents(pane: number): { C.Subagent }?
 	local spec = spec_of(pane)
-	if not enabled or spec == nil or spec.state ~= "working" or spec.progress == nil then
+	if working_view(pane) == nil or spec == nil or spec.progress == nil then
 		return nil
 	end
+	local now = epoch(os.time())
 	return {
-		{ name = "FixTotals", kind = "agent", task = "Change the rounding mode and rerun the suite", state = "running", tool = { name = "bash", target = "npm test -- totals" } },
-		{ name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/work/ledger-app/README.md" } },
-		{ name = "FixTotals › Scout", kind = "nested", state = "running", tool = { name = "grep", target = "roundCents" } },
-		{ name = "MapReader", kind = "agent", task = "Find where the reader drops tool results", state = "done" },
+		{ name = "FixTotals", kind = "agent", task = "Change the rounding mode and rerun the suite", state = "running", started = now - 512, tool = { name = "bash", target = "npm test -- totals" } },
+		{ name = "tan 1", kind = "tan", state = "running", started = now - 140, tool = { name = "read", target = "/work/ledger-app/README.md" } },
+		{ name = "FixTotals › Scout", kind = "nested", state = "running", started = now - 61, tool = { name = "grep", target = "roundCents" } },
+		{ name = "MapReader", kind = "agent", task = "Find where the reader drops tool results", state = "done", started = now - 300, ended = now - 205 },
 	}
 end
 

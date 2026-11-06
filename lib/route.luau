@@ -710,9 +710,6 @@ local function view_key(state: State, key: any): Command?
 		act = "git-agent"
 	elseif k == "r" then
 		act = "sheet-restart"
-	elseif (k == "[" or k == "]") and state.open and state.working then
-		-- An open working card's parts (lib/v_body.luau): its tab, row or folded line.
-		return { act = "step-part", n = if k == "]" then 1 else -1 }
 	elseif name == "escape" or name == "esc" then
 		act = "close-card"
 	end

@@ -126,6 +126,9 @@ type Roster = {
 	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
+	stream_tail: { pane: number, started: number?, count: number }?,
+	stream_second: number?,
+	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
@@ -301,7 +304,6 @@ local function read_settings(raw: any): C.Settings
 		all_windows = base.all_windows,
 		quiet = base.quiet,
 		return_key = base.return_key,
-		card_style = base.card_style,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -328,7 +330,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet),
-		tostring(s.return_key), tostring(s.card_style),
+		tostring(s.return_key),
 		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end
@@ -1614,6 +1616,8 @@ local function build_detail(roster: Roster): C.Detail?
 		say = if fixture.enabled then fixture.say(pane) else Transcript.say(pane),
 		subagents = if fixture.enabled then fixture.subagents(pane) elseif roster.subs ~= nil and roster.subs.pane == pane then roster.subs.rows else nil,
 		work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane),
+		stream = if fixture.enabled then fixture.stream(pane) else Transcript.stream(pane),
+		jobs = if fixture.enabled then fixture.jobs(pane) else Transcript.jobs(pane),
 	}
 end
 
@@ -1710,6 +1714,11 @@ local function look(roster: Roster): boolean
 	local minute = now // 60
 	if minute ~= roster.minute then
 		roster.minute = minute
+		due = true
+	end
+	-- Stream durations tick even when the feed has no new content.
+	if roster.stream_clock and roster.stream_second ~= now then
+		roster.stream_second = now
 		due = true
 	end
 	local shown = roster.ui.notice
@@ -3715,22 +3724,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		ui.choosing = nil
 	elseif act == "unattach" then
 		unattach(roster, value)
-	elseif act == "tool" then
-		-- A tap on a tool call's line shows its whole input; a second tap folds it.
-		if type(value) == "string" and value ~= "" then
-			ui.tool_open = if ui.tool_open == value then nil else value
-		end
-	elseif act == "part" then
-		-- A tap on a part of the open card: its tab, row or folded line (lib/v_body.luau).
-		require("./lib/v_body").tap(ctx_of(roster), ui, value)
-	elseif act == "step-part" then
-		-- `[` and `]`: the open card's previous or next part.
-		local agent = find_agent(roster.list, C.open_pane(ui))
-		if agent ~= nil then
-			local ctx = ctx_of(roster)
-			ctx.detail = build_detail(roster)
-			require("./lib/v_body").step(ctx, ui, agent, n or 1)
-		end
+	elseif act == "stream-toggle" then
+		require("./lib/v_stream").toggle(ui, value)
+	elseif act == "stream-pick" then
+		require("./lib/v_stream").pick(ui, value)
 	elseif act == "btw-dismiss" then
 		-- The × on the card's side question: it stays closed.
 		if type(value) == "string" and value ~= "" then
@@ -4125,6 +4122,20 @@ tern.block.define("roster", {
 		ctx.images = image_ids(roster, cx)
 		recent(roster, ctx)
 		ctx.detail = build_detail(roster)
+		local detail = ctx.detail
+		local agent = if detail ~= nil then find_agent(roster.list, detail.pane) else nil
+		roster.stream_clock = agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil
+		if ctx.ui.view == "agents" and agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil then
+			local stream = detail.stream
+			local count = stream.omitted + #stream.items
+			local last = roster.stream_tail
+			if last ~= nil and last.pane == agent.pane and last.started == stream.started and count > last.count then
+				queue_frame(roster, { C.path_card(agent.lane, agent.pane) .. ".body.tail" }, nil, "nearest")
+			end
+			roster.stream_tail = { pane = agent.pane, started = stream.started, count = count }
+		else
+			roster.stream_tail = nil
+		end
 		ctx.btw = roster.btw
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)

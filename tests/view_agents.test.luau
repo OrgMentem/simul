@@ -795,13 +795,7 @@ do
 		return table.concat(order, ",") == "a106,a107,a105"
 	end)())
 
-	-- The open card's parts (lib/v_body.luau), by the card_style setting.
-	local Body = require("../lib/v_body")
-	local function with_style(style: string)
-		local s = table.clone(SETTINGS)
-		s.card_style = style
-		return s
-	end
+	local Stream = require("../lib/v_stream")
 	local phased = {
 		{ text = "Read", status = "completed", phase = "Investigate" },
 		{ text = "Map", status = "completed", phase = "Investigate" },
@@ -809,98 +803,109 @@ do
 		{ text = "Add a test", status = "pending", phase = "Fix" },
 		{ text = "Ship it", status = "pending", phase = "Ship" },
 	}
-	local calls = {
-		{ name = "bash", target = "cd /work/app && npm test", full = "cd /work/app && npm test 2>&1", id = "c1", failed = true },
-		{ name = "read", target = "/work/app/src/totals.ts:40-80", id = "c2", running = true },
+	local items = {
+		{ k = "think", title = "First thought", text = "Think it through." },
+		{ k = "text", text = LONG },
+		{ k = "call", name = "read", target = "/work/a.ts", started = NOW - 50, ended = NOW - 48 },
+		{ k = "think", title = "Choose the fix", text = "Keep the old key." },
+		{ k = "call", name = "read", target = "/work/b.ts", started = NOW - 48, ended = NOW - 46 },
+		{ k = "call", name = "bash", target = "cd /work/app && npm test", full = "npm test 2>&1", out = "one failed", failed = true, started = NOW - 46, ended = NOW - 8 },
+		{ k = "text", text = "Now the rounding." },
+		{ k = "call", name = "read", target = "/work/totals.ts:40-80", started = NOW - 3 },
 	}
-	local subagents = { { name = "MapReader", task = "Find it", state = "done" }, { name = "Fix", state = "running", tool = { name = "edit", target = "/a/b/c.ts" } } }
-	local function detail_of(over)
-		local d = { pane = 105, cut = false, unavailable = false, pending = false, tasks = phased, tools = calls, say = "Now the rounding.", subagents = subagents }
-		for k, v in over or {} do
-			d[k] = v
-		end
-		return d
-	end
-	local function open_ctx(style: string?, over)
-		local c = ctx_of({ open = 105, cursor = { working = 105 }, detail = detail_of(over) })
-		if style ~= nil then
-			c.settings = with_style(style)
-		end
-		return c
+	local function open_ctx()
+		return ctx_of({ open = 105, cursor = { working = 105 }, detail = {
+			pane = 105, cut = false, unavailable = false, pending = false, tasks = clone(phased),
+			stream = { items = clone(items), omitted = 0, whole = true, prompt = "Fix the totals.", started = NOW - 60 },
+			subagents = { { name = "MapReader", task = "Find it", state = "done", started = NOW - 30, ended = NOW - 10 }, { name = "Fix", state = "running", started = NOW - 15, tool = { name = "edit", target = "/a/b/c.ts" } } },
+			jobs = { { id = "bg_1", label = "build", command = "npm build", caption = "built", status = "completed", started = NOW - 20, ended = NOW - 10 }, { id = "bg_2", label = "watch", command = "npm watch", caption = "watching", status = "running", started = NOW - 5 } },
+		} })
 	end
 	local function open_card_of(c)
 		return card_of(app_of(c), by_pane(c.list, 105))
 	end
-
-	-- Tabs, the default.
-	local tabbed = open_ctx(nil)
-	local open_card = open_card_of(tabbed)
-	local strip = Fake.by_key(open_card, "tabs")
-	local labels: { string } = {}
-	for _, tab in strip.c do
-		table.insert(labels, Fake.text(tab))
+	local c = open_ctx()
+	local open_card = open_card_of(c)
+	local body = Fake.by_key(open_card, "body")
+	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
+	check("stream: messages stay whole", Fake.find(Fake.by_key(body, "i2"), function(n) return n.k == "md" and n.p.text == LONG end) ~= nil)
+	check("stream: each stretch counts its work", Fake.text(Fake.by_key(body, "g3")) == "worked 42s · read\u{a0}×2 · bash · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
+	check("stream: stable body and tail path", Fake.act(body) == "card=105" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.tail") ~= nil)
+	check("stream: the running call is last, before the tail", body.c[#body.c - 1].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
+	check("stream: only the running call has a spinner", #Fake.all(body, function(n) return n.k == "spinner" end) == 1)
+	check("read to-dos leave the header's step but not its bar", Fake.by_key(Fake.by_key(open_card, "main"), "progress") == nil and Fake.by_key(Fake.by_key(open_card, "main"), "step") ~= nil)
+	Stream.toggle(c.ui, "105:f3")
+	Stream.toggle(c.ui, "105:c6")
+	Stream.toggle(c.ui, "105:t4")
+	body = Fake.by_key(open_card_of(c), "body")
+	local inside = Fake.by_key(Fake.by_key(body, "g3"), "in")
+	local order = {}
+	for _, child in inside.c do table.insert(order, child.p.key) end
+	check("stream: open work keeps call and thought order", table.concat(order, ",") == "i3,i4,i5,i6")
+	check("stream: calls use existing summaries and open input/output", Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "t")) == "npm test" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "in")) == "npm test 2>&1" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "out")) == "one failed")
+	check("stream: thoughts open to their text", Fake.text(Fake.by_key(Fake.by_key(body, "i4"), "body")) == "Keep the old key.")
+	Stream.toggle(c.ui, "105:t4")
+	check("stream: a second toggle closes the thought", Fake.by_key(Fake.by_key(open_card_of(c), "i4"), "body") == nil)
+	c.detail.stream.omitted = 2
+	table.remove(c.detail.stream.items, 1)
+	table.remove(c.detail.stream.items, 1)
+	body = Fake.by_key(open_card_of(c), "body")
+	check("stream: a bounded tail retains original turn indexes", Fake.text(Fake.by_key(body, "earlier")) == "earlier: 2 items" and Fake.by_key(Fake.by_key(body, "i6"), "out") ~= nil)
+	for _, state in { "ended", "unknown", "idle" } do
+		local ended = open_ctx()
+		if state == "ended" then ended.detail.stream.items[8].ended = NOW
+		elseif state == "unknown" then ended.detail.stream.items[8].started = nil
+		else by_pane(ended.list, 105).state = "idle" end
+		check("stream: no running call when " .. state, #Fake.all(Fake.by_key(open_card_of(ended), "body"), function(n) return n.k == "spinner" end) == 0)
 	end
-	check("tabs are the default: now, plan with its counts, calls (a floor from the held calls), agents", table.concat(labels, "|") == "now|plan 6/9|calls 2+|agents 2", table.concat(labels, "|"))
-	check("a tab picks its part", Fake.act(strip.c[2]) == "part=105:plan")
-	check("a failed call marks the calls count", #Fake.by_class(strip.c[3], "is-bad") == 1)
-	local now_body = Fake.by_key(open_card, "body")
-	check("the Now tab holds its newest words and the call it runs now, not the to-dos", Fake.text(Fake.by_key(now_body, "say")) == "Now the rounding." and Fake.text(Fake.by_key(now_body, "live")) == "read totals.ts:40-80" and Fake.by_key(now_body, "todos") == nil)
-	check("an open working card's parts sit in its tap area", Fake.act(now_body) == "card=105")
-	check("once its to-dos are read the open header leaves the bar and phase line to Plan", Fake.by_key(Fake.by_key(open_card, "main"), "progress") == nil and Fake.by_key(Fake.by_key(open_card, "main"), "step") ~= nil)
-	Body.tap(tabbed, tabbed.ui, "105:plan")
-	local rows: { string } = {}
-	for _, row in Fake.by_key(Fake.by_key(open_card_of(tabbed), "todos"), "list").c do
-		table.insert(rows, Fake.text(row))
+	-- omp runs a message's calls together: an earlier call may run on after a
+	-- later one ended.
+	local together = open_ctx()
+	table.insert(together.detail.stream.items, { k = "call", name = "bash", target = "true", started = NOW - 2, ended = NOW - 1 })
+	local together_body = Fake.by_key(open_card_of(together), "body")
+	check("stream: a call still runs after a later call ended", Fake.by_key(Fake.by_key(together_body, "i8"), "r") ~= nil and Fake.has_class(Fake.by_key(Fake.by_key(together_body, "i8"), "r"), "is-live") and string.sub(Fake.text(Fake.by_key(together_body, "g8")), 1, 7) == "working")
+	check("stream: conditional foot segments", Fake.by_key(open_card, "s-prompt") ~= nil and Fake.text(Fake.by_key(open_card, "s-plan")) == "6/9" and Fake.text(Fake.by_key(open_card, "s-activity")) == "2")
+	Stream.pick(c.ui, "105:plan")
+	local panel = Fake.by_key(open_card_of(c), "hc")
+	local rows = {}
+	for _, row in Fake.by_key(Fake.by_key(panel, "todos"), "list").c do table.insert(rows, Fake.text(row)) end
+	check("stream: plan groups phases", table.concat(rows, "|") == "✓ Investigate 2/2|▾ Fix 0/2|▸ Change the mode|○ Add a test|○ Ship 0/1")
+	Stream.pick(c.ui, "105:activity")
+	panel = Fake.by_key(open_card_of(c), "hc")
+	check("stream: one hovercard, closed with the segment act", Fake.by_key(panel, "todos") == nil and Fake.act(Fake.by_key(panel, "x")) == "stream-pick=105:activity")
+	local hub = Fake.by_key(panel, "body")
+	local order: { string } = {}
+	for _, node in hub.c do
+		table.insert(order, node.p.key)
 	end
-	check("to-dos by phase: done and later phases fold to a line, the phase at work lists its to-dos", table.concat(rows, "|") == "✓ Investigate 2/2|▾ Fix 0/2|▸ Change the mode|○ Add a test|○ Ship 0/1", table.concat(rows, "|"))
-	Body.tap(tabbed, tabbed.ui, "105:calls")
-	local list = Fake.by_key(open_card_of(tabbed), "calls")
-	local first, second = Fake.by_key(list, "l1"), Fake.by_key(list, "l2")
-	check("calls: oldest first, a command without its cd, failed in red, a tap shows it whole", Fake.by_key(first, "t").p.text == "npm test" and Fake.has_class(first, "is-failed") and Fake.act(first) == "tool=105:c1")
-	check("calls: the call it runs now has the spinner, a read as its file and range", Fake.by_key(second, "t").p.text == "read totals.ts:40-80" and Fake.find(second, function(n)
-		return n.k == "spinner"
-	end) ~= nil)
-	-- A call that ended while omp writes its next reply is not running.
-	local ended = open_ctx(nil, { tools = { calls[1], { name = "read", target = "/work/app/src/totals.ts:40-80", id = "c2" } } })
-	local ended_card = open_card_of(ended)
-	check("a working card whose last call ended shows no running call and no spinner", Fake.by_key(Fake.by_key(ended_card, "body"), "live") == nil and Fake.find(Fake.by_key(ended_card, "body"), function(n)
-		return n.k == "spinner"
-	end) == nil)
-	check("calls held without the whole turn say they are the last ones", Fake.text(Fake.by_key(list, "last")) == "the last 2 calls")
-	tabbed.ui.tool_open = "105:c1"
-	local full = Fake.by_key(Fake.by_key(open_card_of(tabbed), "calls"), "f1")
-	check("a tapped call shows its whole input under it", full ~= nil and full.p.text == "cd /work/app && npm test 2>&1")
-	Body.tap(tabbed, tabbed.ui, "105:agents")
-	local subs = Fake.by_key(Fake.by_key(open_card_of(tabbed), "subs"), "list")
-	check("subagents: done with its task, running with its last tool", Fake.text(subs.c[1]) == "✓ MapReader Find it" and Fake.text(subs.c[2]) == "▸ Fix edit c.ts", Fake.text(subs))
-
-	-- A whole-turn tally counts past the held calls.
-	local work = { kinds = { { name = "read", n = 6 }, { name = "bash", n = 4 } }, calls = 10, failed = 1, thoughts = 3, started = NOW - 900, whole = true }
-	local whole = open_ctx("stream", { work = work })
-	local calls_line = Fake.by_key(open_card_of(whole), "o-calls")
-	check("stream: the calls line folds the whole turn as Tern does", Fake.text(calls_line) == "working for 15m · read\u{a0}×6 · bash\u{a0}×4 · 3 thoughts · 1\u{a0}failed", Fake.text(calls_line))
-	check("stream: the calls line opens on a tap", Fake.act(calls_line) == "part=105:calls" and Fake.by_key(open_card_of(whole), "calls") == nil)
-	Body.tap(whole, whole.ui, "105:calls")
-	Body.tap(whole, whole.ui, "105:plan")
-	check("stream: several lines can be open", Fake.by_key(open_card_of(whole), "calls") ~= nil and Fake.by_key(open_card_of(whole), "todos") ~= nil)
-	Body.step(whole, whole.ui, by_pane(whole.list, 105), 1)
-	local stepped = open_card_of(whole)
-	check("stream: ] opens the line after the first open one and closes the others", Fake.by_key(stepped, "calls") ~= nil and Fake.by_key(stepped, "todos") == nil and Fake.by_key(stepped, "subs") == nil)
-	local tab_whole = open_ctx(nil, { work = work })
-	check("tabs: a whole tally counts every call", Fake.text(Fake.by_key(Fake.by_key(open_card_of(tab_whole), "tabs"), "t-calls")) == "calls 10")
-	Body.step(tab_whole, tab_whole.ui, by_pane(tab_whole.list, 105), -1)
-	check("tabs: [ from the first tab wraps to the last", Fake.has_class(Fake.by_key(Fake.by_key(open_card_of(tab_whole), "tabs"), "t-agents"), "is-on"))
-
-	-- Rows: a label column; the context is a row, not the line.
-	local ruled = open_ctx("rows")
-	local ruled_card = open_card_of(ruled)
-	check("rows: the context is a row and the card has no context line", Fake.text(Fake.by_key(ruled_card, "r-context")) == "context 27%" and Fake.by_key(ruled_card, "ctx") == nil)
-	Body.tap(ruled, ruled.ui, "105:plan")
-	Body.tap(ruled, ruled.ui, "105:calls")
-	check("rows: one row opens at a time", Fake.by_key(open_card_of(ruled), "x-calls") ~= nil and Fake.by_key(open_card_of(ruled), "x-plan") == nil)
-	Body.tap(ruled, ruled.ui, "105:calls")
-	check("rows: a second tap closes the row", Fake.by_key(open_card_of(ruled), "x-calls") == nil)
-	check("tabs and stream keep the context line", Fake.by_key(open_card, "ctx") ~= nil and Fake.by_key(open_card_of(whole), "ctx") ~= nil)
+	check("stream: agents then jobs, each group running first", table.concat(order, ",") == "g-agents,aFix2,aMapReader1,g-jobs,jbg_2,jbg_1", table.concat(order, ","))
+	check("stream: real running and finished durations", Fake.text(Fake.by_key(Fake.by_key(panel, "jbg_2"), "t")) == "5s" and Fake.text(Fake.by_key(Fake.by_key(panel, "jbg_1"), "t")) == "10s")
+	c.now += 1
+	check("stream: running durations tick", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "jbg_2"), "t")) == "6s")
+	Stream.toggle(c.ui, "105:hjbg_2")
+	check("stream: a job shows its command and caption", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "jbg_2"), "out")) == "npm watch\n\nwatching")
+	c.detail.jobs[2].started = nil
+	check("stream: unknown duration stays blank", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "jbg_2"), "t")) == "")
+	Stream.pick(c.ui, "105:activity")
+	check("stream: the selected segment closes its hovercard", Fake.by_key(open_card_of(c), "hc") == nil)
+	Stream.pick(c.ui, "105:prompt")
+	check("stream: the prompt panel shows the known prompt", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "hc"), "md")) == "Fix the totals.")
+	local quiet = open_ctx()
+	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
+	quiet.detail.subagents[2].state = "done"
+	quiet.detail.jobs[2].status = "completed"
+	Stream.pick(quiet.ui, "105:activity")
+	local quiet_card = open_card_of(quiet)
+	check("stream: closed plans and finished activity hide segments and panel", Fake.by_key(quiet_card, "s-plan") == nil and Fake.by_key(quiet_card, "s-activity") == nil and Fake.by_key(quiet_card, "hc") == nil)
+	quiet.detail.stream.prompt = nil
+	check("stream: no segments means no pill", Fake.by_key(open_card_of(quiet), "pillbox") == nil)
+	quiet.detail.stream = nil
+	check("stream: no stream keeps the fallback", #Fake.by_class(open_card_of(quiet), "ar-s-body") == 0)
+	local loop_ctx = open_ctx()
+	loop_ctx.ui.open, loop_ctx.detail.pane = 106, 106
+	local loop_card = card_of(app_of(loop_ctx), by_pane(loop_ctx.list, 106))
+	check("stream: loop holder's quiet static line", Fake.text(Fake.by_key(Fake.by_key(loop_card, "body"), "loop")) == "⇄ Review the handoffs · 6 handoffs/h")
+	check("stream: context stays under the body", Fake.by_key(open_card, "ctx") ~= nil)
 
 	local wrap_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
 	by_pane(wrap_ctx.list, 105).progress = { done = 18, total = 18, phase_i = 6, phase_n = 6 }
@@ -966,22 +971,16 @@ do
 	end)
 	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
-	-- The card_style setting shapes working cards only: an idle or needs-you
-	-- card keeps its message, its subagents labelled above it, and its
-	-- context line, whatever the setting says.
+	-- Needs-you and idle cards ignore stream data and keep their message.
 	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }
-	for _, style in { "tabs", "stream", "rows" } do
-		for _, pane in { 108, 101 } do
-			local agent = by_pane(sample.list, pane)
-			local styled = ctx_of({ open = pane, cursor = { [agent.lane] = pane }, detail = { pane = pane, text = "All done.", cut = false, unavailable = false, pending = false, tools = { { name = "bash", target = "ls" } }, subagents = subs } })
-			styled.settings = table.clone(SETTINGS)
-			styled.settings.card_style = style
-			local styled_card = card_of(app_of(styled), by_pane(styled.list, pane))
-			local styled_body = Fake.by_key(styled_card, "body")
-			check("a " .. style .. " setting leaves the open " .. agent.lane .. " card's body alone", Fake.by_key(styled_card, "tabs") == nil and #Fake.by_class(styled_card, "ar-parts") == 0 and Fake.by_key(styled_card, "ctx") ~= nil and Fake.text(Fake.by_key(Fake.by_key(styled_body, "subsec"), "label")) == "subagents" and Fake.find(styled_body, function(n)
-				return n.k == "md" and n.p.text == "All done."
-			end) ~= nil)
-		end
+	for _, pane in { 108, 101 } do
+		local agent = by_pane(sample.list, pane)
+		local same = ctx_of({ open = pane, cursor = { [agent.lane] = pane }, detail = { pane = pane, text = "All done.", cut = false, unavailable = false, pending = false, subagents = subs, stream = { items = { { k = "text", text = "not this" } }, omitted = 0, whole = true, prompt = "prompt" } } })
+		local same_card = card_of(app_of(same), by_pane(same.list, pane))
+		local body = Fake.by_key(same_card, "body")
+		check("stream leaves the open " .. agent.lane .. " card alone", #Fake.by_class(same_card, "ar-s-body") == 0 and Fake.by_key(same_card, "ctx") ~= nil and Fake.text(Fake.by_key(Fake.by_key(body, "subsec"), "label")) == "subagents" and Fake.find(body, function(n)
+			return n.k == "md" and n.p.text == "All done."
+		end) ~= nil)
 	end
 	local open_main = Fake.by_key(open_card, "main")
 	check("an open idle card closes from the × at the end of its row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and not has_act(open_card, "jump=108"))
@@ -1227,11 +1226,11 @@ do
 	-- end of its own last message; closed, it shows neither.
 	local tail = by_pane(list, 107)
 	local _, troot = drawn(107)
-	local fill = Fake.by_class(card_of(troot, tail), "ar-fill")[1]
-	local fill_text = if fill ~= nil then Fake.text(fill) else ""
+	local fill_box = Fake.by_class(card_of(troot, tail), "ar-fill")[1]
+	local fill_text = if fill_box ~= nil then Fake.text(fill_box) else ""
 	check("rich carousel: an open loop tail names its holder's step and handoffs", string.find(fill_text, "Parse the export files is on", 1, true) ~= nil and string.find(fill_text, "Run the test suite", 1, true) ~= nil and string.find(fill_text, "handoffs/h", 1, true) ~= nil, fill_text)
 	check("rich carousel: then the end of its last message", string.find(fill_text, "its last message", 1, true) ~= nil and string.find(fill_text, tail.text, 1, true) ~= nil, fill_text)
-	check("rich carousel: the fill is the card's text box, a tap jumps", fill ~= nil and Fake.act(fill) == "card=107" and Fake.has_class(fill, "ar-card-body"))
+	check("rich carousel: the fill is the card's text box, a tap jumps", fill_box ~= nil and Fake.act(fill_box) == "card=107" and Fake.has_class(fill_box, "ar-card-body"))
 	local _, closed_root = drawn(needs[1].pane)
 	check("rich carousel: a closed tail has no fill", #Fake.by_class(card_of(closed_root, tail), "ar-fill") == 0)
 	local working_root = select(2, drawn(105))
@@ -1505,10 +1504,11 @@ do
 			-- 1-4 quick replies, then the steer chips (C.chip_of).
 			local n = tonumber(string.match(value or "", "^%d+:(%d+)$"))
 			ok = n ~= nil and n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer
-		elseif name == "part" then
-			-- A part of the open card (lib/v_body.luau): its tab, row or line.
+		elseif name == "stream-toggle" then
+			ok = string.match(value or "", "^%d+:[fcth].+$") ~= nil
+		elseif name == "stream-pick" then
 			local id = string.match(value or "", "^%d+:(%a+)$")
-			ok = id == "now" or id == "message" or id == "plan" or id == "calls" or id == "agents"
+			ok = id == "prompt" or id == "plan" or id == "activity"
 		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
 			-- A working agent's delivery mode (lib/contracts.luau Mode).
 			local mode = string.match(value, "^%d+:([%a_]+)$")
@@ -1525,6 +1525,7 @@ do
 	table.insert(variants, ctx_of({ list = false }))
 	for _, agent in sample.list.agents do
 		local ctx = ctx_of({ open = agent.pane, cursor = { [agent.lane] = agent.pane }, detail = { pane = agent.pane, text = "text", cut = true, unavailable = false, pending = false, tasks = { { text = "a", status = "pending" } }, tools = { { name = "bash" } } } })
+		ctx.detail.stream = { items = { { k = "think", title = "thought" }, { k = "call", name = "read", target = "a" } }, omitted = 0, whole = true, prompt = "prompt" }
 		local draft = Reply.draft(ctx.ui, agent, NOW)
 		fill(draft, "continue")
 		table.insert(variants, ctx)
@@ -1535,7 +1536,7 @@ do
 		end
 	end
 	check("every emitted act is in the wave 2 table", #bad == 0, table.concat(bad, ","))
-	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-interrupt", "sheet-close", "jump", "unpark", "quick", "send" }
+	local wanted = { "card", "head", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-restart", "sheet-interrupt", "sheet-close", "jump", "unpark", "quick", "send", "stream-toggle", "stream-pick" }
 	local missing = {}
 	for _, name in wanted do
 		if not seen[name] then

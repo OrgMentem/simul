@@ -41,6 +41,13 @@ const LIMIT = {
 	tool: 120,
 	tool_full: 600,
 	tools: 8,
+	stream_items: 60,
+	stream_text: 2000,
+	stream_think: 1200,
+	stream_title: 120,
+	call_out: 600,
+	prompt: 2000,
+	jobs: 12,
 	question: 600,
 	options: 8,
 	option: 80,
@@ -76,6 +83,7 @@ interface FeedCtx {
 	};
 	isIdle?(): boolean;
 	getContextUsage?(): unknown;
+	getAsyncJobSnapshot?(): unknown;
 	setTimeout?(callback: () => void, ms: number): unknown;
 	setInterval?(callback: () => void, ms: number): unknown;
 	clearTimer?(timer: unknown): void;
@@ -536,6 +544,35 @@ type ToolRow = {
 };
 
 type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
+type StreamItem = {
+	k: "text" | "think" | "call";
+	text?: string; title?: string; id?: string; name?: string; target?: string;
+	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
+};
+type Job = { id: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
+
+function thoughtItem(part: Obj): StreamItem {
+	const text = typeof part.thinking === "string" ? part.thinking : "";
+	return { k: "think", title: text ? line(/\*\*([\s\S]*?)\*\*/.exec(text)?.[1] ?? text, LIMIT.stream_title) : "Thinking",
+		...(text ? { text: clip(text, LIMIT.stream_think) } : {}) };
+}
+
+function outputTail(content: unknown): string | undefined {
+	const text = textOf(content);
+	if (!text) return undefined;
+	// Walk back at most the visible tail, preserving Unicode code points.
+	let at = text.length, count = 0;
+	while (at > 0 && count < LIMIT.call_out) {
+		at -= 1;
+		const unit = text.charCodeAt(at);
+		if (unit >= 0xdc00 && unit <= 0xdfff && at > 0) {
+			const previous = text.charCodeAt(at - 1);
+			if (previous >= 0xd800 && previous <= 0xdbff) at -= 1;
+		}
+		count += 1;
+	}
+	return text.slice(at);
+}
 
 type LastTurn = {
 	id: string | null;
@@ -596,6 +633,9 @@ class Feed {
 	closed = false;
 	#timer: unknown = undefined;
 	#heartbeat: unknown = undefined;
+	#jobTimer: unknown = undefined;
+	#jobsSignature: string | undefined;
+	jobs: Job[] | undefined;
 	#needsReplay = true;
 	#lastBody: string | undefined;
 	#writtenPath: string | undefined;
@@ -618,6 +658,10 @@ class Feed {
 
 	// Facts folded from messages (Transcript.parse, cache.observe).
 	turnStarted: number | null = null;
+	prompt: string | undefined;
+	items: StreamItem[] = [];
+	itemsOmitted = 0;
+	itemsWhole = false;
 	working = true;
 	promptFrom: string | null = null;
 	say: string | null = null;
@@ -691,6 +735,10 @@ class Feed {
 
 	#clearFacts(): void {
 		this.turnStarted = null;
+		this.prompt = undefined;
+		this.items = [];
+		this.itemsOmitted = 0;
+		this.itemsWhole = false;
 		this.working = true;
 		this.promptFrom = null;
 		this.say = null;
@@ -749,6 +797,10 @@ class Feed {
 	#foldUser(message: Obj, at: number): void {
 		if (message.synthetic === true || message.attribution === "agent") return;
 		this.turnStarted = at;
+		this.prompt = clip(textOf(message.content), LIMIT.prompt);
+		this.items = [];
+		this.itemsOmitted = 0;
+		this.itemsWhole = true;
 		this.handoff = null;
 		this.dialog = null;
 		this.askId = null;
@@ -792,6 +844,63 @@ class Feed {
 		}
 	}
 
+
+	#addItem(item: StreamItem): void {
+		this.items.push(item);
+		if (this.items.length > LIMIT.stream_items) {
+			this.items.shift();
+			this.itemsOmitted += 1;
+		}
+	}
+
+	streamCall(id: unknown, change: (item: StreamItem) => void): void {
+		if (typeof id !== "string") return;
+		const item = this.items.findLast(item => item.k === "call" && item.id === id);
+		if (item) change(item);
+	}
+
+	pollJobs(): void {
+		try {
+			if (typeof this.ctx.getAsyncJobSnapshot !== "function") {
+				this.jobs = undefined;
+				this.#jobsSignature = undefined;
+				return;
+			}
+			const snapshot = obj(this.ctx.getAsyncJobSnapshot());
+			if (!snapshot || !Array.isArray(snapshot.running) || !Array.isArray(snapshot.recent)) return;
+			const jobs: Job[] = [];
+			for (const list of [snapshot.running, snapshot.recent]) {
+				for (const value of list) {
+					if (jobs.length >= LIMIT.jobs) break;
+					const row = obj(value);
+					const id = str(row?.id);
+					if (!row || !id) continue;
+					const status = list === snapshot.running ? "running" : str(row.status);
+					if (!status || !["running", "completed", "failed", "cancelled"].includes(status)) continue;
+					jobs.push({ id, kind: str(row.type) ?? undefined,
+						label: line(str(row.label) ?? str(row.intent) ?? id, LIMIT.tool), status,
+						command: typeof row.command === "string" ? clip(row.command, LIMIT.tool_full) : undefined,
+						caption: typeof row.caption === "string" ? clip(row.caption, LIMIT.call_out) : undefined,
+						started: num(row.startTime) !== null ? (row.startTime as number) / 1000 : undefined,
+						ended: num(row.endTime) !== null ? (row.endTime as number) / 1000 : undefined });
+				}
+			}
+			const signature = JSON.stringify(jobs);
+			if (signature !== this.#jobsSignature) {
+				this.jobs = jobs;
+				this.#jobsSignature = signature;
+				this.dirty();
+			}
+			if (snapshot.running.length > 0 && this.#jobTimer === undefined && !this.closed) {
+				this.#jobTimer = this.ctx.setTimeout?.(() => {
+					this.#jobTimer = undefined;
+					if (!this.closed) this.pollJobs();
+				}, FLUSH_MS);
+			}
+		} catch (err) {
+			report(this.pi, "jobs", err);
+		}
+	}
 	#foldAssistant(message: Obj, at: number, entryId: string | null): void {
 		const stop = message.stopReason;
 		this.#observeCache(message, at);
@@ -802,16 +911,23 @@ class Feed {
 		this.dialog = null;
 		this.askId = null;
 		let calls = 0;
+		if (typeof message.content === "string" && message.content) this.#addItem({ k: "text", text: clip(message.content, LIMIT.stream_text) });
 		if (Array.isArray(message.content)) {
 			for (const item of message.content) {
 				const part = obj(item);
 				if (part?.type === "thinking" && this.work !== null) this.work.thoughts += 1;
+				if (part?.type === "thinking") this.#addItem(thoughtItem(part));
+				else if (part?.type === "text" && typeof part.text === "string" && part.text) this.#addItem({ k: "text", text: clip(part.text, LIMIT.stream_text) });
 				if (part?.type !== "toolCall" || typeof part.name !== "string") continue;
 				calls += 1;
 				const name = line(part.name, LIMIT.tool);
 				this.#countCall(name.toLowerCase(), part.id);
 				const args = obj(part.arguments);
 				const target = targetOf(args);
+				if (name && name.toLowerCase() !== "todo" && name.toLowerCase() !== "ask") {
+					this.#addItem({ k: "call", id: str(part.id) ?? undefined, name,
+						target: target ?? undefined, full: fullOf(args) ?? undefined });
+				}
 				this.tool = { name, target };
 				this.tools.push({
 					id: str(part.id),
@@ -862,6 +978,11 @@ class Feed {
 
 	#foldToolResult(message: Obj, at: number): void {
 		this.working = true;
+		this.streamCall(message.toolCallId, item => {
+			const out = outputTail(message.content);
+			if (out !== undefined) item.out = out;
+			if (message.isError === true) item.failed = true;
+		});
 		if (message.isError === true && typeof message.toolCallId === "string") {
 			this.countFailure(message.toolCallId);
 			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
@@ -1045,6 +1166,7 @@ class Feed {
 			this.#replay();
 		}
 		this.#watchModel();
+		this.pollJobs();
 		const sessionId = str(sm?.getSessionId?.());
 		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
 		const sessionFile = str(sm?.getSessionFile?.());
@@ -1091,7 +1213,7 @@ class Feed {
 
 	close(): void {
 		this.closed = true;
-		for (const timer of [this.#timer, this.#heartbeat]) {
+		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer]) {
 			if (timer === undefined) continue;
 			try {
 				this.ctx.clearTimer?.(timer);
@@ -1099,6 +1221,7 @@ class Feed {
 		}
 		this.#timer = undefined;
 		this.#heartbeat = undefined;
+		this.#jobTimer = undefined;
 		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
 		this.#writtenPath = undefined;
 	}
@@ -1256,6 +1379,10 @@ class Feed {
 				started_at: round3(this.turnStarted),
 				working: this.working,
 				prompt_from: this.promptFrom,
+				prompt: this.prompt,
+				items: this.items,
+				items_omitted: this.itemsOmitted,
+				items_whole: this.itemsWhole,
 				say: this.working ? this.say : null,
 				handoff: this.handoff ? { to: this.handoff.to, at: round3(this.handoff.at) } : null,
 				handoffs: this.handoffs.map(at => round3(at)),
@@ -1311,12 +1438,12 @@ class Feed {
 			written_at: round3(this.writtenAt),
 			context: this.#context,
 			subagents: this.#subRows(sessionFile),
+			jobs: this.jobs,
 		});
 	}
 
-	// Adds the write's own fields and keeps the file within MAX_BYTES by
-	// shedding, in this order: tools[].full, turn.last.final_tail, todo.phases,
-	// subagents beyond 8, tools and the dialog's options.
+	// Adds write metadata, then sheds stream detail before the legacy fields.
+	// Whole-turn work counts are never shed (see FEED.md).
 	#finish(body: string): string {
 		const doc = JSON.parse(body) as FeedDoc;
 		doc.updated_at = round3(nowS());
@@ -1325,6 +1452,16 @@ class Feed {
 		doc.changed_at = round3(this.#changedAt);
 		let text = JSON.stringify(doc);
 		const steps: Array<() => void> = [
+			() => { for (const item of doc.turn.items) delete item.out; },
+			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
+			() => { for (const item of doc.turn.items) delete item.full; },
+			() => {
+				while (doc.turn.items.length > 0 && Buffer.byteLength(JSON.stringify(doc)) > MAX_BYTES) {
+					doc.turn.items.shift();
+					doc.turn.items_omitted += 1;
+				}
+			},
+			() => { for (const job of doc.jobs ?? []) delete job.caption; },
 			() => {
 				for (const t of doc.tools) t.full = null;
 			},
@@ -1362,7 +1499,8 @@ type FeedDoc = {
 	rev: number;
 	changed_at: number | null;
 	tools: Array<{ full: string | null }>;
-	turn: { last: { final_tail: string | null } | null };
+	turn: { last: { final_tail: string | null } | null; items: StreamItem[]; items_omitted: number };
+	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
 	subagents: unknown[];
 	dialog: Dialog | null;
@@ -1601,6 +1739,8 @@ export default function ternRadarFeed(pi: FeedApi) {
 			feed.toolTimes(event.toolCallId, row => {
 				row.started_at = at;
 			});
+			feed.streamCall(event.toolCallId, item => { item.started = at; });
+			feed.pollJobs();
 			if (event.toolName === "ask") {
 				feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {
 					kind: "ask",
@@ -1624,6 +1764,13 @@ export default function ternRadarFeed(pi: FeedApi) {
 			row.ended_at = at;
 			if (event.isError === true) row.failed = true;
 		});
+		f.streamCall(event.toolCallId, item => {
+			item.ended = at;
+			const out = outputTail(obj(event.result)?.content);
+			if (out !== undefined) item.out = out;
+			if (event.isError === true) item.failed = true;
+		});
+		f.pollJobs();
 		if (event.toolName === "todo") {
 			// The same details its toolResult `message_end` carries; this also
 			// covers an omp that emits no `message_end` for tool results.

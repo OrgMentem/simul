@@ -194,14 +194,14 @@
 .ar-ptile.is-logo {
 	background: none;
 }
-:is(.ar-pbox, .ar-pick).is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
-:is(.ar-pbox, .ar-pick).is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+.ar-pbox.is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
+.ar-pbox.is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
+.ar-pbox.is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
+.ar-pbox.is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
+.ar-pbox.is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
+.ar-pbox.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
+.ar-pbox.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
+.ar-pbox.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
 .ar-ptile .sf-image,
 .ar-ptile .sf-img-frame {
 	width: 20px;
@@ -306,36 +306,8 @@
 	overflow: hidden;
 }
 
-/* A new agent's line (the plus): the plus icon where a lamp would be (no
-   agent runs until the first message is sent), the input and, with text, its
-   send button. The input is the reply field's look. After a send that started
-   nothing, `not started` in the error colour. */
-.ar-pnew {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-	width: 100%;
-	min-width: 0;
-	min-height: 34px;
-	box-sizing: border-box;
-	padding: 4px 10px;
-	border-top: 1px solid var(--ar-line);
-}
-/* Its pasted images take a row of their own under the field. */
-.ar-pnew > .ar-attachments {
-	order: 1;
-	flex-basis: 100%;
-}
-.ar-pnew .sf-editor {
-	flex: 1 1 0;
-	min-width: 0;
-}
-/* The same editor sits over the plus while closed, so the finger focuses it
-   before the host opens the line. Its keyed path never changes. It stays at
-   the top of its card, above the sticky header (z-index); while the header
-   is stuck lower in a long card the plus under it opens the line without
-   the phone's keyboard, and a tap on the field brings the keyboard. */
+/* A permanent hidden editor over the plus raises the phone keyboard.
+   The new-agent form takes the keys while this overlay keeps focus. */
 .ar-pnew.is-closed {
 	position: absolute;
 	z-index: 3;
@@ -349,11 +321,6 @@
 	opacity: 0;
 	cursor: pointer;
 }
-.ar-pnew.is-closed .ar-picon,
-.ar-pnew.is-closed .ar-btn,
-.ar-pnew.is-closed .ar-draft-state {
-	display: none;
-}
 .ar-pnew.is-closed .sf-editor {
 	position: absolute;
 	inset: 0;
@@ -364,15 +331,8 @@
 	background: none;
 	cursor: pointer;
 }
-.ar-pnew .ar-draft-state {
-	flex: none;
-	color: var(--ar-bad-t);
-	font-size: 11.5px;
-}
 
-/* A line that waits for its agent: a new agent `starting` (0.22.1, its first
-   message sent) or a session `resuming` (0.22). The spinner, the title and the
-   state, at the top of the lines until its agent is listed. */
+/* A session being resumed: spinner, title and state until its agent appears. */
 .ar-pres {
 	display: flex;
 	align-items: center;
@@ -495,9 +455,6 @@
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
 		min-height: 36px;
-	}
-	.ar-pnew {
-		min-height: 40px;
 	}
 	.ar-pres {
 		min-height: 36px;

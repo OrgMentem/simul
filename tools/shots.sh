@@ -6,9 +6,9 @@
 # Tern sessions add two cards with no agent (kiln-tools, orbit-maps); projects-older
 # shows a card's older sessions, projects-folded and phone-projects-folded the
 # second card folded to its header (a click on it), and the last steps open a
-# line in place, type a new agent's first message after the plus, send it and
-# resume a past session (projects-open, projects-new-agent, projects-starting,
-# projects-resuming and the phone-projects-* shots). The dialog-* shots answer an agent's ask dialog
+# line in place, start an agent through the common composer and resume a past
+# session (projects-open, projects-new-agent, projects-resuming and the phone
+# shots). The dialog-* shots answer an agent's ask dialog
 # on its card (the fixture's dock, answered by its stub): busy6's two
 # questions (the second multi-select, then the review), the baseline's
 # Other… with an answer typed in the card, and a note added to one of its
@@ -27,6 +27,7 @@ NAME=shots-$(basename "$here")
 if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
 if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
 if [ "${1:-}" = settings ]; then NAME=set-agent-radar; fi
+if [ "${1:-}" = new-agent ]; then NAME=na-flow; fi
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -58,6 +59,33 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [ "${1:-}" = new-agent ]; then
+	t start
+	scenario baseline
+	t theme dark
+	for spec in wide:1280:860 narrow:760:900 phone:390:844 typing:390:464 side:874:402; do
+		IFS=: read -r label width height <<<"$spec"
+		t key escape
+		t key escape
+		t ctl phone off
+		if [ "$label" = phone ] || [ "$label" = typing ] || [ "$label" = side ]; then t ctl phone on; fi
+		t size "$width" "$height"
+		case "$label" in
+			wide) where=new-agent-sheet; what=new-agent-message ;;
+			phone) where=phone-new-agent; what=phone-new-agent-message ;;
+			typing) where=new-agent-where-typing; what=phone-new-agent-keyboard ;;
+			*) where="new-agent-where-$label"; what="new-agent-what-$label" ;;
+		esac
+		t key 1
+		t key n
+		shot "$where"
+		t key enter
+		t type 'Tidy the release notes'
+		shot "$what"
+	done
+	t log
+	exit
+fi
 if [ "${1:-}" = settings ]; then
 	t start
 	scenario baseline
@@ -181,16 +209,13 @@ if [[ "${1:-}" = return-key* ]]; then
 					;;
 				new)
 					t key n
-					t click '[title="start in /work/radar-kit"]'
+					t key enter
 					;;
 			esac
 			t type "Review the migration"
 			if [ "$label" = wide ]; then t key shift+enter; else t key enter; fi
 			t type "Keep the old reader for a week."
-			if [ "$label" = landscape ] && [ "$field" = new ]; then
-				t ctl move 700 300
-				t ctl wheel 0 550
-			fi
+			# The shared composer keeps its send button visible at short sizes.
 			shot "return-key-$field-$label"
 			# Clear without sending: the regular screenshot round below keeps
 			# the fixture's baseline intact too.
@@ -379,10 +404,10 @@ shot interrupt-sheet
 t key escape
 t key h
 t key n
-# A project card chosen and a prompt typed: the arrow in the field is lit.
-t click '[title="start in /work/radar-kit"]'
-t type 'Tidy the release notes'
 shot new-agent-sheet
+t key enter
+t type 'Tidy the release notes'
+shot new-agent-message
 t key escape
 
 # --- States (1728 x 1050, dark) -------------------------------------------------
@@ -521,11 +546,15 @@ t size 390 844
 t key 1
 t key escape
 shot phone-needs
-# The new-agent form: two project cards to a row, the arrow in the prompt.
+# The same field becomes the filter, then the message.
 t key n
-t click '[title="start in /work/radar-kit"]'
-t type 'Tidy the release notes'
 shot phone-new-agent
+t key enter
+t type 'Tidy the release notes'
+shot phone-new-agent-message
+t size 390 464
+shot phone-new-agent-keyboard
+t size 390 844
 t key escape
 t key escape # The form can restore an open card; close it before the tap below.
 # A tap opens the head card in the carousel's place: the lane's first card
@@ -647,7 +676,7 @@ t key Meta+Enter
 shot reply-modes
 t key escape
 
-# --- Projects: a line opened in place, a new agent's line (the plus), a resume --
+# --- Projects: a card opened in place, the shared composer, a resume ---------
 # These start a stub agent in the fixture (no real omp), so they come last.
 t key escape
 t key 2
@@ -655,19 +684,11 @@ t key 2
 t click '.ar-prow'
 shot projects-open
 t key escape
-# The plus adds a line with an input for a new agent's first message; no agent
-# runs yet.
+# The plus opens step 2 of the shared form, before any agent starts.
 t click '.ar-ibtn.is-plus'
 t type 'start with the export'
 shot projects-new-agent
-# Send it: the stub agent starts with that message, and the line says
-# `starting` until the fixture lists the agent (5 s later), so this one is shot
-# at once.
 t key cmd+enter
-sleep 0.8
-t shot "$OUT/projects-starting.png"
-sleep 0.3
-t shot "$OUT/projects-starting.png"
 sleep 6
 # A tap on a past session's line resumes it: a line with a spinner and
 # `resuming` at the top of the card until the stub agent is listed (the fixture

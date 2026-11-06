@@ -1,8 +1,8 @@
 --!strict
 -- Run with: luau tests/view_projects.test.luau
 -- View 2 (lib/v_projects.luau) through the fake `tern.ui`: project card order
--- (plan 3.3), no strip, a line per agent in its card, the plus and the new
--- agent's line (an input until its send, then `starting`), a card opened in
+-- (plan 3.3), no strip, a line per agent in its card, the plus and its hidden
+-- editor overlay, a card opened in
 -- place, the past sessions' last line (with its `N older ›` button, which
 -- opens the session explorer), a session being resumed), the cards of Tern
 -- sessions' projects with no agent, the node paths j/k reveals, the acts and
@@ -45,7 +45,6 @@ local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 		lane = "needs",
 		cursor = if cursor ~= nil then { projects = cursor } else {},
 		drafts = {},
-		starts = {},
 		gen = "g",
 		counter = 0,
 	}
@@ -244,7 +243,7 @@ do
 	check("lines: the head and closed editor, then agents in lane order", table.concat(keys, ",") == "head,new,a104,a105", table.concat(keys, ","))
 end
 
--- The plus: it starts an agent in the project's directory; the unknown project has none.
+-- The plus opens the form in the project's directory; the unknown project has none.
 do
 	local unknown_i = box_count(many_root)
 	check("plus: the unknown project has none", Fake.path(many_root, box_path(many_root, unknown_i) .. ".head.plus") == nil)
@@ -262,67 +261,30 @@ do
 	end
 	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
 	local closed = Fake.path(many_root, box_path(many_root, 1) .. ".new") :: Fake.Node
-	check("plus: the closed editor already exists at the line's path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
+	check("plus: the closed editor already exists at the stable path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
 	check("an unfolded card: no counts, no care notes, no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and #Fake.by_class(many_root, "ar-pcare") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
 
--- The new agent's line (the plus pressed): an input at the top of the card's
--- lines, and no agent yet; once its message is sent, a `starting` line.
+-- The plus overlay never becomes an inline composer, including with a form open.
 do
-	local function with_start(text: string, err: string?): Fake.Node
-		local ctx = ctx_of(sample.list)
-		ctx.ui.starts["/work/radar-kit"] = {
-			cwd = "/work/radar-kit",
-			draft = { pane = 0, identity = { pane = 0, cwd = "/work/radar-kit", state = "idle", since = 0 }, buf = { text = text, cursor = #text }, state = "draft", at = NOW },
-			error = err,
-		}
-		ctx.ui.editing_new = "/work/radar-kit"
-		return tree(ctx)
-	end
-	local root = with_start("")
-	local radar = Fake.path(root, box_path(root, 3)) :: Fake.Node
-	check("new line: first under the header, before the agents", radar.c[2].p.key == "new" and radar.c[3].p.key == "a104")
-	local line = Fake.path(root, C.path_new_line(col_of(root, 3), 3)) :: Fake.Node
-	local editor = Fake.by_key(line, "editor") :: Fake.Node
-	check("new line: the plus icon where a lamp would be and no spinner, as no agent runs yet", Fake.find(line, function(n)
-		return n.k == "icon" and n.p.name == "plus"
-	end) ~= nil and Fake.find(line, function(n)
-		return n.k == "spinner"
-	end) == nil)
-	check("new line: the input, focused look, with its placeholder", editor.p.placeholder == "first message to the new agent…" and Fake.has_class(editor, "is-active"))
-	check("new line: no send button until there is text", Fake.by_key(line, "send") == nil)
-	local typed_root = with_start("go on")
-	local typed = Fake.path(typed_root, C.path_new_line(col_of(typed_root, 3), 3)) :: Fake.Node
-	check("new line: with text the send button, the reply field's, acts send-new", Fake.by_key(typed, "send") ~= nil and Fake.act(Fake.by_key(typed, "send") :: Fake.Node) == "send-new=/work/radar-kit" and (Fake.by_key(typed, "editor") :: Fake.Node).p.text == "go on")
-	check("new line: no `not started` before a send", Fake.by_key(typed, "error") == nil)
-	local failed_root = with_start("go on", "no such directory")
-	local failed = Fake.path(failed_root, C.path_new_line(col_of(failed_root, 3), 3)) :: Fake.Node
-	local err = Fake.by_key(failed, "error")
-	check(
-		"new line: after a send that started nothing, `not started` with the cause as its title, and the text back with its send button",
-		err ~= nil and Fake.text(err) == "not started" and err.p.title == "no such directory" and (Fake.by_key(failed, "editor") :: Fake.Node).p.text == "go on" and Fake.by_key(failed, "send") ~= nil
-	)
-	check("new line: other cards retain their closed fields", Fake.has_class(Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "new"), "is-closed"))
-
-	-- Sent: a `starting` line per message until its agent is listed.
 	local ctx = ctx_of(sample.list)
-	ctx.ui.starting = {
-		["9.g.2"] = { id = "9.g.2", cwd = "/work/radar-kit", text = "\n  fix the tests  \nthen the docs", at = NOW - 1 },
-		["9.g.3"] = { id = "9.g.3", cwd = "/work/radar-kit", text = "second one", at = NOW, pane = 9301 },
-		["9.g.4"] = { id = "9.g.4", cwd = "/work/elsewhere", text = "not on this card", at = NOW },
-	}
-	local s_root = tree(ctx)
-	local s_box = Fake.path(s_root, box_path(s_root, 3)) :: Fake.Node
-	local s1 = Fake.by_key(s_box, "s1") :: Fake.Node
-	check("starting: a line per sent message, oldest first, after the header and before the agents", s_box.c[2].p.key == "s1" and s_box.c[3].p.key == "s2" and s_box.c[4].p.key == "new" and Fake.has_class(s_box.c[4], "is-closed") and s_box.c[5].p.key == "a104")
-	check(
-		"starting: Tern's spinner, the message's first line with text, `starting`, and no input or act",
-		Fake.find(s1, function(n)
-			return n.k == "spinner"
-		end) ~= nil and Fake.has_class(s1, "ar-pres") and Fake.text(s1):find("fix the tests", 1, true) ~= nil and Fake.text(s1):find("then the docs", 1, true) == nil and state_of(s1) == "starting" and Fake.by_key(s1, "editor") == nil and Fake.act(s1) == nil
-	)
-	check("starting: a message to another directory is not on this card", Fake.text(s_box):find("not on this card", 1, true) == nil)
+	local path = box_path(tree(ctx), 3) .. ".new"
+	for _, step in { 1, 2 } do
+		local sheet = Route.sheet("new")
+		local extra = Route.extra(sheet) :: any
+		extra.step = step
+		extra.filter = { text = "", cursor = 0 }
+		extra.form = { cwd = "/work/radar-kit", prompt = { text = "go on", cursor = 5 } }
+		ctx.ui.sheet = sheet
+		local root = tree(ctx)
+		local overlay = Fake.path(root, path) :: Fake.Node
+		local editor = Fake.path(root, path .. ".editor") :: Fake.Node
+		check("plus: step " .. tostring(step) .. " keeps only the closed editor", Fake.has_class(overlay, "is-closed") and overlay.c ~= nil and #overlay.c == 1 and editor.p.text == "" and editor.p.placeholder == "" and not Fake.has_class(editor, "is-active"))
+		check("plus: the card keeps its button while the form is open", Fake.act(Fake.path(root, box_path(root, 3) .. ".head.plus") :: Fake.Node) == "new-here=/work/radar-kit")
+		check("plus: no pending line without a resume", #Fake.by_class(root, "ar-pres") == 0)
+	end
+	check("plus: the box index maps focus to its directory", Projects.cwd_of(ctx.list, 3, NOW) == "/work/radar-kit")
 end
 
 -- The header.
@@ -689,7 +651,7 @@ do
 	for _, name in {
 		"card", "head", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"new-here", "send-new", "set", "sheet-confirm", "sheet-cancel", "resume", "older", "fold",
+		"new-here", "set", "sheet-confirm", "sheet-cancel", "resume", "older", "fold",
 	} do
 		ACTS[name] = true
 	end
@@ -770,7 +732,7 @@ do
 	check("place: the open card is the one open card for both views", C.open_pane(open_ctx(105, true).ui) == 105 and C.open_pane(open_ctx(105, nil).ui) == nil)
 	check("place: esc closes it in place and the view stays", Route.state(open_ctx(105, true)).open == true and (Route.key(Route.state(open_ctx(105, true)), { name = "escape" }) :: any).act == "close-card")
 
-	-- A card of an agent that is being started is not a line.
+	-- The open card and its order entry share a reveal path.
 	local ctx = open_ctx(105, true)
 	check("place: the order's path is the open card's, so the reveal and the focus meet it", (function()
 		for _, entry in Projects.order(ctx) do
@@ -858,38 +820,46 @@ do
 	check("logos: a focus on that editor names the logo field and its row", field == "logo" and row == Sheets.LOGO_ROW + 2)
 end
 
--- The launcher is the same editor before and after the inline form opens.
+-- The launcher, project filter and message share one editor path.
 do
 	local Sheets = require("../lib/v_sheets")
+	local New = require("../lib/new_agent")
+	local NewView = require("../lib/v_new")
 	local ctx = ctx_of(sample.list)
 	local function form_tree()
-		return U.div("", { U.div("ar-app", { Sheets.new_form(ctx) }, "app") }, "main")
+		return U.div("", { U.div("ar-app" .. NewView.app_class(ctx), { NewView.form(ctx) }, "app") }, "main")
 	end
 	local path = "main.app.new.body.prompt.editor"
 	local closed = Fake.path(form_tree(), path)
 	check("new form: its launcher is a visible editor", closed ~= nil and closed.k == "editor" and closed.p.placeholder == "start an agent…")
-	ctx.ui.sheet = Sheets.new_sheet(ctx.list, "/work/ledger-app")
+	ctx.ui.sheet = New.create(ctx)
+	local filter = Fake.path(form_tree(), path)
+	check("new form: the filter keeps the launcher path", filter ~= nil and filter.p.placeholder == "which project? type to filter, or a folder path" and NewView.app_class(ctx) == " is-new-step1")
+	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
+	local pick = assert(rail.c)[1]
+	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
+	local new_sheet = New.create(ctx, "/work/ledger-app", true)
+	ctx.ui.sheet = new_sheet
 	local open = Fake.path(form_tree(), path)
-	check("new form: the prompt keeps the launcher's path", open ~= nil and Sheets.field_path(ctx.ui.sheet) == path and open.p.placeholder == "what should it do?")
+	check("new form: the prompt keeps the launcher's path", open ~= nil and Sheets.field_path(new_sheet) == path and open.p.placeholder == "what should the agent in ledger-app do?" and NewView.app_class(ctx) == " is-new-step2")
 	check("new form: it stays out of the layer", Sheets.render(ctx) == nil)
-	check("new form: its directory is directly tappable", Fake.path(form_tree(), "main.app.new.body.path.editor") ~= nil)
-	local prompt = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
-	local send = Fake.by_key(prompt, "send") :: Fake.Node
-	check("new form: × and start sit in the prompt, and no button row is left", Fake.act(Fake.by_key(prompt, "cancel")) == "sheet-cancel" and Fake.has_class(send, "ar-reply-send") and Fake.by_key(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "foot") == nil)
+	check("new form: the old directory editor is absent", Fake.path(form_tree(), "main.app.new.body.path.editor") == nil)
+	local top = Fake.path(form_tree(), "main.app.new.body.top") :: Fake.Node
+	local back = Fake.by_key(top, "back") :: Fake.Node
+	check("new form: the back chip carries a tap field", Fake.act(back) == "new-back" and Fake.by_key(Fake.by_key(back, "tap"), "editor") ~= nil)
+	check("new form: the close button cancels", Fake.act(Fake.by_key(top, "cancel") :: Fake.Node) == "sheet-cancel")
+	local send = Fake.path(form_tree(), "main.app.new.body.foot.send") :: Fake.Node
 	check("new form: the start waits for a prompt", Fake.act(send) == nil and Fake.has_class(send, "is-off"))
-	require("../lib/textedit").set(Route.extra(ctx.ui.sheet).form.prompt, "tidy the notes")
-	send = Fake.path(form_tree(), "main.app.new.body.prompt.send") :: Fake.Node
+	require("../lib/textedit").set(assert(Route.extra(new_sheet).form).prompt, "tidy the notes")
+	send = Fake.path(form_tree(), "main.app.new.body.foot.send") :: Fake.Node
 	check("new form: with a directory and a prompt, the start starts", Fake.act(send) == "sheet-do" and Fake.has_class(send, "is-on"))
-	local card = Fake.path(form_tree(), "main.app.new.body.row-1") :: Fake.Node
-	check("new form: a project is a card with its mark, name, agent count and directory", Fake.act(card) == "pick=1" and Fake.by_key(card, "tile") ~= nil and Fake.by_key(card, "fold") ~= nil and Fake.by_key(card, "path") ~= nil)
-	check("new form: its grab bar closes it as Esc does", Fake.act(Fake.path(form_tree(), "main.app.new.grab") :: Fake.Node) == "sheet-cancel")
 	local closed_sheet = ctx.ui.sheet
 	ctx.ui.sheet, ctx.ui.leaving = nil, closed_sheet
 	local panel = Fake.path(form_tree(), "main.app.new") :: Fake.Node
 	local leaving_prompt = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
-	check("new form: a closed form slides away with its text, no field active", Fake.has_class(panel, "is-leaving") and Fake.path(form_tree(), path).p.text == "tidy the notes" and not Fake.has_class(leaving_prompt, "is-active"))
+	check("new form: a closed form slides away with its text, no field active", Fake.has_class(panel, "is-leaving") and (Fake.path(form_tree(), path) :: Fake.Node).p.text == "tidy the notes" and not Fake.has_class(leaving_prompt, "is-active"))
 	ctx.ui.leaving = nil
-	check("new form: closing restores the same launcher", Fake.path(form_tree(), path).p.placeholder == "start an agent…" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
+	check("new form: closing restores the same launcher", (Fake.path(form_tree(), path) :: Fake.Node).p.placeholder == "start an agent…" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
 	ctx.ui.sheet = Route.sheet("settings")
 	Sheets.select_page(ctx, 2)
 	local settings = Sheets.render(ctx)
@@ -977,25 +947,40 @@ do
 		{ n = "fresh", c = "/work/fresh", t = NOW - 60 },
 		{ n = "old", c = "/work/old", t = NOW - Layers.RECENT_S - 1 },
 	}
+	-- Read the rendered path rather than relying on a separate path builder.
+	local function repo_editor_path(cwd: string): string?
+		local function visit(node: Fake.Node, parent: string): string?
+			local key = node.p.key
+			local path = parent .. (if parent ~= "" then "." else "") .. tostring(key)
+			if node.k == "editor" and Projects.repo_cwd_of_path(ctx, path) == cwd then return path end
+			for _, child in node.c or {} do
+				local found = visit(child, path)
+				if found ~= nil then return found end
+			end
+			return nil
+		end
+		return visit(tree(ctx), "")
+	end
 	local repos = Fake.by_key(tree(ctx), "repos") :: Fake.Node
-	check("repos: card folders stay out", Projects.repo_line_path(ctx, "/work/alpha") == nil)
-	check("repos: old repos hide behind the count", Fake.by_key(repos, "more").p.text == "1 more" and Projects.repo_line_path(ctx, "/work/old") == nil)
-	local path = Projects.repo_line_path(ctx, "/work/fresh") :: string
-	check("repos: the closed plus is already an editor", Fake.path(tree(ctx), path .. ".editor") ~= nil and Projects.repo_cwd_of_path(ctx, path .. ".editor") == "/work/fresh")
+	check("repos: card folders stay out", repo_editor_path("/work/alpha") == nil)
+	check("repos: old repos hide behind the count", Fake.by_key(repos, "more").p.text == "1 more" and repo_editor_path("/work/old") == nil)
+	local path = repo_editor_path("/work/fresh") :: string
+	local overlay = Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node
+	check("repos: the closed plus contains only an empty editor", Fake.has_class(overlay, "is-closed") and overlay.c ~= nil and #overlay.c == 1 and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "")
 	local fresh_row = Fake.find(repos, function(n) return Fake.act(n) == "git=/work/fresh" end)
-	check("repos: a tap on a repo's line opens it in the git block; its plus still adds an agent", fresh_row ~= nil and Fake.act(Fake.by_key(fresh_row :: Fake.Node, "plus")) == "new-here=/work/fresh")
-	ctx.ui.starts["/work/fresh"] = {
-		cwd = "/work/fresh",
-		draft = { pane = 0, identity = { pane = 0, cwd = "/work/fresh", state = "idle", since = 0 }, buf = { text = "go", cursor = 2 }, state = "draft", at = NOW },
-	}
-	ctx.ui.editing_new = "/work/fresh"
-	check("repos: the opened editor keeps its path and round trips", Projects.repo_line_path(ctx, "/work/fresh") == path and Projects.repo_cwd_of_path(ctx, path .. ".editor") == "/work/fresh" and Fake.path(tree(ctx), path .. ".editor").p.text == "go")
-	check("repos: the shared editor sends to the repo folder", Fake.act(Fake.path(tree(ctx), path .. ".send")) == "send-new=/work/fresh")
+	check("repos: a tap on a repo's line opens it in the git block; its plus opens the form", fresh_row ~= nil and Fake.act(Fake.by_key(fresh_row :: Fake.Node, "plus")) == "new-here=/work/fresh")
+	ctx.ui.sheet = Route.sheet("new")
+	local extra = Route.extra(ctx.ui.sheet :: C.Sheet) :: any
+	extra.step = 2
+	extra.form = { cwd = "/work/fresh", prompt = { text = "go", cursor = 2 } }
+	check("repos: the form leaves its plus editor closed at the same path", repo_editor_path("/work/fresh") == path and (Fake.path(tree(ctx), path) :: Fake.Node).p.text == "" and Fake.has_class(Fake.path(tree(ctx), string.sub(path, 1, -8)) :: Fake.Node, "is-closed"))
+	ctx.ui.sheet = nil
 	ctx.ui.repos_all = true
-	check("repos: expanding shows old repos and fewer", Projects.repo_line_path(ctx, "/work/old") ~= nil and Fake.by_key(Fake.by_key(tree(ctx), "repos"), "more").p.text == "fewer")
-	check("repos: expanding keeps existing repo keys", Projects.repo_line_path(ctx, "/work/fresh") == path)
+	check("repos: expanding shows old repos and fewer", repo_editor_path("/work/old") ~= nil and Fake.by_key(Fake.by_key(tree(ctx), "repos"), "more").p.text == "fewer")
+	check("repos: expanding keeps existing repo keys", repo_editor_path("/work/fresh") == path)
+	check("repos: only an exact editor path resolves", Projects.repo_cwd_of_path(ctx, path .. ".other") == nil)
 	ctx.ui.search = { text = "alpha", cursor = 5 }
-	check("repos: an active search hides the card and its paths", Fake.by_key(tree(ctx), "repos") == nil and Projects.repo_line_path(ctx, "/work/fresh") == nil and Projects.repo_cwd_of_path(ctx, path .. ".editor") == nil)
+	check("repos: an active search hides the card and its paths", Fake.by_key(tree(ctx), "repos") == nil and Projects.repo_cwd_of_path(ctx, path) == nil)
 	ctx.ui.search = nil
 	ctx.ui.layers = {}
 	check("layers: off chips render no facts", Fake.by_key(head(), "git") == nil and Fake.by_key(tree(ctx), "work") == nil and Fake.by_key(tree(ctx), "repos") == nil)

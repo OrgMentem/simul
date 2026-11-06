@@ -49,6 +49,7 @@ local HIGH: { [string]: boolean } = {
 	["sheet-confirm"] = true, ["sheet-cancel"] = true, ["sheet-change"] = true, ["close-card"] = true,
 	["sheet-keys"] = true, -- the header has no keys icon: `?` stays in the dock
 	["search-keep"] = true, ["search-clear"] = true,
+	["new-next"] = true, ["new-back"] = true,
 }
 
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works
@@ -60,7 +61,7 @@ local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean):
 		table.insert(children, U.keycap(row))
 	end
 	table.insert(children, U.text("ar-hint-t", label))
-	local low = if row.act ~= nil and HIGH[row.act] then "" else " is-low"
+	local low = if row.scope == "new agent sheet" or (row.act ~= nil and HIGH[row.act]) then "" else " is-low"
 	if row.act ~= nil then
 		return U.el("button", { class = "ar-hint is-tap" .. low, key = "h" .. index, actions = { click = row.act } }, children)
 	end

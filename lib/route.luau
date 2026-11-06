@@ -21,13 +21,12 @@ local Route = {}
 -- below); `n` is a direction or a number, `key` the key an editor field gets.
 export type Command = { act: string, value: string?, n: number?, key: any? }
 
--- The new-agent sheet's two text fields (lib/textedit.luau buffers).
-export type Form = { path: any, prompt: any }
+-- The new-agent sheet's directory and message buffer.
+export type Form = { cwd: string, prompt: any }
 
 -- What a sheet holds beyond the frozen Contracts.Sheet. All optional; the
 -- block and lib/v_sheets.luau read and write them through `Route.extra`.
---   field     the text field with the focus: "quick" (settings), "path" or
---             "prompt" (new agent); nil: no field (the rows have the cursor)
+--   field     the settings field with focus; "prompt" for the new-agent field
 --   edit      the quick reply being edited: buffers `label` and `prompt`
 --   part      which of them has the focus: "label" or "prompt"
 --   form      the new-agent sheet's fields
@@ -47,6 +46,8 @@ export type Extra = {
 	edit: any?,
 	part: string?,
 	form: Form?,
+	step: number?,
+	filter: any?,
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
@@ -72,7 +73,9 @@ export type State = {
 	settings_page: number?,
 	editing: boolean,
 	search: boolean?,
-	new_line: boolean, -- the editor is a new agent's first-message input (no quick replies)
+	new_step: number?,
+	new_filter: boolean?, -- the project filter contains text
+	new_prompt: boolean?, -- the message contains text
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
 	card: boolean, -- an agent is selected
 	open: boolean, -- a card is open
@@ -267,15 +270,13 @@ function Route.state(ctx: C.ViewCtx): State
 	-- view on screen.
 	local edited = find(ctx.list, ui.editing)
 	local replying = ui.editing ~= nil and edited ~= nil and Model.takes_text(ui, edited) and open == ui.editing
-	-- The first-message input of a new agent's line (the projects view's plus).
-	local new = if ui.editing_new ~= nil and ui.starts ~= nil and ui.view == "projects" then ui.starts[ui.editing_new] else nil
-	local editing = replying or new ~= nil or ui.search_open == true
+	local editing = replying or ui.search_open == true
 	-- The verbs of a card (reply, dismiss, stop, close, quick replies) act on
 	-- the card that is open: the projects view's cursor row may have none.
 	local verbs = if agent ~= nil and (ui.view == "agents" or open == agent.pane) then agent else nil
 	-- While an editor has the focus, its draft is the one that counts.
 	local focus = if editing then edited else verbs
-	local draft = if new ~= nil then new.draft elseif focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
+	local draft = if focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
 	local projects = ui.view == "projects"
 	local cwd = if projects then Route.cursor_cwd(ctx) else nil
 	local sessions = if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil
@@ -288,6 +289,7 @@ function Route.state(ctx: C.ViewCtx): State
 		end
 	end
 	local step = if live ~= nil then live.step else nil
+	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 	return {
 		view = ui.view,
 		return_sends = ReturnKey.sends(ctx.settings.return_key, ui.return_touch),
@@ -297,7 +299,9 @@ function Route.state(ctx: C.ViewCtx): State
 		settings_page = if sheet ~= nil and sheet.kind == "settings" then Route.extra(sheet).page or 1 else nil,
 		editing = editing,
 		search = ui.search_open == true,
-		new_line = new ~= nil,
+		new_step = if extra ~= nil then extra.step or 1 else nil,
+		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
+		new_prompt = extra ~= nil and extra.form ~= nil and extra.form.prompt.text ~= "",
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
 		card = agent ~= nil,
 		open = open ~= nil,
@@ -334,7 +338,7 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "open" then
 		return state.open
 	elseif when == "reply" then
-		return not state.search and not state.new_line and not state.answer_line and not state.working
+		return not state.search and not state.answer_line and not state.working
 	elseif when == "needs" then
 		return state.needs
 	elseif when == "can-send" then
@@ -376,6 +380,12 @@ function Route.holds(state: State, when: string?): boolean
 	end
 	if kind == "confirm" then
 		return CONFIRM[state.sheet] == true
+	elseif kind == "new1" then
+		return state.sheet == "new" and (state.new_step or 1) == 1
+	elseif kind == "new2" then
+		return state.sheet == "new" and state.new_step == 2
+	elseif kind == "new2-empty" then
+		return state.sheet == "new" and state.new_step == 2 and not state.new_prompt
 	elseif kind == "settings-field" then
 		return state.sheet == "settings" and state.field ~= nil
 	elseif kind == "settings-pages" then
@@ -511,28 +521,33 @@ local function none(): Command
 	return { act = "none" }
 end
 
-local function sheet_key(state: State, key: any): Command?
+function Route.sheet_key(state: State, key: any): Command?
 	local kind: string = state.sheet or ""
 	local name = key.name
 	local k = char(key)
 	local is_plain = plain(key)
+	if kind == "new" then
+		if name == "tab" then return none() end
+		if is_escape(key) then
+			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
+		end
+		if (state.new_step or 1) == 1 then
+			if is_plain and (name == "up" or name == "down") then
+				return { act = "new-move", n = if name == "up" then -1 else 1 }
+			elseif name == "enter" and not key.shift and not key.alt and not key.ctrl then
+				return { act = "new-next" }
+			end
+		elseif is_plain and name == "backspace" and not state.new_prompt then
+			return { act = "new-back" }
+		elseif ReturnKey.submit(key, state.return_sends ~= false) then
+			return { act = "sheet-confirm" }
+		end
+		return if editor_owns(key) then { act = "field-key", key = key } else nil
+	end
 	if is_escape(key) then
 		return { act = "sheet-cancel" }
 	end
-	if kind == "new" then
-		if (key.meta == true or state.field == "prompt") and ReturnKey.submit(key, state.return_sends ~= false) then
-			return { act = "sheet-confirm" }
-		end
-		if is_plain and name == "tab" then
-			return { act = "sheet-field", n = if key.shift == true then -1 else 1 }
-		end
-		if state.field ~= nil then
-			if editor_owns(key) then
-				return { act = "field-key", key = key }
-			end
-			return nil
-		end
-	elseif kind == "settings" then
+	if kind == "settings" then
 		if state.field ~= nil then
 			-- A quick reply's two fields: ⇥ goes between the button text and the prompt.
 			if is_plain and name == "tab" then
@@ -577,7 +592,7 @@ local function sheet_key(state: State, key: any): Command?
 		end
 		return none()
 	end
-	-- The settings rows and the new-agent sheet's project rows have a cursor.
+	-- The settings rows and session rows have a cursor.
 	if not is_plain then
 		return nil
 	end
@@ -703,7 +718,7 @@ function Route.key(state: State, key: any): Command?
 		return nil
 	end
 	if state.sheet ~= nil then
-		return sheet_key(state, key)
+		return Route.sheet_key(state, key)
 	end
 	if state.editing then
 		return editor_key(state, key)
@@ -741,21 +756,6 @@ Route.DOUBLE_MS = 450
 -- when (`tern.now()`).
 export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean? }
 
--- What a new agent's `starting` line (its first message sent) does with the
--- agent list: "drop" it once its agent is listed (the agent's own line takes
--- over); "expire" when the window started it but the list has not shown it
--- within TIME.start_wait_s of the send; else "wait", also while the window has
--- not answered. `agent` is the started pane's agent in the list.
-function Route.start_step(starting: C.Starting, agent: C.Agent?, now: number): string
-	if starting.pane == nil then
-		return "wait"
-	elseif agent ~= nil then
-		return "drop"
-	elseif now - starting.at > C.TIME.start_wait_s then
-		return "expire"
-	end
-	return "wait"
-end
 
 -- What a tap on the card or row of `pane` does, in the view on screen. `head`:
 -- the tap landed on the header of a card that has an open form (act `head`);
@@ -871,10 +871,10 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 	elseif sheet.kind == "new" then
 		local form = extra.form
 		-- A start in flight is not asked for twice.
-		if form == nil or extra.pending ~= nil then
+		if form == nil or extra.step ~= 2 or extra.pending ~= nil then
 			return nil
 		end
-		local cwd = string.match(form.path.text, "^%s*(.-)%s*$") :: string
+		local cwd = string.match(form.cwd, "^%s*(.-)%s*$") :: string
 		local prompt = string.match(form.prompt.text, "^%s*(.-)%s*$") :: string
 		if cwd == "" or prompt == "" then
 			return nil

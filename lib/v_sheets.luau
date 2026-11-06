@@ -11,19 +11,17 @@
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
 -- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
 -- reply's button text and prompt in settings), `body.row-<n>.r.logo.editor`
--- (a project's logo path in settings). The inline new-agent form uses
--- `main.app.new.body.path.editor` and `main.app.new.body.prompt.editor`.
+-- (a project's logo path in settings). The new-agent flow uses
+-- `main.app.new.body.prompt.editor` for both its filter and message.
 -- `Sheets.field_path` names the focus target; `parse_focus` reads its event.
 
 local C = require("./contracts")
 local Keys = require("./keys")
 local Dock = require("./v_dock")
-local Images = require("./images")
 local Model = require("./model")
-local Projects = require("./v_projects")
+local New = require("./new_agent")
 local Route = require("./route")
 local Sessions = require("./v_sessions")
-local TextEdit = require("./textedit")
 local U = require("./ui")
 
 local Sheets = {}
@@ -65,10 +63,6 @@ local function find_agent(list: C.List?, pane: number?): C.Agent?
 		end
 	end
 	return nil
-end
-
-local function basename(path: string): string
-	return string.match(path, "([^/]+)/*$") or path
 end
 
 -- The projects the settings sheet offers a logo path for (user, 2026-11-01:
@@ -135,64 +129,6 @@ local function row_for(act: string, when: string): Keys.Key?
 	return nil
 end
 
-export type Dir = { cwd: string, project: string, count: number, agents: { C.Agent } }
-
--- The project directories of the list's agents, most agents first.
-function Sheets.dirs(list: C.List?): { Dir }
-	local out: { Dir } = {}
-	if list == nil then
-		return out
-	end
-	local by_cwd: { [string]: Dir } = {}
-	for _, agent in list.agents do
-		if agent.cwd ~= "" then
-			local entry = by_cwd[agent.cwd]
-			if entry == nil then
-				local created: Dir = { cwd = agent.cwd, project = if agent.project ~= "" then agent.project else basename(agent.cwd), count = 1, agents = { agent } }
-				by_cwd[agent.cwd] = created
-				table.insert(out, created)
-			else
-				entry.count += 1
-				table.insert(entry.agents, agent)
-			end
-		end
-	end
-	table.sort(out, function(a: Dir, b: Dir): boolean
-		if a.count ~= b.count then
-			return a.count > b.count
-		end
-		local la, lb = string.lower(a.project), string.lower(b.project)
-		if la ~= lb then
-			return la < lb
-		end
-		return a.cwd < b.cwd
-	end)
-	return out
-end
-
--- The new-agent sheet. With a directory it starts on the prompt; else on the
--- project rows, or on the directory field when the list has no project.
-function Sheets.new_sheet(list: C.List?, cwd: string?): C.Sheet
-	local sheet = Route.sheet("new")
-	local extra = Route.extra(sheet)
-	local path: any = { text = "", cursor = 0 }
-	local prompt: any = { text = "", cursor = 0 }
-	local dirs = Sheets.dirs(list)
-	if cwd ~= nil and cwd ~= "" then
-		TextEdit.set(path, cwd)
-		for i, dir in dirs do
-			if dir.cwd == cwd then
-				sheet.sel = i
-			end
-		end
-		extra.field = "prompt"
-	elseif #dirs == 0 then
-		extra.field = "path"
-	end
-	extra.form = { path = path, prompt = prompt }
-	return sheet
-end
-
 -- How many rows the open sheet's cursor moves over (0 when none is open).
 function Sheets.rows(ctx: C.ViewCtx): number
 	local sheet = ctx.ui.sheet
@@ -201,7 +137,7 @@ function Sheets.rows(ctx: C.ViewCtx): number
 	elseif sheet.kind == "settings" then
 		return Sheets.LOGO_ROW + #Sheets.logo_names(ctx)
 	elseif sheet.kind == "new" then
-		return #Sheets.dirs(ctx.list)
+		return #New.rows(ctx, Route.extra(sheet).filter.text)
 	elseif sheet.kind == "sessions" then
 		return Sessions.rows(ctx, sheet)
 	end
@@ -211,21 +147,20 @@ end
 -- The node to focus for the sheet's active text field, or nil.
 function Sheets.field_path(sheet: C.Sheet): string?
 	local extra = Route.extra(sheet)
+	if sheet.kind == "new" then
+		return "main.app.new.body.prompt.editor"
+	end
 	local field = extra.field
 	if field == "quick" then
 		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
 	elseif field == "logo" then
 		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r.logo.editor"
-	elseif field == "path" then
-		return "main.app.new.body.path.editor"
-	elseif field == "prompt" then
-		return "main.app.new.body.prompt.editor"
 	end
 	return nil
 end
 
 -- A focus event's node id: which sheet field it names ("quick" with its slot
--- and its part, "label" or "prompt"; "logo" with its row; "path" or
+-- and its part, "label" or "prompt"; "logo" with its row; or the new-agent
 -- "prompt"), or nil for any other node.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
 	local row, part = string.match(id, "%.body%.row%-(%d+)%.r%.(%a+)%.editor$")
@@ -234,8 +169,6 @@ function Sheets.parse_focus(id: string): (string?, number?, string?)
 		return if n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer then "quick" else nil, n, part
 	elseif row ~= nil and part == "logo" then
 		return "logo", tonumber(row), nil
-	elseif string.match(id, "%.body%.path%.editor$") ~= nil then
-		return "path", nil, nil
 	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
 		return "prompt", nil, nil
 	end
@@ -668,106 +601,6 @@ local function interrupt_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}, "body"),
 		confirm_foot(sheet, "interrupt", true, true),
 	})
-end
-
--- New agent --------------------------------------------------------------------------------
-
-local function field_node(key: string, label: string, buf: any, placeholder: string, active: boolean, extra: { any }?): any
-	local kids: { any } = {
-		U.text("ar-field-l", label),
-		U.node("editor", { key = "editor", text = buf.text, cursor = buf.cursor, decor = Images.decor(buf.text), placeholder = placeholder }),
-	}
-	for _, node in extra or {} do
-		table.insert(kids, node)
-	end
-	return U.div("ar-field ar-new-form is-" .. key .. (if active then " is-active" else ""), kids, key)
-end
-
--- A project to start in, as a folded project card of the projects view: the
--- mark in the project's colour, the name, its agents and how many need you,
--- and the directory under them.
-local function pick_card(ctx: C.ViewCtx, dir: Dir, i: number, class: string): any
-	local head: { any } = {}
-	local mark = U.tile(dir.project, ctx.logos)
-	if mark ~= nil then
-		table.insert(head, mark)
-	end
-	table.insert(head, U.text("ar-pick-n", dir.project, "name"))
-	local summary = Projects.summary(dir.agents)
-	if summary ~= nil then
-		table.insert(head, summary)
-	end
-	return U.el("div", { key = "row-" .. i, class = class .. " is-c" .. Model.color(dir.project), title = "start in " .. dir.cwd, actions = { click = "pick=" .. i } }, {
-		U.div("ar-pick-h", head, "head"),
-		U.text("ar-pick-p", dir.cwd, "path"),
-	})
-end
-
--- The launcher and the open form share this prompt node. Moving it into the
--- layer would lose the phone's tap focus, so the form expands inline. The
--- open prompt holds its × (cancel) inside its left border and the start, a
--- round accent arrow, inside its right border, as a card's reply does
--- (0.44.0; user, 2026-11-04: "the start is an in-composer button like the
--- recent addition to the card replies"), so the form has no button row.
---
--- The open form slides up from the launcher, and a grab bar over it closes
--- it as its × does (0.45.0; user, 2026-11-04: "collapse on a downward swipe
--- on ios, with animation": Tern gives a block no swipe, so the bar is the
--- tap that stands in for one). A closed form stays drawn for
--- C.TIME.leave_ms as `is-leaving` (ctx.ui.leaving), sliding down, with no
--- active field and no clicks.
-function Sheets.new_form(ctx: C.ViewCtx): any
-	local leaving = ctx.ui.leaving
-	local sheet = ctx.ui.sheet
-	local open = sheet ~= nil and sheet.kind == "new"
-	if not open and leaving ~= nil then
-		sheet, open = leaving, true
-	else
-		leaving = nil
-	end
-	local extra = if open then Route.extra(sheet :: C.Sheet) else {}
-	local field = if leaving == nil then extra.field else nil
-	local form: Route.Form = extra.form or { path = { text = "", cursor = 0 }, prompt = { text = "", cursor = 0 } }
-	local body: { any } = {}
-	local buttons: { any }? = nil
-	if open then
-		table.insert(body, U.text("ar-sheet-group", "project", "g-project"))
-		for i, dir in Sheets.dirs(ctx.list) do
-			local class = "ar-pick" .. (if field == nil and leaving == nil and (sheet :: C.Sheet).sel == i then " is-cur" else "") .. (if form.path.text == dir.cwd then " is-chosen" else "")
-			table.insert(body, pick_card(ctx, dir, i, class))
-		end
-		table.insert(body, field_node("path", "directory", form.path, "/path/to/project", field == "path"))
-		local ready = extra.pending == nil and Route.outcome(sheet :: C.Sheet, ctx.list) ~= nil
-		buttons = {
-			U.ibutton("cancel", "x", "cancel (esc)", "sheet-cancel", "ar-reply-clear"),
-			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting…" else "start the agent · " .. Route.editor_hint(ctx), if ready then "sheet-do" else nil, "ar-reply-send " .. (if ready then "is-on" else "is-off")),
-		}
-	end
-	table.insert(body, field_node("prompt", if open then "prompt" else "new agent", form.prompt, if open then "what should it do?" else "start an agent…", field == "prompt", buttons))
-	if open then table.insert(body, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
-	local images = Images.strip(ctx, form.prompt, "f")
-	if images ~= nil then
-		table.insert(body, images)
-	end
-	if extra.pending ~= nil then
-		table.insert(body, U.text("ar-new-state", "starting…", "state"))
-	end
-	if extra.error ~= nil then
-		table.insert(body, U.text("ar-sheet-err", "could not start: " .. extra.error, "error"))
-	end
-	local kids: { any } = {}
-	if open then
-		table.insert(kids, U.el("button", {
-			key = "grab",
-			class = "ar-new-grab",
-			title = "close (esc)",
-			attrs = { ["aria-label"] = "close" },
-			actions = { click = "sheet-cancel" },
-		}, { U.div("ar-new-grab-bar") }))
-	end
-	table.insert(kids, U.div("ar-new-body", body, "body"))
-	local class = if leaving ~= nil then " is-open is-leaving" elseif open then " is-open" else " is-closed"
-	return U.div("ar-new-panel" .. class, kids, "new")
 end
 
 -- The layer ---------------------------------------------------------------------------------

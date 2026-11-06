@@ -3,6 +3,7 @@
 local C = require("../lib/contracts")
 local Keys = require("../lib/keys")
 local Route = require("../lib/route")
+local NewAgent = require("../lib/new_agent")
 local sample = require("./samples/model")
 
 local failures = 0
@@ -31,8 +32,6 @@ local function make(over)
 		editing = over.editing,
 		open = over.open,
 		open_in_projects = over.open_in_projects,
-		editing_new = over.editing_new,
-		starts = over.starts or {},
 		answers = over.answers,
 		checks = over.checks,
 		gen = "g1",
@@ -105,7 +104,7 @@ for _, mode in { "auto", "send", "newline" } do
 			state.choosing = true
 			check("working send choice matrix", act_of(Route.key(state, key)) == (if sends then "send-mode" else "edit"))
 			ctx.ui.choosing = nil
-			state.sheet, state.field = "new", "prompt"
+			state.sheet, state.field, state.new_step = "new", "prompt", 2
 			check("new prompt matrix", act_of(Route.key(state, key)) == (if sends then "sheet-confirm" else "field-key"))
 		end
 	end
@@ -336,56 +335,6 @@ do
 	check("explorer: the dock lists its own keys only", sheet_rows["resume it"] == true and sheet_rows["close"] == true and sheet_rows["session (also ↑ ↓)"] == true and sheet_rows["resume the session"] == nil)
 end
 
--- The first-message input of a new agent's line (the projects view's plus) -------------------------
-do
-	local function line(text: string)
-		return make({
-			view = "projects", cursor = { projects = 101 }, editing_new = "/work/ledger-app",
-			starts = { ["/work/ledger-app"] = { cwd = "/work/ledger-app", draft = draft(0, text) } },
-		})
-	end
-	local typing = line("hello")
-	check("the new agent's input takes the keys", Route.state(typing).editing == true and act_of(route(typing, { name = "j", text = "j" })) == "edit")
-	check("⌘⏎ sends the first message when it has text", act_of(route(typing, { name = "enter", meta = true })) == "send")
-	check("⌘⏎ does nothing on an empty input", act_of(route(line(""), { name = "enter", meta = true })) == "none")
-	check("esc leaves the input", act_of(route(typing, { name = "escape" })) == "leave-editor")
-	check("the input is the projects view's alone", Route.state(make({ cursor = { needs = 101 }, editing_new = "/work/ledger-app", starts = typing.ui.starts })).editing == false)
-	local acts = {}
-	for _, row in Route.rows(Route.state(typing)) do
-		acts[row.act or row.label] = true
-	end
-	check("while it is typed in, the dock lists the editor's keys but no quick replies", acts["send"] and acts["leave-editor"] and not acts["new-here"] and not acts["send a quick reply; the draft stays"])
-	local replying = {}
-	for _, row in Route.rows(Route.state(make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "x") } }))) do
-		replying[row.act or row.label] = true
-	end
-	check("a reply field keeps its quick replies in the dock", replying["send a quick reply; the draft stays"] == true)
-	check("n types an n into the input", act_of(route(typing, { name = "n", text = "n" })) == "edit")
-end
-
--- What a new agent's `starting` line does with the list -------------------------------------------
-do
-	local function starting(over)
-		local s = { id = "1.g.1", cwd = "/work/x", text = "hi", at = 1000, pane = nil }
-		for k, v in over or {} do
-			s[k] = v
-		end
-		return s
-	end
-	local function agent_of(pane: number)
-		for _, a in sample.list.agents do
-			if a.pane == pane then
-				return a
-			end
-		end
-		return nil
-	end
-	local late = 1000 + C.TIME.start_wait_s
-	check("a starting line waits while the window has not answered, however long", Route.start_step(starting(), nil, late + 600) == "wait")
-	check("a starting line waits for its agent to be listed", Route.start_step(starting({ pane = 108 }), nil, 1001) == "wait")
-	check("a starting line gives way once its agent is listed", Route.start_step(starting({ pane = 108 }), agent_of(108), 1001) == "drop")
-	check("an agent the list does not show within start_wait_s of the send loses its line", Route.start_step(starting({ pane = 108 }), nil, late) == "wait" and Route.start_step(starting({ pane = 108 }), nil, late + 1) == "expire")
-end
 
 -- A tap in the projects view ------------------------------------------------------------------------
 do
@@ -473,14 +422,11 @@ do
 	local keys = make({ sheet = Route.sheet("keys") })
 	check("esc and ? close the keys sheet", act_of(route(keys, { name = "escape" })) == "sheet-cancel" and act_of(route(keys, { name = "/", text = "?", shift = true })) == "sheet-cancel")
 
-	local new = Route.sheet("new")
-	new.field = "prompt"
+	local new = NewAgent.create(make(), "/work/ledger-app", true)
 	local form = make({ sheet = new })
 	check("⌘⏎ starts the new agent", act_of(route(form, { name = "enter", meta = true })) == "sheet-confirm")
-	check("⇥ moves to the next field", route(form, { name = "tab" }).n == 1 and route(form, { name = "tab", shift = true }).n == -1)
+	check("⇥ and ⇧⇥ do nothing", act_of(route(form, { name = "tab" })) == "none" and act_of(route(form, { name = "tab", shift = true })) == "none")
 	check("a prompt takes typing", act_of(route(form, { name = "q", text = "q" })) == "field-key")
-	new.field = nil
-	check("the project rows take j and ⏎", act_of(route(form, { name = "j", text = "j" })) == "sheet-move" and act_of(route(form, { name = "enter" })) == "sheet-change")
 end
 
 -- Confirmations start on Cancel; ⇥ ← → switch ---------------------------------------------------
@@ -530,15 +476,51 @@ end
 
 -- The new-agent form ---------------------------------------------------------------------------------
 do
-	local sheet = Route.sheet("new")
+	local sheet = NewAgent.create(make(), "/work/ledger-app", true)
 	local extra = Route.extra(sheet)
-	extra.form = { path = { text = "/work/ledger-app", cursor = 0 }, prompt = { text = "  ", cursor = 0 } }
+	extra.form.prompt.text = "  "
 	check("a start needs a prompt", Route.outcome(sheet, sample.list) == nil)
 	extra.form.prompt.text = " review the inbox "
 	local outcome = Route.outcome(sheet, sample.list)
 	check("a start carries the directory and the prompt", outcome ~= nil and outcome.act == "start" and outcome.payload.cwd == "/work/ledger-app" and outcome.payload.prompt == "review the inbox")
-	extra.form.path.text = ""
+	extra.step = 1
+	check("step one cannot start", Route.outcome(sheet, sample.list) == nil)
+	extra.step = 2
+	extra.pending = "pending"
+	check("a pending start cannot submit twice", Route.outcome(sheet, sample.list) == nil)
+	extra.pending = nil
+	extra.form.cwd = ""
 	check("a start needs a directory", Route.outcome(sheet, sample.list) == nil)
+end
+
+do
+	local sheet = NewAgent.create(make(), "/work/ledger-app")
+	local ctx = make({ sheet = sheet })
+	local extra = Route.extra(sheet)
+	check("step one Return selects the cursor", act_of(route(ctx, { name = "enter" })) == "new-next")
+	check("step one arrows move the cursor", route(ctx, { name = "down" }).n == 1 and route(ctx, { name = "up" }).n == -1)
+	check("step one j types instead of moving", act_of(route(ctx, { name = "j", text = "j" })) == "field-key")
+	check("step one Tab is swallowed", act_of(route(ctx, { name = "tab" })) == "none")
+	extra.filter.text = "ledger"
+	check("escape clears a nonempty filter", act_of(route(ctx, { name = "escape" })) == "new-filter-clear")
+	extra.filter.text = ""
+	check("escape closes an empty filter", act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
+	check("step-one dock includes next, not start", Route.holds(Route.state(ctx), "sheet:new1") and not Route.holds(Route.state(ctx), "sheet:new2"))
+	NewAgent.select(sheet, ctx, "/work/ledger-app")
+	check("empty message backspace goes back", act_of(route(ctx, { name = "backspace" })) == "new-back")
+	check("empty message dock includes back", Route.holds(Route.state(ctx), "sheet:new2-empty"))
+	extra.form.prompt.text = "hello"
+	check("message backspace edits text", act_of(route(ctx, { name = "backspace" })) == "field-key")
+	check("nonempty message dock omits back", not Route.holds(Route.state(ctx), "sheet:new2-empty"))
+	check("step two escape closes", act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
+	check("send Return starts", act_of(route(ctx, { name = "enter" })) == "sheet-confirm")
+	check("shift Return stays in message", act_of(route(ctx, { name = "enter", shift = true })) == "field-key")
+	ctx.settings.return_key = "newline"
+	check("newline Return stays in message", act_of(route(ctx, { name = "enter" })) == "field-key")
+	check("newline command Return starts", act_of(route(ctx, { name = "enter", meta = true })) == "sheet-confirm")
+	check("newline shift Return stays in message", act_of(route(ctx, { name = "enter", shift = true })) == "field-key")
+	check("paste reaches the message", act_of(route(ctx, { name = "paste", text = "hello" })) == "field-key")
+	check("step-two dock includes start, not next", Route.holds(Route.state(ctx), "sheet:new2") and not Route.holds(Route.state(ctx), "sheet:new1"))
 end
 
 -- The row cursor -------------------------------------------------------------------------------------
@@ -605,6 +587,8 @@ do
 						seen = true
 					end
 					full.field = nil
+					if Route.holds(full, row.when) then seen = true end
+					full.new_step, full.new_empty = 2, true
 					if Route.holds(full, row.when) then seen = true end
 				end
 			end
@@ -755,9 +739,9 @@ end
 
 -- A start in flight is asked once (S6) ------------------------------------------------------------------
 do
-	local sheet = Route.sheet("new")
+	local sheet = NewAgent.create(make(), "/work/ledger-app", true)
 	local extra = Route.extra(sheet)
-	extra.form = { path = { text = "/work/ledger-app", cursor = 0 }, prompt = { text = "review", cursor = 0 } }
+	extra.form.prompt.text = "review"
 	check("a ready form asks for a start", Route.outcome(sheet, sample.list) ~= nil)
 	extra.pending = "5.g.1"
 	check("a start in flight makes no second action", Route.outcome(sheet, sample.list) == nil)

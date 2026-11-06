@@ -254,7 +254,6 @@ Contracts.TIME = {
 	past_s = 600, -- the past sessions are looked at again at least this often (and on each change trigger)
 	past_claim_s = 60, -- a session being resumed stays off its card's last line this long, unless a look sees it run first
 	resume_wait_s = 30, -- a resumed session whose agent is not listed by then gives its line back
-	start_wait_s = 30, -- a new agent the window started but the list does not show by then loses its `starting` line
 	places_s = 5, -- the window looks at its Tern sessions' projects at most this often
 	answer_wait_s = 15, -- an answered dialog's card waits this long for the list to show the next question or step
 	-- A window half that stopped: Tern drops one whose load runs past its
@@ -655,17 +654,6 @@ export type Flight = { id: string, text: string, images: { string }?, mode: Mode
 -- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
 -- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.
 export type Mode = "steer" | "follow_up" | "interrupt"
--- A new agent's line on a project card (the plus): the first message being
--- typed (a draft that is not in `Ui.drafts`: no agent runs yet) and, after a
--- send that started nothing, why (`error`). No agent starts before the send
--- (user, 2026-11-01: "it should only spawn the agent when the user sends the
--- prompt").
-export type Start = { cwd: string, draft: Draft, error: string? }
--- A new agent whose first message was sent from its line (`start`): its
--- record, the message (given back to the line when nothing started), when it
--- was sent (epoch s) and its pane once the window answers. A `starting` line
--- until its agent is listed.
-export type Starting = { id: string, cwd: string, text: string, at: number, pane: number? }
 -- A past session of a project directory (lib/past.luau): an omp session file
 -- that no pane writes, its title as omp's own picker shows it, and when it was
 -- last written (epoch s).
@@ -716,12 +704,6 @@ export type Ui = {
 	-- in its project card. nil: the agents view opened it, so the projects view
 	-- shows no open card (`Contracts.open_pane`).
 	open_in_projects: boolean?,
-	-- The new agents' lines of the project cards (the plus), by project
-	-- directory: each is an input box until its first message is sent.
-	starts: { [string]: Start },
-	-- The new agents whose first message was sent, by record id, until their
-	-- agent is listed. Not saved.
-	starting: { [string]: Starting }?,
 	-- The projects whose cards are folded to their header (a tap on it), by
 	-- project name ("" for the unknown project). Saved.
 	folded: { [string]: boolean }?,
@@ -739,7 +721,6 @@ export type Ui = {
 	repos_all: boolean?,
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
-	editing_new: string?, -- the directory whose new-agent line has the focus
 	editing: number?, -- the pane whose editor has the focus
 	-- The working agent whose send waits for you to pick how omp takes it
 	-- (Mode): its card shows the choices in place of the send button. Not saved.
@@ -1073,7 +1054,7 @@ export type ViewCtx = {
 -- applies one reveal per frame (the roster sends them one per tick). The keys:
 -- main > app (class ar-app) > top (views | tabs | tr) | note | body > lanes > a | b > <lane> > body
 -- > a<pane>; the projects view: main > app > body > projects > c<k> (a
--- column) > p<i> > new | s<n> (a new agent starting) | r<n> (a session being
+-- column) > p<i> > new (the plus's hidden editor) | r<n> (a session being
 -- resumed) | a<pane> | past (the last past session, with its `N older`
 -- button) (a card open in place has the key of its line, `a<pane>`, in the
 -- same parent).
@@ -1094,12 +1075,6 @@ end
 
 function Contracts.path_project_agent(col: number, index: number, pane: number): string
 	return string.format("main.app.body.projects.c%d.p%d.a%d", col, index, pane)
-end
-
--- The new-agent line at the top of a project card's lines: its `editor` and
--- `send` button are children.
-function Contracts.path_new_line(col: number, index: number): string
-	return string.format("main.app.body.projects.c%d.p%d.new", col, index)
 end
 
 -- A project card's last line: its newest past session and the `N older` button.

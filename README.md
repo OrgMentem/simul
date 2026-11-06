@@ -16,8 +16,8 @@ one SketchyBar item.
 Version 0.56 adds **Return key** to settings: **Auto**, **Send**, or **New line**.
 Auto sends on Return in a Mac-sized pane and inserts a line on the phone.
 Shift-Return always inserts a line; Command-Return always sends.
-This applies to replies, dialog answers and notes, and both new-agent prompts.
-Search, directory paths and settings fields keep their existing keys.
+This applies to replies, dialog answers and notes, and the new-agent message.
+Search and settings fields keep their existing keys.
 
 Version 0.55 uses Tern's native empty states and first-load skeleton.
 Empty lanes distinguish filtered results from the needs-you lane's all-clear state.
@@ -143,7 +143,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   empty field; otherwise it opens or keeps the field. Backspace never closes
   it. An active icon marks a query even when its field is closed.
   Projects whose name or folder matches stay whole. Otherwise their matching
-  agent and past-session lines stay, with the plus and new-agent line.
+  agent and past-session lines stay, with the project's plus.
   A project with no match disappears. Both views share the query.
 
   **View 1, agents.** Four lanes. Every agent is in exactly one lane.
@@ -346,8 +346,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   **Pasted images** (0.37.0; user, 2026-11-04: "I'd like to be able to paste
   images into the response and new agent fields, including iOS"). `⌘V` with an
-  image on the clipboard, in the reply field (or a dialog's own answer), a
-  project's first-message field or the new-agent prompt, saves the image to
+  image on the clipboard, in the reply field (or a dialog's own answer) or the
+  new-agent message, saves the image to
   `/tmp/agent-radar/<month><day>-<time>-<n>.png` (`.jpg` for a JPEG) and puts
   a token at the cursor, as Tern's own composer does (0.37.3): an image glyph
   and `#1` in the accent colour, and under the field a tile with the
@@ -397,12 +397,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   The tapped card comes up under its project's header with the line before it
   (the agent above, one tap away; the first line has the header alone, 0.47.2;
   the user: "we need to show the prior agents header too, else the user cant
-  easily move up within a project"), and the new-agent field a plus opens
-  comes to the top under that header: a project card's header sticks to the top of the view
-  while the card scrolls under it, so the project's name stays above its
-  lines (0.47.1; the user: "on project view, tapping an agent scrolls so its at
-  the top, but it would be nice to see its project title above (esp when
-  starting a new agent on that project"). A
+  easily move up within a project"). A project card's header sticks to the
+  top of the view while the card scrolls under it, so the project's name stays
+  above its lines. A
   tap on the open card's header closes it back to its line, as `esc` does; a
   tap on its text, or a second tap on the same card within a moment, jumps to
   the agent (a quick tap on another line opens that one). One card is open at a time
@@ -410,25 +407,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   shows a card opened in the projects view as the open card of its lane, and
   the projects view shows none for a card the agents view opened.
 
-  **The plus.** A transparent editor covers the plus while its line is closed,
-  so the tap itself focuses the field and opens the phone keyboard. The same
-  editor expands into the first-message line. No agent runs yet (0.22.1; the user:
-  "it should only spawn the agent when the user sends the prompt"). The input
-  follows the Return key setting, as the reply field does, and keeps its send button. Sending starts
-  the agent as the inline new-agent form does (see **Sheets**): omp opens in the project's
-  directory, in a new tab, without moving your focus, gets the message at once,
-  and moves into the project's session. The line becomes a `starting` line,
-  with a spinner and the message's first line, until Tern lists the agent;
-  then the agent has its own line. If the start fails, one error toast (`Agent
-  Radar could not start an agent`, with the cause) and the message is back in
-  the input, marked `not started`; when omp refuses the message, its tab is
-  closed again, so no agent runs without it. A started agent that Tern does not
-  list within 30 s loses its line, and the dock says `the new agent is not in
-  the list`. `esc` on an empty input drops the line; with text it only leaves
-  the input, and the text stays. While its line shows, tap the input to resume;
-  the plus returns when the line closes or the card folds. While an agent is
-  starting, the plus opens another input. `n` uses the cursor's project in
-  the projects view; otherwise it opens the common inline form.
+  **The plus.** The project card's plus opens step 2 of the common new-agent
+  form, with that project selected. A transparent editor covers the plus, so
+  the tap opens the phone keyboard. The hidden editor stays under the dimmed
+  roster while the form receives the keys. `n` in projects opens the same
+  step for the cursor's project and focuses the form's message field.
+  No agent runs until you send the message. The form shows `starting…` while
+  the request runs; a failure keeps the project and message and shows why.
+  The project card has no separate input or pending-start line.
 
   **Past sessions** (0.22.0; the user: "the last line of each card show the last
   closed session (via omp session history?) and a button (same line) to open
@@ -496,8 +482,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   no agent says nothing more. The deadline, the pill and the plus stay. `j` and
   `k` skip a folded card's lines: a cursor on one goes to the next line below
   the card, and an agent's card open in it closes. The plus on a folded card
-  unfolds it, so its new line shows. The roster remembers the folded
-  cards by project name, also after a reload.
+  opens the common composer without unfolding the card. The roster remembers
+  the folded cards by project name, also after a reload.
 
   ### Layer chips
 
@@ -539,7 +525,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     first, each line has the name, git facts, last commit age and a plus.
     Repos with a commit in the last 30 days show; `N more` reveals the rest,
     and `fewer` hides them again. A search filter hides the repos card.
-    The plus opens the same first-message line as a project card's plus.
+    The plus opens step 2 of the common form, with that folder selected.
     Sending starts omp in that folder, and the repo becomes a project card.
     A tap anywhere else on a repo's line opens it in Tern's git block.
     This takes the place of raycast-tabmux's project launcher.
@@ -938,26 +924,29 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Codex) still gets Ctrl-C. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
-  - *new agent* (`n` in the agents view; the project plus adds its own line):
-    the **start an agent…** field below both views expands into an inline
-    form that temporarily replaces the list. Its prompt keeps the same node
-    path, so the tap opens the keyboard. Pick a project or type a directory.
-    Each project is a small card, like a folded card of the projects view
-    (0.44.0): its mark in the project's colour, its name, its agents and how
-    many need you, and its directory; three to a row, two at 640 px and less,
-    where the agent count takes the directory's line. The chosen card has the
-    accent edge. The prompt is one line that grows with the text, with its ×
-    (cancel) inside its left border and the start, a round accent arrow,
-    inside its right border, as on a card's reply; there is no button row.
-    The arrow is dim until the form has a directory and a prompt, and while
-    the agent starts the form says `starting…` under the prompt.
-    The form slides up as it opens (220 ms) and back down as it closes
-    (200 ms, `C.TIME.leave_ms`), whether by Esc, its ×, its grab bar or a
-    started agent (0.45.0); the keys are back on the roster at once, and a
-    system setting for reduced motion turns both slides off. The grab bar
-    over the form, as on an iOS sheet, closes it on a tap: Tern gives a
-    block no swipe event, so a downward swipe cannot close it yet (asked of
-    Stencil, item 15 of `../tern-bug-notes.md`).
+  - *new agent* (0.61.0): the **start an agent…** field and `n` in agents
+    open **1 where**. The project rail lists recent activity first, with each
+    project's mark, agent lamps, needs-you count and age. The selected
+    project's context shows up to five agents and three past sessions.
+    Open an agent instead, or resume a past session, to close the form.
+    Type to filter project names or paths; `↑↓` chooses and `⏎` continues.
+    A filter starting with `/` or `~` that matches no project offers
+    **start in &lt;path&gt;**, so a new folder needs no separate directory field.
+    `esc` clears a nonempty filter, then closes.
+    **2 what** puts the message composer below the dimmed, inactive roster.
+    Its back chip returns to step 1 on the selected project; `⌫` does the
+    same when the message is empty. The project plus, repo plus, `n` in
+    projects and a card's **new agent in this project** skip step 1.
+    The message follows the Return key setting and supports pasted images.
+    The round arrow starts only when the project and message are ready.
+    `Tab` does nothing in either step. `esc` or × closes step 2.
+    The editor keeps `main.app.new.body.prompt.editor` in all three states:
+    launcher, filter and message. Rail rows and the back chip carry invisible
+    fields so a tap keeps the phone keyboard open. Closing returns focus to
+    the roster, so the next tap can open it again.
+    The form keeps its slide-out (`C.TIME.leave_ms`), including after a start.
+    While pending it says `starting…`; failure keeps the project and message
+    and says `could not start: <why>`.
     The start keeps the roster in view
     (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
     tab of the session you are in, without moving your focus, and gets the
@@ -1198,7 +1187,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⇥` | your own answer (a dialog that takes one) |
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
 | editor | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | send (to a working agent: then pick how omp takes it) |
-| editor | `⌃1–4` | send a quick reply; the draft stays (not in a new agent's input, nor in an answer of your own, nor to a working agent) |
+| editor | `⌃1–4` | send a quick reply; the draft stays (not in a dialog answer, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
 | editor | `esc` | leave the editor; the draft stays |
@@ -1216,9 +1205,13 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on confirm) |
 | confirm sheets | `⏎` | do the chosen button |
 | confirm sheets | `esc` | cancel |
-| new agent sheet | `⇥` | next field |
-| new agent sheet, prompt | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | start the agent |
-| new agent sheet | `esc` | cancel |
+| new agent, where | `↑` `↓` | choose |
+| new agent, where | `⏎` | next |
+| new agent, where | `esc` | clear the filter, then cancel |
+| new agent, what | `⏎` when Return sends; `⌘⏎` otherwise | start the agent |
+| new agent, what | `⇧⏎` when Return sends; `⏎` otherwise | new line |
+| new agent, what, empty message | `⌫` | back |
+| new agent, what | `esc` | cancel |
 | session explorer | `j` `k` | session (also ↑ ↓) |
 | session explorer | `⏎` | resume it |
 | session explorer | `esc` | close |
@@ -1525,6 +1518,39 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.61.0
+
+- **One new-agent form, two steps** (user, 2026-11-06: `flow`, "build it").
+  **Where** shows projects by recent activity beside their agents and past
+  sessions. Type a filter or a full folder path, choose a row, then write the
+  message in **what**, below the dimmed roster.
+- A project or repo plus opens **what** directly. The old in-card input and
+  pending-start line are gone; past sessions keep their `resuming` line.
+- The launcher, filter and message share one editor path. Invisible fields
+  over the rail rows, back chip and project plus preserve the phone keyboard.
+- The dock follows the step. Tab does nothing; Backspace on an empty message
+  returns to the selected project. Return follows the existing setting.
+
+Checked in the fixture-only `na-flow` sandbox: launcher → filter → message →
+start raised the agent count from 20 to 21 and showed `agent started`.
+Project `n` opened the message directly; empty Backspace returned to the
+same project. Escape cleared a filter, then closed. `~/new-place` offered a
+custom row and started an agent. Context rows opened a card or resumed a
+past session; the project card kept its `resuming` line.
+
+The phone client reported `softkeys.typing: true` after launcher, project-row,
+back-chip and project-plus taps. Text from the plus arrived in the message.
+Close reported `false`; another launcher tap reopened it. Screenshots cover
+390 × 844, 390 × 464, and both steps in light and dark at 1280 × 860,
+760 × 900 and 874 × 402. The fields, rounded corners and step-specific dock
+hints fit those sizes. This checks the simulated phone client, not a physical
+iPhone. The sandbox is stopped.
+
+`bash tests/run.sh` and `bash tests/styles.test.sh` pass; styles total 200582
+bytes. The new pure module has 32 checks. The analyzer still reports existing
+repository errors, including Tern globals and nullable test nodes; comparison
+against the unchanged branch base finds no added production diagnostics.
 
 ## Changes in 0.60.4
 
@@ -2992,8 +3018,8 @@ with `AGENT_RADAR_FIXTURE=1` to read the real repos instead.
 The palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed` and
 `fixture-send-unreadable` choose what the stubbed `ask` does, so each receipt
-state can be seen; `changed` also refuses the first message of a new agent
-(the plus's line or the new agent sheet), so its failure can be seen.
+state can be seen; `changed` also refuses the new-agent message,
+so the form's failure state can be seen.
 `fixture-stall` makes the next poll run past the hook budget. `fixture-slow`
 makes each of the fixture poll's two parts 25 ms slower, as in App Nap:
 together they pass the 50 ms budget, each alone does not; run it again to end
@@ -3022,8 +3048,7 @@ appear until that script runs.
 | Phone, agents search | ![Phone search](docs/phone-search.png) |
 | Phone, projects search | ![Phone projects search](docs/phone-projects-search.png) |
 | Projects, a line opened in place | ![Projects, open](docs/projects-open.png) |
-| Projects, a new agent's line (the plus) | ![Projects, new agent](docs/projects-new-agent.png) |
-| Projects, a new agent starting (its first message sent) | ![Projects, starting](docs/projects-starting.png) |
+| Projects, plus opens what, 1280 × 860 | ![Projects, new agent](docs/projects-new-agent.png) |
 | Projects, the older sessions of a card shown (its last line's `older` button) | ![Projects, older sessions](docs/projects-older.png) |
 | Projects, a card folded to its header (a click on it) | ![Projects, a folded card](docs/projects-folded.png) |
 | Projects, a past session being resumed | ![Projects, resuming](docs/projects-resuming.png) |
@@ -3073,7 +3098,8 @@ appear until that script runs.
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
-| New agent form: project cards, a card chosen, the start inside the prompt | ![New agent](docs/new-agent-sheet.png) |
+| New agent, where, 1280 × 860 | ![New agent, where](docs/new-agent-sheet.png) |
+| New agent, what, 1280 × 860 | ![New agent, what](docs/new-agent-message.png) |
 | Agents, 1200 × 860 (four lanes, idle above fleet) | ![Agents, 1200](docs/agents-1200.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
 | Agents, 1000 × 800, only needs you and working (`pair`: a column each) | ![Pair, 1000](docs/pair-1000.png) |
@@ -3082,7 +3108,9 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
-| Phone, the new agent form (two project cards to a row) | ![Phone, new agent](docs/phone-new-agent.png) |
+| Phone, new agent, where, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
+| Phone, new agent, what, 390 × 844 | ![Phone, what](docs/phone-new-agent-message.png) |
+| Phone with keyboard, what, 390 × 464 | ![Phone keyboard, what](docs/phone-new-agent-keyboard.png) |
 | Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](docs/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
 | Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |
@@ -3097,7 +3125,7 @@ appear until that script runs.
 | Phone, projects, layer chips | ![Phone, projects, layer chips](docs/phone-projects-layers.png) |
 | Phone, projects, a card folded to its header (a tap on it) | ![Phone, projects, a folded card](docs/phone-projects-folded.png) |
 | Phone, projects, a line opened in place | ![Phone, projects, open](docs/phone-projects-open.png) |
-| Phone, projects, a new agent's line (the plus) | ![Phone, projects, new agent](docs/phone-projects-new.png) |
+| Phone, project plus opens what, 390 × 844 | ![Phone, project new agent](docs/phone-projects-new.png) |
 | Phone on its side, projects, a line opened in place | ![Phone on its side, projects](docs/phone-side-projects.png) |
 | Phone, settings | ![Phone, settings](docs/phone-settings.png) |
 | Phone on its side, settings | ![Phone on its side, settings](docs/phone-side-settings.png) |
@@ -3374,8 +3402,8 @@ kept no closed window that day) and the iPhone.
 the sandbox's clipboard (`ctl clipboard flavor public.png`) put
 `@/tmp/agent-radar/…png` in an idle card's reply field, the file held the
 PNG, and a 64 px thumbnail with its × showed under the field; the same
-worked in the new-agent prompt (1280 × 860) and a project's first-message
-line. A copied file (`ctl clipboard file`) became a mention of its own path,
+worked in the new-agent prompt (1280 × 860) and the former project input
+(replaced by the common composer in 0.61.0). A copied file (`ctl clipboard file`) became a mention of its own path,
 a text paste stayed text, a paste with no image said `the clipboard holds no
 image`, and the × took only its own mention out and kept the field active.
 At 390 × 844 a tap on the reply field put the card's header at the lane's
@@ -3473,8 +3501,8 @@ and a rumen line below it follow the layout the user picked from four
 prototypes. The default branch and empty rumen line stay out, P0 comes
 first, changes warn when no agent works in the project, and narrow headers
 cut the branch with an ellipsis first. The repos card shows recent repos
-without a card, with older repos behind `N more`; its plus opens the
-first-message line. The reader never fetches and shows no behind count.
+without a card, with older repos behind `N more`. The plus now opens the
+common composer (0.61.0). The reader never fetches and shows no behind count.
 On the user's Mac, reading 22 repos plus rumen took about 5.5 s; git for two
 folders took 0.13 s. Not proven: touch and text entry on a real iPhone.
 
@@ -3575,7 +3603,7 @@ iPhone.
 `AGENT_RADAR_FIXTURE=1`, `AGENT_RADAR_LAYERS=real`, 2026-11-04): at 390 × 844
 an open needs-you card's corner held only its check, and `ctl touch` taps on a
 repo line's name and on its git facts opened no tab, while a tap on its plus
-opened the first-message line. At 1280 × 860 the same touch on a repo line
+opened the former project input (replaced in 0.61.0). At 1280 × 860 the same touch on a repo line
 opened its git block as a tab, and an open working card showed the branch
 icon, stop and ×.
 

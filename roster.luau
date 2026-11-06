@@ -29,6 +29,8 @@ local Btw = require("./lib/btw")
 local Lanes = require("./lib/v_lanes")
 local Layers = require("./lib/layers")
 local Model = require("./lib/model")
+local New = require("./lib/new_agent")
+local NewView = require("./lib/v_new")
 local Past = require("./lib/past")
 local Projects = require("./lib/v_projects")
 local Reply = require("./lib/reply")
@@ -436,9 +438,9 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 	roster.frame_timer = tern.timer(FRAME_MS, flush)
 end
 
--- Closes the new-agent form (cancel, ×, its grab bar, or a started agent):
--- the keys go back to the roster at once, while the form is drawn sliding
--- down for C.TIME.leave_ms (`ui.leaving`, Sheets.new_form `is-leaving`) and
+-- Closes the new-agent form (cancel, ×, or a started agent):
+-- the keys go back to the roster at once, while the form slides
+-- down for C.TIME.leave_ms (`ui.leaving`, NewView.form `is-leaving`) and
 -- then gives way to the launcher.
 local function leave_new(roster: Roster)
 	local ui = roster.ui
@@ -467,7 +469,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		settings = roster.settings,
 		now = now,
 		detail = nil,
-		past = if filtered ~= nil then filtered.past else Past.view(now),
+		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else Past.view(now),
 		summaries = Past.summaries(),
 		layers = Layers.view(),
 	}
@@ -514,17 +516,13 @@ local function logo_ids(roster: Roster, cx: BlockCx): { [string]: string }
 	return out
 end
 
--- Blob ids for the images the text fields mention (lib/images.luau): the
--- drafts, the projects' first messages and the new-agent prompt. Each file is
--- read once.
+-- Blob ids for the images the reply drafts and new-agent prompt mention.
+-- Each file is read once.
 local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string?, fresh: boolean? } }?
 	local ui = roster.ui
 	local bufs: { any } = {}
 	for _, draft in ui.drafts do
 		table.insert(bufs, draft.buf)
-	end
-	for _, start in ui.starts do
-		table.insert(bufs, start.draft.buf)
 	end
 	local sheet = ui.sheet
 	if sheet ~= nil and sheet.kind == "new" then
@@ -612,8 +610,8 @@ local function leave_editor(roster: Roster, keep_search: boolean?)
 		Search.close(roster.ui, false)
 		blur_search(roster)
 	end
-	if roster.ui.editing ~= nil or roster.ui.editing_new ~= nil then
-		roster.ui.editing, roster.ui.editing_new = nil, nil
+	if roster.ui.editing ~= nil then
+		roster.ui.editing = nil
 		-- Tern keeps its own focus on the editor node, so the next click would
 		-- send no focus event; moving its focus to the root frees it.
 		queue_frame(roster, nil, "main.app")
@@ -634,30 +632,6 @@ local function card_path(roster: Roster, agent: C.Agent): string
 	return C.path_card(agent.lane, agent.pane)
 end
 
--- The project card (its index among the cards) of a project directory.
-local function project_index(roster: Roster, cwd: string): number?
-	if roster.list == nil then
-		return nil
-	end
-	for i, project in Model.projects(roster.list, os.time()) do
-		if project.cwd == cwd then
-			return i
-		end
-	end
-	return nil
-end
-
--- Keeps the first-message input of a new agent's line in view, then its send
--- button, as the reply field is (the phone's keyboard, text growing a line).
-local function reveal_new(roster: Roster, cwd: string)
-	local index = project_index(roster, cwd)
-	local ctx = ctx_of(roster)
-	local path = if index ~= nil then Projects.new_line_path(ctx, index) else Projects.repo_line_path(ctx, cwd)
-	if path == nil then
-		return
-	end
-	queue_frame(roster, { path .. ".editor", path .. ".send" }, nil, "nearest")
-end
 
 -- Keeps a reply in view: the field, then its send button (drawn while the
 -- draft has text; a missing node is no reveal), each "nearest", in that order.
@@ -684,9 +658,6 @@ end
 -- Tern's focus moves to the root), so no key goes into a draft nobody can see.
 local function check_editing(roster: Roster)
 	local ui = roster.ui
-	if ui.editing_new ~= nil and (ui.starts[ui.editing_new] == nil or ui.view ~= "projects") then
-		leave_editor(roster)
-	end
 	local pane = ui.editing
 	if pane == nil then
 		return
@@ -934,58 +905,6 @@ local function close_search(roster: Roster, clear: boolean)
 	place_open(roster)
 end
 
--- A new agent's line (the plus) with `text` in its input, the cursor at its
--- end. No agent runs until the text is sent.
-local function new_start(cwd: string, text: string): C.Start
-	return {
-		cwd = cwd,
-		draft = {
-			pane = 0,
-			identity = { pane = 0, cwd = cwd, state = "idle", since = 0 },
-			buf = { text = text, cursor = utf8.len(text) or #text },
-			state = "draft",
-			at = os.time(),
-		},
-	}
-end
-
--- A sent first message that started nothing goes back into its project's
--- line, with why, unless that line holds new text already (the window's toast
--- then says it alone).
-local function give_back(roster: Roster, starting: C.Starting, why: string)
-	local ui = roster.ui
-	local line = ui.starts[starting.cwd]
-	if line == nil or blank(line.draft.buf.text) then
-		local back = new_start(starting.cwd, starting.text)
-		back.error = why
-		ui.starts[starting.cwd] = back
-	end
-end
-
--- A new agent's `starting` line gives way to the agent's own line once the
--- list holds its pane. One the window started but the list does not show
--- within TIME.start_wait_s goes, and a notice says so (its message went with
--- the start, so nothing comes back). Returns whether anything changed.
-local function advance_starting(roster: Roster, now: number): boolean
-	local starting = roster.ui.starting
-	if starting == nil then
-		return false
-	end
-	local changed = false
-	for id, entry in table.clone(starting) do
-		local agent = if entry.pane ~= nil then find_agent(roster.list, entry.pane) else nil
-		local step = Route.start_step(entry, agent, now)
-		if step == "drop" then
-			starting[id] = nil
-			changed = true
-		elseif step == "expire" then
-			starting[id] = nil
-			notice(roster, "the new agent is not in the list")
-			changed = true
-		end
-	end
-	return changed
-end
 
 -- The project directories of a list's cards: the past sessions the host looks
 -- at for this roster.
@@ -1185,7 +1104,6 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	repair_projects(roster)
 	check_editing(roster)
-	advance_starting(roster, now)
 	advance_resumes(roster, now)
 	Past.want(roster.pane, project_dirs(list, now))
 	want_layers(roster)
@@ -1462,34 +1380,19 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			end
 		elseif record.act == "start" then
-			-- A new agent. From a project card's line (`ui.starting`): its pane,
-			-- or the message back in its line when nothing started. From the
-			-- new-agent sheet: `done` closes it and the dock says so; otherwise
-			-- both fields stay and the sheet shows why. A failure has the
-			-- window's toast; a refusal (an expired record) only the notice here.
-			local starting = ui.starting
-			local entry = if starting ~= nil then starting[id] else nil
-			if starting ~= nil and entry ~= nil then
-				if status == "done" and tonumber(detail) ~= nil then
-					entry.pane = tonumber(detail)
-					advance_starting(roster, os.time())
-				else
-					starting[id] = nil
-					give_back(roster, entry, detail or status)
-				end
-			else
-				local sheet = ui.sheet
-				local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
-				if extra ~= nil and extra.pending == id then
-					if status == "done" then
-						leave_new(roster)
-					else
-						extra.pending, extra.error = nil, detail or status
-					end
-				end
+			-- A completed start closes the form; a failure keeps its project
+			-- and message, with the reason beside the composer.
+			local sheet = ui.sheet
+			local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+			if extra ~= nil and extra.pending == id then
 				if status == "done" then
-					notice(roster, "agent started")
+					leave_new(roster)
+				else
+					extra.pending, extra.error = nil, detail or status
 				end
+			end
+			if status == "done" then
+				notice(roster, "agent started")
 			end
 			if status == "refused" then
 				notice(roster, "not started: " .. (detail or status))
@@ -1771,15 +1674,9 @@ local function look(roster: Roster): boolean
 	if sync_settings(roster, now) then
 		due = true
 	end
-	-- The host's look at the past sessions, or a claim, changed the cards' last
-	-- lines; a session being resumed, or a new agent starting, may have run out
-	-- of time.
+	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes
 	if resumes ~= nil and next(resumes) ~= nil and advance_resumes(roster, now) then
-		due = true
-	end
-	local starting = roster.ui.starting
-	if starting ~= nil and next(starting) ~= nil and advance_starting(roster, now) then
 		due = true
 	end
 	-- An answered dialog whose list did not move may have waited long enough.
@@ -2402,10 +2299,14 @@ local function open_background(roster: Roster, kind: C.SheetKind, pane: number?)
 	roster.ui.sheet = sheet
 end
 
--- The directory of the project the selection belongs to (the projects view's
--- `n` and `o`): the card of the cursor's agent or past session.
+-- The directory of the selected agent or the projects view's past session.
 local function selection_cwd(roster: Roster): string?
-	return Route.cursor_cwd(ctx_of(roster))
+	local ctx = ctx_of(roster)
+	if roster.ui.view == "projects" then
+		return Route.cursor_cwd(ctx)
+	end
+	local agent = Route.selected(ctx)
+	return if agent ~= nil and agent.cwd ~= "" then agent.cwd else nil
 end
 
 -- Past sessions --------------------------------------------------------------------------------------
@@ -2532,18 +2433,23 @@ local function open_explorer(roster: Roster, value: string?)
 	queue_frame(roster, { require("./lib/v_sessions").row_path(roster.ui.sheet.sel) }, nil)
 end
 
-local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
+local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, keep_focus: boolean?)
 	local ui = roster.ui
 	leave_editor(roster)
 	if kind == "new" then
-		local cwd = value
-		if (cwd == nil or cwd == "") and ui.view == "projects" then
-			cwd = selection_cwd(roster)
-		end
-		local sheet = Sheets.new_sheet(roster.list, cwd)
+		local direct = value ~= nil and value ~= ""
+		local ctx = ctx_of(roster)
+		ctx.past = Past.view(ctx.now)
+		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct)
 		ui.sheet = sheet
 		ui.leaving = nil
-		queue_frame(roster, nil, Sheets.field_path(sheet))
+		if keep_focus then
+			-- The plus's hidden field remains drawn under the composer. Its
+			-- tap owns the phone keyboard; do not move focus away from it.
+			roster.frame.focus = nil
+		else
+			queue_frame(roster, nil, Sheets.field_path(sheet))
+		end
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
 		-- list changes while the sheet is open. A card's older omp pill names
@@ -2735,23 +2641,21 @@ local function reset_setting(roster: Roster, row: number?)
 	end
 end
 
--- The directory row `n` of the new-agent sheet fills the path; the prompt is next.
-local function pick_dir(roster: Roster, n: number)
+-- The project rail and back chip both return focus to the stable form field.
+local function new_step(roster: Roster, cwd: string?)
 	local sheet = roster.ui.sheet
-	if sheet == nil or sheet.kind ~= "new" then
-		return
+	if sheet == nil or sheet.kind ~= "new" then return end
+	local ctx = ctx_of(roster)
+	if cwd ~= nil then
+		New.select(sheet, ctx, cwd)
+	else
+		New.back(sheet, ctx)
+		queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
 	end
-	local dir = Sheets.dirs(roster.list)[n]
-	local form = Route.extra(sheet).form
-	if dir == nil or form == nil then
-		return
-	end
-	TextEdit.set(form.path, dir.cwd)
-	sheet.sel = n
 	focus_field(roster, sheet, "prompt")
 end
 
--- ⏎ on a settings row or a project row.
+-- ⏎ on a settings row or a past session.
 local function sheet_change(roster: Roster)
 	local sheet = roster.ui.sheet
 	if sheet == nil then
@@ -2779,8 +2683,6 @@ local function sheet_change(roster: Roster)
 				begin_logo(roster, name)
 			end
 		end
-	elseif sheet.kind == "new" then
-		pick_dir(roster, sheet.sel)
 	elseif sheet.kind == "sessions" then
 		-- ⏎ or `resume` in the session explorer resumes the selected session
 		-- (as a tap on its line does) and closes the sheet.
@@ -2792,33 +2694,15 @@ local function sheet_change(roster: Roster)
 	end
 end
 
--- ⇥ in the new-agent sheet: project rows, directory, prompt, round again. In
--- the settings sheet, while a quick reply is edited: its other field.
-local function sheet_field(roster: Roster, step: number)
+-- ⇥ while a quick reply is edited selects its other field.
+local function sheet_field(roster: Roster)
 	local sheet = roster.ui.sheet
-	if sheet == nil then
-		return
+	if sheet == nil or sheet.kind ~= "settings" then return end
+	local extra = Route.extra(sheet)
+	if extra.field == "quick" then
+		extra.part = if extra.part == "prompt" then "label" else "prompt"
+		focus_field(roster, sheet, "quick")
 	end
-	if sheet.kind == "settings" then
-		local extra = Route.extra(sheet)
-		if extra.field == "quick" then
-			extra.part = if extra.part == "prompt" then "label" else "prompt"
-			focus_field(roster, sheet, "quick")
-		end
-		return
-	elseif sheet.kind ~= "new" then
-		return
-	end
-	local fields: { string } = {}
-	if #Sheets.dirs(roster.list) > 0 then
-		table.insert(fields, "rows")
-	end
-	table.insert(fields, "path")
-	table.insert(fields, "prompt")
-	local current = Route.extra(sheet).field or "rows"
-	local at = table.find(fields, current) or 1
-	local next_field = fields[(at - 1 + step) % #fields + 1]
-	focus_field(roster, sheet, if next_field == "rows" then nil else next_field)
 end
 
 -- A key for the sheet's active text field.
@@ -2853,18 +2737,19 @@ local function field_key(roster: Roster, key: any)
 		elseif result == "cut" then
 			copy_text(roster, payload)
 		end
-	elseif extra.field == "path" or extra.field == "prompt" then
-		local form = extra.form
-		if form == nil then
-			return
+	elseif sheet.kind == "new" and extra.form ~= nil then
+		local filtering = extra.step == 1
+		local buf = if filtering then extra.filter else extra.form.prompt
+		if buf == nil then return end
+		local result, payload = (TextEdit.key :: any)(buf, key, not filtering)
+		if result == "cut" then copy_text(roster, payload) end
+		if filtering and (result == "changed" or result == "cut") then
+			sheet.sel = 1
+			queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
 		end
-		local buf = if extra.field == "path" then form.path else form.prompt
-		-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
-		local result, payload = (TextEdit.key :: any)(buf, key, extra.field == "prompt")
-		if result == "submit" then
-			focus_field(roster, sheet, "prompt")
-		elseif result == "cut" then
-			copy_text(roster, payload)
+		local path = Sheets.field_path(sheet)
+		if path ~= nil then
+			queue_frame(roster, { path, "main.app.new.body.foot.send" }, nil, "nearest")
 		end
 	end
 end
@@ -3226,68 +3111,6 @@ local function answer_back(roster: Roster, value: string?)
 	send_answer(roster, agent, dialog, live, { back = true }, nil)
 end
 
--- The plus of a project card: a line with an input box, focused, for a new
--- agent's first message. No agent starts until it is sent (user, 2026-11-01:
--- "it should only spawn the agent when the user sends the prompt"). One line
--- per project: a second plus focuses the first. The roster keeps the view; a
--- folded card unfolds, so its new line shows.
-local function start_here(roster: Roster, cwd: string?)
-	local ui = roster.ui
-	if cwd == nil or cwd == "" then
-		return
-	end
-	local index = project_index(roster, cwd)
-	if index == nil then
-		local path = Projects.repo_line_path(ctx_of(roster), cwd)
-		if path == nil then
-			return
-		end
-		if ui.starts[cwd] == nil then
-			ui.starts[cwd] = new_start(cwd, "")
-		end
-		ui.editing, ui.editing_new = nil, cwd
-		queue_frame(roster, { path .. ".editor" }, path .. ".editor", "start")
-		return
-	end
-	local project = Model.projects(roster.list :: C.List, os.time())[index]
-	if project ~= nil and ui.folded ~= nil then
-		ui.folded[project.name] = nil
-	end
-	if ui.starts[cwd] == nil then
-		ui.starts[cwd] = new_start(cwd, "")
-	end
-	local path = Projects.new_line_path(ctx_of(roster), index)
-	if path == nil then
-		return
-	end
-	ui.editing, ui.editing_new = nil, cwd
-	queue_frame(roster, { path .. ".editor" }, path .. ".editor", "start")
-end
-
--- Sends the typed first message (⌘⏎, the send button): one `start` record,
--- whose window opens omp in the project's directory with that message, without
--- moving the focus. The input line becomes a `starting` line until the agent
--- is listed; when nothing starts, the message comes back into the input. Busy
--- or not updating: the input keeps its text, and make_action says why.
-local function send_new(roster: Roster, cwd: string)
-	local ui = roster.ui
-	local start = ui.starts[cwd]
-	if start == nil or blank(start.draft.buf.text) then
-		return
-	end
-	local text = Images.expand(start.draft.buf.text, start.draft.buf.images)
-	local record = make_action(roster, "start", nil, nil, { cwd = cwd, prompt = text })
-	if record == nil then
-		return
-	end
-	local starting = ui.starting or {}
-	ui.starting = starting
-	starting[record.id] = { id = record.id, cwd = cwd, text = text, at = os.time(), pane = nil }
-	ui.starts[cwd] = nil
-	if ui.editing_new == cwd then
-		leave_editor(roster)
-	end
-end
 
 local function do_reply(roster: Roster, pane: number)
 	local agent = find_agent(roster.list, pane)
@@ -3329,27 +3152,6 @@ end
 
 local function edit_key(roster: Roster, key: any)
 	local ui = roster.ui
-	local cwd = ui.editing_new
-	if cwd ~= nil then
-		-- The first message of a new agent's line: the reply field's keys, and no
-		-- quick replies (no agent runs yet).
-		local start = ui.starts[cwd]
-		if start == nil then
-			leave_editor(roster)
-			return
-		end
-		local result, payload = Reply.key(start.draft, key, roster.settings.return_key, ui.return_touch)
-		if result == "send" then
-			send_new(roster, cwd)
-		elseif result == "leave" then
-			leave_editor(roster)
-		elseif result == "cut" then
-			copy_text(roster, payload)
-		elseif result == nil then
-			reveal_new(roster, cwd)
-		end
-		return
-	end
 	local agent = find_agent(roster.list, ui.editing)
 	if agent == nil then
 		leave_editor(roster)
@@ -3377,25 +3179,17 @@ local function edit_key(roster: Roster, key: any)
 	end
 end
 
--- The text field a pasted image goes into, while one takes text: the
--- new-agent form's prompt, a project's first-message field, or the reply (or
--- a dialog's own answer) being typed. The draft, when the field has one.
+-- The new-agent message or the reply (or dialog answer) being typed.
+-- The draft, when the field has one.
 local function paste_target(roster: Roster): (any?, C.Draft?)
 	local ui = roster.ui
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local extra = Route.extra(sheet)
-		if sheet.kind == "new" and extra.field == "prompt" and extra.form ~= nil then
+		if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil then
 			return extra.form.prompt, nil
 		end
 		return nil, nil
-	end
-	if ui.editing_new ~= nil then
-		local start = ui.starts[ui.editing_new]
-		if start == nil then
-			return nil, nil
-		end
-		return start.draft.buf, start.draft
 	end
 	local agent = find_agent(roster.list, ui.editing)
 	if agent == nil then
@@ -3463,9 +3257,8 @@ local function paste_image(roster: Roster, key: any): boolean
 	return true
 end
 
--- The × on a field's image: its token (`t<n>`) or mention (`m<n>`) leaves the
--- text. `value` is "<field>|<t|m><n>" (lib/images.luau `strip`): the field is `r<pane>` (a reply),
--- `s<cwd>` (a project's first message) or `f` (the new-agent prompt).
+-- The × on an image removes its token or mention. The field is `r<pane>`
+-- (a reply) or `f` (the new-agent prompt).
 local function unattach(roster: Roster, value: string?)
 	local field, n_text = string.match(value or "", "^(.*)|([tm]%d+)$")
 	if field == nil then
@@ -3478,9 +3271,6 @@ local function unattach(roster: Roster, value: string?)
 		local sheet = ui.sheet
 		local form = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet).form else nil
 		buf = if form ~= nil then form.prompt else nil
-	elseif kind == "s" then
-		local start = ui.starts[rest]
-		draft = if start ~= nil then start.draft else nil
 	elseif kind == "r" then
 		draft = ui.drafts[rest]
 	end
@@ -3588,7 +3378,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
 		close_search(roster, false)
 	end
-	if (ui.editing ~= nil or ui.editing_new ~= nil) and not KEEPS_EDITOR[act] then
+	if ui.editing ~= nil and not KEEPS_EDITOR[act] then
 		leave_editor(roster)
 	end
 	if act == "none" then
@@ -3701,7 +3491,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
 			end
 			-- The cursor row stays in sight inside the sheet's own scroller.
-			local path = if ui.sheet.kind == "new" then "main.app.new.body.row-" .. ui.sheet.sel elseif ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else C.path_sheet_row(ui.sheet.sel, ui.sheet.kind)
+			local path = if ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else C.path_sheet_row(ui.sheet.sel, ui.sheet.kind)
 			queue_frame(roster, { path }, nil)
 		end
 	elseif act == "sheet-toggle" then
@@ -3709,18 +3499,45 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			Route.toggle(ui.sheet)
 		end
 	elseif act == "sheet-field" then
-		sheet_field(roster, n or 1)
+		sheet_field(roster)
 	elseif act == "field-key" then
 		field_key(roster, key)
 		if ui.sheet ~= nil and ui.sheet.kind == "settings" then
 			local path = Sheets.field_path(ui.sheet)
 			if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
 		end
-	elseif act == "pick" then
-		local at = tonumber(value)
-		if at ~= nil then
-			pick_dir(roster, at)
+	elseif act == "new-next" or act == "new-pick" then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" then
+			local extra = Route.extra(sheet)
+			local rows = New.rows(ctx_of(roster), if extra.filter ~= nil then extra.filter.text else "")
+			local row = rows[New.clamp(sheet.sel, #rows)]
+			local cwd = value or (if row ~= nil then row.cwd else nil)
+			if cwd ~= nil then new_step(roster, cwd) end
 		end
+	elseif act == "new-back" then
+		new_step(roster, nil)
+	elseif act == "new-move" or act == "new-filter-clear" then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" then
+			local extra = Route.extra(sheet)
+			if act == "new-filter-clear" then
+				TextEdit.set(extra.filter, "")
+				sheet.sel = 1
+			else
+				sheet.sel = New.clamp(sheet.sel + (n or 1), #New.rows(ctx_of(roster), extra.filter.text))
+			end
+			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
+		end
+	elseif act == "new-card" then
+		local pane = tonumber(value)
+		if pane ~= nil then
+			close_sheet(roster)
+			select_pane(roster, pane, "start", true)
+		end
+	elseif act == "new-resume" then
+		close_sheet(roster)
+		resume_session(roster, value)
 	elseif act == "choice" then
 		-- `choice=<name>:<value>`: a segment of a choice row in settings.
 		local name, chosen = string.match(value or "", "^([%w_]+):(.+)$")
@@ -3838,24 +3655,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			do_reply(roster, pane)
 		end
 	elseif act == "leave-editor" then
-		-- esc in a new agent's empty input drops the line (no agent was
-		-- started); with text it only leaves the field, and the text stays.
-		local cwd = ui.editing_new
-		local start = if cwd ~= nil then ui.starts[cwd] else nil
 		leave_editor(roster)
 		place_open(roster)
-		if cwd ~= nil and start ~= nil and blank(start.draft.buf.text) then
-			ui.starts[cwd] = nil
-		end
 	elseif act == "new-here" then
-		-- The plus of a project card: `new-here=<directory>`; from the key the
-		-- cursor's project. With no project to use, the new-agent sheet opens.
 		local cwd = if value ~= nil and value ~= "" then value else selection_cwd(roster)
-		if cwd == nil or cwd == "" then
-			open_sheet(roster, "new", nil)
-		else
-			start_here(roster, cwd)
-		end
+		open_sheet(roster, "new", cwd)
 	elseif act == "resume" then
 		-- A past session's line (`resume=<file>`), or ⏎ with the cursor on one.
 		resume_session(roster, if value ~= nil and value ~= "" then value else ui.cursor_file)
@@ -3878,16 +3682,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "repos-more" then
 		ui.repos_all = not ui.repos_all
-	elseif act == "send-new" then
-		if value ~= nil then
-			send_new(roster, value)
-		end
 	elseif act == "send" then
-		if ui.editing_new ~= nil then
-			send_new(roster, ui.editing_new)
-			ensure_full(roster)
-			return
-		end
 		-- `send=7:steer` is a mode's button on a working agent's card.
 		local pane_text, mode_text = string.match(value or "", "^(%d+):([%a_]+)$")
 		local pane = tonumber(pane_text or value) or ui.editing or Route.selected_pane(ui)
@@ -4011,13 +3806,22 @@ local function on_focus(roster: Roster, id: string)
 	local box = tonumber(string.match(id, "%.p(%d+)%.new%.editor$"))
 	if id == "main.app.new.body.prompt.editor" and ui.sheet == nil then
 		open_sheet(roster, "new", nil)
-		focus_field(roster, ui.sheet :: C.Sheet, "prompt")
 		return
 	end
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local field, n, part = Sheets.parse_focus(id)
 		local extra = Route.extra(sheet)
+		if sheet.kind == "new" then
+			local row = tonumber(string.match(id, "%.rail%.row(%d+)%.tap%.editor$"))
+			if row ~= nil and extra.step == 1 then
+				local project = New.rows(ctx_of(roster), extra.filter.text)[row]
+				if project ~= nil then new_step(roster, project.cwd) end
+			elseif string.match(id, "%.top%.back%.tap%.editor$") ~= nil and extra.step == 2 then
+				new_step(roster, nil)
+			end
+			return
+		end
 		if field == "quick" and sheet.kind == "settings" and n ~= nil then
 			if extra.field ~= "quick" or sheet.sel ~= #Sheets.SETTINGS + n then
 				begin_quick(roster, n, part)
@@ -4031,24 +3835,20 @@ local function on_focus(roster: Roster, id: string)
 			if name ~= nil and (extra.field ~= "logo" or extra.logo ~= name) then
 				begin_logo(roster, name)
 			end
-		elseif (field == "path" or field == "prompt") and sheet.kind == "new" and extra.field ~= field then
-			extra.field = field
 		end
 		return
 	end
 	if box ~= nil then
-		-- A tap on a new agent's input: it takes the keys.
+		-- Keep focus on the plus field: its tap raised the phone keyboard.
 		local cwd = Projects.cwd_of(roster.list, box, os.time())
-		if cwd ~= nil and ui.editing_new ~= cwd then
-			start_here(roster, cwd)
+		if cwd ~= nil then
+			open_sheet(roster, "new", cwd, true)
 		end
 		return
 	end
 	local cwd = Projects.repo_cwd_of_path(ctx_of(roster), id)
 	if cwd ~= nil then
-		if ui.editing_new ~= cwd then
-			start_here(roster, cwd)
-		end
+		open_sheet(roster, "new", cwd, true)
 		return
 	end
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
@@ -4198,8 +3998,6 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		drafts = {},
 		sheet = nil,
 		full = nil,
-		starts = {},
-		starting = {},
 		folded = {},
 		layers = {},
 		resumes = {},
@@ -4256,11 +4054,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		table.insert(children, note)
 	end
 	table.insert(children, U.div("ar-body", { if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx) }, "body"))
-	table.insert(children, Sheets.new_form(ctx))
+	table.insert(children, NewView.form(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. Carousel.root_class(ctx)
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx)
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end
@@ -4295,6 +4093,7 @@ tern.block.define("roster", {
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
 		roster.ui.settings_cols, roster.ui.settings_rows = cx.cols, cx.rows
+		roster.ui.return_touch = require("./lib/return_key").touch(cx.cols, cx.rows)
 		if roster.excess then
 			return {
 				main = U.node("col", nil, {
@@ -4339,8 +4138,6 @@ tern.block.define("roster", {
 			if path ~= nil then
 				queue_frame(roster, { path }, nil, "nearest")
 			end
-		elseif ui.editing_new ~= nil then
-			reveal_new(roster, ui.editing_new)
 		elseif ui.editing ~= nil then
 			local agent = find_agent(roster.list, ui.editing)
 			if agent ~= nil then

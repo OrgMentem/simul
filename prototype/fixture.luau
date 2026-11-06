@@ -75,9 +75,8 @@ local DELIVER_AFTER_S = 1.5
 -- A steer or follow-up to a working agent waits in its queue this long, as
 -- omp holds one until the running tool ends (`recall` can take it back).
 local HELD_S = 25
--- A started agent (a new one, or a resumed session's) is listed this long
--- after its start, as omp takes a moment to start, so a shot can catch its
--- `starting` or `resuming` line.
+-- A started agent appears after this delay, as omp takes a moment to start.
+-- A resumed session keeps its `resuming` line during the delay.
 local LISTED_AFTER_S = 5
 local MAX_CALLS = 100
 local MAX_DELIVERED = 40

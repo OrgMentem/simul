@@ -8,7 +8,7 @@
 -- line for each agent in that project, and a plus icon on top right of each
 -- project card"). A card is a header (the project's mark, its name, the
 -- earliest cache deadline while it is warm, one older omp pill for the card,
--- and the plus, `ar-ibtn is-plus`, which adds a line for a new agent in the
+-- and the plus, `ar-ibtn is-plus`, which opens the new-agent form in the
 -- project's directory) over one line per agent: the lamp or spinner, the
 -- title, and the state, progress or why it needs you. No state counts, no care
 -- notes and no `+ new` button: each line says its own state. The unknown
@@ -27,11 +27,8 @@
 -- sessions, after the cards with agents. Its plus and its resumes go into that
 -- session.
 --
--- The plus's line is an input for the new agent's first message; no agent
--- runs until it is sent (0.22.1; user, 2026-11-01: "it should only spawn the
--- agent when the user sends the prompt"). The send starts the agent with that
--- message, and the line becomes a `starting` line with a spinner until the
--- agent is listed (then its own line takes over).
+-- The plus keeps an invisible editor so a phone tap raises the keyboard.
+-- The form takes the message while this editor keeps its stable path.
 --
 -- The last line is the project's last closed session (0.22.0; the user: "the last
 -- line of each card show the last closed session (via omp session history?) and
@@ -43,11 +40,11 @@
 -- at the top of the lines until its agent is listed.
 --
 -- Node keys: `projects` > `c<k>` (a column, Projects.COLUMNS of them) > `p<i>`
--- (one per Model.projects entry) > `head` and then `new` (the new agent's
--- input line: `editor`, `send`), `s<n>` (a new agent starting), `r<n>` (a
--- session being resumed), `a<pane>` (Contracts.path_project_agent), `past`
--- (with its `older` button; Contracts.path_past); a
--- folded card has `head` alone, with `fold` (what it hides) in it. A tap
+-- (one per Model.projects entry) > `head` and then `new.editor` (the hidden
+-- plus overlay), `r<n>` (a session being resumed), `a<pane>`
+-- (Contracts.path_project_agent), `past` (with its `older` button;
+-- Contracts.path_past); a folded card keeps `head` and the plus overlay,
+-- with `fold` (what it hides) in the header. A tap
 -- on an agent's line (act `card=<pane>`) opens the agent's full card in place
 -- of the line, under the same key (Card.render); the view stays. A tap on the
 -- open card's header closes it back to its line, a tap on its text jumps
@@ -56,14 +53,12 @@
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
-local Images = require("./images")
 local Card = require("./v_card")
 local Model = require("./model")
 local Menus = require("./menus")
 local U = require("./ui")
 local Layers = require("./layers")
 local Search = require("./search")
-local Route = require("./route")
 
 local Projects = {}
 
@@ -80,7 +75,7 @@ type Box = { index: number, project: Model.Project, rows: { C.Agent }, col: numb
 -- (`display: contents`), where `ar-ord-<i>` puts the cards back in their
 -- own order.
 Projects.COLUMNS = 3
-local HEIGHT = { head = 41, line = 28, new = 35, open = 330, gap = 14 }
+local HEIGHT = { head = 41, line = 28, open = 330, gap = 14 }
 
 -- A chip counts while it is on and, for rumen and forge, while this machine
 -- has the source (Layers `have`), as the bar shows only those chips.
@@ -199,28 +194,6 @@ local function resumes_of(project: Model.Project, ctx: C.ViewCtx): { C.Resume }
 	return out
 end
 
--- The new agents starting in a project's directory (first message sent, agent
--- not listed yet), oldest first.
-local function starting_of(project: Model.Project, ctx: C.ViewCtx): { C.Starting }
-	local out: { C.Starting } = {}
-	local cwd = project.cwd
-	if cwd == nil or ctx.ui.starting == nil then
-		return out
-	end
-	for _, starting in ctx.ui.starting do
-		if starting.cwd == cwd then
-			table.insert(out, starting)
-		end
-	end
-	table.sort(out, function(a: C.Starting, b: C.Starting): boolean
-		if a.at ~= b.at then
-			return a.at < b.at
-		end
-		return a.id < b.id
-	end)
-	return out
-end
-
 -- How many past-session lines a card shows: the last one, if any.
 local function past_count(project: Model.Project, ctx: C.ViewCtx): number
 	return if #past_of(project, ctx) > 0 then 1 else 0
@@ -233,13 +206,10 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 	end
 	local cwd = box.project.cwd
 	if has_work(cwd, ctx) then h += HEIGHT.line end
-	if cwd ~= nil and ctx.ui.starts ~= nil and ctx.ui.starts[cwd] ~= nil then
-		h += HEIGHT.new
-	end
 	for _, agent in box.rows do
 		h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
 	end
-	h += (#starting_of(box.project, ctx) + #resumes_of(box.project, ctx) + past_count(box.project, ctx)) * HEIGHT.line
+	h += (#resumes_of(box.project, ctx) + past_count(box.project, ctx)) * HEIGHT.line
 	return h
 end
 
@@ -309,10 +279,6 @@ local function repos_of(ctx: C.ViewCtx, boxes: { Box }, heights: { number }): Re
 		if recent or ctx.ui.repos_all then
 			table.insert(repos, repo)
 			height += HEIGHT.line
-			if ctx.ui.starts ~= nil and ctx.ui.starts[repo.c] ~= nil then height += HEIGHT.new end
-			for _, starting in ctx.ui.starting or {} do
-				if starting.cwd == repo.c then height += HEIGHT.line end
-			end
 		end
 	end
 	if #repos == 0 and hidden == 0 then return nil end
@@ -454,10 +420,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	if pill ~= nil then
 		table.insert(children, pill)
 	end
-	-- The plus adds a line for a new agent in the project's directory; the
-	-- unknown project has none, so no plus (the new agent would not know where
-	-- to run).
-	if project.cwd ~= nil and (fold or ctx.ui.starts == nil or ctx.ui.starts[project.cwd] == nil) then
+	-- The plus opens the form in this directory; the unknown project has none.
+	if project.cwd ~= nil then
 		table.insert(
 			children,
 			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. project.cwd, "is-plus")
@@ -554,66 +518,27 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	}, kids)
 end
 
--- The new agent's line (the plus): the plus icon where a lamp would be (no
--- agent runs yet), the first-message input (focused as it opens) and, once it
--- has text, the send button (the reply field's, with its key cap). After a send
--- that started nothing, `not started` (the cause is its title and the toast's).
-local function new_line(cwd: string, start: C.Start?, ctx: C.ViewCtx, closed: boolean): any
-	local draft = if start ~= nil then start.draft else nil
-	local text = if draft ~= nil then draft.buf.text else ""
-	local editing = not closed and ctx.ui.editing_new == cwd
-	local kids: { any } = {
-		U.el("span", { class = "ar-picon" }, { U.icon("plus") }),
+-- The phone taps this field over the plus. The form routes its keys without
+-- moving focus away from the stable overlay path.
+local function plus_overlay(): any
+	return U.div("ar-pnew is-closed", {
 		U.node("editor", {
 			key = "editor",
-			class = if editing then "ar-editor is-active" else "ar-editor",
-			text = text,
-			cursor = if draft ~= nil then draft.buf.cursor else 0,
-			anchor = if draft ~= nil then draft.buf.anchor else nil,
-			decor = Images.decor(text),
-			placeholder = if closed then "" else "first message to the new agent…",
+			class = "ar-editor",
+			text = "",
+			cursor = 0,
+			placeholder = "",
 		}),
-	}
-	if not closed then
-		local images = Images.strip(ctx, if draft ~= nil then draft.buf else { text = text }, "s" .. cwd)
-		if images ~= nil then
-			table.insert(kids, images)
-		end
-	end
-	if start ~= nil and start.error ~= nil then
-		table.insert(kids, U.el("span", { key = "error", class = "ar-draft-state", text = "not started", title = start.error }))
-	end
-	if string.find(text, "%S") ~= nil then
-		table.insert(
-			kids,
-			U.button("send", "send", "send-new=" .. cwd, { class = "is-primary", caps = Card.key("send", "editor", ctx) })
-		)
-	end
-	if not closed then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
-	return U.div("ar-pnew" .. (if closed then " is-closed" elseif editing then " is-active" else ""), kids, "new")
+	}, "new")
 end
 
--- A line that waits for its agent: Tern's spinner, a title and a state
--- (`starting` for a new agent whose first message was sent, `resuming` for a
--- past session), at the top of the lines until the agent is listed (then the
--- agent's own line takes over).
+-- A resumed session waits here until its agent is listed.
 local function pending_line(title: string, state: string, key: string): any
 	return U.div("ar-pres", {
 		U.node("spinner", { style = "braille", tone = "accent" }),
 		U.text("ar-ptitle", title),
 		U.text("ar-pstate", state),
 	}, key)
-end
-
--- A sent first message as a title: its first line with text.
-local function first_line(text: string): string
-	for line in string.gmatch(text, "[^\r\n]+") do
-		local trimmed = string.match(line, "^%s*(.-)%s*$")
-		if trimmed ~= nil and trimmed ~= "" then
-			return trimmed
-		end
-	end
-	return ""
 end
 
 -- Past sessions -----------------------------------------------------------------------
@@ -671,21 +596,17 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local facts = facts_of(box)
 	local menu = Menus.project(facts)
 	local children: { any } = { header(box, ctx, menu) }
-	local start = if project.cwd ~= nil and ctx.ui.starts ~= nil then ctx.ui.starts[project.cwd] else nil
-	-- Pending agents stay directly below the header. The persistent plus
-	-- editor follows them, even while its closed overlay has no layout height.
+	-- Resumed sessions stay below the header. The persistent plus editor
+	-- follows them, with no layout height.
 	if not folded(project, ctx) then
 		local work = work_line(project.cwd, ctx)
 		if work ~= nil then table.insert(children, work) end
-		for n, starting in starting_of(project, ctx) do
-			table.insert(children, pending_line(first_line(starting.text), "starting", "s" .. tostring(n)))
-		end
 		for n, resume in resumes_of(project, ctx) do
 			table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
 		end
 	end
 	if project.cwd ~= nil then
-		table.insert(children, new_line(project.cwd, start, ctx, start == nil or folded(project, ctx)))
+		table.insert(children, plus_overlay())
 	end
 	if folded(project, ctx) then
 		return U.el("div", { class = class .. " is-folded", key = "p" .. tostring(box.index) }, U.menu_around_fields(children, menu))
@@ -729,7 +650,6 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		}, "head"),
 	}
 	for _, repo in extra.repos do
-		local start = if ctx.ui.starts ~= nil then ctx.ui.starts[repo.c] else nil
 		local kids: { any } = {
 			U.text("ar-ptile", string.match(repo.n, "%w") or string.sub(repo.n, 1, 1), "tile"),
 			U.text("ar-pname", repo.n, "name"),
@@ -737,9 +657,7 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		local git = header_facts(repo.c, 0, ctx)
 		if git ~= nil then table.insert(kids, git) end
 		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Layers.ago(repo.t, ctx.now) else "", "age"))
-		if start == nil then
-			table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
-		end
+		table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
 		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
 		local wrap: { any } = { U.el("div", {
 			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
@@ -747,12 +665,7 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 			title = "open " .. repo.n .. " in the git block",
 			actions = { click = "git=" .. repo.c },
 		}, kids) }
-		for _, starting in ctx.ui.starting or {} do
-			if starting.cwd == repo.c then
-				table.insert(wrap, pending_line(first_line(starting.text), "starting", "s" .. starting.id))
-			end
-		end
-		table.insert(wrap, new_line(repo.c, start, ctx, start == nil))
+		table.insert(wrap, plus_overlay())
 		table.insert(lines, U.div("ar-rline is-c" .. tostring(Model.color(repo.n)), wrap, repo_key(repo.c)))
 	end
 	if extra.hidden > 0 then
@@ -828,32 +741,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 	return out
 end
 
--- The node path of project card `index`'s new-agent line (its `editor` and
--- `send` are children), in the card's column.
-function Projects.new_line_path(ctx: C.ViewCtx, index: number): string?
-	local boxes = layout(ctx)
-	for _, box in boxes do
-		if box.index == index then
-			return C.path_new_line(box.col, index)
-		end
-	end
-	return nil
-end
-
--- Closed overlays resolve too: the phone focuses the editor before the
--- roster creates its draft. Both helpers use the rendered placement.
-function Projects.repo_line_path(ctx: C.ViewCtx, cwd: string): string?
-	local boxes, heights = layout(ctx)
-	local repos = repos_of(ctx, boxes, heights)
-	if repos == nil then return nil end
-	for _, repo in repos.repos do
-		if repo.c == cwd then
-			return "main.app.body.projects.c" .. tostring(repos.col) .. ".repos." .. repo_key(cwd) .. ".new"
-		end
-	end
-	return nil
-end
-
+-- Resolve a repo's hidden plus editor from its rendered placement.
 function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
 	local boxes, heights = layout(ctx)
 	local repos = repos_of(ctx, boxes, heights)

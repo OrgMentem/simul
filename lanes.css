@@ -462,12 +462,12 @@
 		padding: 0 10px 24px;
 		scrollbar-width: none;
 	}
+	/* The open card keeps its whole edge and round corners, 4 px in from the
+	   roster's sides: flush, without side borders, it read as cut off (user,
+	   2026-11-06: "These sides of the card are cut off"). */
 	.ar-lane .ar-lane-body > .ar-card.is-open {
-		margin-left: -10px;
-		margin-right: -10px;
-		border-left-width: 0;
-		border-right-width: 0;
-		border-radius: 0;
+		margin-left: -6px;
+		margin-right: -6px;
 	}
 	/* While a reply is typed the card's own header is the lane's top: the
 	   card before it goes out of sight (cards.css `is-replying`). The lane

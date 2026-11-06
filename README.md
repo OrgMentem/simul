@@ -1485,6 +1485,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.57.2
+
+- **The open card on the phone is whole again** (user, 2026-11-06: "These
+  sides of the card are cut off"). 0.57.1 ran it flush to the roster's sides
+  with no side border or radius, so it looked cut off. It keeps its full edge
+  and round corners now and sits 4 px in from each side (390 × 844: 20 to
+  370 px); its neighbours stay centred under and over it.
+
 ## Changes in 0.57.1
 
 - **Phone lanes are centred** (user, 2026-11-06: "remove the outer scroller

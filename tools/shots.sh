@@ -90,7 +90,8 @@ if [ "${1:-}" = new-agent ]; then
 		IFS=: read -r label width height <<<"$spec"
 		t ctl phone off
 		t key escape
-		t key escape
+		# The form slides out over the hidden roster first (C.TIME.leave_ms).
+		sleep 0.5
 		t key 2
 		if [ "$label" = phone ]; then t ctl phone on; fi
 		t size "$width" "$height"

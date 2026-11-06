@@ -672,10 +672,12 @@ mkdir -p /tmp/agent-radar
 cp "$here/prototype/logos/ledger-app.png" /tmp/agent-radar/shot-ledger.png
 t type ' @/tmp/agent-radar/shot-ledger.png'
 shot reply-image
-# A working agent's send asks how omp takes the text.
+# A working agent's empty field holds stop in the send's slot.
 t key escape
 t key l
 t key tab
+shot reply-stop
+# A working agent's send asks how omp takes the text.
 t type 'use the cached index'
 t key Meta+Enter
 shot reply-modes

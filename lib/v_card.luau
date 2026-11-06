@@ -28,12 +28,13 @@
 --           `ctx.detail`, the context line, then the quick replies and the
 --           reply editor when Model.can_send (a dialog's field for an answer
 --           of your own when Model.answer_field).
---   working the spinner, the title, stop and close (top right), project, the
+--   working the spinner, the title, close (top right), project, the
 --           time, the current step, the meter with `phase i of n ·
 --           done/total`. A loop holder names its partner and the handoffs;
 --           the waiter names the partner it waits on. Open: the whole to-do
 --           list and the last tool calls, the context line, then the reply
---           editor; its send asks how omp takes the text (C.Mode). Open in
+--           editor with stop in its send slot while it is empty; its send
+--           asks how omp takes the text (C.Mode). Open in
 --           a lane with nothing of its own under the header (a loop pair's
 --           tail, a working-lane card that is not working), the carousel's
 --           room shows what its holder is on and its last message (fill_box).
@@ -209,13 +210,18 @@ end
 
 -- The corner icons (user, 2026-10-31). A needs-you card's check dismisses it
 -- (as `x` does): it leaves the queue until its state changes, and its pane
--- stays open. A working agent's stop opens the interrupt sheet (as `i` does):
--- Ctrl-C ends the turn and the pane stays. The × closes the agent (as `X`
--- does), on every working card, an open idle card and an exited agent's row;
--- the close sheet asks first. A parked agent's row ends with bring back (as
--- `b` does): an arrow into a tab, Tern's `log-in` icon.
-local function stop_icon(agent: C.Agent): any
-	return U.ibutton("interrupt", "stop", "stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, "ar-card-x is-stop")
+-- stays open. The × closes the agent (as `X` does), on every working card, an
+-- open idle card and an exited agent's row; the close sheet asks first. A
+-- parked agent's row ends with bring back (as `b` does): an arrow into a tab,
+-- Tern's `log-in` icon.
+-- A working agent's stop opens the interrupt sheet (as `i` does): Ctrl-C ends
+-- the turn and the pane stays. It sits in the empty reply field's send slot,
+-- as a chat composer's stop does (user, 2026-11-07: "chat ui typically puts
+-- the stop button in the composer"), so the header keeps only the ×. An open
+-- working card with no reply field keeps it at the top right; a folded card
+-- has none (open it, or `i`).
+local function stop_icon(agent: C.Agent, class: string): any
+	return U.ibutton("interrupt", "stop", "stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, class)
 end
 
 local function close_icon(agent: C.Agent): any
@@ -985,7 +991,8 @@ end
 -- button. The phone shows the editor too: a tap on it opens the keyboard.
 -- omp's prediction fills the empty field (Reply.sync), in its own style
 -- (`is-predicted`) until you edit it; the × over the field's end empties it.
--- A working agent's send shows the modes in place of the send button.
+-- A working agent's send shows the modes in place of the send button, and
+-- its empty field holds stop in the send's slot (stop_icon).
 local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	local draft = Reply.draft(ctx.ui, agent, ctx.now)
 	local text = Reply.text(draft)
@@ -1053,10 +1060,17 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			send_class ..= " is-flying"
 		end
 		table.insert(kids, U.ibutton("send", "arrow-up", Route.editor_hint(ctx), send_act, "ar-reply-send " .. send_class))
-	elseif draft.state == "sent" and typed_send and quiet_send(draft) then
-		-- The emptied field's arrow flies off once (same key, so the node
-		-- that pulsed is the one that leaves) and stays gone until you type.
-		table.insert(kids, U.ibutton("send", "arrow-up", "sent", nil, "ar-reply-send is-sent"))
+	else
+		-- The empty field's slot holds stop while the agent works. It comes
+		-- before a sent arrow, so the arrow flies off over it.
+		if Model.steers(agent) then
+			table.insert(kids, stop_icon(agent, "ar-reply-stop"))
+		end
+		if draft.state == "sent" and typed_send and quiet_send(draft) then
+			-- The emptied field's arrow flies off once (same key, so the node
+			-- that pulsed is the one that leaves) and stays gone until you type.
+			table.insert(kids, U.ibutton("send", "arrow-up", "sent", nil, "ar-reply-send is-sent"))
+		end
 	end
 	if editing then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	local class = "ar-reply"
@@ -1068,6 +1082,8 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	end
 	if filled and not choosing then
 		class ..= " has-send"
+	elseif not filled and Model.steers(agent) then
+		class ..= " has-stop"
 	end
 	if filled and not flying then
 		class ..= " has-clear"
@@ -1370,11 +1386,14 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
 	-- The tail of a loop pair: its state and that it waits on the holder above.
 	local tail = role == "tail"
-	-- Stop while it works and close, at the top right of every working card,
-	-- in place of a row of buttons along the bottom (user, 2026-10-31).
+	-- Close at the top right of every working card, in place of a row of
+	-- buttons along the bottom (user, 2026-10-31). Stop lives in the reply
+	-- field (reply_area); an open working card that draws no field (a loop
+	-- pair's tail, one Tern no longer draws) keeps it here (answer_area's
+	-- conditions).
 	local corner: { any } = {}
-	if agent.state == "working" then
-		table.insert(corner, stop_icon(agent))
+	if open and agent.state == "working" and (tail or not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
+		table.insert(corner, stop_icon(agent, "ar-card-x is-stop"))
 	end
 	table.insert(corner, close_icon(agent))
 	-- In the agents view the header row says what the meta line said

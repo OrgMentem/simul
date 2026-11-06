@@ -378,8 +378,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   A tap or click on a line grows it into that agent's full card **in place**,
   inside the project card, and the view stays projects: the card of view 1 for
   the agent's state (needs you: cache line, header, text box, context line,
-  quick replies, reply field, ✓; working: to-dos and tools, stop and ×; idle:
-  message, quick replies, reply field, ×; parked and exited as in the lanes).
+  quick replies, reply field, ✓; working: to-dos and tools, ×, stop in its
+  reply field; idle: message, quick replies, reply field, ×; parked and exited
+  as in the lanes).
   The tapped card comes up under its project's header with the line before it
   (the agent above, one tap away; the first line has the header alone, 0.47.2;
   the user: "we need to show the prior agents header too, else the user cant
@@ -900,7 +901,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     from Tern; a parked agent through `tern close`, see **Closing a parked
     pane**), so it always goes through a sheet that names the agent; it
     starts on its confirm button, so `x` then `⏎` closes.
-  - *interrupt* (`i` on a working card): stops the turn after its own
+  - *interrupt* (`i` on a working card, or the stop in an open working card's
+    empty reply field): stops the turn after its own
     confirmation, as omp's own interrupt does (the TSP `interrupt` action on
     omp's composer; the running tool is aborted, a queued steer goes back
     into omp's field). Before 0.34.0 it sent Ctrl-C (`cx.agents:interrupt`),
@@ -1536,6 +1538,28 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.65.0
+
+- **Stop moved from the card header to the reply field** (user,
+  2026-11-07: "chat ui typically puts the stop button in the composer"). An
+  open working card's empty reply field holds a round stop in the send's
+  slot, in the text colour so it does not read as send. Text in the field
+  puts the send arrow there; *interrupt and send* (`⌃3`) still stops the turn
+  and sends it, and the field's × brings stop back. The stop opens the same
+  interrupt sheet as `i`. The header keeps only the branch icon and ×, so stop
+  no longer sits beside the × that closes the agent. A folded working card has
+  no stop: open it, or press `i`. An open working card that draws no reply
+  field (a loop pair's tail) keeps stop at its top right.
+
+Checked in a sandbox on the fixture at 1280 × 860 dark and light, 760 × 900,
+390 × 844 in the phone client, 390 × 430 with the keyboard up and 874 × 402:
+the stop shows in the empty field, the arrow replaces it once text is typed,
+and the × brings it back; a click (Mac) and a touch with the keyboard up
+(phone client) open the interrupt sheet, and the touch puts the keyboard away.
+At 760 × 900 and 874 × 402 the open card is taller than its lane, so the
+reply field, and with it the stop, needs a scroll of the lane, as the send
+arrow did before. Not checked on the iPhone.
 
 ## Changes in 0.64.11
 
@@ -3373,6 +3397,7 @@ appear until that script runs.
 | Reply draft | ![Reply draft](docs/reply-draft.png) |
 | An image pasted into the reply draft: its `@` mention and thumbnail | ![Reply image](docs/reply-image.png) |
 | omp's guess in the reply field | ![omp's guess](docs/reply-guess.png) |
+| A working agent's empty reply field: stop in the send's slot | ![Stop in the reply field](docs/reply-stop.png) |
 | A working agent's send: how omp takes it | ![Delivery modes](docs/reply-modes.png) |
 | A dialog's options on its card | ![Dialog](docs/dialog-card.png) |
 | A dialog's second question, multi-select, with checks | ![Dialog checks](docs/dialog-checks.png) |
@@ -3525,7 +3550,8 @@ kept filter, icon toggling, and focus moving between search and reply.
   Mac's window, not on the phone (see *The jump*
   in [How it works](#how-it-works)); the ✓ at a needs you card's top right dismisses it,
   and the bar says where it went;
-  a working card has stop and × at its top right (the × also closes an open
+  a working card has × at its top right and, once open, stop in its empty
+  reply field (the × also closes an open
   idle card); the arrow at the end of a parked agent's row brings it back, and
   a tap on the omp version pill (on a cold cache) opens its restart.
   While the reply field has the keyboard, a tap on its card only puts the

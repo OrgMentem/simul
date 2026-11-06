@@ -767,9 +767,7 @@ do
 	check("a working card shows the time in its state in its age's tooltip", Fake.by_key(card, "age").p.title == "working 12m")
 	check("a working card is the cursor", Fake.has_class(card, "is-cursor"))
 	local head = Fake.by_key(Fake.by_key(card, "main"), "head")
-	check("a working card's header ends with stop and close, folded too", Fake.act(head.c[#head.c - 1]) == "sheet-interrupt=105" and Fake.find(head.c[#head.c - 1], function(n)
-		return n.k == "icon" and n.p.name == "stop"
-	end) ~= nil and Fake.act(head.c[#head.c]) == "sheet-close=105")
+	check("a folded working card's header ends with close and has no stop", Fake.act(head.c[#head.c]) == "sheet-close=105" and Fake.by_key(card, "interrupt") == nil)
 	check("a working card has no context chip", #Fake.by_class(card, "ar-chip") == 0 and Fake.by_key(card, "chips") == nil)
 
 	local holder = card_of(root, by_pane(ctx.list, 106))
@@ -924,12 +922,18 @@ do
 	by_pane(wrap_ctx.list, 105).progress = { done = 18, total = 18, phase_i = 6, phase_n = 6 }
 	local wrap_main = Fake.by_key(card_of(app_of(wrap_ctx), by_pane(wrap_ctx.list, 105)), "main")
 	check("every to-do closed while it works: no full bar, it says it is wrapping up", Fake.by_key(wrap_main, "progress").p.text == "all 18 to-dos done · wrapping up" and #Fake.by_class(wrap_main, "ar-meter") == 0)
-	local interrupt = Fake.by_key(open_card, "interrupt")
 	local open_head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
 	local close = open_head.c[#open_head.c]
-	check("an open working card offers stop and close at its top right", interrupt ~= nil and Fake.act(interrupt) == "sheet-interrupt=105" and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
+	check("an open working card offers close at its top right, not stop", Fake.by_key(open_head, "interrupt") == nil and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
 		return n.k == "icon" and n.p.name == "x"
 	end) ~= nil and not has_act(open_card, "jump=105"))
+	local open_reply = Fake.by_key(open_card, "reply")
+	local stop = Fake.by_key(open_reply, "interrupt")
+	check("its empty reply field holds stop in the send slot", stop ~= nil and Fake.act(stop) == "sheet-interrupt=105" and Fake.has_class(stop, "ar-reply-stop") and Fake.has_class(open_reply, "has-stop") and Fake.by_key(open_reply, "send") == nil)
+	local typed_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
+	fill(Reply.draft(typed_ctx.ui, by_pane(typed_ctx.list, 105), NOW), "check the export too")
+	local typed_reply = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "reply")
+	check("text in the field puts send in the slot in place of stop", Fake.by_key(typed_reply, "interrupt") == nil and Fake.act(Fake.by_key(typed_reply, "send")) == "send=105" and not Fake.has_class(typed_reply, "has-stop"))
 	local steer_chips = Fake.by_key(open_card, "quick")
 	check("an open working card has an editor and steer chips, no quick replies", #Fake.all(open_card, function(n)
 		return n.k == "editor" and n.p.class ~= nil
@@ -940,8 +944,8 @@ do
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
 	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
 	local closed_working = card_of(app_of(ctx), by_pane(ctx.list, 105))
-	check("a closed working card has its stop and close but no to-dos", Fake.by_key(closed_working, "todos") == nil and Fake.act(Fake.by_key(closed_working, "close")) == "sheet-close=105")
-	check("an open card's corner starts with the git block for its folder; a closed one has none", Fake.act(Fake.by_key(open_head, "git")) == "git-agent=105" and open_head.c[#open_head.c - 2] == Fake.by_key(open_head, "git") and Fake.by_key(closed_working, "git") == nil)
+	check("a closed working card has its close but no to-dos", Fake.by_key(closed_working, "todos") == nil and Fake.act(Fake.by_key(closed_working, "close")) == "sheet-close=105")
+	check("an open card's corner starts with the git block for its folder; a closed one has none", Fake.act(Fake.by_key(open_head, "git")) == "git-agent=105" and open_head.c[#open_head.c - 1] == Fake.by_key(open_head, "git") and Fake.by_key(closed_working, "git") == nil)
 
 	local unavailable = ctx_of()
 	by_pane(unavailable.list, 105).progress = { done = 0, total = 0, unavailable = true }
@@ -1543,6 +1547,8 @@ do
 		fill(draft, "continue")
 		table.insert(variants, ctx)
 	end
+	-- An open working card with an empty field: its stop sits there.
+	table.insert(variants, ctx_of({ open = 105, cursor = { working = 105 } }))
 	for _, ctx in variants do
 		for _, act in acts_under(app_of(ctx)) do
 			judge(act)

@@ -1231,7 +1231,7 @@
 	align-items: center;
 	gap: 6px 0;
 }
-.ar-reply:not(.ar-ask-field) > :not(.sf-editor):not(.ar-reply-clear):not(.ar-reply-send):not(.ar-queue) {
+.ar-reply:not(.ar-ask-field) > :not(.sf-editor):not(.ar-reply-clear):not(.ar-reply-send):not(.ar-reply-stop):not(.ar-queue) {
 	flex: 0 0 100%;
 	order: 2;
 }
@@ -1298,8 +1298,11 @@
 	border: none;
 }
 /* Send: a round accent arrow inside the field's right border, so it takes
-   no row of its own (user, 2026-11-04). */
+   no row of its own (user, 2026-11-04). Stop takes the same slot while a
+   working agent's field is empty (user, 2026-11-07), as a chat composer's
+   does: the text colour's disc, so it does not read as send. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send {
 	order: 1;
 	position: relative;
@@ -1318,6 +1321,13 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send.is-off {
 	opacity: 0.45;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
+	background: var(--ar-fg);
+	color: var(--ar-surface);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop:hover {
+	background: rgb(from var(--ar-fg) r g b / 80%);
 }
 /* A plain send shows on the arrow, not as a line (user, 2026-11-04: "I'd
    rather see a quick sending animation or something other than 'sent'
@@ -1359,7 +1369,8 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
 	padding-left: 36px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
+[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor,
+[data-surface^='plugin.agent-radar.'] .ar-reply.has-stop .sf-editor {
 	padding-right: 36px;
 }
 /* The agent's side question (`/btw`, lib/btw.luau) over its reply area: a
@@ -1979,6 +1990,7 @@
 		margin: 0 -37px 0 3px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send {
 		width: 34px;
 		height: 34px;
@@ -1988,7 +2000,8 @@
 	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
 		padding-left: 42px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor {
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor,
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-stop .sf-editor {
 		padding-right: 42px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {

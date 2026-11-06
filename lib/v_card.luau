@@ -804,8 +804,24 @@ local function sub_nodes(subs: { C.Subagent }): any
 	return U.div("ar-subs", { U.div("ar-sub-list", rows, "list") }, "subs")
 end
 
--- The builders the open card's body (lib/v_body.luau) lays out.
+-- The builders the open working card's body (lib/v_body.luau) lays out.
 local KIT: Body.Kit = { todo_nodes = todo_nodes, sub_nodes = sub_nodes, tool_summary = Card.tool_summary }
+
+-- An idle or needs-you card's agents still at work (a `/tan` agent outlives
+-- the turn that started it), labelled, above its text. The card_style
+-- setting shapes working cards only (user, 2026-11-06: "it was only meant
+-- to apply to working cards").
+local function with_subs(ctx: C.ViewCtx, agent: C.Agent, body: { any }): { any }
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane or detail.subagents == nil or #detail.subagents == 0 then
+		return body
+	end
+	table.insert(body, 1, U.div("ar-subs-sec", {
+		U.text("ar-card-sec", "subagents", "label"),
+		sub_nodes(detail.subagents),
+	}, "subsec"))
+	return body
+end
 
 -- Reply: quick replies, the editor, the draft state --------------------------------
 
@@ -1197,7 +1213,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			table.insert(main_kids, U.text("ar-card-todo", "to-do: " .. current, "todo"))
 		end
 		if open then
-			body = open_text(ctx, agent)
+			body = with_subs(ctx, agent, open_text(ctx, agent))
 			-- An agent Tern no longer draws may be mid-turn, with no final
 			-- message to read: Tern's last message stands in, so its open card
 			-- is not blank (its current to-do is in the header already).
@@ -1229,9 +1245,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(main_kids, 2, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
-	-- Whether the card's parts (lib/v_body.luau) drew its body; a dialog's
-	-- card keeps its own and its context line.
-	local shown = false
 	if now_dialog ~= nil or dialog then
 		local scroll: { any } = {}
 		if #body > 0 then
@@ -1246,15 +1259,11 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		if #scroll > 0 then
 			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
 		end
-	elseif open then
-		-- The message among the card's parts, by the card_style setting
-		-- (lib/v_body.luau).
-		shown = Body.render(ctx, agent, KIT, out, body, nil)
+	elseif #body > 0 then
+		table.insert(out, body_area(agent, body))
 	end
 	if open then
-		if not shown or Body.context_line(ctx) then
-			table.insert(out, U.context_line(agent.context, agent.context_total))
-		end
+		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
 	return out, cache ~= nil
@@ -1412,7 +1421,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	end
 	local out: { any } = { main_area(agent, "is-working", main_kids) }
 	if open then
-		local shown = Body.render(ctx, agent, KIT, out, {}, nil)
+		local shown = Body.render(ctx, agent, KIT, out)
 		if not shown then
 			local box = if fill then fill_box(ctx, agent, role) else nil
 			if box ~= nil then
@@ -1459,11 +1468,14 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }
 	if open then
-		local where = joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil)
-		local shown = Body.render(ctx, agent, KIT, out, open_text(ctx, agent), where)
-		if not shown or Body.context_line(ctx) then
-			table.insert(out, U.context_line(agent.context, agent.context_total))
+		local body: { any } = {
+			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
+		}
+		for _, node in with_subs(ctx, agent, open_text(ctx, agent)) do
+			table.insert(body, node)
 		end
+		table.insert(out, body_area(agent, body))
+		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
 	return out

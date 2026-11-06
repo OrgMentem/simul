@@ -1,16 +1,17 @@
 --!strict
--- The open card's body: its parts laid out by the `card_style` setting (user,
--- 2026-11-06, after the card-overhaul prototype: "i actually like all of
--- them ... a three way toggle for the user to select? (C as default)").
+-- An open working-lane card's body: its parts laid out by the `card_style`
+-- setting (user, 2026-11-06, after the card-overhaul prototype: "i actually
+-- like all of them ... a three way toggle for the user to select? (C as
+-- default)"; then "it was only meant to apply to working cards": needs-you
+-- and idle cards keep their message body, lib/v_card.luau).
 -- Tern's agent view folds a stretch of work into one quiet line ("Worked for
 -- 4.5s · Read ×2 · Bash ×3 · Grep · 2 thoughts ›"); every style folds the
 -- turn's calls the same way and differs in how it shows the parts:
---   tabs    (default) a tab strip under the header: Now (a working agent) or
---           Message, Plan, Calls, Agents with their counts; the body shows
---           the chosen tab alone
+--   tabs    (default) a tab strip under the header: Now, Plan, Calls,
+--           Agents with their counts; the body shows the chosen tab alone
 --   stream  Tern's transcript: folded lines (the calls, the plan, the
---           subagents, the loop), then what it says or its message, then the
---           call it runs now; a tap opens a line, several may be open
+--           subagents, the loop), then what it says, then the call it runs
+--           now; a tap opens a line, several may be open
 --   rows    a label column (now, running, plan, calls, agents, loop,
 --           context), one line each; a tap opens one row at a time; the
 --           context is a row, so the card has no context line
@@ -166,11 +167,9 @@ type Parts = {
 	subs: { C.Subagent }?,
 	say: string?,
 	loop: string?,
-	text: { any }, -- the card's message nodes (needs-you, idle)
-	where: any?, -- an idle card's folder line
 }
 
-local function parts_of(ctx: C.ViewCtx, agent: C.Agent, text: { any }, where: any?): Parts
+local function parts_of(ctx: C.ViewCtx, agent: C.Agent): Parts
 	local detail = if ctx.detail ~= nil and ctx.detail.pane == agent.pane then ctx.detail else nil
 	local loop: string? = nil
 	if agent.loop ~= nil and agent.loop.holds then
@@ -185,14 +184,12 @@ local function parts_of(ctx: C.ViewCtx, agent: C.Agent, text: { any }, where: an
 		subs = if detail ~= nil and detail.subagents ~= nil and #detail.subagents > 0 then detail.subagents else nil,
 		say = if detail ~= nil and agent.state == "working" then detail.say else nil,
 		loop = loop,
-		text = text,
-		where = where,
 	}
 end
 
 -- The parts a card has, in order: what `[` `]` step through and the tabs.
 local function ids_of(p: Parts): { string }
-	local ids: { string } = { if p.agent.state == "working" then "now" else "message" }
+	local ids: { string } = { "now" }
 	if p.tasks ~= nil then
 		table.insert(ids, "plan")
 	end
@@ -388,14 +385,8 @@ local function stream(ctx: C.ViewCtx, p: Parts, kit: Kit): any
 	if #lines > 0 then
 		table.insert(kids, U.div("ar-folds", lines, "folds"))
 	end
-	if p.where ~= nil then
-		table.insert(kids, p.where)
-	end
 	if p.say ~= nil then
 		table.insert(kids, U.text("ar-part-say", p.say, "say"))
-	end
-	for _, node in p.text do
-		table.insert(kids, node)
 	end
 	local live = live_line(p, kit)
 	if live ~= nil then
@@ -478,21 +469,15 @@ local function rows(ctx: C.ViewCtx, p: Parts, kit: Kit): any
 		})
 	end
 	local kids: { any } = {}
-	if p.where ~= nil then
-		table.insert(kids, p.where)
-	end
 	if #grid > 0 then
 		table.insert(kids, U.div("ar-part-rows", grid, "grid"))
-	end
-	if #p.text > 0 then
-		table.insert(kids, U.div("ar-parts-text" .. (if #grid > 0 then " is-after" else ""), p.text, "text"))
 	end
 	return body(agent, "is-rows", kids)
 end
 
 -- Tabs ----------------------------------------------------------------------------
 
-local TAB_LABEL: { [string]: string } = { now = "now", message = "message", plan = "plan", calls = "calls", agents = "agents" }
+local TAB_LABEL: { [string]: string } = { now = "now", plan = "plan", calls = "calls", agents = "agents" }
 
 -- The tab a card shows: the one picked, while the card still has it, else its
 -- first.
@@ -539,15 +524,9 @@ local function tabs(ctx: C.ViewCtx, p: Parts, kit: Kit, out: { any })
 		table.insert(out, U.div("ar-ptabs", strip, "tabs"))
 	end
 	local kids: { any } = {}
-	if chosen == "now" or chosen == "message" then
-		if p.where ~= nil then
-			table.insert(kids, p.where)
-		end
+	if chosen == "now" then
 		if p.say ~= nil then
 			table.insert(kids, U.text("ar-part-say", p.say, "say"))
-		end
-		for _, node in p.text do
-			table.insert(kids, node)
 		end
 		if p.loop ~= nil then
 			table.insert(kids, U.text("ar-part-note", p.loop, "loop"))
@@ -583,13 +562,12 @@ end
 
 -- Entry points ----------------------------------------------------------------------
 
--- Adds the open card's body to `out` (after its header): `text` is its
--- message (needs-you, idle), `where` an idle card's folder line. Returns
--- whether it added anything: a working card with nothing read yet has no
--- parts, and the caller fills the room as before.
-function Body.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }, text: { any }, where: any?): boolean
-	local p = parts_of(ctx, agent, text, where)
-	if p.work == nil and p.tasks == nil and p.subs == nil and p.say == nil and p.loop == nil and #p.text == 0 and where == nil then
+-- Adds the open card's body to `out` (after its header). Returns whether it
+-- added anything: a working card with nothing read yet has no parts, and the
+-- caller fills the room as before.
+function Body.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): boolean
+	local p = parts_of(ctx, agent)
+	if p.work == nil and p.tasks == nil and p.subs == nil and p.say == nil and p.loop == nil then
 		return false
 	end
 	local style = Body.style(ctx)
@@ -603,16 +581,16 @@ function Body.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }, tex
 	return true
 end
 
--- The parts `[` and `]` step through, in order: rows and stream leave out the
--- parts that do not open (now, message).
+-- The parts `[` and `]` step through, in order: rows and stream leave out
+-- `now`, which does not open.
 function Body.ids(ctx: C.ViewCtx, agent: C.Agent): { string }
-	local ids = ids_of(parts_of(ctx, agent, {}, nil))
+	local ids = ids_of(parts_of(ctx, agent))
 	if Body.style(ctx) == "tabs" then
 		return ids
 	end
 	local out: { string } = {}
 	for _, id in ids do
-		if id ~= "now" and id ~= "message" then
+		if id ~= "now" then
 			table.insert(out, id)
 		end
 	end

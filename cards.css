@@ -617,12 +617,25 @@
 	color: var(--ar-info-t);
 }
 .ar-todos,
-.ar-subs {
+.ar-subs,
+.ar-subs-sec {
 	flex: none;
 }
+/* A needs-you or idle card's subagents still at work, labelled, above its
+   message. */
+.ar-subs-sec {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+.ar-card-sec {
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
 
-/* The open card's parts by the card_style setting (lib/v_body.luau; user,
-   2026-11-06, after the card-overhaul prototype). Every style folds the
+/* An open working card's parts by the card_style setting (lib/v_body.luau;
+   user, 2026-11-06, after the card-overhaul prototype). Every style folds the
    turn's calls as Tern's agent view does; `is-tabs` (the default) shows one
    part under a tab strip, `is-stream` folded lines that open in place,
    `is-rows` a label column. */
@@ -842,17 +855,6 @@
 	gap: 4px;
 	min-width: 0;
 	padding: 2px 0 8px 68px;
-}
-.ar-parts-text {
-	display: flex;
-	flex: none;
-	flex-direction: column;
-	gap: 8px;
-	min-width: 0;
-}
-.ar-parts-text.is-after {
-	padding-top: 10px;
-	border-top: 1px solid var(--ar-line);
 }
 
 /* Tabs: filled tab buttons under the header (filled as options are: 8%, 14%

@@ -966,6 +966,23 @@ do
 	end)
 	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
+	-- The card_style setting shapes working cards only: an idle or needs-you
+	-- card keeps its message, its subagents labelled above it, and its
+	-- context line, whatever the setting says.
+	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }
+	for _, style in { "tabs", "stream", "rows" } do
+		for _, pane in { 108, 101 } do
+			local agent = by_pane(sample.list, pane)
+			local styled = ctx_of({ open = pane, cursor = { [agent.lane] = pane }, detail = { pane = pane, text = "All done.", cut = false, unavailable = false, pending = false, tools = { { name = "bash", target = "ls" } }, subagents = subs } })
+			styled.settings = table.clone(SETTINGS)
+			styled.settings.card_style = style
+			local styled_card = card_of(app_of(styled), by_pane(styled.list, pane))
+			local styled_body = Fake.by_key(styled_card, "body")
+			check("a " .. style .. " setting leaves the open " .. agent.lane .. " card's body alone", Fake.by_key(styled_card, "tabs") == nil and #Fake.by_class(styled_card, "ar-parts") == 0 and Fake.by_key(styled_card, "ctx") ~= nil and Fake.text(Fake.by_key(Fake.by_key(styled_body, "subsec"), "label")) == "subagents" and Fake.find(styled_body, function(n)
+				return n.k == "md" and n.p.text == "All done."
+			end) ~= nil)
+		end
+	end
 	local open_main = Fake.by_key(open_card, "main")
 	check("an open idle card closes from the × at the end of its row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and not has_act(open_card, "jump=108"))
 	check("a closed idle row has no close", Fake.by_key(row, "close") == nil)

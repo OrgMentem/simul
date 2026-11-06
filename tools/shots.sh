@@ -201,10 +201,9 @@ if [[ "${1:-}" = return-key* ]]; then
 	t log
 	exit
 fi
-# The open card's three layouts (the Open card setting, lib/v_body.luau): the
-# working PILOT card at 1280 x 860 and 390 x 844 with a part opened by `]`,
-# and the LEDGER needs-you card at 1280 x 860, in each of tabs, stream and rows;
-# then the settings row.
+# The open working card's three layouts (the Working card setting,
+# lib/v_body.luau): the working PILOT card at 1280 x 860 and 390 x 844 with a
+# part opened by `]`, in each of tabs, stream and rows; then the settings row.
 if [ "${1:-}" = card-style ]; then
 	t start
 	t theme dark
@@ -217,7 +216,7 @@ if [ "${1:-}" = card-style ]; then
 			t key escape
 			scenario baseline
 			t key 1
-			# Row 10 of General is Open card; → steps it from Tabs.
+			# Row 10 of General is Working card; → steps it from Tabs.
 			t key ,
 			for _ in 1 2 3 4 5 6 7 8 9; do t key down; done
 			t key backspace
@@ -227,13 +226,6 @@ if [ "${1:-}" = card-style ]; then
 			t key ]
 			if [ "$style" != rows ]; then t key ]; fi
 			shot "card-style-$style-$label"
-			if [ "$label" = wide ]; then
-				# The needs lane's first card, LEDGER.
-				t click '.ar-lane.is-needs .ar-card:first-child .ar-card-main'
-				sleep 0.6
-				t key ]
-				shot "card-style-$style-needs"
-			fi
 		done
 		steps=$((steps + 1))
 	done

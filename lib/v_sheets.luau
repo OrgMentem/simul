@@ -42,7 +42,7 @@ Sheets.SETTINGS = {
 	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
 	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
-	{ name = "card_style", label = "Open card", hint = "Tabs: one part at a time; Stream: folded lines, as Tern folds tool calls; Rows: a label and one line each", default = "tabs" },
+	{ name = "card_style", label = "Working card", hint = "an open working card. Tabs: one part at a time; Stream: folded lines, as Tern folds tool calls; Rows: a label and one line each", default = "tabs" },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {

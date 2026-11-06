@@ -1523,6 +1523,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.2
+
+- **An open working card keeps its stream while the agent works** (user,
+  2026-11-07: "the hovercard keeps disappearing and reappearing as the agent
+  works", "the history (content) does the same"). An omp started before
+  0.63.0 sends no stream items, so each new revision of its feed dropped the
+  stream and started a transcript read from the start; the card lost its
+  stream, pill and hovercard until the read was done, and showed older turns
+  while it ran. The card now keeps the stream it had until that read is done
+  (`Transcript.hold`); on a new turn it shows its fill until then. An omp
+  started since 0.63.0 sends the stream itself and never needed the read.
+
+Checked in a sandbox with a real omp on the old feed and a 3.7 MB session:
+before, the card's stream was missing in 95 of 159 samples over 35 s; after,
+in none, and the prompt hovercard stayed open for the whole turn.
+
 ## Changes in 0.64.1
 
 - **The new-agent form's second step fills the phone** (user, 2026-11-07:

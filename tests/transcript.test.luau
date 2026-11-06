@@ -1030,6 +1030,71 @@ do
 	check("stream: forget removes stream", Transcript.stream(pane) == nil)
 end
 
+-- An omp from before 0.63.0 sends no stream items: each new revision of its
+-- feed drops the stream and the host reads the transcript again from the
+-- start (host.luau poll_feeds, finish_extract). The open card keeps the stream
+-- it had until that read is done.
+do
+	local pane = 905
+	local function msg(role: string, content: any, extra: any?): any
+		local message = extra or {}
+		message.role, message.content = role, content
+		return { type = "message", message = message }
+	end
+	local function feed(rev: number, started: number): any
+		return { pid = 1, bound_at = 1, rev = rev, turn = { working = true, started_at = started }, tools = {}, subagents = {} }
+	end
+	local turn = {
+		msg("user", { { type = "text", text = "Fix the totals" } }),
+		msg("assistant", { { type = "text", text = "I will check." }, { type = "toolCall", id = "r1", name = "read", arguments = { path = "a.ts" } } }, { stopReason = "toolUse" }),
+	}
+	-- Revision 1 and its read, done.
+	local first = feed(1, 100)
+	Transcript.adopt_feed(pane, first)
+	Transcript.parse(pane, turn, nil, 100)
+	Transcript.adopt_feed(pane, first, true)
+	Transcript.release(pane)
+	local function items(): number
+		local stream = Transcript.stream(pane)
+		return if stream ~= nil then #stream.items else -1
+	end
+	check("held stream: a finished read shows the whole turn", items() == 2)
+	-- Revision 2: the host holds, adopts (the stream goes), then reads from the
+	-- start in slices: the first slice is the older part of the file.
+	local second = feed(2, 100)
+	Transcript.hold(pane, second)
+	Transcript.adopt_feed(pane, second, false)
+	check("held stream: a new revision keeps the stream while the read starts over", items() == 2)
+	Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "An older turn" } }) }, nil, 101)
+	Transcript.adopt_feed(pane, second, true)
+	check("held stream: a read's first slice never shows", items() == 2 and (Transcript.stream(pane) :: C.Stream).items[1].text == "I will check.")
+	-- Revision 3 during that read keeps the first hold.
+	Transcript.hold(pane, feed(3, 100))
+	Transcript.adopt_feed(pane, feed(3, 100), false)
+	check("held stream: a second revision during the read keeps it", items() == 2)
+	-- The read for revision 3, in two slices.
+	local older = Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "An older turn" } }) }, nil, 102)
+	Transcript.adopt_feed(pane, feed(3, 100), true)
+	Transcript.parse(pane, { turn[1], turn[2], msg("assistant", { { type = "text", text = "Found it." } }, { stopReason = "toolUse" }) }, older, 102)
+	Transcript.adopt_feed(pane, feed(3, 100), true)
+	Transcript.release(pane)
+	check("held stream: the read's end shows the new stream", items() == 3)
+	-- A new turn holds nothing: the card shows its fill until the read is done.
+	Transcript.hold(pane, feed(4, 200))
+	Transcript.adopt_feed(pane, feed(4, 200), false)
+	check("held stream: a new turn never shows the last turn's stream", Transcript.stream(pane) == nil)
+	Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "An older turn" } }) }, nil, 201)
+	check("held stream: nor the read's first slice", Transcript.stream(pane) == nil)
+	Transcript.release(pane)
+	-- A feed with items carries the stream itself.
+	Transcript.hold(pane, feed(5, 200))
+	local current = feed(5, 200)
+	current.turn.items = { { k = "text", text = "From the feed" } }
+	Transcript.adopt_feed(pane, current, false)
+	check("held stream: a feed with items shows them at once", items() == 1 and (Transcript.stream(pane) :: C.Stream).items[1].text == "From the feed")
+	Transcript.forget(pane)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

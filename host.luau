@@ -1275,6 +1275,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 			return
 		end
 		link.read = after
+		Transcript.release(pane)
 		link.xseen, link.xat = key, now
 		carried_turns[pane] = nil
 		settle(pane, link.facts or facts)
@@ -2266,12 +2267,18 @@ local function poll_feeds(now: number)
 			local refresh = changed or link.feed_seq ~= value.seq or not link.feed_fresh
 			link.feed_fresh = true
 			link.feed_detail = Transcript.feed_needs_detail(value)
+			if not link.feed_detail then
+				Transcript.release(pane)
+			end
 			link.checked = now
 			if refresh then
 				if changed then
 					link.detail_facts = nil
 					link.changed = now
 					if link.feed_detail then
+						-- The read starts over: the open card keeps its stream
+						-- until it is done (Transcript.hold).
+						Transcript.hold(pane, value)
 						link.size, link.mtime, link.xseen = nil, nil, nil
 						link.read = nil
 					end
@@ -2295,6 +2302,7 @@ local function poll_feeds(now: number)
 			link.feed_fresh, link.feed_detail = false, false
 			link.feed_key, link.feed_seq, link.feed_value = nil, nil, nil
 			link.size, link.mtime, link.xseen, link.read = nil, nil, nil, nil
+			Transcript.hold(pane, nil)
 			Transcript.clear_feed(pane)
 			if link.facts ~= nil then
 				local facts = table.clone(link.facts)

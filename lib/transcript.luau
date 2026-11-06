@@ -594,6 +594,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
 			prompt = turn.prompt, started = turn.started_at }
 		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
+		Transcript.release(pane)
 	elseif detail ~= nil then
 		memo.stream = detail.stream
 	end
@@ -772,14 +773,51 @@ function Transcript.work(pane: number): C.Work?
 	return copy
 end
 
-function Transcript.stream(pane: number): C.Stream?
-	local memo = memos[pane]
-	local stream = if memo ~= nil then memo.stream else nil
-	if stream == nil then return nil end
+-- The stream the open card shows while the host reads a transcript again
+-- from the start: what it showed before the read, or nothing on a new turn.
+-- An omp from before 0.63.0 sends no stream items, so each revision of its
+-- feed drops the stream and starts that read, and the read's first slices
+-- hold only the older part of the file (user, 2026-11-07: "the hovercard
+-- keeps disappearing and reappearing as the agent works", "the history
+-- (content) does the same").
+local held: { [number]: { stream: C.Stream? } } = {}
+
+local function copy_stream(stream: C.Stream): C.Stream
 	local copy = table.clone(stream)
 	copy.items = {}
 	for _, item in stream.items do table.insert(copy.items, table.clone(item)) end
 	return copy
+end
+
+-- Before a read that starts over: `value` is the feed revision that asks for
+-- it (nil when the feed was lost and the transcript alone takes over). The
+-- stream in hand stays only for the same omp and the same turn; a second hold
+-- during the read keeps the first one's stream.
+function Transcript.hold(pane: number, value: any?)
+	local memo = memos[pane]
+	local previous = if memo ~= nil then memo.feed else nil
+	local same = value == nil or (previous ~= nil and previous.pid == value.pid and previous.bound_at == value.bound_at
+		and previous.turn.started_at == value.turn.started_at)
+	local hold = held[pane]
+	if hold == nil then
+		local stream = if same and memo ~= nil then memo.stream else nil
+		held[pane] = { stream = if stream ~= nil then copy_stream(stream) else nil }
+	elseif not same then
+		hold.stream = nil
+	end
+end
+
+-- The read ended, or the feed carries the stream itself.
+function Transcript.release(pane: number)
+	held[pane] = nil
+end
+
+function Transcript.stream(pane: number): C.Stream?
+	local memo = memos[pane]
+	local hold = held[pane]
+	local stream = if hold ~= nil then hold.stream elseif memo ~= nil then memo.stream else nil
+	if stream == nil then return nil end
+	return copy_stream(stream)
 end
 
 function Transcript.jobs(pane: number): { C.Job }?
@@ -867,6 +905,7 @@ end
 -- Frees what the memory holds for a pane that is gone.
 function Transcript.forget(pane: number)
 	memos[pane] = nil
+	Transcript.release(pane)
 end
 
 -- Fold ------------------------------------------------------------------------

@@ -463,6 +463,27 @@
 .ar-card-cache.is-seen > .sf-meter {
 	opacity: 0.6;
 }
+/* The time left caps the bar's right end, on the bar's line, and the
+   lifetime goes (it is in the tooltip): no labels row under the bar (user,
+   2026-11-06: "put the cache time on the right end of the bar (cap / inline)
+   to save a few pixels of height above the needs bar"). */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
+	height: 12px;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+	top: 4px;
+	right: 44px;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+	top: 0.5px;
+	left: auto;
+	right: 12px;
+	width: 28px;
+	text-align: right;
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+	display: none;
+}
 .ar-md {
 	min-width: 0;
 	line-height: 1.5;

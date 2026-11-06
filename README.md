@@ -1485,6 +1485,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.4
+
+- **The cache time caps the bar** (user, 2026-11-06: "put the cache time on
+  the right end of the bar (cap / inline) to save a few pixels of height above
+  the needs bar"). The time left sits at the bar's right end on its line; the
+  lifetime label goes (the tooltip keeps it). The line is 12 px tall instead
+  of 17. Checked in a fixture sandbox at 390 × 844 and 1728 × 1050. Not
+  checked on the iPhone.
+
 ## Changes in 0.58.3
 
 - **No rule above an open card's text; tight fades** (user, 2026-11-06:

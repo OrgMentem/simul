@@ -169,17 +169,24 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean): any
 			if i > 5 then
 				break
 			end
-			table.insert(rows, U.el("button", {
-				key = "a" .. a.pane,
-				class = "ar-naf-line is-" .. a.lane,
-				title = "open " .. a.title .. " instead",
-				actions = if inert then nil else { click = "new-card=" .. a.pane },
-			}, {
+			-- The row's own field does its job (roster.luau on_focus), as an
+			-- option pill's does: a tap keeps the phone's keyboard, a drag
+			-- that scrolls the details sends no focus, and a mouse click
+			-- acts once (a click action as well would open the card twice).
+			local kids: { any } = {
 				U.lamp(a.state),
 				U.text("ar-naf-line-title", a.title, "title"),
 				U.text("ar-naf-line-state", agent_state(a), "state"),
 				U.text("ar-naf-age", ago(ctx.now, a.since), "age"),
-			}))
+			}
+			if not inert then
+				table.insert(kids, tap_field())
+			end
+			table.insert(rows, U.el("button", {
+				key = "a" .. a.pane,
+				class = "ar-naf-line is-" .. a.lane,
+				title = "open " .. a.title .. " instead",
+			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {
 			U.div("ar-naf-section-head", {
@@ -195,17 +202,20 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean): any
 			if i > 3 then
 				break
 			end
-			table.insert(rows, U.el("button", {
-				key = "past" .. i,
-				class = "ar-naf-line is-past",
-				title = "resume " .. past.title,
-				actions = if inert then nil else { click = "new-resume=" .. past.file },
-			}, {
+			local kids: { any } = {
 				U.icon("history"),
 				U.text("ar-naf-line-title", past.title, "title"),
 				U.text("ar-naf-line-state", "resume", "state"),
 				U.text("ar-naf-age", ago(ctx.now, past.at), "age"),
-			}))
+			}
+			if not inert then
+				table.insert(kids, tap_field())
+			end
+			table.insert(rows, U.el("button", {
+				key = "past" .. i,
+				class = "ar-naf-line is-past",
+				title = "resume " .. past.title,
+			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {
 			U.div("ar-naf-section-head", {
@@ -214,13 +224,21 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean): any
 			U.div("ar-naf-lines", rows, "lines"),
 		}, "past"))
 	end
+	-- A field behind the whole details (at least the scroller's height): a
+	-- touch on a heading, a gap or the empty room lands on a field, so the
+	-- phone's keyboard stays up while you scroll the details from anywhere
+	-- (user, 2026-11-07: "scroll the content while keeping the keyboard
+	-- open"). Its focus only gives the typing back to the message.
 	local kids: { any } = {}
+	if not inert then
+		table.insert(kids, U.div("ar-naf-tap is-back", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"))
+	end
 	if #sections > 0 then
 		table.insert(kids, U.div("ar-naf-sections", sections, "sections"))
 	else
 		table.insert(kids, U.text("ar-naf-quiet", if p ~= nil and p.custom then "a new place: nothing has run here yet." else "nothing runs here yet.", "quiet"))
 	end
-	return U.div("ar-naf-work", kids, "context")
+	return U.div("ar-naf-work", { U.div("ar-naf-work-in", kids, "inner") }, "context")
 end
 
 -- A start option in the composer's bar: a pill whose label is its state.

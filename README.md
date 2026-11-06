@@ -916,8 +916,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     **2 what** shows the project chip, its directory and needs-you count, then
     up to five running agents and three past sessions (side by side where
     there is room), above the composer. Open an agent instead, or resume a
-    past session, to close the form. On short screens the details go; the
-    composer stays.
+    past session, to close the form. With the phone's keyboard up the details
+    stay, scrolling on their own, and the composer keeps at most half the
+    room; a drag that scrolls them, from a row, a heading or the empty room,
+    keeps the keyboard up.
     The back chip returns to step 1. On an empty message, a fresh `⌫` also
     returns; repeats within 400 ms never do. Timing uses `tern.now()`,
     Tern's monotonic wall clock in milliseconds.
@@ -1523,6 +1525,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.64.5
+
+- **Step 2's details scroll with the keyboard up** (user, 2026-11-07: "id
+  like to be able to scroll the content while keeping the keyboard open.
+  works on stage 1, not 2"). The keyboard layout hid the project's details
+  and gave the composer the whole room; now the details stay as their own
+  scroller and the composer keeps at most half. A drag that starts on a
+  plain button or text drops the iPhone's keyboard, so each detail row now
+  carries a transparent field that opens the card or resumes the session (in
+  place of its click action, which would act twice on a Mac click), and one
+  field lies behind the whole details for the headings, gaps and empty room;
+  its focus gives the typing back to the message.
+
+Checked in Tern's phone shell at 390 × 430 with the keyboard up: drags from
+a row and from a heading scrolled the details 84 px and kept
+`softkeys.typing` true; taps on a heading and on the empty room kept typing in
+the message; a running row's tap opened its card, a past row's tap resumed it
+(`omp --resume`, the agent count 20 → 21); a Mac click on a row opened the
+card once. Not checked on the iPhone.
 
 ## Changes in 0.64.4
 

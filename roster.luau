@@ -3553,15 +3553,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
 		end
-	elseif act == "new-card" then
-		local pane = tonumber(value)
-		if pane ~= nil then
-			close_sheet(roster)
-			select_pane(roster, pane, "start", true)
-		end
-	elseif act == "new-resume" then
-		close_sheet(roster)
-		resume_session(roster, value)
 	elseif act == "choice" then
 		-- `choice=<name>:<value>`: a segment of a choice row in settings.
 		local name, chosen = string.match(value or "", "^([%w_]+):(.+)$")
@@ -3832,6 +3823,26 @@ local function on_focus(roster: Roster, id: string)
 			elseif string.match(id, "%.head%.back%.tap%.editor$") ~= nil and extra.step == 2 then
 				new_step(roster, nil)
 			elseif extra.step == 2 then
+				-- A detail row's field (lib/v_new.luau `work`): a running agent's
+				-- card, or a past session to resume. A drag that scrolls the
+				-- details sends no focus, so the keyboard stays up.
+				local pane = tonumber(string.match(id, "%.lines%.a(%d+)%.tap%.editor$"))
+				local past = tonumber(string.match(id, "%.lines%.past(%d+)%.tap%.editor$"))
+				local project = if past ~= nil then New.project(ctx_of(roster), extra.form.cwd) else nil
+				local session = if project ~= nil and past ~= nil then project.past[past] else nil
+				if string.match(id, "%.context%.inner%.tap%.editor$") ~= nil then
+					-- The field behind the details: the typing goes back to the message.
+					focus_field(roster, sheet, "prompt")
+					return
+				elseif pane ~= nil then
+					close_sheet(roster)
+					select_pane(roster, pane, "start", true)
+					return
+				elseif session ~= nil then
+					close_sheet(roster)
+					resume_session(roster, session.file)
+					return
+				end
 				-- The composer's own bar (lib/v_new.luau `options`).
 				local option = string.match(id, "%.prompt%.bar%.opts%.(%w+)%.tap%.editor$")
 				if option ~= nil then

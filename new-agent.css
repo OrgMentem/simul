@@ -14,10 +14,12 @@
 	display: none;
 }
 
-/* A card, the back chip or an option is itself a field for the phone keyboard. */
+/* A card, the back chip, an option or a detail row is itself a field for the
+   phone keyboard. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
 	position: relative;
 }
 .ar-app .ar-naf-tap {
@@ -216,6 +218,33 @@
 	padding: 0 2px 8px;
 	color: var(--ar-fg3);
 	font: 13px/1.6 var(--sans);
+}
+/* Step 2's details sit over one field as tall as the details or the
+   scroller (v_new.luau `work`): headings, gaps and the empty room let a touch
+   through to it, the rows keep their own, so a drag that scrolls the details
+   from anywhere keeps the phone's keyboard up. */
+.ar-app .ar-naf-work-in {
+	position: relative;
+	display: flex;
+	flex: 1 0 auto;
+	flex-direction: column;
+	min-width: 0;
+}
+.ar-app .ar-naf-tap.is-back { z-index: 0; }
+.ar-app .ar-naf-work-in > .ar-naf-sections,
+.ar-app .ar-naf-work-in > .ar-naf-quiet {
+	position: relative;
+	z-index: 1;
+}
+.ar-app .ar-naf-sections,
+.ar-app .ar-naf-section,
+.ar-app .ar-naf-section-head,
+.ar-app .ar-naf-lines,
+.ar-app .ar-naf-quiet {
+	pointer-events: none;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
+	pointer-events: auto;
 }
 
 /* Step 1: the cards ----------------------------------------------------------- */
@@ -702,20 +731,20 @@
 		border-radius: 19px;
 	}
 }
-/* Short windows and the keyboard: the composer keeps the room, the work goes. */
+/* Short windows and the keyboard: a compact head; the details and the
+   composer share the room. */
 @media (max-height: 500px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		gap: 8px;
 		padding: 6px 12px 8px;
 	}
-	.ar-app .ar-naf-steps,
-	.ar-app .ar-naf-work { display: none; }
+	.ar-app .ar-naf-steps { display: none; }
 	.ar-app .ar-naf-head { min-height: 34px; }
-	/* The composer takes the whole room under the head. */
-	.ar-app .ar-naf-field.is-message {
-		flex: 1 1 0;
-		max-height: none;
-	}
+	/* The project's details stay, a scroller of their own between the head and
+	   the composer, so they scroll with the keyboard up (0.64.5; user,
+	   2026-11-07: "scroll the content while keeping the keyboard open. works
+	   on stage 1, not 2"). The composer keeps at most half the room. */
+	.ar-app .ar-naf-field.is-message { max-height: 50%; }
 	.ar-app .ar-naf-field.is-message > .sf-editor { min-height: 40px; padding: 10px 14px 4px; }
 	.ar-app .ar-naf-images { max-height: 40px; }
 }

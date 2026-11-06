@@ -1485,6 +1485,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.57.1
+
+- **Phone lanes are centred** (user, 2026-11-06: "remove the outer scroller
+  on the lanes so the agent cards are centered on screen, with the active card
+  full screen width"). At 520 px wide or less the lane keeps no scrollbar
+  gutter (`scrollbar-width: none`; the old 12 px right and 4 px left padding
+  became 10 px on both sides), the lanes lose their side padding, and the open
+  card runs the full width of the roster with no side border or radius. Its
+  neighbours in the carousel sit centred under and over it.
+
+Checked in a fixture sandbox at 390 × 844 (needs you, idle open and closed,
+working): the open card spans 16 to 374 px and its neighbours 33.6 to 356.4 px
+(`ctl tree`). Not checked on the iPhone.
+
 ## Changes in 0.57.0
 
 The user approved the settings standard on 2026-11-06: **"Overlay + glass, tabs by rule"**.

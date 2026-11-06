@@ -448,13 +448,26 @@
 	   (user, 2026-11-01: "use more of the space at the bottom of the
 	   screen"; base.css drops Tern's padding under the region too). */
 	.ar-lanes {
-		padding: 6px 6px 0;
+		padding: 6px 0 0;
 	}
-	/* The bottom padding stays as tall as the fade, and the right one keeps
-	   the scrollbar's gutter (see .ar-lane-body). The room a reveal keeps
-	   above the card it brings to the top is the carousel's (carousel.css). */
+	/* The cards sit centred on the screen: no scrollbar gutter (the phone's
+	   scrollbar is an overlay, and the lane shows no bar of its own), the
+	   same inset on both sides, and the open card runs the full width of the
+	   screen (user, 2026-11-06: "remove the outer scroller on the lanes so
+	   the agent cards are centered on screen, with the active card full
+	   screen width"). The bottom padding stays as tall as the fade. The room
+	   a reveal keeps above the card it brings to the top is the carousel's
+	   (carousel.css). */
 	.ar-lane-body {
-		padding: 0 12px 24px 4px;
+		padding: 0 10px 24px;
+		scrollbar-width: none;
+	}
+	.ar-lane .ar-lane-body > .ar-card.is-open {
+		margin-left: -10px;
+		margin-right: -10px;
+		border-left-width: 0;
+		border-right-width: 0;
+		border-radius: 0;
 	}
 	/* While a reply is typed the card's own header is the lane's top: the
 	   card before it goes out of sight (cards.css `is-replying`). The lane
@@ -471,7 +484,7 @@
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
-		margin: 0 12px 0 4px;
+		margin: 0 10px;
 	}
 }
 

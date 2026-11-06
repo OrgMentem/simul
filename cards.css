@@ -467,15 +467,18 @@
    lifetime goes (it is in the tooltip): no labels row under the bar (user,
    2026-11-06: "put the cache time on the right end of the bar (cap / inline)
    to save a few pixels of height above the needs bar"). */
+/* The bar meets the title row's band with no gap (user, 2026-11-06: "remove
+   the gap between the cache indicator and the header"); its time sits
+   centred on it. */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
-	height: 12px;
+	height: 11px;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
-	top: 4px;
+	top: 0;
 	right: 44px;
 }
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
-	top: 0.5px;
+	top: -1px;
 	left: auto;
 	right: 12px;
 	width: 28px;
@@ -1244,15 +1247,15 @@
 	min-width: 0;
 	padding: 2px 12px 12px;
 }
-/* The question under the agent's message on an open dialog card: the text
-   box ends with its rule, the question then starts the dialog's block. */
+/* The question under the agent's message on an open dialog card, in the same
+   scroller and with no rule between them (user, 2026-11-06: "remove the
+   line, and make the question part of the scrolling content"). */
 .ar-ask-head {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
-	padding: 10px 12px 6px;
-	border-top: 1px solid var(--ar-line);
+	padding: 4px 12px 6px;
 }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {

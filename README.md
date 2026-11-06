@@ -1485,6 +1485,17 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.5
+
+- **A dialog card's question has no rule above it** (user, 2026-11-06:
+  "remove the line, and make the question part of the scrolling content").
+  The question was already in the card's one scroller with the message and
+  the options; only its top border set it apart.
+- **The cache bar meets the title row's band** ("remove the gap between the
+  cache indicator and the header"): the 4 px gap above the bar is gone and the
+  time hangs from the bar's right end. Checked in a fixture sandbox at 390 ×
+  844 and 1728 × 1050. Not checked on the iPhone.
+
 ## Changes in 0.58.4
 
 - **The cache time caps the bar** (user, 2026-11-06: "put the cache time on

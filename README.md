@@ -2319,8 +2319,14 @@ every card itself, not with Tern's `agent` widget.
   on in the next calls (`lib/slice.luau`): it has safe points after the agent
   rows, after the states and after the export, and a call that has run 12 ms
   ends its part at the next one. The list then comes a few calls later. One
-  part that alone runs past the budget still trips. Tern 0.9.12 does not keep
-  its app out of App Nap (item 16 of `../tern-bug-notes.md`).
+  part that alone runs past the budget still trips: on 2026-11-06, with the
+  Mac locked from 14:14, one part took 118 ms, the hooks paused for up to
+  5 minutes, and every send said `not updating, try again later`. Tern 0.9.12
+  does not keep its app out of App Nap (item 16 of `../tern-bug-notes.md`),
+  but a macOS setting does: `defaults write so.stencil.tern NSAppSleepDisabled
+  -bool YES`, then `tern restart`. With the screen locked, a sandbox app
+  without it went to priority 4 within 30 s, and one with it stayed at 31.
+  The user's Mac has it since 2026-11-06. The cost: a hidden Tern uses more power.
 - A timer callback that runs over its budget also takes with it the other timer
   callbacks that were due in the same round (a `tern.sleep` callback that ran
   over did not), and a dropped callback ends its timer chain without an error

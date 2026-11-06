@@ -164,8 +164,8 @@ local function make_verbs(world)
 			log("close_background", pane, { window = window })
 			return true, nil
 		end,
-		open = function(_cx, cwd, file)
-			log("open", nil, { cwd = cwd, file = file })
+		open = function(_cx, cwd, file, options)
+			log("open", nil, { cwd = cwd, file = file, options = options })
 			if world.open_error ~= nil then
 				return nil, world.open_error
 			end
@@ -994,6 +994,7 @@ do
 	local ack = ack_of(acks, "900.b1.1")
 	check("start: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
 	check("start: opens omp in the directory, with no session file", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == nil)
+	check("start: absent options stay absent", last_call(world, "open").options == nil)
 	check("start: the first message goes to the new pane at once", count(world, "ask") == 1 and last_call(world, "ask").pane == 7001 and last_call(world, "ask").text == "build the importer")
 	check("start: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
 	check("start: no toast and nothing closed when it works", #toasts == 0 and count(world, "stop") == 0)
@@ -1054,6 +1055,24 @@ do
 	check("start: a failed open moves nothing", count(world, "move") == 2)
 end
 
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local options = { worktree = true, model = "anthropic/claude-opus-5-5:max", thinking = "low" }
+	local acks = cycle(box({ rec("900.b1.1", "start", {
+		payload = { cwd = CWD, prompt = "use these options", options = options },
+	}) }), nil, ctx)
+	local opened = last_call(world, "open")
+	check("start: forwards worktree, model id with suffix, and explicit thinking", show(opened.options) == show(options))
+	check("start: options do not become a resume file", opened.file == nil and ack_of(acks, "900.b1.1").status == "done")
+	acks = cycle(box({ rec("900.b1.2", "start", {
+		payload = { cwd = CWD, prompt = "use omp defaults", options = { worktree = false, thinking = "auto" } },
+	}) }), acks, ctx)
+	opened = last_call(world, "open")
+	check("start: forwards defaults without inventing a model", opened.options.worktree == false and opened.options.thinking == "auto" and opened.options.model == nil)
+end
+
 -- Resume (a project card's past session): omp on that session in a new tab of the
 -- project's directory, moved as a started agent is; a failure is one toast.
 do
@@ -1070,6 +1089,7 @@ do
 	local ack = ack_of(acks, "900.b1.1")
 	check("resume: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
 	check("resume: opens omp on that session file, in the directory", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == FILE)
+	check("resume: forwards no start options", last_call(world, "open").options == nil)
 	check("resume: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").session == 60)
 	check("resume: no toast when it works", #toasts == 0)
 	acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)

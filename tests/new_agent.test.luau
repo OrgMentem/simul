@@ -64,4 +64,49 @@ local live = NewAgent.projects({ list = sample.list, now = sample.now })
 local ordered = true
 for i = 2, #live do ordered = ordered and live[i - 1].last >= live[i].last end
 check("live projects sort by latest agent activity", #live > 0 and ordered)
+for _, direction in { -1, 1 } do
+	check("grid cursor moves one card " .. direction, NewAgent.move(2, direction, 4) == 2 + direction)
+end
+check("grid cursor stays at either edge", NewAgent.move(1, -1, 4) == 1 and NewAgent.move(4, 1, 4) == 4)
+check("empty grid cursor stays one", NewAgent.move(1, 1, 0) == 1)
+local timing = NewAgent.create(ctx, "/work/alpha", true)
+timing.form.prompt.text = "x"
+check("press with text never goes back", not NewAgent.backspace(timing, 1000))
+timing.form.prompt.text = ""
+local held = false
+for ms = 1050, 2000, 50 do held = held or NewAgent.backspace(timing, ms) end
+check("held backspace never goes back through and after the final character", not held)
+check("fresh press after 500ms goes back", NewAgent.backspace(timing, 2500))
+check("repeat after fresh press does not go back", not NewAgent.backspace(timing, 2550))
+local options_ctx = table.clone(ctx)
+options_ctx.model_roles = { default = "provider/main:max", slow = "provider/slow:max", smol = "provider/small" }
+local chosen = NewAgent.create(options_ctx, "/work/alpha", true)
+check("new form uses omp defaults", not chosen.options.worktree and chosen.options.model == "default" and chosen.options.thinking == "auto")
+NewAgent.option(chosen, "worktree")
+check("worktree toggles on", chosen.options.worktree)
+NewAgent.option(chosen, "worktree")
+check("worktree toggles off", not chosen.options.worktree)
+NewAgent.option(chosen, "model")
+check("next model uses configured role", chosen.options.model == "slow" and NewAgent.options(chosen).model == "provider/slow:max")
+NewAgent.option(chosen, "model")
+check("model skips unset plan role", chosen.options.model == "smol")
+NewAgent.option(chosen, "model")
+check("model wraps to default without an explicit model", chosen.options.model == "default" and NewAgent.options(chosen).model == nil)
+NewAgent.option(chosen, "model", -1)
+check("previous model wraps", chosen.options.model == "smol")
+local levels = {}
+for _ = 1, 7 do NewAgent.option(chosen, "thinking"); table.insert(levels, chosen.options.thinking) end
+check("every thinking choice cycles", table.concat(levels, ",") == "off,low,medium,high,xhigh,max,auto")
+NewAgent.option(chosen, "thinking", -1)
+check("previous thinking wraps", chosen.options.thinking == "max")
+chosen.pending = "busy"
+NewAgent.option(chosen, "worktree")
+check("pending options cannot change", not chosen.options.worktree)
+local reopened = NewAgent.create(options_ctx, "/work/alpha", true)
+check("reopened form does not remember options", reopened.options.model == "default" and reopened.options.thinking == "auto")
+local linked = table.clone(sample.list.agents[1])
+linked.cwd = "/home/me/.omp/wt/ledger-app/quiet-pine"
+linked.project = require("../radar").project(linked.cwd, function(dir) return dir == linked.cwd end)
+local linked_projects = NewAgent.projects({ now = sample.now, list = { agents = { linked } } })
+check("linked worktree groups by its folder name, not unknown", linked.project == "quiet-pine" and linked_projects[1].name == "quiet-pine")
 if failures > 0 then error(tostring(failures) .. " new-agent checks failed") end

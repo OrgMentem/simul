@@ -633,6 +633,20 @@ do
 	check("project outside a repo is the folder", radar.project("/Users/me/notes/work", has_git) == "work")
 	check("project of unknown cwd is empty", radar.project("", has_git) == "")
 	check("project of a remote cwd is its folder", radar.project("/Users/me/@dev/radar/src", nil) == "src")
+	-- A linked worktree (omp's `worktree.onStart: create`) is its main repo's project.
+	local wt = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = true, ["/Users/me/@dev/radar"] = true }
+	local files = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = "gitdir: /Users/me/@dev/radar/.git/worktrees/wt-20261107-002346-5a21faf\n" }
+	local function wt_git(dir: string): boolean
+		return wt[dir] == true
+	end
+	local function git_file(dir: string): string?
+		return files[dir]
+	end
+	check("a linked worktree is its repo's project", radar.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "radar")
+	check("a repo whose .git is a folder keeps its name", radar.project("/Users/me/@dev/radar", wt_git, git_file) == "radar")
+	files["/Users/me/.omp/wt/x"] = "gitdir: /Users/me/@dev/radar/.git/modules/sub\n"
+	wt["/Users/me/.omp/wt/x"] = true
+	check("a submodule's .git file keeps its folder's name", radar.project("/Users/me/.omp/wt/x", wt_git, git_file) == "x")
 	local win = { ["C:\\work\\repo"] = true }
 	local function win_git(dir: string): boolean
 		return win[dir] == true

@@ -14,6 +14,7 @@ local Images = require("./images")
 local Keys = require("./keys")
 local Model = require("./model")
 local ReturnKey = require("./return_key")
+local New = require("./new_agent")
 
 local Route = {}
 
@@ -48,6 +49,9 @@ export type Extra = {
 	form: Form?,
 	step: number?,
 	filter: any?,
+	options: { worktree: boolean, model: string, thinking: string }?,
+	model_roles: { [string]: string }?,
+	backspace_at: number?,
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
@@ -532,13 +536,19 @@ function Route.sheet_key(state: State, key: any): Command?
 			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
 		end
 		if (state.new_step or 1) == 1 then
-			if is_plain and (name == "up" or name == "down") then
-				return { act = "new-move", n = if name == "up" then -1 else 1 }
+			if is_plain and (name == "up" or name == "down" or name == "left" or name == "right") then
+				return { act = "new-move", n = if name == "up" or name == "left" then -1 else 1 }
 			elseif name == "enter" and not key.shift and not key.alt and not key.ctrl then
 				return { act = "new-next" }
 			end
-		elseif is_plain and name == "backspace" and not state.new_prompt then
-			return { act = "new-back" }
+		elseif key.alt == true and key.ctrl == true and not key.meta then
+			-- Control prevents macOS text input from discarding the Option flag.
+			local option = if name == "w" then "worktree" elseif name == "m" then "model" elseif name == "t" then "thinking" else nil
+			if option ~= nil then
+				return { act = "new-option", value = option, n = if key.shift then -1 else 1 }
+			end
+		elseif is_plain and name == "backspace" then
+			return { act = "new-backspace", key = key }
 		elseif ReturnKey.submit(key, state.return_sends ~= false) then
 			return { act = "sheet-confirm" }
 		end
@@ -879,7 +889,7 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if cwd == "" or prompt == "" then
 			return nil
 		end
-		return { act = "start", payload = { cwd = cwd, prompt = Images.expand(prompt, form.prompt.images) } }
+		return { act = "start", payload = { cwd = cwd, prompt = Images.expand(prompt, form.prompt.images), options = New.options(sheet) } }
 	end
 	return nil
 end

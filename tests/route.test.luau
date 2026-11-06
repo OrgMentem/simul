@@ -499,6 +499,7 @@ do
 	local extra = Route.extra(sheet)
 	check("step one Return selects the cursor", act_of(route(ctx, { name = "enter" })) == "new-next")
 	check("step one arrows move the cursor", route(ctx, { name = "down" }).n == 1 and route(ctx, { name = "up" }).n == -1)
+	check("step one horizontal arrows move the cursor", route(ctx, { name = "right" }).n == 1 and route(ctx, { name = "left" }).n == -1)
 	check("step one j types instead of moving", act_of(route(ctx, { name = "j", text = "j" })) == "field-key")
 	check("step one Tab is swallowed", act_of(route(ctx, { name = "tab" })) == "none")
 	extra.filter.text = "ledger"
@@ -507,10 +508,10 @@ do
 	check("escape closes an empty filter", act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
 	check("step-one dock includes next, not start", Route.holds(Route.state(ctx), "sheet:new1") and not Route.holds(Route.state(ctx), "sheet:new2"))
 	NewAgent.select(sheet, ctx, "/work/ledger-app")
-	check("empty message backspace goes back", act_of(route(ctx, { name = "backspace" })) == "new-back")
+	check("empty message backspace checks fresh press timing", act_of(route(ctx, { name = "backspace" })) == "new-backspace")
 	check("empty message dock includes back", Route.holds(Route.state(ctx), "sheet:new2-empty"))
 	extra.form.prompt.text = "hello"
-	check("message backspace edits text", act_of(route(ctx, { name = "backspace" })) == "field-key")
+	check("message backspace records timing before editing text", act_of(route(ctx, { name = "backspace" })) == "new-backspace")
 	check("nonempty message dock omits back", not Route.holds(Route.state(ctx), "sheet:new2-empty"))
 	check("step two escape closes", act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
 	check("send Return starts", act_of(route(ctx, { name = "enter" })) == "sheet-confirm")
@@ -521,6 +522,16 @@ do
 	check("newline shift Return stays in message", act_of(route(ctx, { name = "enter", shift = true })) == "field-key")
 	check("paste reaches the message", act_of(route(ctx, { name = "paste", text = "hello" })) == "field-key")
 	check("step-two dock includes start, not next", Route.holds(Route.state(ctx), "sheet:new2") and not Route.holds(Route.state(ctx), "sheet:new1"))
+	for _, entry in { { "w", "∑", "worktree" }, { "m", "µ", "model" }, { "t", "†", "thinking" } } do
+		local command = route(ctx, { name = entry[1], text = entry[2], alt = true, ctrl = true })
+		check("Control-Option-" .. entry[1] .. " changes option without inserting text", command.act == "new-option" and command.value == entry[3])
+	end
+	check("shift Control-Option-M selects previous model", route(ctx, { name = "m", text = "Â", alt = true, ctrl = true, shift = true }).n == -1)
+	check("step two Tab stays reserved", act_of(route(ctx, { name = "tab" })) == "none")
+	extra.options = { worktree = true, model = "smol", thinking = "low" }
+	extra.model_roles = { smol = "provider/small:max" }
+	local started = Route.outcome(sheet, sample.list)
+	check("start payload carries selected options", started.payload.options.worktree and started.payload.options.model == "provider/small:max" and started.payload.options.thinking == "low")
 end
 
 -- The row cursor -------------------------------------------------------------------------------------

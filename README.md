@@ -409,8 +409,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   **The plus.** The project card's plus opens step 2 of the common new-agent
   form, with that project selected. A transparent editor covers the plus, so
-  the tap opens the phone keyboard. The hidden editor stays under the dimmed
-  roster while the form receives the keys. `n` in projects opens the same
+  the tap opens the phone keyboard. Focus then moves to the shared form field
+  as the form hides the roster. `n` in projects opens the same
   step for the cursor's project and focuses the form's message field.
   No agent runs until you send the message. The form shows `starting…` while
   the request runs; a failure keeps the project and message and shows why.
@@ -924,26 +924,41 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Codex) still gets Ctrl-C. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
-  - *new agent* (0.61.0): the **start an agent…** field and `n` in agents
-    open **1 where**. The project rail lists recent activity first, with each
-    project's mark, agent lamps, needs-you count and age. The selected
-    project's context shows up to five agents and three past sessions.
-    Open an agent instead, or resume a past session, to close the form.
-    Type to filter project names or paths; `↑↓` chooses and `⏎` continues.
+  - *new agent* (0.62.0): the **start an agent…** field and `n` in agents
+    open **1 where**. Both steps fill the block and hide its header and roster.
+    Compact project cards show recent activity first, with each project's
+    mark, agent lamps, needs-you count and age. The phone shows two columns.
+    Type to filter project names or paths; `↑↓←→` choose adjacent cards and
+    `⏎` continues. CSS chooses columns per client, so all arrows move one card.
     A filter starting with `/` or `~` that matches no project offers
     **start in &lt;path&gt;**, so a new folder needs no separate directory field.
     `esc` clears a nonempty filter, then closes.
-    **2 what** puts the message composer below the dimmed, inactive roster.
-    Its back chip returns to step 1 on the selected project; `⌫` does the
-    same when the message is empty. The project plus, repo plus, `n` in
-    projects and a card's **new agent in this project** skip step 1.
-    The message follows the Return key setting and supports pasted images.
-    The round arrow starts only when the project and message are ready.
-    `Tab` does nothing in either step. `esc` or × closes step 2.
+    **2 what** shows the directory, counts, up to five running agents and three
+    past sessions above the options and message. Open an agent instead, or
+    resume a past session, to close the form. Details scroll and give way on
+    short screens; the options and composer stay visible.
+    The back chip returns to step 1. On an empty message, a fresh `⌫` also
+    returns; repeats within 400 ms never do. Timing uses `tern.now()`,
+    Tern's monotonic wall clock in milliseconds.
+    The project plus, repo plus, `n` in projects and a card's **new agent in
+    this project** skip step 1. The message follows the Return key setting
+    and supports pasted images. The round arrow starts when the form is ready.
+    **Worktree** toggles an omp-managed linked worktree through a config overlay
+    containing `worktree.onStart: create`; omp chooses its base directory.
+    **Model** cycles `default`, then configured `slow`, `plan`, and `smol` roles
+    from `omp config get modelRoles --json`. **Thinking** cycles `auto`, `off`,
+    `low`, `medium`, `high`, `xhigh`, and `max`. Every form opens with worktree
+    off, default model and auto thinking; it remembers nothing per project.
+    Default sends no model flag. A chosen role sends its model ID without the
+    thinking suffix; auto preserves that suffix as `--thinking`, while an
+    explicit thinking choice wins. Model roles refresh on the Mac only.
+    Tap each option to change it, or use `⌃⌥w`, `⌃⌥m` (`⌃⌥M` for previous), and
+    `⌃⌥t`. Control keeps macOS from turning these chords into typed characters.
+    `Tab` stays reserved in both steps. `esc` or × closes step 2.
     The editor keeps `main.app.new.body.prompt.editor` in all three states:
-    launcher, filter and message. Rail rows and the back chip carry invisible
-    fields so a tap keeps the phone keyboard open. Closing returns focus to
-    the roster, so the next tap can open it again.
+    launcher, filter and message. Project cards, options and the back chip
+    carry invisible fields so a tap keeps the phone keyboard open.
+    Closing returns focus to the roster, so the next tap opens it again.
     The form keeps its slide-out (`C.TIME.leave_ms`), including after a start.
     While pending it says `starting…`; failure keeps the project and message
     and says `could not start: <why>`.
@@ -1205,12 +1220,15 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on confirm) |
 | confirm sheets | `⏎` | do the chosen button |
 | confirm sheets | `esc` | cancel |
-| new agent, where | `↑` `↓` | choose |
+| new agent, where | `↑` `↓` `←` `→` | choose the previous or next card |
 | new agent, where | `⏎` | next |
 | new agent, where | `esc` | clear the filter, then cancel |
 | new agent, what | `⏎` when Return sends; `⌘⏎` otherwise | start the agent |
 | new agent, what | `⇧⏎` when Return sends; `⏎` otherwise | new line |
-| new agent, what, empty message | `⌫` | back |
+| new agent, what, empty message | fresh `⌫` | back; repeats within 400 ms stay in the message |
+| new agent, what | `⌃⌥w` | toggle the omp-managed worktree |
+| new agent, what | `⌃⌥m` / `⌃⌥M` | next / previous configured model role |
+| new agent, what | `⌃⌥t` | cycle thinking: auto, off, low, medium, high, xhigh, max |
 | new agent, what | `esc` | cancel |
 | session explorer | `j` `k` | session (also ↑ ↓) |
 | session explorer | `⏎` | resume it |
@@ -1518,6 +1536,30 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.62.0
+
+- **The new-agent form takes the block** (user, 2026-11-06): both steps hide
+  the roster and top bar. **Where** uses compact project cards, two across
+  on the phone. **What** holds project details above the options and composer.
+- Start options choose an omp-managed worktree, a configured model role and
+  thinking level. Every form starts with omp's defaults; no per-project memory.
+  Touch fields keep the keyboard open. `⌃⌥w`, `⌃⌥m` / `⌃⌥M` and `⌃⌥t` change
+  the options without typing characters; Tab stays reserved.
+- Backspace needs a fresh press on an empty message. Repeats within 400 ms
+  cannot take the form back when a held key empties the message.
+- An agent in a linked worktree (omp's `worktree.onStart: create` puts it in
+  `~/.omp/wt/wt-<stamp>`) is on its main repo's card, not on a card named
+  after the worktree folder: the `.git` file's `gitdir:` names the repo.
+
+Checked in a fixture sandbox at 1280 × 860 (dark and light), 760 × 900,
+390 × 844, 390 × 464 and 874 × 402, with the phone client for touch: every
+option by key and by tap (the keyboard stayed up), a held ⌫ that stayed in
+step 2 and a fresh ⌫ that went back, and a start whose command was
+`omp --model openai-codex/gpt-6.1-terra --thinking low --config <data>/new-agent-worktree.yml`.
+A real omp started with that overlay in a scratch repo said `Creating
+worktree on wt/<stamp>` and `git worktree list` showed it under `~/.omp/wt`;
+the probe's worktree and branch were removed. Not checked on the iPhone.
 
 ## Changes in 0.61.0
 
@@ -3098,8 +3140,8 @@ appear until that script runs.
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
-| New agent, where, 1280 × 860 | ![New agent, where](docs/new-agent-sheet.png) |
-| New agent, what, 1280 × 860 | ![New agent, what](docs/new-agent-message.png) |
+| New agent, project grid, 1280 × 860 | ![New agent, where](docs/new-agent-sheet.png) |
+| New agent, details and options, 1280 × 860 | ![New agent, what](docs/new-agent-message.png) |
 | Agents, 1200 × 860 (four lanes, idle above fleet) | ![Agents, 1200](docs/agents-1200.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
 | Agents, 1000 × 800, only needs you and working (`pair`: a column each) | ![Pair, 1000](docs/pair-1000.png) |
@@ -3108,9 +3150,9 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
-| Phone, new agent, where, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
-| Phone, new agent, what, 390 × 844 | ![Phone, what](docs/phone-new-agent-message.png) |
-| Phone with keyboard, what, 390 × 464 | ![Phone keyboard, what](docs/phone-new-agent-keyboard.png) |
+| Phone, two-column project grid, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
+| Phone, details and options, 390 × 844 | ![Phone, what](docs/phone-new-agent-message.png) |
+| Phone with keyboard, options and composer, 390 × 464 | ![Phone keyboard, what](docs/phone-new-agent-keyboard.png) |
 | Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](docs/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
 | Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |

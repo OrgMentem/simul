@@ -23,19 +23,26 @@ local C = require("../lib/contracts")
 local Places = require("../lib/places")
 local cache = require("../cache")
 local radar = require("../radar")
+local StartOptions = require("../lib/start_options")
 
 local config = tern.getenv("TERN_CONFIG_DIR") or ""
 local enabled = tern.getenv("AGENT_RADAR_FIXTURE") == "1"
 	and string.sub(config, 1, #"/tmp/tern-sandbox/agent-radar/") == "/tmp/tern-sandbox/agent-radar/"
 local fixture = {}
 fixture.enabled = enabled
+fixture.model_roles = {
+	default = "anthropic/claude-sonnet-5-5",
+	slow = "anthropic/claude-opus-5-5:max",
+	plan = "openai/gpt-6-astra:high",
+	smol = "openai-codex/gpt-6.1-terra:auto",
+}
 
 local function project_dir(project: string): string
 	local root = tern.getenv("AGENT_RADAR_FIXTURE_ROOT")
 	return (root or "/work") .. "/" .. project
 end
 
-export type Call = { verb: string, pane: number, at: number }
+export type Call = { verb: string, pane: number, at: number, options: StartOptions.Options?, command: string? }
 
 -- A transcript message as `Verbs.transcript` (lib/actions.luau) returns it.
 type Message = { role: string, text: string }
@@ -127,7 +134,10 @@ end
 -- What the verbs changed since the scenario began. Keys are `tostring(pane)` so
 -- the maps encode as JSON objects.
 -- A resumed session (`file`) keeps its title; a plain start or plus has none.
-type Started = { pane: number, cwd: string, prompt: string, at: number, file: string?, title: string? }
+type Started = {
+	pane: number, cwd: string, prompt: string, at: number, file: string?, title: string?,
+	options: StartOptions.Options?, command: string?,
+}
 -- An agent's ask dialog as the events left it: the tab shown (the questions,
 -- then the review at #questions + 1), the options picked by question ("1",
 -- "2": option numbers as keys), the answers of your own by question, the
@@ -616,16 +626,16 @@ function fixture.calls(): { Call }
 	if type(raw) == "table" then
 		for _, item in raw do
 			if type(item) == "table" and type(item.verb) == "string" and type(item.pane) == "number" and type(item.at) == "number" then
-				table.insert(out, { verb = item.verb, pane = item.pane, at = item.at })
+				table.insert(out, { verb = item.verb, pane = item.pane, at = item.at, options = item.options, command = item.command })
 			end
 		end
 	end
 	return out
 end
 
-local function record(verb: string, pane: number)
+local function record(verb: string, pane: number, options: StartOptions.Options?, command: string?)
 	local calls = fixture.calls()
-	table.insert(calls, { verb = verb, pane = pane, at = os.time() })
+	table.insert(calls, { verb = verb, pane = pane, at = os.time(), options = options, command = command })
 	while #calls > MAX_CALLS do
 		table.remove(calls, 1)
 	end
@@ -1268,7 +1278,7 @@ local function views(now: number): { View }
 				title = started.title or (if bare then "omp" else radar.clip(started.prompt, C.LIMIT.title)),
 				project = basename(started.cwd),
 				age = t0 - started.at,
-				model = "Opus 5.5",
+				model = if started.options ~= nil and started.options.model ~= nil then StartOptions.short_name(started.options.model) else "Opus 5.5",
 				version = LATEST,
 				text = nil,
 			})
@@ -2220,7 +2230,7 @@ end
 -- A started agent: omp at its idle prompt, as `start` opens it before it asks
 -- (its first message sets `prompt`); a resumed past session gives its `file`
 -- and `title`.
-local function add_started(cwd: string, verb: string, file: string?, title: string?): (number?, string?)
+local function add_started(cwd: string, verb: string, file: string?, title: string?, options: StartOptions.Options?, command: string?): (number?, string?)
 	if not enabled then
 		return nil, "the fixture is off"
 	end
@@ -2230,9 +2240,9 @@ local function add_started(cwd: string, verb: string, file: string?, title: stri
 	end
 	local pane = m.next_pane
 	m.next_pane = pane + 1
-	table.insert(m.started, { pane = pane, cwd = cwd, prompt = "", at = os.time(), file = file, title = title })
+	table.insert(m.started, { pane = pane, cwd = cwd, prompt = "", at = os.time(), file = file, title = title, options = options, command = command })
 	put(K.mut, m)
-	record(verb, pane)
+	record(verb, pane, options, command)
 	return pane, nil
 end
 
@@ -2241,17 +2251,18 @@ end
 -- that past session (one of `fixture.past`; any other file fails, as omp does
 -- on a session it cannot find). The fixture's directories are not on disk, so
 -- it never refuses one, unlike the window's own `open`.
-function verbs.open(opts: { cwd: string, file: string? }): (number?, string?)
+function verbs.open(opts: { cwd: string, file: string?, options: StartOptions.Options?, command: string? }): (number?, string?)
 	local file = opts.file
 	if file == nil then
-		return add_started(opts.cwd, "open")
+		tern.log.warn("agent-radar: fixture start options", tern.json.encode(opts.options or {}))
+		return add_started(opts.cwd, "open", nil, nil, opts.options, opts.command)
 	end
 	local title = past_title(file)
 	if title == nil then
 		record("open", 0)
 		return nil, "no session " .. file
 	end
-	return add_started(opts.cwd, "resume", file, title)
+	return add_started(opts.cwd, "resume", file, title, nil, opts.command)
 end
 
 -- A background agent brought here: its pane in the closed window closes (the

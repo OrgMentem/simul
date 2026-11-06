@@ -1287,14 +1287,23 @@ end
 -- above `cwd` that holds `.git`, else the name of `cwd` itself. `has_git(dir)`
 -- answers whether `dir/.git` exists; nil means the directory cannot be checked
 -- from here (a remote host), so the name of `cwd` is used. Empty for an
--- unknown directory.
-function radar.project(cwd: string, has_git: ((dir: string) -> boolean)?): string
+-- unknown directory. A linked worktree is its main repository's project:
+-- `git_file(dir)` gives the text of `dir/.git` when it is a file (a linked
+-- worktree's `gitdir: <repo>/.git/worktrees/<name>`), so an agent omp started
+-- in `~/.omp/wt/wt-<stamp>` (`worktree.onStart: create`) stays on its repo's
+-- card.
+function radar.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_file: ((dir: string) -> string?)?): string
 	if cwd == "" then
 		return ""
 	end
 	local dir: string? = if has_git then cwd else nil
 	while dir ~= nil do
 		if (has_git :: (string) -> boolean)(dir) then
+			local text = if git_file ~= nil then git_file(dir) else nil
+			local main = if text ~= nil then string.match(text, "^gitdir:%s*(.-)/%.git/worktrees/[^/\r\n]+%s*$") else nil
+			if main ~= nil and main ~= "" then
+				return basename(main)
+			end
 			return basename(dir)
 		end
 		dir = parent(dir)

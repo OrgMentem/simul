@@ -3,6 +3,7 @@
 local C = require("./contracts")
 local Model = require("./model")
 local TextEdit = require("./textedit")
+local StartOptions = require("./start_options")
 
 local NewAgent = {}
 
@@ -73,6 +74,50 @@ function NewAgent.clamp(cursor: number, count: number): number
 	return math.clamp(cursor, 1, math.max(1, count))
 end
 
+-- CSS chooses columns per client; the shared block cannot know both widths.
+function NewAgent.move(cursor: number, direction: number, count: number): number
+	return NewAgent.clamp(cursor + direction, count)
+end
+
+-- `now` is monotonic wall time in milliseconds (tern.now in the block).
+-- Record every Backspace, including those that delete the final character.
+function NewAgent.backspace(sheet: C.Sheet, now: number): boolean
+	local extra = sheet :: any
+	local previous = extra.backspace_at
+	extra.backspace_at = now
+	return extra.step == 2 and extra.form.prompt.text == ""
+		and (previous == nil or now - previous >= 400)
+end
+
+local THINKING = { "auto", "off", "low", "medium", "high", "xhigh", "max" }
+local function cycle(values: { string }, value: string, direction: number): string
+	local at = table.find(values, value) or 1
+	return values[(at - 1 + direction) % #values + 1]
+end
+
+function NewAgent.option(sheet: C.Sheet, name: string, direction: number?)
+	local extra = sheet :: any
+	if extra.step ~= 2 or extra.pending ~= nil then return end
+	local options = extra.options
+	if name == "worktree" then
+		options.worktree = not options.worktree
+	elseif name == "model" then
+		options.model = cycle(StartOptions.roles(extra.model_roles), options.model, direction or 1)
+	elseif name == "thinking" then
+		options.thinking = cycle(THINKING, options.thinking, direction or 1)
+	end
+end
+
+function NewAgent.options(sheet: C.Sheet): { [string]: any }
+	local extra = sheet :: any
+	local options = extra.options or {}
+	return {
+		worktree = options.worktree == true,
+		model = if options.model ~= nil and options.model ~= "default" then (extra.model_roles or {})[options.model] else nil,
+		thinking = options.thinking or "auto",
+	}
+end
+
 function NewAgent.select(sheet: C.Sheet, ctx: C.ViewCtx, cwd: string)
 	local extra = sheet :: any
 	if extra.pending ~= nil or NewAgent.project(ctx, cwd) == nil then return end
@@ -99,6 +144,8 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?): C.Shee
 	local sheet: any = {
 		kind = "new", sel = 1, cancel = false, step = 1, field = "prompt",
 		filter = { text = "", cursor = 0 }, form = { cwd = cwd or "", prompt = { text = "", cursor = 0 } },
+		options = { worktree = false, model = "default", thinking = "auto" },
+		model_roles = ctx.model_roles or {},
 	}
 	NewAgent.back(sheet, ctx)
 	if direct == true and cwd ~= nil and cwd ~= "" then NewAgent.select(sheet, ctx, cwd) end

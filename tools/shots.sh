@@ -27,7 +27,7 @@ NAME=shots-$(basename "$here")
 if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
 if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
 if [ "${1:-}" = settings ]; then NAME=set-agent-radar; fi
-if [ "${1:-}" = new-agent ]; then NAME=na-flow; fi
+if [ "${1:-}" = new-agent ]; then NAME=shots-new-agent; fi
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -62,26 +62,40 @@ t stop >/dev/null 2>&1 || true
 if [ "${1:-}" = new-agent ]; then
 	t start
 	scenario baseline
-	t theme dark
-	for spec in wide:1280:860 narrow:760:900 phone:390:844 typing:390:464 side:874:402; do
+	for spec in wide:1280:860 phone:390:844 typing:390:464; do
 		IFS=: read -r label width height <<<"$spec"
-		t key escape
-		t key escape
 		t ctl phone off
+		t key escape
+		t key escape
+		t key 1
 		if [ "$label" = phone ] || [ "$label" = typing ] || [ "$label" = side ]; then t ctl phone on; fi
 		t size "$width" "$height"
+		t theme dark
+		t click '.ar-naf-field.is-launcher'
 		case "$label" in
-			wide) where=new-agent-sheet; what=new-agent-message ;;
-			phone) where=phone-new-agent; what=phone-new-agent-message ;;
-			typing) where=new-agent-where-typing; what=phone-new-agent-keyboard ;;
-			*) where="new-agent-where-$label"; what="new-agent-what-$label" ;;
+			wide) shot new-agent-sheet ;;
+			phone) shot phone-new-agent ;;
 		esac
-		t key 1
-		t key n
-		shot "$where"
 		t key enter
+		t key ctrl+alt+w ctrl+alt+m ctrl+alt+m ctrl+alt+m ctrl+alt+t ctrl+alt+t
 		t type 'Tidy the release notes'
-		shot "$what"
+		case "$label" in
+			wide) shot new-agent-message ;;
+			phone) shot phone-new-agent-message ;;
+			typing) shot phone-new-agent-keyboard ;;
+		esac
+	done
+	for spec in wide:1280:860 phone:390:844; do
+		IFS=: read -r label width height <<<"$spec"
+		t ctl phone off
+		t key escape
+		t key escape
+		t key 2
+		if [ "$label" = phone ]; then t ctl phone on; fi
+		t size "$width" "$height"
+		t click '.ar-pnew'
+		t type 'Start with the export'
+		if [ "$label" = phone ]; then shot phone-projects-new; else shot projects-new-agent; fi
 	done
 	t log
 	exit

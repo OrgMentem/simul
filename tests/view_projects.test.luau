@@ -838,6 +838,7 @@ do
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
+	check("new form: step one has no context pane", Fake.path(form_tree(), "main.app.new.body.context") == nil and Fake.path(form_tree(), "main.app.new.body.cols.context") == nil)
 	local new_sheet = New.create(ctx, "/work/ledger-app", true)
 	ctx.ui.sheet = new_sheet
 	local open = Fake.path(form_tree(), path)
@@ -848,6 +849,11 @@ do
 	local back = Fake.by_key(top, "back") :: Fake.Node
 	check("new form: the back chip carries a tap field", Fake.act(back) == "new-back" and Fake.by_key(Fake.by_key(back, "tap"), "editor") ~= nil)
 	check("new form: the close button cancels", Fake.act(Fake.by_key(top, "cancel") :: Fake.Node) == "sheet-cancel")
+	check("new form: step two contains project details", Fake.path(form_tree(), "main.app.new.body.context") ~= nil)
+	for _, option in { "worktree", "model", "thinking" } do
+		local control = Fake.path(form_tree(), "main.app.new.body.options." .. option)
+		check("new form: " .. option .. " changes once through its keyboard tap field", control ~= nil and Fake.act(control) == nil and Fake.by_key(Fake.by_key(control, "tap"), "editor") ~= nil)
+	end
 	local send = Fake.path(form_tree(), "main.app.new.body.foot.send") :: Fake.Node
 	check("new form: the start waits for a prompt", Fake.act(send) == nil and Fake.has_class(send, "is-off"))
 	require("../lib/textedit").set(assert(Route.extra(new_sheet).form).prompt, "tidy the notes")

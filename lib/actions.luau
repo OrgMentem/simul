@@ -22,6 +22,7 @@
 
 local Ask = require("./ask")
 local C = require("./contracts")
+local StartOptions = require("./start_options")
 
 local Actions = {}
 
@@ -61,8 +62,8 @@ export type Verbs = {
 	-- message, as a new tab of the session the user is in, without moving his
 	-- focus (`start` then gives it its first message); with `file`, omp
 	-- resumes that session (`omp --resume <file>`). Fails when `cwd` is not a
-	-- folder.
-	open: (cx: any, cwd: string, file: string?) -> (number?, string?),
+	-- folder. Fresh starts pass their options; resumes leave them unset.
+	open: (cx: any, cwd: string, file: string?, options: StartOptions.Options?) -> (number?, string?),
 	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
 	-- it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
@@ -584,7 +585,7 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if cwd == nil then
 		return start_failed(cx, ctx, "not a full path: " .. typed)
 	end
-	local pane, err = ctx.verbs.open(cx, cwd)
+	local pane, err = ctx.verbs.open(cx, cwd, nil, if payload ~= nil then payload.options else nil)
 	if pane == nil then
 		return start_failed(cx, ctx, err or "could not start")
 	end

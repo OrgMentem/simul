@@ -1023,6 +1023,7 @@ export type ViewCtx = {
 	now: number,
 	detail: Detail?,
 	logos: { [string]: string }?,
+	model_roles: { [string]: string }?, -- omp roles, snapshotted when the new-agent form opens
 	past: { [string]: { PastSession } }?,
 	summaries: { [string]: PastSummary | false }?,
 	images: { [string]: { blob: string, size: string?, fresh: boolean? } }?, -- fresh: pasted a moment ago (its tile scales in)

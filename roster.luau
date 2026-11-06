@@ -2433,23 +2433,21 @@ local function open_explorer(roster: Roster, value: string?)
 	queue_frame(roster, { require("./lib/v_sessions").row_path(roster.ui.sheet.sel) }, nil)
 end
 
-local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, keep_focus: boolean?)
+local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 	local ui = roster.ui
 	leave_editor(roster)
 	if kind == "new" then
 		local direct = value ~= nil and value ~= ""
 		local ctx = ctx_of(roster)
 		ctx.past = Past.view(ctx.now)
+		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
+		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
 		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct)
 		ui.sheet = sheet
 		ui.leaving = nil
-		if keep_focus then
-			-- The plus's hidden field remains drawn under the composer. Its
-			-- tap owns the phone keyboard; do not move focus away from it.
-			roster.frame.focus = nil
-		else
-			queue_frame(roster, nil, Sheets.field_path(sheet))
-		end
+		-- The tapped plus raises the keyboard; move to the shared field before
+		-- hiding the roster that held the plus.
+		queue_frame(roster, nil, Sheets.field_path(sheet))
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
 		-- list changes while the sheet is open. A card's older omp pill names
@@ -2641,7 +2639,7 @@ local function reset_setting(roster: Roster, row: number?)
 	end
 end
 
--- The project rail and back chip both return focus to the stable form field.
+-- The project cards and back chip return focus to the stable form field.
 local function new_step(roster: Roster, cwd: string?)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "new" then return end
@@ -3517,6 +3515,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "new-back" then
 		new_step(roster, nil)
+	elseif act == "new-backspace" then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" then
+			if New.backspace(sheet, tern.now()) then
+				new_step(roster, nil)
+			else
+				field_key(roster, key)
+			end
+		end
+	elseif act == "new-option" or act == "new-model-prev" then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" then
+			New.option(sheet, if act == "new-model-prev" then "model" else value or "", if act == "new-model-prev" then -1 else n)
+			focus_field(roster, sheet, "prompt")
+		end
 	elseif act == "new-move" or act == "new-filter-clear" then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
@@ -3525,7 +3538,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				TextEdit.set(extra.filter, "")
 				sheet.sel = 1
 			else
-				sheet.sel = New.clamp(sheet.sel + (n or 1), #New.rows(ctx_of(roster), extra.filter.text))
+				sheet.sel = New.move(sheet.sel, n or 1, #New.rows(ctx_of(roster), extra.filter.text))
 			end
 			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
 		end
@@ -3819,6 +3832,12 @@ local function on_focus(roster: Roster, id: string)
 				if project ~= nil then new_step(roster, project.cwd) end
 			elseif string.match(id, "%.top%.back%.tap%.editor$") ~= nil and extra.step == 2 then
 				new_step(roster, nil)
+			elseif extra.step == 2 then
+				local option = string.match(id, "%.options%.(%w+)%.tap%.editor$")
+				if option ~= nil then
+					New.option(sheet, option)
+					focus_field(roster, sheet, "prompt")
+				end
 			end
 			return
 		end
@@ -3839,16 +3858,16 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	if box ~= nil then
-		-- Keep focus on the plus field: its tap raised the phone keyboard.
+		-- The plus field raises the keyboard before the shared form takes it.
 		local cwd = Projects.cwd_of(roster.list, box, os.time())
 		if cwd ~= nil then
-			open_sheet(roster, "new", cwd, true)
+			open_sheet(roster, "new", cwd)
 		end
 		return
 	end
 	local cwd = Projects.repo_cwd_of_path(ctx_of(roster), id)
 	if cwd ~= nil then
-		open_sheet(roster, "new", cwd, true)
+		open_sheet(roster, "new", cwd)
 		return
 	end
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >

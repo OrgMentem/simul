@@ -292,6 +292,13 @@ local function has_git(dir: string): boolean
 	return ok and yes == true
 end
 
+-- The text of `dir/.git` when it is a file (a linked worktree's `gitdir:`
+-- line), else nil: a folder or a missing file does not read.
+local function git_file(dir: string): string?
+	local ok, text = pcall(tern.fs.read, dir .. "/.git", 1024)
+	return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
+end
+
 -- Panes of the local machine, from `cx.hosts`. Nil when Tern cannot say, and
 -- then every pane is checked as local.
 local function local_panes(cx: WindowCx): { [number]: boolean }?
@@ -318,7 +325,7 @@ local function project_of(cwd: string, is_local: boolean): string
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
-		known = radar.project(cwd, if is_local then has_git else nil)
+		known = radar.project(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
 		projects[key] = known
 	end
 	return known
@@ -463,9 +470,96 @@ local Cross: {
 	published: number,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
+	-- New-agent options share this table to avoid another top-level register.
+	StartOptions: typeof(require("./lib/start_options")),
+	model_roles_at: number?,
+	overlay_ready: boolean?,
+	refresh_model_roles: (now: number) -> (),
+	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0 } :: any
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
+Cross.StartOptions = require("./lib/start_options")
+
+-- The host's versions scan already discovers omp (configured override,
+-- Tern-managed binary, then the usual paths). Wait for that result rather
+-- than spawn a second discovery process or trust the app's PATH.
+-- Claim the five-minute slot in kv before spawning, so reloads and other
+-- windows share the limit. A failed read keeps the last good role record.
+function Cross.refresh_model_roles(now: number)
+	if fixture.enabled then
+		if Cross.model_roles_at == nil then
+			tern.kv.set("model_roles", fixture.model_roles)
+			Cross.model_roles_at = now
+		end
+		return
+	end
+	if tern.runtime.os ~= "macos" or versions_bin == nil then
+		return
+	end
+	if Cross.model_roles_at ~= nil and now - Cross.model_roles_at >= 0 and now - Cross.model_roles_at < 300 then
+		return
+	end
+	local read_ok, at = pcall(tern.kv.get, "model_roles_checked_at")
+	if not read_ok then
+		return
+	end
+	if type(at) == "number" and now - at >= 0 and now - at < 300 then
+		Cross.model_roles_at = at
+		return
+	end
+	Cross.model_roles_at = now
+	local claimed, claim_error = pcall(tern.kv.set, "model_roles_checked_at", now)
+	if not claimed then
+		tern.log.warn("agent-radar: cannot cache model role check", tostring(claim_error))
+		return
+	end
+	local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
+		if result.status ~= 0 then
+			tern.log.warn("agent-radar: cannot read omp model roles", if result.timed_out then "timed out" else radar.clip(result.stderr, 160))
+			return
+		end
+		local decoded, raw = pcall(tern.json.decode, result.stdout)
+		-- `omp config get --json` wraps the setting in { key, value, ... }.
+		if not decoded or type(raw) ~= "table" or raw.key ~= "modelRoles" or type(raw.value) ~= "table" then
+			tern.log.warn("agent-radar: omp model roles returned no setting record")
+			return
+		end
+		local roles: { [string]: string } = {}
+		for role, model in raw.value do
+			if type(role) == "string" and type(model) == "string" and string.find(model, "%S") ~= nil then
+				roles[role] = model
+			end
+		end
+		local stored, why = pcall(tern.kv.set, "model_roles", roles)
+		if not stored then
+			tern.log.warn("agent-radar: cannot cache omp model roles", tostring(why))
+		end
+	end)
+	if not started then
+		tern.log.warn("agent-radar: cannot read omp model roles", tostring(err))
+	end
+end
+
+-- The overlay only changes onStart; omp retains the user's worktree base.
+-- Reuse the file across starts and reloads. A write failure must fail the
+-- start, not silently start in the original checkout.
+function Cross.start_command(options: { worktree: boolean?, model: string?, thinking: string? }?): (string?, string?)
+	local overlay = tern.plugin.data .. "/new-agent-worktree.yml"
+	if options ~= nil and options.worktree == true and not Cross.overlay_ready then
+		local ok, err = pcall(function()
+			local content = "worktree:\n  onStart: create\n"
+			if not tern.fs.exists(overlay) or tern.fs.read(overlay, 1024) ~= content then
+				tern.fs.write(overlay, content)
+			end
+		end)
+		if not ok then
+			return nil, "cannot write worktree config: " .. plain_error(err)
+		end
+		Cross.overlay_ready = true
+	end
+	return Cross.StartOptions.command(options, overlay), nil
+end
 
 -- With the setting on, stores this window's whole list under its own key when
 -- it changed (the beat is in the summary, as for the rosters' lists); with it
@@ -1144,6 +1238,7 @@ local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
 	local ok, raw = pcall(require("./lib/store").get, tern, VERSIONS_KEY)
 	local found = radar.versions(if ok then raw else nil)
 	versions_bin = found.bin
+	Cross.refresh_model_roles(os.time())
 	versions_latest = found.latest
 	for _, agent in list do
 		if agent.state ~= "exited" and (locals == nil or locals[agent.pane] == true or agent.state == "parked") then
@@ -1595,6 +1690,7 @@ local function poll_fixture(cx: WindowCx)
 	busy()
 	load_shared()
 	local now = os.time()
+	Cross.refresh_model_roles(now)
 	local list = fixture.agents(now)
 	listed = #list
 	turns_view = fixture_turns(now)
@@ -2987,12 +3083,21 @@ end
 -- folder: Tern opens a tab whose folder is missing or not a full path in the
 -- home folder instead, with no error (probed 2026-11-01), and `exists` of
 -- `<dir>/.` is true only for a folder.
-local function open_omp(cx: any, cwd: string, file: string?): (number?, string?)
+local function open_omp(cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
 	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 	if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 		return nil, "no such directory: " .. cwd
 	end
-	local command = if file ~= nil then "omp --resume " .. radar.shell_quote(file) else "omp"
+	local command, failure
+	if file ~= nil then
+		command = "omp --resume " .. radar.shell_quote(file)
+	else
+		command, failure = Cross.start_command(options)
+	end
+	if command == nil then
+		return nil, failure
+	end
+	tern.log.warn("agent-radar: open omp command", command)
 	local ok, pane = pcall(function()
 		return cx.layout:new_tab({ cwd = cwd, command = command }, { focus = false })
 	end)
@@ -3407,8 +3512,18 @@ local fixture_verbs = {
 		fixture.verbs.stop(pane)
 		return true, nil
 	end,
-	open = function(_cx: any, cwd: string, file: string?): (number?, string?)
-		local pane, err = fixture.verbs.open({ cwd = cwd, file = file })
+	open = function(_cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
+		local command, failure
+		if file ~= nil then
+			command = "omp --resume " .. radar.shell_quote(file)
+		else
+			command, failure = Cross.start_command(options)
+		end
+		if command == nil then
+			return nil, failure
+		end
+		tern.log.warn("agent-radar: fixture open omp command", command)
+		local pane, err = fixture.verbs.open({ cwd = cwd, file = file, options = options, command = command })
 		if pane == nil then
 			return nil, err or "the fixture cannot start more agents"
 		end

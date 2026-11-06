@@ -1537,6 +1537,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.11
+
+- **Shared kv keys survive a lost update too** (user, 2026-11-07: "fix the
+  shared keys too"). Settings, `since`, `restarts`, `history`, `omp`,
+  `omp_keys`, the model roles, claims, the requests and the export lease are
+  written by several windows (and the lease by the host), so 0.64.10 left
+  them unwatched. Each write now also stores a stamp `<key>~w` with the
+  writer's id and count. Within 10 s, a key whose stamp is back to one it
+  replaced is written again with its stamp; a new stamp is another writer's
+  deliberate write, even of the old value, and stays.
+
+Checked in a fixture sandbox at 1280 × 860: 5 of 5 close-and-reopen rounds
+showed all 20 agents; a settings toggle stored `settings~w`. Unit tests cover
+a deliberate write of the old value, a lost shared write, a lost first write
+and another writer's delete. Not checked on the iPhone.
+
 ## Changes in 0.64.10
 
 - **A new roster no longer shows "loading agents…" for good** (user,
@@ -2798,7 +2814,10 @@ after the other process's can put back what that process's key held before.
 Every one-writer write goes through `Kv.set` (`lib/kv.luau`), which watches it
 for 10 s and writes it again when the key is back to one of its earlier
 values; the log names each key written again. Keys several windows write go
-through `Kv.shared`, unwatched, and can still lose a write.
+through `Kv.shared`, which also writes a stamp `<key>~w` (`{ w = writer, n }`):
+a lost update puts back the old stamp and is written again, while another
+window's deliberate write, even of the old value, brings its own stamp and
+stays.
 
 - **The window half lists, publishes and acts** (`window.luau`,
   `lib/wmodel.luau`, `lib/actions.luau`; 50 ms per hook call). The window that

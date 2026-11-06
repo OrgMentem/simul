@@ -102,7 +102,8 @@ end
 -- error message"); lib/transcript.luau keeps the turn before it.
 Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn."
 
--- The open roster panes (kept from 0.13). Writer: the block (host VM).
+-- The open roster panes (kept from 0.13): `{ panes, excess }`, the served ones
+-- and those past LIMIT.roster_blocks. Writer: the block (host VM).
 Contracts.BLOCKS_KEY = "roster_blocks"
 
 -- The roster panes a window saw close (`pane_closed`), so the block drops them

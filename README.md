@@ -1524,6 +1524,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.60.3
+
+- **A roster past the limit leaves the registry when it closes** (review of
+  0.60.2). Since 0.60.2 only a window's close report drops a roster, but a
+  window reported only the served rosters: a closed third roster stayed, and
+  took the place of a served roster that closed later. kv `roster_blocks`
+  now also lists the rosters past the limit (`excess`), and a window reports
+  their close too. Checked in a fixture sandbox with the limit set to 1: the
+  second roster was listed past the limit, left the registry 5 s after its
+  tab closed, and a third roster took the first's place when the first
+  closed.
+
 ## Changes in 0.60.2
 
 - **A live roster stays served** (user, 2026-11-06: "it seems stuck - it

@@ -350,15 +350,20 @@ end
 
 -- Roster
 
--- The pane id of each open roster block (`roster_blocks`, which the host
--- half keeps).
-local function roster_blocks(): { number }
+-- The pane id of each served roster block (`roster_blocks`, which the host
+-- half keeps); with `all`, the rosters past the limit too (`excess`).
+local function roster_blocks(all: boolean?): { number }
 	local ok, raw = pcall(tern.kv.get, Contracts.BLOCKS_KEY)
 	local out: { number } = {}
-	if ok and type(raw) == "table" and type(raw.panes) == "table" then
-		for _, pane in raw.panes do
-			if type(pane) == "number" then
-				table.insert(out, pane)
+	if ok and type(raw) == "table" then
+		for _, field in (if all == true then { "panes", "excess" } else { "panes" }) do
+			local panes = raw[field]
+			if type(panes) == "table" then
+				for _, pane in panes do
+					if type(pane) == "number" then
+						table.insert(out, pane)
+					end
+				end
 			end
 		end
 	end
@@ -2077,7 +2082,7 @@ for _, name in { "pane_created", "pane_closed", "tab_created", "tab_closed", "ti
 	tern.on(name, function(ev: any, cx: WindowCx)
 		if name == "pane_closed" and cx ~= nil and type(ev) == "table" and type(ev.pane) == "number" then
 			pcall(function()
-				if table.find(roster_blocks(), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
+				if table.find(roster_blocks(true), ev.pane) ~= nil and cx.session:pane(ev.pane) == nil then
 					require("./lib/registry").report(tern.kv, cx:window_key(), ev.pane, os.time())
 				end
 			end)

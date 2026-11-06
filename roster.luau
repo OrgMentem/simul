@@ -1857,7 +1857,11 @@ local function publish_blocks()
 	table.sort(ordered, function(a: Roster, b: Roster): boolean
 		return a.seq < b.seq
 	end)
+	-- The rosters past the limit are stored too (`excess`), so a window
+	-- reports their close as well: only a report drops a roster, and an
+	-- excess one left behind would take a served roster's place.
 	local panes: { number } = {}
+	local extra: { number } = {}
 	for i, roster in ordered do
 		local excess = i > C.LIMIT.roster_blocks
 		if excess ~= roster.excess then
@@ -1866,20 +1870,23 @@ local function publish_blocks()
 				roster.cx:render()
 			end)
 		end
-		if not excess then
-			table.insert(panes, roster.pane)
-		end
+		table.insert(if excess then extra else panes, roster.pane)
 	end
 	table.sort(panes)
-	local signature = table.concat(panes, ",")
+	table.sort(extra)
+	local signature = table.concat(panes, ",") .. "|" .. table.concat(extra, ",")
 	if signature ~= blocks_published then
 		blocks_published = signature
-		tern.log.warn("agent-radar roster:", "rosters served: " .. (if signature == "" then "none" else signature))
+		tern.log.warn("agent-radar roster:", "rosters served: " .. (if #panes == 0 then "none" else table.concat(panes, ",")) .. (if #extra > 0 then "; past the limit: " .. table.concat(extra, ",") else ""))
 		local list = tern.json.array()
 		for _, pane in panes do
 			table.insert(list, pane)
 		end
-		tern.kv.set(C.BLOCKS_KEY, { panes = list })
+		local over = tern.json.array()
+		for _, pane in extra do
+			table.insert(over, pane)
+		end
+		tern.kv.set(C.BLOCKS_KEY, { panes = list, excess = over })
 	end
 end
 

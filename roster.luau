@@ -2686,6 +2686,35 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?)
 	end
 end
 
+local function reset_setting(roster: Roster, row: number?)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then return end
+	local index = row or sheet.sel
+	local field = Sheets.SETTINGS[index]
+	if field ~= nil then
+		if field.name == "return_key" then
+			toggle_setting(roster, field.name, "auto")
+		elseif (roster.settings :: any)[field.name] ~= field.default then
+			toggle_setting(roster, field.name)
+		end
+	elseif index <= Sheets.LOGO_ROW then
+		local n = index - #Sheets.SETTINGS
+		local _, _, base = C.chip_of(n)
+		if base ~= nil then
+			begin_quick(roster, n)
+			Route.extra(sheet).edit = { label = text_buf(base.label), prompt = text_buf(base.prompt) }
+			commit_quick(roster)
+		end
+	else
+		local name = Sheets.logo_names(ctx_of(roster))[index - Sheets.LOGO_ROW]
+		if name ~= nil then
+			begin_logo(roster, name)
+			Route.extra(sheet).edit = text_buf("")
+			commit_logo(roster)
+		end
+	end
+end
+
 -- The directory row `n` of the new-agent sheet fills the path; the prompt is next.
 local function pick_dir(roster: Roster, n: number)
 	local sheet = roster.ui.sheet
@@ -3619,6 +3648,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		open_background(roster, if act == "bg-here" then "bring" else "close", tonumber(value))
 	elseif act == "sheet-cancel" then
 		sheet_cancel(roster)
+	elseif act == "settings-close" then
+		close_sheet(roster)
+	elseif act == "settings-page" or string.match(act, "^settings%-page%-%d$") ~= nil then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "settings" then
+			local extra = Route.extra(sheet)
+			if extra.field == "quick" then commit_quick(roster)
+			elseif extra.field == "logo" then commit_logo(roster) end
+			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
+			Sheets.select_page(ctx_of(roster), page)
+			queue_frame(roster, { C.path_sheet_row(sheet.sel, sheet.kind), "layer.scrim.sheet.content.tabs" }, "main.app", "start")
+		end
+	elseif act == "settings-reset" then
+		reset_setting(roster, tonumber(value))
 	elseif act == "sheet-confirm" then
 		sheet_confirm(roster)
 	elseif act == "sheet-do" then
@@ -3631,9 +3674,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		sheet_change(roster)
 	elseif act == "sheet-move" then
 		if ui.sheet ~= nil then
-			Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
+			if ui.sheet.kind == "settings" then
+				local first, last = Sheets.page_bounds(ctx_of(roster))
+				ui.sheet.sel = math.clamp(ui.sheet.sel + (n or 1), first, math.max(first, last))
+			else
+				Route.move(ui.sheet, n or 1, Sheets.rows(ctx_of(roster)))
+			end
 			-- The cursor row stays in sight inside the sheet's own scroller.
-			local path = if ui.sheet.kind == "new" then "main.app.new.body.row-" .. ui.sheet.sel elseif ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else C.path_sheet_row(ui.sheet.sel)
+			local path = if ui.sheet.kind == "new" then "main.app.new.body.row-" .. ui.sheet.sel elseif ui.sheet.kind == "sessions" then require("./lib/v_sessions").row_path(ui.sheet.sel) else C.path_sheet_row(ui.sheet.sel, ui.sheet.kind)
 			queue_frame(roster, { path }, nil)
 		end
 	elseif act == "sheet-toggle" then
@@ -3644,6 +3692,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		sheet_field(roster, n or 1)
 	elseif act == "field-key" then
 		field_key(roster, key)
+		if ui.sheet ~= nil and ui.sheet.kind == "settings" then
+			local path = Sheets.field_path(ui.sheet)
+			if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
+		end
 	elseif act == "pick" then
 		local at = tonumber(value)
 		if at ~= nil then
@@ -4101,6 +4153,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	local ui: C.Ui = {
 		view = "agents",
 		return_touch = require("./lib/return_key").touch(cx.cols, cx.rows),
+		settings_cols = cx.cols,
+		settings_rows = cx.rows,
 		lane = "needs",
 		cursor = {},
 		open = nil,
@@ -4205,6 +4259,7 @@ tern.block.define("roster", {
 
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
+		roster.ui.settings_cols, roster.ui.settings_rows = cx.cols, cx.rows
 		if roster.excess then
 			return {
 				main = U.node("col", nil, {
@@ -4239,6 +4294,7 @@ tern.block.define("roster", {
 		roster.cx = cx
 		local ui = roster.ui
 		ui.return_touch = require("./lib/return_key").touch(cols, rows)
+		ui.settings_cols, ui.settings_rows = cols, rows
 		if ui.search_open then
 			queue_frame(roster, { Search.REVEAL }, nil)
 			return
@@ -4336,6 +4392,7 @@ tern.block.define("roster", {
 			if field == nil or values[field.name] == nil or (type(ev.value) == "boolean" and values[field.name] == ev.value) then
 				return
 			end
+			if roster.ui.sheet ~= nil then roster.ui.sheet.sel = row :: number end
 			toggle_setting(roster, field.name)
 		else
 			return

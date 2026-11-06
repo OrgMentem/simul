@@ -447,6 +447,14 @@ do
 	check("esc closes the settings sheet", act_of(route(settings, { name = "escape" })) == "sheet-cancel")
 	check(", closes the settings sheet", act_of(route(settings, { name = ",", text = "," })) == "sheet-cancel")
 	check("⇥ does not reply under a sheet", act_of(route(settings, { name = "tab" })) ~= "reply")
+	check("settings numbers choose pages", route(settings, { name = "2", text = "2" }).value == "2")
+	check("tab chooses the next page and shift-tab the previous", route(settings, { name = "tab" }).act == "settings-page" and route(settings, { name = "tab", shift = true }).n == -1)
+	check("backspace resets the selected setting", act_of(route(settings, { name = "backspace" })) == "settings-reset")
+	check("space changes the selected setting", act_of(route(settings, { name = "space", text = " " })) == "sheet-change")
+	check("General rows take choice arrows", act_of(route(settings, { name = "right" })) == "setting-step")
+	Route.extra(settings.ui.sheet).page = 2
+	check("text rows do not take choice arrows", act_of(route(settings, { name = "right" })) == "none")
+	check("text rows hide the choice hint", not Route.holds(Route.state(settings), "sheet:settings-choice"))
 
 	local editing_quick = Route.sheet("settings")
 	editing_quick.field = "quick"
@@ -595,6 +603,8 @@ do
 					if Route.holds(full, row.when) then
 						seen = true
 					end
+					full.field = nil
+					if Route.holds(full, row.when) then seen = true end
 				end
 			end
 		end

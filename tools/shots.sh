@@ -26,6 +26,7 @@ SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 NAME=shots-$(basename "$here")
 if [ "${1:-}" = native ]; then NAME="$NAME-native"; fi
 if [[ "${1:-}" = return-key* ]]; then NAME="$NAME-return-key"; fi
+if [ "${1:-}" = settings ]; then NAME=set-agent-radar; fi
 OUT=$here/docs
 export AGENT_RADAR_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -48,6 +49,7 @@ t() {
 }
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
+check_shot() { (OUT="${TMPDIR:-/tmp}/radar-checks"; mkdir -p "$OUT"; shot "$1"); }
 scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
 # A failed refresh is one error toast (about 4 s long) over the last good
 # roster, no banner and no status: shoot it as soon as it is up.
@@ -56,6 +58,85 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [ "${1:-}" = settings ]; then
+	t start
+	scenario baseline
+	t theme dark
+	t size 1280 860
+	t key ,
+	for layout in wide-dark wide-light narrow phone side; do
+		case "$layout" in
+			wide-dark) t size 1280 860; t theme dark ;;
+			wide-light) t size 1280 860; t theme light ;;
+			narrow) t size 760 900; t theme dark ;;
+			phone) t size 390 844 ;;
+			side) t size 874 402 ;;
+		esac
+		for page in 1 2 3; do
+			t key "$page"
+			case "$page" in 1) label=general ;; 2) label=replies ;; 3) label=logos ;; esac
+			shot "settings-$label-$layout"
+		done
+	done
+	t size 1280 860
+	t key 1
+	sleep 0.5 # Let the drawer-to-side-sheet transition finish before hit testing.
+	t click '.ar-set .sf-switch'
+	check_shot settings-switch-changed
+	t click '.ar-sheet-f .ar-btn'
+	t key ,
+	sleep 0.5
+	check_shot settings-switch-reopened
+	t key backspace
+	t click '.ar-pref-tab:nth-child(2)'
+	t click '.ar-set-text .ar-field:first-child .sf-editor'
+	t key cmd+a
+	t type 'fixture reply'
+	t key tab
+	t key cmd+a
+	t type 'fixture prompt'
+	t key enter
+	check_shot settings-reply-saved
+	t key tab
+	check_shot settings-tab-next
+	t key shift+tab
+	t click '.ar-set-text .ar-field:first-child .sf-editor'
+	shot settings-quick
+	t key escape
+	t key backspace
+	t key 1
+	for _ in 1 2 3 4 5 6 7 8; do t key down; done
+	t click '.ar-return-choice:nth-child(2)'
+	check_shot settings-return-choice
+	t key backspace
+	t key escape
+	check_shot settings-escape-closed
+	t key ,
+	sleep 0.5
+	t click '.ar-sheet-bg'
+	check_shot settings-scrim-closed
+	t key ,
+	sleep 0.5
+	t click '.ar-sheet-f .ar-btn'
+	check_shot settings-close-button
+	t key ,
+	shot settings-sheet
+	t theme light
+	shot settings-sheet-light
+	t theme dark
+	t size 390 844
+	shot phone-settings
+	t key 2
+	t click '.ar-set-text .ar-field:first-child .sf-editor'
+	t size 390 464
+	shot settings-phone-keyboard
+	t key escape
+	t key 1
+	t size 874 402
+	shot phone-side-settings
+	t log
+	exit
+fi
 if [[ "${1:-}" = return-key* ]]; then
 	t start
 	t theme dark
@@ -241,8 +322,9 @@ shot settings-sheet
 t theme light
 shot settings-sheet-light
 t theme dark
-# Quick reply 2 (row 11, after the eight switches and Return key).
-for _ in 1 2 3 4 5 6 7 8 9 10; do t key down; done
+# Quick reply 2 on the Replies page.
+t key 2
+t key down
 t key enter
 t key tab
 shot settings-quick

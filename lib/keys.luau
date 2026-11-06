@@ -105,6 +105,12 @@ local KEYS: { Key } = {
 
 	-- Sheets.
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },
+	{ scope = "settings sheet", keys = { "1" }, label = "General", act = "settings-page-1", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "2" }, label = "Replies", act = "settings-page-2", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "3" }, label = "Logos", act = "settings-page-3", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "⇥" }, label = "next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l)", when = "sheet:settings-choice" },
+	{ scope = "settings sheet", keys = { "⌫" }, label = "reset to default", act = "settings-reset", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⏎" }, label = "change it", act = "sheet-change", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "button text or prompt", when = "sheet:settings-field" },

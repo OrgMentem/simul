@@ -3,8 +3,8 @@
 -- (Contracts SheetKind): settings, keys (rows from lib/keys.luau), restart,
 -- close, interrupt, new agent, the session explorer (lib/v_sessions.luau).
 --
--- Node keys: `layer` > `scrim` > `sheet` > `head` | `body` | `foot`; the
--- cursor rows are `body` > `row-<n>` (Contracts.path_sheet_row). Close,
+-- Custom sheets use `layer.scrim.sheet.body`; settings inserts `content`
+-- before `body` for its page tabs (Contracts.path_sheet_row). Close,
 -- interrupt and restart name what they act on and start on Cancel. Clicks
 -- reach the sheet without pointer-events overrides (Tern 0.9.6 and later).
 --
@@ -104,6 +104,27 @@ end
 -- The settings rows before the first logo row: the toggles and the quick replies.
 Sheets.LOGO_ROW = #Sheets.SETTINGS + C.LIMIT.quick + C.LIMIT.steer
 
+Sheets.PAGES = { "General", "Replies", "Logos" }
+
+function Sheets.page(sheet: C.Sheet): number
+	return Route.extra(sheet).page or 1
+end
+
+function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
+	local sheet = ctx.ui.sheet
+	local page = if sheet ~= nil then Sheets.page(sheet) else 1
+	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.LOGO_ROW end
+	if page == 3 then return Sheets.LOGO_ROW + 1, Sheets.LOGO_ROW + #Sheets.logo_names(ctx) end
+	return 1, #Sheets.SETTINGS
+end
+
+function Sheets.select_page(ctx: C.ViewCtx, page: number)
+	local sheet = ctx.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then return end
+	Route.extra(sheet).page = (page - 1) % #Sheets.PAGES + 1
+	sheet.sel = Sheets.page_bounds(ctx)
+end
+
 local function row_for(act: string, when: string): Keys.Key?
 	for _, row in Keys do
 		if row.act == act and row.when == when then
@@ -191,9 +212,9 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	local extra = Route.extra(sheet)
 	local field = extra.field
 	if field == "quick" then
-		return C.path_sheet_row(sheet.sel) .. ".r." .. (extra.part or "label") .. ".editor"
+		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
 	elseif field == "logo" then
-		return C.path_sheet_row(sheet.sel) .. ".r.logo.editor"
+		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r.logo.editor"
 	elseif field == "path" then
 		return "main.app.new.body.path.editor"
 	elseif field == "prompt" then
@@ -284,15 +305,18 @@ end
 
 -- Settings ------------------------------------------------------------------------------
 
-local function default_marker(is_default: boolean): any?
-	return if is_default then U.text("ar-faint ar-set-d", "(default)") else nil
+local function reset_button(changed: boolean, row: number): any?
+	return if changed then U.el("button", {
+		key = "reset", class = "ar-btn ar-set-reset", actions = { click = "settings-reset=" .. row },
+	}, { U.icon("refresh"), U.text("ar-btn-l", "Reset") }) else nil
 end
 
 -- Quick-reply and logo fields stay tappable before editing. The active field
 -- alone shows its caret; its stable wrapper survives cancel and save.
 local function quick_field(part: string, label: string, buf: any, active: boolean, placeholder: string): any
-	return U.div("ar-field" .. (if active then " is-active" else ""), {
+	return U.div("ar-field ar-pref-field" .. (if active then " is-active" else ""), {
 		U.text("ar-field-l", label),
+		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then placeholder else buf.text, "preview"),
 		U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = buf.cursor, placeholder = placeholder }),
 	}, part)
 end
@@ -300,7 +324,9 @@ end
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local values: any = ctx.settings
-	local body: { any } = { U.text("ar-sheet-group", "settings", "g-toggles") }
+	local page = Sheets.page(sheet)
+	local body: { any } = {}
+	if page == 1 then
 	for i, field in Sheets.SETTINGS do
 		local choice = field.name == "return_key"
 		local on = values[field.name] == true
@@ -314,12 +340,12 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			end
 			table.insert(right, U.div("ar-return-segments", segments, "segments"))
 			if (values.return_key or "auto") ~= "auto" then
-				table.insert(right, U.button("reset", "Reset", "return-key=auto"))
+				table.insert(right, reset_button(true, i))
 			end
 		else
 			table.insert(right, U.node("switch", { key = "sw", on = on, aria = field.label }))
-			local marker = default_marker(on == field.default)
-			if marker ~= nil then table.insert(right, marker) end
+			local reset = reset_button(on ~= field.default, i)
+			if reset ~= nil then table.insert(right, reset) end
 		end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
@@ -330,6 +356,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.div("ar-set-r", right, "r"),
 		}))
 	end
+	end
+	if page == 2 then
 	table.insert(body, U.text("ar-sheet-group", "quick replies", "g-quick"))
 	for n = 1, C.LIMIT.quick + C.LIMIT.steer do
 		local i = #Sheets.SETTINGS + n
@@ -348,28 +376,28 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			quick_field("label", "button", edit.label, editing and part == "label", "button text"),
 			quick_field("prompt", "sends", edit.prompt, editing and part == "prompt", "the prompt it sends"),
 		}
-		local marker = if editing then nil else default_marker(base ~= nil and slot.label == base.label and slot.prompt == base.prompt)
-		if marker ~= nil then
-			table.insert(right, marker)
-		end
+		local reset = reset_button(not editing and base ~= nil and (slot.label ~= base.label or slot.prompt ~= base.prompt), i)
+		if reset ~= nil then table.insert(right, reset) end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
-			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
+			class = "ar-set ar-set-text" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
 		}, {
 			U.div("ar-set-b", {
 				U.text("ar-set-l", if kind == "quick" then "quick reply " .. n else "steer chip " .. index),
 				U.text("ar-set-h", if editing then "empty both fields to remove the button"
-					elseif kind == "quick" then "its button or ⌃" .. n .. " sends the prompt at once"
+					elseif kind == "quick" then "sends its prompt at once"
 					else "a working agent's chip sends it as a steer"),
 			}, "b"),
 			U.div("ar-set-r is-wide is-fields", right, "r"),
 		}))
 	end
+	end
+	if page == 3 then
 	-- Project logos: a PNG path per project, shown as the mark on its card in
 	-- the projects view; without one the card shows its first letter.
 	local names = Sheets.logo_names(ctx)
-	if #names > 0 then
-		table.insert(body, U.text("ar-sheet-group", "project logos", "g-logos"))
+	if #names == 0 then
+		table.insert(body, U.node("empty", { key = "empty", icon = "folder", title = "no projects yet", text = "Projects with agents or saved logos appear here." }))
 	end
 	local logos = ctx.settings.logos or {}
 	for k, name in names do
@@ -378,9 +406,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		local path = logos[name]
 		local edit = if editing then extra.edit else { text = path or "", cursor = 0 }
 		local right: { any } = { quick_field("logo", "png", edit, editing, "the path of a png file") }
+		local reset = reset_button(not editing and path ~= nil and path ~= "", i)
+		if reset ~= nil then table.insert(right, reset) end
 		table.insert(body, U.el("div", {
 			key = "row-" .. i,
-			class = "ar-set" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
+			class = "ar-set ar-set-text" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
 		}, {
 			U.div("ar-set-b", {
 				U.text("ar-set-l", name),
@@ -389,6 +419,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.div("ar-set-r is-wide is-fields", right, "r"),
 		}))
 	end
+	end
 	-- While a quick reply or a logo path is edited the footer stops or saves
 	-- the edit, so a touch screen needs no ⏎; otherwise it closes the sheet.
 	local editing_field = extra.field == "quick" or extra.field == "logo"
@@ -396,16 +427,37 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		then {
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
 			U.button("save", "save", "sheet-change", { class = "is-primary", caps = row_for("sheet-change", "sheet:settings") }),
+			U.button("close", "close", "settings-close", { class = "ar-pref-close" }),
 		}
-		else { U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }) }
+		else { U.button("close", "close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
-		elseif extra.field == "logo" then "⏎ saves · esc stops editing"
+		elseif extra.field == "logo" then "⏎ saves · ⇥ next page · esc stops editing"
 		else "↑↓ choose · ⏎ changes · esc closes"
-	return sheet_node("settings", {
-		head("sliders", "settings", "shared by every window; a change applies within a few seconds"),
-		U.div("ar-sheet-b", body, "body"),
-		foot(buttons, note),
+	table.insert(buttons, 1, U.text("ar-sheet-note", note, "note"))
+	local tabs = {}
+	for i, title in Sheets.PAGES do
+		local children = {}
+		local caps = row_for("settings-page-" .. i, "sheet:settings-pages")
+		if caps ~= nil then table.insert(children, U.keycap(caps)) end
+		table.insert(children, U.text("ar-btn-l", title))
+		table.insert(tabs, U.el("button", {
+			key = "page-" .. i,
+			class = "ar-btn ar-pref-tab" .. (if page == i then " is-on" else ""),
+			actions = { click = "settings-page=" .. i },
+		}, children))
+	end
+	local side = if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then "bottom" else "right"
+	return U.node("overlay", {
+		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then 0.85 else "lg",
+		head = "settings", icon = "sliders", meta = "shared by every window; a change applies within a few seconds",
+		foot = "layer.scrim.sheet.foot",
+	}, {
+		U.div("ar-pref-content", {
+			U.div("ar-pref-tabs", tabs, "tabs"),
+			U.div("ar-sheet-b ar-pref-scroll", body, "body"),
+		}, "content"),
+		U.div("ar-sheet-f", buttons, "foot"),
 	})
 end
 
@@ -744,12 +796,12 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	-- The inline new-agent form has its own cancel button, not a scrim.
 	local backdrop = U.el("button", {
 		key = "backdrop",
-		class = "ar-backdrop",
+		class = if sheet.kind == "settings" then "ar-sheet-bg" else "ar-backdrop",
 		attrs = { ["aria-label"] = "close" },
-		actions = { click = "sheet-cancel" },
+		actions = { click = if sheet.kind == "settings" then "settings-close" else "sheet-cancel" },
 	})
 	-- "layer" is the region's name in the path; the col carries no key.
-	return U.node("col", nil, { U.div("ar-scrim is-" .. sheet.kind, { backdrop, content }, "scrim") })
+	return U.node("col", nil, { U.div(if sheet.kind == "settings" then "ar-sheet-layer" else "ar-scrim is-" .. sheet.kind, { backdrop, content }, "scrim") })
 end
 
 return Sheets

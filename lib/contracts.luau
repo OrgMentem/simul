@@ -699,6 +699,8 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number }
 export type Ui = {
 	return_touch: boolean?,
+	settings_cols: number?,
+	settings_rows: number?,
 	view: View,
 	search: any?, -- UTF-8 text buffer; shared by both views, not saved
 	search_open: boolean?, -- the search editor owns the keys
@@ -1065,8 +1067,8 @@ function Contracts.path_tab(lane: Lane): string
 	return "main.app.top.tabs.t-" .. lane
 end
 
-function Contracts.path_sheet_row(n: number): string
-	return "layer.scrim.sheet.body.row-" .. tostring(n)
+function Contracts.path_sheet_row(n: number, kind: SheetKind): string
+	return (if kind == "settings" then "layer.scrim.sheet.content.body.row-" else "layer.scrim.sheet.body.row-") .. tostring(n)
 end
 
 -- Root classes on `ar-app` (CSS decides the layout; the phone shares the state):

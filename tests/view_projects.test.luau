@@ -12,7 +12,6 @@ local Fake = require("./helpers/fake_ui")
 local Projects = require("../lib/v_projects")
 local Route = require("../lib/route")
 local U = require("../lib/ui")
-local Model = require("../lib/model")
 local sample = require("./samples/model")
 
 U.use(Fake.ui)
@@ -844,6 +843,7 @@ do
 	local sheet = Route.sheet("settings")
 	ctx.ui.sheet = sheet
 	check("logos: the settings sheet's cursor moves over them", Sheets.rows(ctx) == Sheets.LOGO_ROW + #names)
+	Sheets.select_page(ctx, 3)
 	local layer = Sheets.render(ctx) :: Fake.Node
 	local home = Fake.by_key(layer, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node
 	local ledger = Fake.by_key(layer, "row-" .. (Sheets.LOGO_ROW + 3)) :: Fake.Node
@@ -854,7 +854,7 @@ do
 	local editing = Sheets.render(ctx) :: Fake.Node
 	local path = Sheets.field_path(sheet)
 	local field, row = Sheets.parse_focus(path or "")
-	check("logos: the edited row holds an editor at the field's path", path == C.path_sheet_row(Sheets.LOGO_ROW + 2) .. ".r.logo.editor" and Fake.by_key(Fake.by_key(editing, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node, "editor") ~= nil)
+	check("logos: the edited row holds an editor at the field's path", path == C.path_sheet_row(Sheets.LOGO_ROW + 2, "settings") .. ".r.logo.editor" and Fake.by_key(Fake.by_key(editing, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node, "editor") ~= nil)
 	check("logos: a focus on that editor names the logo field and its row", field == "logo" and row == Sheets.LOGO_ROW + 2)
 end
 
@@ -891,6 +891,7 @@ do
 	ctx.ui.leaving = nil
 	check("new form: closing restores the same launcher", Fake.path(form_tree(), path).p.placeholder == "start an agent…" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
 	ctx.ui.sheet = Route.sheet("settings")
+	Sheets.select_page(ctx, 2)
 	local settings = Sheets.render(ctx)
 	local row = Fake.by_key(settings, "row-" .. (#Sheets.SETTINGS + 1))
 	check("quick replies: both fields exist before editing", Fake.by_key(Fake.by_key(row, "label"), "editor") ~= nil and Fake.by_key(Fake.by_key(row, "prompt"), "editor") ~= nil and Fake.act(row) == nil)

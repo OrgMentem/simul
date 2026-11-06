@@ -294,7 +294,7 @@ end)())
 -- The settings switches -----------------------------------------------------------------
 
 do
-	settings.sound = true -- off its default, so its row has no (default) marker
+	settings.sound = true -- changed rows offer Reset
 	local sctx = ctx_of(sample.list)
 	sctx.ui.sheet = Route.sheet("settings")
 	local layer = Sheets.render(sctx) :: Fake.Node
@@ -314,8 +314,8 @@ do
 	check("a switch's on is its setting's value", follows)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-4") :: Fake.Node) == "set=" .. Sheets.SETTINGS[4].name)
 	check(
-		"the (default) marker stays beside the switch, and only on a default row",
-		string.find(Fake.text(Fake.by_key(layer, "row-1") :: Fake.Node), "(default)", 1, true) ~= nil and string.find(Fake.text(Fake.by_key(layer, "row-4") :: Fake.Node), "(default)", 1, true) == nil
+		"only a changed setting offers Reset; no default marker",
+		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.act(Fake.by_key(Fake.by_key(layer, "row-4"), "reset")) == "settings-reset=4" and string.find(Fake.text(layer), "(default)", 1, true) == nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
 	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.body.row-2.r.sw") == 2)
@@ -331,6 +331,23 @@ do
 		"the quiet carousel is a switch of its own, off, and its row flips it",
 		quiet_row ~= nil and switches[quiet_row].p.on == false and Fake.act(quiet_node :: Fake.Node) == "set=quiet" and string.find(Fake.text(quiet_node :: Fake.Node), "other lanes show headers only while a card is open", 1, true) ~= nil
 	)
+	local overlay = Fake.by_key(layer, "sheet")
+	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "settings" and overlay.p.icon == "sliders")
+	check("settings rows use their page body", C.path_sheet_row(1, "settings") == "layer.scrim.sheet.content.body.row-1")
+	check("other sheets keep their original row path", C.path_sheet_row(1, "keys") == "layer.scrim.sheet.body.row-1" and C.path_sheet_row(2, "restart") == "layer.scrim.sheet.body.row-2")
+	sctx.ui.settings_cols, sctx.ui.settings_rows = 46, 42
+	check("a narrow pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
+	sctx.ui.settings_cols, sctx.ui.settings_rows = 100, 20
+	check("a short pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
+	Sheets.select_page(sctx, 2)
+	local replies = Sheets.render(sctx)
+	check("Replies has seven chip rows and no switches", #Fake.by_class(replies, "ar-set-text") == 7 and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
+	local first, last = Sheets.page_bounds(sctx)
+	check("Replies cursor stays within its rows", first == #Sheets.SETTINGS + 1 and last == Sheets.LOGO_ROW and sctx.ui.sheet.sel == first)
+	Sheets.select_page(sctx, 3)
+	check("Logos includes every fixture project", #Fake.by_class(Sheets.render(sctx), "ar-set-text") == #Sheets.logo_names(sctx))
+	sctx.list, sctx.settings.logos = nil, {}
+	check("Logos keeps an empty state", Fake.by_key(Sheets.render(sctx), "empty") ~= nil)
 end
 
 if failures > 0 then

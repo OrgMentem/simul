@@ -42,6 +42,7 @@ export type Form = { path: any, prompt: any }
 -- live state (its sheet says what stops with it).
 export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, undrawn: boolean? }
 export type Extra = {
+	page: number?,
 	field: string?,
 	edit: any?,
 	part: string?,
@@ -68,6 +69,7 @@ export type State = {
 	sheet: C.SheetKind?,
 	cancel: boolean, -- the open confirmation is on Cancel
 	field: string?,
+	settings_page: number?,
 	editing: boolean,
 	search: boolean?,
 	new_line: boolean, -- the editor is a new agent's first-message input (no quick replies)
@@ -292,6 +294,7 @@ function Route.state(ctx: C.ViewCtx): State
 		sheet = if sheet ~= nil then sheet.kind else nil,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
+		settings_page = if sheet ~= nil and sheet.kind == "settings" then Route.extra(sheet).page or 1 else nil,
 		editing = editing,
 		search = ui.search_open == true,
 		new_line = new ~= nil,
@@ -375,6 +378,10 @@ function Route.holds(state: State, when: string?): boolean
 		return CONFIRM[state.sheet] == true
 	elseif kind == "settings-field" then
 		return state.sheet == "settings" and state.field ~= nil
+	elseif kind == "settings-pages" then
+		return state.sheet == "settings" and state.field == nil
+	elseif kind == "settings-choice" then
+		return state.sheet == "settings" and state.field == nil and (state.settings_page or 1) == 1
 	end
 	return kind == state.sheet
 end
@@ -529,18 +536,27 @@ local function sheet_key(state: State, key: any): Command?
 		if state.field ~= nil then
 			-- A quick reply's two fields: ⇥ goes between the button text and the prompt.
 			if is_plain and name == "tab" then
-				return { act = "sheet-field", n = if key.shift == true then -1 else 1 }
+				return { act = if state.field == "quick" then "sheet-field" else "settings-page", n = if key.shift == true then -1 else 1 }
 			end
 			if editor_owns(key) then
 				return { act = "field-key", key = key }
 			end
 			return nil
 		end
+		if is_plain and name == "tab" then
+			return { act = "settings-page", n = if key.shift == true then -1 else 1 }
+		elseif is_plain and (k == "1" or k == "2" or k == "3") then
+			return { act = "settings-page", value = k }
+		elseif is_plain and name == "backspace" then
+			return { act = "settings-reset" }
+		elseif is_plain and (name == "space" or k == " ") then
+			return { act = "sheet-change" }
+		end
 		if is_plain and k == "," then
 			return { act = "sheet-cancel" }
 		end
-		if is_plain and (name == "left" or name == "right" or name == "backspace") then
-			return { act = "setting-step", n = if name == "left" then -1 elseif name == "right" then 1 else 0 }
+		if is_plain and (state.settings_page or 1) == 1 and (name == "left" or name == "right" or k == "h" or k == "l") then
+			return { act = "setting-step", n = if name == "left" or k == "h" then -1 else 1 }
 		end
 	elseif kind == "keys" then
 		if is_plain and k == "?" then

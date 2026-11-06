@@ -847,22 +847,33 @@ The glimpse uses Tern's own chrome, including its translucent background.
   second tap of a double tap that opened the card never answers: it jumps to
   the agent.
 - **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
-  - *settings* (`,` or the sliders icon): click a row, or use `↑↓` and Enter.
-    The six on/off settings are Tern's own switches (0.25.0), the same look
-    as Tern's settings, with the dim `(default)` beside them where the value
-    is the default. A click on the switch, a click on the row's text, and
-    `⏎` on the cursor's row flip the same setting and save it the same way;
-    the switch has no focus of its own (Tern's switch is pointer-only), so the
-    keys stay the sheet's.
-    Each quick reply already shows two tappable fields: the button text and
-    the prompt. A tap starts editing that field (`⇥` moves between them),
-    with **cancel** and **save** under the list. A field left empty takes the
-    other's text; two empty fields remove the button. Under *project logos*
-    each project has a directly tappable PNG path field (`~/` works).
-    **save** (or ⏎) keeps it; an empty field brings the first letter back.
-    A file that is not a PNG, or cannot be read, shows the letter and logs one warning.
-    The rows, saved for every window (`tern.kv`), and the four quick reply
-    slots (yes, continue and explain, and an empty fourth):
+  - *settings* (`,` or the sliders icon): a native glass side sheet on wide
+    panes, or a bottom drawer at 60 columns or less or 22 rows or less.
+    **General** holds the eight switches and the **Return key** choice from
+    0.56.0. **Replies** holds four quick replies and three steer chips, each
+    with button text and prompt fields. **Logos** lists up to 64 projects with
+    a PNG path field (`~/` works), or an empty state when no projects exist.
+    Tabs keep the growing lists separate. The phone has one sideways-scrolling
+    tab row; a short drawer scrolls the tabs with its rows.
+    `1`/`2`/`3` choose a page, and `⇥`/`⇧⇥` move between pages.
+    While editing a quick reply or steer chip, Tab keeps its old job: switching
+    between button text and prompt. Digits type into the active field.
+    `↑↓` or `j/k` choose a row within the current page. Enter or Space
+    toggles a switch or edits text. Only the Return key choice takes `←→`
+    or `h/l`; switches do not change on those keys.
+    Changed rows offer a quiet **Reset** button; Backspace restores the
+    selected row's default when no field is open. Reset clears a logo path.
+    Switch clicks and keyboard changes save through the same shared settings
+    path. **save** or Enter saves a field; Escape first cancels its edit,
+    then closes the sheet. **Close** and a scrim click close it directly.
+    Changing tabs saves an open field. A field left empty takes the other's
+    text; two empty fields remove the reply button.
+    Fields stay in the tree so a phone tap lands on the editor itself.
+    The Mac sandbox checks focus and re-opening; the physical iPhone keyboard
+    remains untested for these settings fields.
+    An empty logo field restores the first letter. An unreadable or non-PNG
+    file shows the letter and logs one warning.
+    Settings persist across windows (`tern.kv`). The defaults are:
 
     | Setting | Default |
     | --- | --- |
@@ -874,6 +885,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
+    | Return key | Auto |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -1155,10 +1167,14 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | editor | `esc` | leave the editor; the draft stays |
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |
-| settings sheet | `↑` `↓` | choose a row |
-| settings sheet | `⏎` | change it |
-| settings sheet | `esc` | close |
-| settings sheet | `⇥` | button text or prompt |
+| settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
+| settings sheet | `1` / `2` / `3` | General / Replies / Logos |
+| settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick-reply edit |
+| settings sheet | `←` `→` / `h` `l` | change the Return key choice |
+| settings sheet | `⌫` | reset the selected row, outside a field |
+| settings sheet | `⏎` / Space | change it |
+| settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
+| settings sheet, quick-reply edit | `⇥` / `⇧⇥` | button text or prompt |
 | keys sheet | `esc` | close |
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on cancel) |
 | confirm sheets | `⏎` | do the chosen button |
@@ -1468,6 +1484,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.57.0
+
+The user approved the settings standard on 2026-11-06: **"Overlay + glass, tabs by rule"**.
+Settings now uses Tern's native side sheet or bottom drawer, a clickable blurred
+scrim, native header and footer, and three pages: General, Replies and Logos.
+Changed settings show Reset instead of a default marker. Other sheets stay unchanged.
+General keeps 0.56.0's Return key choice beside the eight switches.
+
+Run `bash tools/shots.sh settings` for each page at 1280×860 dark and light,
+760×900, 390×844 and 874×402, plus field, switch and dismissal checks.
+The fixture sandbox proves layout and mouse interaction, not the physical iPhone keyboard.
 
 ## Changes in 0.56.1
 
@@ -2743,6 +2771,14 @@ appear until that script runs.
 | Keys sheet | ![Keys](docs/keys-sheet.png) |
 | Settings sheet (native switches) | ![Settings](docs/settings-sheet.png) |
 | Settings sheet, light | ![Settings, light](docs/settings-sheet-light.png) |
+| General, native overlay | ![General](docs/settings-general-wide-dark.png) |
+| Replies, native overlay | ![Replies](docs/settings-replies-wide-dark.png) |
+| Logos, native overlay | ![Logos](docs/settings-logos-wide-dark.png) |
+| Settings, 1280×860 light | [General](docs/settings-general-wide-light.png) · [Replies](docs/settings-replies-wide-light.png) · [Logos](docs/settings-logos-wide-light.png) |
+| Settings, 760×900 | [General](docs/settings-general-narrow.png) · [Replies](docs/settings-replies-narrow.png) · [Logos](docs/settings-logos-narrow.png) |
+| Settings, 390×844 | [General](docs/settings-general-phone.png) · [Replies](docs/settings-replies-phone.png) · [Logos](docs/settings-logos-phone.png) |
+| Settings, 874×402 | [General](docs/settings-general-side.png) · [Replies](docs/settings-replies-side.png) · [Logos](docs/settings-logos-side.png) |
+| Settings, reduced height while editing | [Phone field](docs/settings-phone-keyboard.png) |
 | Right-click menu on a needs-you card | ![Menu, card](docs/menu-card.png) |
 | Right-click menu on an agent's line in the projects view | ![Menu, line](docs/menu-project-line.png) |
 | Right-click menu on a project card | ![Menu, project](docs/menu-project-card.png) |

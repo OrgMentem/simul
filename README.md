@@ -163,15 +163,16 @@ one SketchyBar item.
   | idle | One-line rows: the idle lamp, title, age. A check before the age marks an agent you dismissed. | none |
   | fleet | Care cards that do not count (older omp, with its restart review; context at 85% or more), then parked and exited agents, then the agents in the background (the sessions of closed windows, see **Agents in the background**). The common field below both views starts an agent (`n`). | `2 parked · 1 exited · 2 in the background`, only with two or more |
 
-  With nothing in needs you, the lane shrinks to a small `all clear · nothing
-  waits on you` panel and the other lanes take its width. A working, idle or
+  With nothing in needs you, the lane shrinks to a small `all clear` panel,
+  with `nothing waits on you` below it, and the other lanes take its width. A working, idle or
   fleet lane with nothing in it (no card, care card or background row) takes
   no column, so the lanes that hold something share its width (0.38.0; user,
   2026-11-04: "an agent radar column should probably hidden if it's empty,
   especially fleet, to allow the others to expand"); with a search filter
-  every lane stays, to say the filter hides its cards, and on a phone the lane
-  tab still shows a lane with nothing in it. With no agent at all the view
-  says `no agents run · start one with n`.
+  each empty lane says the filter hides its cards. If the search hides every
+  agent, the view says `no matching agents` and explains how to change the
+  search. With no agent at all it says `no agents running`, with a separate
+  explanation pointing to the start-an-agent control.
 
   **What a card shows.** Its colours come from Tern's theme, in light and dark:
   the theme's warning colour means needs you, and only that; its accent marks
@@ -1410,7 +1411,7 @@ now runs Tern 0.9.12 and draws the chip too.
    ```
 
    Both reload Tern's plugins at once. `tern plugin list` should show
-   `agent-radar 0.53.1 Agent Radar … ready`.
+   `agent-radar 0.54.0 Agent Radar … ready`.
 2. Turn the status bar on if it is off: palette › **Toggle status bar** (the
    `status_bar` command). The counts show once an agent is open.
 3. Optional: change the keys in Tern's `settings.json`. User keybinds win over
@@ -1439,6 +1440,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.54.0
+
+The shared-style prototype, approved by the user on 2026-11-06:
+
+- Buttons, quick replies and filter chips use borderless theme fills and
+  8 px corners. Primary buttons use an accent tint, not a solid fill.
+- The header tabs lose their enclosing border. Active tabs, selected cards,
+  project lines and session rows use tint instead of accent borders or
+  inset rings. Selected labels have stronger weight.
+- Empty and all-clear states separate the title from the explanation.
+  A search with no matches explicitly says it hides the agents.
+- Reduced-motion rules disable every roster animation and transition,
+  including editor carets. Keyboard focus keeps its visible outline.
+- The closed start-an-agent pill, transparent dock and scroll fade stay.
+
+The fixture screenshots cover dark and light themes, narrow and phone
+layouts, selected cards, project lines, the session sheet and empty states.
+The style prototype's before/after captures stay outside the repository.
 
 ## Changes in 0.53.1
 

@@ -1485,6 +1485,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.58.3
+
+- **No rule above an open card's text; tight fades** (user, 2026-11-06:
+  "there should be no bottom border. fade/blur immediately after the % text
+  (tight margin) on both top and bottom of the content"). The text box loses
+  its top border, the open needs card's header loses its bottom padding, and
+  the text fades in and out over 12 px (12 px padding) right under the
+  header's last line and right above the context line's labels. Checked in a
+  fixture sandbox at 390 × 844 and 1728 × 1050. Not checked on the iPhone.
+
 ## Changes in 0.58.2
 
 - **The cache line sits on the need line's fill** (user, 2026-11-06: "it's

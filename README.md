@@ -1452,6 +1452,24 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.55.2
+
+Fixes from a review of 0.55.1:
+
+- **Background rows stay gone:** 0.55.1 read the other windows' fleet
+  (`background`) before a safe point and set it after. A bring or close that
+  ended while the poll waited (`background_done`) came back for one poll and
+  could be acted on again. The poll now reads it with no safe point before it
+  sets it.
+- **`lib/slice.luau` is loaded once** (`Cross.Slice`). A `require` resolves
+  its path on every call: 200 calls took 14.6 ms in a Tern 0.9.12 sandbox,
+  about four times that in App Nap. 0.55.1 asked for it at every safe point,
+  once per agent too. On 2026-11-06 several hook trips (`500 ms, native calls
+  included`) stopped inside that `require` in `drive` and `safe_poll`.
+
+Checked with `bash tests/run.sh` and a real-mode sandbox that stored its
+list.
+
 ## Changes in 0.55.1
 
 The big part of the poll is split too (user, 2026-11-06: "can we fix the
@@ -1463,16 +1481,18 @@ took up to 250 ms.
 
 - **Safe points** (`lib/slice.luau`) now come after the turns, after the
   store of `since`, after each agent of the list, after the list, after the
-  contexts, after the caches and versions, after the dialogs and background,
+  contexts, after the caches and versions, after the dialogs,
   and after the queue. The poll times these parts under the same names
   (`poll.turns`, `poll.since`, `poll.cache`, `poll.dialogs`, `poll.queue`).
 - **No lost dismissal:** no safe point sits between the read of `since` and
   its store. When the poll waited after that store, it reads `since` again
   before it binds the handoffs and stores them, and the list takes the
   dismissals and finished turns stored meanwhile.
-- **One set at a time:** the turns view, the dialogs and the background stay
-  local until the list is done. A command that runs while the poll waits sees
-  the last poll's list with its own views and dialogs.
+- **One set at a time:** the turns view and the dialogs stay local until the
+  list is done. A command that runs while the poll waits sees the last poll's
+  list with its own views and dialogs. The background (other windows' fleet)
+  is read with no safe point before it is set, so a bring or close that ends
+  while the poll waits does not come back (a review of 0.55.1 found it).
 
 Checked with `bash tests/run.sh`, and in two real-mode Tern 0.9.12 sandboxes
 with a test copy that adds 20 ms of Lua to each part after the agent rows (as

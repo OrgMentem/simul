@@ -448,9 +448,15 @@ local Cross: {
 	-- The poll that goes on over several calls when one call cannot finish it
 	-- (`lib/slice.luau`: a napped app runs Lua about four times slower).
 	slice: any,
+	-- `lib/slice.luau` itself, loaded once: a `require` resolves its path on
+	-- every call (about 0.07 ms awake, four times that in App Nap), and the
+	-- poll's safe points and drivers ask for it many times a second.
+	Slice: any,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, slice = require("./lib/slice").new(tern.now) } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0 } :: any
+Cross.Slice = require("./lib/slice")
+Cross.slice = Cross.Slice.new(tern.now)
 
 -- With the setting on, stores this window's whole list under its own key when
 -- it changed (the beat is in the summary, as for the rosters' lists); with it
@@ -1572,7 +1578,7 @@ local function poll_fixture(cx: WindowCx)
 	-- So does its stand-in for the host half's background look.
 	background = read_background(cx:window_key(), now, fixture.background(now))
 	others = read_others(Contracts.window_name(cx:window_key()), now)
-	cx = (require("./lib/slice").check(Cross.slice, cx))
+	cx = (Cross.Slice.check(Cross.slice, cx))
 	busy()
 	-- The `error` scenario fails the poll as a real one does: nothing is
 	-- published, the rosters keep their last list and the toast says why.
@@ -1602,7 +1608,7 @@ local function poll(cx: WindowCx)
 	-- writes that follow it, so a dismissal stored in between is never lost.
 	local function part(): boolean
 		local waited
-		cx, waited = require("./lib/slice").check(Cross.slice, cx)
+		cx, waited = Cross.Slice.check(Cross.slice, cx)
 		if waited then
 			Perf.resume(perf)
 		end
@@ -1716,8 +1722,6 @@ local function poll(cx: WindowCx)
 		waited = true
 	end
 	local found = read_dialogs(cx, list, docks)
-	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
-	local found_background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
 	Perf.mark(perf, "dialogs")
 	if part() then
 		waited = true
@@ -1751,7 +1755,10 @@ local function poll(cx: WindowCx)
 	agents = list
 	turns_view = view
 	dialogs = found
-	background = found_background
+	-- Read with no safe point before it is set: a bring or close that ends
+	-- while the poll waits takes its row out of `background` (`background_done`).
+	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
+	background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
 	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now, panes)
 	add_place_sessions()
@@ -1814,7 +1821,7 @@ end
 -- good list and show no sync state: nothing is published while polls fail, so
 -- the list goes stale and the roster refuses actions until a poll works again.
 local function safe_poll(cx: WindowCx)
-	local Slice = require("./lib/slice")
+	local Slice = Cross.Slice
 	local started = tern.now()
 	if not Slice.waiting(Cross.slice) then
 		last_poll = started
@@ -1898,7 +1905,7 @@ local function drive(rank: number, cx: WindowCx?)
 	beats[rank] = radar.beat(beats[rank], now, DRIVER_GAPS[rank])
 	-- A poll that waits for its next call goes on at once, whichever driver
 	-- beats (`safe_poll`).
-	if cx ~= nil and require("./lib/slice").waiting(Cross.slice) then
+	if cx ~= nil and Cross.Slice.waiting(Cross.slice) then
 		safe_poll(cx)
 		return
 	end

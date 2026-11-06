@@ -1523,6 +1523,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.64.1
+
+- **The new-agent form's second step fills the phone** (user, 2026-11-07:
+  "step 2 with no keyboard sometimes doesnt fill to top"): on the phone the
+  project's details run from the head down to the composer, not from the
+  composer up, so a project with few agents leaves no blank space at the top.
+  On the Mac the column still sits on the field at the foot.
+- **The composer keeps its bar inside its box** ("when the keyboard opens the
+  setting pills spill onto the border of the composer"): the box is never
+  shorter than a line of message and its bar, clips what it holds, and with
+  the keyboard up takes all the room under the head.
+
+Checked in Tern's phone shell at 390 × 844 (a project with two agents and
+one with three) and at 430, 380, 340 and 300 px high (the keyboard), and at
+1280 × 860. Not checked on the iPhone.
+
 ## Changes in 0.64.0
 
 - **The new-agent form, redrawn** (user, 2026-11-07: "it doesnt look great

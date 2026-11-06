@@ -502,7 +502,10 @@
 	display: flex;
 	flex: 0 1 auto;
 	flex-direction: column;
-	min-height: 0;
+	/* Never shorter than a line of message and the bar, which stays inside
+	   the box (a short window or the iPhone's keyboard squeezes the column). */
+	min-height: 96px;
+	overflow: hidden;
 	max-height: 55%;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
@@ -650,6 +653,10 @@
 	}
 	.ar-app .ar-naf-head { min-height: 40px; padding-left: 4px; }
 	.ar-app .ar-naf-steps { display: none; }
+	/* Step 2 fills the phone from the head down: the details take the room
+	   between the head and the composer, from their top. */
+	.ar-app .ar-naf-panel.is-step2 .ar-naf-spacer { display: none; }
+	.ar-app .ar-naf-panel.is-step2 .ar-naf-work { flex: 1 1 0; }
 	.ar-app .ar-naf-grid { gap: 6px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
 		flex-basis: calc(50% - 3px);
@@ -689,11 +696,13 @@
 	.ar-app .ar-naf-steps,
 	.ar-app .ar-naf-work { display: none; }
 	.ar-app .ar-naf-head { min-height: 34px; }
+	/* The composer takes the whole room under the head. */
+	.ar-app .ar-naf-panel.is-step2 .ar-naf-spacer { display: none; }
 	.ar-app .ar-naf-field.is-message {
-		flex: 1 1 auto;
+		flex: 1 1 0;
 		max-height: none;
 	}
-	.ar-app .ar-naf-field.is-message > .sf-editor { min-height: 48px; padding: 10px 14px 4px; }
+	.ar-app .ar-naf-field.is-message > .sf-editor { min-height: 40px; padding: 10px 14px 4px; }
 	.ar-app .ar-naf-images { max-height: 40px; }
 }
 @media (max-width: 520px) and (max-height: 500px) {

@@ -40,12 +40,12 @@ STACKS = [
     ("line", f"{R} .ar-pbox ", [0, 1, 3, 6]),
 ]
 SIDES = ["cs-above", "cs-below", "cs-quiet"]
-OPEN = ".ar-lane .ar-lane-body > .ar-card.cs-n0"
-IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0"
+OPEN = ".ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0"
+IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0"
 # `:where` keeps a card child's rule at the specificity of the phone's own open
 # card rules in cards.css (0,3,0), so a side question's (`has-btw`) and a
 # reply's (`is-replying`) rules there still win.
-CHILD = ":where(.ar-lane-body) > .ar-card.cs-n0 >"
+CHILD = ":where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 >"
 
 
 def sides(fmt):
@@ -74,7 +74,7 @@ RULES = [
     (None, IDLE_OPEN, "height: calc(100% - 76px);", "height: auto;", "height: auto;"),
     (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
     ("Only the working lane spaces its cards with a margin (lanes.css).",
-     ".ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet)",
+     ".ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet)",
      "margin-top: 0;", "margin-top: 8px;", "margin-top: 8px;"),
     (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
     (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
@@ -233,7 +233,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 .ar-app:not(.is-replying) .ar-lane-body {{
 	scroll-snap-type: y proximity;
 }}
-.ar-app:not(.is-replying) .ar-lane-body > .ar-card.cs {{
+.ar-app:not(.is-replying) .ar-lane-body > .ar-keep-inner > .ar-card.cs {{
 	scroll-snap-align: start;
 }}
 

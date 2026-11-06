@@ -1022,7 +1022,7 @@ function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 		return ".reply"
 	end
 	local key = Model.answer_input_key(ui, agent)
-	return ".scroll.ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
+	return ".scroll.inner.ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end
 
 -- The option label the card's field takes a note for (Model.answer_field),

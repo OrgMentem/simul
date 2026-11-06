@@ -96,6 +96,10 @@ local closed = Top.render(ctx)
 ui.search_open = true
 local opened = Top.render(ctx)
 check("field path survives opening", Fake.path(closed, "top.tabs.search.field.editor") ~= nil and Fake.path(opened, "top.tabs.search.field.editor") ~= nil)
+for _, id in { "v-agents", "v-projects", "t-needs", "t-working", "t-idle", "t-fleet" } do
+	local control = Fake.by_key(opened, id)
+	check("search control has one focus action: " .. id, control ~= nil and Fake.act(control) == nil and #Fake.by_class(control, "ar-keep-tap") == 1)
+end
 local rows = Route.rows(Route.state(ctx))
 check("search dock has only its two editor commands", #rows == 2 and rows[1].act == "search-keep" and rows[2].act == "search-clear")
 ui.sheet = Route.sheet("keys")

@@ -63,7 +63,7 @@ local strip = Images.strip(ctx, { text = I .. "#1 " .. I .. "#2 @/tmp/b.jpg", im
 local acts: { string } = {}
 local blobs: { string } = {}
 Fake.walk(strip, function(n)
-	local act = Fake.act(n)
+	local act = if type(n.p.key) == "string" then string.match(n.p.key, "^keep%-(unattach=.*)$") else nil
 	if act ~= nil then
 		table.insert(acts, act)
 	end
@@ -73,10 +73,11 @@ Fake.walk(strip, function(n)
 end)
 check("a tile for each image with a blob", list(blobs) == "[blob-a, blob-b]", list(blobs))
 check("each × names its field, kind and number", list(acts) == "[unattach=r42|t1, unattach=r42|m1]", list(acts))
+check("image removal has no duplicate click action", #Fake.all(strip, function(n) return Fake.act(n) ~= nil end) == 0)
 check("a token's tile shows its number and the PNG's size", string.find(Fake.text(strip), "#1", 1, true) ~= nil and string.find(Fake.text(strip), "721x1568", 1, true) ~= nil, Fake.text(strip))
 local fresh_ctx: any = { images = { ["/tmp/a.png"] = { blob = "blob-a", fresh = true }, ["/tmp/b.jpg"] = { blob = "blob-b" } } }
 local fresh_strip = Images.strip(fresh_ctx, { text = I .. "#1 @/tmp/b.jpg", images = { "/tmp/a.png" } }, "r42")
-check("a tile pasted a moment ago scales in; the others are just there", fresh_strip ~= nil and string.find(fresh_strip.c[1].p.class, "is-new", 1, true) ~= nil and string.find(fresh_strip.c[2].p.class, "is-new", 1, true) == nil)
+check("a tile pasted a moment ago scales in; the others are just there", fresh_strip ~= nil and Fake.has_class(Fake.by_key(fresh_strip, "t1"), "is-new") and not Fake.has_class(Fake.by_key(fresh_strip, "m1"), "is-new"))
 check("no strip without images", Images.strip(ctx, { text = "plain text" }, "f") == nil and Images.strip({}, { text = I .. "#1", images = { "/tmp/a.png" } }, "f") == nil)
 
 if failures > 0 then

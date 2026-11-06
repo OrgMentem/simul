@@ -932,7 +932,7 @@ local function mode_row(agent: C.Agent): any
 			title = choice.title,
 		}))
 	end
-	table.insert(kids, U.button("back", "back", "unchoose=" .. agent.pane, { caps = Card.key("unchoose", "editor") }))
+	table.insert(kids, U.keep_tap(U.button("back", "back", nil, { caps = Card.key("unchoose", "editor") }), "unchoose=" .. agent.pane))
 	return U.div("ar-modes", kids, "modes")
 end
 
@@ -1515,6 +1515,20 @@ local function fleet_card(agent: C.Agent, now: number): { any }
 	return { row_area(agent, row) }
 end
 
+-- Stream folds and its segment picker refine the text beside a reply.
+-- Their tap fields also let a drag start on a tool row without blurring it.
+local function keep_stream(node: any)
+	for _, child in node.c or {} do keep_stream(child) end
+	local actions = if node.p ~= nil then node.p.actions else nil
+	local act = if actions ~= nil then actions.click else nil
+	if type(act) == "string" and string.match(act, "^stream%-") ~= nil then
+		U.keep_tap(node, act)
+	elseif type(act) == "string" and string.match(act, "^card=") ~= nil then
+		-- A nested stream control must not also activate its enclosing card.
+		node.p.actions.click = nil
+	end
+end
+
 -- One card. Each lane remembers its own cursor card
 -- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
 -- (`is-cursor`); another lane's card is only `is-remembered`. In the projects
@@ -1548,6 +1562,19 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, first: boole
 		kids = idle_card(ctx, agent, open)
 	else
 		kids = fleet_card(agent, ctx.now)
+	end
+	-- Keep scroll drags on a field while a reply or search owns the keyboard.
+	-- The wrappers are permanent, so editor paths do not change on focus.
+	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
+	for i, child in kids do
+		if typing then keep_stream(child) end
+		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
+			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
+			wrapped.p.actions = child.p.actions
+			kids[i] = wrapped
+		elseif typing and child.p ~= nil and child.p.key == "main" then
+			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
+		end
 	end
 	-- The last state of a send stays on its card after the agent moved lanes and
 	-- the card has no reply area to show it; it goes right under the header. A

@@ -100,7 +100,7 @@ end
 -- The masonry column a project card is in, from the tree (Projects.COLUMNS).
 local function col_of(root: Fake.Node, i: number): number
 	for k = 1, Projects.COLUMNS do
-		if Fake.path(root, string.format("main.app.body.projects.c%d.p%d", k, i)) ~= nil then
+		if Fake.path(root, string.format("main.app.body.projects.inner.c%d.p%d", k, i)) ~= nil then
 			return k
 		end
 	end
@@ -109,13 +109,13 @@ end
 
 -- The node path of project card `i`, in its column.
 local function box_path(root: Fake.Node, i: number): string
-	return string.format("main.app.body.projects.c%d.p%d", col_of(root, i), i)
+	return string.format("main.app.body.projects.inner.c%d.p%d", col_of(root, i), i)
 end
 
 local function box_count(root: Fake.Node): number
 	local n = 0
 	for k = 1, Projects.COLUMNS do
-		local column = Fake.path(root, "main.app.body.projects.c" .. k)
+		local column = Fake.path(root, "main.app.body.projects.inner.c" .. k)
 		for _, child in (column and column.c) or {} do
 			if type(child.p.key) == "string" and string.match(child.p.key, "^p%d+$") ~= nil then
 				n += 1
@@ -221,7 +221,8 @@ appears_once(many_root, many, "many: every agent once in its box")
 -- No strip: the view is project cards only, and each needs-you agent is a line in its card.
 do
 	check("strip: the view has none", Fake.path(sample_root, "main.app.body.projects.needs") == nil and Fake.by_key(sample_root, "needs") == nil)
-	local columns = (Fake.path(sample_root, "main.app.body.projects") :: Fake.Node).c
+	local columns = table.clone((Fake.path(sample_root, "main.app.body.projects.inner") :: Fake.Node).c)
+	table.remove(columns) -- the scroll backdrop follows the three columns
 	local only_boxes, cards = #columns == Projects.COLUMNS, 0
 	for k, column in columns do
 		if column.p.key ~= "c" .. k then
@@ -422,7 +423,7 @@ do
 			table.insert(bad, string.format("%d is listed twice", entry.pane))
 		end
 		once[entry.pane] = true
-		if string.match(entry.path, "%.projects%.c%d+%.p" .. entry.box .. "%.a") == nil then
+		if string.match(entry.path, "%.projects%.inner%.c%d+%.p" .. entry.box .. "%.a") == nil then
 			table.insert(bad, string.format("%d: box %d does not match %s", entry.pane, entry.box, entry.path))
 		elseif entry.box < last_box then
 			table.insert(bad, string.format("%d: boxes out of order", entry.pane))
@@ -451,9 +452,9 @@ do
 	local empty_ctx = ctx_of(list_of({}))
 	local empty = tree(empty_ctx)
 	check("no agents: the projects node stays", Fake.path(empty, "main.app.body.projects") ~= nil and box_count(empty) == 0)
-	local title = Fake.path(empty, "main.app.body.projects.empty.title")
+	local title = Fake.path(empty, "main.app.body.projects.inner.empty.title")
 	check("no agents: the copy", title ~= nil and title.p.text == "no agents run")
-	check("no agents: the common inline form owns the launcher", Fake.path(empty, "main.app.body.projects.empty.start") == nil)
+	check("no agents: the common inline form owns the launcher", Fake.path(empty, "main.app.body.projects.inner.empty.start") == nil)
 	check("no agents: nothing to move over", #Projects.order(empty_ctx) == 0)
 end
 

@@ -172,7 +172,7 @@ do
 	local root = app_of(ctx)
 	local all_ok, detail = true, ""
 	for lane, stack in STACK do
-		local body = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".body")
+		local body = Fake.path(root, "main.app.body.lanes." .. stack .. "." .. lane .. ".body.inner")
 		local got = {}
 		for _, child in body.c do
 			if type(child.p.key) == "string" and string.match(child.p.key, "^a%d+$") then
@@ -253,7 +253,7 @@ do
 		end
 	end
 	check("in the open card the reply node comes after the message node", reply_at ~= nil and body_at ~= nil and body_at < reply_at)
-	check("the full message still sits in the card's body at its path", Fake.path(app_of(ctx), C.path_card("needs", 101) .. ".body.text") ~= nil and Fake.path(app_of(ctx), C.path_editor("needs", 101)) ~= nil)
+	check("the full message still sits in the card's body at its path", Fake.path(app_of(ctx), C.path_card("needs", 101) .. ".body.inner.text") ~= nil and Fake.path(app_of(ctx), C.path_editor("needs", 101)) ~= nil)
 	check("a closed card has no Markdown body", #Fake.all(card_of(app_of(ctx_of()), by_pane(ctx.list, 101)), function(n)
 		return n.k == "md"
 	end) == 0)
@@ -279,8 +279,8 @@ do
 		local ctx = ctx_of({ open = if open then 102 else nil, cursor = { needs = 102 } })
 		local card = card_of(app_of(ctx), by_pane(ctx.list, 102))
 		local label = if open then "an open dialog card" else "a closed dialog card"
-		check(label .. " has no editor", #Fake.all(card, function(n)
-			return n.k == "editor"
+		check(label .. " has no answer editor", #Fake.all(card, function(n)
+			return n.k == "editor" and n.p.class ~= nil
 		end) == 0)
 		check(label .. " has no quick replies", Fake.by_key(card, "quick") == nil)
 		check(label .. " shows the question and options as text", string.find(text_of(card), "Push tag v2.4.0 to origin?", 1, true) ~= nil and string.find(text_of(card), "options: yes · no", 1, true) ~= nil)
@@ -336,9 +336,9 @@ do
 	check("the own-answer trigger is already an editor", Fake.by_key(Fake.by_key(ask, "other"), "editor").p.placeholder == "your own answer…")
 	-- A tap on a closed card's field focuses it and opens the card: the field
 	-- must keep its node, or the focus (and the phone's keyboard) is lost.
-	local closed_path = Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.ask.other.editor")
+	local closed_path = Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor")
 	ctx.ui.open = 102
-	check("a dialog field keeps its path when its card opens", closed_path ~= nil and Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.ask.other.editor") ~= nil)
+	check("a dialog field keeps its path when its card opens", closed_path ~= nil and Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor") ~= nil)
 	ctx.ui.open = nil
 	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "recommended", 1, true) == nil)
 	check("a live dialog does not send you to its pane", string.find(text_of(card), "answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
@@ -393,7 +393,7 @@ do
 	local draft = Reply.draft(ctx.ui, agent, NOW)
 	fill(draft, "after the merge")
 	local root = app_of(ctx)
-	local editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.ask.other.editor")
+	local editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor")
 	check("the open card's field takes your answer", editor ~= nil and editor.p.placeholder == "your answer…")
 	card = card_of(root, agent)
 	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "answer", 1, true) ~= nil)
@@ -405,7 +405,7 @@ do
 	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }), { open = 102, answers = { ["102"] = { id = "900.g1.5", question = QUESTION, step = "question", pick = "other", done = false, at = NOW } } })
 	root = app_of(ctx)
 	card = card_of(root, agent)
-	check("Other… on its way keeps the same editor path", Fake.path(root, C.path_card("needs", 102) .. ".scroll.ask.other.editor") ~= nil)
+	check("Other… on its way keeps the same editor path", Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.other.editor") ~= nil)
 	check("Other… on its way drops the options, not its field", Fake.by_key(card, "o1") == nil and Fake.by_key(card, "other") ~= nil and string.find(text_of(card), "your own answer", 1, true) ~= nil)
 	check("the field's step has no place line, as omp's field has none", Fake.by_key(card, "of") == nil and string.find(text_of(card), "question 2 of 3", 1, true) == nil)
 	check("back waits until omp's field is open", Fake.by_key(card, "back") ~= nil and Fake.act(Fake.by_key(card, "back")) == nil)
@@ -417,7 +417,7 @@ do
 	ctx.detail = { pane = 102, text = "Both ideas are good.", cut = false, unavailable = false, pending = false }
 	card = card_of(app_of(ctx), agent)
 	local scroll = Fake.by_key(card, "scroll")
-	local kids = if scroll ~= nil then scroll.c or {} else {}
+	local kids = if scroll ~= nil then Fake.by_key(scroll, "inner").c or {} else {}
 	local function at_of(key: string): number?
 		for i, kid in kids do
 			if kid.key == key or (kid.p ~= nil and kid.p.key == key) then
@@ -453,14 +453,14 @@ do
 	root = app_of(ctx)
 	card = card_of(root, agent)
 	check("a note on its way shows the note's step at once, naming the option", Fake.by_key(card, "o2") == nil and string.find(text_of(card), "a note on Not yet", 1, true) ~= nil and #answer_acts(card) == 0)
-	editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.ask.note2.target.editor")
-	check("the note focus operation uses the persistent pencil wrapper", Model.editor_suffix(ctx.ui, agent) == ".scroll.ask.note2.target")
+	editor = Fake.path(root, C.path_card("needs", 102) .. ".scroll.inner.ask.note2.target.editor")
+	check("the note focus operation uses the persistent pencil wrapper", Model.editor_suffix(ctx.ui, agent) == ".scroll.inner.ask.note2.target")
 	check("the field for the note shows at once and names the option", editor ~= nil and editor.p.placeholder == "your note on Not yet…")
 	local field = { step = "note", multi = false, picked = {}, other = false, text = "", note_for = "Not yet" }
 	ctx, agent = live_ctx(field, { options = {}, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	card = card_of(app_of(ctx), agent)
 	check("omp's field open for a note says which option", string.find(text_of(card), "a note on Not yet", 1, true) ~= nil)
-	check("the note path survives the asynchronous pane update", Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.ask.note2.target.editor") ~= nil and Model.editor_suffix(ctx.ui, agent) == ".scroll.ask.note2.target")
+	check("the note path survives the asynchronous pane update", Fake.path(app_of(ctx), C.path_card("needs", 102) .. ".scroll.inner.ask.note2.target.editor") ~= nil and Model.editor_suffix(ctx.ui, agent) == ".scroll.inner.ask.note2.target")
 	check("a closed card keeps the note field and back", Fake.by_key(Fake.by_key(card, "note2"), "editor") ~= nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	ctx, agent = live_ctx(field, { options = {}, open = 102, answer_input = { pane = 102, question = QUESTION, key = "note2" } })
 	draft = Reply.draft(ctx.ui, agent, NOW)
@@ -484,6 +484,10 @@ do
 	local focused = ctx_of({ open = 101, editing = 101 })
 	local focused_editor = Fake.path(app_of(focused), C.path_editor("needs", 101))
 	check("the focused editor has the class is-active", Fake.has_class(focused_editor, "is-active"))
+	local focused_card = card_of(app_of(focused), by_pane(focused.list, 101))
+	check("typing gives the card text one backdrop field", Fake.by_key(Fake.by_key(focused_card, "body"), "keep-stay") ~= nil)
+	check("typing gives its header a field, not a duplicate click", Fake.act(Fake.by_key(focused_card, "main")) == nil and Fake.by_key(focused_card, "keep-head=101") ~= nil)
+	check("typing preserves the reply node path", Fake.path(app_of(focused), C.path_editor("needs", 101)) ~= nil)
 
 	local typed = ctx_of({ open = 101 })
 	local draft = Reply.draft(typed.ui, by_pane(typed.list, 101), NOW)
@@ -782,15 +786,15 @@ do
 	local waiter = card_of(root, by_pane(ctx.list, 107))
 	check("the loop waiter says it waits on the holder", string.find(text_of(waiter), "waits on it", 1, true) ~= nil and string.find(text_of(waiter), "idle 1m", 1, true) ~= nil and string.find(text_of(waiter), "handoffs/h", 1, true) == nil)
 	check("the loop waiter is not shown as working", Fake.by_key(waiter, "loop") == nil and not Fake.has_class(Fake.by_class(waiter, "ar-lamp")[1], "is-working"))
-	check("a loop pair is one unit: holder is the head, waiter the tail, handoffs once", Fake.has_class(holder, "is-pair-head") and Fake.has_class(waiter, "is-pair-tail") and not Fake.has_class(card, "is-pair-head") and #Fake.all(Fake.path(root, "main.app.body.lanes.a.working.body"), function(n)
+	check("a loop pair is one unit: holder is the head, waiter the tail, handoffs once", Fake.has_class(holder, "is-pair-head") and Fake.has_class(waiter, "is-pair-tail") and not Fake.has_class(card, "is-pair-head") and #Fake.all(Fake.path(root, "main.app.body.lanes.a.working.body.inner"), function(n)
 		return n.p.text ~= nil and string.find(n.p.text, "handoffs/h", 1, true) ~= nil
 	end) == 1)
 	check("both loop panes keep their own paths in the lane", Fake.path(root, C.path_card("working", 106)) == holder and Fake.path(root, C.path_card("working", 107)) == waiter)
 	check("the holder comes before its waiter", (function()
-		local body = Fake.path(root, "main.app.body.lanes.a.working.body")
+		local body = Fake.path(root, "main.app.body.lanes.a.working.body.inner")
 		local order = {}
 		for _, child in body.c do
-			table.insert(order, child.p.key)
+			if child.p.key ~= "keep-stay" then table.insert(order, child.p.key) end
 		end
 		return table.concat(order, ",") == "a106,a107,a105"
 	end)())
@@ -830,9 +834,18 @@ do
 	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
 	check("stream: messages stay whole", Fake.find(Fake.by_key(body, "i2"), function(n) return n.k == "md" and n.p.text == LONG end) ~= nil)
 	check("stream: each stretch counts its work", Fake.text(Fake.by_key(body, "g3")) == "worked 42s · read\u{a0}×2 · bash · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
-	check("stream: stable body and tail path", Fake.act(body) == "card=105" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.tail") ~= nil)
-	check("stream: the running call is last, before the tail", body.c[#body.c - 1].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
+	check("stream: stable body and tail path", Fake.act(body) == "card=105" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.tail") ~= nil)
+	local stream_children = Fake.by_key(body, "inner").c
+	check("stream: the running call is last, before the tail and backdrop", stream_children[#stream_children - 2].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
 	check("stream: only the running call has a spinner", #Fake.all(body, function(n) return n.k == "spinner" end) == 1)
+	c.ui.editing = 105
+	local typing_stream = open_card_of(c)
+	check("stream folds use a tap field while replying", Fake.by_key(typing_stream, "keep-stream-toggle=105:f3") ~= nil)
+	check("stream tap fields replace click actions", #Fake.all(typing_stream, function(n)
+		local act = Fake.act(n)
+		return act ~= nil and (string.match(act, "^stream%-") ~= nil or string.match(act, "^card=") ~= nil)
+	end) == 0)
+	c.ui.editing = nil
 	check("an open working card with a stream has no step line or bar in its header (the stream ends with the call it runs)", Fake.by_key(Fake.by_key(open_card, "main"), "progress") == nil and Fake.by_key(Fake.by_key(open_card, "main"), "step") == nil)
 	Stream.toggle(c.ui, "105:f3")
 	Stream.toggle(c.ui, "105:c6")
@@ -873,10 +886,10 @@ do
 	Stream.pick(c.ui, "105:activity")
 	panel = Fake.by_key(open_card_of(c), "hc")
 	check("stream: one hovercard, closed with the segment act", Fake.by_key(panel, "todos") == nil and Fake.act(Fake.by_key(panel, "x")) == "stream-pick=105:activity")
-	local hub = Fake.by_key(panel, "body")
+	local hub = Fake.by_key(Fake.by_key(panel, "body"), "inner")
 	local order: { string } = {}
 	for _, node in hub.c do
-		table.insert(order, node.p.key)
+		if node.p.key ~= "keep-stay" then table.insert(order, node.p.key) end
 	end
 	check("stream: agents then jobs, each group running first", table.concat(order, ",") == "g-agents,aFix2,aMapReader1,g-jobs,jbg_2,jbg_1", table.concat(order, ","))
 	check("stream: real running and finished durations", Fake.text(Fake.by_key(Fake.by_key(panel, "jbg_2"), "t")) == "5s" and Fake.text(Fake.by_key(Fake.by_key(panel, "jbg_1"), "t")) == "10s")
@@ -919,7 +932,7 @@ do
 	end) ~= nil and not has_act(open_card, "jump=105"))
 	local steer_chips = Fake.by_key(open_card, "quick")
 	check("an open working card has an editor and steer chips, no quick replies", #Fake.all(open_card, function(n)
-		return n.k == "editor"
+		return n.k == "editor" and n.p.class ~= nil
 	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(steer_chips.c[1]) == "quick=105:" .. (C.LIMIT.quick + 1) and Fake.find(steer_chips, function(n)
 		return n.k == "kbd"
 	end) == nil)
@@ -1017,10 +1030,10 @@ end
 do
 	local ctx = ctx_of()
 	local root = app_of(ctx)
-	local body = Fake.path(root, "main.app.body.lanes.b.fleet.body")
+	local body = Fake.path(root, "main.app.body.lanes.b.fleet.body.inner")
 	local order = {}
 	for _, child in body.c do
-		table.insert(order, child.p.key)
+		if child.p.key ~= "keep-stay" then table.insert(order, child.p.key) end
 	end
 	check("fleet lists care cards, then its agents", table.concat(order, ",") == "care-omp,care-context,a110,a111", table.concat(order, ","))
 	local omp = Fake.by_key(body, "care-omp")
@@ -1285,10 +1298,10 @@ do
 	local all_clear = ctx_of({ list = calm.list })
 	local clear_root = app_of(all_clear)
 	check("with nobody waiting the root is all clear", string.find(Fake.by_key(clear_root, "app").p.class, "is-all-clear", 1, true) ~= nil)
-	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.empty")
+	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner.empty")
 	check("the all-clear panel says nothing waits on you", clear ~= nil and clear.p.title == "all clear" and clear.p.text == "nothing waits on you")
-	check("the all-clear needs lane holds no card", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body").c == 1 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
-	check("a busy roster has no all-clear panel and is not all clear", Fake.path(busy, "main.app.body.lanes.a.needs.body.empty") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
+	check("the all-clear needs lane holds only its panel and backdrop", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner").c == 2 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
+	check("a busy roster has no all-clear panel and is not all clear", Fake.path(busy, "main.app.body.lanes.a.needs.body.inner.empty") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
 
 -- An empty working, idle or fleet lane is gone, so the column layouts give
@@ -1760,8 +1773,8 @@ do
 	check("its arrow and the row ask to bring it here, its x to close it", has_act(working, "bg-here=4294967298") and has_act(working, "bg-close=4294967298") and Fake.act(Fake.by_key(working, "main")) == "bg-here=4294967298")
 	check("an idle one shows how long it is quiet, a working one does not", string.find(text_of(idle), "40m", 1, true) ~= nil and Fake.by_key(working, "time") == nil, text_of(idle))
 	local order = {}
-	for _, kid in body.c or {} do
-		table.insert(order, kid.p.key)
+	for _, kid in Fake.by_key(body, "inner").c or {} do
+		if kid.p.key ~= "keep-stay" then table.insert(order, kid.p.key) end
 	end
 	check("the background part comes after the fleet lane's agents", order[#order] == "g4294967302" and order[#order - 2] == "bg-2", table.concat(order, ","))
 	local fleet_n = Fake.by_key(Fake.by_key(fleet, "head"), "n")

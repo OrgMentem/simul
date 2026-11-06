@@ -50,10 +50,11 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	if fact ~= nil then
 		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
 	end
-	return U.el("button", { key = "head", class = class, actions = { click = "lane=" .. lane } }, {
+	local node = U.el("button", { key = "head", class = class, actions = { click = "lane=" .. lane } }, {
 		U.text("ar-lhead-n", tostring(count), "n"),
 		U.div("ar-lhead-t", text, "t"),
 	})
+	return if ctx.ui.search_open then U.keep_tap(node, "lane=" .. lane) else node
 end
 
 
@@ -216,7 +217,7 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	if held and ghost ~= nil then
 		table.insert(kids, math.clamp(lead + ghost.index, 1, #kids + 1), ghost.node)
 	end
-	return U.div("ar-lane-body", kids, "body")
+	return U.keep_scroll("ar-lane-body", kids, "body", ctx.ui.search_open == true or ctx.ui.editing ~= nil)
 end
 
 -- A lane node, whether it is gone (no card, care card or background row, and
@@ -271,12 +272,12 @@ function Lanes.render(ctx: C.ViewCtx): any
 	end
 	if #list.agents == 0 and #(list.background or {}) == 0 then
 		local filtered = ctx.matched_projects ~= nil
-		return U.div("ar-lanes is-none", { U.node("empty", {
+		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
 			title = if filtered then "no matching agents" else "no agents running",
 			text = if filtered then "search hides the agents · clear or change the search" else "use start an agent below to begin",
 			variant = "center", grow = 1,
-		}) }, "lanes")
+		}) }, "lanes", ctx.ui.search_open == true)
 	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
 	local b, in_b = stack_node(ctx, list, "b", "idle", "fleet")

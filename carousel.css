@@ -38,7 +38,7 @@
 .ar-app:not(.is-replying) .ar-lane-body {
 	scroll-snap-type: y proximity;
 }
-.ar-app:not(.is-replying) .ar-lane-body > .ar-card.cs {
+.ar-app:not(.is-replying) .ar-lane-body > .ar-keep-inner > .ar-card.cs {
 	scroll-snap-align: start;
 }
 
@@ -480,32 +480,32 @@
    bottom edge the same way (user, 2026-11-06: "give the same treatment
    to the bottom card, so it fills to the bottom"); a lone card takes the
    whole lane. A parked or exited row has no open form. */
-.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
 	height: calc(100% - 134px);
 }
-.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 	height: calc(100% - 76px);
 }
-.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 	height: calc(100% - 67px);
 }
 /* Only the working lane spaces its cards with a margin (lanes.css). */
-.ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 	margin-top: 0;
 }
-.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
 	height: calc(100% - 38px);
 }
-.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
 	height: calc(100% - 67px);
 }
-.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 	height: calc(100% - 38px);
 }
-.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
 	height: 100%;
 }
-.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
 	height: 100%;
 }
 /* A short lane (a short window; the idle lane over fleet) would leave the
@@ -513,23 +513,23 @@
    keeps 320 px (an idle card 226 px: its row, the text box at its 64 px
    floor, the context line, two rows of quick replies and the reply field)
    and the header after it goes below the fold. */
-.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
 	min-height: 320px;
 }
-.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 	min-height: 226px;
 }
 /* The text box (a dialog's scroller) takes what the header, the context
    line, the answer area and the cache line leave, and scrolls. */
-:where(.ar-lane-body) > .ar-card.cs-n0 > * {
+:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
 	flex: none;
 }
-:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-body {
+:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
 	flex: 1 1 auto;
 	min-height: 64px;
 	max-height: none;
 }
-:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-scroll {
+:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 	flex: 1 1 auto;
 	min-height: 64px;
 	max-height: none;
@@ -610,48 +610,48 @@
 	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 0;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		margin-top: 8px;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
 		min-height: 0;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		min-height: 0;
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > * {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
 		flex: 0 1 auto;
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-body {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
 		flex: 0 1 auto;
 		min-height: 0;
 		max-height: 260px;
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-scroll {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 		flex: 0 1 auto;
 		min-height: 0;
 		max-height: 440px;
@@ -730,32 +730,32 @@
 	   bottom edge the same way (user, 2026-11-06: "give the same treatment
 	   to the bottom card, so it fills to the bottom"); a lone card takes the
 	   whole lane. A parked or exited row has no open form. */
-	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
 		height: calc(100% - 134px);
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		height: calc(100% - 76px);
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		height: calc(100% - 67px);
 	}
 	/* Only the working lane spaces its cards with a margin (lanes.css). */
-	.ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		margin-top: 0;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
 		height: calc(100% - 38px);
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
 		height: calc(100% - 67px);
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 		height: calc(100% - 38px);
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
 		height: 100%;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
 		height: 100%;
 	}
 	/* A short lane (a short window; the idle lane over fleet) would leave the
@@ -763,23 +763,23 @@
 	   keeps 320 px (an idle card 226 px: its row, the text box at its 64 px
 	   floor, the context line, two rows of quick replies and the reply field)
 	   and the header after it goes below the fold. */
-	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
 		min-height: 320px;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		min-height: 226px;
 	}
 	/* The text box (a dialog's scroller) takes what the header, the context
 	   line, the answer area and the cache line leave, and scrolls. */
-	:where(.ar-lane-body) > .ar-card.cs-n0 > * {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
 		flex: none;
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-body {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
 		flex: 1 1 auto;
 		min-height: 64px;
 		max-height: none;
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-scroll {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 		flex: 1 1 auto;
 		min-height: 64px;
 		max-height: none;
@@ -856,43 +856,43 @@
    the window (cards.css); while a reply is typed on the phone the card
    takes the lane but the next card's header (cards.css `is-replying`). */
 @media (max-height: 500px) {
-	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-working .ar-lane-body > .ar-card.cs-n0.is-first:not(.is-fleet) {
+	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		margin-top: 8px;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-fleet) {
 		height: auto;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0.is-first.is-last {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last {
 		height: auto;
 	}
-	.ar-lane .ar-lane-body > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet):not(.is-idle) {
 		min-height: 0;
 	}
-	.ar-lane.is-idle .ar-lane-body > .ar-card.cs-n0 {
+	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		min-height: 0;
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-body {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
 		max-height: calc(100vh - 300px);
 	}
-	:where(.ar-lane-body) > .ar-card.cs-n0 > .ar-card-scroll {
+	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 		max-height: calc(100vh - 300px);
 	}
 }

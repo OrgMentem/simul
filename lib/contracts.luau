@@ -1109,7 +1109,7 @@ export type ViewCtx = {
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
-	return string.format("main.app.body.lanes.%s.%s.body.a%d", STACK[lane], lane, pane)
+	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[lane], lane, pane)
 end
 
 function Contracts.path_editor(lane: Lane, pane: number): string
@@ -1122,12 +1122,12 @@ function Contracts.path_send(lane: Lane, pane: number): string
 end
 
 function Contracts.path_project_agent(col: number, index: number, pane: number): string
-	return string.format("main.app.body.projects.c%d.p%d.a%d", col, index, pane)
+	return string.format("main.app.body.projects.inner.c%d.p%d.a%d", col, index, pane)
 end
 
 -- A project card's last line: its newest past session and the `N older` button.
 function Contracts.path_past(col: number, index: number): string
-	return string.format("main.app.body.projects.c%d.p%d.past", col, index)
+	return string.format("main.app.body.projects.inner.c%d.p%d.past", col, index)
 end
 
 -- The pane whose card is open in the view on screen: the agents view shows
@@ -1145,7 +1145,7 @@ function Contracts.path_tab(lane: Lane): string
 end
 
 function Contracts.path_sheet_row(n: number, kind: SheetKind): string
-	return (if kind == "settings" then "layer.scrim.sheet.content.body.row-" else "layer.scrim.sheet.body.row-") .. tostring(n)
+	return (if kind == "settings" then "layer.scrim.sheet.content.body.inner.row-" else "layer.scrim.sheet.body.row-") .. tostring(n)
 end
 
 -- Root classes on `ar-app` (CSS decides the layout; the phone shares the state):

@@ -224,7 +224,9 @@ local function tile(ctx: C.ViewCtx, path: string, label: string, act: string, ke
 	return U.div("ar-attach" .. (if shown.fresh then " is-new" else ""), {
 		U.node("image", { blob = shown.blob, aria = path }),
 		U.div("ar-attach-meta", meta, "meta"),
-		U.ibutton("x", "x", "remove this image", act, "ar-attach-x"),
+		if string.match(act, "^unattach=r%d+") ~= nil
+			then U.keep_tap(U.ibutton("x", "x", "remove this image", nil, "ar-attach-x"), act)
+			else U.ibutton("x", "x", "remove this image", act, "ar-attach-x"),
 	}, key)
 end
 
@@ -255,6 +257,9 @@ function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
 	end
 	if #tiles == 0 then
 		return nil
+	end
+	if string.match(field, "^r%d+$") ~= nil then
+		return U.keep_scroll("ar-attachments ar-reply-images", tiles, "images", ctx.ui ~= nil and ctx.ui.editing ~= nil)
 	end
 	return U.div("ar-attachments", tiles, "images")
 end

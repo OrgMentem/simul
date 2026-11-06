@@ -48,12 +48,13 @@ local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
 		local n = if id == "agents" then #list.agents else list.facts.projects
 		table.insert(kids, U.text("ar-vtab-n", tostring(n), "n"))
 	end
-	return U.el("button", {
+	local node = U.el("button", {
 		key = "v-" .. id,
 		class = "ar-vtab" .. (if ctx.ui.view == id then " is-on" else ""),
 		title = id,
 		actions = { click = act },
 	}, kids)
+	return if ctx.ui.search_open then U.keep_tap(node, act) else node
 end
 
 local LAYERS = {
@@ -74,12 +75,13 @@ function Top.layers(ctx: C.ViewCtx): any
 			continue
 		end
 		local on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true
-		table.insert(chips, U.el("button", {
+		local node = U.el("button", {
 			key = spec[1],
 			class = "ar-lchip" .. (if on then " is-on" else ""),
 			title = spec[3],
 			actions = { click = "layer=" .. spec[1] },
-		}, { U.icon(spec[2]), U.text("ar-lchip-t", spec[1]) }))
+		}, { U.icon(spec[2]), U.text("ar-lchip-t", spec[1]) })
+		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, "layer=" .. spec[1]) else node)
 	end
 	return U.div("ar-layers", chips, "layers")
 end
@@ -179,11 +181,12 @@ function Top.tabs(ctx: C.ViewCtx): any
 			local at = Carousel.place(ctx, lane)
 			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")))
 		end
-		table.insert(tabs, U.el("button", {
+		local node = U.el("button", {
 			key = "t-" .. lane,
 			class = class,
 			actions = { click = "lane=" .. lane },
-		}, kids))
+		}, kids)
+		table.insert(tabs, if open then U.keep_tap(node, "lane=" .. lane) else node)
 	end
 	return U.div("ar-tabs", tabs, "tabs")
 end

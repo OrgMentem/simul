@@ -319,8 +319,8 @@ do
 		Fake.by_key(Fake.by_key(layer, "row-1"), "reset") == nil and Fake.act(Fake.by_key(Fake.by_key(layer, "row-4"), "reset")) == "settings-reset=4" and string.find(Fake.text(layer), "(default)", 1, true) == nil
 	)
 	check("a switch has no label of its own: the row's text names it", switches[1].p.label == nil and switches[1].p.aria == Sheets.SETTINGS[1].label)
-	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.body.row-2.r.sw") == 2)
-	check("a change on another node names no row", Sheets.parse_switch("layer.scrim.sheet.body.row-9.r.sw") == nil and Sheets.parse_switch("layer.scrim.sheet.body.row-7.r.logo.editor") == nil)
+	check("a change event's id names its row", Sheets.parse_switch("main.layer.scrim.sheet.content.body.inner.row-2.r.sw") == 2)
+	check("a change on another node names no row", Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-9.r.sw") == nil and Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-7.r.logo.editor") == nil)
 	local quiet_row: number? = nil
 	for i, field in Sheets.SETTINGS do
 		if field.name == "quiet" then
@@ -334,7 +334,7 @@ do
 	)
 	local overlay = Fake.by_key(layer, "sheet")
 	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "settings" and overlay.p.icon == "sliders")
-	check("settings rows use their page body", C.path_sheet_row(1, "settings") == "layer.scrim.sheet.content.body.row-1")
+	check("settings rows use their page body", C.path_sheet_row(1, "settings") == "layer.scrim.sheet.content.body.inner.row-1")
 	check("other sheets keep their original row path", C.path_sheet_row(1, "keys") == "layer.scrim.sheet.body.row-1" and C.path_sheet_row(2, "restart") == "layer.scrim.sheet.body.row-2")
 	sctx.ui.settings_cols, sctx.ui.settings_rows = 46, 42
 	check("a narrow pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")

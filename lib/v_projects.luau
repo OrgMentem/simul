@@ -427,13 +427,14 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. project.cwd, "is-plus")
 		)
 	end
-	return U.el("div", {
+	local node = U.el("div", {
 		class = "ar-phead" .. (if git ~= nil then " has-git" else ""),
 		key = "head",
 		title = if fold then "expand the card" else "collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
 		actions = { click = "fold=p:" .. project.name, menu = menu },
 	}, children)
+	return if ctx.ui.search_open then U.keep_tap(node, "fold=p:" .. project.name) else node
 end
 
 -- Lines ---------------------------------------------------------------------------
@@ -511,11 +512,12 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 		table.insert(kids, window)
 	end
 	table.insert(kids, state_node(agent, ctx.now))
-	return U.el("button", {
+	local node = U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,
 		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now) },
 	}, kids)
+	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end
 
 -- The phone taps this field over the plus. The form routes its keys without
@@ -573,12 +575,13 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 	if button ~= nil then
 		table.insert(kids, button)
 	end
-	return U.el("button", {
+	local node = U.el("button", {
 		key = "past",
 		class = class,
 		title = "resume this session",
 		actions = { click = "resume=" .. session.file, menu = Menus.past(session, facts) },
 	}, kids)
+	return if ctx.ui.search_open then U.keep_tap(node, "resume=" .. session.file) else node
 end
 
 -- A project card: the plain band of a card header and the plain line. Its
@@ -697,10 +700,10 @@ function Projects.render(ctx: C.ViewCtx): any
 	local boxes, heights = layout(ctx)
 	local repos = repos_of(ctx, boxes, heights)
 	if list == nil or (#boxes == 0 and repos == nil and not Search.active(ctx.ui)) then
-		return U.div("ar-projects", { empty_state(list) }, "projects")
+		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
 	end
 	if #boxes == 0 and repos == nil then
-		return U.div("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "the filter hides projects", "title") }, "empty") }, "projects")
+		return U.keep_scroll("ar-projects", { U.div("ar-pempty", { U.text("ar-pempty-t", "the filter hides projects", "title") }, "empty") }, "projects", ctx.ui.search_open == true)
 	end
 	local columns: { { any } } = {}
 	for k = 1, Projects.COLUMNS do
@@ -714,7 +717,7 @@ function Projects.render(ctx: C.ViewCtx): any
 	for k, cards in columns do
 		table.insert(children, U.div("ar-pcol", cards, "c" .. tostring(k)))
 	end
-	return U.div("ar-projects", children, "projects")
+	return U.keep_scroll("ar-projects", children, "projects", ctx.ui.search_open == true)
 end
 
 -- A line j/k can move to: an agent's (`pane`) or a past session's (`file`),
@@ -746,7 +749,7 @@ function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
 	local boxes, heights = layout(ctx)
 	local repos = repos_of(ctx, boxes, heights)
 	if repos == nil then return nil end
-	local prefix = "main.app.body.projects.c" .. tostring(repos.col) .. ".repos."
+	local prefix = "main.app.body.projects.inner.c" .. tostring(repos.col) .. ".repos."
 	for _, repo in repos.repos do
 		if id == prefix .. repo_key(repo.c) .. ".new.editor" then return repo.c end
 	end

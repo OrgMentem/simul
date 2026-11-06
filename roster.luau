@@ -79,6 +79,7 @@ local FINAL: { [string]: boolean } = {
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
+	["stream-toggle"] = true, ["stream-pick"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -414,9 +415,9 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 	-- Tern applies one reveal per frame: a second in the same frame replaces
 	-- the first (a lane tab after its card left the card unrevealed until
 	-- 0.16). So the reveals go out one per timer tick, in the order queued,
-	-- the focus with the first. Callers queue the reveal that matters most
-	-- last (a card after its lane's tab): the phone gets the frames over the
-	-- network, and when two arrive together only the later one applies.
+	-- the focus with the last. The phone can coalesce successive frames, so
+	-- no later reveal-only frame may replace the frame that restores the
+	-- field's focus after a tap control or scroll backdrop takes it.
 	local function flush()
 		roster.frame_timer = nil
 		local ops: { any } = {}
@@ -424,7 +425,7 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 		if reveal ~= nil then
 			table.insert(ops, { "reveal", reveal.path, reveal.align })
 		end
-		if roster.frame.focus ~= nil then
+		if roster.frame.focus ~= nil and #roster.frame.reveals == 0 then
 			table.insert(ops, { "focus", roster.frame.focus })
 			roster.frame.focus = nil
 		end
@@ -3797,6 +3798,31 @@ end
 -- A click on an editor arrives as a focus event: the editor is now active.
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
+	local keep = string.match(id, "%.keep%-([^%.]+)%.editor$")
+	if keep ~= nil then
+		keep = string.gsub(keep, "%%(%x%x)", function(byte) return string.char(tonumber(byte, 16) :: number) end)
+		local resume = if keep == "unchoose" then ui.choosing else nil
+		local searching = ui.search_open == true and (keep == "stay" or string.match(keep, "^view%-") ~= nil
+			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
+			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil)
+		if keep ~= "stay" then
+			local act, value = string.match(keep, "^([^=]+)=(.*)$")
+			perform(roster, act or keep, value, nil, nil)
+		end
+		if resume ~= nil then ui.editing = resume end
+		if searching then
+			focus_search(roster)
+		elseif ui.sheet ~= nil then
+			local path = Sheets.field_path(ui.sheet)
+			if path ~= nil then queue_frame(roster, nil, path) end
+		elseif ui.editing ~= nil then
+			local agent = find_agent(roster.list, ui.editing)
+			if agent ~= nil then queue_frame(roster, nil, card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor") end
+		else
+			queue_frame(roster, nil, "main.app")
+		end
+		return
+	end
 	if id == Search.PATH then
 		if ui.sheet == nil then focus_search(roster) end
 		return
@@ -3883,9 +3909,9 @@ local function on_focus(roster: Roster, id: string)
 	end
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
 	-- `ask`; Model.editor_suffix).
-	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.ask%.(%w+)%.editor$")
+	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(%w+)%.editor$")
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.ask%.(note%d+)%.target%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
 		local pane = tonumber(dialog_pane) :: number
@@ -4158,7 +4184,7 @@ tern.block.define("roster", {
 			local count = stream.omitted + #stream.items
 			local last = roster.stream_tail
 			if last ~= nil and last.pane == agent.pane and last.started == stream.started and count > last.count then
-				queue_frame(roster, { C.path_card(agent.lane, agent.pane) .. ".body.tail" }, nil, "nearest")
+				queue_frame(roster, { C.path_card(agent.lane, agent.pane) .. ".body.inner.tail" }, nil, "nearest")
 			end
 			roster.stream_tail = { pane = agent.pane, started = stream.started, count = count }
 		else

@@ -249,7 +249,7 @@
 	padding: 10px 4px 4px;
 	border-top: 1px solid var(--ar-line);
 }
-.ar-lane-body > .ar-bg-head:first-child {
+.ar-lane-body > .ar-keep-inner > .ar-bg-head:first-child {
 	padding-top: 4px;
 	border-top: none;
 }
@@ -465,7 +465,7 @@
 	/* The open card keeps its whole edge and round corners, 4 px in from the
 	   roster's sides: flush, without side borders, it read as cut off (user,
 	   2026-11-06: "These sides of the card are cut off"). */
-	.ar-lane .ar-lane-body > .ar-card.is-open {
+	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
 		margin-left: -6px;
 		margin-right: -6px;
 	}

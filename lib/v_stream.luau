@@ -503,7 +503,8 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. (id :: string) },
 		}, { U.icon("x") }),
 	}
-	return U.div("ar-s-hc", { U.div("ar-s-hc-head", head, "head"), U.div("ar-s-hc-body", kids, "body") }, "hc")
+	return U.div("ar-s-hc", { U.div("ar-s-hc-head", head, "head"),
+		U.keep_scroll("ar-s-hc-body", kids, "body", ctx.ui.editing ~= nil or ctx.ui.search_open == true) }, "hc")
 end
 
 -- Adds the open working card's body to `out`: the stream, then the pill's

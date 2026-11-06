@@ -138,7 +138,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   text does not match. The lane counts show matches; the agents tab keeps the
   total. A lane without matches says the filter hides its cards.
   `⏎` leaves the field, keeps the filter and selects the first match.
-  A tap elsewhere also leaves the field and keeps the filter.
+  Opening an agent or another tool leaves the field and keeps the filter.
+  Lane and view tabs, project layer chips and project folds keep the search
+  field active. Scrolling the results, including empty lanes, keeps the phone
+  keyboard up.
   `esc` or × clears the query and closes the field. The icon closes an open
   empty field; otherwise it opens or keeps the field. Backspace never closes
   it. An active icon marks a query even when its field is closed.
@@ -318,6 +321,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   message that cannot be read shows `question
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
+
+  While replying, scrolling the card's text or its lane keeps the phone
+  keyboard up. The working composer's **back** control and an image's × return
+  focus to the reply field. Sending still ends typing. In settings, scrolling
+  the Replies or Logos page keeps the current field active; tapping another
+  field moves typing there. Changing a settings page saves and ends the edit.
+  Reply images use a horizontal scroller, so later images stay reachable when
+  the keyboard leaves too little height for several rows.
 
   **Pasted images** (0.37.0; user, 2026-11-04: "I'd like to be able to paste
   images into the response and new agent fields, including iOS"). `⌘V` with an
@@ -1525,6 +1536,39 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.64.9
+
+- **Keep typing while using nearby controls** (user, 2026-11-07: "checks
+  across all my plugins for similar cases of keyboard dropping when user
+  wants to take an action that should persist it"). Search keeps its keyboard
+  through lane and view tabs, project layer chips and project folds. The
+  working composer's back control and image removal return typing to the
+  reply field. Each uses a transparent field with one focus action, without
+  a duplicate click action on the Mac.
+  Stream folds, tool details and the stream's segment picker also keep typing
+  in the reply or search field.
+  The open stream detail scrolls within the keyboard-height layout, even
+  beside a reply with images.
+- **Scroll without dropping the keyboard.** A field behind each scroller
+  catches touches on text, headings, gaps and empty results: card messages,
+  dialog content, lanes, projects and the settings editors. Permanent keyed
+  wrappers keep editor paths stable while focus changes. The lane backdrop
+  follows its viewport without changing the carousel's card heights.
+  Reply images scroll in one row instead of clipping later rows above the
+  keyboard.
+  The focus returns with the last queued reveal, so a later frame cannot
+  replace it. The lane backdrop also covers empty space below a short list.
+- **Actions that finish an edit still finish it.** Send, search ×, dialog
+  back-to-options, settings page changes, save and cancel keep their existing
+  behavior. Quick replies already hide while the reply field is active.
+
+Checked with fixture data in Tern's phone client at 390 × 844 and 390 × 430,
+using touch taps and drags, `softkeys.typing`, and text entered after each
+action. Checked Mac clicks at 1280 × 860. Tests cover the permanent field
+paths and the absence of duplicate click actions. The outer edge of the
+settings sheet (Tern's native overlay) still drops the keyboard. The physical
+iPhone is not checked.
 
 ## Changes in 0.64.8
 

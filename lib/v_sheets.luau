@@ -162,7 +162,7 @@ end
 -- and its part, "label" or "prompt"; "logo" with its row; or the new-agent
 -- "prompt"), or nil for any other node.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
-	local row, part = string.match(id, "%.body%.row%-(%d+)%.r%.(%a+)%.editor$")
+	local row, part = string.match(id, "%.body%.inner%.row%-(%d+)%.r%.(%a+)%.editor$")
 	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
 		return if n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer then "quick" else nil, n, part
@@ -177,7 +177,7 @@ end
 -- A change event's node id: the settings row (an index into Sheets.SETTINGS)
 -- whose switch it names, or nil for any other node.
 function Sheets.parse_switch(id: string): number?
-	local row = tonumber(string.match(id, "%.body%.row%-(%d+)%.r%.sw$"))
+	local row = tonumber(string.match(id, "%.body%.inner%.row%-(%d+)%.r%.sw$"))
 	if row ~= nil and Sheets.SETTINGS[row] ~= nil and type(Sheets.SETTINGS[row].default) == "boolean" then
 		return row
 	end
@@ -390,7 +390,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	}, {
 		U.div("ar-pref-content", {
 			U.div("ar-pref-tabs", tabs, "tabs"),
-			U.div("ar-sheet-b ar-pref-scroll", body, "body"),
+			U.keep_scroll("ar-sheet-b ar-pref-scroll", body, "body", editing_field),
 		}, "content"),
 		U.div("ar-sheet-f", buttons, "foot"),
 	})

@@ -899,9 +899,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     only: the window cannot read such a pane).
   - *new agent* (0.62.0, redrawn in 0.64.0): the **start an agent…** field and
     `n` in agents open **1 where**. Both steps fill the block and hide its
-    header and roster. The form is one column (860 px at most) whose head,
-    content and field sit together on the field at the foot; the slack is
-    above them, and the content scrolls once taller than the room.
+    header and roster. The form is one column (860 × 680 px at most, centred;
+    the whole block on the phone): the head stays at its top and the field at
+    its foot, and the content fills the room between them from its top.
     Project cards show recent activity first, three across (two at 640 px or
     less), each with the project's mark, name and age, its agent lamps, agent
     count and needs-you count, and what it was last about: the title of the
@@ -1522,6 +1522,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.64.3
+
+- **Nothing in the new-agent form moves any more** (user, 2026-11-07: "i can
+  still produce some movement of elements on both stages"). A probe drove the
+  form in a fixture sandbox and logged where its parts sat after each step.
+  In 0.64.1 the head and the cards moved 35 to 314 px on a filter, on each
+  step change and when the message grew, because the column sat on the field
+  at the foot; the model and thinking pills changed width with their labels,
+  moving the pills after them; and the keyboard's rules changed the padding,
+  moving the head 10 px. Now the head stays at the top and the field at the
+  foot, the content fills the room between them from its top, the pills keep
+  fixed widths, and the phone with its keyboard up keeps its padding. On a
+  tall Mac window the column is at most 680 px high, centred.
+
+The same probe after the change, at 1280 × 860 and in Tern's phone shell at
+390 × 844: only the content's bottom edge and the field move, as the message
+grows or the step changes. The keyboard still moves the whole block 8 px:
+Tern's phone shell shortens its own top bar. Not checked on the iPhone.
 
 ## Changes in 0.64.2
 

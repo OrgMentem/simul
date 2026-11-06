@@ -60,6 +60,7 @@
 	flex: 1 1 0;
 	flex-direction: column;
 	align-items: center;
+	justify-content: center;
 	max-height: 100%;
 	overflow: hidden;
 	animation: ar-naf-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -68,10 +69,15 @@
 	animation: ar-naf-down 180ms cubic-bezier(0.4, 0, 1, 1) both;
 	pointer-events: none;
 }
+/* The head at the top, the field at the foot, the content between them from
+   its top: a filter, a step or a longer message moves nothing (0.64.3). On a
+   tall window the column stops at 680px and is centred, so the gap above the
+   field stays short; the phone takes the whole height. */
 .ar-app .ar-naf-panel.is-open > .ar-naf-body {
 	flex: 1 1 0;
 	width: 100%;
 	max-width: 860px;
+	max-height: 680px;
 	box-sizing: border-box;
 	gap: 14px;
 	padding: 14px 20px 16px;
@@ -189,13 +195,12 @@
 .ar-app .ar-naf-panel .is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
 .ar-app .ar-naf-panel .is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
 
-/* The body's first child, a spacer, takes the slack above the head, so the
-   head, the content and the field sit together on the field at the foot. The
-   content gives way and scrolls once it is taller than the room. */
+/* The content fills the room between the head and the field, from its top,
+   and scrolls once it is taller. */
 .ar-app .ar-naf-scroll,
 .ar-app .ar-naf-work {
 	display: flex;
-	flex: 0 1 auto;
+	flex: 1 1 0;
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
@@ -205,11 +210,6 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 	overscroll-behavior: contain;
-}
-.ar-app .ar-naf-spacer {
-	flex: 1 1 0;
-	min-height: 0;
-	margin-bottom: -14px;
 }
 .ar-app .ar-naf-quiet {
 	flex: none;
@@ -580,14 +580,26 @@
 	height: 14px;
 }
 .ar-app .ar-naf-opt-l {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 	font: 500 12px/1 var(--sans);
 }
 .ar-app .ar-naf-opt-d {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 	opacity: 0.75;
 	font: 12px/1 var(--sans);
 }
+/* The model and thinking pills keep one width whatever they say, so changing
+   one moves neither it nor the pills after it (0.64.3). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 184px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 128px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
 	display: flex;
 	flex: none;
@@ -648,15 +660,12 @@
 /* Phone: two cards across, a smaller card, the bar's labels kept short. */
 @media (max-width: 520px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
+		max-height: none;
 		gap: 10px;
 		padding: 8px 8px 8px;
 	}
 	.ar-app .ar-naf-head { min-height: 40px; padding-left: 4px; }
 	.ar-app .ar-naf-steps { display: none; }
-	/* Step 2 fills the phone from the head down: the details take the room
-	   between the head and the composer, from their top. */
-	.ar-app .ar-naf-panel.is-step2 .ar-naf-spacer { display: none; }
-	.ar-app .ar-naf-panel.is-step2 .ar-naf-work { flex: 1 1 0; }
 	.ar-app .ar-naf-grid { gap: 6px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
 		flex-basis: calc(50% - 3px);
@@ -681,6 +690,12 @@
 	.ar-app .ar-naf-field.is-message > .sf-editor { padding: 13px 14px 4px; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt { height: 34px; border-radius: 17px; }
+	/* The bar's three pills and the arrow fit 390 px: the model and thinking
+	   pills drop their icons and keep fixed widths. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 66px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 120px; }
+	.ar-app .ar-naf-opt.is-model > .sf-icon,
+	.ar-app .ar-naf-opt.is-thinking > .sf-icon { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
 		width: 38px;
 		height: 38px;
@@ -697,7 +712,6 @@
 	.ar-app .ar-naf-work { display: none; }
 	.ar-app .ar-naf-head { min-height: 34px; }
 	/* The composer takes the whole room under the head. */
-	.ar-app .ar-naf-panel.is-step2 .ar-naf-spacer { display: none; }
 	.ar-app .ar-naf-field.is-message {
 		flex: 1 1 0;
 		max-height: none;
@@ -705,7 +719,13 @@
 	.ar-app .ar-naf-field.is-message > .sf-editor { min-height: 40px; padding: 10px 14px 4px; }
 	.ar-app .ar-naf-images { max-height: 40px; }
 }
+/* The phone with its keyboard up keeps the head and the padding where they
+   were, so the head does not move as the keyboard opens. */
 @media (max-width: 520px) and (max-height: 500px) {
-	.ar-app .ar-naf-panel.is-open > .ar-naf-body { padding: 6px; }
+	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
+		gap: 10px;
+		padding: 8px;
+	}
+	.ar-app .ar-naf-head { min-height: 40px; }
 	.ar-app .ar-naf-card { min-height: 0; }
 }

@@ -285,9 +285,9 @@ function V.form(ctx: C.ViewCtx): any
 	local form = extra.form or { cwd = "", prompt = { text = "", cursor = 0 } }
 	local step = if open then extra.step or 1 else 0
 	local active = open and not inert
-	-- The slack sits above the content, so the head, the content and the field
-	-- form one group on the field at the foot (the content scrolls once taller).
-	local body: { any } = if open then { U.div("ar-naf-spacer", nil, "spacer") } else {}
+	-- The head stays at the top and the field at the foot; the content takes the
+	-- room between them from its top, so nothing moves as it grows or shrinks.
+	local body: { any } = {}
 	local field: any
 	if step == 1 then
 		local rows = New.rows(ctx, extra.filter.text)

@@ -278,14 +278,15 @@ end
 --          reason's tone (warning; error for failed; muted for unsure,
 --          finished and the loop kinds), open to-dos as `4/6`, and in its
 --          tooltip the whole label, the age and `by rules` when the rules
---          gave the reason. A working card has none, its lane says working;
---          a loop waiter keeps a muted `⇄ waiting on <holder>`, which its lane
---          does not say. Then the age as small text (a working-lane card that
---          is not working says its state: `idle 2m`), its state and age in
---          its tooltip.
+--          gave the reason. A working card has none, its lane says working.
+--          Then the age as small text (a working-lane card that is not
+--          working says its state: `idle 2m`), its state and age in its
+--          tooltip.
+--   below  a loop waiter's muted `⇄ waiting on <holder>`, which its lane
+--          does not say, on its own line under the header row (0.65.3).
 -- nil in the projects view: its card keeps the meta line (the project card
 -- around it already names the project).
-export type HeadParts = { lead: { any }, trail: { any } }
+export type HeadParts = { lead: { any }, trail: { any }, below: any? }
 
 local function reason_tone(kind: string): string
 	if kind == "failed" then
@@ -349,8 +350,13 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	end
 	local age = Model.age(math.max(0, ctx.now - agent.since))
 	local said = if agent.lane == "needs" then age else in_state(ctx, agent)
-	local pill = if agent.lane == "needs" or (agent.loop ~= nil and not agent.loop.holds) then reason_pill(agent, said) else nil
-	if pill ~= nil then
+	local waiter = agent.lane ~= "needs" and agent.loop ~= nil and not agent.loop.holds
+	local pill = if agent.lane == "needs" or waiter then reason_pill(agent, said) else nil
+	-- A loop waiter's `⇄ waiting on <holder>` takes its own line under the
+	-- header (user, 2026-11-07: "the pill cramps the header title and needs
+	-- to be moved below it"); a needs-you card's pill stays in the row.
+	local below = if waiter then pill else nil
+	if pill ~= nil and not waiter then
 		table.insert(trail, pill)
 	end
 	-- A needs-you card's header has no wait time: its cache bar says how long
@@ -370,7 +376,7 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 		text = if agent.lane == "needs" or agent.state == "working" then age else said,
 		title = said,
 	}))
-	return { lead = lead, trail = trail }
+	return { lead = lead, trail = trail, below = below }
 end
 
 -- The card's tap area (Route.tap): the header (`main`) of a card with an open
@@ -1416,6 +1422,8 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 		table.insert(main_kids, joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits")))
 	elseif parts == nil then
 		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+	elseif parts.below ~= nil then
+		table.insert(main_kids, U.div("ar-hd-below", { parts.below }, "below"))
 	end
 	if tail then
 		local out: { any } = { main_area(agent, "is-working", main_kids) }

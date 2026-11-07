@@ -1733,6 +1733,8 @@ do
 	local lone = card_of(app_of(alone), by_pane(alone.list, 107))
 	local chip = pill_of(lone)
 	check("a loop waiter without its holder keeps a muted `⇄ waiting on` pill", chip ~= nil and Fake.has_class(chip, "is-mute") and Fake.by_key(chip, "i").p.text == "⇄" and string.find(text_of(chip), "waiting on", 1, true) ~= nil, chip and text_of(chip))
+	local lone_main = Fake.by_key(lone, "main")
+	check("a loop waiter's pill sits on its own line under the header row, not in it", Fake.by_key(Fake.by_key(lone_main, "head"), "reason") == nil and Fake.by_key(Fake.by_key(lone_main, "below"), "reason") == chip)
 	local stopped = ctx_of()
 	by_pane(stopped.list, 101).reason = { kind = "loop_stopped", source = "signal" }
 	local stopped_chip = pill_of(card_of(app_of(stopped), by_pane(stopped.list, 101)))

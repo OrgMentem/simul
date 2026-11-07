@@ -1541,6 +1541,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.65.4
+
+- **A loop waiter's pill sits under its title** (user, 2026-11-07: "the pill
+  cramps the header title and needs to be moved below it"). The muted
+  `⇄ waiting on <holder>` of an idle agent in the working lane is on its own
+  line under the header row, and may take the card's whole width; the title
+  keeps the row. A needs-you card's reason pill stays in the row.
+
+Checked in a fixture sandbox with the holder in the needs-you lane, at
+390 × 844 (open card) and 1280 × 860 (closed card). Not checked on the
+iPhone.
+
 ## Changes in 0.65.3
 
 - **Idle cards: the project mark in the header, no folder line** (user,

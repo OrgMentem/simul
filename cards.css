@@ -193,6 +193,15 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+/* A loop waiter's pill on its own line under the header row (0.65.3): the
+   title keeps the row, and the pill may take the card's whole width. */
+.ar-hd-below {
+	display: flex;
+	min-width: 0;
+}
+.ar-hd-below .ar-hd-reason.is-mute {
+	max-width: 100%;
+}
 .ar-hd-ri {
 	flex: none;
 }

@@ -193,15 +193,6 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-/* A loop waiter's pill on its own line under the header row (0.65.3): the
-   title keeps the row, and the pill may take the card's whole width. */
-.ar-hd-below {
-	display: flex;
-	min-width: 0;
-}
-.ar-hd-below .ar-hd-reason.is-mute {
-	max-width: 100%;
-}
 .ar-hd-ri {
 	flex: none;
 }
@@ -222,8 +213,7 @@
 .ar-card-text,
 .ar-card-need,
 .ar-card-opts,
-.ar-card-step,
-.ar-card-loop {
+.ar-card-step {
 	min-width: 0;
 	line-height: 1.45;
 	overflow-wrap: anywhere;
@@ -238,10 +228,6 @@
 .ar-card-note,
 .ar-card-todo {
 	overflow-wrap: anywhere;
-}
-.ar-card-loop {
-	font-size: 12px;
-	color: var(--ar-fg2);
 }
 .ar-card-progress {
 	font-size: 11.5px;
@@ -525,13 +511,6 @@
 	background: var(--ar-sel);
 }
 .ar-card.is-idle.is-open {
-	background: var(--ar-sel);
-}
-/* Remembered cards keep a quiet tint without a separate edge marker. */
-.ar-card.is-needs.is-remembered,
-.ar-card.is-working.is-remembered,
-.ar-card.is-idle.is-remembered,
-.ar-card.is-fleet.is-remembered {
 	background: var(--ar-sel);
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
@@ -1661,13 +1640,6 @@
 	color: inherit;
 }
 
-/* A loop's ⇄ is muted, not in the warning colour (that is for needs you). */
-.ar-reason.is-loop .ar-reason-i {
-	color: var(--ar-fg2);
-}
-.ar-card-wait {
-	color: var(--ar-fg2);
-}
 
 /* The last state of a send, on a card with no reply area. */
 .ar-card-state {
@@ -2313,4 +2285,49 @@
 	display: block;
 	flex: none;
 	height: 0;
+}
+/* A prompt another agent sent (a crew handoff) is theirs, not yours: the
+   bubble sits on the left in the card's neutral fill, with their name under
+   it. */
+.ar-prompt.is-agent {
+	align-items: flex-start;
+}
+.ar-prompt.is-agent .ar-prompt-b {
+	border-radius: 14px 14px 14px 4px;
+	background: color-mix(in srgb, var(--t1) 8%, transparent);
+}
+.ar-prompt.is-agent .ar-prompt-meta {
+	padding: 3px 0 0 4px;
+}
+
+/* A4: one crew card, native member tabs, one member's normal body. */
+.ar-crew-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ar-crew-heading .ar-card-title { flex: 1; min-width: 0; }
+.ar-crew-count { flex: none; color: var(--ar-fg3); font-size: 11.5px; }
+.ar-crew-preview { color: var(--ar-fg2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
+.ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
+.ar-crew > .ar-card-main:not(.ar-crew-head) .ar-card-cache { display: none; }
+.ar-crew .ar-crew-head .ar-card-cache { margin-top: 6px; }
+[data-surface^='plugin.agent-radar.'] .ar-crew-head .sf-meter[data-role='ar.cache'] { height: 17px; }
+[data-surface^='plugin.agent-radar.'] .ar-crew-head .sf-meter[data-role='ar.cache'] .sf-mt-lbl { top: 6px; }
+@media (max-width: 520px) {
+	.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; }
+	.ar-crew-count { font-size: 11px; }
+}
+.ar-crew { min-width: 0; max-width: 100%; }
+.ar-crew-preview { display: flex; gap: 8px; min-width: 0; width: 100%; }
+.ar-crew-ask { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-crew-more { flex: none; color: var(--ar-fg2); }
+@media (max-height: 500px) {
+	[data-surface^='plugin.agent-radar.'] .ar-lane .ar-card.ar-crew.is-open {
+		height: auto; min-height: 0; max-height: none; flex: 0 0 100%;
+	}
+	.ar-crew-heading { width: 100%; }
+	.ar-crew [data-role='ar.crew-tabs'] { align-self: flex-start; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew .ar-card-main { padding: 4px 10px; }
+	.ar-crew [data-role='ar.crew-tabs'] { margin: 2px 10px; }
+	.ar-crew .ar-crew-head .ar-card-cache { margin-top: 2px; }
+	[data-surface^='plugin.agent-radar.'] .ar-crew-head .sf-meter[data-role='ar.cache'] { height: 4px; }
+	[data-surface^='plugin.agent-radar.'] .ar-crew-head .sf-meter[data-role='ar.cache'] .sf-mt-lbl { display: none; }
 }

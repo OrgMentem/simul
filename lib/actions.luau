@@ -102,7 +102,7 @@ export type Ctx = {
 	gen: string, -- this window half's OWNER token
 	now: number,
 	roster_pane: number,
-	agents: { any }, -- this poll's radar.Agent rows (after radar.pairs)
+	agents: { any }, -- this poll's radar.Agent rows (after the crew placement, lib/links.luau)
 	-- The agents in the sessions of closed windows, as this window last read them.
 	background: { C.Background }?,
 	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents

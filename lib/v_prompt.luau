@@ -13,6 +13,7 @@
 local C = require("./contracts")
 local U = require("./ui")
 local Model = require("./model")
+local Transcript = require("./transcript")
 
 local Prompt = {}
 
@@ -39,10 +40,16 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	end
 	local when = if stream.started ~= nil then Model.age(math.max(0, ctx.now - stream.started)) else nil
 	local ago = if when == nil then "" elseif when == "now" then " · just now" else " · " .. when .. " ago"
+	-- A prompt another agent sent (`tern send`, a crew handoff) names its
+	-- sender in place of `you`, without the `[NAME session]` prefix.
+	local from = Transcript.prefix(prompt)
+	if from ~= nil then
+		prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
+	end
 	local kids = child.c or {}
-	table.insert(kids, 1, U.div("ar-prompt", {
+	table.insert(kids, 1, U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 		U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
-		U.text("ar-prompt-meta", "you" .. ago, "meta"),
+		U.text("ar-prompt-meta", (from or "you") .. ago, "meta"),
 	}, "p-prompt"))
 	table.insert(kids, 2, U.el("span", { key = "p-after", class = "ar-prompt-after" }))
 	child.c = kids

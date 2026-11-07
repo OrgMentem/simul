@@ -5,8 +5,7 @@
 -- conditional on active jobs/to-do"). From `ctx.detail.stream` (lib/
 -- transcript.luau: the feed's turn items, or the transcript's), top to
 -- bottom:
---   note      `⇄ PARTNER · N handoffs/h` for a loop holder; `earlier: N
---             items` when the stream left older items out
+--   note      `earlier: N items` when the stream left older items out
 --   message   omp's text, whole
 --   fold      a stretch of work between two messages, one quiet line
 --             (`worked 42s · read ×2 · bash · 1 thought · 1 failed ›`); open,
@@ -527,10 +526,6 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): 
 	local kids = stream_nodes(ctx, agent.pane, stream, kit, agent.state == "working")
 	if stream.omitted > 0 then
 		table.insert(kids, 1, U.text("ar-s-note", "earlier: " .. plural(stream.omitted, "item", "items"), "earlier"))
-	end
-	local loop = agent.loop
-	if loop ~= nil and loop.holds then
-		table.insert(kids, 1, U.text("ar-s-note", string.format("⇄ %s · %d handoffs/h", loop.partner_title, math.floor(loop.handoffs_hour)), "loop"))
 	end
 	local segs = segments(detail, agent)
 	table.insert(out, U.el("div", {

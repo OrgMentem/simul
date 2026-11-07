@@ -19,7 +19,7 @@ local function sample(path: string?, pid: number?)
 		wait = { kind = "ask", label = "Which?", since = 981 },
 		run = { started_at = 980, will_continue = false }, step = { index = 2, started_at = 990 },
 		turn = { started_at = 980, working = true, prompt_from = "Peer", say = "Checking",
-			handoff = { to = 7, at = 985 }, handoffs = { 985 },
+			hands = { { to = 7, at = 985 }, { to = 8, at = 986 } },
 			last = { id = "turn-1", at = 970, stop = "stop", text = "Done", final_tail = "Done", final_chars = 4 } },
 		dialog = { question = "Which?", options = { "One", "Two" } },
 		tool = { name = "read", target = "a.luau", started_at = 991, failed = false },
@@ -159,10 +159,10 @@ local malformed = {
 	{ "step index", function(v) v.step.index = {} end },
 	{ "turn shape", function(v) v.turn = {} end },
 	{ "turn text", function(v) v.turn.say = {} end },
-	{ "handoff destination", function(v) v.turn.handoff.to = "7" end },
-	{ "handoff time", function(v) v.turn.handoffs = { "now" } end },
-	{ "array object", function(v) v.turn.handoffs = { bad = 1 } end },
-	{ "array hole", function(v) v.turn.handoffs = { [1] = 1, [3] = 3 } end },
+	{ "handoff destination", function(v) v.turn.hands[1].to = "7" end },
+	{ "handoff time", function(v) v.turn.hands[1].at = "now" end },
+	{ "array object", function(v) v.turn.hands = { bad = 1 } end },
+	{ "array hole", function(v) v.turn.hands = { [1] = { to = 7, at = 985 }, [3] = { to = 8, at = 986 } } end },
 	{ "last shape", function(v) v.turn.last = 3 end },
 	{ "last id", function(v) v.turn.last.id = {} end },
 	{ "last stop", function(v) v.turn.last.stop = "toolUse" end },
@@ -201,7 +201,7 @@ end
 local nullable = sample()
 nullable.wait, nullable.dialog, nullable.tool, nullable.todo = nil, nil, nil, nil
 nullable.usage, nullable.cache, nullable.context, nullable.turn.last = nil, nil, nil, nil
-nullable.tools, nullable.subagents, nullable.turn.handoffs = {}, {}, {}
+nullable.tools, nullable.subagents, nullable.turn.hands = {}, {}, {}
 check("optional nested values may be absent", Feed.validate(nullable, PATH) ~= nil)
 
 local function rig(persistence: any?)
@@ -393,9 +393,14 @@ local facts = Feed.facts(factValue, NOW, { at = NOW - 1, turn = "turn-1", reason
 check("facts carry validated payload", facts.feed == factValue and facts.at == NOW)
 check("facts map completed turn", facts.turn == "turn-1" and facts.turn_at == 970 and facts.text == "Done")
 check("facts map progress and dialog", facts.progress == factValue.todo.progress and facts.dialog == factValue.dialog)
-check("facts map handoff and prompt", facts.handoff.to == 7 and facts.prompt_from == "Peer")
+check("facts map every hand and the prompt start", #facts.handoffs == 2 and facts.handoffs[1].to == 7 and facts.handoffs[2].to == 8 and facts.prompt_from == "Peer" and facts.turn_started == 980)
 check("same turn retains reason", facts.reason == reason)
 check("different turn clears reason", Feed.facts(factValue, NOW, { at = NOW, turn = "old", reason = reason }).reason == nil)
+local older = sample()
+older.turn.hands = nil
+check("older writer keeps same-turn transcript hands", Feed.facts(older, NOW, facts).handoffs == facts.handoffs)
+older.turn.started_at = 1000
+check("older writer cannot carry hands across prompts", Feed.facts(older, NOW, facts).handoffs == nil)
 factValue.turn.last.id = nil
 check("missing final id remains unjudgeable", Feed.facts(factValue, NOW).turn == nil)
 local obs = Feed.obs(factValue)

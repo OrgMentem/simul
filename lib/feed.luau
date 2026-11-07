@@ -154,14 +154,14 @@ function Feed.validate(value: any, path: string): Value?
 	local turn = value.turn
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
-		or not array(turn.handoffs, 60, number) or not optional(turn.work, work) then return nil end
+		or not optional(turn.work, work) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
-	local handoff = turn.handoff
-	if handoff ~= nil and (type(handoff) ~= "table" or not integer(handoff.to)
-		or handoff.to < 1 or not number(handoff.at)) then return nil end
+	if turn.hands ~= nil and not array(turn.hands, 4096, function(hand)
+		return type(hand) == "table" and integer(hand.to) and hand.to > 0 and number(hand.at)
+	end) then return nil end
 	local last = turn.last
 	if last ~= nil then
 		if type(last) ~= "table" or not optional(last.id, text) or not number(last.at)
@@ -240,9 +240,12 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		text = if last then last.text else nil, progress = if value.todo then value.todo.progress else nil,
-		tool = value.tool, handoff = value.turn.handoff, handoffs = value.turn.handoffs,
+		tool = value.tool, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, dialog = value.dialog, feed = value,
 	}
+	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
+		facts.handoffs = previous.handoffs
+	end
 	if previous and facts.turn == previous.turn then facts.reason = previous.reason end
 	return facts
 end

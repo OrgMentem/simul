@@ -139,8 +139,7 @@ its facts at once).
 | `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
 | `turn.items_omitted` | N? | Nonnegative integer: oldest items removed by the 60-item cap or size guard. Defaults to zero for older writers. | `Stream.omitted` |
 | `turn.items_whole` | B? | True only after the writer sees this turn's prompt. False when replay begins mid-turn; unknown defaults to false. The omitted count separately describes the bounded tail. | `Stream.whole` |
-| `turn.handoff` | object? | `{ to: N, at: T }`: the last `tern run <pane>` / `tern send <pane>` command in a `bash` call of the current turn (same shell-word parser as `Transcript.handoff`). | `TurnFacts.handoff` |
-| `turn.handoffs` | T[] | Times of this session's handoffs in the last hour, oldest first, at most 60. | `TurnFacts.handoffs` |
+| `turn.hands` | object[]? | Every `tern run <pane>` / `tern send <pane>` target in this turn: `[{ to: N, at: T }]`, oldest first. Includes fan-out within one shell call. Uses the shell-word parser in `Transcript.handoffs`. | `TurnFacts.handoffs` |
 | `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
 | `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not judge a turn whose id is `null`. | `TurnFacts.turn` |
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
@@ -151,6 +150,13 @@ its facts at once).
 | `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
+
+`turn.hands` resets at the next user prompt and stays after the turn finishes.
+The writer records calls, not delivery receipts. A busy receiver can hold the
+message for a later turn. The array is optional in schema 1: older writers,
+or a size guard that cannot keep the complete array, omit it. The reader then
+uses transcript facts for the same prompt-start time. It never treats a
+truncated array as the complete fan-out.
 
 `turn.work` counts every assistant `toolCall` in the current turn, including
 calls no longer in `tools`. It excludes `todo` and `ask`. `kinds` contains at

@@ -142,7 +142,7 @@ end
 
 local function agent_state(agent: C.Agent): string
 	local reason = Model.reason_label(agent)
-	if agent.lane == "needs" or (agent.loop ~= nil and not agent.loop.holds) then
+	if agent.lane == "needs" or (agent.reason ~= nil and agent.reason.kind == "awaits") then
 		return reason or "needs you"
 	end
 	local p = agent.progress

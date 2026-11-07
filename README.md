@@ -80,7 +80,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   Where the cache does not decide (3 and 4), the reason on the card does, most
   important first: `not drawn`, a dialog or another wait for input, then
-  `asks`, `offers`, `blocked` or `failed`, a stopped loop or `unsure`, then
+  `asks`, `offers`, `blocked` or `failed`, an unanswered handoff or `unsure`, then
   `done` or a plain finished turn. Within one of these the longest wait comes
   first.
 
@@ -180,7 +180,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | Lane | Holds | Header facts |
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
-  | working | Working agents, with the current step and the progress. Two agents in a loop share one card. | none |
+  | working | Working agents, with the current step and progress. Members of a crew elsewhere have a compact pointer row. | none |
   | idle | One-line rows: the idle lamp, title, age. A check before the age marks an agent you dismissed. | none |
   | fleet | Care cards that do not count (older omp, with its restart review; context at 85% or more), then parked and exited agents, then the agents in the background (the sessions of closed windows, see **Agents in the background**). The common field below both views starts an agent (`n`). | `2 parked · 1 exited · 2 in the background`, only with two or more |
 
@@ -207,10 +207,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     signal that applies (see [Why an agent needs you](#why-an-agent-needs-you)),
     with open to-dos as `4/6` (`? asks · 4/6`); the whole label, the age and
     `by rules` are in its tooltip. Then the age as small text (`3m`). A
-    working card has no pill (its lane says working): mark, title and age; a
-    loop waiter keeps a muted `⇄ waiting on <holder>` pill, and a loop pair's
-    tail keeps its `idle 2m · waits on it` line. The title takes at most two
-    lines (the open card's wraps in full). The meta line under the title
+    working card has no pill (its lane says working): mark, title and age.
+    The title takes at most two lines (the open card wraps in full).
+    The meta line under the title
     (`asks · ledger-app · 3m`) is gone from the agents view; the card the
     projects view opens in place keeps it.
   - *The need sentence:* the sentence the judge picked from the final message
@@ -257,9 +256,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     no fold. The running call comes last, with a spinner only while the
     agent works and the feed reports a start without an end.
 
-    The body keeps its newest item in view as the turn grows. A loop holder
-    keeps `⇄ PARTNER · N handoffs/h` at the top. A bounded stream says
-    `earlier: N items` before its retained items. No stream yet keeps the
+    The body keeps its newest item in view as the turn grows.
+    A bounded stream says `earlier: N items` before its retained items. No stream yet keeps the
     existing muted fill.
 
     *Your prompt, one scroll up* (0.66.0): every open card with a text
@@ -528,15 +526,32 @@ The glimpse uses Tern's own chrome, including its translucent background.
     A tap anywhere else on a repo's line opens it in Tern's git block.
     This takes the place of raycast-tabmux's project launcher.
 
-  **The loop rule.** When a turn ends with `tern run` or `tern send` to another
-  live agent's pane, that agent waits on its partner (`waiting on PILOT`, with
-  the glyph ⇄): it leaves the queue and shows in the working lane while the
-  partner works or holds the turn. The two members share one card, `PILOT ⇄
-  VAULT`, with the number of handoffs in the last hour. The agent comes back to
-  needs you when its partner needs you itself (then only the partner is in the
-  queue and the waiting member shows under it), or when both members are idle
-  and no handoff came for 5 minutes, as `loop stopped`. A turn that ends with no
-  handoff is an ordinary finished turn.
+  **The crew rule.** Open handoffs join connected agents into one card.
+  A handoff alone does not make its sender wait. A finished turn must explicitly
+  await the receiver, or reply within a conversation that the receiver started.
+  Waiting requires visible work or a needs-you card. A silent finish becomes
+  `finished without replying`; an idle receiver has 60 seconds to take the work.
+  A busy receiver holds queued work. Prompting either member yourself, marking
+  either done, or closing its pane ends the link.
+
+  The host keeps unresolved handoffs in `links_v1`, with one writer through
+  `lib/kv.luau`. A reply can start another turn without losing the root's
+  other outstanding handoffs. A taken edge resolves after its receiver's
+  turn ends, unless the sender still awaits a reply. Entries expire after
+  24 hours. The ledger also keeps prompt provenance so a closed edge cannot
+  return from an unchanged turn's handoff list.
+  Prompt origins stay unresolved until matching handoff facts arrive; the
+  host uses pane titles to match a named sender. Shared window merges include
+  the ledger and refresh when its links change.
+
+  Crew needs follow the same cache-ranked queue as individual agents.
+  An expiring cache comes before a cold cache, even when the cold cache has
+  an earlier deadline. A search matching any member keeps the whole crew
+  card; the projects view still filters individual agent rows.
+
+  The optional schema-1 feed field `turn.hands` carries every target in the
+  current turn. Transcript parsing supplies the same list when that field
+  is absent. Both paths retain the prompt-start time. See [the feed contract](omp/FEED.md).
 
   ### The git block
 
@@ -582,10 +597,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | ◌ `not drawn` (see **Agents Tern stops drawing**) |
   | 2 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | ◇ `dialog`, else ⏸ `waiting` |
   | 3 | The turn failed (Tern's `agent_finished` result `failed`) | red ✕ `failed` |
-  | 4 | The turn ended with a handoff to a live agent | ⇄ `waiting on <partner>` (out of the queue) |
-  | 5 | The last prompt starts with `[<NAME> session]` | backs up 4 when the sender's transcript cannot be read |
+  | 4 | An open handoff needs attention | `not taken` or `finished without replying` |
+  | 5 | A finished turn explicitly awaits a visible receiver | waits within its crew |
   | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
-  | 7 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, ✓ `done` |
+  | 7 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, `awaits`, ✓ `done` |
 
   The judge is TypeSafe `jev-latest` through `tools/judge.sh`: the TypeSafe API
   with the macOS keychain key first, then omp's gateway. It reads
@@ -594,6 +609,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   is left off the card. When both paths fail, phrase rules (a question mark,
   "do you want", "should I", "which", "let me know", …) set the label and the
   card says `by rules`. See [Limits](#limits) for what was measured.
+  The `awaits` kind requires an explicit wait for another agent's reply.
+  Phrase rules recognize sentences such as “I handed the check to VAULT
+  and wait for its answer.” Sending work alone does not imply this kind.
 - **Replying.** An agent that is idle or working takes a reply from its card;
   one in `waiting_input` answers through its dialog, and an exited or parked
   one takes none. Press `⇥` (or click the editor) to type;
@@ -770,13 +788,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *Two stacks* (641-1100 px wide): each lane is too short for the fill
     (at 760 × 900 the open card's text was cut), so every card keeps its own
     height and contents; only the zoom, the fade and the roll play.
-  - *A loop pair* is two cards of its own in the carousel, with the lane's
-    gap between them, so the open one keeps its border and corners.
-  - *An open card with nothing below its header* (a loop pair's tail, or a
-    working-lane card that is not working) fills its room, muted and
-    labelled: a tail shows what its holder is on (`PILOT is on`, its step,
-    its progress bar and line, `PILOT ⇄ VAULT · 5 handoffs/h`), then `its
-    last message` (its last three lines); the other card its last message.
+  - *A crew* takes one place in the carousel, regardless of its member count.
+    Its tabs switch the body without moving the card.
+  - *An open idle card in the working lane* shows its last message.
   - *A list update* that adds, drops or reorders cards above the open card
     brings the open card back under the header of the card before it: Tern
     keeps a scrolled lane anchored, but not one at its top. Every reveal of
@@ -795,9 +809,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     lane's notices fade too.
 
   Fixture stills: [the carousel](docs/carousel-wide.png),
-  [quiet](docs/carousel-quiet.png), [a loop pair's open
-  tail](docs/carousel-pair.png) and [the projects
-  view](docs/projects-carousel.png).
+  [quiet](docs/carousel-quiet.png), and [the projects view](docs/projects-carousel.png).
 
   The roster never sends a reply to an agent in `waiting_input`: its dialog
   card answers the dialog instead (see **Answering a dialog**), and a dialog
@@ -1194,6 +1206,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | views | `?` | keys |
 | agents | `h` `l` | lane (also ← →) |
 | agents | `j` `k` | card (also ↑ ↓) |
+| agents | `;` `'` | previous / next member of the open crew |
 | agents | `⏎` | jump to the agent |
 | agents | `n` | new agent |
 | projects | `j` `k` | line (also ↑ ↓) |
@@ -1549,6 +1562,30 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.67.0
+
+- Open handoffs join agents into one **crew card** in the agents view.
+- The card shows the root's task, its project, and the number of crew members.
+- Native member tabs show state lamps and needs badges. The first need opens by default.
+- Replies, dialog answers, done, close, interrupt, and menus target the selected member.
+- Answering or dismissing clears the member pick. The next need then opens.
+- `;` and `'` select the previous and next member. They do not switch members while a field has focus.
+- Closed cards show the first ask and `+N more`. The earliest needs-member cache orders the crew.
+- Lane counts count agents, not cards. A compact row links members to a crew in another lane.
+- Projects still show each agent under its project.
+- Crews replace two-agent loop cards and handoff-rate counters.
+- An agent's prompt from another agent (`[LEAD session] …`) shows on the left with the sender's name, not `you`.
+- **Data:** omp's feed sends every handoff of a turn (`turn.hands`, see `omp/FEED.md`), and the transcript reader keeps all of them. `lib/links.luau` places agents by six rules: a handoff alone never makes the sender wait. It waits only for a visible receiver; a receiver hides only behind a live driver; a busy receiver means the message is queued; you end a link; and a failure (`not taken`, `unanswered`) goes to needs you first. Open handoffs survive the sender's next turn (host kv `links_v1`). The judge has a new `awaits` reason.
+- omps started before 0.67.0 send no `turn.hands`; their crews come from the transcript until they restart.
+
+Run `bash tools/shots.sh crews` for the fixture screenshot matrix.
+The Mac phone shell does not prove physical iPhone touch or keyboard behavior.
+Fixture shots: [closed, two needs](docs/crew-both-wide-dark-closed.png),
+[open, dark](docs/crew-both-wide-dark-open.png),
+[open, light](docs/crew-both-wide-light-open.png),
+[phone](docs/crew-both-phone-open.png), and
+[landscape](docs/crew-both-side-open.png).
 
 ## Changes in 0.66.2
 

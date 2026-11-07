@@ -78,6 +78,7 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
+Contracts.LINKS_KEY = "links_v1" -- open handoffs by sender; host is the only writer
 
 -- Small liveness memo only; one writer: the host feed reader.
 Contracts.FEED_PIDS_KEY = "feed_pids_v1"
@@ -254,7 +255,6 @@ Contracts.TIME = {
 	leave_ms = 200, -- the closed new-agent form slides down this long (sheets.css `ar-new-out`)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	receipt_last = 12, -- transcript messages read per receipt check
-	loop_stall_s = 300, -- both members idle with no handoff: `loop stopped`
 	judge_path_s = 5, -- the keychain path; the omp fallback gets 7 s (tools/judge.sh)
 	judge_total_s = 15, -- the host's call to tools/judge.sh
 	progress_first_bytes = 4194304, -- first read of a transcript
@@ -303,6 +303,7 @@ Contracts.JUDGE = {
 			asks = "It asks the user a question or a choice that he must answer before the agent can go on.",
 			offers = "It proposes a next step and waits for the user's go-ahead, without asking a direct question.",
 			blocked = "It cannot go on until something outside the agent happens (a login, a build, another person), and says so.",
+			awaits = "It explicitly waits for another agent's reply to work it handed off, rather than asking the user.",
 			done = "It reports finished work and asks the user for nothing.",
 		},
 	},
@@ -323,7 +324,7 @@ export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- `finished`: a finished turn whose reason is not known yet (no judge or rules
 -- answer for this turn so far); the card shows the plain label. `undrawn`:
 -- Tern lists the agent but draws no surface for it (its pane looks blank).
-export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "loop_stopped"
+export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered"
 export type ReasonSource = "signal" | "judge" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
@@ -450,9 +451,10 @@ export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, p
 -- one-line summary of its progress), started and ended (epoch s).
 export type Job = { id: string, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
 
--- Two agents that hand work to each other. `holds`: this agent holds the
--- turn and the partner waits on it; false: this agent waits on the partner.
-export type Loop = { partner: number, partner_title: string, holds: boolean, handoffs_hour: number }
+export type Hand = { to: number, at: number }
+export type Edge = { from: number, to: number, at: number, awaits: boolean }
+export type Ledger = { schema: number, panes: { [string]: { Edge } } }
+export type Crew = { root: number, members: { number }, edges: { Edge }, lane: Lane, needs: { number } }
 
 export type Omp = { version: string?, latest: string?, outdated: boolean }
 
@@ -478,7 +480,16 @@ export type Agent = {
 	context_total: string?, -- the context window as omp writes it ("1M")
 	progress: Progress?,
 	tool: Tool?,
-	loop: Loop?,
+	turn_started: number?,
+	hands: { Hand }?,
+	prompt_from: string?,
+	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
+	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
+	crew: number?,
+	hidden_in_crew: boolean?,
+	own_lane: Lane?,
+	own_cache: Cache?,
+	own_reason: Reason?,
 	omp: Omp?,
 	queue: number?, -- 1-based place in radar.attention; nil when not queued
 	seen: boolean,
@@ -502,6 +513,7 @@ export type Other = { window: string, needs: number, working: number, idle: numb
 
 export type Facts = {
 	counts: { needs: number, working: number, idle: number, fleet: number }, -- add up to #agents
+	in_crews: { needs: number, working: number, idle: number }?,
 	next_cold_s: number?, -- until the queue head's cache goes cold
 	context_warm: number, -- agents from context_warn to context_bad
 	context_hot: number, -- agents at or above context_bad
@@ -549,6 +561,7 @@ export type List = {
 	rev: number,
 	at: number,
 	agents: { Agent },
+	crews: { Crew }?,
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
 	background: { Background }?, -- nil in a list from before 0.36.0
@@ -653,8 +666,8 @@ export type TurnFacts = {
 	text: string?,
 	progress: Progress?,
 	tool: Tool?,
-	handoff: { to: number, at: number }?, -- the last `tern run|send <pane>` of the current turn
-	handoffs: { number }?, -- epoch s of this pane's handoffs in the last hour, newest last, at most 60
+	turn_started: number?, -- epoch s of the current/last prompt
+	handoffs: { Hand }?, -- every handoff in this turn, oldest first
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
 	dialog: Dialog?,
 	reason: Reason?, -- the judged (or rules) reason of `turn`
@@ -750,6 +763,8 @@ export type Ui = {
 	-- `cursor.projects` is nil. Not saved.
 	cursor_file: string?,
 	open: number?, -- the pane whose card is open
+	crew_pick: { [number]: number }?,
+	crew_active: number?,
 	-- Whether the projects view opened that card, in place of the agent's line
 	-- in its project card. nil: the agents view opened it, so the projects view
 	-- shows no open card (`Contracts.open_pane`).
@@ -1137,6 +1152,7 @@ function Contracts.open_pane(ui: Ui): number?
 	if ui.view == "projects" and ui.open_in_projects ~= true then
 		return nil
 	end
+	if ui.view == "agents" and ui.open ~= nil and ui.crew_active ~= nil then return ui.crew_active end
 	return ui.open
 end
 

@@ -58,7 +58,7 @@ local LANES: { [string]: boolean } = { needs = true, working = true, idle = true
 local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
 local KINDS: { [string]: boolean } = {
 	undrawn = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
-	done = true, unsure = true, finished = true, loop_stopped = true,
+	done = true, unsure = true, finished = true, awaits = true, not_taken = true, unanswered = true,
 }
 local SOURCES: { [string]: boolean } = { signal = true, judge = true, rules = true }
 local TONES: { [string]: boolean } = { warm = true, expiring = true, cold = true, unknown = true }
@@ -222,16 +222,13 @@ local function read_tool(v: any): C.Tool?
 	return { name = name, target = str(t.target) }
 end
 
-local function read_loop(v: any): C.Loop?
-	local t = tbl(v)
-	if t == nil then
-		return nil
+local function read_hands(v: any): { C.Hand }?
+	if type(v) ~= "table" then return nil end
+	local out = {}
+	for _, hand in v do
+		if type(hand) == "table" and num(hand.to) and num(hand.at) then table.insert(out, { to = hand.to, at = hand.at }) end
 	end
-	local partner, title, holds = num(t.partner), str(t.partner_title), bool(t.holds)
-	if partner == nil or title == nil or holds == nil then
-		return nil
-	end
-	return { partner = partner, partner_title = title, holds = holds, handoffs_hour = num(t.handoffs_hour) or 0 }
+	return out
 end
 
 local function read_omp(v: any): C.Omp?
@@ -278,7 +275,16 @@ local function read_agent(v: any): C.Agent?
 		context_total = str(t.context_total),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),
-		loop = read_loop(t.loop),
+		turn_started = num(t.turn_started),
+		hands = read_hands(t.hands),
+		prompt_from = str(t.prompt_from),
+		prompt_sender = num(t.prompt_sender),
+		user_prompt_at = num(t.user_prompt_at),
+		crew = num(t.crew),
+		hidden_in_crew = bool(t.hidden_in_crew),
+		own_lane = if type(t.own_lane) == "string" and LANES[t.own_lane] then t.own_lane else nil,
+		own_cache = read_cache(t.own_cache),
+		own_reason = read_reason(t.own_reason),
 		omp = read_omp(t.omp),
 		queue = num(t.queue),
 		seen = bool(t.seen) == true,
@@ -362,6 +368,32 @@ local function read_background(raw: any): { C.Background }
 	return out
 end
 
+local function read_crews(raw: any, agents: { C.Agent }): { C.Crew }
+	local out: { C.Crew } = {}
+	local by_pane: { [number]: C.Agent } = {}
+	for _, a in agents do by_pane[a.pane] = a end
+	if type(raw) ~= "table" then return out end
+	for _, row in raw do
+		if type(row) ~= "table" or not num(row.root) or not by_pane[row.root]
+			or type(row.lane) ~= "string" or not LANES[row.lane] or type(row.members) ~= "table" then continue end
+		local members, needs, edges, seen = {}, {}, {}, {}
+		for _, pane in row.members do
+			if num(pane) and by_pane[pane] and not seen[pane] then seen[pane] = true; table.insert(members, pane) end
+		end
+		if #members < 2 or not seen[row.root] then continue end
+		for _, pane in if type(row.needs) == "table" then row.needs else {} do
+			if seen[pane] then table.insert(needs, pane) end
+		end
+		for _, e in if type(row.edges) == "table" then row.edges else {} do
+			if type(e) == "table" and seen[e.from] and seen[e.to] and num(e.at) and bool(e.awaits) ~= nil then
+				table.insert(edges, { from = e.from, to = e.to, at = e.at, awaits = e.awaits })
+			end
+		end
+		table.insert(out, { root = row.root, members = members, needs = needs, edges = edges, lane = row.lane })
+	end
+	return out
+end
+
 -- Reads a kv value as a List; nil when absent, malformed or another schema.
 -- An agent that fails its required fields is dropped, and the lane counts are
 -- counted again from the agents that stay, so they still add up.
@@ -381,11 +413,19 @@ function Model.read(raw: any): C.List?
 		local agent = read_agent(raw_agents[i])
 		if agent ~= nil then
 			table.insert(agents, agent)
-			by_lane[agent.lane] += 1
+			by_lane[agent.own_lane or agent.lane] += 1
 		end
 	end
 	local f = raw_facts
 	local counts = { needs = by_lane.needs, working = by_lane.working, idle = by_lane.idle, fleet = by_lane.fleet }
+	local in_crews = { needs = 0, working = 0, idle = 0 }
+	local crews = read_crews(t.crews, agents)
+	local crew_lanes: { [number]: C.Lane } = {}
+	for _, crew in crews do crew_lanes[crew.root] = crew.lane end
+	for _, a in agents do
+		local own = a.own_lane or a.lane
+		if a.crew and crew_lanes[a.crew] and own ~= crew_lanes[a.crew] and own ~= "fleet" then in_crews[own] += 1 end
+	end
 	return {
 		schema = C.SCHEMA,
 		window = window,
@@ -393,8 +433,10 @@ function Model.read(raw: any): C.List?
 		rev = rev,
 		at = at,
 		agents = agents,
+		crews = crews,
 		facts = {
 			counts = counts,
+			in_crews = in_crews,
 			next_cold_s = num(f.next_cold_s),
 			context_warm = num(f.context_warm) or 0,
 			context_hot = num(f.context_hot) or 0,
@@ -534,43 +576,13 @@ end
 local function in_lane(list: C.List, lane: C.Lane): { C.Agent }
 	local out: { C.Agent } = {}
 	for _, agent in list.agents do
-		if agent.lane == lane then
+		if agent.lane == lane and not agent.hidden_in_crew then
 			table.insert(out, agent)
 		end
 	end
 	return out
 end
 
--- The working lane: longest working first, but a member that waits on a loop
--- partner who holds the turn sits right after that partner.
-local function working_order(members: { C.Agent }): { C.Agent }
-	local by_pane: { [number]: C.Agent } = {}
-	for _, agent in members do
-		by_pane[agent.pane] = agent
-	end
-	local waiters: { [number]: { C.Agent } } = {}
-	local attached: { [C.Agent]: boolean } = {}
-	local rest: { C.Agent } = {}
-	for _, agent in members do
-		local holder = if agent.loop ~= nil and not agent.loop.holds then by_pane[agent.loop.partner] else nil
-		if holder ~= nil and holder.loop ~= nil and holder.loop.holds then
-			attached[agent] = true
-			local group = waiters[holder.pane] or {}
-			table.insert(group, agent)
-			waiters[holder.pane] = group
-		else
-			table.insert(rest, agent)
-		end
-	end
-	local out: { C.Agent } = {}
-	for _, agent in sort_stable(rest, since_asc) do
-		table.insert(out, agent)
-		for _, waiter in sort_stable(waiters[agent.pane] or {}, since_asc) do
-			table.insert(out, waiter)
-		end
-	end
-	return out
-end
 
 local function fleet_rank(agent: C.Agent): number
 	if agent.state == "parked" then
@@ -581,9 +593,7 @@ local function fleet_rank(agent: C.Agent): number
 	return 2
 end
 
--- One lane's agents in display order: needs in queue order; working with each
--- loop holder right before the partner that waits on it; idle most recent
--- first; fleet parked before exited.
+-- Card order: queue order, longest working, newest idle, parked before exited.
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 	local members = in_lane(list, lane)
 	if lane == "needs" then
@@ -591,7 +601,7 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 			return (a.queue or math.huge) < (b.queue or math.huge)
 		end)
 	elseif lane == "working" then
-		return working_order(members)
+		return sort_stable(members, since_asc)
 	elseif lane == "idle" then
 		return sort_stable(members, since_desc)
 	end
@@ -859,6 +869,10 @@ function Model.projects(list: C.List, now: number): { Project }
 	local names: { string } = {}
 	local dirs: { [string]: string } = {}
 	for _, agent in list.agents do
+		if agent.own_lane ~= nil then
+			agent = table.clone(agent)
+			agent.lane, agent.cache, agent.reason = agent.own_lane :: C.Lane, agent.own_cache, agent.own_reason
+		end
 		local group = groups[agent.project]
 		if group == nil then
 			group = {}
@@ -916,20 +930,13 @@ local LABELS: { [string]: string } = {
 	done = "done",
 	unsure = "unsure",
 	finished = "finished",
-	loop_stopped = "loop stopped",
+	awaits = "awaits",
+	not_taken = "not taken",
+	unanswered = "unanswered",
 }
 
--- The card's reason text: "asks", "offers", "blocked", "done", "unsure",
--- "dialog", "waiting", "failed", "finished", "loop stopped", "not drawn", and
--- for a loop member that waits on its partner "waiting on <title>". Open
--- to-dos follow the label: "asks · 4 of 6 to-dos open" when the progress is
--- known, else "asks · 2 to-dos open". Nil for an agent with neither a reason
--- nor a loop to wait in.
+-- The reason label, followed by the open to-do count when known.
 function Model.reason_label(agent: C.Agent): string?
-	local loop = agent.loop
-	if agent.lane == "working" and loop ~= nil and not loop.holds then
-		return "waiting on " .. loop.partner_title
-	end
 	local reason = agent.reason
 	if reason == nil then
 		return nil
@@ -951,15 +958,12 @@ end
 -- respond to working agents"), which takes it as omp does a message typed
 -- while it works (Model.steers: you pick how, C.Mode). A parked or exited
 -- agent has no pane to take it, and one that waits for input has a dialog
--- open (its card answers that: Model.answer_field). An idle loop member sits
--- in the working lane, waits on its partner and has no editor: its card
--- offers jump. One that Tern no longer draws takes no text (Tern sends a
--- reply through the surface it lost): its card offers a restart.
+-- open (its card answers that: Model.answer_field). An undrawn agent needs a restart.
 function Model.can_send(agent: C.Agent): boolean
 	if agent.undrawn == true then
 		return false
 	end
-	return agent.state == "working" or (agent.state == "idle" and agent.lane ~= "working")
+	return agent.state == "working" or agent.state == "idle"
 end
 
 -- Whether a reply to the agent reaches it mid-turn, so its send asks how omp

@@ -62,12 +62,17 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	visible.agents = {}
 	local projects: { [string]: { C.Agent } } = {}
 	local sessions: { [string]: { C.PastSession } } = {}
+	local matched: { [number]: boolean } = {}
+	local crews: { [number]: boolean } = {}
 	for _, project in Model.projects(list, now) do
 		local whole = Search.matches(words, project.name, nil, project.cwd)
 		local rows: { C.Agent } = {}
 		for _, agent in project.agents do
 			local match = Search.matches(words, agent.title, agent.project, agent.cwd)
-			if match then table.insert(visible.agents, agent) end
+			if match then
+				matched[agent.pane] = true
+				if agent.crew then crews[agent.crew] = true end
+			end
 			if whole or match then table.insert(rows, agent) end
 		end
 		local kept: { C.PastSession } = {}
@@ -78,6 +83,17 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		end
 		if project.cwd ~= nil then sessions[project.cwd] = kept end
 		if whole or #rows > 0 or #kept > 0 then projects[project.name] = rows end
+	end
+	-- The agents view keeps a whole crew when any member matches. Use original
+	-- rows: project rows restore member lanes and cannot stand in for crew cards.
+	for _, agent in list.agents do
+		if matched[agent.pane] or (agent.crew and crews[agent.crew]) then
+			table.insert(visible.agents, agent)
+		end
+	end
+	visible.crews = {}
+	for _, crew in list.crews or {} do
+		if crews[crew.root] then table.insert(visible.crews, crew) end
 	end
 	-- Background agents (the fleet lane's background part) match as agents do.
 	local background: { C.Background } = {}

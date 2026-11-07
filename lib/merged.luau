@@ -5,18 +5,19 @@ local C = require("./contracts")
 local WModel = require("./wmodel")
 local Model = require("./model")
 local radar = require("../radar")
+local Kv = require("./kv")
 
 local M = {}
 
 export type View = { key: string, list: C.List }
-export type Snapshot = { owner: string, rev: number, at: number, windows: { [string]: View } }
+export type Snapshot = { owner: string, rev: number, at: number, windows: { [string]: View }, ledger: any? }
 
 -- Every target gets its own merge: places, background sessions, duplicate-pane
 -- precedence and remote action routes must stay relative to that target.
 -- Unchanged inputs reuse the previous result, including its revision.
-function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: number): (Snapshot, boolean)
+function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: number, ledger: any?): (Snapshot, boolean)
 	local keys: { [string]: string } = {}
-	local changed = previous == nil or previous.owner ~= owner
+	local changed = previous == nil or previous.owner ~= owner or not Kv.equal(previous.ledger, ledger)
 	for _, list in lists do
 		local key = WModel.key(list)
 		keys[list.window] = key
@@ -43,20 +44,20 @@ function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: num
 				table.insert(remotes, other)
 			end
 		end
-		windows[own.window] = { key = keys[own.window], list = WModel.merge(own, remotes, now) }
+		windows[own.window] = { key = keys[own.window], list = WModel.merge(own, remotes, now, ledger) }
 	end
-	return { owner = owner, rev = if previous ~= nil and previous.owner == owner then previous.rev + 1 else 1, at = now, windows = windows }, true
+	return { owner = owner, rev = if previous ~= nil and previous.owner == owner then previous.rev + 1 else 1, at = now, windows = windows, ledger = ledger }, true
 end
 
 -- A fresh lease is not enough: the file must belong to that holder/revision,
 -- and must include this window's exact input. A new local agent/state/place
 -- therefore falls back immediately instead of disappearing until publication.
-function M.select(raw: any, lease: radar.Lease?, own: C.List, now: number): C.List?
+function M.select(raw: any, lease: radar.Lease?, own: C.List, now: number, ledger: any?): C.List?
 	if not radar.lease_merged_fresh(lease, now) or type(raw) ~= "table" then
 		return nil
 	end
 	local held = lease :: radar.Lease
-	if raw.owner ~= held.owner or raw.rev ~= held.rev or type(raw.windows) ~= "table" then
+	if raw.owner ~= held.owner or raw.rev ~= held.rev or type(raw.windows) ~= "table" or not Kv.equal(raw.ledger, ledger) then
 		return nil
 	end
 	local view = raw.windows[own.window]

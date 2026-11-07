@@ -251,10 +251,6 @@ local list_written: { [number]: { key: string, rev: number, ms: number, s: numbe
 local summary_written: { key: string, ms: number, s: number } = { key = "", ms = -math.huge, s = -math.huge }
 -- Whether an action changed the agents, so the rosters are stored again at once.
 local dirty = false
--- The shared times with each handoff bound to the partner it reached, as the
--- last poll left them (`radar.bind`); `radar.pairs` reads it again after a
--- dismissal.
-local bound_since: radar.Since? = nil
 -- The status line segments, built by `poll` so the 4 ms formatter only returns
 -- them, and their encoding, to refresh the status line only on a change.
 local segments: { StatusSegment }? = nil
@@ -664,7 +660,7 @@ end
 function Cross.merge(list: Contracts.List, window: string, now: number, needed: boolean): Contracts.List
 	window = Contracts.window_name(window)
 	if fixture.enabled then
-		return if needed then WModel.merge(list, Cross.read(window, now), now) else list
+		return if needed then WModel.merge(list, Cross.read(window, now), now, tern.kv.get(Contracts.LINKS_KEY)) else list
 	end
 	local M = require("./lib/merged")
 	local Store = require("./lib/store")
@@ -683,7 +679,7 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 		-- The file goes first; only a successful write can advertise a rev.
 		-- A failed/oversize file leaves local merging available.
 		pcall(function()
-			local snapshot, changed = M.build(Cross.merged, OWNER, inputs, now)
+			local snapshot, changed = M.build(Cross.merged, OWNER, inputs, now, tern.kv.get(Contracts.LINKS_KEY))
 			local current = radar.lease(tern.kv.get(LEASE_KEY))
 			if current == nil or current.owner ~= OWNER then return end
 			local published = Store.get(tern, Contracts.MERGED_KEY)
@@ -700,12 +696,12 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 				current.rev, current.merged_at, current.merged_until = snapshot.rev, now, expires
 				require("./lib/kv").shared(tern, LEASE_KEY, current)
 			end
-			shared = if needed then M.select(snapshot, current, list, now) else nil
+			shared = if needed then M.select(snapshot, current, list, now, tern.kv.get(Contracts.LINKS_KEY)) else nil
 		end)
 	elseif needed and radar.lease_merged_fresh(held, now) then
 		local read_ok, snapshot = pcall(Store.get, tern, Contracts.MERGED_KEY)
 		if read_ok then
-			shared = M.select(snapshot, held, list, now)
+			shared = M.select(snapshot, held, list, now, tern.kv.get(Contracts.LINKS_KEY))
 		end
 	end
 	if not needed then
@@ -721,7 +717,7 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 		end
 		return shared
 	end
-	return WModel.merge(list, remotes or Cross.read(window, now), now)
+	return WModel.merge(list, remotes or Cross.read(window, now), now, tern.kv.get(Contracts.LINKS_KEY))
 end
 
 -- Builds the list from the last poll and stores what changed: the list of
@@ -1301,8 +1297,8 @@ local function read_turns(): Contracts.Turns?
 	return require("./lib/store").get(tern, Contracts.TURNS_KEY)
 end
 
--- Copies what the loop rule needs from each agent's transcript facts onto the
--- agent (`radar.pairs`), and returns the facts of this window's own panes for
+-- Copies handoffs and prompt provenance onto each agent for crew placement,
+-- and returns the facts of this window's own panes for
 -- the list. The host keys them by this machine's panes, like the cache, so a
 -- remote pane that shares an id with a local one gets none.
 local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, turns: Contracts.Turns?): Contracts.Turns?
@@ -1316,13 +1312,10 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 			local facts = turns.panes[key]
 			if type(facts) == "table" then
 				panes[key] = facts
-				local handoff = facts.handoff
-				if type(handoff) == "table" and type(handoff.to) == "number" and type(handoff.at) == "number" then
-					agent.handoff = handoff
-				end
-				if type(facts.handoffs) == "table" then
-					agent.handoffs = facts.handoffs
-				end
+				agent.hands = if facts.turn_started ~= nil then facts.handoffs else nil
+				agent.turn_started = facts.turn_started
+				agent.reason_kind = if facts.reason then facts.reason.kind else nil
+				agent.intent_kind = agent.reason_kind
 				if type(facts.prompt_from) == "string" then
 					agent.prompt_from = facts.prompt_from
 				end
@@ -1724,12 +1717,8 @@ local function poll_fixture(cx: WindowCx)
 	listed = #list
 	turns_view = fixture_turns(now)
 	dialogs = read_dialogs(cx, list)
-	local bound, bound_changed = radar.bind(load_since(), list)
-	if bound_changed then
-		require("./lib/kv").shared(tern, SINCE_KEY, bound)
-	end
-	bound_since = bound
-	radar.pairs(list, now, bound)
+	attach_turns(list, nil, turns_view)
+	radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	radar.sort(list)
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, turns_view, dialogs)
@@ -1889,10 +1878,7 @@ local function poll(cx: WindowCx)
 	if part() then
 		waited = true
 	end
-	-- Who waits on whom, before anything sorts or counts the queue. Each
-	-- handoff is first bound to the omp its partner pane runs. After a wait,
-	-- the binding starts from `since` as stored now, and the list takes the
-	-- dismissals and finished turns stored meanwhile.
+	-- After a safe point, take dismissals and finished turns from fresh state.
 	local current = times
 	if waited then
 		current = load_since()
@@ -1904,12 +1890,7 @@ local function poll(cx: WindowCx)
 			end
 		end
 	end
-	local bound, bound_changed = radar.bind(current, list)
-	if bound_changed then
-		Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, bound)
-	end
-	bound_since = bound
-	radar.pairs(list, now, bound)
+	radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 	-- The transcript may have moved a start back (`radar.state_began`).
 	radar.sort(list)
 	report_omp(list, locals)
@@ -2514,7 +2495,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent)
 		Alert.clear(cx, agent.pane)
 	end
 	agent.dismissed = true
-	radar.pairs(agents, os.time(), bound_since)
+	radar.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(os.time(), cx.session:focused())
 end
 

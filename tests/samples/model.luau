@@ -1,6 +1,6 @@
 --!strict
 -- A sample roster list (schema 2) that follows lib/contracts.luau: 11 synthetic
--- agents across the four lanes, every reason the cards draw, a loop pair, an
+-- agents across the four lanes, every reason the cards draw, an awaiting agent,
 -- outdated omp, high context, parked and exited agents, and another window.
 -- View and model tests load it with require; `now` is the clock it assumes.
 
@@ -64,14 +64,13 @@ local list: C.List = {
 			session = 9, model = "Opus 5.5",
 			progress = { phase = "tests", phase_i = 1, phase_n = 1, done = 3, total = 5, current = "Run the test suite" },
 			tool = { name = "bash", target = "pytest tests/test_export.py" },
-			loop = { partner = 107, partner_title = "Review the handoffs", holds = true, handoffs_hour = 6 },
 			context = 0.72, context_total = "1M", seen = false, dismissed = false, alert = false,
 		},
 		{
 			pane = 107, lane = "working", state = "idle", since = now - 90,
 			title = "Review the handoffs", project = "browser-kit", cwd = "/work/browser-kit",
 			session = 9, model = "Opus 5.5", text = "The second pass is ready for your review.",
-			loop = { partner = 106, partner_title = "Parse the export files", holds = false, handoffs_hour = 6 },
+			reason = { kind = "awaits", source = "judge", need = "I await the export review." },
 			context = 0.31, seen = false, dismissed = false, alert = false,
 		},
 		{

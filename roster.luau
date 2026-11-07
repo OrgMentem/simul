@@ -464,6 +464,7 @@ local function leave_new(roster: Roster)
 end
 
 local function ctx_of(roster: Roster): C.ViewCtx
+	Route.Crew.sync(roster.ui, roster.list)
 	local now = os.time()
 	local filtered = roster.filtered
 	return {
@@ -634,6 +635,10 @@ local function card_path(roster: Roster, agent: C.Agent): string
 			end
 		end
 	end
+	if roster.ui.view == "agents" and agent.crew ~= nil then
+		local crew = Route.Crew.find(roster.list, agent.crew)
+		if crew ~= nil then return C.path_card(crew.lane, crew.root) end
+	end
 	return C.path_card(agent.lane, agent.pane)
 end
 
@@ -683,6 +688,14 @@ end
 -- brings the phone's lane tab into sight in its own row, before the card.
 local function select_pane(roster: Roster, pane: number, align: string?, tab: boolean?)
 	local ui = roster.ui
+	if ui.view == "agents" then
+		local agent = find_agent(roster.list, pane)
+		if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then
+			Route.Crew.choose(ui, roster.list, agent.crew, pane)
+			queue_frame(roster, reveal_paths(roster), nil, "start")
+			return
+		end
+	end
 	if Carousel.step(roster.carousel, ui.open, pane, tern.now()) then
 		-- A render after the roll drops its classes, so the next step replays.
 		local roll = roster.carousel.roll
@@ -732,6 +745,7 @@ local function select_pane(roster: Roster, pane: number, align: string?, tab: bo
 		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, "start")
 	end
 	ui.open, ui.open_in_projects = pane, nil
+	Route.Crew.sync(ui, roster.list)
 	if ui.editing ~= nil and ui.editing ~= pane then
 		leave_editor(roster)
 	end
@@ -752,7 +766,7 @@ end
 
 -- The pane under the cursor, in either view.
 local function selected(roster: Roster): C.Agent?
-	return find_agent(roster.list, Route.selected_pane(roster.ui))
+	return Route.selected(ctx_of(roster))
 end
 
 -- The pane an act names: its value, else the selection.
@@ -1097,6 +1111,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	advance_answers(roster, now)
+	Route.Crew.sync(ui, roster.list)
 	local before, lane_was = ui.cursor[ui.lane], ui.lane
 	if not roster.started then
 		roster.started = true
@@ -2927,6 +2942,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		save_now(roster)
 		return
 	end
+	Route.Crew.clear(ui, roster.list, pane)
 	if ui.choosing == pane then
 		ui.choosing = nil
 	end
@@ -2960,7 +2976,7 @@ end
 -- in focus) and its dialog read from the pane, when an answer may go now: the
 -- dialog is still there and no other answer to it is on its way.
 local function dialog_target(roster: Roster, value: string?): (C.Agent?, C.Dialog?, C.Live?)
-	local pane = tonumber(string.match(value or "", "^(%d+)")) or Route.selected_pane(roster.ui)
+	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
 	local agent = find_agent(roster.list, pane)
 	if agent == nil then
 		return nil, nil, nil
@@ -2988,6 +3004,9 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, note = note, done = false, at = os.time() }
+	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show then
+		Route.Crew.clear(roster.ui, roster.list, agent.pane)
+	end
 end
 
 -- A multi-select question's checks as the card shows them, kept for the
@@ -3063,7 +3082,7 @@ end
 -- omp's field is open already (for an answer of your own or a note), only the
 -- card's field.
 local function answer_other(roster: Roster, value: string?)
-	local pane = tonumber(string.match(value or "", "^(%d+)")) or Route.selected_pane(roster.ui)
+	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
 	local agent = find_agent(roster.list, pane)
 	if agent == nil then
 		return
@@ -3366,6 +3385,10 @@ end
 local LEAVE_MS = 270
 local function dismiss_soon(roster: Roster, pane: number)
 	local agent = find_agent(roster.list, pane)
+	if agent ~= nil and agent.crew ~= nil then
+		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then Route.Crew.clear(roster.ui, roster.list, pane) end
+		return
+	end
 	if agent == nil or agent.lane ~= "needs" then
 		make_action(roster, "dismiss", pane, nil, nil)
 		return
@@ -3400,6 +3423,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	if act == "none" then
 		return
+	elseif act == "crew-pick" or act == "crew-step" then
+		local root, pane = string.match(value or "", "^(%d+):(%d+)$")
+		local crew = Route.Crew.find(roster.list, tonumber(root) or ui.open)
+		if crew ~= nil then
+			local pick = tonumber(pane)
+			if act == "crew-step" then
+				local at = table.find(crew.members, Route.Crew.picked(ui, crew)) or 1
+				pick = crew.members[(at - 1 + (n or 1)) % #crew.members + 1]
+			end
+			if pick ~= nil and Route.Crew.choose(ui, roster.list, crew.root, pick) then
+				leave_editor(roster)
+				queue_frame(roster, reveal_paths(roster), nil, "start")
+			end
+		end
 	elseif act == "search" then
 		focus_search(roster)
 	elseif act == "search-toggle" then
@@ -3708,7 +3745,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "send" then
 		-- `send=7:steer` is a mode's button on a working agent's card.
 		local pane_text, mode_text = string.match(value or "", "^(%d+):([%a_]+)$")
-		local pane = tonumber(pane_text or value) or ui.editing or Route.selected_pane(ui)
+		local pane = tonumber(pane_text or value) or ui.editing or target_pane(roster, nil)
 		local mode: C.Mode? = if mode_text ~= nil and MODE_SET[mode_text] then mode_text :: C.Mode else nil
 		if pane ~= nil then
 			do_send(roster, pane, nil, mode)
@@ -3782,7 +3819,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane_text ~= nil then
 			do_quick(roster, tonumber(pane_text) :: number, tonumber(n_text) :: number)
 		else
-			local pane = Route.selected_pane(ui)
+			local pane = target_pane(roster, nil)
 			if pane ~= nil and n ~= nil then
 				do_quick(roster, pane, n)
 			end
@@ -3922,6 +3959,10 @@ local function on_focus(roster: Roster, id: string)
 	end
 	if dialog_pane ~= nil then
 		local pane = tonumber(dialog_pane) :: number
+		if ui.view == "agents" then
+			local crew = Route.Crew.find(roster.list, pane)
+			if crew ~= nil then pane = Route.Crew.picked(ui, crew); dialog_pane = tostring(pane) end
+		end
 		local agent = find_agent(roster.list, pane)
 		if agent == nil or ui.editing == pane then
 			return
@@ -3945,6 +3986,10 @@ local function on_focus(roster: Roster, id: string)
 	-- `reply_area`), so the phone's keyboard stays up: it clears the draft and
 	-- gives the focus back to the reply while you were typing there.
 	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$"))
+	if cleared ~= nil and ui.view == "agents" then
+		local crew = Route.Crew.find(roster.list, cleared)
+		if crew ~= nil then cleared = Route.Crew.picked(ui, crew) end
+	end
 	if cleared ~= nil then
 		perform(roster, "clear", tostring(cleared), nil, nil)
 		local agent = find_agent(roster.list, cleared)
@@ -3956,6 +4001,10 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	local pane = tonumber(string.match(id, "%.a(%d+)%.reply%.editor$"))
+	if pane ~= nil and ui.view == "agents" then
+		local crew = Route.Crew.find(roster.list, pane)
+		if crew ~= nil then pane = Route.Crew.picked(ui, crew) end
+	end
 	if pane == nil or ui.editing == pane then
 		return -- not an editor of ours, or Tern echoing the focus we sent
 	end
@@ -3965,6 +4014,8 @@ local function on_focus(roster: Roster, id: string)
 	end
 	if ui.view == "projects" then
 		ui.cursor.projects = pane
+	elseif agent.crew ~= nil then
+		Route.Crew.choose(ui, roster.list, agent.crew, pane)
 	else
 		ui.lane = agent.lane
 		ui.cursor[agent.lane] = pane
@@ -4274,7 +4325,11 @@ tern.block.define("roster", {
 		if roster.excess then
 			return
 		end
-		if ev.ev == "focus" and type(ev.id) == "string" then
+		if ev.ev == "select" and string.find(ev.id or "", "crew-tabs", 1, true) ~= nil then
+			perform(roster, "crew-pick", (ev :: any).item, nil, nil)
+			cx:render()
+			return
+		elseif ev.ev == "focus" and type(ev.id) == "string" then
 			local tap = roster.tap
 			local field = tonumber(string.match(ev.id, "%.a(%d+)%.reply%.editor$"))
 			if tap ~= nil and field == tap.pane and tern.now() - tap.at <= Route.DOUBLE_MS then

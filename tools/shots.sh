@@ -60,6 +60,29 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [ "${1:-}" = crews ]; then
+	t start
+	for state in asks both; do
+		for spec in wide-dark:1280:860:dark wide-light:1280:860:light phone:390:844:dark side:874:402:dark; do
+			IFS=: read -r label width height theme <<<"$spec"
+			t ctl phone off
+			if [ "$label" = phone ] || [ "$label" = side ]; then t ctl phone on; fi
+			t size "$width" "$height"
+			t theme "$theme"
+			scenario "crew-$state"
+			t key 1
+			t click '.ar-crew .ar-crew-head'
+			t key escape
+			shot "crew-$state-$label-closed"
+			test "$(t ctl tree | jq '[.. | objects | select((.class? // "") | contains("is-cursor"))] | length')" = 1
+			t click '.ar-crew .ar-crew-head'
+			shot "crew-$state-$label-open"
+			test "$(t ctl tree | jq '[.. | objects | select((.class? // "") | contains("is-cursor"))] | length')" = 1
+		done
+	done
+	t log
+	exit
+fi
 if [ "${1:-}" = new-agent ]; then
 	t start
 	scenario baseline

@@ -1,0 +1,141 @@
+--!strict
+-- One card identity, with actions and text owned by its picked member.
+local C = require("./contracts")
+local Model = require("./model")
+local U = require("./ui")
+local Menus = require("./menus")
+local Crew = {}
+
+function Crew.find(list: C.List?, root: number?): C.Crew?
+	for _, crew in if list ~= nil then list.crews or {} else {} do
+		if crew.root == root then return crew end
+	end
+	return nil
+end
+
+function Crew.agent(list: C.List?, pane: number?): C.Agent?
+	for _, agent in if list ~= nil then list.agents else {} do
+		if agent.pane == pane then
+			if agent.crew == agent.pane then
+				local own = table.clone(agent)
+				own.lane, own.cache, own.reason = agent.own_lane or agent.lane, agent.own_cache, agent.own_reason
+				return own
+			end
+			return agent
+		end
+	end
+	return nil
+end
+
+function Crew.picked(ui: C.Ui, crew: C.Crew): number
+	local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
+	if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
+	for _, need in crew.needs do
+		local key = tostring(need)
+		local draft = ui.drafts[key]
+		local sending = draft ~= nil and (draft.state == "sending" or draft.state == "queued" or draft.state == "confirming")
+		if (ui.answers == nil or ui.answers[key] == nil) and not sending then return need end
+	end
+	return crew.needs[1] or crew.root
+end
+
+function Crew.sync(ui: C.Ui, list: C.List?)
+	local crew = if ui.view == "agents" then Crew.find(list, ui.open) else nil
+	ui.crew_active = if crew ~= nil then Crew.picked(ui, crew) else nil
+end
+
+function Crew.choose(ui: C.Ui, list: C.List?, root: number, pane: number): boolean
+	local crew = Crew.find(list, root)
+	if crew == nil or table.find(crew.members, pane) == nil then return false end
+	ui.crew_pick = ui.crew_pick or {}
+	ui.crew_pick[root] = pane
+	ui.open, ui.open_in_projects, ui.lane, ui.cursor[crew.lane] = root, nil, crew.lane, root
+	ui.editing = nil
+	Crew.sync(ui, list)
+	return true
+end
+
+function Crew.clear(ui: C.Ui, list: C.List?, pane: number)
+	for _, crew in if list ~= nil then list.crews or {} else {} do
+		if table.find(crew.members, pane) ~= nil and ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
+	end
+	Crew.sync(ui, list)
+end
+
+function Crew.short(agent: C.Agent): string
+	return string.match(agent.title, "([%w_-]+):") or string.match(agent.title, "[%w_-]+") or tostring(agent.pane)
+end
+
+function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, render: any): any
+	local open = ctx.ui.open == root.pane
+	local picked = Crew.agent(ctx.list, Crew.picked(ctx.ui, crew))
+	local kids = {}
+	local cache = U.cache_line(root.cache, ctx.now, "head=" .. root.pane)
+	local head = { U.div("ar-crew-heading", {
+		U.text("ar-card-title", "⑂ " .. root.project .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "title"),
+		U.text("ar-crew-count", "crew of " .. #crew.members, "count"),
+	}, "head") }
+	if cache ~= nil then table.insert(head, cache) end
+	if not open and crew.needs[1] ~= nil then
+		local need = Crew.agent(ctx.list, crew.needs[1])
+		if need ~= nil then
+			local ask = if need.dialog ~= nil then need.dialog.question elseif need.reason ~= nil then need.reason.need else nil
+			local preview = { U.text("ar-crew-ask", Crew.short(need) .. ": " .. (ask or need.text or "needs you"), "ask") }
+			if #crew.needs > 1 then table.insert(preview, U.text("ar-crew-more", "+" .. (#crew.needs - 1) .. " more", "more")) end
+			table.insert(head, U.div("ar-crew-preview", preview, "preview"))
+		end
+	end
+	table.insert(kids, U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head))
+	if open and picked ~= nil then
+		local items = {}
+		for _, pane in crew.members do
+			local member = Crew.agent(ctx.list, pane)
+			if member ~= nil then
+				local needs = table.find(crew.needs, pane) ~= nil
+				table.insert(items, { id = root.pane .. ":" .. pane, label = {
+					{ t = "● ", s = if needs then "warning" elseif member.state == "working" then "accent" else "muted" },
+					{ t = Crew.short(member) }, { t = if needs then " · 1" else "", s = "warning" },
+				} })
+			end
+		end
+		table.insert(kids, U.node("tabs", { key = "crew-tabs", role = "ar.crew-tabs", variant = "segmented", active = root.pane .. ":" .. picked.pane, items = items, actions = { click = "crew-pick" } }))
+		local member_ctx = table.clone(ctx)
+		member_ctx.ui = table.clone(ctx.ui)
+		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
+		local body = render(member_ctx, picked)
+		for _, child in body.c or {} do table.insert(kids, child) end
+		-- The member's header must not share the crew header's key.
+		for i = 3, #kids do
+			if kids[i].p ~= nil and kids[i].p.key == "main" then kids[i].p.key = "member-main" end
+		end
+	end
+	shell.c = U.menu_around_fields(kids, Menus.agent(picked or root, ctx.ui.view, ctx.now))
+	shell.p.class = string.gsub(shell.p.class, " is%-dialog", "") .. " ar-crew"
+	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
+		shell.p.class ..= " is-dialog"
+	end
+	return shell
+end
+
+function Crew.rows(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { any }
+	local rows = {}
+	for _, crew in list.crews or {} do
+		if crew.lane == lane then continue end
+		local kids, first = {}, nil
+		local root = Crew.agent(list, crew.root)
+		if root == nil then continue end
+		table.insert(kids, U.text("ar-crew-project", "⑂ " .. root.project .. " ·", "project"))
+		for _, pane in crew.members do
+			local member = Crew.agent(list, pane)
+			if member ~= nil and member.lane == lane then
+				first = first or pane
+				table.insert(kids, U.lamp(if lane == "needs" then "waiting_input" else member.state))
+				table.insert(kids, U.text("ar-crew-member", Crew.short(member) .. " " .. lane .. " " .. Model.age(math.max(0, ctx.now - member.since)), "m" .. pane))
+			end
+		end
+		if first ~= nil then table.insert(rows, U.el("button", { key = "crew" .. crew.root, class = "ar-crew-pointer", actions = { click = "crew-pick=" .. crew.root .. ":" .. first } }, kids)) end
+	end
+	return rows
+end
+
+return Crew

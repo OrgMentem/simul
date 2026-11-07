@@ -70,6 +70,7 @@ local Contracts = require("./lib/contracts")
 local Reasons = require("./lib/reasons")
 local Transcript = require("./lib/transcript")
 local Feed = require("./lib/feed")
+local Links = require("./lib/links")
 local cache = require("./cache")
 local Past = require("./lib/past")
 local Layers = require("./lib/layers")
@@ -869,7 +870,6 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		end
 	end
 	if level >= 1 then
-		out.handoffs = nil
 		out.text = nil
 	end
 	if level >= 2 then
@@ -1153,10 +1153,9 @@ kick_judge = function()
 	end
 end
 
--- Decides how a pane's finished turn gets its reason, once per turn. Nothing
--- is judged for a turn that ended in a handoff (the partner holds the turn), in
--- an open question, in an error or an abort, or that a newer prompt already
--- replaced. A to-do blocked with a reason is a signal and needs no judge (omp's
+-- Decides how a finished turn gets its reason, including an explicit await.
+-- Open questions, errors, aborts and replaced turns need no judge.
+-- A blocked to-do supplies its own reason.
 -- todo statuses include `blocked`, with a `blocker` text).
 local function settle(pane: number, facts: Contracts.TurnFacts)
 	local turn = facts.turn
@@ -1183,7 +1182,6 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 	if
 		attempted[pane] == turn
 		or not Transcript.finished(pane)
-		or facts.handoff ~= nil
 		or facts.dialog ~= nil
 		or (stop ~= "stop" and stop ~= "length")
 	then
@@ -1260,6 +1258,9 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		first = false
 		if link.feed_fresh then
 			link.detail_facts = facts
+			if link.feed_value.turn.hands == nil and link.facts and facts.turn_started == link.facts.turn_started then
+				link.facts.handoffs = facts.handoffs
+			end
 			Transcript.adopt_feed(pane, link.feed_value, true)
 		else
 			link.facts = facts
@@ -2325,10 +2326,12 @@ local function step()
 	restore_values()
 	local now = os.time()
 	local seen: { [number]: boolean } = {}
+	local titles: { [number]: string } = {}
 	local fresh = false
 	for _, info in tern.pane.list() do
 		local pane = info.pane
 		seen[pane] = true
+		titles[pane] = info.title
 		if not listed[pane] then
 			fresh = true
 		end
@@ -2376,6 +2379,11 @@ local function step()
 	publish_cli()
 	publish_cache(now, since)
 	step_turns()
+	local crew_facts: { [number]: Contracts.TurnFacts } = table.clone(carried_turns)
+	for pane, link in sources() do
+		if link.facts then crew_facts[pane] = link.facts end
+	end
+	Links.publish(tern, crew_facts, since, seen, now, titles)
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)

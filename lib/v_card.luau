@@ -30,14 +30,9 @@
 --           of your own when Model.answer_field).
 --   working the spinner, the title, close (top right), project, the
 --           time, the current step, the meter with `phase i of n ·
---           done/total`. A loop holder names its partner and the handoffs;
---           the waiter names the partner it waits on. Open: the whole to-do
---           list and the last tool calls, the context line, then the reply
---           editor with stop in its send slot while it is empty; its send
---           asks how omp takes the text (C.Mode). Open in
---           a lane with nothing of its own under the header (a loop pair's
---           tail, a working-lane card that is not working), the carousel's
---           room shows what its holder is on and its last message (fill_box).
+--           done/total`. Open: the whole to-do list and the last tool calls,
+--           the context line, then the reply editor with stop in its send
+--           slot while it is empty; its send asks how omp takes the text.
 --   idle    one line: the project dot, the title, the age. Open: close, where
 --           it runs, its last message, the context line, the reply area.
 --   fleet   parked (the bring back icon) and exited (close).
@@ -117,22 +112,8 @@ local function is_dialog(agent: C.Agent): boolean
 	return agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog")
 end
 
--- The reason chip. A loop's ⇄ is not in the warning colour (that is for needs-you reasons):
--- the loop kinds get their own chip, which CSS draws muted.
 local function reason_node(agent: C.Agent): any?
-	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
-	local kind = if waiting then "loop" elseif agent.reason ~= nil then agent.reason.kind else "loop"
-	if kind ~= "loop" and kind ~= "loop_stopped" then
-		return U.reason(agent)
-	end
-	local label = Model.reason_label(agent)
-	if label == nil then
-		return nil
-	end
-	return U.el("span", { class = "ar-reason is-loop" }, {
-		U.text("ar-reason-i", U.GLYPH[kind] or "⇄"),
-		U.text("ar-reason-l", label),
-	})
+	return U.reason(agent)
 end
 
 -- The ✎ mark of a draft that holds text.
@@ -277,22 +258,20 @@ end
 --          its tooltip. The unknown project has none.
 --   trail  a needs-you card's reason pill: its glyph and label in the
 --          reason's tone (warning; error for failed; muted for unsure,
---          finished and the loop kinds), open to-dos as `4/6`, and in its
+--          finished and awaits), open to-dos as `4/6`, and in its
 --          tooltip the whole label, the age and `by rules` when the rules
 --          gave the reason. A working card has none, its lane says working.
 --          Then the age as small text (a working-lane card that is not
 --          working says its state: `idle 2m`), its state and age in its
 --          tooltip.
---   below  a loop waiter's muted `⇄ waiting on <holder>`, which its lane
---          does not say, on its own line under the header row (0.65.3).
 -- nil in the projects view: its card keeps the meta line (the project card
 -- around it already names the project).
-export type HeadParts = { lead: { any }, trail: { any }, below: any? }
+export type HeadParts = { lead: { any }, trail: { any } }
 
 local function reason_tone(kind: string): string
 	if kind == "failed" then
 		return "is-bad"
-	elseif kind == "unsure" or kind == "finished" or kind == "loop" or kind == "loop_stopped" then
+	elseif kind == "unsure" or kind == "finished" or kind == "awaits" then
 		return "is-mute"
 	end
 	return "is-warn"
@@ -317,18 +296,17 @@ local function reason_pill(agent: C.Agent, age: string): any?
 	if label == nil then
 		return nil
 	end
-	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
 	local reason = agent.reason
-	local kind = if waiting then "loop" elseif reason ~= nil then reason.kind else "loop"
+	local kind = if reason ~= nil then reason.kind else "finished"
 	local tip = label .. " · " .. age
-	if not waiting and reason ~= nil and reason.source == "rules" then
+	if reason ~= nil and reason.source == "rules" then
 		tip ..= " · by rules"
 	end
 	local kids: { any } = {
 		U.text("ar-hd-ri", U.GLYPH[kind] or "•", "i"),
-		U.text("ar-hd-rl", if waiting then label else (string.match(label, "^(.-) · ") or label), "l"),
+		U.text("ar-hd-rl", string.match(label, "^(.-) · ") or label, "l"),
 	}
-	local todo = if waiting then nil else todos_short(agent)
+	local todo = todos_short(agent)
 	if todo ~= nil then
 		table.insert(kids, U.text("ar-hd-rx", "· " .. todo, "x"))
 	end
@@ -351,13 +329,8 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	end
 	local age = Model.age(math.max(0, ctx.now - agent.since))
 	local said = if agent.lane == "needs" then age else in_state(ctx, agent)
-	local waiter = agent.lane ~= "needs" and agent.loop ~= nil and not agent.loop.holds
-	local pill = if agent.lane == "needs" or waiter then reason_pill(agent, said) else nil
-	-- A loop waiter's `⇄ waiting on <holder>` takes its own line under the
-	-- header (user, 2026-11-07: "the pill cramps the header title and needs
-	-- to be moved below it"); a needs-you card's pill stays in the row.
-	local below = if waiter then pill else nil
-	if pill ~= nil and not waiter then
+	local pill = if agent.lane == "needs" then reason_pill(agent, said) else nil
+	if pill ~= nil then
 		table.insert(trail, pill)
 	end
 	-- A needs-you card's header has no wait time: its cache bar says how long
@@ -377,7 +350,7 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 		text = if agent.lane == "needs" or agent.state == "working" then age else said,
 		title = said,
 	}))
-	return { lead = lead, trail = trail, below = below }
+	return { lead = lead, trail = trail }
 end
 
 -- The card's tap area (Route.tap): the header (`main`) of a card with an open
@@ -1334,11 +1307,6 @@ local function progress_line(progress: C.Progress): string
 	return counts
 end
 
--- The first word of a title in capitals (`PILOT` of `PILOT: Rotate the
--- signing keys`, after an icon omp may put first), or the title itself.
-local function short_title(title: string): string
-	return string.match(title, "(%u[%u%d_%-]+):") or title
-end
 
 -- The last `n` lines of a text that hold more than spaces, joined.
 local function last_lines(text: string, n: number): string
@@ -1351,38 +1319,10 @@ local function last_lines(text: string, n: number): string
 	return table.concat(lines, "\n", math.max(1, #lines - n + 1))
 end
 
--- The carousel gives an open card its lane's room (carousel.css); a
--- working-lane card with nothing of its own under its header fills it,
--- muted and labelled (user, 2026-11-05: "F as default", the rich carousel),
--- or nil when it has nothing to show:
---   the tail of a loop pair  what its holder is on (step, progress bar and
---                            line, handoffs), then the end of its last message
---   a card not working       the end of its last message
-local function fill_box(ctx: C.ViewCtx, agent: C.Agent, role: string?): any?
+-- An open working-lane card can show its last message while idle.
+local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	local kids: { any } = {}
-	local loop = agent.loop
-	if role == "tail" and loop ~= nil then
-		local holder: C.Agent? = nil
-		for _, other in (ctx.visible or ctx.list or { agents = {} } :: any).agents do
-			if other.pane == loop.partner then
-				holder = other
-			end
-		end
-		local name = short_title(loop.partner_title)
-		if holder ~= nil then
-			table.insert(kids, U.text("ar-fill-label", name .. " is on", "hl"))
-			table.insert(kids, U.text("ar-card-step", step_of(holder) or STATE_WORD[holder.state] or holder.state, "hstep"))
-			local progress = holder.progress
-			if progress ~= nil and progress.total > 0 and not progress.unavailable then
-				table.insert(kids, U.meter(progress.done, progress.total))
-				table.insert(kids, U.text("ar-card-progress", progress_line(progress), "hprog"))
-			end
-			local held = holder.loop
-			if held ~= nil then
-				table.insert(kids, U.text("ar-card-loop", string.format("%s ⇄ %s · %d handoffs/h", name, short_title(agent.title), math.floor(held.handoffs_hour)), "hloop"))
-			end
-		end
-	elseif agent.state == "working" then
+	if agent.state == "working" then
 		return nil
 	end
 	local detail = ctx.detail
@@ -1399,47 +1339,19 @@ end
 
 -- `fill`: the card is open in a lane, where the carousel gives it the lane's
 -- room (fill_box).
-local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role: string?, fill: boolean): { any }
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean): { any }
 	local lamp = U.lamp(if agent.state == "working" then "working" else "idle")
-	-- The tail of a loop pair: its state and that it waits on the holder above.
-	local tail = role == "tail"
-	-- Close at the top right of every working card, in place of a row of
-	-- buttons along the bottom (user, 2026-10-31). Stop lives in the reply
-	-- field (reply_area); an open working card that draws no field (a loop
-	-- pair's tail, one Tern no longer draws) keeps it here (answer_area's
-	-- conditions).
 	local corner: { any } = {}
-	if open and agent.state == "working" and (tail or not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
+	if open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
 		table.insert(corner, stop_icon(agent, "ar-card-x is-stop"))
 	end
 	table.insert(corner, close_icon(agent))
-	-- In the agents view the header row says what the meta line said
-	-- (Card.head_parts); a loop pair's tail keeps its line (its state and
-	-- `waits on it`) under a header with its mark alone.
 	local parts = Card.head_parts(ctx, agent)
-	if parts ~= nil and tail then
-		parts.trail = {}
-	end
 	local main_kids: { any } = {
 		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), with_git(corner, agent, open), parts),
 	}
-	if tail then
-		table.insert(main_kids, joined("ar-card-meta", "meta", U.text("ar-card-time", in_state(ctx, agent), "time"), U.text("ar-card-wait", "waits on it", "waits")))
-	elseif parts == nil then
+	if parts == nil then
 		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
-	elseif parts.below ~= nil then
-		table.insert(main_kids, U.div("ar-hd-below", { parts.below }, "below"))
-	end
-	if tail then
-		local out: { any } = { main_area(agent, "is-working", main_kids) }
-		if open then
-			local box = if fill then fill_box(ctx, agent, role) else nil
-			if box ~= nil then
-				table.insert(out, box)
-			end
-			table.insert(out, U.context_line(agent.context, agent.context_total))
-		end
-		return out
 	end
 	-- The open card's stream ends with the call it runs now, so the header
 	-- keeps no step line above it (user, 2026-11-07: "the current command
@@ -1450,14 +1362,8 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	if step ~= nil then
 		table.insert(main_kids, U.text("ar-card-step", step, "step"))
 	end
-	-- The open card's body holds the loop line and, once its to-do list is
-	-- read, the plan (lib/v_stream.luau); the header keeps the step.
 	local detail = if open and ctx.detail ~= nil and ctx.detail.pane == agent.pane then ctx.detail else nil
 	local planned = detail ~= nil and detail.tasks ~= nil and #detail.tasks > 0
-	local loop = agent.loop
-	if loop ~= nil and loop.holds and not open then
-		table.insert(main_kids, U.text("ar-card-loop", string.format("%s ⇄ %s · %d handoffs/h", agent.title, loop.partner_title, math.floor(loop.handoffs_hour)), "loop"))
-	end
 	local progress = agent.progress
 	if progress ~= nil and not planned and (progress.total > 0 or progress.unavailable == true) then
 		-- Every to-do closed while the turn goes on: it is wrapping up, and a full
@@ -1475,7 +1381,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 	if open then
 		local shown = Stream.render(ctx, agent, KIT, out)
 		if not shown then
-			local box = if fill then fill_box(ctx, agent, role) else nil
+			local box = if fill then fill_box(ctx, agent) else nil
 			if box ~= nil then
 				table.insert(out, box)
 			end
@@ -1589,9 +1495,6 @@ end
 -- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
 -- (`is-cursor`); another lane's card is only `is-remembered`. In the projects
 -- view the card opened in place takes its cursor from `ui.cursor.projects`.
--- `role` is "head" or "tail" for the two cards of a loop pair (v_lanes.luau puts
--- them side by side and CSS joins them): the tail shows only its title, its
--- state and `waits on it`. Both keep their own `a<pane>` key.
 -- `first` and `last` say the card is its lane's first or last; the open one
 -- carries them (`is-first`, `is-last`), so it keeps the room of the header it
 -- has no neighbour for empty and stays in the middle (carousel.css). `d` is
@@ -1599,7 +1502,7 @@ end
 -- in the projects view (nil: none there), and `quiet` marks a card of a lane
 -- without the open card under the `quiet` setting: the carousel's classes
 -- (lib/carousel.luau).
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
 	local open = ctx.ui.open == agent.pane and ctx.glide_hold ~= agent.pane
 	local remembered: boolean, cursor: boolean
 	if ctx.ui.view == "projects" then
@@ -1613,7 +1516,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, first: boole
 	if agent.lane == "needs" then
 		kids, cached = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
-		kids = working_card(ctx, agent, open, role, d == 0 and ctx.ui.view ~= "projects")
+		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
 	elseif agent.lane == "idle" then
 		kids = idle_card(ctx, agent, open)
 	else
@@ -1686,9 +1589,6 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, first: boole
 	if is_dialog(agent) then
 		class ..= " is-dialog"
 	end
-	if role ~= nil then
-		class ..= " is-pair-" .. role
-	end
 	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, quiet)
 	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
@@ -1708,7 +1608,7 @@ end
 -- A card outside a lane: the projects view's open card, `d` 0 when the
 -- carousel's project card holds it (its roll, lib/carousel.luau).
 function Card.render(ctx: C.ViewCtx, agent: C.Agent, d: number?): any
-	return Card.member(ctx, agent, nil, nil, nil, d)
+	return Card.member(ctx, agent, nil, nil, d)
 end
 
 -- One agent in a session of a closed window (the fleet lane's background

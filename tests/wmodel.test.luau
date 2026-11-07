@@ -44,10 +44,17 @@ local function tf(extra: { [string]: any }?): C.TurnFacts
 	return out
 end
 
--- One poll: pairs, the reason kinds, the queue, then the list.
+-- One poll: placement, reason kinds, queue, then list.
 local function build(agents: { radar.Agent }, facts: { [number]: C.TurnFacts }?, extra: { [string]: any }?, at: number?): C.List
 	local now = at or NOW
-	radar.pairs(agents, now)
+	for _, a in agents do
+		local f = if facts then facts[a.pane] else nil
+		if f then
+			a.hands, a.turn_started, a.prompt_from = f.handoffs or a.hands, f.turn_started or a.turn_started, f.prompt_from or a.prompt_from
+			a.intent_kind = if f.reason then f.reason.kind else a.intent_kind
+		end
+	end
+	radar.place(agents, now)
 	local panes: { [string]: C.TurnFacts } = {}
 	for pane, f in facts or {} do
 		panes[tostring(pane)] = f
@@ -98,7 +105,7 @@ do
 		mk(6, "parked", NOW - 100, { parked = true }),
 		mk(7, "exited", NOW - 100),
 		mk(8, "unknown", NOW - 100),
-		finished(9, NOW - 100, { handoff = { to = 3, at = NOW - 50 } }),
+		finished(9, NOW - 100, { hands = { { to = 3, at = NOW - 50 } }, turn_started = NOW - 200, intent_kind = "awaits" }),
 		mk(10, "waiting_input", NOW - 100, { dismissed = true }),
 		mk(11, "waiting_input", NOW - 100, { parked = true }),
 	}
@@ -123,7 +130,7 @@ end
 
 -- A finished turn stays in needs whatever its reason (plan acceptance 16).
 do
-	local kinds: { C.ReasonKind } = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "loop_stopped" }
+	local kinds: { C.ReasonKind } = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "not_taken", "unanswered" }
 	for _, kind in kinds do
 		local agents: { radar.Agent }
 		local facts: { [number]: C.TurnFacts } = {}
@@ -134,11 +141,6 @@ do
 			agents = { mk(1, "waiting_input", NOW - 100) }
 		elseif kind == "failed" then
 			agents = { finished(1, NOW - 100, { result = "failed" }) }
-		elseif kind == "loop_stopped" then
-			agents = {
-				finished(1, NOW - 9000, { handoff = { to = 2, at = NOW - 4000 } }),
-				finished(2, NOW - 9000, { handoff = { to = 1, at = NOW - 3000 } }),
-			}
 		elseif kind == "finished" then
 			agents = { finished(1, NOW - 100) }
 		else
@@ -182,13 +184,8 @@ do
 	local lost_key = WModel.key(build({ mk(2, "working", NOW - 100, { dismissed = true, undrawn = true }) }))
 	check("the mark alone changes the list's key, also out of the queue", drawn_key ~= lost_key)
 
-	local crossed = {
-		finished(1, NOW - 9000, { handoff = { to = 2, at = NOW - 4000 }, result = "failed" }),
-		finished(2, NOW - 9000, { handoff = { to = 1, at = NOW - 3000 } }),
-	}
-	local list = build(crossed, { [1] = tf(judged), [2] = tf(judged) })
-	check("a failed turn beats loop_stopped", reason_of(list, 1).kind == "failed" and reason_of(list, 1).source == "signal")
-	check("loop_stopped beats a judged reason", reason_of(list, 2).kind == "loop_stopped" and reason_of(list, 2).source == "signal")
+	local failed = build({ finished(1, NOW - 100, { result = "failed" }) }, { [1] = tf(judged) })
+	check("a failed turn beats a judged reason", reason_of(failed, 1).kind == "failed" and reason_of(failed, 1).source == "signal")
 	local plain = build({ finished(1, NOW - 100) }, { [1] = tf(judged) })
 	check("a judged reason beats finished", reason_of(plain, 1).kind == "asks")
 	check("a finished turn with no facts is finished", reason_of(build({ finished(1, NOW - 100) }, {}), 1).kind == "finished")
@@ -414,53 +411,15 @@ do
 	check("the queue is the place in radar.attention", expiring.queue == 1 and warm.queue == 2 and unknown.queue ~= nil and find(list, 5).queue == nil)
 end
 
--- Loops.
+-- A crew keeps every member, but draws only its root.
 do
-	local function titled(title: string, extra: { [string]: any }?): { [string]: any }
-		local fields: { [string]: any } = { name = title }
-		for key, value in extra or {} do
-			fields[key] = value
-		end
-		return fields
-	end
-	local waiter = finished(1, NOW - 500, titled("\u{f0453} PILOT: Drive the tests", { handoff = { to = 2, at = NOW - 30 }, handoffs = { NOW - 5000, NOW - 30 } }))
-	local holder = mk(2, "working", NOW - 600, titled("Review the handoffs", { handoffs = { NOW - 100 } }))
-	local alone = mk(3, "working", NOW - 600)
-	local list = build({ waiter, holder, alone })
-	local w, h = find(list, 1), find(list, 2)
-	check("an agent that waits is in the working lane under its partner", w.lane == "working" and w.queue == nil)
-	local wl = w.loop :: C.Loop
-	check("the waiting member names its partner", wl.partner == 2 and wl.partner_title == "Review the handoffs" and wl.holds == false)
-	local hl = h.loop :: C.Loop
-	check("the member that holds the turn names the waiter by its session title", hl.partner == 1 and hl.partner_title == "\u{f0453} PILOT: Drive the tests" and hl.holds == true)
-	check("handoffs in the last hour count both members", wl.handoffs_hour == 2 and hl.handoffs_hour == 2, tostring(wl.handoffs_hour))
-	check("an agent in no loop has none", find(list, 3).loop == nil)
-
-	local first = finished(1, NOW - 500, { handoff = { to = 3, at = NOW - 400 } })
-	local second = finished(2, NOW - 100, { handoff = { to = 3, at = NOW - 60 } })
-	local target = mk(3, "working", NOW - 600)
-	local two = build({ first, second, target })
-	check("the holder names its newest waiter", (find(two, 3).loop :: C.Loop).partner == 2 and (find(two, 3).loop :: C.Loop).holds == true)
-	check("both waiters name the holder", (find(two, 1).loop :: C.Loop).partner == 3 and (find(two, 2).loop :: C.Loop).partner == 3)
-
-	local mutual = build({
-		finished(1, NOW - 500, { handoff = { to = 2, at = NOW - 60 } }),
-		finished(2, NOW - 500, { handoff = { to = 1, at = NOW - 30 } }),
-	})
-	check("two members that wait on each other both wait", (find(mutual, 1).loop :: C.Loop).holds == false and (find(mutual, 2).loop :: C.Loop).holds == false and find(mutual, 1).lane == "working" and find(mutual, 2).lane == "working")
-
-	local stopped = build({
-		finished(1, NOW - 9000, { name = "First one", handoff = { to = 2, at = NOW - 4000 }, handoffs = { NOW - 100, NOW - 200, NOW - 4000 } }),
-		finished(2, NOW - 9000, { name = "Second one", handoff = { to = 1, at = NOW - 3000 }, handoffs = { NOW - 50 } }),
-	})
-	local s1 = stopped.agents[1]
-	local sl = s1.loop :: C.Loop
-	check("a loop_stopped agent is in needs with its handoff's partner", s1.lane == "needs" and sl.partner == 2 and sl.partner_title == "Second one" and sl.holds == false)
-	check("a loop_stopped agent counts both members' handoffs", sl.handoffs_hour == 3, tostring(sl.handoffs_hour))
-	check("a loop_stopped agent has the loop_stopped reason", (s1.reason :: C.Reason).kind == "loop_stopped")
-	check("the waiting lane has no loop_stopped agent", stopped.facts.counts.needs == 2 and stopped.facts.counts.working == 0)
-	local far = build({ finished(1, NOW - 100, { handoff = { to = 2, at = NOW - 50 } }) })
-	check("a handoff to a pane outside the list is no loop", find(far, 1).loop == nil and find(far, 1).lane == "needs")
+	local lead = finished(1, NOW - 500, { hands = { { to = 2, at = NOW - 30 } }, turn_started = NOW - 600, intent_kind = "awaits" })
+	local worker = mk(2, "working", NOW - 29, { turn_started = NOW - 29 })
+	local list = build({ lead, worker, mk(3, "working", NOW - 600) })
+	check("two linked members form one crew", #list.crews == 1 and list.crews[1].root == 1 and #list.crews[1].members == 2)
+	check("only the non-root hides", not find(list, 1).hidden_in_crew and find(list, 2).hidden_in_crew == true)
+	check("counts still count agents", list.facts.counts.working == 3)
+	check("an independent agent has no crew", find(list, 3).crew == nil)
 end
 
 -- Facts.
@@ -532,9 +491,9 @@ do
 	local dialog_a = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Q?", options = { "a" } } }) })
 	local dialog_b = build({ mk(1, "waiting_input", NOW - 100) }, { [1] = tf({ dialog = { question = "Q?", options = { "b" } } }) })
 	check("the key changes on a new dialog", WModel.key(dialog_a) ~= WModel.key(dialog_b))
-	local loop_a = build({ finished(1, NOW - 100, { handoff = { to = 2, at = NOW - 30 } }), mk(2, "working", NOW - 100) })
+	local loop_a = build({ finished(1, NOW - 100, { hands = { { to = 2, at = NOW - 30 } } }), mk(2, "working", NOW - 100) })
 	local loop_b = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100) })
-	check("the key changes when a loop forms", WModel.key(loop_a) ~= WModel.key(loop_b))
+	check("the key changes when a handoff joins a crew", WModel.key(loop_a) ~= WModel.key(loop_b))
 end
 
 -- The places: the projects of the window's Tern sessions.

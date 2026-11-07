@@ -466,26 +466,19 @@ local function age_of(agent: C.Agent, now: number): string
 end
 
 -- What the line says about the agent: why it needs the user (or whom it waits
--- on), the progress, or how long it has been idle, parked or exited. A loop's
--- ⇄ is not in the warning colour (that is for needs-you reasons): a loop
--- waiter or a stopped loop gets the chip CSS draws muted, as on the cards.
+-- on), the progress, or how long it has been idle, parked or exited. An
+-- `awaits` reason (a crew member waiting on another member, lib/links.luau) is
+-- not in the warning colour (that is for needs-you reasons): CSS draws it muted,
+-- as on the cards.
 local function state_node(agent: C.Agent, now: number): any
-	local waiting = agent.lane == "working" and agent.loop ~= nil and not agent.loop.holds
-	if agent.lane == "needs" or waiting then
-		local kind = if waiting then "loop" elseif agent.reason ~= nil then agent.reason.kind else nil
-		if kind == "loop" or kind == "loop_stopped" then
-			local label = Model.reason_label(agent)
-			if label ~= nil then
-				return U.el("span", { class = "ar-reason is-loop" }, {
-					U.text("ar-reason-i", U.GLYPH[kind] or "⇄"),
-					U.text("ar-reason-l", label),
-				})
-			end
-		end
+	local kind = if agent.reason ~= nil then agent.reason.kind else nil
+	if agent.lane == "needs" or kind == "awaits" then
 		local reason = U.reason(agent)
 		if reason ~= nil then
 			return reason
 		end
+	end
+	if agent.lane == "needs" then
 		return U.text("ar-pstate", "needs you")
 	elseif agent.lane == "working" then
 		return U.text("ar-pstate", progress_text(agent.progress))

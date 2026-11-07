@@ -165,25 +165,21 @@
 .ar-lane.is-fleet .ar-lane-body {
 	flex: 1 1 auto;
 }
-/* A loop pair is one card: holder above, waiter joined beneath it. The cards
-   sit directly in the lane body (their paths stay), so the working lane spaces
-   them with margins and a pair drops the gap between its two cards. */
-.ar-lane.is-working .ar-lane-body {
-	gap: 0;
+/* Members in another lane's crew remain reachable from their own lane. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-pointer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 9px 10px;
+	min-height: 36px;
+	border-radius: 6px;
+	color: var(--ar-fg3);
+	background: var(--chip-bg);
+	font-size: 11.5px;
+	text-align: left;
 }
-.ar-lane.is-working .ar-card {
-	margin-top: 8px;
-}
-.ar-lane.is-working .ar-card.is-pair-head {
-	border-bottom-left-radius: 0;
-	border-bottom-right-radius: 0;
-}
-.ar-lane.is-working .ar-card.is-pair-tail {
-	margin-top: 0;
-	border-top-width: 0;
-	border-top-left-radius: 0;
-	border-top-right-radius: 0;
-}
+.ar-crew-pointer:hover { color: var(--ar-fg2); background: var(--ar-hover); }
 .ar-lane.is-empty .ar-lane-body {
 	flex: 0 0 auto;
 	overflow-y: visible;
@@ -609,4 +605,8 @@
 	.ar-lane.is-fleet .ar-card {
 		align-self: stretch;
 	}
+}
+
+@media (max-height: 500px) {
+	.ar-lane-body > .ar-keep-inner { min-width: 0; width: 100%; flex: 1 1 0; }
 }

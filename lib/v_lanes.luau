@@ -21,6 +21,7 @@ local Model = require("./model")
 local U = require("./ui")
 local Card = require("./v_card")
 local Top = require("./v_top")
+local Crew = require("./v_crew")
 
 local Lanes = {}
 
@@ -45,7 +46,7 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
-		table.insert(text, U.text("ar-lhead-pos", tostring(at) .. " of " .. tostring(count), "pos"))
+		table.insert(text, U.text("ar-lhead-pos", tostring(at) .. " of " .. tostring(#Model.lane(list, lane)), "pos"))
 	end
 	if fact ~= nil then
 		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
@@ -158,7 +159,8 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	local kids: { any } = table.clone(care)
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
-	if #agents == 0 and not held then
+	local pointers = Crew.rows(ctx, list, lane)
+	if #agents == 0 and #pointers == 0 and not held then
 		local filtered = ctx.matched_projects ~= nil
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
@@ -169,23 +171,6 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		}))
 	end
 	local lead = #kids
-	-- A loop pair is one card: the holder, and right beneath it the member that
-	-- waits on it. Model.lane already puts a waiter right after its holder.
-	local roles: { [number]: string } = {}
-	if lane == "working" then
-		local by_pane: { [number]: C.Agent } = {}
-		for _, agent in agents do
-			by_pane[agent.pane] = agent
-		end
-		for _, agent in agents do
-			local loop = agent.loop
-			local holder = if loop ~= nil and not loop.holds then by_pane[loop.partner] else nil
-			if holder ~= nil and holder.loop ~= nil and holder.loop.holds then
-				roles[agent.pane] = "tail"
-				roles[holder.pane] = "head"
-			end
-		end
-	end
 	-- The carousel (lib/carousel.luau): each card's signed distance from the
 	-- open card of this lane. While the open card glides to another lane
 	-- (lib/glide.luau), the ghost it left holds its place, so the cards around
@@ -207,8 +192,12 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	local quiet = at == nil and view ~= nil and view.quiet and view.lane ~= lane
 	for i, agent in agents do
 		local d = if at ~= nil then (if i < at then math.floor(i - at) else math.ceil(i - at)) else nil
-		table.insert(kids, Card.member(ctx, agent, roles[agent.pane], i == 1, i == #agents, d, quiet))
+		local node = Card.member(ctx, agent, i == 1, i == #agents, d, quiet)
+		local crew = Crew.find(list, agent.pane)
+		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) end
+		table.insert(kids, node)
 	end
+	for _, node in pointers do table.insert(kids, node) end
 	if lane == "fleet" then
 		for _, node in background_nodes(ctx, list) do
 			table.insert(kids, node)
@@ -227,18 +216,17 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	local agents = Model.lane(list, lane)
 	local care = if lane == "fleet" and ctx.matched_projects == nil then care_nodes(list) else {}
 	-- The fleet lane counts its background rows as Top.counts does.
-	local background = if lane == "fleet" then #(list.background or {}) else 0
-	local count = #agents + background
+	local count = Top.counts(list)[lane]
 	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
 	local class = "ar-lane is-" .. lane
-	if #agents == 0 and lane ~= "fleet" and not held then
+	if count == 0 and lane ~= "fleet" and not held then
 		class ..= " is-empty"
 	end
 	if gone then
 		class ..= " is-gone"
 	end
-	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }, lane), gone, #agents == 0 and not held
+	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }, lane), gone, count == 0 and not held
 end
 
 -- A stack of two lanes (key `a` or `b`) and how many of its lanes show.

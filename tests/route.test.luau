@@ -600,7 +600,7 @@ do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
-						draft = true, past = true, older = true,
+						draft = true, past = true, older = true, crew = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
 						search = kind == "keys",
 					}
@@ -648,14 +648,11 @@ do
 	check("an idle agent in the needs lane takes the editor", Route.state(editing_of(101, "needs")).editing == true)
 	check("a waiting agent's editor takes no keys", Route.state(editing_of(102, "needs")).editing == false)
 	check("a working agent's editor takes keys", Route.state(editing_of(105, "working")).editing == true)
-	-- An idle loop member (idle state, working lane) waits on its partner: its card has no editor.
-	check("an idle loop member's editor takes no keys", Route.state(editing_of(107, "working")).editing == false)
 	check("a closed card's editor takes no keys", Route.state(editing_of(101, "needs", { open = 103 })).editing == false)
 	check("the projects view shows no editor for a card the agents view opened", Route.state(editing_of(101, "needs", { view = "projects" })).editing == false)
 	check("the projects view shows the editor of a card open in place", Route.state(editing_of(101, "needs", { view = "projects", open_in_projects = true })).editing == true)
-	local stale = editing_of(107, "working")
+	local stale = editing_of(107, "working", { open = 105 })
 	check("keys of a stale editor go to the view, not into the draft", act_of(route(stale, { name = "j", text = "j" })) == "step-card")
-	check("⇥ on an idle loop member starts no edit", route(make({ lane = "working", cursor = { working = 107 } }), { name = "tab" }) == nil)
 
 	-- A working agent's send waits for how omp takes it: ⌃1-⌃3 (⌘⏎ again
 	-- steers) pick, esc goes back to the text.
@@ -721,7 +718,7 @@ do
 		local cold = Route.targets(list, nil, "homebase", sample.now)
 		return #cold == 1 and cold[1].pane == 108 and #Route.targets(list, nil, "papyrus", sample.now) == 0 and #Route.targets(sample.list, nil, "homebase", sample.now) == 0
 	end)())
-	check("an idle loop member counts as idle for a restart", (function()
+	check("an awaiting idle agent counts as idle for a restart", (function()
 		local list = table.clone(sample.list)
 		list.agents = { { pane = 107, lane = "working", state = "idle", since = 1, omp = { outdated = true } } }
 		return #Route.restartable(list) == 1
@@ -788,6 +785,24 @@ do
 	close.cancel = false
 	local closed = Route.outcome(close, sample.list)
 	check("a background agent's close names its window, not an identity", closed ~= nil and closed.act == "close" and closed.identity == nil and closed.payload.window == "2" and closed.pane == row.pane)
+end
+
+do
+	local list = table.clone(sample.list)
+	list.crews = { { root = 106, members = { 106, 101, 104 }, needs = { 101, 104 }, lane = "needs", edges = {} } }
+	local ctx = make({ list = list, open = 106, cursor = { needs = 106 } })
+	Route.Crew.sync(ctx.ui, list)
+	check("crew actions select first need, not root", Route.selected(ctx).pane == 101)
+	check("crew member keys route in both directions", route(ctx, { name = ";" }).n == -1 and route(ctx, { name = "'" }).n == 1)
+	check("crew member dock hint is valid", Route.holds(Route.state(ctx), "crew"))
+	ctx.ui.editing = 101
+	check("member keys never switch while typing", act_of(route(ctx, { name = ";", text = ";" })) == "edit")
+	ctx.ui.editing = nil
+	Route.Crew.choose(ctx.ui, list, 106, 104)
+	check("crew selected action follows explicit tab", Route.selected(ctx).pane == 104)
+	ctx.ui.view = "projects"
+	ctx.ui.cursor.projects = 106
+	check("project selection remains independent", Route.selected(ctx).pane == 106)
 end
 
 if failures > 0 then

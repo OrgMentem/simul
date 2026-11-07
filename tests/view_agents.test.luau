@@ -628,8 +628,8 @@ local function pill_of(card: Fake.Node): Fake.Node?
 	end)
 end
 do
-	local kinds = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "loop_stopped" }
-	local TONE = { failed = "is-bad", unsure = "is-mute", finished = "is-mute", loop_stopped = "is-mute" }
+	local kinds = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "not_taken", "unanswered" }
+	local TONE = { failed = "is-bad", unsure = "is-mute", finished = "is-mute", awaits = "is-mute" }
 	local all_ok, detail = true, ""
 	for _, kind in kinds do
 		local ctx = ctx_of()
@@ -784,22 +784,7 @@ do
 	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
 	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
 	check("an agent with no window shows the line without it", plain_line ~= nil and plain_line.p.total == nil)
-	check("the loop holder shows the pair and the handoffs", Fake.by_key(holder, "loop").p.text == "Parse the export files ⇄ Review the handoffs · 6 handoffs/h", Fake.by_key(holder, "loop") and Fake.by_key(holder, "loop").p.text)
-	local waiter = card_of(root, by_pane(ctx.list, 107))
-	check("the loop waiter says it waits on the holder", string.find(text_of(waiter), "waits on it", 1, true) ~= nil and string.find(text_of(waiter), "idle 1m", 1, true) ~= nil and string.find(text_of(waiter), "handoffs/h", 1, true) == nil)
-	check("the loop waiter is not shown as working", Fake.by_key(waiter, "loop") == nil and not Fake.has_class(Fake.by_class(waiter, "ar-lamp")[1], "is-working"))
-	check("a loop pair is one unit: holder is the head, waiter the tail, handoffs once", Fake.has_class(holder, "is-pair-head") and Fake.has_class(waiter, "is-pair-tail") and not Fake.has_class(card, "is-pair-head") and #Fake.all(Fake.path(root, "main.app.body.lanes.a.working.body.inner"), function(n)
-		return n.p.text ~= nil and string.find(n.p.text, "handoffs/h", 1, true) ~= nil
-	end) == 1)
-	check("both loop panes keep their own paths in the lane", Fake.path(root, C.path_card("working", 106)) == holder and Fake.path(root, C.path_card("working", 107)) == waiter)
-	check("the holder comes before its waiter", (function()
-		local body = Fake.path(root, "main.app.body.lanes.a.working.body.inner")
-		local order = {}
-		for _, child in body.c do
-			if child.p.key ~= "keep-stay" then table.insert(order, child.p.key) end
-		end
-		return table.concat(order, ",") == "a106,a107,a105"
-	end)())
+	check("working cards do not show obsolete handoff counters", Fake.by_key(holder, "loop") == nil)
 
 	local Stream = require("../lib/v_stream")
 	local phased = {
@@ -920,6 +905,12 @@ do
 	local blank = open_ctx()
 	blank.detail.stream.prompt = "  "
 	check("prompt: a blank prompt draws nothing", Fake.by_key(open_card_of(blank), "p-prompt") == nil and Fake.by_key(open_card_of(blank), "p-after") == nil)
+	local handed = open_ctx()
+	handed.detail.stream.prompt = "[LEAD session] Run the release tests."
+	local handed_prompt = Fake.by_key(open_card_of(handed), "p-prompt")
+	check("prompt: another agent's prompt names it, not you, without its session prefix",
+		Fake.text(Fake.by_key(handed_prompt, "meta")) == "LEAD · 1m ago" and Fake.text(Fake.by_key(handed_prompt, "md")) == "Run the release tests."
+		and Fake.has_class(handed_prompt, "is-agent"))
 	local quiet = open_ctx()
 	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
 	quiet.detail.subagents[2].state = "done"
@@ -931,10 +922,6 @@ do
 	check("stream: no segments means no pill", Fake.by_key(open_card_of(quiet), "pillbox") == nil)
 	quiet.detail.stream = nil
 	check("stream: no stream keeps the fallback", #Fake.by_class(open_card_of(quiet), "ar-s-body") == 0)
-	local loop_ctx = open_ctx()
-	loop_ctx.ui.open, loop_ctx.detail.pane = 106, 106
-	local loop_card = card_of(app_of(loop_ctx), by_pane(loop_ctx.list, 106))
-	check("stream: loop holder's quiet static line", Fake.text(Fake.by_key(Fake.by_key(loop_card, "body"), "loop")) == "⇄ Review the handoffs · 6 handoffs/h")
 	check("stream: context stays under the body", Fake.by_key(open_card, "ctx") ~= nil)
 
 	local wrap_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
@@ -961,7 +948,7 @@ do
 	end) == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
 	local waiter_card = card_of(app_of(waiter_open), by_pane(waiter_open.list, 107))
-	check("a loop waiter that is idle has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
+	check("an awaiting idle agent has no interrupt", Fake.by_key(waiter_card, "interrupt") == nil and Fake.by_key(waiter_card, "close") ~= nil)
 	local closed_working = card_of(app_of(ctx), by_pane(ctx.list, 105))
 	check("a closed working card has its close but no to-dos", Fake.by_key(closed_working, "todos") == nil and Fake.act(Fake.by_key(closed_working, "close")) == "sheet-close=105")
 	check("an open card's corner starts with the git block for its folder; a closed one has none", Fake.act(Fake.by_key(open_head, "git")) == "git-agent=105" and open_head.c[#open_head.c - 1] == Fake.by_key(open_head, "git") and Fake.by_key(closed_working, "git") == nil)
@@ -1257,13 +1244,11 @@ do
 	check("carousel: the phone tab says the open card's place", string.find(tab_text, "3/4", 1, true) ~= nil, tab_text)
 	check("carousel: the other lanes say no place", string.find(Fake.text(Fake.path(proot, "main.app.body.lanes.a.working.head")), " of ", 1, true) == nil and string.find(Fake.text(Fake.path(proot, C.path_tab("working"))), "/", 1, true) == nil)
 	check("carousel: the view holds the open card's lane and place", pctx.carousel.lane == "needs" and pctx.carousel.at == 3)
-	-- The rich fill: an open loop tail shows what its holder is on, then the
-	-- end of its own last message; closed, it shows neither.
+	-- An idle agent in the working lane keeps its own last message.
 	local tail = by_pane(list, 107)
 	local _, troot = drawn(107)
 	local fill_box = Fake.by_class(card_of(troot, tail), "ar-fill")[1]
 	local fill_text = if fill_box ~= nil then Fake.text(fill_box) else ""
-	check("rich carousel: an open loop tail names its holder's step and handoffs", string.find(fill_text, "Parse the export files is on", 1, true) ~= nil and string.find(fill_text, "Run the test suite", 1, true) ~= nil and string.find(fill_text, "handoffs/h", 1, true) ~= nil, fill_text)
 	check("rich carousel: then the end of its last message", string.find(fill_text, "its last message", 1, true) ~= nil and string.find(fill_text, tail.text, 1, true) ~= nil, fill_text)
 	check("rich carousel: the fill is the card's text box, a tap jumps", fill_box ~= nil and Fake.act(fill_box) == "card=107" and Fake.has_class(fill_box, "ar-card-body"))
 	local _, closed_root = drawn(needs[1].pane)
@@ -1600,8 +1585,7 @@ do
 		end
 	end
 	-- An open working-lane card with nothing of its own shows the end of its
-	-- last message line by line, and a loop tail its holder's short title
-	-- (fill_box), so each line and short title is agent text too.
+	-- last message line by line (fill_box), so each line is agent text too.
 	local function know_text(value)
 		know(value)
 		if type(value) == "string" then
@@ -1628,9 +1612,6 @@ do
 			for _, option in agent.dialog.options do
 				know(option)
 			end
-		end
-		if agent.loop then
-			know_text(agent.loop.partner_title)
 		end
 		if agent.omp then
 			know(agent.omp.version)
@@ -1720,31 +1701,9 @@ do
 	check("interface labels have no capitals outside agent text and the X cap", #offenders == 0, table.concat(offenders, " | "))
 end
 
--- A loop's glyph is not amber; the last send state stays on a card with no
--- reply area; the projects strip takes its cursor from ui.cursor.projects.
 do
 	local Card = require("../lib/v_card")
 	local ctx = ctx_of()
-	local waiter = card_of(app_of(ctx), by_pane(ctx.list, 107))
-	check("a loop waiter in a pair says it waits on its holder, with no amber glyph", string.find(text_of(waiter), "waits on it", 1, true) ~= nil and #Fake.by_class(waiter, "ar-reason-i") == 0)
-	-- Without its holder in the lane, the waiter keeps the loop chip.
-	local alone = ctx_of()
-	for i, a in alone.list.agents do
-		if a.pane == 106 then
-			table.remove(alone.list.agents, i)
-			break
-		end
-	end
-	local lone = card_of(app_of(alone), by_pane(alone.list, 107))
-	local chip = pill_of(lone)
-	check("a loop waiter without its holder keeps a muted `⇄ waiting on` pill", chip ~= nil and Fake.has_class(chip, "is-mute") and Fake.by_key(chip, "i").p.text == "⇄" and string.find(text_of(chip), "waiting on", 1, true) ~= nil, chip and text_of(chip))
-	local lone_main = Fake.by_key(lone, "main")
-	check("a loop waiter's pill sits on its own line under the header row, not in it", Fake.by_key(Fake.by_key(lone_main, "head"), "reason") == nil and Fake.by_key(Fake.by_key(lone_main, "below"), "reason") == chip)
-	local stopped = ctx_of()
-	by_pane(stopped.list, 101).reason = { kind = "loop_stopped", source = "signal" }
-	local stopped_chip = pill_of(card_of(app_of(stopped), by_pane(stopped.list, 101)))
-	check("a loop-stopped reason is a muted pill and says loop stopped", stopped_chip ~= nil and Fake.has_class(stopped_chip, "is-mute") and string.find(text_of(stopped_chip), "loop stopped", 1, true) ~= nil)
-	check("other reasons are not muted", not Fake.has_class(pill_of(card_of(app_of(ctx), by_pane(ctx.list, 101))) :: Fake.Node, "is-mute"))
 
 	local sent = ctx_of()
 	local draft = Reply.draft(sent.ui, by_pane(sent.list, 105), NOW)
@@ -1812,6 +1771,37 @@ do
 	alone.list.background = clone(behind)
 	local lanes = Fake.path(app_of(alone), "main.app.body.lanes")
 	check("with background agents only, the lanes still show", lanes ~= nil and not Fake.has_class(lanes, "is-none") and Fake.by_key(Fake.path(app_of(alone), "main.app.body.lanes.b.fleet.body"), "g4294967298") ~= nil)
+end
+
+do
+	local Crew = require("../lib/v_crew")
+	local ctx = ctx_of({ open = 106, lane = "needs", cursor = { needs = 106 } })
+	local root, w3, w2 = by_pane(ctx.list, 106), by_pane(ctx.list, 101), by_pane(ctx.list, 104)
+	root.own_lane, root.own_cache, root.own_reason = root.lane, root.cache, root.reason
+	root.lane, root.cache, root.reason, root.crew = "needs", w3.cache, w3.reason, 106
+	w3.crew, w2.crew, w3.hidden_in_crew, w2.hidden_in_crew = 106, 106, true, true
+	ctx.list.crews = { { root = 106, members = { 106, 101, 104 }, needs = { 101, 104 }, lane = "needs", edges = {} } }
+	local crew = ctx.list.crews[1]
+	local tree = app_of(ctx)
+	check("crew draws once", #Fake.by_class(tree, "ar-crew") == 1 and Fake.path(tree, C.path_card("needs", 101)) == nil)
+	check("crew tabs default to first need", Fake.by_key(tree, "crew-tabs").p.active == "106:101")
+	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
+	check("crew counts use members' own lanes", Top.counts(ctx.list).working == 3)
+	local pointer = Fake.by_class(tree, "ar-crew-pointer")[1]
+	check("working lane points to its crew member", pointer ~= nil and Fake.act(pointer) == "crew-pick=106:106")
+	Crew.choose(ctx.ui, ctx.list, 106, 106)
+	check("pointer opens crew and selects member", ctx.ui.open == 106 and ctx.ui.lane == "needs" and ctx.ui.crew_active == 106)
+	Crew.choose(ctx.ui, ctx.list, 106, 101)
+	ctx.ui.answers = { ["101"] = { id = "answer", question = "which?", step = "question", at = NOW, done = false } }
+	Crew.clear(ctx.ui, ctx.list, 101)
+	check("answer advances before the next list arrives", ctx.ui.crew_active == 104)
+	crew.needs = { 104 }
+	Crew.sync(ctx.ui, ctx.list)
+	check("answer clears explicit pick and advances", ctx.ui.crew_pick[106] == nil and ctx.ui.crew_active == 104)
+	crew.needs = { 101, 104 }
+	ctx.ui.open = nil
+	local closed = app_of(ctx)
+	check("closed crew previews ask and more", string.find(Fake.text(Fake.by_class(closed, "ar-crew-preview")[1]), "+1 more", 1, true) ~= nil)
 end
 
 if failures > 0 then

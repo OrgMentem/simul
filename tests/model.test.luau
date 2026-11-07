@@ -75,8 +75,8 @@ do
 		check("read: an agent of another window keeps its window name, a wrong type drops it", read ~= nil and read.agents[1].window == "2" and read.agents[2].window == nil and list.agents[1].window == nil)
 		local dialog = list.agents[1].dialog
 		check("read: a dialog keeps its options", dialog ~= nil and #dialog.options == 2)
-		local holder, outdated = list.agents[6].loop, list.agents[8].omp
-		check("read: a loop and an omp version survive", holder ~= nil and holder.holds == true and outdated ~= nil and outdated.outdated == true)
+		local outdated = list.agents[8].omp
+		check("read: an omp version survives", outdated ~= nil and outdated.outdated == true)
 		check("read: facts keep their numbers and others", list.facts.context_warm == 1 and list.facts.latest == "0.70.0" and #list.facts.others == 1 and list.facts.others[1].window == "2")
 		check("read: window, gen, rev and at survive", list.window == "main" and list.gen == "6ae2c000.0.1a2b3c" and list.rev == 42 and list.at == NOW)
 	end
@@ -92,7 +92,7 @@ do
 		a.context = NULL
 		a.progress = NULL
 		a.tool = NULL
-		a.loop = NULL
+		a.crew = NULL
 		a.omp = NULL
 		a.queue = NULL
 		a.session = NULL
@@ -187,7 +187,7 @@ do
 		context_total = 5,
 		progress = { done = 1 },
 		tool = { target = "x" },
-		loop = { partner = 1, partner_title = "t" },
+		crew = "bad",
 		omp = { version = "1" },
 		queue = NULL,
 		seen = "yes",
@@ -199,7 +199,7 @@ do
 	if a ~= nil then
 		check(
 			"read: invalid optional fields are dropped",
-			a.reason == nil and a.cache == nil and a.context == nil and a.context_total == nil and a.progress == nil and a.tool == nil and a.loop == nil
+			a.reason == nil and a.cache == nil and a.context == nil and a.context_total == nil and a.progress == nil and a.tool == nil and a.crew == nil
 				and a.omp == nil and a.queue == nil and a.seen == false
 		)
 		check("read: a dialog keeps only its string options", a.dialog ~= nil and #a.dialog.options == 2 and a.dialog.options[2] == "no")
@@ -370,24 +370,14 @@ do
 end
 
 do
-	check("lane: a loop holder comes right before its waiter", panes(Model.lane(sample.list, "working")) == "106,107,105", panes(Model.lane(sample.list, "working")))
-	local loop = function(partner: number, holds: boolean): C.Loop
-		return { partner = partner, partner_title = "t" .. partner, holds = holds, handoffs_hour = 3 }
-	end
 	local list = list_of({
 		agent(1, "working", "working", NOW - 100, {}),
-		agent(2, "working", "idle", NOW - 5000, { loop = loop(3, false) }), -- waits on 3, the oldest
-		agent(3, "working", "working", NOW - 50, { loop = loop(2, true) }),
+		agent(2, "working", "working", NOW - 5000, { crew = 3, hidden_in_crew = true }),
+		agent(3, "working", "working", NOW - 50, { crew = 3 }),
 		agent(4, "working", "working", NOW - 300, {}),
-		agent(5, "working", "idle", NOW - 20, { loop = loop(3, false) }), -- a second waiter on 3
-		agent(6, "working", "idle", NOW - 900, { loop = loop(99, false) }), -- its holder is not here
-		agent(7, "working", "working", NOW - 100, {}), -- ties with 1
+		agent(7, "working", "working", NOW - 100, {}),
 	})
-	check(
-		"lane: working agents go longest first, each waiter right after its holder, ties in pane order",
-		panes(Model.lane(list, "working")) == "6,4,1,7,3,2,5",
-		panes(Model.lane(list, "working"))
-	)
+	check("lane: longest working cards first, hidden members skipped", panes(Model.lane(list, "working")) == "4,1,7,3", panes(Model.lane(list, "working")))
 end
 
 do
@@ -694,23 +684,14 @@ end
 do
 	local kinds: { { string } } = {
 		{ "dialog", "dialog" }, { "waiting", "waiting" }, { "failed", "failed" }, { "blocked", "blocked" }, { "asks", "asks" },
-		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "loop_stopped", "loop stopped" },
+		{ "offers", "offers" }, { "done", "done" }, { "unsure", "unsure" }, { "finished", "finished" }, { "awaits", "awaits" }, { "not_taken", "not taken" }, { "unanswered", "unanswered" },
 	}
 	for _, pair in kinds do
 		local a = agent(1, "needs", "idle", NOW, { reason = { kind = pair[1], source = "rules" } })
 		check("reason_label: " .. pair[1], Model.reason_label(a) == pair[2], tostring(Model.reason_label(a)))
 	end
 	local plain = agent(1, "idle", "idle", NOW, {})
-	check("reason_label: no reason and no loop gives nil", Model.reason_label(plain) == nil)
-	local waiter = agent(2, "working", "idle", NOW, { loop = { partner = 3, partner_title = "Review the handoffs", holds = false, handoffs_hour = 4 } })
-	check("reason_label: a loop member that waits names its partner", Model.reason_label(waiter) == "waiting on Review the handoffs", tostring(Model.reason_label(waiter)))
-	local holder = agent(3, "working", "working", NOW, { loop = { partner = 2, partner_title = "x", holds = true, handoffs_hour = 4 } })
-	check("reason_label: a loop holder has no label", Model.reason_label(holder) == nil)
-	local stopped = agent(4, "needs", "idle", NOW, {
-		reason = { kind = "loop_stopped", source = "signal" },
-		loop = { partner = 5, partner_title = "x", holds = false, handoffs_hour = 4 },
-	})
-	check("reason_label: a stopped loop in the queue shows its reason", Model.reason_label(stopped) == "loop stopped")
+	check("reason_label: no reason gives nil", Model.reason_label(plain) == nil)
 
 	local with_progress = agent(5, "needs", "idle", NOW, {
 		reason = { kind = "asks", source = "judge", open_todos = 4 },
@@ -732,15 +713,16 @@ do
 	local states: { C.State } = { "idle", "working", "waiting_input", "parked", "exited" }
 	for _, lane in lanes do
 		for _, state in states do
-			local want = state == "working" or (state == "idle" and lane ~= "working")
+			-- An idle agent in the working lane is a crew member: it takes a reply too.
+			local want = state == "working" or state == "idle"
 			local a = agent(1, lane, state, NOW, {})
 			check("can_send: " .. state .. " in " .. lane, Model.can_send(a) == want)
 		end
 	end
 	local queued = agent(2, "needs", "idle", NOW, { reason = { kind = "asks", source = "judge" } })
 	check("can_send: a finished turn in the queue takes a reply", Model.can_send(queued))
-	local member = agent(3, "working", "idle", NOW, { loop = { partner = 4, partner_title = "x", holds = false, handoffs_hour = 2 } })
-	check("can_send: an idle loop member in the working lane has no editor", not Model.can_send(member))
+	local member = agent(3, "working", "idle", NOW, { crew = 4, hidden_in_crew = true })
+	check("can_send: a selected idle crew member takes a reply", Model.can_send(member))
 	check("steers: only a working agent's reply needs a delivery mode", Model.steers(agent(4, "working", "working", NOW, {})) and not Model.steers(queued))
 end
 

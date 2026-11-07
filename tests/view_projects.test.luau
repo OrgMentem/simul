@@ -323,21 +323,21 @@ do
 	says(104, "radar-kit", "blocked · 2 to-dos open")
 	says(105, "radar-kit", "phase 2 of 2 · 6/9")
 	says(106, "browser-kit", "3/5")
-	says(107, "browser-kit", "waiting on Parse the export files")
+	says(107, "browser-kit", "awaits")
 	says(108, "homebase", "40m")
 	says(109, "homebase", "2d")
 	says(110, "papyrus", "parked 2h")
 	says(111, "unknown project", "exited 5m")
 
-	-- A loop's ⇄ is not amber: the waiter and a stopped loop get the muted
-	-- chip; a real reason keeps the plain (amber) one.
+	-- An awaiting crew member says whom it waits on in a muted chip, not "working"
+	-- (it is idle); unanswered work keeps the warning colour.
 	local waiter = row_at(sample_root, i_of("browser-kit"), 107)
 	local waiter_chips = if waiter then Fake.by_class(waiter, "ar-reason") else {}
-	check("row: a loop waiter has the muted loop chip only", #waiter_chips == 1 and Fake.has_class(waiter_chips[1], "is-loop"))
+	check("row: an awaiting crew member has a muted reason chip", #waiter_chips == 1 and Fake.has_class(waiter_chips[1], "is-unsure"))
 	local stopped_list = list_of({
 		agent(1, "needs", "alpha", {
 			queue = 1,
-			reason = { kind = "loop_stopped", source = "signal" },
+			reason = { kind = "unanswered", source = "signal" },
 			cache = { tone = "warm", left_s = 100, deadline = NOW + 100, ttl = 300, seen = false },
 		}),
 	})
@@ -345,12 +345,12 @@ do
 	local stopped = row_at(stopped_root, 1, 1)
 	local stopped_chips = if stopped then Fake.by_class(stopped, "ar-reason") else {}
 	check(
-		"row: a stopped loop has the muted loop chip",
-		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-loop") and state_of(stopped :: Fake.Node) == "loop stopped"
+		"row: unanswered work has an attention chip",
+		#stopped_chips == 1 and not Fake.has_class(stopped_chips[1], "is-unsure") and state_of(stopped :: Fake.Node) == "unanswered"
 	)
 	local asking = row_at(sample_root, i_of("ledger-app"), 101)
 	local asking_chips = if asking then Fake.by_class(asking, "ar-reason") else {}
-	check("row: a real reason is not a loop chip", #asking_chips == 1 and not Fake.has_class(asking_chips[1], "is-loop"))
+	check("row: an ask has an attention chip", #asking_chips == 1 and not Fake.has_class(asking_chips[1], "is-unsure"))
 
 	local row = row_at(sample_root, i_of("ledger-app"), 101)
 	check("row: act opens the card", row ~= nil and Fake.act(row) == "card=101")
@@ -672,8 +672,7 @@ do
 	end
 	check("acts: every act is in the wave 2 table", #bad == 0 and seen > 0, table.concat(bad, "; "))
 
-	-- Labels are lowercase; agent titles, project names and a loop partner's
-	-- title keep their case.
+	-- Labels are lowercase; agent titles and project names keep their case.
 	local classes = { "ar-chip", "ar-pdl", "ar-pstate", "ar-btn-l", "ar-reason-l" }
 	local upper: { string } = {}
 	local function lower(text: any)

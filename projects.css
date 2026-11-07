@@ -296,9 +296,6 @@
 	font-size: 11.5px;
 	color: var(--ar-fg2);
 }
-.ar-prow .ar-reason.is-loop .ar-reason-i {
-	color: var(--ar-fg2);
-}
 .ar-prow .ar-reason {
 	flex: 0 1 auto;
 	min-width: 0;

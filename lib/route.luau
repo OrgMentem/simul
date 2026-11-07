@@ -16,8 +16,10 @@ local Model = require("./model")
 local ReturnKey = require("./return_key")
 local OmpKeys = require("./omp_keys")
 local New = require("./new_agent")
+local Crew = require("./v_crew")
 
 local Route = {}
+Route.Crew = Crew
 
 -- `act` names a block action (a KEYS `act`, or one of the step and sheet acts
 -- below); `n` is a direction or a number, `key` the key an editor field gets.
@@ -86,6 +88,7 @@ export type State = {
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
 	card: boolean, -- an agent is selected
 	open: boolean, -- a card is open
+	crew: boolean?,
 	needs: boolean,
 	can_send: boolean,
 	working: boolean,
@@ -151,7 +154,9 @@ local function find(list: C.List?, pane: number?): C.Agent?
 end
 
 function Route.selected(ctx: C.ViewCtx): C.Agent?
-	return find(ctx.list, Route.selected_pane(ctx.ui))
+	local pane = Route.selected_pane(ctx.ui)
+	local crew = if ctx.ui.view == "agents" then Crew.find(ctx.list, pane) else nil
+	return if crew ~= nil then Crew.agent(ctx.list, Crew.picked(ctx.ui, crew)) else find(ctx.list, pane)
 end
 
 -- The directory of the project card that holds the projects cursor: the card
@@ -313,6 +318,7 @@ function Route.state(ctx: C.ViewCtx): State
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
 		card = agent ~= nil,
 		open = open ~= nil,
+		crew = ui.view == "agents" and Crew.find(ctx.list, ui.open) ~= nil,
 		needs = verbs ~= nil and verbs.lane == "needs",
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
@@ -337,6 +343,8 @@ end
 function Route.holds(state: State, when: string?): boolean
 	if when == nil or when == "always" then
 		return true
+	elseif when == "crew" then
+		return state.crew == true and state.open
 	elseif when == "search" then
 		return state.search == true
 	elseif when == "not-search" then
@@ -686,6 +694,8 @@ local function view_key(state: State, key: any): Command?
 		act = "sheet-settings"
 	elseif k == "?" then
 		act = "sheet-keys"
+	elseif state.crew and (k == ";" or k == "'") then
+		return { act = "crew-step", n = if k == ";" then -1 else 1 }
 	elseif k == "j" or name == "down" then
 		return { act = "step-card", n = 1 }
 	elseif k == "k" or name == "up" then

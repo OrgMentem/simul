@@ -5,6 +5,7 @@
 
 local cache = require("./cache")
 local Contracts = require("./lib/contracts")
+local Links = require("./lib/links")
 
 local radar = {}
 
@@ -59,21 +60,15 @@ export type Agent = {
 	-- (`radar.finish`); it stays while the agent is idle or exited and is gone
 	-- once the agent works or waits for input again.
 	result: string?,
-	-- The last `tern run|send <pane>` of this agent's current turn, from the
-	-- host's transcript facts (`turns_v2`): the pane it handed work to and when.
-	handoff: { to: number, at: number }?,
-	-- When this agent handed work to any pane in the last hour (epoch s, newest
-	-- last), from the same facts.
-	handoffs: { number }?,
-	-- NAME of the "[NAME session]" prefix of its last prompt: the title tag of
-	-- the agent that drove it, for a driver whose own transcript shows no handoff.
+	hands: { Contracts.Hand }?,
+	turn_started: number?,
 	prompt_from: string?,
-	-- Set by `radar.pairs` on every poll: the pane of a live agent that holds
-	-- the turn while this one waits for it. A waiting agent is not in the queue.
-	waiting_on: number?,
-	-- Set by `radar.pairs`: this agent handed work to a partner that never took
-	-- it, or both stopped handing work back; a finished turn in the queue.
-	loop_stopped: boolean?,
+	prompt_sender: number?,
+	user_prompt_at: number?,
+	intent_kind: string?,
+	placed_lane: Contracts.Lane?,
+	link_reason: Contracts.Reason?,
+	crew_edges: { Links.SavedEdge }?,
 	-- Set by the window on every poll (`WModel.mark_reasons`): the reason kind
 	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
 	-- queue orders agents whose cache does not decide by it.
@@ -122,10 +117,7 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- the pane focused during this spell; `dismissed` once the user dismissed it;
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
 -- when that restart came during a finished turn (see `radar.settle_restarts`).
--- `result` is how the last finished turn ended (`radar.finish`). `bound` is
--- the omp the partner pane of the pane's handoff ran when the handoff was
--- first seen (`radar.bind`).
-export type Bound = { to: number, at: number, file: string?, pid: number? }
+-- `result` is how the last finished turn ended (`radar.finish`).
 export type Since = {
 	[string]: {
 		state: string,
@@ -137,7 +129,6 @@ export type Since = {
 		restarted: boolean?,
 		turn: boolean?,
 		result: string?,
-		bound: Bound?,
 	},
 }
 
@@ -213,14 +204,6 @@ function radar.since(raw: any): Since
 				restarted = if entry.restarted == true then true else nil,
 				turn = if entry.turn == true then true else nil,
 				result = if type(entry.result) == "string" then entry.result else nil,
-				bound = if type(entry.bound) == "table" and type(entry.bound.to) == "number" and type(entry.bound.at) == "number"
-					then {
-						to = entry.bound.to,
-						at = entry.bound.at,
-						file = if type(entry.bound.file) == "string" then entry.bound.file else nil,
-						pid = if type(entry.bound.pid) == "number" then entry.bound.pid else nil,
-					}
-					else nil,
 			}
 		end
 	end
@@ -263,7 +246,6 @@ function radar.track(
 					restarted = entry.restarted,
 					turn = entry.turn,
 					result = entry.result,
-					bound = entry.bound,
 				}
 				changed = true
 			else
@@ -277,7 +259,6 @@ function radar.track(
 				from = if entry then entry.state else nil,
 				looked = if row.focused == true then true else nil,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
-				bound = if entry ~= nil then entry.bound else nil,
 			}
 			changed = true
 		end
@@ -600,7 +581,7 @@ local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, 
 -- How much a reason weighs, most important first: an agent Tern no longer
 -- draws (nothing else can be done with it before a restart) or a question open
 -- in the pane (the turn waits), a question in the message, an offer that waits
--- for a go-ahead, work that cannot go on, a stopped loop or a reason the judge
+-- for a go-ahead, work that cannot go on, a failed handoff or an unsure reason,
 -- was unsure of, then a report. The kinds are the judge's (Contracts.JUDGE).
 local IMPORTANCE: { [string]: number } = {
 	undrawn = 1,
@@ -610,7 +591,9 @@ local IMPORTANCE: { [string]: number } = {
 	offers = 3,
 	blocked = 4,
 	failed = 4,
-	loop_stopped = 5,
+	not_taken = 5,
+	unanswered = 5,
+	awaits = 5,
 	unsure = 5,
 	done = 6,
 	finished = 6,
@@ -644,16 +627,10 @@ function radar.finished(agent: Agent): boolean
 	return agent.from == "working" or agent.alert
 end
 
--- Whether an agent needs the user: it waits for input, Tern no longer draws
--- it (`undrawn`: only a restart brings it back), or it finished a turn and was
--- not prompted again, and the user did not dismiss it. An agent that waits on
--- a partner that holds the turn (`waiting_on`, set by `radar.pairs`) does not:
--- the partner is the one in the queue. Looking at an agent does not take it
--- out of the queue, so the marker of the agent in front of the user stays on
--- the bar.
+-- Placement decides attention before the queue and roster count agents.
 function radar.needs_you(agent: Agent): boolean
+	if agent.placed_lane ~= nil then return agent.placed_lane == "needs" end
 	return agent.dismissed ~= true
-		and agent.waiting_on == nil
 		and (agent.state == "waiting_input" or agent.undrawn == true or radar.finished(agent))
 end
 
@@ -717,206 +694,31 @@ function radar.title_parts(title: string): (string?, string?, string)
 	return icon, nil, rest
 end
 
--- A live agent: listed, and neither exited nor parked.
-local function live(agent: Agent): boolean
-	return agent.state ~= "exited" and agent.state ~= "parked" and agent.parked ~= true
-end
-
-local function busy(agent: Agent): boolean
-	return agent.state == "working" or agent.state == "waiting_input"
-end
-
--- Whether `agent`'s handoff still reaches the agent it was meant for. It does
--- not when the partner's pane now runs another omp: its `launch.file` or
--- `launch.pid` differs from the one `radar.bind` saw when the handoff was
--- first seen, or its current spell came from "exited" after the handoff (a
--- new omp started in the same pane). A partner whose launch is unknown, or a
--- handoff `radar.bind` has not seen yet, counts as the same agent.
-local function reaches(agent: Agent, partner: Agent, since: Since?): boolean
-	local handoff = agent.handoff
-	if handoff == nil then
-		return false
+-- Adapt the window's raw agents once, then use the same pure placement as the
+-- host ledger. The window never writes links_v1.
+function radar.place(agents: { Agent }, now: number, ledger: any?)
+	local rows: { [number]: Contracts.Agent } = {}
+	for _, a in agents do
+		a.placed_lane, a.link_reason = nil, nil
+		local lane: Contracts.Lane = if radar.needs_you(a) then "needs" elseif a.state == "working" then "working" elseif a.state == "exited" or a.state == "parked" or a.parked then "fleet" else "idle"
+		rows[a.pane] = {
+			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
+			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
+			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn,
+			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
+		}
 	end
-	if partner.from == "exited" and partner.since >= handoff.at then
-		return false
-	end
-	local entry = if since ~= nil then since[tostring(agent.pane)] else nil
-	local bound = if entry ~= nil then entry.bound else nil
-	local launch = partner.launch
-	if bound == nil or bound.to ~= handoff.to or bound.at ~= handoff.at or launch == nil then
-		return true
-	end
-	if bound.file ~= nil and launch.file ~= nil and launch.file ~= bound.file then
-		return false
-	end
-	return bound.pid == nil or launch.pid == bound.pid
-end
-
--- Saves, for each listed agent that has a handoff, which omp its partner pane
--- ran when the handoff was first seen (`bound` on the agent's entry), so
--- `radar.pairs` can tell a partner that was replaced. A new handoff gets a new
--- record; a record made before the partner's launch was known takes it once
--- it is; an agent with no handoff has no record. Returns the new map and
--- whether it changed.
-function radar.bind(since: Since, agents: { Agent }): (Since, boolean)
-	local by_pane: { [number]: Agent } = {}
-	for _, agent in agents do
-		by_pane[agent.pane] = agent
-	end
-	local out = since
-	local changed = false
-	for _, agent in agents do
-		local key = tostring(agent.pane)
-		local entry = out[key]
-		if entry ~= nil then
-			local handoff = agent.handoff
-			local bound = entry.bound
-			local next_bound: Bound? = bound
-			if handoff == nil then
-				next_bound = nil
-			else
-				local launch = if by_pane[handoff.to] ~= nil then by_pane[handoff.to].launch else nil
-				if bound == nil or bound.to ~= handoff.to or bound.at ~= handoff.at then
-					next_bound = {
-						to = handoff.to,
-						at = handoff.at,
-						file = if launch ~= nil then launch.file else nil,
-						pid = if launch ~= nil then launch.pid else nil,
-					}
-				elseif bound.file == nil and bound.pid == nil and launch ~= nil then
-					next_bound = { to = bound.to, at = bound.at, file = launch.file, pid = launch.pid }
-				end
-			end
-			if next_bound ~= bound then
-				if out == since then
-					out = table.clone(since)
-				end
-				local marked = table.clone(entry)
-				marked.bound = next_bound :: Bound?
-				out[key] = marked
-				changed = true
-			end
-		end
-	end
-	return out, changed
-end
-
--- Sets `waiting_on` and `loop_stopped` on every agent from what the agents
--- handed to each other, so a poll can run it each time (it clears both first).
--- Only an idle agent that is not dismissed can wait. `since` (after
--- `radar.bind`) lets it drop a handoff whose partner pane now runs another omp.
---
--- 1. X handed work to a live pane P (not X itself) that still is the agent it
---    reached: X waits on P while P works or waits for input. When P is idle
---    too and not dismissed (a dismissed P does not hold the turn): with
---    crossed handoffs (P handed work back to X) X waits on P until the newer
---    handoff is `loop_stall_s` old, then X is `loop_stopped`; when P's idle
---    spell began before the handoff (it never took the work) the same,
---    counted from X's handoff; when P finished after the handoff and handed
---    nothing back, P holds the turn and is in the queue on its own, so X
---    waits on it.
--- 2. Otherwise a driver D handed work to X: the newest agent whose handoff
---    went to X, else the one other agent whose title tag is X's `prompt_from`
---    (case ignored). X waits on D while D is live and working or waiting for
---    input.
-function radar.pairs(agents: { Agent }, now: number, since: Since?)
-	local by_pane: { [number]: Agent } = {}
-	-- The newest handoff to each pane, and the agent that made it.
-	local drivers: { [number]: { agent: Agent, at: number } } = {}
-	for _, agent in agents do
-		agent.waiting_on = nil
-		agent.loop_stopped = nil
-		by_pane[agent.pane] = agent
-	end
-	for _, agent in agents do
-		local handoff = agent.handoff
-		if handoff ~= nil and handoff.to ~= agent.pane then
-			local target = by_pane[handoff.to]
-			local best = drivers[handoff.to]
-			if
-				(target == nil or reaches(agent, target, since))
-				and (best == nil or handoff.at > best.at or (handoff.at == best.at and agent.pane < best.agent.pane))
-			then
-				drivers[handoff.to] = { agent = agent, at = handoff.at }
-			end
-		end
-	end
-
-	-- The agents by lowercase title tag, built when the first agent needs it.
-	local tagged: { [string]: { Agent } } = {}
-	local indexed = false
-	local function by_tag(name: string, except: Agent): Agent?
-		if not indexed then
-			indexed = true
-			for _, agent in agents do
-				local _, tag = radar.title_parts(agent.name)
-				if tag ~= nil then
-					local key = string.lower(tag)
-					local group = tagged[key] or {}
-					table.insert(group, agent)
-					tagged[key] = group
-				end
-			end
-		end
-		local found: Agent? = nil
-		for _, agent in tagged[string.lower(name)] or {} do
-			if agent ~= except then
-				if found ~= nil then
-					return nil
-				end
-				found = agent
-			end
-		end
-		return found
-	end
-
-	-- X waits on P until a handoff at `at` is `loop_stall_s` old, then X is
-	-- `loop_stopped`.
-	local function stall(agent: Agent, partner: Agent, at: number)
-		if now - at < Contracts.TIME.loop_stall_s then
-			agent.waiting_on = partner.pane
-		else
-			agent.loop_stopped = true
-		end
-	end
-
-	for _, agent in agents do
-		if agent.state == "idle" and agent.dismissed ~= true then
-			local handoff = agent.handoff
-			local partner = if handoff ~= nil then by_pane[handoff.to] else nil
-			if
-				handoff ~= nil
-				and partner ~= nil
-				and partner ~= agent
-				and live(partner)
-				and (busy(partner) or (partner.state == "idle" and partner.dismissed ~= true))
-				and reaches(agent, partner, since)
-			then
-				if busy(partner) then
-					agent.waiting_on = partner.pane
-				else
-					local back = partner.handoff
-					if back ~= nil and back.to == agent.pane and reaches(partner, agent, since) then
-						stall(agent, partner, math.max(handoff.at, back.at))
-					elseif partner.since < handoff.at then
-						stall(agent, partner, handoff.at)
-					else
-						agent.waiting_on = partner.pane
-					end
-				end
-			else
-				local driver = drivers[agent.pane]
-				local named = agent.prompt_from
-				local from: Agent? = nil
-				if driver ~= nil then
-					from = driver.agent
-				elseif named ~= nil then
-					from = by_tag(named, agent)
-				end
-				if from ~= nil and live(from) and busy(from) then
-					agent.waiting_on = from.pane
-				end
-			end
+	Links.prepare(rows, ledger)
+	local edges = Links.reconcile(rows, Links.read(ledger), now)
+	local placed = Links.place_all(rows, now, edges)
+	for _, a in agents do
+		local p = placed[a.pane]
+		a.placed_lane, a.crew_edges = p.lane, edges
+		a.prompt_sender, a.user_prompt_at = rows[a.pane].prompt_sender, rows[a.pane].user_prompt_at
+		if p.kind then
+			local target = if p.target then rows[p.target] else nil
+			local name = if target then select(2, radar.title_parts(target.title)) or target.title else "Agent"
+			a.link_reason = { kind = p.kind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not taken the message" }
 		end
 	end
 end

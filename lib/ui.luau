@@ -214,22 +214,23 @@ U.GLYPH = {
 	done = "✓",
 	unsure = "?",
 	finished = "•",
-	loop_stopped = "⇄",
-	loop = "⇄",
+	awaits = "◷",
+	not_taken = "!",
+	unanswered = "?",
 } :: { [string]: string }
 
 -- Why an agent is where it is: a glyph and Model.reason_label. nil when the
--- agent has no reason and no loop.
+-- agent has no reason.
 function U.reason(agent: C.Agent): any?
 	local label = Model.reason_label(agent)
 	if label == nil then
 		return nil
 	end
-	local kind = if agent.reason then agent.reason.kind else "loop"
+	local kind = if agent.reason then agent.reason.kind else "finished"
 	local class = "ar-reason"
 	if kind == "failed" then
 		class ..= " is-failed"
-	elseif kind == "unsure" or kind == "finished" then
+	elseif kind == "unsure" or kind == "finished" or kind == "awaits" then
 		class ..= " is-unsure"
 	end
 	return U.el("span", { class = class }, {

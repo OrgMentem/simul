@@ -155,7 +155,7 @@ local function chosen(answers: { [string]: any }, name: string, sentences: { str
 	return if sentence ~= nil then head(sentence, C.LIMIT.need) else nil
 end
 
-local KINDS: { [string]: boolean } = { asks = true, offers = true, blocked = true, done = true }
+local KINDS: { [string]: boolean } = { asks = true, offers = true, blocked = true, done = true, awaits = true }
 
 -- The reason from the judge's output: `need` for asks and offers, `waits_for`
 -- for blocked; `unsure` under the kind threshold; no sentence under its
@@ -175,7 +175,7 @@ function Reasons.parse(out: JudgeOut, sentences: { string }): C.Reason?
 	local need: string? = nil
 	if kind == "asks" or kind == "offers" then
 		need = chosen(answers, "need", sentences)
-	elseif kind == "blocked" then
+	elseif kind == "blocked" or kind == "awaits" then
 		need = chosen(answers, "waits_for", sentences)
 	end
 	return { kind = kind :: C.ReasonKind, source = "judge", need = need, confidence = confidence }
@@ -207,6 +207,15 @@ function Reasons.rules(text: string, facts: Facts): C.Reason
 		local lower = string.lower(sentence)
 		if string.sub(sentence, -1) == "?" or holds(lower, ASK_PHRASES) or string.find(lower, "^which%f[%W]") then
 			return { kind = "asks", source = "rules", need = head(sentence, C.LIMIT.need) }
+		end
+	end
+	for _, sentence in sentences do
+		local lower = string.lower(sentence)
+		if (string.find(lower, "handed", 1, true) or string.find(lower, "sent", 1, true) or string.find(lower, "delegated", 1, true))
+			and (string.find(lower, "wait", 1, true) or string.find(lower, "await", 1, true))
+			and not holds(lower, { "not wait", "not await", "without wait", "without await", "don't wait", "won't wait" })
+			and (string.find(lower, "reply", 1, true) or string.find(lower, "answer", 1, true) or string.find(lower, "result", 1, true)) then
+			return { kind = "awaits", source = "rules", need = head(sentence, C.LIMIT.need) }
 		end
 	end
 	for index = #sentences, 1, -1 do

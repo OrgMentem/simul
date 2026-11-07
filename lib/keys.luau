@@ -64,6 +64,7 @@ local KEYS: { Key } = {
 	-- Agents view.
 	{ scope = "agents", keys = { "h", "l" }, label = "lane (also ← →)", when = "always" },
 	{ scope = "agents", keys = { "j", "k" }, label = "card (also ↑ ↓)", when = "always" },
+	{ scope = "agents", keys = { ";", "'" }, label = "crew member", act = "crew-step", when = "crew" },
 	{ scope = "agents", keys = { "⏎" }, label = "jump to the agent", act = "jump", when = "card" },
 	{ scope = "agents", keys = { "n" }, label = "new agent", act = "sheet-new", when = "always" },
 

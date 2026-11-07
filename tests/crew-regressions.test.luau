@@ -1,0 +1,102 @@
+-- Review regressions: each numbered case fails on d3f3b62.
+local C = require("../lib/contracts")
+local L = require("../lib/links")
+local M = require("../lib/merged")
+local Model = require("../lib/model")
+local Search = require("../lib/search")
+local failures = 0
+local function check(name, ok)
+	if ok then print("ok " .. name) else print("FAIL " .. name); failures += 1 end
+end
+local function agent(pane, title, started, state)
+	return { pane = pane, title = title, turn_started = started, state = state, since = started,
+		project = "release", cwd = "/release", lane = if state == "working" then "working" else "needs",
+		seen = false, dismissed = false, alert = false }
+end
+local function list(agents, window)
+	return { schema = C.SCHEMA, window = window or "main", gen = "test", rev = 1, at = 50, agents = agents,
+		facts = { counts = { needs = 0, working = #agents, idle = 0, fleet = 0 }, context_warm = 0, context_hot = 0,
+			outdated = 0, restartable = 0, parked = 0, exited = 0, projects = 1, others = {} } }
+end
+local function saved(edges, turns)
+	local rows = {}
+	for _, e in edges do
+		local key = tostring(e.from)
+		rows[key] = rows[key] or {}
+		table.insert(rows[key], e)
+	end
+	return { schema = 1, panes = rows, turns = turns }
+end
+
+-- 1. Receiver facts can arrive before the sender's transcript/feed update.
+do
+	local agents = { agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Notes", 21, "working") }
+	local turns = L.prepare(agents, nil)
+	local ledger = saved({}, turns)
+	agents[1].hands = { { to = 2, at = 20 } }
+	local resolved = L.prepare(agents, ledger)
+	local edges = L.reconcile(agents, L.read(ledger), 30)
+	check("1 delayed handoff resolves the same receiving turn", resolved["2"].from == 1 and #edges == 1 and #L.crews(agents, edges) == 1)
+	local nextLedger = saved(edges, resolved)
+	agents[2].turn_started = 40
+	local prompted = L.prepare(agents, nextLedger)
+	check("1 a later direct prompt still closes the old link", #L.reconcile(agents, edges, 41) == 0 and prompted["2"].cut == 40)
+end
+
+-- 2. Shared merges need retained links even when current hands are empty.
+do
+	local a, b = list({ agent(1, "LEAD: Release", 41, "working") }), list({ agent(3, "W2: Package", 21, "working") }, "2")
+	local ledger = saved({ { from = 1, to = 3, at = 20, awaits = true, from_turn = 10, to_turn = 21, root = 1 } }, {
+		["1"] = { started = 41, from = 2, cut = 10 }, ["3"] = { started = 21, from = 1 },
+	})
+	local snapshot = M.build(nil, "holder", { a, b }, 50, ledger)
+	local crews = snapshot.windows.main.list.crews or {}
+	check("2 shared merge retains fan-out across the root's reply turn", #crews == 1 and crews[1].root == 1)
+	local empty = saved({}, ledger.turns)
+	local nextSnapshot, changed = M.build(snapshot, "holder", { a, b }, 51, empty)
+	check("2 ledger-only changes rebuild the shared merge", changed and nextSnapshot.rev == snapshot.rev + 1 and #(nextSnapshot.windows.main.list.crews or {}) == 0)
+	local _, unchanged = M.build(nextSnapshot, "holder", { a, b }, 52, empty)
+	check("2 equal ledger and list inputs reuse the merge", not unchanged)
+end
+
+-- 3. A title-only hit on a hidden member must retain the visible crew card.
+do
+	local root, member = agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Zebra checksum", 21, "waiting_input")
+	root.crew, root.own_lane, root.lane = 1, "working", "needs"
+	member.crew, member.hidden_in_crew = 1, true
+	local source = list({ root, member })
+	source.crews = { { root = 1, members = { 1, 2 }, edges = {}, lane = "needs", needs = { 2 } } }
+	local ui = { search = { text = "zebra", cursor = 5 } }
+	local result = Search.derive(source, {}, ui, 50)
+	local cards = if result then Model.lane(result.list, "needs") else {}
+	check("3 member-only search keeps the crew root and all its members", result and #result.list.agents == 2 and #cards == 1 and cards[1].pane == 1)
+	check("3 project search still shows only matching project rows", result and #result.projects.release == 1 and result.projects.release[1].pane == 2)
+	ui.search.text = "no-match"
+	local missing = Search.derive(source, {}, ui, 50)
+	check("3 unmatched crews leave no stale crew metadata", missing and #missing.list.agents == 0 and #(missing.list.crews or {}) == 0)
+end
+
+-- 4. The host must match the named sender, not the newest competing handoff.
+do
+	local ledger
+	local api = { kv = { get = function() return ledger end, set = function(_, value) ledger = value end } }
+	local facts = {
+		[1] = { at = 30, turn_started = 10, handoffs = { { to = 3, at = 20 } } },
+		[2] = { at = 30, turn_started = 10, handoffs = { { to = 3, at = 22 } } },
+		[3] = { at = 30, turn_started = 23, prompt_from = "A" },
+	}
+	L.publish(api, facts, {}, { true, true, true }, 30, { "A: Notes", "B: Tests", "C: Review" })
+	check("4 host resolves the prefix before persisting sender provenance", ledger.turns["3"].from == 1)
+end
+
+-- 5. Queue rank beats absolute deadline: expired caches never beat expiring ones.
+do
+	local root, cold, warm = agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Cold", 21, "waiting_input"), agent(3, "W2: Expiring", 21, "waiting_input")
+	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300, seen = false }, 2
+	warm.cache, warm.queue = { tone = "expiring", deadline = 70, ttl = 300, seen = false }, 1
+	local source = list({ root, cold, warm })
+	L.project(source, { { from = 1, to = 2, at = 20, awaits = true }, { from = 1, to = 3, at = 20, awaits = true } })
+	check("5 crew needs use the existing agent queue order", source.crews[1].needs[1] == 3)
+	check("5 root inherits the expiring member's cache and queue position", root.cache == warm.cache and root.queue == 1)
+end
+assert(failures == 0, tostring(failures) .. " crew regression checks failed")

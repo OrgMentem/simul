@@ -52,6 +52,8 @@ type Message = { role: string, text: string }
 
 fixture.SCENARIOS = {
 	"baseline",
+	"crew-asks",
+	"crew-both",
 	"empty",
 	"calm",
 	"busy3",
@@ -772,8 +774,8 @@ type Spec = {
 	reason: C.Reason?,
 	dialog: C.Dialog?, -- the transcript's dialog; one with `ask` gets its first question
 	ask: { AskQuestion }?, -- the dialog open in its pane (waiting_input only)
-	handoff: { to: number, ago: number }?,
-	handoffs_ago: { number }?,
+	hands: { { to: number, ago: number } }?,
+	turn_age: number?,
 	prompt_from: string?,
 	prediction: string?, -- omp's guess at the next message (its composer's ghost text)
 	-- Tern lists it but no longer draws it: no model, no context meter, no
@@ -786,9 +788,7 @@ local function idle_agent(pane: number, title: string, project: string, age: num
 	return { pane = pane, state = "idle", title = title, project = project, age = age, text = text, model = "Sonnet 5.5", session = 1 }
 end
 
--- The baseline's 20 agents, by pane. Lanes: needs you 9001 and 9002; working
--- 9003, 9005 and 9004 (the idle VAULT, which waits on PILOT); idle 9006 to
--- 9017; fleet 9018 to 9020.
+-- Twenty agents, including a release crew with two independent needs.
 local function baseline(): { Spec }
 	local specs: { Spec } = {}
 
@@ -813,15 +813,14 @@ local function baseline(): { Spec }
 		},
 	})
 
-	-- The loop pair: PILOT drives VAULT with `tern run`; VAULT finished its turn
-	-- and waits on PILOT, so it leaves the queue.
+	-- LEAD fans out to three workers; a silent finish never hides behind it.
 	table.insert(specs, {
-		pane = 9003, state = "working", title = "\u{f0237} PILOT: Rotate the signing keys", project = "mailroom", age = 840,
-		model = "Opus 5.5", session = 4, version = OLD, context = 0.33,
-		progress = { phase = "rotate", phase_i = 1, phase_n = 2, done = 3, total = 7, current = "Check the vault key" },
-		tool = { name = "bash", target = "tern run 9004 '[PILOT session] check the vault key'" },
-		handoff = { to = 9004, ago = 90 },
-		handoffs_ago = { 3300, 2400, 1500, 600, 90 },
+		pane = 9003, state = "working", title = "LEAD: Ship the release", project = "release", age = 840,
+		model = "Opus 5.5", session = 4, version = OLD, context = 0.33, turn_age = 840,
+		text = "I handed the release checks to the workers and await their results.",
+		reason = { kind = "awaits", source = "rules" },
+		progress = { phase = "release", done = 1, total = 4, current = "Collect the release checks" },
+		hands = { { to = 9004, ago = 600 }, { to = 9006, ago = 600 }, { to = 9007, ago = 600 } },
 	})
 	table.insert(specs, {
 		pane = 9005, state = "working", title = "Redesign the roster", project = "radar-kit", age = 720,
@@ -830,19 +829,23 @@ local function baseline(): { Spec }
 		tool = { name = "edit", target = "lanes.css" },
 	})
 	table.insert(specs, {
-		pane = 9004, state = "idle", title = "\u{eafe} VAULT: Vault migration", project = "mailroom", age = 120,
-		model = "Sonnet 5.5", from = "working", alert = true, session = 4, result = "done", version = LATEST,
-		text = "Step 4 of the vault migration is done. I will wait for the next key check.",
-		context = 0.29, prompt_from = "PILOT",
+		pane = 9004, state = "working", title = "W1: Check the release notes", project = "release", age = 599,
+		model = "Sonnet 5.5", session = 4, version = LATEST, turn_age = 599,
+		text = "The release notes check passes. I am collecting the final changes.", prompt_from = "LEAD",
 	})
-
-	-- Idle lane, 12 agents.
-	local idle = idle_agent(9006, "Tidy the theme tokens", "radar-kit", 3600, "The tokens are tidy and the tests pass.")
-	idle.version = OLD
-	idle.context = 0.18
-	table.insert(specs, idle)
-	table.insert(specs, idle_agent(9007, "Plan the backup check", "mailroom", 2400, "The plan is in docs/backup.md; nothing is running."))
-	idle = idle_agent(9008, "ATLAS: Review the docs build, the link checker and the search index for every language we ship", "atlas-docs", 5400, "The docs build is clean in every language.")
+	table.insert(specs, {
+		pane = 9006, state = "idle", title = "W2: Check the package", project = "release", age = 120,
+		model = "Sonnet 5.5", from = "working", alert = true, result = "done", session = 4, version = LATEST,
+		turn_age = 599, prompt_from = "LEAD", text = "The package check finished.", cache = { age = 2880, ttl = 3600 },
+	})
+	table.insert(specs, {
+		pane = 9007, state = "waiting_input", title = "W3: Run the release tests", project = "release", age = 60,
+		model = "Sonnet 5.5", session = 4, version = LATEST, turn_age = 599, prompt_from = "LEAD",
+		cache = { age = 3360, ttl = 3600 }, text = "The shared runner has two intermittent failures.",
+		ask = { { name = "tests", question = "Two tests fail only on the shared runner. Rerun them or skip them for this release?", options = { "Rerun both tests", "Skip them for this release" }, recommended = 1 } },
+	})
+	-- Ten independent idle agents.
+	local idle = idle_agent(9008, "ATLAS: Review the docs build, the link checker and the search index for every language we ship", "atlas-docs", 5400, "The docs build is clean in every language.")
 	idle.context = 0.88
 	idle.version = LATEST
 	table.insert(specs, idle)
@@ -1025,9 +1028,7 @@ local function undrawn(): { Spec }
 	return specs
 end
 
--- Six needs-you agents with six reasons, the four cache tones, seen and unseen
--- ones. The loop-stopped agent's partner is idle and dismissed, so only one of
--- the pair is in the queue.
+-- Six independent needs with every cache tone and the handoff failure.
 local function busy6(): { Spec }
 	local specs: { Spec } = {
 		{
@@ -1081,15 +1082,14 @@ local function busy6(): { Spec }
 			model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done",
 			text = "I handed the key check to VAULT and wait for its answer.", context = 0.35, version = LATEST,
 			cache = { age = 5000, ttl = 3600 },
-			handoff = { to = 9207, ago = 900 },
-			handoffs_ago = { 1500, 900 },
+			hands = { { to = 9207, ago = 900 } },
+			turn_age = 1500, reason = { kind = "awaits", source = "rules" },
 		},
 		{
 			pane = 9207, state = "idle", title = "\u{eafe} VAULT: Vault migration", project = "mailroom", age = 1300,
 			model = "Sonnet 5.5", from = "working", dismissed = true, session = 4, result = "done",
 			text = "The vault key is checked. PILOT can go on.", context = 0.29, version = LATEST,
-			handoff = { to = 9206, ago = 1200 },
-			handoffs_ago = { 1200 },
+			hands = { { to = 9206, ago = 1200 } },
 		},
 	}
 	for _, spec in filler() do
@@ -1098,12 +1098,11 @@ local function busy6(): { Spec }
 	return specs
 end
 
--- All clear: the baseline without its two needs-you agents. VAULT still waits
--- on PILOT.
+-- All clear: only the baseline agents that have no open need.
 local function calm(): { Spec }
 	local specs: { Spec } = {}
 	for _, spec in baseline() do
-		if spec.pane ~= 9001 and spec.pane ~= 9002 then
+		if spec.pane ~= 9001 and spec.pane ~= 9002 and spec.pane ~= 9003 and spec.pane ~= 9004 and spec.pane ~= 9006 and spec.pane ~= 9007 then
 			table.insert(specs, spec)
 		end
 	end
@@ -1185,6 +1184,11 @@ local function specs_of(name: string): { Spec }
 	local built: { Spec }
 	if name == "empty" then
 		built = {}
+	elseif name == "crew-asks" then
+		built = baseline()
+		for _, spec in built do
+			if spec.pane == 9006 then spec.state, spec.age, spec.from, spec.alert, spec.result = "working", 599, nil, false, nil end
+		end
 	elseif name == "calm" then
 		built = calm()
 	elseif name == "busy3" or name == "background" then
@@ -1340,16 +1344,9 @@ local function agent_of(view: View, t0: number): radar.Agent
 		launch = built
 	end
 	local same = view.state == spec.state
-	local handoff: { to: number, at: number }? = nil
-	if same and spec.handoff ~= nil then
-		handoff = { to = spec.handoff.to, at = t0 - spec.handoff.ago }
-	end
-	local handoffs: { number }? = nil
-	if same and spec.handoffs_ago ~= nil then
-		handoffs = {}
-		for _, ago in spec.handoffs_ago do
-			table.insert(handoffs :: { number }, t0 - ago)
-		end
+	local hands: { C.Hand } = {}
+	for _, hand in if same then spec.hands or {} else {} do
+		table.insert(hands, { to = hand.to, at = t0 - hand.ago })
 	end
 	local alert = spec.alert == true and same and view.from == spec.from and not view.seen
 	-- Tern lists an agent it no longer draws with no model, no context meter and
@@ -1382,8 +1379,9 @@ local function agent_of(view: View, t0: number): radar.Agent
 		latest = if live and not spec.nolaunch then LATEST else nil,
 		parked = if view.state == "parked" then true else nil,
 		result = view.result,
-		handoff = handoff,
-		handoffs = handoffs,
+		hands = hands,
+		turn_started = if same then t0 - (spec.turn_age or spec.age) else view.since,
+		reason_kind = if same and spec.reason then spec.reason.kind else nil,
 		prompt_from = spec.prompt_from,
 		undrawn = if lost then true else nil,
 	}
@@ -1470,6 +1468,7 @@ function fixture.turns(now: number): C.Turns
 		local spec = view.spec
 		local same = view.state == spec.state
 		local facts: C.TurnFacts = { at = now }
+		facts.turn_started = if same then t0 - (spec.turn_age or spec.age) else view.since
 		if same then
 			facts.progress = if perf_scenario and view.state == "working" then nil else spec.progress
 			facts.tool = if perf_scenario and view.state == "working" then nil else spec.tool
@@ -1481,16 +1480,9 @@ function fixture.turns(now: number): C.Turns
 		end
 		if same then
 			facts.reason = spec.reason
-			if spec.handoff ~= nil then
-				facts.handoff = { to = spec.handoff.to, at = t0 - spec.handoff.ago }
-			end
-			if spec.handoffs_ago ~= nil then
-				local handoffs: { number } = {}
-				for _, ago in spec.handoffs_ago do
-					table.insert(handoffs, t0 - ago)
-				end
-				facts.handoffs = handoffs
-			end
+			local hands: { C.Hand } = {}
+			for _, hand in spec.hands or {} do table.insert(hands, { to = hand.to, at = t0 - hand.ago }) end
+			facts.handoffs = hands
 		end
 		facts.prompt_from = spec.prompt_from
 		if view.state == "waiting_input" then
@@ -1594,29 +1586,14 @@ local function stream_say(text: string): ScriptItem
 	return { k = "text", text = text }
 end
 
-local PILOT_PROMPT = "[PILOT session] Rotate the signing keys for the mail relay: the old key expires on Friday. Generate the new pair, put it in the vault, update the relay config and the DKIM record, and check that a test mail verifies before you retire the old key. Do not touch the production DNS without asking me first."
-local PILOT: { ScriptItem } = {
-	stream_think("Mapping the key setup", "The relay signs with a key read at start. I need to find where the key path comes from (config or env), how the vault stores it, and what reads the DKIM selector, before I generate anything."),
-	stream_call("read", "/work/mailroom/README.md", 1, "# mailroom\n\nThe relay reads its signing key from the vault at start (see src/vault.ts).\nRotate keys with `npm run keys:rotate`; never edit keys.json by hand."),
-	stream_call("grep", "keychain", 2, "src/vault.ts:14:  const item = await keychain.find(service)\nsrc/vault.ts:31:  // keychain lookups are by service only\nscripts/rotate.ts:8:import { keychain } from '../src/vault'"),
-	stream_call("read", "/work/mailroom/src/vault.ts", 1, "export async function signingKey(service: string) {\n  const item = await keychain.find(service)\n  if (!item) throw new Error('no key for ' + service)\n  return item.secret\n}"),
-	stream_say("The relay reads its key from the login keychain by service name only. Two keys share that service during a rotation, so the lookup could return the old one."),
-	stream_call("find", "**/*.keys.json", 1, "config/relay.keys.json\nconfig/staging.keys.json"),
-	stream_call("read", "/work/mailroom/config/relay.keys.json", 1, "{\n  \"service\": \"mailroom-dkim\",\n  \"selector\": \"m2025\",\n  \"account\": null\n}"),
-	stream_think("Choosing how to pick the key", "Matching by account as well as service makes the lookup exact. The config already has an account field, set to null. I can fill it with the new selector and keep the old entry until the test mail verifies."),
-	stream_say("I will match the account too: the config has an unused `account` field, so the new key can live beside the old one until the test mail verifies."),
-	stream_call("edit", "/work/mailroom/src/vault.ts", 2, "[src/vault.ts#3F2A]\nPUT 14.=14:\n+  const item = await keychain.find(service, account)", nil, "[src/vault.ts#3F2A]\nPUT 14.=14:\n+  const item = await keychain.find(service, account)"),
-	stream_call("edit", "/work/mailroom/config/relay.keys.json", 1, "[config/relay.keys.json#91C0]\nPUT 4.=4:\n+  \"account\": \"m2026\""),
-	stream_call("bash", "npm test -- vault", 38, "FAIL test/vault.test.ts\n  ● signingKey › finds the key by service\n    expected keychain.find to be called with ('mailroom-dkim')\n    received ('mailroom-dkim', 'm2026')\n\nTests: 1 failed, 11 passed, 12 total", true),
-	stream_think("Reading the failing test", "The test pins the old call shape. It should accept the account argument now; the behaviour it guards (a missing key throws) still holds."),
-	stream_call("edit", "/work/mailroom/test/vault.test.ts", 1, "[test/vault.test.ts#77D1]\nPUT 22.=22:\n+    expect(find).toHaveBeenCalledWith('mailroom-dkim', 'm2026')"),
-	stream_call("bash", "npm test -- vault", 35, "PASS test/vault.test.ts\n\nTests: 12 passed, 12 total"),
-	stream_say("The vault tests pass with the account match. Next I generate the new pair with the rotate script and store it under the new account."),
-	stream_call("bash", "npm run keys:rotate -- --selector m2026 --dry-run", 6, "would create keychain item mailroom-dkim / m2026\nwould write DKIM TXT for m2026._domainkey.mailroom.example\n(dry run: nothing changed)"),
-	stream_think("Checking the DNS step", "The rotate script would also write the DKIM TXT record. The user asked me not to touch production DNS without asking, so I run it with --no-dns and ask before publishing the record."),
-	stream_call("bash", "npm run keys:rotate -- --selector m2026 --no-dns", 9, "created keychain item mailroom-dkim / m2026\nskipped DNS (--no-dns)\npublic key: config/m2026.pub"),
-	stream_say("The new key is in the keychain as m2026. I skipped the DNS record: you asked me to check before touching production DNS. I will send a test mail through staging first."),
-	stream_call("bash", "cd ~/@dev/courier-kit && grep -n -E \"load_config|save_config\" gallery.py | head -8", 3, "41:    config = load_config(path)\n77:    save_config(path, config)"),
+local RELEASE_PROMPT = "Prepare the release. Give W1 the release notes, W2 the package check, and W3 the tests. Collect their replies before writing the final report."
+local RELEASE: { ScriptItem } = {
+	stream_think("Divide the release checks", "The notes, package, and tests can run independently. I will collect all three results before the report."),
+	stream_call("read", "/work/release/README.md", 1, "Release checks: notes, package integrity, and tests."),
+	stream_call("bash", "tern send 9004 text '[LEAD session] Check the release notes'; tern send 9006 text '[LEAD session] Check the package'; tern send 9007 text '[LEAD session] Run the release tests'", 1, "Sent to W1, W2, and W3."),
+	stream_say("I handed the checks to W1, W2, and W3 and await their results."),
+	stream_think("Collect the results", "W1 is collecting the release notes. W2 has a package result to collect. W3 needs a decision on two intermittent failures."),
+	stream_call("read", "/work/release/CHANGELOG.md", 2, "Release notes ready for the final checks."),
 }
 local REDESIGN_PROMPT = "Redesign the roster lanes: the lane headers should carry the control-room facts, and the cards should breathe on the phone."
 local REDESIGN: { ScriptItem } = {
@@ -1643,7 +1620,9 @@ end
 local PROTO_PROMPTS: { [number]: string } = {
 	[9001] = "The ledger has two readers now: the old CSV one and the new streaming one. Look at both, list the ways to move the exports over, and ask me before you change anything.",
 	[9002] = "Cut the 2.4 release: bump the version, check the changelog, build, tag. Ask before you push anything.",
-	[9004] = "[PILOT session] Check the vault key, then carry on with step 4 of the migration.",
+	[9004] = "[LEAD session] Check the release notes and reply with the result.",
+	[9006] = "[LEAD session] Check the package and reply with the result.",
+	[9007] = "[LEAD session] Run the release tests and reply with the result.",
 }
 
 function fixture.stream(pane: number): C.Stream?
@@ -1654,7 +1633,7 @@ function fixture.stream(pane: number): C.Stream?
 		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
 			prompt = PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")) }
 	end
-	local script = if pane == 9003 then PILOT elseif pane == 9005 then REDESIGN else {
+	local script = if pane == 9003 then RELEASE elseif pane == 9005 then REDESIGN else {
 		stream_say("I will read the project notes and check the current change."),
 		stream_call("read", project_dir(view.spec.project) .. "/README.md", 2, "Project notes and test commands."),
 		stream_think("Checking the change", "The current change needs a focused test before I continue."),
@@ -1664,7 +1643,7 @@ function fixture.stream(pane: number): C.Stream?
 	for _, item in script do duration += item.secs or 2 end
 	local at = epoch(os.time()) - duration
 	local stream: C.Stream = { items = {}, omitted = 0, whole = true, started = at,
-		prompt = if pane == 9003 then PILOT_PROMPT elseif pane == 9005 then REDESIGN_PROMPT else "Check the current change and run its tests." }
+		prompt = if pane == 9003 then RELEASE_PROMPT elseif pane == 9005 then REDESIGN_PROMPT else PROTO_PROMPTS[pane] or "Check the current change and run its tests." }
 	for i, item in script do
 		local copy: C.StreamItem = { k = item.k, text = item.text, title = item.title, name = item.name,
 			id = "fixture-" .. tostring(i), target = item.target, full = item.full, out = item.out, failed = item.failed }

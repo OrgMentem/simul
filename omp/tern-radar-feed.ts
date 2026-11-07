@@ -57,7 +57,6 @@ const LIMIT = {
 	step: 120,
 	need: 160,
 	blocked: 8,
-	handoffs: 60,
 	sub_rows: 16,
 	sub_keep_s: 600, // a finished subagent row stays this long
 	spawn_wait_s: 120, // a spawn with no child session by then is dropped
@@ -217,10 +216,9 @@ function fullOf(value: unknown): string | null {
 
 const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
 
-// Transcript.handoff: the pane of the last `tern run <pane>` / `tern send
-// <pane>` command in a shell line, split with the shell's quoting.
-function handoffOf(command: string): number | null {
-	let found: number | null = null;
+// Every `tern run|send <pane>` in this shell line, in execution order.
+function handsOf(command: string): number[] {
+	const found: number[] = [];
 	let words: string[] = [];
 	let word: string | null = null;
 	const endWord = () => {
@@ -243,7 +241,7 @@ function handoffOf(command: string): number | null {
 			pane !== undefined &&
 			/^[0-9]+$/.test(pane)
 		) {
-			found = Number(pane);
+			found.push(Number(pane));
 		}
 		words = [];
 	};
@@ -665,8 +663,7 @@ class Feed {
 	working = true;
 	promptFrom: string | null = null;
 	say: string | null = null;
-	handoff: { to: number; at: number } | null = null;
-	handoffs: number[] = [];
+	hands: Array<{ to: number; at: number }> = [];
 	dialog: Dialog | null = null;
 	askId: string | null = null;
 	tool: { name: string; target: string | null } | null = null;
@@ -742,8 +739,7 @@ class Feed {
 		this.working = true;
 		this.promptFrom = null;
 		this.say = null;
-		this.handoff = null;
-		this.handoffs = [];
+		this.hands = [];
 		this.dialog = null;
 		this.askId = null;
 		this.tool = null;
@@ -801,7 +797,7 @@ class Feed {
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = true;
-		this.handoff = null;
+		this.hands = [];
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
@@ -940,11 +936,7 @@ class Feed {
 				});
 				if (this.tools.length > LIMIT.tools) this.tools.shift();
 				if (part.name === "bash" && typeof args?.command === "string") {
-					const to = handoffOf(args.command);
-					if (to !== null) {
-						this.handoff = { to, at };
-						this.handoffs.push(at);
-					}
+					for (const to of handsOf(args.command)) this.hands.push({ to, at });
 				} else if (part.name === "task") {
 					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
 				} else if (part.name === "ask") {
@@ -1344,7 +1336,6 @@ class Feed {
 	// the heartbeat).
 	#body(sessionId: string, sessionFile: string | null): string {
 		const now = nowS();
-		this.handoffs = this.handoffs.filter(at => at > now - 3600).slice(-LIMIT.handoffs);
 		const waits = [...this.waits.values()];
 		const wait = waits.length > 0 ? waits[waits.length - 1] : null;
 		const lastTool = this.tools.length > 0 ? this.tools[this.tools.length - 1] : null;
@@ -1384,8 +1375,7 @@ class Feed {
 				items_omitted: this.itemsOmitted,
 				items_whole: this.itemsWhole,
 				say: this.working ? this.say : null,
-				handoff: this.handoff ? { to: this.handoff.to, at: round3(this.handoff.at) } : null,
-				handoffs: this.handoffs.map(at => round3(at)),
+				hands: this.hands.map(hand => ({ to: hand.to, at: round3(hand.at) })),
 				...(this.work !== null ? { work: this.work } : {}),
 				last: last
 					? {
@@ -1481,6 +1471,7 @@ class Feed {
 				doc.tools = [];
 				if (doc.dialog) doc.dialog = { question: clip(doc.dialog.question, LIMIT.tool), options: [] };
 			},
+			() => { delete doc.turn.hands; }, // unknown, never a truncated fan-out; transcript fallback supplies it
 		];
 		for (const step of steps) {
 			if (Buffer.byteLength(text) <= MAX_BYTES) break;
@@ -1499,7 +1490,7 @@ type FeedDoc = {
 	rev: number;
 	changed_at: number | null;
 	tools: Array<{ full: string | null }>;
-	turn: { last: { final_tail: string | null } | null; items: StreamItem[]; items_omitted: number };
+	turn: { last: { final_tail: string | null } | null; items: StreamItem[]; items_omitted: number; hands?: Array<{ to: number; at: number }> };
 	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
 	subagents: unknown[];

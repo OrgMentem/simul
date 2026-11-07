@@ -100,14 +100,16 @@ do
 		{ command = "t$ern run 52 z" },
 	}
 	for _, case in cases do
-		check("handoff(" .. string.format("%q", case.command) .. ")", Transcript.handoff(case.command) == case.want, tostring(Transcript.handoff(case.command)))
+		local found = Transcript.handoffs(case.command)
+		check("handoffs(" .. string.format("%q", case.command) .. ")", found[#found] == case.want, show(found))
 	end
+	check("handoffs: fan-out keeps both targets", table.concat(Transcript.handoffs("tern send 8 text first; tern send 9 text second"), ",") == "8,9")
 	-- A pasted blob is one long word: reading it takes linear time.
 	local blob = string.rep("a", 20000) .. "; tern run 55 x"
 	local began = os.clock()
-	local found = Transcript.handoff(blob)
+	local found = Transcript.handoffs(blob)
 	local took = os.clock() - began
-	check("handoff: a 20 KB word before the command, read in under 20 ms", found == 55 and took < 0.02, string.format("%s in %.1f ms", tostring(found), took * 1000))
+	check("handoffs: a 20 KB word stays linear", found[1] == 55 and took < 0.02, string.format("%.1f ms", took * 1000))
 	check("prefix: NAME", Transcript.prefix("[PLAN session] do it") == "PLAN")
 	check("prefix: leading spaces", Transcript.prefix("  [OPS session] x") == "OPS")
 	check("prefix: nothing after the bracket", Transcript.prefix("[PLAN session]") == "PLAN")
@@ -201,14 +203,14 @@ do
 	local prev: any = {
 		at = 1,
 		progress = { done = 3, total = 4, current = "stale" },
-		handoff = { to = 5, at = 2 },
+		handoffs = { { to = 5, at = 2 } },
 		prompt_from = "OLD",
 	}
 	local facts = Transcript.parse(1, entries, prev, 10)
 	check("oversized: a lost todo result makes progress unavailable, never the stale one", facts.progress ~= nil and facts.progress.unavailable == true and facts.progress.current == nil, show(facts.progress))
-	check("oversized: a lost prompt ends the turn's handoff and prefix", facts.handoff == nil and facts.prompt_from == nil)
+	check("oversized: a lost prompt clears handoffs and prefix", facts.handoffs == nil and facts.prompt_from == nil)
 	local only_reply = Transcript.parse(1, decode({ '{"gap":"line"}' }), prev, 10)
-	check("oversized: a lost reply changes nothing else", only_reply.progress ~= nil and only_reply.progress.current == "stale" and only_reply.handoff ~= nil)
+	check("oversized: a lost reply preserves other facts", only_reply.progress ~= nil and only_reply.progress.current == "stale" and only_reply.handoffs ~= nil)
 end
 
 -- parse: to-do progress and ordinary tools -------------------------------------
@@ -236,7 +238,7 @@ do
 	check("final_text: that message's text", Transcript.final_text(pane) == "The totals now round half up and the totals suite passes.")
 	check("stop: how it ended", Transcript.stop(pane) == "stop" and Transcript.finished(pane) == true)
 	check("facts carry the time of the fold", facts.at == at(10, 5, 0))
-	check("no handoff, dialog or prefix in an ordinary turn", facts.handoff == nil and facts.handoffs == nil and facts.dialog == nil and facts.prompt_from == nil)
+	check("no handoffs, dialog or prefix in an ordinary turn", facts.handoffs == nil and facts.dialog == nil and facts.prompt_from == nil)
 	check("no blocked reasons without a blocked task", #Transcript.blocked(pane) == 0)
 	check("another pane keeps nothing of this one", Transcript.tasks(12) == nil and Transcript.final_text(12) == nil and Transcript.finished(12) == false)
 
@@ -335,41 +337,30 @@ do
 	local lines = lines_of(handoffs)
 	local pane = 51
 	local f1 = Transcript.parse(pane, decode(lines, 1, 8), nil, at(12, 1, 0))
-	check(
-		"handoff: the last tern run or send of the turn (the last of two in one command)",
-		f1.handoff ~= nil and f1.handoff.to == 44 and f1.handoff.at == at(12, 0, 30),
-		show(f1.handoff)
-	)
-	check("handoffs: one time per tool call, newest last", f1.handoffs ~= nil and #f1.handoffs == 2 and f1.handoffs[1] == at(12, 0, 20) and f1.handoffs[2] == at(12, 0, 30), show(f1.handoffs))
+	check("handoffs: every target of both commands survives", f1.handoffs ~= nil and #f1.handoffs == 3 and f1.handoffs[3].to == 44 and f1.handoffs[3].at == at(12, 0, 30), show(f1.handoffs))
 	check("handoff: the turn ended, and it ended with a handoff", f1.turn == "h008" and Transcript.finished(pane) == true)
 	check("handoff: the tool is the last call", f1.tool ~= nil and f1.tool.name == "bash")
 
 	local f2 = Transcript.parse(pane, decode(lines, 9, 9), f1, at(12, 10, 0))
-	check("handoff: a new prompt resets the turn's handoff and sets the prefix", f2.handoff == nil and f2.prompt_from == "BUILD", show(f2))
-	check("handoffs: the hour's list keeps the earlier times", f2.handoffs ~= nil and #f2.handoffs == 2)
+	check("handoffs: a new prompt clears this turn's hands", f2.handoffs == nil and f2.prompt_from == "BUILD" and f2.turn_started == at(12, 10, 0), show(f2))
 	check("handoff: a prompt after the turn means it is not finished", Transcript.finished(pane) == false and f2.turn == "h008")
 
 	local f3 = Transcript.parse(pane, decode(lines, 10, 11), f2, at(12, 10, 15))
-	check("handoff: a command that only looks like one adds none", f3.handoff == nil and #(f3.handoffs or {}) == 2)
+	check("handoffs: quoted examples add nothing", f3.handoffs == nil)
 
 	local f4 = Transcript.parse(pane, decode(lines, 12, 14), f3, at(12, 11, 0))
-	check("handoff: a handoff through the CLI's full path in the next turn", f4.handoff ~= nil and f4.handoff.to == 45 and f4.handoff.at == at(12, 10, 20) and f4.turn == "h014", show(f4.handoff))
-	check(
-		"handoffs: three times in order",
-		f4.handoffs ~= nil and #f4.handoffs == 3 and f4.handoffs[1] == at(12, 0, 20) and f4.handoffs[2] == at(12, 0, 30) and f4.handoffs[3] == at(12, 10, 20),
-		show(f4.handoffs)
-	)
+	check("handoffs: a full CLI path adds the next turn's target", f4.handoffs ~= nil and #f4.handoffs == 1 and f4.handoffs[1].to == 45 and f4.handoffs[1].at == at(12, 10, 20) and f4.turn == "h014", show(f4.handoffs))
 
 	local f5 = Transcript.parse(pane, {}, f4, at(13, 10, 10))
-	check("handoffs: only the last hour, the others drop", f5.handoffs ~= nil and #f5.handoffs == 1 and f5.handoffs[1] == at(12, 10, 20), show(f5.handoffs))
+	check("handoffs: a turn's hands do not expire after an hour", f5.handoffs ~= nil and #f5.handoffs == 1 and f5.handoffs[1].at == at(12, 10, 20), show(f5.handoffs))
 	local f6 = Transcript.parse(pane, {}, f5, at(14, 0, 0))
-	check("handoffs: none in the last hour leaves the field out; the turn's handoff stays", f6.handoffs == nil and f6.handoff ~= nil and f6.handoff.to == 45)
+	check("handoffs: the turn keeps its hands until a new prompt", f6.handoffs ~= nil and f6.handoffs[1].to == 45)
 
 	-- Reading the same entries again does not count them twice.
 	local again = Transcript.parse(pane, decode(lines, 12, 14), f4, at(12, 11, 30))
-	check("handoffs: the same entries read twice count once", again.handoffs ~= nil and #again.handoffs == 3, show(again.handoffs))
+	check("handoffs: rereading entries does not duplicate edges", again.handoffs ~= nil and #again.handoffs == 1, show(again.handoffs))
 
-	-- At most 60, newest last.
+	-- Every handoff remains, not only an hourly sample.
 	local many: { any } = {}
 	for i = 1, 70 do
 		table.insert(many, {
@@ -384,12 +375,8 @@ do
 		})
 	end
 	local capped = Transcript.parse(52, many, nil, at(15, 5, 0))
-	check(
-		"handoffs: at most 60, the oldest dropped, newest last",
-		capped.handoffs ~= nil and #capped.handoffs == 60 and capped.handoffs[1] == at(15, 0, 11) and capped.handoffs[60] == at(15, 0, 70),
-		show(capped.handoffs and { #capped.handoffs, capped.handoffs[1], capped.handoffs[60] })
-	)
-	check("handoff: a message time in milliseconds is read when the entry has no ISO time", capped.handoff ~= nil and capped.handoff.at == at(15, 0, 70) and capped.handoff.to == 8)
+	check("handoffs: more than sixty targets stay in turn order", capped.handoffs ~= nil and #capped.handoffs == 70 and capped.handoffs[1].at == at(15, 0, 1) and capped.handoffs[70].at == at(15, 0, 70))
+	check("handoffs: millisecond message timestamps convert to seconds", capped.handoffs ~= nil and capped.handoffs[70].to == 8)
 end
 
 -- parse: prompt_from -------------------------------------------------------------
@@ -752,15 +739,15 @@ do
 	}, before, at(12, 10, 31))
 	check(
 		"gap: setup, the facts before the gap are all set",
-		before.turn == "h008" and before.turn_at ~= nil and before.prompt_from == "BUILD" and before.dialog ~= nil and Transcript.tools(pane) ~= nil and before.handoffs ~= nil,
+		before.turn == "h008" and before.turn_at ~= nil and before.prompt_from == "BUILD" and before.dialog ~= nil and Transcript.tools(pane) ~= nil and before.handoffs == nil,
 		show(before)
 	)
 	local gapped = Transcript.parse(pane, { { gap = "read" } }, before, at(12, 11, 0))
-	check("gap: the turn, its time, the handoff, prefix and question are dropped", gapped.turn == nil and gapped.turn_at == nil and gapped.handoff == nil and gapped.prompt_from == nil and gapped.dialog == nil, show(gapped))
+	check("gap: turn, time, hands, prefix and question clear", gapped.turn == nil and gapped.turn_at == nil and gapped.handoffs == nil and gapped.prompt_from == nil and gapped.dialog == nil, show(gapped))
 	check("gap: the tool calls and the final text are dropped, the turn is not finished", Transcript.tools(pane) == nil and Transcript.final_text(pane) == nil and Transcript.stop(pane) == nil and Transcript.finished(pane) == false)
 	check("gap: a stale reason does not carry over", gapped.reason == nil)
 	check("gap: progress becomes unavailable", gapped.progress ~= nil and gapped.progress.unavailable == true)
-	check("gap: the handoff times of the hour stay", gapped.handoffs ~= nil and #gapped.handoffs == 2)
+	check("gap: the prompt start clears", gapped.turn_started == nil)
 
 	-- Entries after the gap rebuild them.
 	local rebuilt = Transcript.parse(pane, decode({
@@ -770,7 +757,7 @@ do
 	}), before, at(12, 13, 0))
 	check(
 		"gap: entries after the gap rebuild the turn, the handoff and the tools",
-		rebuilt.turn == "g3" and rebuilt.turn_at == at(12, 12, 10) and rebuilt.handoff ~= nil and rebuilt.handoff.to == 55 and rebuilt.dialog == nil and #(Transcript.tools(pane) or {}) == 1 and Transcript.finished(pane) == true,
+		rebuilt.turn == "g3" and rebuilt.turn_at == at(12, 12, 10) and rebuilt.handoffs ~= nil and rebuilt.handoffs[1].to == 55 and rebuilt.dialog == nil and #(Transcript.tools(pane) or {}) == 1 and Transcript.finished(pane) == true,
 		show(rebuilt)
 	)
 	check("gap: a prefix from before the gap is not rebuilt", rebuilt.prompt_from == nil)
@@ -826,7 +813,7 @@ do
 	local value: any = {
 		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
 		turn = {
-			started_at = 90, working = false,
+			started_at = 90, working = false, hands = {},
 			last = { id = "feed-end", at = 99, stop = "stop", final_chars = 4, final_tail = "Done" },
 		},
 		todo = {
@@ -846,6 +833,11 @@ do
 	local subs = Transcript.subagents(pane) or {}
 	check("feed: tools and nested completed subagents seed the memo", tools[1].failed == true and tools[1].full == "a.ts" and subs[1].kind == "nested" and subs[1].state == "done")
 	check("feed: complete payload needs no detail read", not Transcript.feed_needs_detail(value))
+	local oldTurn = table.clone(value.turn)
+	oldTurn.hands = nil
+	local oldWriter = table.clone(value)
+	oldWriter.turn = oldTurn
+	check("feed: absent hands requests transcript fallback", Transcript.feed_needs_detail(oldWriter))
 	check("feed: freshness uses writer time and expires at 90 seconds", Transcript.feed(pane, 189) == value and Transcript.feed(pane, 190) == nil)
 
 	local running = table.clone(value)

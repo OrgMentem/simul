@@ -65,7 +65,7 @@ const document = (raw: string) => {
 		work = { kinds, calls: tally.calls as number, failed: tally.failed as number, thoughts: tally.thoughts as number };
 	}
 	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
-		turn: { working: turn.working as boolean, work, prompt: turn.prompt, items: (turn.items as unknown[]).map(record),
+		turn: { working: turn.working as boolean, work, prompt: turn.prompt, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
 const flush = () => {
@@ -91,6 +91,18 @@ try {
 	emit("session_start");
 	assert.equal(flush().turn.work, undefined);
 	console.log("ok   writer: no whole tally before a prompt");
+	message("user", "Fan out to two agents");
+	message("assistant", [{ type: "toolCall", id: "fan-out", name: "bash",
+		arguments: { command: "tern send 9 text first; tern send 11 text second" } }], { stopReason: "toolUse" });
+	const fanout = flush().turn;
+	assert.deepEqual(fanout.hands.map(hand => hand.to), [9, 11]);
+	assert.equal(typeof fanout.started, "number");
+	assert.ok(fanout.hands.every(hand => typeof hand.at === "number" && hand.at >= Number(fanout.started)));
+	message("assistant", [{ type: "text", text: "I handed both tasks off and await their results." }], { stopReason: "stop" });
+	assert.deepEqual(flush().turn.hands.map(hand => hand.to), [9, 11]);
+	message("user", "New independent work");
+	assert.deepEqual(flush().turn.hands, []);
+	console.log("ok   writer: fan-out keeps every target, finished turns retain hands, prompts reset them");
 
 	message("user", "Count this turn");
 	message("assistant", [

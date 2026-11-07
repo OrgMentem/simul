@@ -265,10 +265,9 @@ local SHELL_KEYWORDS: { [string]: boolean } = {
 -- after `&&`, `||` and `$(`), and its first word (after `VAR=value` words and
 -- `if`, `then`, `time` and the like) must be `tern` or a path ending in
 -- `/tern`. A `tern run 9` inside a quoted argument or after `echo` is text. The
--- pane is the word after `run` or `send`; it may be quoted. With several
--- handoffs in one line, the last wins.
-function Transcript.handoff(command: string): number?
-	local found: number? = nil
+-- Every target in a shell line, in execution order.
+function Transcript.handoffs(command: string): { number }
+	local found: { number } = {}
 	local words: { string } = {}
 	-- The word being read, as pieces joined once it ends: joining a string per
 	-- character took quadratic time (80 ms for one 20 KB word).
@@ -296,7 +295,7 @@ function Transcript.handoff(command: string): number?
 		end
 		local name, verb, pane = words[i], words[i + 1], words[i + 2]
 		if name ~= nil and (name == "tern" or string.sub(name, -5) == "/tern") and (verb == "run" or verb == "send") and pane ~= nil and string.match(pane, "^%d+$") then
-			found = tonumber(pane)
+			table.insert(found, tonumber(pane) :: number)
 		end
 		words = {}
 	end
@@ -681,6 +680,7 @@ end
 -- Size guards have no explicit marker for tools: a missing full argument or
 -- an empty trail with a last tool is conservatively unknown.
 function Transcript.feed_needs_detail(value: any): boolean
+	if value.turn.hands == nil then return true end
 	if value.turn.working and value.turn.items == nil then return true end
 	local last = value.turn.last
 	if last ~= nil and (last.final_chars > 6000 or (last.final_chars > 0 and last.final_tail == nil)) then
@@ -973,31 +973,6 @@ end
 
 -- Fold ------------------------------------------------------------------------
 
--- The handoff times of the last hour: `old` and `added` merged, each time once,
--- oldest first, at most 60.
-local HOUR = 3600
-local MAX_HANDOFFS = 60
-
-local function recent(old: { number }?, added: { number }, now: number): { number }?
-	local seen: { [number]: boolean } = {}
-	local out: { number } = {}
-	for _, list in { old or {}, added } do
-		for _, at in list do
-			if at > now - HOUR and not seen[at] then
-				seen[at] = true
-				table.insert(out, at)
-			end
-		end
-	end
-	if #out == 0 then
-		return nil
-	end
-	table.sort(out)
-	while #out > MAX_HANDOFFS do
-		table.remove(out, 1)
-	end
-	return out
-end
 
 -- Folds decoded entries of `pane`'s transcript (oldest first; the host decodes
 -- each line the reader gave with `pcall(tern.json.decode, line)` and drops the
@@ -1014,7 +989,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.turn_at = prev.turn_at
 		facts.progress = prev.progress
 		facts.tool = prev.tool
-		facts.handoff = prev.handoff
+		facts.handoffs = if prev.handoffs then table.clone(prev.handoffs) else nil
+		facts.turn_started = prev.turn_started
 		facts.prompt_from = prev.prompt_from
 		facts.dialog = prev.dialog
 		facts.text = prev.text
@@ -1022,12 +998,15 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	end
 	memo.feed = nil
 	memo.jobs = nil
-	local added: { number } = {}
+	local hand_seen: { [string]: boolean } = {}
+	for _, hand in facts.handoffs or {} do hand_seen[hand.to .. ":" .. hand.at] = true end
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
 	local function prompted(text: string?, at: number?)
 		memo.started = at
-		facts.handoff = nil
+		facts.handoffs = nil
+		table.clear(hand_seen)
+		facts.turn_started = at
 		facts.dialog = nil
 		memo.ask = nil
 		memo.working = true
@@ -1054,7 +1033,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.turn = nil
 				facts.turn_at = nil
 				facts.text = nil
-				facts.handoff = nil
+				facts.handoffs = nil
+				table.clear(hand_seen)
+				facts.turn_started = nil
 				facts.prompt_from = nil
 				facts.dialog = nil
 				memo.ask = nil
@@ -1141,10 +1122,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							table.remove(memo.tools, 1)
 						end
 						if name == "bash" and type(part.arguments) == "table" and type(part.arguments.command) == "string" then
-							local to = Transcript.handoff(part.arguments.command)
-							if to ~= nil then
-								facts.handoff = { to = to, at = at }
-								table.insert(added, at)
+							for _, to in Transcript.handoffs(part.arguments.command) do
+								local key = to .. ":" .. at
+								if not hand_seen[key] then
+									hand_seen[key] = true
+									facts.handoffs = facts.handoffs or {}
+									table.insert(facts.handoffs, { to = to, at = at })
+								end
 							end
 						elseif name == "task" then
 							subagents_of(memo.subs, part.arguments)
@@ -1230,7 +1214,6 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 	end
 
-	facts.handoffs = recent(if prev ~= nil then prev.handoffs else nil, added, now)
 	if prev ~= nil and facts.turn == prev.turn then
 		facts.reason = prev.reason
 	end

@@ -12,6 +12,7 @@
 local C = require("./contracts")
 local cache = require("../cache")
 local radar = require("../radar")
+local Links = require("./links")
 
 local WModel = {}
 
@@ -19,7 +20,7 @@ export type Input = {
 	window: string, -- Contracts.window_name(cx:window_key())
 	gen: string, -- the window half's OWNER token
 	now: number,
-	-- This window's agents after `radar.pairs`, in roster order. Each carries
+	-- This window's agents after `radar.place`, in roster order. Each carries
 	-- its cache facts, launch, latest and parked flag.
 	agents: { radar.Agent },
 	queue: { radar.Agent }, -- radar.attention(agents, now)
@@ -39,7 +40,6 @@ export type Input = {
 }
 
 local LIMIT = C.LIMIT
-local HOUR = 3600
 -- A judged reason and a turn's text belong to the idle spell the turn began:
 -- the turn was written at most this many seconds before the spell began.
 local TURN_SLACK = 60
@@ -164,9 +164,10 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 end
 
 local function lane_of(agent: radar.Agent): C.Lane
+	if agent.placed_lane ~= nil then return agent.placed_lane end
 	if radar.needs_you(agent) then
 		return "needs"
-	elseif agent.state == "working" or agent.waiting_on ~= nil then
+	elseif agent.state == "working" then
 		return "working"
 	elseif agent.parked == true or agent.state == "parked" or agent.state == "exited" then
 		return "fleet"
@@ -214,8 +215,8 @@ local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?,
 	local open = open_todos(facts)
 	if agent.result == "failed" then
 		return { kind = "failed", source = "signal", open_todos = open }
-	elseif agent.loop_stopped then
-		return { kind = "loop_stopped", source = "signal", open_todos = open }
+	elseif agent.link_reason then
+		return agent.link_reason
 	end
 	if facts ~= nil then
 		local judged = facts.reason
@@ -234,7 +235,7 @@ end
 
 -- Marks each agent that needs the user with the reason kind its card shows
 -- (`agent.reason_kind`), so `radar.attention` can order the agents whose cache
--- does not decide. Runs on every poll, after `radar.pairs`.
+-- does not decide. Runs on every poll, after `radar.place`.
 function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?, dialogs: { [number]: C.Dialog }?)
 	local panes = if turns ~= nil then turns.panes else nil
 	for _, agent in agents do
@@ -264,53 +265,6 @@ local function cache_of(agent: radar.Agent, now: number, seen: boolean): C.Cache
 	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, seen = seen }
 end
 
--- How often an agent handed work to another pane in the last hour.
-local function handoffs_hour(agent: radar.Agent, now: number): number
-	local count = 0
-	local times = agent.handoffs
-	if times ~= nil then
-		for _, at in times do
-			if now - at <= HOUR then
-				count += 1
-			end
-		end
-	end
-	return count
-end
-
--- The loop an agent is in: the partner it waits on, the partner whose handoff
--- stopped, or the newest waiter of an agent that holds the turn.
-local function loop_of(
-	agent: radar.Agent,
-	by_pane: { [number]: radar.Agent },
-	memos: { [number]: Derived },
-	waiter: { [number]: radar.Agent },
-	now: number
-): C.Loop?
-	local partner: number? = nil
-	local holds = false
-	if agent.waiting_on ~= nil then
-		partner = agent.waiting_on
-	elseif agent.loop_stopped == true and agent.handoff ~= nil then
-		partner = agent.handoff.to
-	elseif waiter[agent.pane] ~= nil then
-		partner = waiter[agent.pane].pane
-		holds = true
-	end
-	if partner == nil then
-		return nil
-	end
-	local other = by_pane[partner]
-	if other == nil then
-		return nil
-	end
-	return {
-		partner = partner,
-		partner_title = memos[partner].title,
-		holds = holds,
-		handoffs_hour = handoffs_hour(agent, now) + handoffs_hour(other, now),
-	}
-end
 
 -- The background rows a list carries: titles and projects cut as an agent's
 -- are, at most LIMIT.background of them.
@@ -345,11 +299,8 @@ function WModel.build(input: Input): C.List
 		queue_index[agent.pane] = i
 	end
 
-	local by_pane: { [number]: radar.Agent } = {}
 	local memos: { [number]: Derived } = {}
-	local waiter: { [number]: radar.Agent } = {}
 	for _, agent in input.agents do
-		by_pane[agent.pane] = agent
 		local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
 		local d = memo[agent.pane]
 		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message or d.since ~= agent.since or d.facts ~= facts then
@@ -358,13 +309,6 @@ function WModel.build(input: Input): C.List
 		end
 		d.stamp = builds
 		memos[agent.pane] = d
-		local target = agent.waiting_on
-		if target ~= nil then
-			local best = waiter[target]
-			if best == nil or agent.since > best.since or (agent.since == best.since and agent.pane < best.pane) then
-				waiter[target] = agent
-			end
-		end
 	end
 	for pane, d in memo do
 		if d.stamp ~= builds then
@@ -408,6 +352,11 @@ function WModel.build(input: Input): C.List
 			cache = cache_of(agent, now, seen),
 			progress = d.progress,
 			tool = d.tool,
+			turn_started = agent.turn_started,
+			hands = agent.hands,
+			prompt_from = agent.prompt_from,
+			prompt_sender = agent.prompt_sender,
+			user_prompt_at = agent.user_prompt_at,
 			queue = queue_index[agent.pane],
 			seen = seen,
 			dismissed = agent.dismissed == true,
@@ -416,6 +365,7 @@ function WModel.build(input: Input): C.List
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 		}
+		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
 		if lane == "needs" then
@@ -445,7 +395,6 @@ function WModel.build(input: Input): C.List
 				restartable += 1
 			end
 		end
-		row.loop = loop_of(agent, by_pane, memos, waiter, now)
 		if agent.parked == true or agent.state == "parked" then
 			parked += 1
 		end
@@ -485,7 +434,7 @@ function WModel.build(input: Input): C.List
 		end
 	end
 
-	return {
+	local list: C.List = {
 		schema = C.SCHEMA,
 		window = input.window,
 		gen = input.gen,
@@ -509,6 +458,8 @@ function WModel.build(input: Input): C.List
 		places = places,
 		background = background_rows(input.background),
 	}
+	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {})
+	return list
 end
 
 local function field(value: any): string
@@ -585,12 +536,12 @@ function WModel.key(list: C.List): string
 		end
 		local tool = agent.tool
 		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
-		local loop = agent.loop
-		if loop ~= nil then
-			table.insert(parts, table.concat({ field(loop.partner), field(loop.holds), field(loop.handoffs_hour) }, "\1"))
-		else
-			table.insert(parts, "")
-		end
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
+		local own = agent.own_reason
+		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")
+		local own_cache = agent.own_cache
+		table.insert(parts, if own_cache then own_cache.tone .. "\1" .. field(own_cache.deadline) else "")
+		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
 			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated) }, "\1"))
@@ -624,6 +575,9 @@ function WModel.key(list: C.List): string
 		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working) }, "\1"))
 	end
 	table.insert(lines, table.concat(background, "\t"))
+	for _, crew in list.crews or {} do
+		table.insert(lines, crew.root .. ":" .. table.concat(crew.members, ",") .. ":" .. table.concat(crew.needs, ","))
+	end
 	return table.concat(lines, "\n")
 end
 
@@ -638,7 +592,7 @@ end
 -- Places and background rows stay this window's: a place's session is a
 -- session of this window. The notes of the merged windows go, since their
 -- agents are in the list.
-function WModel.merge(own: C.List, remotes: { C.List }, now: number): C.List
+function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any?): C.List
 	if #remotes == 0 then
 		return own
 	end
@@ -684,6 +638,24 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number): C.List
 			facts.oldest_idle_s = other.oldest_idle_s
 		end
 	end
+	local by_pane: { [number]: C.Agent } = {}
+	for _, a in agents do
+		if a.own_lane then a.lane, a.cache, a.reason = a.own_lane, a.own_cache, a.own_reason end
+		a.own_lane, a.own_cache, a.own_reason, a.crew, a.hidden_in_crew = nil, nil, nil, nil, nil
+		by_pane[a.pane] = a
+	end
+	Links.prepare(by_pane, ledger)
+	local edges = Links.reconcile(by_pane, Links.read(ledger), now)
+	local placed = Links.place_all(by_pane, now, edges)
+	for _, a in agents do
+		a.lane = placed[a.pane].lane
+		if placed[a.pane].kind then
+			local p = placed[a.pane]
+			local target = if p.target then by_pane[p.target] else nil
+			local name = if target then select(2, radar.title_parts(target.title)) or target.title else "Agent"
+			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not taken the message" }
+		end
+	end
 	facts.projects += added_projects
 	table.sort(agents, function(a: C.Agent, b: C.Agent): boolean
 		return radar.state_before(a, b)
@@ -701,7 +673,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number): C.List
 		else
 			counts.idle += 1
 		end
-		if agent.queue ~= nil then
+		if agent.lane == "needs" then
 			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
 			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
 			local kind = if agent.reason ~= nil then agent.reason.kind else nil
@@ -738,7 +710,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number): C.List
 		end
 	end
 	facts.others = others
-	return {
+	local list: C.List = {
 		schema = own.schema,
 		window = own.window,
 		gen = own.gen,
@@ -749,6 +721,8 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number): C.List
 		places = own.places,
 		background = own.background,
 	}
+	Links.project(list, edges)
+	return list
 end
 
 -- This window's summary for other windows' notes.

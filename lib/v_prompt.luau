@@ -16,10 +16,15 @@ local Model = require("./model")
 
 local Prompt = {}
 
--- Which scroller of each pane holds the prompt in the last render.
+-- Which scroller of each pane got the prompt in the render under way: a
+-- roster calls Prompt.begin before its render and Prompt.reveal right after
+-- it, in the same call, so two rosters never see each other's anchors. What
+-- was revealed lives on each roster (`roster.prompt_shown`).
 local where: { [number]: string } = {}
--- The card, turn and view the anchor was last revealed for.
-local revealed: string? = nil
+
+function Prompt.begin()
+	where = {}
+end
 
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
 function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
@@ -47,28 +52,20 @@ end
 
 -- After the roster's render: the dot path to reveal ("start") when a card
 -- opened, its turn or lane changed, the view changed or the window resized
--- (Prompt.reset); nil otherwise. `path_of` gives the card's path.
-function Prompt.reveal(ctx: C.ViewCtx, agent: C.Agent?, path_of: (C.Agent) -> string): string?
-	if agent == nil then
-		revealed = nil
-		return nil
-	end
+-- (the roster clears `shown`), and the key to keep as `shown`. Only an
+-- anchor this render drew counts; a card without one (no prompt, held
+-- closed by a lane move) keeps nothing, so it reveals once it draws one.
+function Prompt.reveal(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?)
 	local detail = ctx.detail
-	local box = where[agent.pane]
-	if box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil or detail.stream.prompt == nil then
-		return nil
+	local box = if agent ~= nil then where[agent.pane] else nil
+	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
+		return nil, nil
 	end
 	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), ctx.ui.view }, ":")
-	if key == revealed then
-		return nil
+	if key == shown then
+		return nil, shown
 	end
-	revealed = key
-	return path_of(agent) .. "." .. box .. ".inner.p-after"
-end
-
--- A new window size lays the card out again: reveal the anchor again.
-function Prompt.reset()
-	revealed = nil
+	return path_of(agent) .. "." .. box .. ".inner.p-after", key
 end
 
 return Prompt

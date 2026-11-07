@@ -128,6 +128,8 @@ type Roster = {
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_tail: { pane: number, started: number?, count: number }?,
+	-- The open card, turn and view whose prompt anchor was last revealed (lib/v_prompt.luau).
+	prompt_shown: string?,
 	stream_second: number?,
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
@@ -4199,12 +4201,14 @@ tern.block.define("roster", {
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)
 		Carousel.decorate(roster.carousel, ctx, now)
-		local main = render_main(roster, ctx)
 		-- A card that opened shows its response first, its prompt one
-		-- scroll up (lib/v_prompt.luau).
-		local prompt_at = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), function(a: C.Agent): string
+		-- scroll up (lib/v_prompt.luau): this render's anchors only.
+		require("./lib/v_prompt").begin()
+		local main = render_main(roster, ctx)
+		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), roster.prompt_shown, function(a: C.Agent): string
 			return card_path(roster, a)
 		end)
+		roster.prompt_shown = shown
 		if prompt_at ~= nil then
 			queue_frame(roster, { prompt_at }, nil, "start")
 		end
@@ -4224,7 +4228,7 @@ tern.block.define("roster", {
 	-- window behind others), so leaving the field places the card too.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
-		require("./lib/v_prompt").reset()
+		roster.prompt_shown = nil
 		local ui = roster.ui
 		ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		ui.settings_cols, ui.settings_rows = cols, rows

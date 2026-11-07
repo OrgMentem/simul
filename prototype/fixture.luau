@@ -1637,9 +1637,23 @@ local function working_view(pane: number): View?
 	return nil
 end
 
+-- A finished or asking agent keeps its last turn's
+-- prompt, as Transcript.stream does for a real one (no items: those cards
+-- show their message).
+local PROTO_PROMPTS: { [number]: string } = {
+	[9001] = "The ledger has two readers now: the old CSV one and the new streaming one. Look at both, list the ways to move the exports over, and ask me before you change anything.",
+	[9002] = "Cut the 2.4 release: bump the version, check the changelog, build, tag. Ask before you push anything.",
+	[9004] = "[PILOT session] Check the vault key, then carry on with step 4 of the migration.",
+}
+
 function fixture.stream(pane: number): C.Stream?
 	local view = working_view(pane)
-	if view == nil then return nil end
+	if view == nil then
+		local spec = spec_of(pane)
+		if not enabled or spec == nil or spec.state == "parked" or spec.state == "exited" then return nil end
+		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
+			prompt = PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")) }
+	end
 	local script = if pane == 9003 then PILOT elseif pane == 9005 then REDESIGN else {
 		stream_say("I will read the project notes and check the current change."),
 		stream_call("read", project_dir(view.spec.project) .. "/README.md", 2, "Project notes and test commands."),

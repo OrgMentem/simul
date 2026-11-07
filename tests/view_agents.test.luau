@@ -879,7 +879,7 @@ do
 	table.insert(together.detail.stream.items, { k = "call", name = "bash", target = "true", started = NOW - 2, ended = NOW - 1 })
 	local together_body = Fake.by_key(open_card_of(together), "body")
 	check("stream: a call still runs after a later call ended", Fake.by_key(Fake.by_key(together_body, "i8"), "r") ~= nil and Fake.has_class(Fake.by_key(Fake.by_key(together_body, "i8"), "r"), "is-live") and string.sub(Fake.text(Fake.by_key(together_body, "g8")), 1, 7) == "working")
-	check("stream: conditional foot segments", Fake.by_key(open_card, "s-prompt") ~= nil and Fake.text(Fake.by_key(open_card, "s-plan")) == "6/9" and Fake.text(Fake.by_key(open_card, "s-activity")) == "2")
+	check("stream: conditional foot segments, no prompt segment", Fake.by_key(open_card, "s-prompt") == nil and Fake.text(Fake.by_key(open_card, "s-plan")) == "6/9" and Fake.text(Fake.by_key(open_card, "s-activity")) == "2")
 	Stream.pick(c.ui, "105:plan")
 	local panel = Fake.by_key(open_card_of(c), "hc")
 	local rows = {}
@@ -912,8 +912,14 @@ do
 	check("stream: a subagent's own task job is not listed or counted twice", Fake.by_key(twin_card, "jFix") == nil and Fake.by_key(twin_card, "aFix2") ~= nil
 		and Fake.by_key(twin_card, "jLone") ~= nil and Fake.text(Fake.by_key(twin_card, "s-activity")) == "3"
 		and Fake.text(Fake.by_key(Fake.by_key(twin_card, "hc"), "meta")) == "1 agent · 2 jobs running")
-	Stream.pick(c.ui, "105:prompt")
-	check("stream: the prompt panel shows the known prompt", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "hc"), "md")) == "Fix the totals.")
+	-- The prompt sits at the top of the card's text, its anchor after it.
+	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "inner").c
+	check("prompt: first in the open card's text, then the anchor the card opens at", top[1].p.key == "p-prompt" and top[2].p.key == "p-after"
+		and Fake.text(Fake.by_key(top[1], "md")) == "Fix the totals." and Fake.text(Fake.by_key(top[1], "meta")) == "you · 1m ago"
+		and Fake.has_class(Fake.by_key(open_card_of(c), "body"), "ar-has-prompt"))
+	local blank = open_ctx()
+	blank.detail.stream.prompt = "  "
+	check("prompt: a blank prompt draws nothing", Fake.by_key(open_card_of(blank), "p-prompt") == nil and Fake.by_key(open_card_of(blank), "p-after") == nil)
 	local quiet = open_ctx()
 	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
 	quiet.detail.subagents[2].state = "done"

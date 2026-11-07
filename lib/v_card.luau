@@ -56,6 +56,7 @@ local Route = require("./route")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
 local Stream = require("./v_stream")
+local Prompt = require("./v_prompt")
 
 local Card = {}
 
@@ -1620,6 +1621,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, role: string?, first: boole
 	for i, child in kids do
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
+			-- The turn's prompt first, one scroll up (lib/v_prompt.luau).
+			if open then Prompt.decorate(ctx, agent, child) end
 			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
 			wrapped.p.actions = child.p.actions
 			kids[i] = wrapped

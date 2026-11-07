@@ -262,8 +262,15 @@ The glimpse uses Tern's own chrome, including its translucent background.
     `earlier: N items` before its retained items. No stream yet keeps the
     existing muted fill.
 
+    *Your prompt, one scroll up* (0.66.0): every open card with a text
+    scroller (the working stream, a finished card's message, a dialog's
+    message, question and options) starts that text with the turn's prompt,
+    as a chat bubble on the right with `you · 7m ago` under it. The card
+    opens at the response or the work; the time line and the bubble's foot
+    peek in at the top edge, and a scroll up shows the whole prompt. Text
+    that fits shows the prompt at once. No prompt known, no bubble.
+
     A pill at the bottom right opens a hovercard above it:
-    - **prompt** appears only when the turn's prompt is known.
     - **plan N/M** appears only while a to-do remains open. Counts come from
       the agent's progress. The panel groups to-dos by phase. While the
       stream shows, the header has no step, bar or phase line (0.64.4): the
@@ -1540,6 +1547,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.66.0
+
+- **Your prompt is one scroll up, chat style** (user, 2026-11-07: "the
+  prompt button could be replaced by a scroll up feature in the content
+  area. default the card content scrollback starts at the response/work";
+  design A of prototype `prompt-scroll`, with the peek). The open card's
+  text starts with the turn's prompt as a chat bubble on the right and
+  `you · 7m ago` under it, on working, finished and dialog cards. When a
+  card opens (or its turn, lane, view or window size changes), its text
+  scrolls to the response; the time line and the bubble's foot peek in at
+  the top edge. The stream pill has no prompt segment any more.
+- Checked in a sandbox on the fixture: at 1280 × 860, PILOT, LEDGER and
+  SHIP open at the response and a wheel up shows the prompt, with the lane
+  and card header unmoved; at 390 × 844 in the phone client a finger drag
+  shows it. The fixture now gives finished and asking agents a prompt. Not
+  checked on the iPhone.
 
 ## Changes in 0.65.5
 

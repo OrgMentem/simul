@@ -16,9 +16,10 @@
 --   live      the call that runs now (started, not ended), with a spinner
 -- A call opens to its input and the end of its output. At the body's foot a
 -- pill in the style of omp's HUD in Tern holds the segments that have
--- something: the turn's prompt (when read), the plan (while a to-do is
--- open) and agents & jobs (while a subagent or one of omp's background jobs
--- runs). A segment opens its hovercard above the pill (Tern's hovercard
+-- something: the plan (while a to-do is open) and agents & jobs (while a
+-- subagent or one of omp's background jobs runs; the turn's prompt sits at
+-- the top of the card's text, lib/v_prompt.luau). A segment opens its
+-- hovercard above the pill (Tern's hovercard
 -- chrome, cards.css); no segment, no pill.
 --
 -- Acts: `stream-toggle=<pane>:<id>` opens or closes a fold (`f<n>`), a call
@@ -52,7 +53,7 @@ end
 function Stream.pick(ui: C.Ui, value: string?)
 	local p, id = string.match(value or "", "^(%d+):(%a+)$")
 	local pane = tonumber(p)
-	if pane == nil or (id ~= "prompt" and id ~= "plan" and id ~= "activity") then
+	if pane == nil or (id ~= "plan" and id ~= "activity") then
 		return
 	end
 	local picks = ui.picks or {}
@@ -439,10 +440,6 @@ type Segment = { id: string, icon: string, label: string, count: string? }
 -- The pill's segments that have something to show.
 local function segments(detail: C.Detail, agent: C.Agent): { Segment }
 	local segs: { Segment } = {}
-	local stream = detail.stream
-	if stream ~= nil and stream.prompt ~= nil and stream.prompt ~= "" then
-		table.insert(segs, { id = "prompt", icon = "message", label = "your last prompt" })
-	end
 	if has_plan(detail) then
 		local p = agent.progress
 		table.insert(segs, { id = "plan", icon = "list-checks", label = "plan", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
@@ -492,13 +489,7 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 	end
 	local kids: { any } = {}
 	local meta: string? = nil
-	if id == "prompt" then
-		local stream = detail.stream :: C.Stream
-		kids = { U.md(stream.prompt :: string, "md") }
-		if stream.started ~= nil then
-			meta = "sent " .. clock(ctx.now - stream.started) .. " ago"
-		end
-	elseif id == "plan" then
+	if id == "plan" then
 		kids = { kit.todo_nodes(detail.tasks :: { C.Task }) }
 		local p = agent.progress
 		if p ~= nil then

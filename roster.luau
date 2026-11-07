@@ -4199,7 +4199,16 @@ tern.block.define("roster", {
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)
 		Carousel.decorate(roster.carousel, ctx, now)
-		return { main = render_main(roster, ctx), dock = Dock.render(ctx), layer = Sheets.render(ctx) }
+		local main = render_main(roster, ctx)
+		-- A card that opened shows its response first, its prompt one
+		-- scroll up (lib/v_prompt.luau).
+		local prompt_at = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), function(a: C.Agent): string
+			return card_path(roster, a)
+		end)
+		if prompt_at ~= nil then
+			queue_frame(roster, { prompt_at }, nil, "start")
+		end
+		return { main = main, dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 	end,
 
 	save = function(roster: Roster): any
@@ -4215,6 +4224,7 @@ tern.block.define("roster", {
 	-- window behind others), so leaving the field places the card too.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
+		require("./lib/v_prompt").reset()
 		local ui = roster.ui
 		ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		ui.settings_cols, ui.settings_rows = cols, rows

@@ -226,9 +226,23 @@ local function read_hands(v: any): { C.Hand }?
 	if type(v) ~= "table" then return nil end
 	local out = {}
 	for _, hand in v do
-		if type(hand) == "table" and num(hand.to) and num(hand.at) then table.insert(out, { to = hand.to, at = hand.at }) end
+		if type(hand) == "table" and num(hand.to) and num(hand.at) then
+			table.insert(out, { to = hand.to, at = hand.at, id = str(hand.id),
+				expects_reply = bool(hand.expects_reply), reply_to = str(hand.reply_to) })
+		end
 	end
 	return out
+end
+
+local function read_prompt_env(v: any): C.PromptEnv?
+	if type(v) ~= "table" or type(v.id) ~= "string" or type(v.from_title) ~= "string"
+		or type(v.expects_reply) ~= "boolean" or num(v.from_pane) == nil
+		or v.from_pane <= 0 or v.from_pane % 1 ~= 0
+		or #v.id == 0 or #v.id > 64 or not string.match(v.id, "^[A-Za-z0-9_%-]+$")
+		or (v.reply_to ~= nil and (type(v.reply_to) ~= "string" or #v.reply_to == 0 or #v.reply_to > 64
+			or not string.match(v.reply_to, "^[A-Za-z0-9_%-]+$"))) then return nil end
+	return { id = v.id, from_pane = v.from_pane, from_title = v.from_title,
+		expects_reply = v.expects_reply, reply_to = v.reply_to }
 end
 
 local function read_omp(v: any): C.Omp?
@@ -278,6 +292,7 @@ local function read_agent(v: any): C.Agent?
 		turn_started = num(t.turn_started),
 		hands = read_hands(t.hands),
 		prompt_from = str(t.prompt_from),
+		prompt_env = read_prompt_env(t.prompt_env),
 		prompt_sender = num(t.prompt_sender),
 		user_prompt_at = num(t.user_prompt_at),
 		crew = num(t.crew),

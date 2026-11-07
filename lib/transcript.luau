@@ -92,7 +92,7 @@ first_line=1
 if [ "$skip" = 1 ]; then first_line=2; fi
 head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
-(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\""))) {
+(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"handoff\""))) {
   if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
   next
 }
@@ -362,6 +362,18 @@ function Transcript.prefix(text: string): string?
 	return nil
 end
 
+-- Only the first line carries routing metadata; malformed envelopes stay ordinary text.
+function Transcript.envelope(text: string): C.PromptEnv?
+	local line = string.match(text, "^([^\n]*)") or ""
+	local id, pane, title, reply, re = string.match(line,
+		"^%[handoff id: ([A-Za-z0-9_-]+); from: (%d+); title: ([^;%]\r\n]*); reply: (%a+); re: ([A-Za-z0-9_-]+)%]\r?$")
+	if id == nil or (reply ~= "yes" and reply ~= "no") then return nil end
+	if title == nil or utf8.len(title) == nil then return nil end
+	local env = { id = id, from_pane = tonumber(pane), from_title = Progress.clip(title, 200),
+		expects_reply = reply == "yes", reply_to = if re == "-" then nil else re }
+	return if Feed.prompt_env(env) then env :: C.PromptEnv else nil
+end
+
 -- The text of a user or assistant message's content: a string, or the `text`
 -- blocks of a list joined by newlines.
 local function text_of(content: any): string
@@ -515,6 +527,7 @@ type Memo = {
 	jobs: { C.Job }?,
 	work_kinds: { [string]: C.Tally },
 	work_calls: { [string]: boolean }, -- counted ids; true once their failure was counted
+	pending_hands: { [string]: { C.Hand } },
 	say: string?, -- omp's newest text of the current turn, while it works
 	subs: { C.Subagent }, -- the `task` subagents of the current turn
 	started: number?, -- epoch s of the current turn's prompt, when its line was read
@@ -533,7 +546,7 @@ local adopted: { [number]: { pid: number, bound_at: number, started: number? } }
 
 local function fresh(): Memo
 	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true,
-		tools = {}, work = nil, work_kinds = {}, work_calls = {}, say = nil, subs = {} }
+		tools = {}, work = nil, work_kinds = {}, work_calls = {}, pending_hands = {}, say = nil, subs = {} }
 end
 
 local function reset_work(memo: Memo, started: number?, complete: boolean)
@@ -598,6 +611,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.feed = value
 	memo.working = turn.working
 	memo.started = turn.started_at
+	if old ~= nil and old.started == turn.started_at then memo.pending_hands = old.pending_hands end
 	memo.say = turn.say
 	if turn.items ~= nil then
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
@@ -992,6 +1006,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.handoffs = if prev.handoffs then table.clone(prev.handoffs) else nil
 		facts.turn_started = prev.turn_started
 		facts.prompt_from = prev.prompt_from
+		facts.prompt_env = prev.prompt_env
 		facts.dialog = prev.dialog
 		facts.text = prev.text
 		memo = memos[pane] or memo
@@ -999,13 +1014,22 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	memo.feed = nil
 	memo.jobs = nil
 	local hand_seen: { [string]: boolean } = {}
-	for _, hand in facts.handoffs or {} do hand_seen[hand.to .. ":" .. hand.at] = true end
+	for _, hand in facts.handoffs or {} do hand_seen[hand.id or (hand.to .. ":" .. hand.at)] = true end
+
+	local function handed(hand: C.Hand)
+		local key = hand.id or (hand.to .. ":" .. hand.at)
+		if hand_seen[key] then return end
+		hand_seen[key] = true
+		facts.handoffs = facts.handoffs or {}
+		table.insert(facts.handoffs, hand)
+	end
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
 	local function prompted(text: string?, at: number?)
 		memo.started = at
 		facts.handoffs = nil
 		table.clear(hand_seen)
+		table.clear(memo.pending_hands)
 		facts.turn_started = at
 		facts.dialog = nil
 		memo.ask = nil
@@ -1017,6 +1041,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.say = nil
 		memo.subs = {}
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
+		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
 	end
 
 	for _, entry in entries do
@@ -1037,6 +1062,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				table.clear(hand_seen)
 				facts.turn_started = nil
 				facts.prompt_from = nil
+				facts.prompt_env = nil
+				table.clear(memo.pending_hands)
 				facts.dialog = nil
 				memo.ask = nil
 				memo.tools = {}
@@ -1122,14 +1149,19 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							table.remove(memo.tools, 1)
 						end
 						if name == "bash" and type(part.arguments) == "table" and type(part.arguments.command) == "string" then
+							local hands: { C.Hand } = {}
 							for _, to in Transcript.handoffs(part.arguments.command) do
-								local key = to .. ":" .. at
-								if not hand_seen[key] then
-									hand_seen[key] = true
-									facts.handoffs = facts.handoffs or {}
-									table.insert(facts.handoffs, { to = to, at = at })
-								end
+								local hand = { to = to, at = at }
+								table.insert(hands, hand)
+								handed(hand)
 							end
+							if type(part.id) == "string" then memo.pending_hands[part.id] = hands end
+						elseif name == "handoff" and type(part.id) == "string" and type(part.arguments) == "table" then
+							local args = part.arguments
+							local to = if type(args.to) == "string" and string.match(args.to, "^%d+$") then tonumber(args.to) else nil
+							local hand = { to = to, at = at, expects_reply = if args.expects_reply == nil then false else args.expects_reply,
+								reply_to = args.reply_to }
+							if type(args.text) == "string" and Feed.hand(hand) then memo.pending_hands[part.id] = { hand :: C.Hand } end
 						elseif name == "task" then
 							subagents_of(memo.subs, part.arguments)
 						elseif name == "ask" then
@@ -1175,6 +1207,36 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- a session, so an abort after that result is a real turn end.
 			memo.working = true
 			if memo.work ~= nil then memo.work.ended = nil end
+			local call_id = message.toolCallId
+			local pending = if type(call_id) == "string" then memo.pending_hands[call_id] else nil
+			if message.isError ~= true then
+				if message.toolName == "handoff" then
+					local details = message.details
+					if type(details) == "table" then
+						local hand = { to = details.to, at = if pending and pending[1] then pending[1].at else at,
+							id = details.id, expects_reply = details.expects_reply, reply_to = details.reply_to }
+						if Feed.hand(hand) and Feed.handoff_id(hand.id) and type(hand.expects_reply) == "boolean" then
+							handed(hand :: C.Hand)
+						end
+					end
+				elseif pending ~= nil then
+					for _, hand in pending do
+						if hand.expects_reply == nil then handed(hand) end
+					end
+				end
+			end
+			if message.isError == true and pending ~= nil and facts.handoffs ~= nil then
+				for _, hand in pending do
+					local key = hand.id or (hand.to .. ":" .. hand.at)
+					hand_seen[key] = nil
+					for i = #facts.handoffs, 1, -1 do
+						local recorded = facts.handoffs[i]
+						if (recorded.id or (recorded.to .. ":" .. recorded.at)) == key then table.remove(facts.handoffs, i) end
+					end
+				end
+				if #facts.handoffs == 0 then facts.handoffs = nil end
+			end
+			if type(call_id) == "string" then memo.pending_hands[call_id] = nil end
 			-- The result ends its call: a call that started and has no result yet
 			-- is the one running (the open card's spinner); with no time in the
 			-- entry it ends when it started.

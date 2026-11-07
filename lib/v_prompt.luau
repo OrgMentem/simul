@@ -40,10 +40,17 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	end
 	local when = if stream.started ~= nil then Model.age(math.max(0, ctx.now - stream.started)) else nil
 	local ago = if when == nil then "" elseif when == "now" then " · just now" else " · " .. when .. " ago"
-	-- A prompt another agent sent (`tern send`, a crew handoff) names its
-	-- sender in place of `you`, without the `[NAME session]` prefix.
+	-- Agent prompts name their sender and omit the transport metadata.
+	local envelope = Transcript.envelope(prompt)
 	local from = Transcript.prefix(prompt)
-	if from ~= nil then
+	if envelope ~= nil then
+		from = if string.find(envelope.from_title, "%S") then envelope.from_title else "pane " .. envelope.from_pane
+		prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
+		local first = string.match(prompt, "^([^\n]*)") or ""
+		if string.match(first, "^Answer with handoff%([^\r\n]*%)%.\r?$") then
+			prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
+		end
+	elseif from ~= nil then
 		prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 	end
 	local kids = child.c or {}

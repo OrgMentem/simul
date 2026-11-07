@@ -84,6 +84,21 @@ end
 
 do
 	local raw: any = clone(sample.list)
+	raw.agents[1].prompt_env = { id = "h1", from_pane = 9, from_title = "Sender", expects_reply = false, reply_to = "h0" }
+	raw.agents[1].hands = { { to = 9, at = NOW, id = "h2", expects_reply = false, reply_to = "h1" } }
+	local parsed = Model.read(raw)
+	check("read: envelope identity and false reply flags survive",
+		parsed ~= nil and parsed.agents[1].prompt_env ~= nil and parsed.agents[1].prompt_env.from_pane == 9
+		and parsed.agents[1].prompt_env.expects_reply == false and parsed.agents[1].hands ~= nil
+		and parsed.agents[1].hands[1].id == "h2" and parsed.agents[1].hands[1].expects_reply == false
+		and parsed.agents[1].hands[1].reply_to == "h1")
+	raw.agents[1].prompt_env.from_pane = "9"
+	parsed = Model.read(raw)
+	check("read: malformed envelope drops without dropping agent", parsed ~= nil and parsed.agents[1].prompt_env == nil)
+end
+
+do
+	local raw: any = clone(sample.list)
 	for _, a in raw.agents do
 		a.text = NULL
 		a.reason = NULL

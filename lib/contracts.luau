@@ -451,8 +451,9 @@ export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, p
 -- one-line summary of its progress), started and ended (epoch s).
 export type Job = { id: string, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
 
-export type Hand = { to: number, at: number }
-export type Edge = { from: number, to: number, at: number, awaits: boolean }
+export type PromptEnv = { id: string, from_pane: number, from_title: string, expects_reply: boolean, reply_to: string? }
+export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string? }
+export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
 export type Crew = { root: number, members: { number }, edges: { Edge }, lane: Lane, needs: { number } }
 
@@ -482,7 +483,9 @@ export type Agent = {
 	tool: Tool?,
 	turn_started: number?,
 	hands: { Hand }?,
+	closed_hands: { [string]: boolean }?, -- reconciliation-only suppression; hands retain completion evidence
 	prompt_from: string?,
+	prompt_env: PromptEnv?,
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	crew: number?,
@@ -669,6 +672,7 @@ export type TurnFacts = {
 	turn_started: number?, -- epoch s of the current/last prompt
 	handoffs: { Hand }?, -- every handoff in this turn, oldest first
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
+	prompt_env: PromptEnv?,
 	dialog: Dialog?,
 	reason: Reason?, -- the judged (or rules) reason of `turn`
 }

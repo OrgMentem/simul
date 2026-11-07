@@ -7,6 +7,7 @@ import * as path from "node:path";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "radar-feed-test-"));
 const previous = process.env.TERN_RADAR_FEED_DIR;
 process.env.TERN_RADAR_FEED_DIR = dir;
+const previousPane = process.env.TERN_PANE;
 const handlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 const timers = new Map<number, { callback: () => void; ms: number }>();
 type Entry = { type: string; id?: string; timestamp?: string; message?: Record<string, unknown> };
@@ -87,7 +88,39 @@ try {
 	// Import after setting the test folder: the module captures its path at load time.
 	const { default: install } = await import("../omp/tern-radar-feed.ts");
 	const warnings: unknown[] = [];
-	install({ on(name, handler) { handlers.set(name, handler); }, logger: { warn: (...args) => { warnings.push(args); } } });
+	let handoff: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
+	const schema = { optional() { return this; }, default(_value: boolean) { return this; } };
+	const executed: string[][] = [];
+	let inspectFails = false;
+	let enterFails = false;
+	const api: Parameters<typeof install>[0] = {
+		on(name, handler) { handlers.set(name, handler); },
+		logger: { warn: (...args) => { warnings.push(args); } },
+		zod: { object: shape => shape, string: () => schema, boolean: () => schema },
+		registerTool(tool) { assert.equal(tool.name, "handoff"); assert.equal(tool.loadMode, "essential"); handoff = tool; },
+		async exec(command, args) {
+			assert.equal(command, "tern");
+			executed.push(args);
+			if (args[0] === "inspect") {
+				if (inspectFails) throw new Error("inspect unavailable");
+				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
+					{ pane: 7, title: "Sender; [世界]", omp_session_file: "/a.jsonl" },
+					{ pane: 9, title: "Receiver", omp_session_file: "/b.jsonl" },
+					{ pane: 11, title: "shell", omp_session_file: null },
+					{ pane: 12, title: "other agent", program: "claude", omp_session_file: null },
+					{ pane: 14, title: "Taker", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-taker.jsonl" },
+					{ pane: 15, title: "Silent", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-silent.jsonl" },
+				] }) };
+			}
+			// Pane 14 "takes" each pasted prompt: its feed names the envelope id.
+			if (args[1] === "14" && args[2] === "paste") {
+				const sentId = /\[handoff id: ([A-Za-z0-9_-]+);/.exec(args[3])?.[1];
+				fs.writeFileSync(path.join(dir, "receipt-taker.json"), JSON.stringify({ turn: { prompt_env: { id: sentId } } }));
+			}
+			return { code: enterFails && args[2] === "keys" ? 1 : 0, stdout: "", stderr: enterFails ? "enter failed" : "" };
+		},
+	};
+	install(api);
 	emit("session_start");
 	assert.equal(flush().turn.work, undefined);
 	console.log("ok   writer: no whole tally before a prompt");
@@ -260,9 +293,153 @@ try {
 		&& (item.k !== "think" || item.text === undefined)));
 	console.log("ok   writer: size shedding removes stream detail before whole-turn work");
 	assert.deepEqual(warnings, []);
+
+	assert.ok(handoff);
+	delete process.env.TERN_PANE;
+	await assert.rejects(handoff.execute("missing", { to: "9", text: "x" }), /TERN_PANE/);
+	process.env.TERN_PANE = "7";
+	await assert.rejects(handoff.execute("shell", { to: "11", text: "x" }), /not a running omp/);
+	await assert.rejects(handoff.execute("foreign", { to: "12", text: "x" }), /not a running omp/);
+	const sent = record(await handoff.execute("send", { to: "9", text: "first\nsecond ' \" $(touch NO)", expects_reply: true }));
+	const details = record(sent.details);
+	assert.equal(details.to, 9);
+	assert.equal(details.expects_reply, true);
+	assert.match(String(details.id), /^[a-f0-9]{16}$/);
+	const paste = executed.at(-2)!;
+	assert.deepEqual(paste.slice(0, 3), ["send", "9", "paste"]);
+	assert.equal(paste.length, 4);
+	assert.ok(paste[3].endsWith("first\nsecond ' \" $(touch NO)"));
+	assert.ok(paste[3].includes(`reply_to="${details.id}"`));
+	assert.deepEqual(executed.at(-1), ["send", "9", "keys", "enter"]);
+	message("user", paste[3]);
+	flush();
+	let rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.deepEqual(rawTurn.prompt_env, { id: details.id, from_pane: 7, from_title: "Sender [世界", expects_reply: true });
+	message("toolResult", [], { toolName: "handoff", details });
+	assert.equal(flush().turn.hands[0].id, details.id);
+	message("toolResult", [], { toolName: "handoff", details });
+	assert.equal(flush().turn.hands.length, 1);
+	message("user", "plain prompt");
+	flush();
+	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.equal(rawTurn.prompt_env, undefined);
+	message("toolResult", [], { toolName: "handoff", details, isError: true });
+	assert.equal(flush().turn.hands.length, 0);
+	message("assistant", [{ type: "toolCall", name: "bash", id: "blocked-send",
+		arguments: { command: "tern send 9 text blocked" } }], { stopReason: "toolUse" });
+	message("toolResult", [], { toolName: "bash", toolCallId: "blocked-send", isError: true });
+	assert.equal(flush().turn.hands.length, 0);
+	const reply = record(record(await handoff.execute("reply", { to: "9", text: "done", reply_to: String(details.id) })).details);
+	assert.equal(reply.expects_reply, false);
+	assert.equal(reply.reply_to, details.id);
+	const guard = async (command: string) => handlers.get("tool_call")!({ toolName: "bash", input: { command } }, ctx);
+	for (const command of ["tern send 9 text 'hello' && tern send 9 keys enter", "tern send 9 paste 'a\nb'", "tern run 9 'hello'"]) {
+		assert.equal(record(await guard(command)).block, true);
+	}
+	const beforeCache = executed.length;
+	for (const command of ["echo hi", "tern send 9 keys enter", "tern send 11 text hello", "tern send 12 text hello",
+		"echo 'tern send 9 text hello'", "tern send \"$PANE\" text hello", "tern send 9 text 'unclosed",
+		"tern send 7 text self", "cat <<'EOF'\ntern send 9 text data\nEOF"]) {
+		assert.equal(await guard(command), undefined);
+	}
+	assert.equal(executed.length, beforeCache);
+	const reviewFailures: string[] = [];
+	const regression = async (name: string, test: () => Promise<void>) => {
+		try { await test(); console.log(`ok   regression: ${name}`); }
+		catch (err) { reviewFailures.push(name); console.error(`FAIL regression: ${name}`, err); }
+	};
+	const childHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+	let childTool: typeof handoff;
+	install({ ...api, on(name, handler) { childHandlers.set(name, handler); }, registerTool(tool) { childTool = tool; } });
+	await regression("whole sends serialize across bindings", async () => {
+		assert.ok(childTool);
+		const start = executed.length;
+		await Promise.all([handoff.execute("one", { to: "9", text: "ONE" }),
+			childTool.execute("two", { to: "9", text: "TWO" }), handoff.execute("three", { to: "9", text: "THREE" })]);
+		assert.deepEqual(executed.slice(start).filter(args => args[0] === "send").map(args => args[2]),
+			["paste", "keys", "paste", "keys", "paste", "keys"]);
+	});
+	await regression("a handoff reports delivered only when the receiver's feed names its id", async () => {
+		const took = record(record(await handoff.execute("rt", { to: "14", text: "take it" })).details);
+		assert.equal(took.delivered, true);
+		const t0 = Date.now();
+		const quiet = record(await handoff.execute("rs", { to: "15", text: "nobody takes it" }));
+		assert.equal(record(quiet.details).delivered, false);
+		assert.ok(Date.now() - t0 >= 2900);
+		assert.match(JSON.stringify(quiet.content), /not started it within 3 s/);
+	});
+	await regression("a failed Enter holds the target until its feed shows that prompt taken", async () => {
+		const silent = path.join(dir, "receipt-silent.json");
+		const sends = (from: number) => executed.slice(from).filter(args => args[0] === "send").map(args => args[2]);
+		enterFails = true;
+		await assert.rejects(handoff.execute("h", { to: "15", text: "H" }), /Enter failed/);
+		enterFails = false;
+		const heldId = /\[handoff id: ([A-Za-z0-9_-]+);/.exec(executed.filter(args => args[2] === "paste").at(-1)![3])![1];
+		let start = executed.length;
+		await assert.rejects(handoff.execute("h2", { to: "15", text: "H" }), /has not taken the earlier handoff/);
+		// A command's text proves nothing: a keys send to the pane leaves the hold.
+		await handlers.get("tool_call")!({ toolName: "bash", toolCallId: "k", input: { command: "true || tern send 15 keys enter" } }, ctx);
+		await assert.rejects(handoff.execute("h3", { to: "15", text: "H" }), /has not taken the earlier handoff/);
+		// A newer turn proves nothing either: an earlier queued prompt can start while the draft stays.
+		fs.writeFileSync(silent, JSON.stringify({ turn: { started_at: Date.now() / 1000 + 60, prompt_env: { id: "other" } } }));
+		await assert.rejects(handoff.execute("h4", { to: "15", text: "H" }), /has not taken the earlier handoff/);
+		assert.deepEqual(sends(start), []);
+		// The held prompt taken: the next handoff pastes.
+		fs.writeFileSync(silent, JSON.stringify({ turn: { prompt_env: { id: heldId } } }));
+		start = executed.length;
+		await handoff.execute("h5", { to: "15", text: "H" });
+		assert.deepEqual(sends(start), ["paste", "keys"]);
+		fs.rmSync(silent, { force: true });
+	});
+	await regression("slash commands bypass only their own send", async () => {
+		for (const command of ["tern send 9 text '/compact' && tern send 9 keys enter",
+			"tern send 9 paste '/model haiku'", "tern run 9 '/compact'"]) assert.equal(await guard(command), undefined);
+		assert.equal(record(await guard("tern send 9 text '/compact'; tern send 9 text 'do work'")).block, true);
+	});
+	await regression("child delivery events reach the main feed once", async () => {
+		const childCtx = { ...ctx, agent: { kind: "sub", id: "child", name: "Child" } };
+		childHandlers.get("session_start")!({}, childCtx);
+		message("user", "Parent owns child deliveries");
+		const hand = { id: "child-end", to: 9, expects_reply: true };
+		childHandlers.get("tool_execution_end")!({ toolName: "handoff", result: { details: hand } }, childCtx);
+		assert.deepEqual(flush().turn.hands.map(h => h.id), ["child-end"]);
+		childHandlers.get("message_end")!({ message: { role: "toolResult", toolName: "handoff", details: hand } }, childCtx);
+		childHandlers.get("message_end")!({ message: { role: "toolResult", toolName: "handoff",
+			details: { id: "child-message", to: 9, expects_reply: false } } }, childCtx);
+		childHandlers.get("tool_execution_end")!({ toolName: "handoff", isError: true,
+			result: { details: { id: "child-failed", to: 9, expects_reply: false } } }, childCtx);
+		assert.deepEqual(flush().turn.hands.map(h => h.id), ["child-end", "child-message"]);
+	});
+	await regression("parsed envelope titles stay bounded", async () => {
+		message("user", `[handoff id: huge; from: 9; title: ${"界".repeat(100000)}; reply: no; re: -]\nTask`);
+		flush();
+		const raw = fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
+		const env = record(record(record(JSON.parse(raw)).turn).prompt_env);
+		assert.equal(Array.from(String(env.from_title)).length, 200);
+		assert.ok(Buffer.byteLength(raw) <= 61440);
+	});
+	assert.deepEqual(reviewFailures, []);
+	enterFails = true;
+	await assert.rejects(handoff.execute("partial", { to: "14", text: "do not duplicate" }), /Do not resend/);
+	enterFails = false;
+	// Pane 14's feed names the held prompt (its mock took the paste), so the hold clears.
+	assert.equal(record(record(await handoff.execute("after-error", { to: "14", text: "queue released" })).details).to, 14);
+	// A new binding has no inspect cache; repeated failures log once and allow.
+	const failedHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+	install({ on(name, handler) { failedHandlers.set(name, handler); },
+		exec: async () => { throw new Error("offline"); }, logger: { warn: (...args) => warnings.push(args) } });
+	for (let i = 0; i < 2; i += 1) assert.equal(await failedHandlers.get("tool_call")!({
+		toolName: "bash", input: { command: "tern send 9 text hi" },
+	}, ctx), undefined);
+	assert.equal(warnings.length, 1);
+	inspectFails = true;
+	await assert.rejects(handoff.execute("offline", { to: "9", text: "x" }), /inspect unavailable/);
+	console.log("ok   handoff: essential tool, safe argv, envelopes, replies, failure handling and fail-open cached guard");
 } finally {
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });
 	if (previous === undefined) delete process.env.TERN_RADAR_FEED_DIR;
 	else process.env.TERN_RADAR_FEED_DIR = previous;
+	if (previousPane === undefined) delete process.env.TERN_PANE;
+	else process.env.TERN_PANE = previousPane;
 }

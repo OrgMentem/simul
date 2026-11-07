@@ -39,6 +39,7 @@ as rows in their main session's `subagents`.
   one leading and one trailing space are dropped, then the clip.
 - Arrays are JSON arrays; an empty one is `[]`.
 - No key is a Luau keyword.
+- Readers ignore unknown object keys. Schema 1 additions do not change existing field meanings.
 
 ## 3. Reader: which file, and when to trust it
 
@@ -133,13 +134,22 @@ its facts at once).
 | `turn.started_at` | T? | Time of the current turn's prompt. | `Transcript.turn_start(pane)` |
 | `turn.working` | B | A prompt, tool call or tool result came after the last ended turn, or no turn ended yet. | `not Transcript.finished(pane)` |
 | `turn.prompt_from` | S? | NAME of a prompt that starts with `[NAME session]` (NAME ≤ 40 bytes). | `TurnFacts.prompt_from` |
+| `turn.prompt_env` | object? | Parsed handoff envelope at the start of this prompt; absent for ordinary or legacy prompts. | `TurnFacts.prompt_env` |
+| `turn.prompt_env.id` | S | Handoff id, 1–64 ASCII letters, digits, `_` or `-`. | exact crew edge |
+| `turn.prompt_env.from_pane` | N | Positive integer sender pane id. | exact prompt sender |
+| `turn.prompt_env.from_title` | S | Readable sender title from the envelope. Both sending and receiving parsers clip it to 200 code points. | sender label |
+| `turn.prompt_env.expects_reply` | B | Whether the sender requests a reply. False never implies waiting. | edge `awaits` |
+| `turn.prompt_env.reply_to` | S? | Id of the handoff this message answers, with the same id syntax. | closes that edge |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
 | `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points. | `Transcript.stream(pane).prompt` |
 | `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
 | `turn.items_omitted` | N? | Nonnegative integer: oldest items removed by the 60-item cap or size guard. Defaults to zero for older writers. | `Stream.omitted` |
 | `turn.items_whole` | B? | True only after the writer sees this turn's prompt. False when replay begins mid-turn; unknown defaults to false. The omitted count separately describes the bounded tail. | `Stream.whole` |
-| `turn.hands` | object[]? | Every `tern run <pane>` / `tern send <pane>` target in this turn: `[{ to: N, at: T }]`, oldest first. Includes fan-out within one shell call. Uses the shell-word parser in `Transcript.handoffs`. | `TurnFacts.handoffs` |
+| `turn.hands` | object[]? | Legacy shell handoffs and successful `handoff` deliveries in this turn, oldest first; each has `to: N` and `at: T`. Failed shell results remove their attempted edges. | `TurnFacts.handoffs` |
+| `turn.hands[].id` | S? | Successful tool delivery id, with the same syntax as `prompt_env.id`. Absent on legacy edges. | exact crew edge |
+| `turn.hands[].expects_reply` | B? | Explicit reply requirement from the tool. Absent on legacy edges, which retain the judge's `awaits`. | edge `awaits` |
+| `turn.hands[].reply_to` | S? | Id that this successful handoff answers. | closes that edge |
 | `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
 | `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not judge a turn whose id is `null`. | `TurnFacts.turn` |
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
@@ -152,11 +162,27 @@ its facts at once).
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
 
 `turn.hands` resets at the next user prompt and stays after the turn finishes.
-The writer records calls, not delivery receipts. A busy receiver can hold the
-message for a later turn. The array is optional in schema 1: older writers,
+Legacy entries record calls, not delivery receipts. Tool entries appear only after
+both paste and Enter succeed. A busy receiver can hold the prompt for a later turn.
+The process serializes paste and Enter together per target across all extension bindings.
+Successful subagent deliveries join the owning main session's `turn.hands`, deduplicated by envelope id.
+The array is optional in schema 1: older writers,
 or a size guard that cannot keep the complete array, omit it. The reader then
 uses transcript facts for the same prompt-start time. It never treats a
 truncated array as the complete fan-out.
+
+The tool sends this first line, followed by the message text:
+`[handoff id: <id>; from: <pane>; title: <plain title>; reply: yes|no; re: <id or ->]`.
+The tool replaces each run of `;`, `]`, carriage returns or newlines in a title with one space, then trims it.
+`-` means no `reply_to`. A requested reply adds:
+`Answer with handoff(to="<sender>", reply_to="<id>", text=...).`
+The receiver parses the complete prompt before clipping it for display.
+The envelope is routing metadata, not authenticated authority or permission.
+Its pane and id take precedence over legacy title and time matching.
+A reply with `expects_reply = true` closes its request but stays open as a new question.
+Closed edges no longer create crews; their delivery facts still place completed responders in idle.
+The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
+
 
 `turn.work` counts every assistant `toolCall` in the current turn, including
 calls no longer in `tools`. It excludes `todo` and `ask`. `kinds` contains at

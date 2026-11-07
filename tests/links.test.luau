@@ -212,6 +212,164 @@ do
 	check("reload retains the remaining prompt cutoff", ledger.turns["1"].cut == 10 and ledger.turns["2"] == nil)
 end
 
+local function envelope(id, from, expects_reply, reply_to)
+	return { id = id, from_pane = from, from_title = "sender renamed", expects_reply = expects_reply, reply_to = reply_to }
+end
+local function exact(ledger, id)
+	for _, edge in L.read(ledger) do if edge.id == id then return edge end end
+	return nil
+end
+
+-- Exact provenance beats both a misleading sender prefix and a nearer timestamp.
+do
+	local agents = {
+		agent(1, "idle", 10, "OLD", { { to = 3, at = 20, id = "older", expects_reply = true } }, "done"),
+		agent(2, "idle", 10, "TEXT", { { to = 3, at = 199, id = "nearer", expects_reply = true } }, "done"),
+		agent(3, "working", 200, "RECEIVER"),
+	}
+	agents[3].prompt_from, agents[3].prompt_env = "TEXT", envelope("older", 1, true)
+	local saved, placed = step(agents, nil, 201)
+	check("envelope sender beats the text prefix and timestamp", agents[3].prompt_sender == 1 and saved.turns["3"].from == 1)
+	check("only the exact id binds to the receiving turn", exact(saved, "older").to_turn == 200 and exact(saved, "nearer").to_turn == nil)
+	check("reply expectation is a fact without an awaits judgment", exact(saved, "older").awaits and placed[1].lane == "working")
+	agents[3].prompt_env = nil
+	local reloaded = step(agents, saved, 202)
+	check("same-turn reload restores exact prompt provenance", agents[3].prompt_env.id == "older" and exact(reloaded, "older").to_turn == 200)
+end
+
+-- Two ids to the same pane at the same timestamp remain independent.
+do
+	local agents = {
+		agent(1, "idle", 10, "ROOT", {
+			{ to = 2, at = 20, id = "first", expects_reply = true },
+			{ to = 2, at = 20, id = "second", expects_reply = true },
+		}, "awaits"),
+		agent(2, "working", 21, "WORKER"),
+	}
+	agents[2].prompt_env = envelope("first", 1, true)
+	local saved = step(agents, nil, 30)
+	check("distinct ids do not collapse at the same timestamp", #L.read(saved) == 2)
+	agents[2].hands = { { to = 1, at = 40, id = "answer", expects_reply = false, reply_to = "first" } }
+	agents[2].state, agents[2].lane = "idle", "needs"
+	saved = step(agents, saved, 40)
+	check("a successful exact reply closes only its matching request", exact(saved, "first") == nil and exact(saved, "second") ~= nil and exact(saved, "answer") ~= nil)
+	agents[1].state, agents[1].lane, agents[1].turn_started = "working", "working", 41
+	agents[1].prompt_env = envelope("answer", 2, false, "first")
+	saved = step(agents, saved, 42)
+	check("a delivered reply does not leave a reverse edge", #L.read(saved) == 1 and exact(saved, "second") ~= nil and exact(saved, "answer") == nil)
+	agents[2].state, agents[2].lane, agents[2].turn_started = "working", "working", 43
+	agents[2].prompt_env, agents[2].hands = envelope("second", 1, true), {}
+	saved = step(agents, saved, 44)
+	agents[2].hands = { { to = 1, at = 45, id = "last-answer", expects_reply = false, reply_to = "second" } }
+	agents[1].turn_started, agents[1].prompt_env = 46, envelope("last-answer", 2, false, "second")
+	local closed, _, list = step(agents, saved, 47)
+	check("the last delivered reply dissolves the crew", #L.read(closed) == 0 and #list.crews == 0)
+	agents[1].hands = { { to = 2, at = 20, id = "first", expects_reply = true }, { to = 2, at = 20, id = "second", expects_reply = true } }
+	agents[2].hands = { { to = 1, at = 45, id = "last-answer", expects_reply = false, reply_to = "second" } }
+	local again = step(agents, closed, 48)
+	check("closed ids do not return from stale hands on a later poll", #L.read(again) == 0)
+end
+
+-- Explicit false never inherits a judge's wait or an implicit conversation wait.
+do
+	local hand = { to = 2, at = 20, id = "one-way", expects_reply = false }
+	local agents = { agent(1, "idle", 10, "ROOT", { hand }, "awaits"), agent(2, "working", 21, "WORKER") }
+	agents[2].prompt_env = envelope("one-way", 1, false)
+	local saved, placed = step(agents, nil, 30)
+	check("explicit false overrides an awaits judgment", not exact(saved, "one-way").awaits and placed[1].lane == "needs" and placed[1].under == nil)
+	agents[1].reason = nil
+	local _, judging = step(agents, saved, 31)
+	check("explicit false does not wait for a pending judgment", judging[1].lane == "needs" and judging[1].under == nil)
+	agents[2].turn_started, agents[2].prompt_env = 40, envelope("unrelated", 3, false)
+	local closed = step(agents, saved, 41)
+	check("receiver next turn closes a no-reply edge", #L.read(closed) == 0)
+	local fresh = { agent(1, "idle", 10, "ROOT", { hand }, "awaits"), agent(2, "working", 21, "WORKER") }
+	fresh[2].prompt_env = envelope("one-way", 1, false)
+	local reloaded = step(fresh, closed, 42)
+	check("fresh objects cannot resurrect a closed id", #L.read(reloaded) == 0 and reloaded.turns["1"].known["one-way"] == 20)
+end
+
+-- Old senders still use title/time matching beside envelope-aware senders.
+do
+	local agents = {
+		agent(1, "idle", 10, "OLD", { { to = 2, at = 20 } }, "awaits"),
+		agent(2, "working", 21, "LEGACY"),
+		agent(3, "idle", 10, "NEW", { { to = 4, at = 20, id = "mixed", expects_reply = false } }, "awaits"),
+		agent(4, "working", 100, "EXACT"),
+	}
+	agents[2].prompt_from = "OLD"
+	agents[4].prompt_from, agents[4].prompt_env = "OLD", envelope("mixed", 3, false)
+	local saved, placed, list = step(agents, nil, 101)
+	check("old and new handoffs coexist in one ledger", #L.read(saved) == 2 and #list.crews == 2)
+	check("legacy matching remains intact beside exact matching", agents[2].prompt_sender == 1 and agents[4].prompt_sender == 3)
+	check("only the legacy sender inherits the judge's wait", placed[1].lane == "working" and placed[3].lane == "needs")
+end
+
+-- A receiver's envelope can resolve a request before its reply tool facts arrive.
+do
+	local agents = {
+		agent(1, "idle", 10, "ROOT", { { to = 2, at = 20, id = "envelope-request", expects_reply = true } }, "awaits"),
+		agent(2, "working", 21, "WORKER"),
+	}
+	agents[2].prompt_env = envelope("envelope-request", 1, true)
+	local saved = step(agents, nil, 30)
+	agents[1].state, agents[1].lane, agents[1].turn_started = "working", "working", 41
+	agents[1].prompt_env = envelope("envelope-reply", 2, false, "envelope-request")
+	local closed, _, list = step(agents, saved, 42)
+	check("reply envelope alone closes its exact request", #L.read(closed) == 0 and #list.crews == 0)
+end
+
+-- The host persists closures and exact provenance through missing-fact reloads.
+do
+	local ledger
+	local api = { kv = {
+		get = function() return ledger end,
+		set = function(_, value) ledger = value end,
+	} }
+	local facts = {
+		[1] = { at = 30, turn = "end", turn_at = 29, turn_started = 10,
+			handoffs = { { to = 2, at = 20, id = "host-request", expects_reply = true } } },
+		[2] = { at = 30, turn_started = 21, prompt_env = envelope("host-request", 1, true) },
+	}
+	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "working", at = 21 } }
+	L.publish(api, facts, states, { true, true }, 30)
+	check("host publishes envelope facts without title matching", exact(ledger, "host-request").to_turn == 21 and ledger.turns["2"].env.id == "host-request")
+	facts[1].turn_started, facts[1].prompt_env = 41, envelope("host-reply", 2, false, "host-request")
+	facts[2].handoffs = { { to = 1, at = 40, id = "host-reply", expects_reply = false, reply_to = "host-request" } }
+	states["1"].state = "working"
+	L.publish(api, facts, states, { true, true }, 42)
+	check("host persists both closed ids", #L.read(ledger) == 0 and ledger.turns["1"].known["host-request"] == 20 and ledger.turns["2"].known["host-reply"] == 40)
+	L.publish(api, {}, states, { true, true }, 43)
+	L.publish(api, facts, states, { true, true }, 44)
+	check("host reload does not revive a request or its delivered reply", #L.read(ledger) == 0)
+end
+
+do
+	local agents = {
+		agent(1, "idle", 10, "ROOT", { { to = 2, at = 20, id = "question", expects_reply = true } }, "awaits"),
+		agent(2, "working", 21, "WORKER"),
+	}
+	agents[2].prompt_env = envelope("question", 1, true)
+	local saved = step(agents, nil, 30)
+	agents[2].state, agents[2].lane = "idle", "needs"
+	agents[2].hands = { { to = 1, at = 40, id = "answer-question", reply_to = "question", expects_reply = true } }
+	agents[1].state, agents[1].lane, agents[1].turn_started = "working", "working", 41
+	agents[1].prompt_env = envelope("answer-question", 2, true, "question")
+	local followup, placed = step(agents, saved, 42)
+	local kept = exact(followup, "answer-question")
+	local followup_ok = kept ~= nil and kept.awaits and placed[2].lane == "working"
+	agents[2].hands = { { to = 1, at = 40, id = "answer", reply_to = "question", expects_reply = false } }
+	agents[1].state, agents[1].lane = "idle", "needs"
+	agents[1].prompt_env = envelope("answer", 2, false, "question")
+	local closed, first = step(agents, saved, 43)
+	local again, later = step(agents, closed, 44)
+	local completion_ok = first[2].lane == "idle" and later[2].lane == "idle" and #L.read(again) == 0
+	if not followup_ok then print("FAIL delivered reply requesting another answer stays open") end
+	if not completion_ok then print("FAIL closed reply keeps responder idle on later polls") end
+	check("delivered reply requesting another answer stays open", followup_ok)
+	check("closed reply keeps responder idle on later polls", completion_ok)
+end
+
 check("phrase rules recognize an explicit awaited handoff", Reasons.rules("I handed the key check to VAULT and wait for its answer.", {}).kind == "awaits")
 check("handoff words alone never imply await", Reasons.rules("I handed the key check to VAULT.", {}).kind == "done")
 check("phrase rules reject an explicit refusal to wait", Reasons.rules("I handed the check to VAULT but do not wait for its answer.", {}).kind == "done")

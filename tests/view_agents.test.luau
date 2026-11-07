@@ -911,6 +911,19 @@ do
 	check("prompt: another agent's prompt names it, not you, without its session prefix",
 		Fake.text(Fake.by_key(handed_prompt, "meta")) == "LEAD · 1m ago" and Fake.text(Fake.by_key(handed_prompt, "md")) == "Run the release tests."
 		and Fake.has_class(handed_prompt, "is-agent"))
+	local envelope = open_ctx()
+	envelope.detail.stream.prompt = '[handoff id: h1; from: 9; title: ✓ LEAD 世界; reply: yes; re: -]\nAnswer with handoff(to="9", reply_to="h1", text=...).\nRun the release tests.\nKeep the report.'
+	local envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
+	check("prompt: envelope names its sender and hides routing and reply instructions",
+		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "✓ LEAD 世界 · 1m ago"
+		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests.\nKeep the report."
+		and Fake.has_class(envelope_prompt, "is-agent"))
+	envelope.detail.stream.prompt = "[handoff id: h2; from: 9; title: ; reply: no; re: -]\r\nRun the release tests."
+	envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
+	check("prompt: unnamed envelope sender falls back to pane and keeps the first task line",
+		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "pane 9 · 1m ago"
+		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests."
+		and Fake.has_class(envelope_prompt, "is-agent"))
 	local quiet = open_ctx()
 	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
 	quiet.detail.subagents[2].state = "done"

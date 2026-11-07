@@ -334,6 +334,66 @@ end
 -- parse: handoffs ---------------------------------------------------------------
 
 do
+	local pane = 5051
+	local header = "[handoff id: h_1; from: 4; title: ✓ Peer 世界; reply: yes; re: h-0]"
+	local env = Transcript.envelope(header .. "\nDo the work")
+	check("envelope keeps readable title and correlation", env ~= nil and env.id == "h_1" and env.from_pane == 4
+		and env.from_title == "✓ Peer 世界" and env.expects_reply and env.reply_to == "h-0")
+	local notify = Transcript.envelope("[handoff id: notice; from: 5; title: ; reply: no; re: -]")
+	check("envelope accepts empty title and notification", notify ~= nil and notify.from_title == "" and not notify.expects_reply and notify.reply_to == nil)
+	local huge = Transcript.envelope("[handoff id: huge; from: 4; title: " .. string.rep("界", 100000) .. "; reply: no; re: -]\nTask")
+	check("envelope clips parsed titles to 200 characters", huge ~= nil and utf8.len(huge.from_title) == 200
+		and string.sub(huge.from_title, -3) == "…")
+	for _, text in {
+		"prefix\n" .. header, " " .. header,
+		(string.gsub(header, "from: 4", "from: 0")),
+		(string.gsub(header, "id: h_1", "id: " .. string.rep("a", 65))),
+		(string.gsub(header, "reply: yes", "reply: true")),
+		(string.gsub(header, "Peer", "Peer;")),
+		(string.gsub(header, "Peer", "Peer]")),
+		(string.gsub(header, "Peer", "Peer\r")),
+		(string.gsub(header, "Peer", "Peer\n")),
+	} do
+		check("malformed envelope rejects", Transcript.envelope(text) == nil)
+	end
+	local function entry(message)
+		return { type = "message", message = message }
+	end
+	local function call(id, name, args)
+		return entry({ role = "assistant", stopReason = "toolUse",
+			content = { { type = "toolCall", id = id, name = name, arguments = args } } })
+	end
+	local function result(id, failed, details)
+		return entry({ role = "toolResult", toolName = "handoff", toolCallId = id, isError = failed, details = details })
+	end
+	local facts = Transcript.parse(pane, { entry({ role = "user", content = header .. "\nDo the work" }),
+		call("send", "handoff", { to = "7", text = "Work", expects_reply = true, reply_to = "h_1" }) }, nil, 100)
+	check("prompt projects envelope without legacy prefix", facts.prompt_env ~= nil and facts.prompt_env.id == "h_1" and facts.prompt_from == nil)
+	check("handoff call alone creates no edge", facts.handoffs == nil)
+	Transcript.adopt_feed(pane, { pid = 1, bound_at = 1, rev = 1,
+		turn = { working = true, started_at = 100 }, tools = {}, subagents = {} }, true)
+	local success = result("send", false, { id = "h_2", to = 7, expects_reply = true, reply_to = "h_1", future = {} })
+	facts = Transcript.parse(pane, { success }, facts, 105)
+	check("successful result preserves metadata across memo adoption", facts.handoffs ~= nil and #facts.handoffs == 1
+		and facts.handoffs[1].id == "h_2" and facts.handoffs[1].at == 100
+		and facts.handoffs[1].expects_reply == true and facts.handoffs[1].reply_to == "h_1")
+	facts = Transcript.parse(pane, { success }, facts, 106)
+	check("handoff id deduplicates result rereads", #facts.handoffs == 1)
+	facts = Transcript.parse(pane, { call("bad", "handoff", { to = "8", text = "Work" }),
+		result("bad", true, { id = "h_3", to = 8, expects_reply = false }),
+		result("invalid", false, { id = "bad id", to = 8, expects_reply = false }) }, facts, 107)
+	check("failed and malformed results add no edges", #facts.handoffs == 1)
+	local orphan = Transcript.parse(5052, { result("lost", false, { id = "orphan", to = 9, expects_reply = false }) }, nil, 108)
+	check("successful result works when call is outside read", orphan.handoffs ~= nil and orphan.handoffs[1].id == "orphan")
+	facts = Transcript.parse(pane, { entry({ role = "user", content = "New request" }) }, facts, 110)
+	check("new prompt clears envelope and hands", facts.prompt_env == nil and facts.handoffs == nil)
+	facts = Transcript.parse(pane, { call("shell", "bash", { command = "tern send 9 'work'" }) }, facts, 111)
+	check("legacy shell call still records hand", facts.handoffs ~= nil and facts.handoffs[1].to == 9)
+	facts = Transcript.parse(pane, { entry({ role = "toolResult", toolCallId = "shell", isError = true }) }, facts, 112)
+	check("failed shell result retracts hand across reads", facts.handoffs == nil)
+end
+
+do
 	local lines = lines_of(handoffs)
 	local pane = 51
 	local f1 = Transcript.parse(pane, decode(lines, 1, 8), nil, at(12, 1, 0))

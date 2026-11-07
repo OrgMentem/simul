@@ -19,9 +19,9 @@ end
 local function tag(a: C.Agent): string?
 	return string.match(a.title, "([A-Z0-9_%-]+): ")
 end
-local function returned(a: C.Agent, to: number, at: number): boolean
+local function returned(a: C.Agent, to: number, at: number, id: string?): boolean
 	for _, hand in a.hands or {} do
-		if hand.to == to and hand.at >= at then return true end
+		if hand.to == to and (if id then hand.reply_to == id else hand.at >= at) then return true end
 	end
 	return false
 end
@@ -29,11 +29,12 @@ end
 -- A prefix identifies a sender even after a queued message waited for a turn.
 -- Without one, the most recent incoming handoff identifies the receiving turn.
 local function origin(a: C.Agent, agents: Agents, edges: { SavedEdge }): number?
+	if a.prompt_env then return a.prompt_env.from_pane end
 	if a.prompt_sender ~= nil then return a.prompt_sender end
 	local best: SavedEdge? = nil
 	for _, e in edges do
 		local sender = agents[e.from]
-		if e.to == a.pane and sender and a.turn_started and e.at <= a.turn_started
+		if e.id == nil and e.to == a.pane and sender and a.turn_started and e.at <= a.turn_started
 			and (a.prompt_from == nil or (tag(sender) ~= nil and string.lower(tag(sender) :: string) == string.lower(a.prompt_from)))
 			and (e.to_turn == nil or e.to_turn == a.turn_started)
 			and (a.prompt_from ~= nil or e.to_turn == a.turn_started or a.turn_started - e.at <= 5
@@ -43,10 +44,23 @@ local function origin(a: C.Agent, agents: Agents, edges: { SavedEdge }): number?
 	return if best then best.from else nil
 end
 
+local function delivered(e: SavedEdge, receiver: C.Agent): boolean
+	local env = receiver.prompt_env
+	return env ~= nil and env.id == e.id and env.from_pane == e.from
+end
+
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or a.dismissed or r.dismissed or now - e.at > L.KEEP then return "closed" end
-	if (a.user_prompt_at and a.user_prompt_at > e.at) or (r.user_prompt_at and r.user_prompt_at > e.at) then return "closed" end
+	if (a.user_prompt_at and a.user_prompt_at > e.at)
+		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
+	if e.id then
+		if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then return "closed" end
+		if delivered(e, r) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end
+		if e.to_turn then return "taken" end
+		if busy(r) then return "queued" end
+		return if now - e.at < L.GRACE then "pending" else "not_taken"
+	end
 	if r.turn_started and r.turn_started >= e.at then
 		if e.to_turn and e.to_turn ~= r.turn_started and r.prompt_sender == nil then return "closed" end
 		return "taken"
@@ -61,9 +75,13 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	local all: { SavedEdge } = {}
 	local keys: { [string]: SavedEdge } = {}
 	local function add(e: SavedEdge)
-		local key = e.from .. ":" .. e.to .. ":" .. e.at
+		local key = if e.id then "id:" .. e.id else e.from .. ":" .. e.to .. ":" .. e.at
 		if keys[key] then
-			if e.awaits then keys[key].awaits = true end
+			if e.expects_reply ~= nil then
+				keys[key].expects_reply, keys[key].awaits = e.expects_reply, e.expects_reply
+			elseif e.id == nil and keys[key].expects_reply == nil and e.awaits then
+				keys[key].awaits = true
+			end
 			return
 		end
 		local copy = table.clone(e)
@@ -72,15 +90,43 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	for _, e in retained or {} do add(e) end
 	for _, a in agents do
 		for _, hand in a.hands or {} do
+			if hand.id and a.closed_hands and a.closed_hands[hand.id] then continue end
 			local r = agents[hand.to]
-			add({ from = a.pane, to = hand.to, at = hand.at, awaits = kind(a) == "awaits", from_turn = a.turn_started,
+			add({ from = a.pane, to = hand.to, at = hand.at,
+				id = hand.id, expects_reply = hand.expects_reply, reply_to = hand.reply_to,
+				awaits = if hand.expects_reply ~= nil then hand.expects_reply elseif hand.id then false else kind(a) == "awaits",
+				from_turn = a.turn_started,
 				queued_turn = if r and r.turn_started and r.turn_started < hand.at then r.turn_started else nil })
+		end
+	end
+	local answered: { [string]: boolean } = {}
+	for _, reply in all do
+		if reply.reply_to then
+			local request = keys["id:" .. reply.reply_to]
+			if request and request.from == reply.to and request.to == reply.from then answered[reply.reply_to] = true end
 		end
 	end
 	local out: { SavedEdge } = {}
 	for _, e in all do
 		local a, r = agents[e.from], agents[e.to]
 		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
+		if e.id then
+			-- An exact reply closes only its request, never another handoff to this pane.
+			local env = a.prompt_env
+			if answered[e.id] or (env and env.from_pane == e.to and env.reply_to == e.id) then continue end
+			if delivered(e, r) then
+				local incoming = r.prompt_env :: C.PromptEnv
+				e.to_turn, e.expects_reply, e.reply_to = r.turn_started, incoming.expects_reply, incoming.reply_to
+			end
+			e.awaits = e.expects_reply == true
+			-- Delivery finishes a reply unless it explicitly asks another question.
+			if e.reply_to and not e.awaits and (e.to_turn or delivered(e, r)) then continue end
+			if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then continue end
+			if e.to_turn and not busy(r) and not e.awaits then continue end
+			e.root = e.root or e.from
+			table.insert(out, e)
+			continue
+		end
 		local sender = origin(a, agents, all)
 		if sender == e.to then e.conversation = true end
 		if e.root == nil then
@@ -92,20 +138,22 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		if e.from_turn and a.turn_started and a.turn_started > e.from_turn and sender == nil then continue end
 		if r.turn_started and r.turn_started >= e.at then
 			if e.to_turn == nil then
-				if origin(r, agents, all) ~= a.pane then continue end
+				if r.prompt_env ~= nil or origin(r, agents, all) ~= a.pane then continue end
 				e.to_turn = r.turn_started
-			elseif e.to_turn ~= r.turn_started and (not e.awaits or returned(r, a.pane, e.at)) then
+			elseif e.to_turn ~= r.turn_started and (not e.awaits or returned(r, a.pane, e.at, nil)) then
 				continue
 			end
 		end
 		local driving = busy(a) and a.turn_started ~= nil and e.at >= a.turn_started
-		local judging = not e.conversation and a.state == "idle" and a.lane == "needs" and a.reason == nil
-		if e.to_turn and not busy(r) and not driving and not judging and (not e.awaits or returned(r, a.pane, e.at)) then continue end
+		local judging = e.expects_reply == nil and not e.conversation and a.state == "idle" and a.lane == "needs" and a.reason == nil
+		if e.to_turn and not busy(r) and not driving and not judging and (not e.awaits or returned(r, a.pane, e.at, nil)) then continue end
 		table.insert(out, e)
 	end
 	table.sort(out, function(a, b)
 		if a.at ~= b.at then return a.at < b.at end
-		return if a.from == b.from then a.to < b.to else a.from < b.from
+		if a.from ~= b.from then return a.from < b.from end
+		if a.to ~= b.to then return a.to < b.to end
+		return (a.id or "") < (b.id or "")
 	end)
 	return out
 end
@@ -132,20 +180,21 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				if e.from == pane then
 					local state = L.edge(e, agents, now)
 					if state == "not_taken" then res = { lane = "needs", kind = "not_taken", target = e.to }; break end
-					if e.awaits or e.conversation or frm == e.to then
+					if e.awaits or (e.id == nil and e.expects_reply == nil and (e.conversation or frm == e.to)) then
 						if state == "pending" or state == "queued" then table.insert(pending, e.to)
 						elseif state == "taken" then table.insert(taken, e.to) end
 					end
 				elseif e.to == pane then
 					local d = agents[e.from]
-					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started and a.turn_started >= e.at then driver = e.from end
-					if a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
+					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started
+						and (if e.id then delivered(e, a) else a.turn_started >= e.at) then driver = e.from end
+					if e.id == nil and a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
 				end
 			end
 			-- A silent receiver is a failure even while a live driver could hide it.
 			if res == nil and #taken == 0 and #pending == 0 then
 				for _, e in edges do
-					if e.to == pane and e.awaits and e.to_turn and not returned(a, e.from, e.at) then
+					if e.to == pane and e.awaits and e.to_turn and not returned(a, e.from, e.at, e.id) then
 						res = { lane = "needs", kind = "unanswered", target = pane }; break
 					end
 				end
@@ -166,7 +215,9 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				local receiver = agents[a.prompt_sender]
 				if receiver and not busy(receiver) and receiver.turn_started then
 					for _, hand in a.hands or {} do
-						if hand.to == a.prompt_sender and receiver.turn_started >= hand.at then res = { lane = "idle" }; break end
+						if hand.to == a.prompt_sender and (if hand.id then
+							hand.reply_to ~= nil and receiver.prompt_env ~= nil and receiver.prompt_env.id == hand.id
+							else receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
 					end
 				end
 			end
@@ -263,28 +314,67 @@ end
 function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	local old = if type(ledger) == "table" and type(ledger.turns) == "table" then ledger.turns else {}
 	local candidates = L.read(ledger)
-	for _, a in agents do
-		for _, h in a.hands or {} do table.insert(candidates, { from = a.pane, to = h.to, at = h.at, awaits = false }) end
+	local open: { [string]: boolean } = {}
+	local observed: { [number]: { [string]: number } } = {}
+	for _, e in candidates do
+		if e.id then
+			open[e.id] = true
+			observed[e.from] = observed[e.from] or {}
+			observed[e.from][e.id] = e.at
+		end
 	end
 	local turns = {}
 	for pane, a in agents do
+		local key = tostring(pane)
+		local prev = old[key]
+		local known = if type(prev) == "table" and type(prev.known) == "table" then table.clone(prev.known) else {}
+		for id, at in observed[pane] or {} do known[id] = at end
+		for id, at in known do
+			if a.turn_started and a.turn_started - at > L.KEEP then known[id] = nil end
+		end
+		-- Keep the original hands for completion placement; suppress only edge creation.
+		local closed: { [string]: boolean }? = nil
+		for _, h in a.hands or {} do
+			if h.id then
+				if known[h.id] ~= nil and not open[h.id] then
+					if closed == nil then closed = {} end
+					closed[h.id] = true
+					continue
+				end
+				known[h.id] = h.at
+			end
+			table.insert(candidates, { from = pane, to = h.to, at = h.at, awaits = false, id = h.id })
+		end
+		a.closed_hands = closed
+		turns[key] = { known = if next(known) ~= nil then known else nil }
+	end
+	for pane, a in agents do
 		local key, started = tostring(pane), a.turn_started
+		local turn = turns[key]
 		if started == nil then continue end
 		local prev = old[key]
 		local same = type(prev) == "table" and prev.started == started
+		local after = if same then prev.after elseif type(prev) == "table" then prev.started else nil
+		local prior_cut = if same then prev.prior_cut elseif type(prev) == "table" then prev.cut else nil
+		if a.prompt_env == nil and same then a.prompt_env = prev.env end
+		if a.prompt_env then
+			a.prompt_sender, a.user_prompt_at = a.prompt_env.from_pane, prior_cut
+			turn.started, turn.from, turn.cut = started, a.prompt_sender, prior_cut
+			turn.env, turn.after, turn.prior_cut = a.prompt_env, after, prior_cut
+			continue
+		end
 		if same and prev.from ~= nil then
 			a.prompt_sender, a.user_prompt_at = prev.from, prev.cut
-			turns[key] = prev
+			turn.started, turn.from, turn.cut = started, prev.from, prev.cut
+			turn.after, turn.prior_cut = prev.after, prev.prior_cut
 			continue
 		end
 		-- An unmatched prompt is provisional: another pane's feed can arrive later.
 		-- Keep the earlier boundary separately so a late match can undo only this cut.
-		local after = if same then prev.after elseif type(prev) == "table" then prev.started else nil
-		local prior_cut = if same then prev.prior_cut elseif type(prev) == "table" then prev.cut else nil
 		local best: SavedEdge? = nil
 		for _, e in candidates do
 			local sender = agents[e.from]
-			if e.to == pane and sender and e.at <= started
+			if e.id == nil and e.to == pane and sender and e.at <= started
 				and (after == nil or e.at > after)
 				and (e.to_turn == nil or e.to_turn == started)
 				and (a.prompt_from == nil or (tag(sender) ~= nil and string.lower(tag(sender) :: string) == string.lower(a.prompt_from)))
@@ -293,8 +383,8 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		end
 		a.prompt_sender = if best then best.from else nil
 		a.user_prompt_at = if best then prior_cut else started
-		turns[key] = { started = started, from = a.prompt_sender, cut = a.user_prompt_at,
-			unresolved = if best then nil else true, after = after, prior_cut = prior_cut }
+		turn.started, turn.from, turn.cut = started, a.prompt_sender, a.user_prompt_at
+		turn.unresolved, turn.after, turn.prior_cut = if best then nil else true, after, prior_cut
 	end
 	return turns
 end
@@ -337,7 +427,8 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			pane = pane, title = if titles then titles[pane] or "" else "", project = "", cwd = "", state = state,
 			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
-			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil, prompt_from = f.prompt_from, reason = f.reason,
+			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
+			prompt_from = f.prompt_from, prompt_env = f.prompt_env, reason = f.reason,
 		}
 	end
 	local turns = L.prepare(agents, previous)

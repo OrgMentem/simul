@@ -63,6 +63,7 @@ export type Agent = {
 	hands: { Contracts.Hand }?,
 	turn_started: number?,
 	prompt_from: string?,
+	prompt_env: Contracts.PromptEnv?,
 	prompt_sender: number?,
 	user_prompt_at: number?,
 	intent_kind: string?,
@@ -705,6 +706,7 @@ function radar.place(agents: { Agent }, now: number, ledger: any?)
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn,
+			prompt_env = a.prompt_env,
 			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
 		}
 	end

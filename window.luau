@@ -1314,6 +1314,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				panes[key] = facts
 				agent.hands = if facts.turn_started ~= nil then facts.handoffs else nil
 				agent.turn_started = facts.turn_started
+				agent.prompt_env = facts.prompt_env
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
 				agent.intent_kind = agent.reason_kind
 				if type(facts.prompt_from) == "string" then

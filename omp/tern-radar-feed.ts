@@ -5,13 +5,8 @@
 // Contract: omp/FEED.md (schema 1). Every field there is written here; change
 // both together and bump SCHEMA when a field changes meaning.
 //
-// Rules this file keeps (omp://extensions.md, "Background work"):
-//   * every handler is wrapped in try/catch, returns at once and returns
-//     `undefined` (a `before_provider_request` return value would replace the
-//     payload);
-//   * all IO runs in one debounced `ctx.setTimeout` callback (FLUSH_MS) or the
-//     `ctx.setInterval` heartbeat, never in a handler and never from a raw
-//     timer (a throw there ends the omp session);
+// Feed lifecycle handlers catch errors and defer disk IO to managed timers.
+// The handoff tool and bash guard await Tern CLI calls; the guard fails open.
 //   * `message_update` is not observed: everything comes from `message_end`;
 //   * only the TUI main session writes a file; subagent sessions of the same
 //     process report into it (factories are rebound to every child session and
@@ -20,6 +15,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { randomBytes } from "node:crypto";
 
 const SCHEMA = 1;
 const WRITER = "tern-radar-feed";
@@ -88,8 +84,19 @@ interface FeedCtx {
 	clearTimer?(timer: unknown): void;
 }
 
+interface ParameterSchema {
+	optional(): ParameterSchema;
+	default(value: boolean): ParameterSchema;
+}
 interface FeedApi {
-	on(event: string, handler: (event: unknown, ctx: FeedCtx) => undefined): void;
+	on(event: string, handler: (event: unknown, ctx: FeedCtx) => unknown): void;
+	registerTool?(tool: {
+		name: string; label: string; description: string; loadMode: "essential"; parameters: unknown;
+		execute: (id: string, params: HandoffArgs, signal?: AbortSignal) => Promise<unknown>;
+	}): void;
+	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema };
+	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
+	getSessionName?(): string | undefined;
 	logger?: { warn?(message: string, data?: unknown): void };
 	pi?: { VERSION?: unknown };
 }
@@ -115,6 +122,50 @@ const WS_RUN = new RegExp(`${WS}+`, "g");
 const NON_WS = /[^ \t\n\v\f\r]/;
 const PREFIX = new RegExp(`^${WS}*\\[([^\\]\\n]+) session\\]`);
 const HEADING = new RegExp(`^#+${WS}*`);
+
+type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
+type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string };
+type HandoffArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
+const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const ENVELOPE = /^\[handoff id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
+// Child sessions share this module: one paste/Enter transaction per target.
+const handoffSends = new Map<string, Promise<void>>();
+// Targets whose last paste landed but whose Enter failed: their composer may
+// hold that prompt (`id`). Handoffs to them are refused until the receiver's
+// own feed shows it took that very prompt; a newer turn proves nothing (an
+// earlier queued prompt can start while the draft stays). Nothing here ever
+// sends a blind Enter or trusts a command's text.
+const handoffPending = new Map<string, string>();
+
+function promptEnv(text: string): PromptEnv | undefined {
+	const match = ENVELOPE.exec(text);
+	if (!match) return;
+	const pane = Number(match[2]);
+	if (!Number.isSafeInteger(pane) || pane <= 0) return;
+	return { id: match[1], from_pane: pane, from_title: clip(match[3], 200),
+		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
+}
+
+// The receiver's current turn, as its own feed file has it; undefined when
+// the file is missing or unreadable.
+async function receiverTurn(file: string): Promise<Obj | undefined> {
+	try { return obj(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.turn); }
+	catch { return undefined; }
+}
+
+// Whether the receiver's feed shows the prompt `id` taken, within `ms`: its
+// writer records `turn.prompt_env` when the prompt's turn starts. A busy omp
+// queues the prompt, so false means "not yet", never "lost".
+async function promptStarted(file: string, id: string, signal?: AbortSignal, ms = 3000): Promise<boolean> {
+	const until = Date.now() + ms;
+	while (Date.now() < until && signal?.aborted !== true) {
+		if (obj((await receiverTurn(file))?.prompt_env)?.id === id) return true;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		setTimeout(resolve, 250);
+		await promise;
+	}
+	return false;
+}
 
 // Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
 // as far as the cut, so a long text costs no more than a short one.
@@ -217,7 +268,7 @@ function fullOf(value: unknown): string | null {
 const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
 
 // Every `tern run|send <pane>` in this shell line, in execution order.
-function handsOf(command: string): number[] {
+function handsOf(command: string, textOnly = false): number[] {
 	const found: number[] = [];
 	let words: string[] = [];
 	let word: string | null = null;
@@ -239,7 +290,9 @@ function handsOf(command: string): number[] {
 			(name === "tern" || name.endsWith("/tern")) &&
 			(verb === "run" || verb === "send") &&
 			pane !== undefined &&
-			/^[0-9]+$/.test(pane)
+			/^[0-9]+$/.test(pane) &&
+			(!textOnly || ((verb === "run" || words[i + 3] === "text" || words[i + 3] === "paste")
+				&& !(words[i + (verb === "run" ? 3 : 4)] ?? "").startsWith("/")))
 		) {
 			found.push(Number(pane));
 		}
@@ -249,13 +302,15 @@ function handsOf(command: string): number[] {
 	let i = 0;
 	while (i < n) {
 		const c = command[i];
+		// Here-doc bodies are data; this small parser does not interpret them.
+		if (textOnly && c === "<" && command[i + 1] === "<") return [];
 		if (c === "\\") {
 			const escaped = i + 1 < n ? command[i + 1] : "";
 			if (escaped !== "\n") word = (word ?? "") + escaped;
 			i += 2;
 		} else if (c === "'") {
 			let close = command.indexOf("'", i + 1);
-			if (close < 0) close = n;
+			if (close < 0) return [];
 			word = (word ?? "") + command.slice(i + 1, close);
 			i = close + 1;
 		} else if (c === '"') {
@@ -272,6 +327,7 @@ function handsOf(command: string): number[] {
 					j += 1;
 				}
 			}
+			if (j === n) return [];
 			word = (word ?? "") + parts;
 			i = j + 1;
 		} else if (c === " " || c === "\t" || c === "\r") {
@@ -662,8 +718,10 @@ class Feed {
 	itemsWhole = false;
 	working = true;
 	promptFrom: string | null = null;
+	promptEnv: PromptEnv | undefined;
+	bashHands = new Map<string, Hand[]>();
 	say: string | null = null;
-	hands: Array<{ to: number; at: number }> = [];
+	hands: Hand[] = [];
 	dialog: Dialog | null = null;
 	askId: string | null = null;
 	tool: { name: string; target: string | null } | null = null;
@@ -738,6 +796,8 @@ class Feed {
 		this.itemsWhole = false;
 		this.working = true;
 		this.promptFrom = null;
+		this.promptEnv = undefined;
+		this.bashHands.clear();
 		this.say = null;
 		this.hands = [];
 		this.dialog = null;
@@ -798,6 +858,8 @@ class Feed {
 		this.itemsOmitted = 0;
 		this.itemsWhole = true;
 		this.hands = [];
+		this.bashHands.clear();
+		this.promptEnv = promptEnv(textOf(message.content));
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
@@ -936,7 +998,9 @@ class Feed {
 				});
 				if (this.tools.length > LIMIT.tools) this.tools.shift();
 				if (part.name === "bash" && typeof args?.command === "string") {
-					for (const to of handsOf(args.command)) this.hands.push({ to, at });
+					const hands = handsOf(args.command).map(to => ({ to, at }));
+					this.hands.push(...hands);
+					if (typeof part.id === "string") this.bashHands.set(part.id, hands);
 				} else if (part.name === "task") {
 					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
 				} else if (part.name === "ask") {
@@ -976,6 +1040,8 @@ class Feed {
 			if (message.isError === true) item.failed = true;
 		});
 		if (message.isError === true && typeof message.toolCallId === "string") {
+			const attempted = this.bashHands.get(message.toolCallId);
+			if (attempted) this.hands = this.hands.filter(hand => !attempted.includes(hand));
 			this.countFailure(message.toolCallId);
 			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
 				if (this.tools[i].id === message.toolCallId) {
@@ -984,6 +1050,7 @@ class Feed {
 				}
 			}
 		}
+		if (message.toolName === "handoff" && message.isError !== true) this.recordHand(message.details, at);
 		if (message.toolName === "todo") {
 			this.setTodo(message.details, at);
 		} else if (message.toolName === "ask" && this.askId !== null) {
@@ -992,6 +1059,18 @@ class Feed {
 				this.askId = null;
 			}
 		}
+	}
+
+	recordHand(value: unknown, at: number): void {
+		const hand = obj(value);
+		if (!hand || typeof hand.id !== "string" || !ENVELOPE_ID.test(hand.id)
+			|| typeof hand.to !== "number" || !Number.isSafeInteger(hand.to) || hand.to <= 0
+			|| typeof hand.expects_reply !== "boolean"
+			|| (hand.reply_to !== undefined && (typeof hand.reply_to !== "string" || !ENVELOPE_ID.test(hand.reply_to)))) return;
+		if (!this.hands.some(item => item.id === hand.id)) this.hands.push({
+			id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
+			...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
+		});
 	}
 
 	// A `todo` result's details: the list, unless they are not shaped like one.
@@ -1370,12 +1449,13 @@ class Feed {
 				started_at: round3(this.turnStarted),
 				working: this.working,
 				prompt_from: this.promptFrom,
+				prompt_env: this.promptEnv,
 				prompt: this.prompt,
 				items: this.items,
 				items_omitted: this.itemsOmitted,
 				items_whole: this.itemsWhole,
 				say: this.working ? this.say : null,
-				hands: this.hands.map(hand => ({ to: hand.to, at: round3(hand.at) })),
+				hands: this.hands.map(hand => ({ ...hand, at: round3(hand.at) })),
 				...(this.work !== null ? { work: this.work } : {}),
 				last: last
 					? {
@@ -1562,6 +1642,102 @@ function report(pi: FeedApi, where: string, err: unknown): void {
 // ---------------------------------------------------------------------------
 
 export default function ternRadarFeed(pi: FeedApi) {
+	// Each binding owns a short cache; no state crosses child sessions.
+	let inspected: { until: number; panes: Obj[] } | undefined;
+	const run = async (args: string[], signal?: AbortSignal) => {
+		if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+		const result = await pi.exec("tern", args, { signal, timeout: 5000 });
+		if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${args[0]} failed`);
+		return result.stdout;
+	};
+	const inspect = async (fresh = false, signal?: AbortSignal) => {
+		if (!fresh && inspected && inspected.until > Date.now()) return inspected.panes;
+		const value = obj(JSON.parse(await run(["inspect", "--json"], signal)));
+		if (!Array.isArray(value?.panes)) throw new Error("Tern inspect returned no panes.");
+		const panes = value.panes.map(obj).filter((pane): pane is Obj => pane !== undefined);
+		inspected = { until: Date.now() + 3000, panes };
+		return panes;
+	};
+	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
+		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
+	if (pi.registerTool && pi.zod) {
+		const z = pi.zod;
+		pi.registerTool({
+			name: "handoff", label: "Handoff", loadMode: "essential",
+			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for agent handoffs and replies.",
+			parameters: z.object({ to: z.string(), text: z.string(),
+				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
+			async execute(_id, params, signal) {
+				const from = process.env.TERN_PANE;
+				if (!from || !/^[0-9]+$/.test(from)) throw new Error("handoff requires a Tern pane (TERN_PANE is missing).");
+				if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
+					throw new Error("handoff.to must be a positive pane id.");
+				if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid handoff reply_to id.");
+				const panes = await inspect(true, signal);
+				const target = panes.find(pane => String(pane.pane) === params.to);
+				if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.`);
+				const sender = panes.find(pane => String(pane.pane) === from);
+				const title = clip(str(sender?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200)
+					.replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
+				const id = randomBytes(8).toString("hex");
+				const expects = params.expects_reply === true;
+				const envelope = `[handoff id: ${id}; from: ${from}; title: ${title}; reply: ${expects ? "yes" : "no"}; re: ${params.reply_to ?? "-"}]`;
+				const instruction = expects ? `\nAnswer with handoff(to="${from}", reply_to="${id}", text=...).` : "";
+				// The receiver's feed file names its session: `<stamp>_<session id>.jsonl` -> `<session id>.json`.
+				const receiverId = /_([A-Za-z0-9-]+)\.jsonl$/.exec(target.omp_session_file)?.[1];
+				const previous = handoffSends.get(params.to) ?? Promise.resolve();
+				let started = false;
+				const sending = previous.then(async () => {
+					if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
+					const held = handoffPending.get(params.to);
+					if (held !== undefined) {
+						const feedFile = receiverId === undefined ? undefined : path.join(FEED_DIR, `${receiverId}.json`);
+						if (feedFile !== undefined && obj((await receiverTurn(feedFile))?.prompt_env)?.id === held) {
+							handoffPending.delete(params.to);
+						} else {
+							throw new Error(`Pane ${params.to} has not taken the earlier handoff ${held}, whose Enter failed, so this one was not sent. `
+								+ `Check the pane (tern capture ${params.to}). If its prompt line holds that handoff, submit it (tern send ${params.to} keys enter); `
+								+ `if it is empty, ask the user. Then retry.`);
+						}
+					}
+					await run(["send", params.to, "paste", `${envelope}${instruction}\n${params.text}`], signal);
+					try { await run(["send", params.to, "keys", "enter"], signal); }
+					catch (err) {
+						handoffPending.set(params.to, id);
+						throw new Error(`Prompt pasted into pane ${params.to}, but Enter failed. Do not resend the prompt: check the pane, `
+							+ `and submit it there (tern send ${params.to} keys enter) if it is still on the prompt line. ${String(err)}`);
+					}
+					// Receipt: the receiver's own feed names this id once its turn took the prompt.
+					if (receiverId !== undefined) started = await promptStarted(path.join(FEED_DIR, `${receiverId}.json`), id, signal);
+				});
+				// A failed send releases the next waiter without an unhandled rejection.
+				const settled = sending.then(() => {}, () => {});
+				handoffSends.set(params.to, settled);
+				try { await sending; }
+				finally { if (handoffSends.get(params.to) === settled) handoffSends.delete(params.to); }
+				const receipt = started
+					? `Sent handoff ${id} to pane ${params.to}; it started.`
+					: `Sent handoff ${id} to pane ${params.to}, but pane ${params.to} has not started it within 3 s. `
+						+ `A busy agent queues it; otherwise check the pane (tern capture ${params.to}). Do not resend it.`;
+				return { content: [{ type: "text", text: receipt }],
+					details: { id, to: Number(params.to), expects_reply: expects, delivered: started,
+						...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
+			},
+		});
+	}
+	pi.on("tool_call", async event => {
+		try {
+			const call = obj(event);
+			const command = obj(call?.input)?.command;
+			if (call?.toolName !== "bash" || typeof command !== "string" || !process.env.TERN_PANE) return;
+			const targets = handsOf(command, true).filter(pane => pane !== Number(process.env.TERN_PANE));
+			if (targets.length === 0) return;
+			const panes = await inspect();
+			const target = panes.find(pane => targets.includes(Number(pane.pane)) && isOmp(pane));
+			if (target) return { block: true, reason: `Pane ${target.pane} is an omp agent. Use the handoff tool instead of tern send or tern run.` };
+		} catch (err) { report(pi, "handoff bash guard", err); }
+		return undefined;
+	});
 	// What this binding is: the TUI main session (writes the file), a subagent
 	// session of a process whose main session writes one, or neither.
 	let role: "main" | "sub" | "off" | undefined;
@@ -1716,9 +1892,15 @@ export default function ternRadarFeed(pi: FeedApi) {
 		f.step.ended_at = nowS();
 	});
 
-	main("message_end", (f, event) => {
+	on("message_end", (event, ctx) => {
+		const r = bind(ctx);
 		const message = obj(event.message);
-		if (message) f.foldMessage(message, nowS(), null);
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			if (message) feed.foldMessage(message, nowS(), null);
+			feed.dirty();
+		} else if (r === "sub" && message?.role === "toolResult" && message.toolName === "handoff" && message.isError !== true) {
+			sub((_row, at) => MAIN?.recordHand(message.details, at));
+		}
 	});
 
 	// Tools, dialogs, approvals ---------------------------------------------
@@ -1748,7 +1930,14 @@ export default function ternRadarFeed(pi: FeedApi) {
 		}
 	});
 
-	main("tool_execution_end", (f, event) => {
+	on("tool_execution_end", (event, ctx) => {
+		const r = bind(ctx);
+		if (r === "sub") {
+			if (event.toolName === "handoff" && event.isError !== true) sub((_row, at) => MAIN?.recordHand(obj(event.result)?.details, at));
+			return;
+		}
+		if (r !== "main" || feed === undefined || feed.closed) return;
+		const f = feed;
 		const at = nowS();
 		if (event.isError === true) f.countFailure(event.toolCallId);
 		f.toolTimes(event.toolCallId, row => {
@@ -1762,6 +1951,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			if (event.isError === true) item.failed = true;
 		});
 		f.pollJobs();
+		if (event.toolName === "handoff" && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
 		if (event.toolName === "todo") {
 			// The same details its toolResult `message_end` carries; this also
 			// covers an omp that emits no `message_end` for tool results.
@@ -1771,6 +1961,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			f.dialog = null;
 			f.askId = null;
 		}
+		f.dirty();
 	});
 
 	main("tool_approval_requested", (f, event) => {

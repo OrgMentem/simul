@@ -355,6 +355,7 @@ function WModel.build(input: Input): C.List
 			turn_started = agent.turn_started,
 			hands = agent.hands,
 			prompt_from = agent.prompt_from,
+			prompt_env = agent.prompt_env,
 			prompt_sender = agent.prompt_sender,
 			user_prompt_at = agent.user_prompt_at,
 			queue = queue_index[agent.pane],

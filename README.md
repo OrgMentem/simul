@@ -1563,6 +1563,30 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.68.0
+
+- The omp extension provides a top-level `handoff` tool for agent messages and replies.
+  It checks the target pane and sends one prompt with an envelope id and sender identity.
+- `expects_reply` records waiting as a fact. Replies name `reply_to`, so crews close by id.
+  Replies can ask another question; completed replies keep their sender idle.
+  Old handoffs retain the existing title and time matching.
+- The extension blocks direct `bash` text sends to omp panes and directs the model to `handoff`.
+  Slash commands, keys-only sends, shell targets and commands it cannot parse remain unchanged.
+  Inspect failures log once and leave the bash call allowed.
+- The schema-1 feed adds optional envelope fields. The transcript fallback reads the same facts.
+- Handoff envelopes keep sender titles readable. Prompt bubbles show the sender and task without routing metadata or reply instructions.
+- Each target's paste and Enter run together, including concurrent calls from subagents.
+  Subagent deliveries appear in the owning main feed.
+- A handoff reports `it started` only when the receiver's own feed names its id within 3 s.
+  Otherwise it says the receiver has not started it (a busy omp queues it) and not to resend.
+- When Enter fails after the paste, later handoffs to that pane are refused until the
+  receiver's own feed shows it took that very prompt (a newer turn proves nothing: an earlier
+  queued prompt can start while the draft stays). The refusal tells the agent to check the
+  pane, and to ask you if the prompt line is empty. The tool never sends a blind Enter and
+  never trusts a command's text as proof.
+- Only omps started after this release have the tool and the guard; running omps keep the old
+  extension until they restart.
+
 ## Changes in 0.67.0
 
 - Open handoffs join agents into one **crew card** in the agents view.

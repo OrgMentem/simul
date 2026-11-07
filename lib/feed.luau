@@ -39,6 +39,22 @@ local function boolean(value: any): boolean
 	return type(value) == "boolean"
 end
 
+function Feed.handoff_id(value: any): boolean
+	return text(value) and #value <= 64 and string.match(value, "^[A-Za-z0-9_-]+$") ~= nil
+end
+
+function Feed.prompt_env(value: any): boolean
+	return type(value) == "table" and Feed.handoff_id(value.id)
+		and integer(value.from_pane) and value.from_pane > 0 and text(value.from_title)
+		and boolean(value.expects_reply) and optional(value.reply_to, Feed.handoff_id)
+end
+
+function Feed.hand(value: any): boolean
+	return type(value) == "table" and integer(value.to) and value.to > 0 and number(value.at)
+		and optional(value.id, Feed.handoff_id) and optional(value.expects_reply, boolean)
+		and optional(value.reply_to, Feed.handoff_id)
+end
+
 local function array(value: any, maximum: number, valid: (any) -> boolean): boolean
 	if type(value) ~= "table" or #value > maximum then return false end
 	local count = 0
@@ -154,14 +170,12 @@ function Feed.validate(value: any, path: string): Value?
 	local turn = value.turn
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
-		or not optional(turn.work, work) then return nil end
+		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.work, work) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
-	if turn.hands ~= nil and not array(turn.hands, 4096, function(hand)
-		return type(hand) == "table" and integer(hand.to) and hand.to > 0 and number(hand.at)
-	end) then return nil end
+	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
 	local last = turn.last
 	if last ~= nil then
 		if type(last) ~= "table" or not optional(last.id, text) or not number(last.at)
@@ -241,10 +255,13 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		text = if last then last.text else nil, progress = if value.todo then value.todo.progress else nil,
 		tool = value.tool, handoffs = value.turn.hands, turn_started = value.turn.started_at,
-		prompt_from = value.turn.prompt_from, dialog = value.dialog, feed = value,
+		prompt_from = value.turn.prompt_from, prompt_env = value.turn.prompt_env, dialog = value.dialog, feed = value,
 	}
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
 		facts.handoffs = previous.handoffs
+	end
+	if value.turn.prompt_env == nil and previous and previous.turn_started == facts.turn_started then
+		facts.prompt_env = previous.prompt_env
 	end
 	if previous and facts.turn == previous.turn then facts.reason = previous.reason end
 	return facts

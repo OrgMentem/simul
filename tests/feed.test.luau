@@ -44,6 +44,52 @@ check("invalid suffix rejects", Feed.session_id("/sessions/time_bad id.jsonl") =
 check("missing suffix rejects", Feed.session_id("/sessions/alpha.jsonl") == nil)
 check("different session path rejects", Feed.validate(sample(), OTHER) == nil)
 
+
+do
+	local function extended(): any
+		local value = sample()
+		value.turn.prompt_env = { id = "h_1", from_pane = 4, from_title = "Peer; [worker]", expects_reply = true, reply_to = "h-0" }
+		value.turn.hands[1] = { to = 7, at = 985, id = "h_2", expects_reply = false, reply_to = "h_1" }
+		return value
+	end
+	local value = extended()
+	value.turn.prompt_env.future = {}
+	value.turn.hands[1].future = {}
+	check("handoff additions accept unknown fields", Feed.validate(value, PATH) ~= nil)
+	local facts = Feed.facts(value, NOW)
+	check("prompt envelope projects unchanged", facts.prompt_env == value.turn.prompt_env)
+	check("hand metadata projects unchanged", facts.handoffs[1].id == "h_2" and facts.handoffs[1].expects_reply == false and facts.handoffs[1].reply_to == "h_1")
+	local legacy = sample()
+	check("same turn preserves fallback envelope", Feed.facts(legacy, NOW, facts).prompt_env == facts.prompt_env)
+	legacy.turn.started_at += 1
+	check("new turn clears fallback envelope", Feed.facts(legacy, NOW, facts).prompt_env == nil)
+	local invalid = {
+		function(v) v.turn.prompt_env = false end,
+		function(v) v.turn.prompt_env.id = "" end,
+		function(v) v.turn.prompt_env.id = string.rep("a", 65) end,
+		function(v) v.turn.prompt_env.id = "has space" end,
+		function(v) v.turn.prompt_env.from_pane = 0 end,
+		function(v) v.turn.prompt_env.from_pane = 1.5 end,
+		function(v) v.turn.prompt_env.from_pane = "4" end,
+		function(v) v.turn.prompt_env.from_title = {} end,
+		function(v) v.turn.prompt_env.expects_reply = nil end,
+		function(v) v.turn.prompt_env.expects_reply = "yes" end,
+		function(v) v.turn.prompt_env.reply_to = "bad/id" end,
+		function(v) v.turn.hands[1].id = string.rep("b", 65) end,
+		function(v) v.turn.hands[1].id = {} end,
+		function(v) v.turn.hands[1].id = "" end,
+		function(v) v.turn.hands[1].expects_reply = 1 end,
+		function(v) v.turn.hands[1].reply_to = "bad id" end,
+	}
+	for i, mutate in invalid do
+		local bad = extended()
+		mutate(bad)
+		check("invalid handoff addition rejects " .. i, Feed.validate(bad, PATH) == nil)
+	end
+	value.turn.prompt_env.id = string.rep("a", 64)
+	value.turn.prompt_env.reply_to = nil
+	check("maximum id and absent reply validate", Feed.validate(value, PATH) ~= nil)
+end
 do
 	check("work: absent optional tally validates", Feed.validate(sample(), PATH) ~= nil)
 	local value: any = sample()

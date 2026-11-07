@@ -1266,6 +1266,23 @@
 	font-size: 13px;
 	line-height: 1.5;
 }
+/* Four lines, then the field scrolls (user, 2026-11-07: a long reply grew
+   over the card's text and quick replies). `maxLines = 4` (lib/v_card.luau)
+   caps it and keeps the caret in view, but Tern sizes the cap with a 16.5px
+   line (66px) and its own max-height wins without `!important`: this sets
+   four of the field's 19.5px lines. Tern scrolls the caret's box, 3px short
+   of the line, into view; a transparent border makes up the line, so the
+   line under the caret is never cut. */
+[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor.capped > .sf-ed-scroll {
+	max-height: 78px !important;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) transparent;
+}
+[data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor.capped .sf-caret {
+	box-sizing: content-box;
+	border-bottom: 3px solid transparent;
+	background-clip: content-box;
+}
 /* The editor always draws a caret: only the active field shows it. */
 .ar-reply.is-active .sf-editor {
 	border-color: var(--ar-cursor);

@@ -326,7 +326,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   where the next card's title still shows above the lane's fade, whatever it
   holds, and the text box takes the room that is left. Text that goes on
   below fades out at the box's bottom rule. The reply field is one line high
-  and grows as you type. Other needs you cards show three lines. A
+  and grows as you type, up to four lines; past that it scrolls inside
+  itself with the caret in view (0.66.1). Other needs you cards show three
+  lines. A
   message that cannot be read shows `question
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
@@ -948,6 +950,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     The project plus, repo plus, `n` in projects and a card's **new agent in
     this project** skip step 1. The message follows the Return key setting
     and supports pasted images.
+    The message grows to four lines, then scrolls inside itself with the
+    caret in view (0.66.1).
     The composer is one box: the message, then its own bar with the start
     options at the left and the round start arrow at the right (user,
     2026-11-07: "the send button must be in the composer box, no new line").
@@ -1547,6 +1551,24 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.66.1
+
+- **Fields stop at four lines, then scroll** (user, 2026-11-07: "composer
+  field needs max height (about 4 lines) and should then scroll. have had ui
+  bugs when it encroaches on content either side"). The open card's reply
+  field, a dialog's own answer and the new-agent message grow to four
+  lines, then scroll inside themselves. Tern's editor `maxLines = 4` keeps
+  the caret in view as you type or move it. Tern sizes that cap with a
+  16.5px line, so `cards.css` and `new-agent.css` set four of the field's
+  own lines (78px, 90px) with `!important`, and a transparent border under
+  the caret makes Tern scroll the whole line into view.
+- Checked in a sandbox on the fixture with eight typed lines: the reply at
+  1280 × 860 and a dialog answer at 390 × 844 show exactly four lines with
+  the caret's line at the bottom; twelve `↑` scroll back to the first line
+  and a wheel scrolls the field. The new-agent message showed four lines at
+  1280 × 860, 390 × 844, 390 × 464 (keyboard up) and 874 × 402, with the
+  details above and the bar below unmoved. Not checked on the iPhone.
 
 ## Changes in 0.66.0
 

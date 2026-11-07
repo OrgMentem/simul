@@ -517,6 +517,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 			cursor = if active then draft.buf.cursor else 0,
 			anchor = if active then draft.buf.anchor else nil,
 			placeholder = if note and not active then "" else placeholder,
+			maxLines = 4,
 		}),
 	}
 	if active and has_text(text) then
@@ -1024,7 +1025,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		table.insert(kids, queue)
 	end
 	table.insert(kids,
-		-- One line when empty; it grows a line at a time with the text.
+		-- One line when empty; it grows a line at a time with the text up to
+		-- four lines, then scrolls inside itself with the caret in view, so it
+		-- never grows over the card's text or quick replies (user, 2026-11-07).
 		U.node("editor", {
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",
@@ -1033,6 +1036,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			anchor = draft.buf.anchor,
 			decor = Images.decor(text),
 			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
+			maxLines = 4,
 		})
 	)
 	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)

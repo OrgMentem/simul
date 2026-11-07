@@ -353,7 +353,9 @@ function V.form(ctx: C.ViewCtx): any
 		table.insert(body, work(ctx, p, inert))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
 		local kids: { any } = {
-			U.node("editor", { key = "editor", text = form.prompt.text, cursor = form.prompt.cursor, decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?" }),
+			-- Four lines, then it scrolls inside itself with the caret in view,
+			-- so it never grows over the project's details (user, 2026-11-07).
+			U.node("editor", { key = "editor", text = form.prompt.text, cursor = form.prompt.cursor, decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?", maxLines = 4 }),
 		}
 		local images = Images.strip(ctx, form.prompt, "f")
 		if images ~= nil then

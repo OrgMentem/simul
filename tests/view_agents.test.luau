@@ -903,6 +903,15 @@ do
 	check("stream: unknown duration stays blank", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "jbg_2"), "t")) == "")
 	Stream.pick(c.ui, "105:activity")
 	check("stream: the selected segment closes its hovercard", Fake.by_key(open_card_of(c), "hc") == nil)
+	-- omp also lists an async subagent as a `task` job named after it: one row.
+	local twin = open_ctx()
+	table.insert(twin.detail.jobs, { id = "Fix", kind = "task", label = "Fix", status = "running", started = NOW - 15 })
+	table.insert(twin.detail.jobs, { id = "Lone", kind = "task", label = "Lone", status = "running", started = NOW - 9 })
+	Stream.pick(twin.ui, "105:activity")
+	local twin_card = open_card_of(twin)
+	check("stream: a subagent's own task job is not listed or counted twice", Fake.by_key(twin_card, "jFix") == nil and Fake.by_key(twin_card, "aFix2") ~= nil
+		and Fake.by_key(twin_card, "jLone") ~= nil and Fake.text(Fake.by_key(twin_card, "s-activity")) == "3"
+		and Fake.text(Fake.by_key(Fake.by_key(twin_card, "hc"), "meta")) == "1 agent · 2 jobs running")
 	Stream.pick(c.ui, "105:prompt")
 	check("stream: the prompt panel shows the known prompt", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "hc"), "md")) == "Fix the totals.")
 	local quiet = open_ctx()

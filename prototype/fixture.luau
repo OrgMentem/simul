@@ -1665,10 +1665,12 @@ function fixture.stream(pane: number): C.Stream?
 	return stream
 end
 
-type FixtureJob = { id: string, cmd: string, ago: number, state: string, took: number?, out: string }
+type FixtureJob = { id: string, cmd: string, ago: number, state: string, took: number?, out: string, kind: string? }
 local JOBS: { [number]: { FixtureJob } } = {
 	[9003] = {
 		{ id = "bg_3", cmd = "npm run dev -- --port 5173", ago = 780, state = "running", out = "  ➜  Local:   http://localhost:5173/\n  ready in 412 ms\n  page reload src/vault.ts" },
+		-- omp lists an async subagent as a `task` job too, named after it (FixTotals).
+		{ id = "FixTotals", kind = "task", cmd = "FixTotals", ago = 512, state = "running", out = "" },
 		{ id = "bg_5", cmd = "tail -f logs/relay.log", ago = 310, state = "running", out = "23:41:07 relay: signed with m2025\n23:41:09 relay: queued 3\n23:41:12 relay: delivered 3" },
 		{ id = "bg_4", cmd = "npm test -- --watch vault", ago = 200, state = "running", out = "PASS test/vault.test.ts\nTests: 12 passed, 12 total\nWatching for file changes…" },
 		{ id = "bg_1", cmd = "openssl genrsa -out /tmp/m2026.pem 2048", ago = 600, state = "failed", took = 1, out = "Can't open /tmp/m2026.pem for writing, Permission denied" },
@@ -1684,8 +1686,8 @@ function fixture.jobs(pane: number): { C.Job }?
 	local rows: { C.Job } = {}
 	local now = epoch(os.time())
 	for _, job in JOBS[pane] or {} do
-		table.insert(rows, { id = job.id, kind = "bash", label = job.cmd, command = job.cmd, status = job.state,
-			caption = job.out, started = now - job.ago, ended = if job.took ~= nil then now - job.ago + job.took else nil })
+		table.insert(rows, { id = job.id, kind = job.kind or "bash", label = job.cmd, command = if job.kind == "task" then nil else job.cmd, status = job.state,
+			caption = if job.out ~= "" then job.out else nil, started = now - job.ago, ended = if job.took ~= nil then now - job.ago + job.took else nil })
 	end
 	return rows
 end

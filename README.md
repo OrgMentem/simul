@@ -272,7 +272,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
       job runs. Running rows come first, then recent finished rows. Each
       row shows time, state, name and work. Running times tick; finished
       times show duration; unknown times stay blank. A job opens to its
-      command and caption.
+      command and caption. omp also lists an async subagent as a `task` job
+      named after it; that job is left out (and not counted), because the
+      agent's own row shows it (0.65.2).
 
     One hovercard opens per card. Its × or selected segment closes it.
     No segments means no pill. The context line stays under the body.
@@ -1538,6 +1540,17 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.65.2
+
+- **A subagent shows once in agents & jobs** (user, 2026-11-07: "subagent
+  shows as both an agent and a job?"). omp lists each async subagent as a
+  background job too (type `task`, its id the subagent's name), so the
+  hovercard showed it under agents and again under jobs, and the pill
+  counted it twice. A `task` job whose id names one of the card's subagents
+  is now left out of the list and the count; a `task` job with no subagent
+  row stays. The fixture's PILOT has such a twin. Checked in a sandbox at
+  1280 × 860: `3 agents · 3 jobs running`, FixTotals once.
 
 ## Changes in 0.65.1
 

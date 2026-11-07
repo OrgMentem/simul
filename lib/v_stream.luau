@@ -309,6 +309,23 @@ local function duration(now: number, started: number?, ended: number?, running: 
 	return clock((if running then now else ended :: number) - started)
 end
 
+-- omp lists a subagent's async task as a background job too (type `task`,
+-- its id the subagent's name), so the agents group already shows it; a task
+-- job no subagent row matches stays.
+local function own_jobs(detail: C.Detail): { C.Job }
+	local names: { [string]: boolean } = {}
+	for _, sub in detail.subagents or {} do
+		names[sub.name] = true
+	end
+	local out: { C.Job } = {}
+	for _, job in detail.jobs or {} do
+		if job.kind ~= "task" or not names[job.id] then
+			table.insert(out, job)
+		end
+	end
+	return out
+end
+
 -- The subagents and jobs that run now.
 local function running(detail: C.Detail): (number, number)
 	local agents, jobs = 0, 0
@@ -317,7 +334,7 @@ local function running(detail: C.Detail): (number, number)
 			agents += 1
 		end
 	end
-	for _, job in detail.jobs or {} do
+	for _, job in own_jobs(detail) do
 		if job.status == "running" then
 			jobs += 1
 		end
@@ -396,7 +413,7 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 		})
 	end
 	local jobs: { Hub } = {}
-	for _, job in detail.jobs or {} do
+	for _, job in own_jobs(detail) do
 		local extra = job.command
 		if job.caption ~= nil then
 			extra = if extra ~= nil then extra .. "\n\n" .. job.caption else job.caption

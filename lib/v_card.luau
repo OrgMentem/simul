@@ -358,6 +358,12 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	if agent.lane == "needs" then
 		return { lead = lead, trail = trail }
 	end
+	-- A working card in its first minute has no age: "now" only repeats that it
+	-- works (user, 2026-11-07: "the working card shows "now" in the header -
+	-- seems redundant").
+	if agent.state == "working" and age == "now" then
+		return { lead = lead, trail = trail }
+	end
 	table.insert(trail, U.el("span", {
 		class = "ar-hd-age",
 		key = "age",

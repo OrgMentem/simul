@@ -1539,6 +1539,13 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.65.1
+
+- **No "now" on a working card's header** (user, 2026-11-07: "the working
+  card shows "now" in the header - seems redundant"). In its first minute a
+  working card shows no age: the spinner already says it works. From one
+  minute it shows `1m`, `12m` as before.
+
 ## Changes in 0.65.0
 
 - **Stop moved from the card header to the reply field** (user,

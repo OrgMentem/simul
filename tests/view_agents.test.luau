@@ -694,6 +694,10 @@ do
 	local whead = Fake.by_key(Fake.by_key(working, "main"), "head")
 	check("a working card: spinner, mark, title; no reason pill and no meta line", whead.c[1].k == "spinner" and whead.c[2].p.key == "mark" and whead.c[3].p.key == "title" and pill_of(working) == nil and Fake.by_key(working, "meta") == nil)
 	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "working 12m")
+	local fresh = ctx_of({ lane = "working", cursor = { working = 105 } })
+	by_pane(fresh.list, 105).since = fresh.now - 20
+	local fhead = Fake.by_key(Fake.by_key(card_of(app_of(fresh), by_pane(fresh.list, 105)), "main"), "head")
+	check("a working card in its first minute has no age (no \"now\")", Fake.by_key(fhead, "age") == nil and Fake.by_key(fhead, "title") ~= nil)
 	local unknown = ctx_of()
 	by_pane(unknown.list, 101).project = ""
 	check("the unknown project has no mark", Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(unknown), by_pane(unknown.list, 101)), "main"), "head"), "mark") == nil)

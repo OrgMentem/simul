@@ -1541,6 +1541,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.65.5
+
+- **No lamp on idle cards** (user, 2026-11-07: "is a lamp valuable here? its
+  inferred by the lane?"). Every idle card drew the same grey dot, which the
+  lane's heading already says. In the agents view an idle card now starts with
+  its project's mark; the projects view, which mixes states, keeps the lamp.
+  Checked in a sandbox at 1280 × 860.
+
 ## Changes in 0.65.4
 
 - **A loop waiter's pill sits under its title** (user, 2026-11-07: "the pill

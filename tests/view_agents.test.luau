@@ -973,8 +973,7 @@ do
 	local ctx = ctx_of()
 	local root = app_of(ctx)
 	local row = card_of(root, by_pane(ctx.list, 108))
-	local lamp = Fake.by_class(row, "ar-lamp")[1]
-	check("an idle row shows the idle lamp (no project dot), the title and the age", lamp ~= nil and Fake.has_class(lamp, "is-idle") and Fake.by_key(row, "title").p.text == "Plan the backup check" and Fake.by_key(row, "age").p.text == "40m")
+	check("an idle row in the agents view has no lamp (its lane says idle) and shows the project mark, the title and the age", #Fake.by_class(row, "ar-lamp") == 0 and #Fake.by_class(row, "ar-hd-tile") == 1 and Fake.by_key(row, "title").p.text == "Plan the backup check" and Fake.by_key(row, "age").p.text == "40m")
 	check("a seen idle row is faded", Fake.has_class(row, "is-faded"))
 	local fresh = ctx_of()
 	by_pane(fresh.list, 108).seen = false
@@ -988,7 +987,7 @@ do
 	check("a dismissed idle row shows a check right before its age", check_mark ~= nil and Fake.find(check_mark, function(n)
 		return n.k == "icon" and n.p.name == "check"
 	end) ~= nil and check_mark.p.actions == nil and set_aside_main.c[#set_aside_main.c - 1] == check_mark and set_aside_main.c[#set_aside_main.c].p.key == "age")
-	check("an idle row is one line of lamp, title and age", #Fake.by_class(row, "ar-card-text") == 0)
+	check("an idle row is one line of mark, title and age", #Fake.by_class(row, "ar-card-text") == 0)
 
 	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })
 	-- The older omp pill shows only on a cold cache (user, 2026-11-01: "I only
@@ -999,7 +998,7 @@ do
 	local open_md = Fake.find(open_body, function(n)
 		return n.k == "md"
 	end)
-	check("an open idle card shows its project, directory and text", string.find(text_of(open_body), "homebase", 1, true) ~= nil and string.find(text_of(open_body), "/work/homebase", 1, true) ~= nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
+	check("an open idle card shows its text and no project or directory line under its header", Fake.by_key(open_card, "where") == nil and string.find(text_of(open_body), "/work/homebase", 1, true) == nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
 	-- Needs-you and idle cards ignore stream data and keep their message.
 	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }

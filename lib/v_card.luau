@@ -1486,9 +1486,15 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	-- lanes' cards, and the open card has no project and folder line under it
 	-- (user, 2026-11-07: "idle cards use a dir line under the header, but they
 	-- shouldve like the other lanes: project logo in header only"). The
-	-- projects view keeps the line.
+	-- projects view keeps the line. The lane already says idle, so the agents
+	-- view draws no lamp either (user, 2026-11-07: "is a lamp valuable here?
+	-- its inferred by the lane?"); the projects view, which mixes states, keeps
+	-- it.
 	local parts = Card.head_parts(ctx, agent)
-	local row: { any } = { U.lamp("idle") }
+	local row: { any } = {}
+	if parts == nil then
+		table.insert(row, U.lamp("idle"))
+	end
 	if parts ~= nil then
 		for _, node in parts.lead do
 			table.insert(row, node)

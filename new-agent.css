@@ -559,23 +559,6 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 }
-/* Four lines of message, then it scrolls (user, 2026-11-07: the composer
-   grew over the project's details). `maxLines = 4` (lib/v_new.luau) caps it
-   and keeps the caret in view, but Tern sizes the cap with a 16.5px line
-   (66px) and its own max-height wins without `!important`: this sets four of
-   the message's 22.5px lines. Tern scrolls the caret's box, which is 6px
-   short of the line, into view; a transparent border makes up the line, so
-   the line under the caret is never cut and the one above never peeks in. */
-.ar-app .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll {
-	max-height: 90px !important;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) transparent;
-}
-.ar-app .ar-naf-field.is-message > .sf-editor.capped .sf-caret {
-	box-sizing: content-box;
-	border-bottom: 6px solid transparent;
-	background-clip: content-box;
-}
 .ar-app .ar-naf-images {
 	flex: none;
 	max-height: 80px;

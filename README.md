@@ -950,8 +950,6 @@ The glimpse uses Tern's own chrome, including its translucent background.
     The project plus, repo plus, `n` in projects and a card's **new agent in
     this project** skip step 1. The message follows the Return key setting
     and supports pasted images.
-    The message grows to four lines, then scrolls inside itself with the
-    caret in view (0.66.1).
     The composer is one box: the message, then its own bar with the start
     options at the left and the round start arrow at the right (user,
     2026-11-07: "the send button must be in the composer box, no new line").
@@ -1551,6 +1549,13 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.66.2
+
+- **The new-agent message is uncapped again** (user, 2026-11-07: "step 2
+  of the new agent may be an exception"). It grows with its text, up to
+  55 % of the form, as before 0.66.1. The reply field and a dialog's own
+  answer keep the four-line cap.
 
 ## Changes in 0.66.1
 

@@ -1541,6 +1541,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.65.3
+
+- **Idle cards: the project mark in the header, no folder line** (user,
+  2026-11-07: "idle cards use a dir line under the header, but they shouldve
+  like the other lanes: project logo in header only"). In the agents view an
+  idle card's header leads with the project's mark after its lamp, as needs-you
+  and working cards do, and the open card no longer shows the project and
+  folder line under it. The projects view keeps the line. Checked in a sandbox
+  at 1280 × 860.
+
 ## Changes in 0.65.2
 
 - **A subagent shows once in agents & jobs** (user, 2026-11-07: "subagent

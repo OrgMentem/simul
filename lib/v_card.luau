@@ -1474,10 +1474,19 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, role:
 end
 
 local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
-	local row: { any } = {
-		U.lamp("idle"),
-		title_node(agent),
-	}
+	-- In the agents view the project's mark leads the header, as on the other
+	-- lanes' cards, and the open card has no project and folder line under it
+	-- (user, 2026-11-07: "idle cards use a dir line under the header, but they
+	-- shouldve like the other lanes: project logo in header only"). The
+	-- projects view keeps the line.
+	local parts = Card.head_parts(ctx, agent)
+	local row: { any } = { U.lamp("idle") }
+	if parts ~= nil then
+		for _, node in parts.lead do
+			table.insert(row, node)
+		end
+	end
+	table.insert(row, title_node(agent))
 	local window = U.window_tag(agent.window)
 	if window ~= nil then
 		table.insert(row, window)
@@ -1504,13 +1513,16 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }
 	if open then
-		local body: { any } = {
-			joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil),
-		}
+		local body: { any } = {}
+		if parts == nil then
+			table.insert(body, joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
+		end
 		for _, node in with_subs(ctx, agent, open_text(ctx, agent)) do
 			table.insert(body, node)
 		end
-		table.insert(out, body_area(agent, body))
+		if #body > 0 then
+			table.insert(out, body_area(agent, body))
+		end
 		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end

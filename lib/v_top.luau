@@ -10,6 +10,7 @@ local Carousel = require("./carousel")
 local U = require("./ui")
 local Card = require("./v_card")
 local Search = require("./search")
+local TextEdit = require("./textedit")
 
 local Top = {}
 
@@ -149,7 +150,7 @@ function Top.tabs(ctx: C.ViewCtx): any
 	local open = ctx.ui.search_open == true
 	local buf = Search.buffer(ctx.ui)
 	local field: { any } = {
-		U.node("input", { key = "editor", text = buf.text, cursor = buf.cursor, placeholder = if open then "search agents and projects…" else "" }),
+		U.node("input", { key = "editor", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = if open then "search agents and projects…" else "" }),
 	}
 	if open then
 		table.insert(field, U.ibutton("close", "x", "clear search (esc)", "search-clear", "ar-sx"))

@@ -13,6 +13,7 @@ local Route = require("./route")
 local Model = require("./model")
 local Images = require("./images")
 local New = require("./new_agent")
+local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
 
 local V = {}
@@ -323,7 +324,7 @@ function V.form(ctx: C.ViewCtx): any
 		table.insert(body, U.div("ar-naf-scroll", grid, "cols"))
 		field = U.div("ar-naf-field is-filter" .. (if active then " is-active" else ""), {
 			U.icon("search"),
-			U.node("editor", { key = "editor", text = extra.filter.text, cursor = extra.filter.cursor, placeholder = "type a project, or a folder path" }),
+			U.node("input", { key = "editor", text = extra.filter.text, cursor = TextEdit.cursor16(extra.filter), placeholder = "type a project, or a folder path" }),
 			U.text("ar-naf-enter", "⏎", "enter"),
 		}, "prompt")
 	elseif step == 2 then
@@ -353,7 +354,7 @@ function V.form(ctx: C.ViewCtx): any
 		table.insert(body, work(ctx, p, inert))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
 		local kids: { any } = {
-			U.node("editor", { key = "editor", text = form.prompt.text, cursor = form.prompt.cursor, decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?" }),
+			U.node("editor", { key = "editor", text = form.prompt.text, cursor = TextEdit.cursor16(form.prompt), decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?" }),
 		}
 		local images = Images.strip(ctx, form.prompt, "f")
 		if images ~= nil then
@@ -366,7 +367,7 @@ function V.form(ctx: C.ViewCtx): any
 		field = U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt")
 	else
 		field = U.div("ar-naf-field is-launcher", {
-			U.node("editor", { key = "editor", text = form.prompt.text, cursor = form.prompt.cursor, decor = Images.decor(form.prompt.text), placeholder = "start an agent…" }),
+			U.node("input", { key = "editor", text = form.prompt.text, cursor = TextEdit.cursor16(form.prompt), placeholder = "start an agent…" }),
 		}, "prompt")
 	end
 	table.insert(body, field)

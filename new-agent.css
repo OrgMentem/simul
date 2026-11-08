@@ -91,7 +91,7 @@
 .ar-app .ar-naf-panel.is-closed .ar-naf-body {
 	padding: 2px 12px 4px;
 }
-.ar-app .ar-naf-field.is-launcher .sf-editor {
+.ar-app .ar-naf-field.is-launcher .sf-input {
 	min-height: 36px;
 	box-sizing: border-box;
 	padding: 8px 16px;
@@ -100,7 +100,7 @@
 	background: color-mix(in srgb, var(--ar-fg) 6%, transparent);
 	font: 13px/1.5 var(--sans);
 }
-.ar-app .ar-naf-field.is-launcher .sf-editor:hover {
+.ar-app .ar-naf-field.is-launcher .sf-input:hover {
 	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
 }
 .ar-app .ar-naf-field:not(.is-active) .sf-caret {
@@ -112,7 +112,8 @@
 	background: var(--ar-cursor);
 	animation: sf-blink 1.06s steps(2) infinite;
 }
-.ar-app .ar-naf-field .sf-editor.focused {
+.ar-app .ar-naf-field .sf-editor.focused,
+.ar-app .ar-naf-field .sf-input.focused {
 	outline: none;
 	box-shadow: none;
 }
@@ -377,7 +378,7 @@
 	width: 16px;
 	height: 16px;
 }
-.ar-app .ar-naf-field.is-filter .sf-editor {
+.ar-app .ar-naf-field.is-filter .sf-input {
 	flex: 1 1 auto;
 	min-width: 0;
 	padding: 13px 0;

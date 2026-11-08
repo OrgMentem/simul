@@ -99,6 +99,15 @@ function Reply.replace(draft: C.Draft, text: string)
 	touched(draft)
 end
 
+-- A native `edit` event for the draft's field (TextEdit.native): a change of
+-- the text is an edit like typing (`touched`). Returns TextEdit.native's
+-- result.
+function Reply.native(draft: C.Draft, ev: any): string?
+	local result = (TextEdit.native :: any)(draft.buf, ev, false)
+	if result == "changed" then touched(draft) end
+	return result
+end
+
 -- The text you typed: none while the field holds only the prediction.
 function Reply.typed(draft: C.Draft): string
 	return if draft.predicted ~= nil then "" else draft.buf.text

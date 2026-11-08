@@ -820,7 +820,8 @@ do
 	check("logos: a focus on that editor names the logo field and its row", field == "logo" and row == Sheets.LOGO_ROW + 2)
 end
 
--- The launcher, project filter and message share one editor path.
+-- The launcher, project filter and message share one field path; the launcher and the filter are one-line
+-- inputs (a wrapped editor would take ↑ and ↓ from the project rows), the message a multi-line editor.
 do
 	local Sheets = require("../lib/v_sheets")
 	local New = require("../lib/new_agent")
@@ -831,10 +832,10 @@ do
 	end
 	local path = "main.app.new.body.prompt.editor"
 	local closed = Fake.path(form_tree(), path)
-	check("new form: its launcher is a visible editor", closed ~= nil and closed.k == "editor" and closed.p.placeholder == "start an agent…")
+	check("new form: its launcher is a visible one-line input", closed ~= nil and closed.k == "input" and closed.p.placeholder == "start an agent…")
 	ctx.ui.sheet = New.create(ctx)
 	local filter = Fake.path(form_tree(), path)
-	check("new form: the filter keeps the launcher path", filter ~= nil and filter.k == "editor" and NewView.app_class(ctx) == " is-new-step1")
+	check("new form: the filter keeps the launcher path", filter ~= nil and filter.k == "input" and NewView.app_class(ctx) == " is-new-step1")
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)

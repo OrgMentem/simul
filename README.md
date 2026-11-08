@@ -1335,6 +1335,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
 | editor | `esc` | leave the editor; the draft stays |
+| editor, search, new agent, settings fields | click or tap, drag, `⇧`-arrows, `⌘A`, `↑` `↓` between drawn lines, `⌘←` `⌘→` | Tern's native editing: place the caret, select, move (0.72.0); typing and deleting edit at the caret |
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
@@ -1723,6 +1724,46 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.72.0
+
+- **Native editing in every text field** (user, 2026-11-09: a tap in a word
+  of Forge Queue's search field moved the caret there; he wanted that
+  everywhere). The roster block asks Tern for its `edit` feature
+  (`features = { "edit" }`; not `undo`, so `⌘Z` stays a key). In the field that
+  takes the text (the card's reply, a dialog's own answer or note, the search,
+  the new-agent filter and message, a quick reply's button text and prompt, a
+  project's logo path) a click or a tap places the caret, a drag, a double or
+  triple click, `⇧`-arrows and `⌘A` select, and typing, `⌫`, paste or `⌘X`
+  over a selection replace it. `↑` and `↓` move between the drawn lines of a
+  wrapped reply, and `⌘←` and `⌘→` go to the drawn line's start and end. Typing
+  and deleting with no selection, `⏎`, `⇥` and `esc` stay the roster's keys,
+  which now edit at the cursor. With Settings › Terminal › Native composer
+  editing off, every key works as before.
+- **The field that takes the text holds Tern's focus.** The roster routes keys
+  by its own state, so a tap on any field (also on a transparent tap field that
+  keeps the phone keyboard up) ends with the focus op for the field that takes
+  the text, and an `edit` for any other field is ignored (`lib/native.luau`).
+  Text, cursors and `decor` stay in step: an image token cut by an edit is plain
+  text again, and a copied image file pasted over a selection replaces it with
+  the image's token.
+- **UTF-16 cursors.** The buffers still count characters (the saved view state
+  holds characters); `cursor` and `anchor` go to Tern in UTF-16 units
+  (`TextEdit.cursor16`, `lib/native_edit.luau`), so a caret after an emoji
+  lands after it.
+- **The new-agent launcher and filter are `input` nodes.** In step 1 `↑` `↓`
+  `←` `→` choose a project. In a wrapped `editor` a long folder path would have
+  turned `↑` and `↓` into caret moves, and `nowrap` clipped the caret out of
+  sight, so the filter is one line that scrolls sideways. The launcher is the
+  same kind, so a tap on it still grows into the filter as the same node (the
+  phone keyboard stays); the message of step 2 stays a multi-line `editor`.
+- Home, End, `⌘←` and `⌘→` in a text field with text now always move the caret
+  in Tern's drawn lines (the field's own keys did the same by logical line);
+  no roster binding uses them.
+- Checked in a Tern 0.9.12 sandbox on fixtures, Mac and the phone client
+  (a tap, then a tap inside a word, then typing): reply, dialog answer, search,
+  new-agent filter and message, quick reply button text and prompt, logo path.
+  Not checked on the physical iPhone.
 
 ## Changes in 0.71.0
 
@@ -3562,13 +3603,24 @@ every card itself, not with Tern's `agent` widget.
   which then takes no column on the Mac: no lane header is marked and `j` `k`
   move nothing until `h` or `l` picks a lane with cards (the phone keeps
   showing that lane's tab, as before).
-- The text fields get no autocorrect, suggestions or dictation on the iPhone.
-  Tern turns those on for its chat and Carly fields only, and a plugin's field
-  has no prop that asks for them. The plugin cannot do it with native editing
-  either: in a Tern 0.9.11 sandbox the text system's correction (`ctl
-  select-text`, then `ctl commit`) replaced a word in omp's composer, but in a
-  plugin field, with or without the `edit` feature, it only typed the word
-  after the old one (2026-11-04).
+- The text fields get no autocorrect, suggestions, dictation, space-bar caret,
+  iOS selection handles or Speak on the iPhone. Tern turns those on for its
+  chat and Carly fields only, and a plugin's field has no prop that asks for
+  them (asked of Stencil: items 13 and 20 of the bug report). The plugin cannot
+  do it with native editing either: in a Tern 0.9.11 sandbox the text system's
+  correction (`ctl select-text`, then `ctl commit`) replaced a word in omp's
+  composer, but in a plugin field, with or without the `edit` feature, it only
+  typed the word after the old one (2026-11-04). A tap and a drag-select with
+  the mouse or the Mac keyboard do work (0.72.0, native editing).
+- Native editing is Tern's, so a few keys changed meaning in a field that has
+  text (0.72.0): Home, End, `⌘←` and `⌘→` always move the caret in the drawn
+  line and never reach the roster (it binds none of them; an omp chord you put
+  on one of them in your omp keybindings file for the new-agent options would
+  not work while the field has text). `⏎` with a Tern selection inserts its new
+  line at the roster's own cursor, not over the selection, because Tern tells
+  the roster about a selection only when something replaces it. A paste of
+  only an image over a selection deletes the selection and attaches nothing (Tern
+  sends an edit with no text; a copied image file's path does attach).
 - A pasted image reaches the roster as a paste with no text (Tern 0.9.11):
   the roster reads the Mac's clipboard, so on the phone the image comes only
   through Universal Clipboard, and a stale image on the Mac's clipboard would

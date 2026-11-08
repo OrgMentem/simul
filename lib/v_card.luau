@@ -48,6 +48,7 @@ local Menus = require("./menus")
 local Model = require("./model")
 local Reply = require("./reply")
 local Route = require("./route")
+local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
 local Stream = require("./v_stream")
@@ -496,8 +497,8 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",
 			text = text,
-			cursor = if active then draft.buf.cursor else 0,
-			anchor = if active then draft.buf.anchor else nil,
+			cursor = if active then TextEdit.cursor16(draft.buf) else 0,
+			anchor = if active then TextEdit.anchor16(draft.buf) else nil,
 			placeholder = if note and not active then "" else placeholder,
 			maxLines = 4,
 		}),
@@ -989,8 +990,8 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			key = "editor",
 			class = if editing then "ar-editor is-active" else "ar-editor",
 			text = text,
-			cursor = draft.buf.cursor,
-			anchor = draft.buf.anchor,
+			cursor = TextEdit.cursor16(draft.buf),
+			anchor = TextEdit.anchor16(draft.buf),
 			decor = Images.decor(text),
 			placeholder = if Model.steers(agent) then "message it while it works…" else "reply to this agent…",
 			maxLines = 4,

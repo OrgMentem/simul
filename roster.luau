@@ -4219,6 +4219,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 end
 
 tern.block.define("roster", {
+	-- Native editing (lib/native.luau): a click or tap places the caret in the
+	-- field that holds Tern's focus, a drag or ⇧-arrows select, and an edit over
+	-- a selection arrives as an `edit` event. Not "undo": ⌘Z stays a key.
+	features = { "edit" },
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
 		local roster = new_roster(cx, saved)
 		rosters[cx.pane] = roster
@@ -4367,6 +4371,19 @@ tern.block.define("roster", {
 		if roster.excess then
 			return
 		end
+		-- What lib/native.luau needs of this file's locals (it is at Luau's
+		-- local limit, so the module takes them as arguments).
+		local function native_hooks(): any
+			return {
+				find_agent = find_agent,
+				card_path = card_path,
+				check_editing = check_editing,
+				refilter = refilter,
+				reveal_reply = reveal_reply,
+				queue_frame = queue_frame,
+				attach_image = attach_image,
+			}
+		end
 		if ev.ev == "select" and string.find(ev.id or "", "crew-tabs", 1, true) ~= nil then
 			perform(roster, "crew-pick", (ev :: any).item, nil, nil)
 			cx:render()
@@ -4385,6 +4402,18 @@ tern.block.define("roster", {
 				end
 			else
 				on_focus(roster, ev.id)
+				-- Native editing (lib/native.luau) acts on the field that holds
+				-- Tern's focus: whichever field the finger landed on, the one
+				-- that takes the text gets it.
+				local Native = require("./lib/native")
+				local path = Native.path(roster, native_hooks())
+				if path ~= nil then
+					queue_frame(roster, nil, path)
+				end
+			end
+		elseif ev.ev == "edit" then
+			if not require("./lib/native").event(roster, ev, native_hooks()) then
+				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
 			local act, value = ev.act, if type(ev.value) == "string" then ev.value else nil

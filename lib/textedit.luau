@@ -3,6 +3,10 @@
 -- `cursor` and `anchor` count Unicode characters, not UTF-8 bytes. Mac keys:
 -- ⌘←/→ line start and end, ⌥←/→ words, ⌘↑/↓ text start and end, ⇧ selects.
 -- buf = { text, cursor, anchor?, undo?, redo?, _column?, _typing? }; `anchor` ~= `cursor` means a selection.
+-- Tern's own props and its native `edit` events count UTF-16 units: `cursor16`,
+-- `anchor16` and `native` convert at that boundary (lib/native_edit.luau).
+local NativeEdit = require("./native_edit")
+
 local TextEdit = {}
 
 local HISTORY = 200
@@ -37,6 +41,16 @@ function TextEdit.selection(buf)
 	local cursor, anchor = bound(buf.cursor, total), bound(buf.anchor, total)
 	if cursor == anchor then return nil end
 	return math.min(cursor, anchor), math.max(cursor, anchor)
+end
+
+-- The cursor and the anchor as Tern's props take them: UTF-16 units into the text.
+function TextEdit.cursor16(buf)
+	return NativeEdit.chars_to_u16(buf.text, bound(buf.cursor, length(buf.text)))
+end
+
+function TextEdit.anchor16(buf)
+	if buf.anchor == nil then return nil end
+	return NativeEdit.chars_to_u16(buf.text, bound(buf.anchor, length(buf.text)))
 end
 
 -- History -------------------------------------------------------------------------------------
@@ -85,6 +99,24 @@ end
 function TextEdit.set(buf, text)
 	buf.text, buf.cursor, buf.anchor = text, length(text), nil
 	buf.undo, buf.redo, buf._column, buf._typing = nil, nil, nil, nil
+end
+
+-- Applies a native `edit` event (Tern's click, drag, ⇧-arrow, ⌘A and
+-- over-a-selection edits; `features = { "edit" }`): the replaced range goes
+-- in, the cursor goes where Tern put it and no selection of ours stays (Tern
+-- draws its own). A change is one undo step. Returns "changed" (the text
+-- changed), "moved" (only the caret), or nil when the event is not an edit
+-- or is stale (keys still in flight); `single_line` turns each line break
+-- of inserted text into a space.
+function TextEdit.native(buf, ev, single_line)
+	local text, cursor = NativeEdit.apply(buf.text, ev, single_line)
+	if text == nil or cursor == nil then return nil end
+	local changed = text ~= buf.text
+	if changed then record(buf) end
+	buf.text = text
+	buf.cursor = NativeEdit.u16_to_chars(text, cursor)
+	buf.anchor, buf._column, buf._typing = nil, nil, nil
+	return if changed then "changed" else "moved"
 end
 
 -- The text before the cursor (before the selection, when there is one).

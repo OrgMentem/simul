@@ -676,21 +676,37 @@
 	border-left: 1px solid var(--ar-line2);
 }
 
-/* A thought: an italic title line; open, its text. */
-.ar-s-think-t {
-	font-style: italic;
-	margin-right: 4px;
+/* A thought: one italic line, its title cut with an ellipsis before the
+   chevron; open, its whole text wraps in the same place. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	min-width: 0;
+	box-sizing: content-box;
 }
-.ar-s-think-body {
-	display: block;
-	margin: 0 0 6px 0;
-	padding: 2px 0 2px 10px;
-	border-left: 2px solid var(--ar-line2);
-	font-size: 12.5px;
-	line-height: 1.45;
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think.is-open {
+	align-items: flex-start;
+}
+.ar-s-think-t {
+	flex: 0 1 auto;
+	min-width: 0;
+	margin-right: 4px;
 	font-style: italic;
-	color: var(--ar-fg2);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-s-think.is-open .ar-s-think-t {
+	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+	line-height: 1.45;
+}
+.ar-s-think .ar-s-chev {
+	flex: none;
+}
+.ar-s-think.is-open .ar-s-chev {
+	margin-top: 2px;
 }
 
 /* A call: icon, its line, failed, its time; open, input and output. */

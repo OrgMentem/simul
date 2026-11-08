@@ -914,14 +914,33 @@ do
 	for _, child in inside.c do table.insert(order, child.p.key) end
 	check("stream: open work keeps call and thought order", table.concat(order, ",") == "i3,i4,i5,i6")
 	check("stream: calls use existing summaries and open input/output", Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "t")) == "npm test" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "in")) == "npm test 2>&1" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "out")) == "one failed")
-	check("stream: thoughts open to their text", Fake.text(Fake.by_key(Fake.by_key(body, "i4"), "body")) == "Keep the old key.")
+	check("stream: a thought opens to its whole text in place of its title", Fake.text(Fake.by_key(Fake.by_key(body, "i4"), "r")) == "Keep the old key." and Fake.by_key(Fake.by_key(body, "i4"), "body") == nil)
 	Stream.toggle(c.ui, "105:t4")
-	check("stream: a second toggle closes the thought", Fake.by_key(Fake.by_key(open_card_of(c), "i4"), "body") == nil)
+	check("stream: a second toggle closes the thought to its title", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "i4"), "r")) == "Choose the fix")
 	c.detail.stream.omitted = 2
 	table.remove(c.detail.stream.items, 1)
 	table.remove(c.detail.stream.items, 1)
 	body = Fake.by_key(open_card_of(c), "body")
 	check("stream: a bounded tail retains original turn indexes", Fake.text(Fake.by_key(body, "earlier")) == "earlier: 2 items" and Fake.by_key(Fake.by_key(body, "i6"), "out") ~= nil)
+	-- The window drops the open fold's first item: the fold keeps its id and
+	-- stays open (user, 2026-11-09).
+	c.detail.stream.omitted = 3
+	table.remove(c.detail.stream.items, 1)
+	body = Fake.by_key(open_card_of(c), "body")
+	check("stream: an open fold stays open when the window drops its first item", Fake.by_key(Fake.by_key(body, "g3"), "in") ~= nil and Fake.by_key(body, "g4") == nil)
+	c.detail.stream.started = NOW - 5
+	body = Fake.by_key(open_card_of(c), "body")
+	check("stream: a new turn's fold does not take that id", Fake.by_key(body, "g4") ~= nil and Fake.by_key(Fake.by_key(body, "g4"), "in") == nil)
+	c.detail.stream.started = NOW - 60
+	local alone = open_ctx()
+	alone.detail.stream.items = { { k = "think", title = "Plan", text = "**Plan**\n\nRead the file first." } }
+	Stream.toggle(alone.ui, "105:t1")
+	check("stream: an open thought shows its text once, bold marks gone", Fake.text(Fake.by_key(Fake.by_key(open_card_of(alone), "i1"), "r")) == "Plan\n\nRead the file first.")
+	table.insert(alone.detail.stream.items, { k = "call", name = "read", target = "/work/a.ts", started = NOW - 1 })
+	local joined = Fake.by_key(open_card_of(alone), "body")
+	check("stream: a thought open on its own line stays open when a call joins it", Fake.by_key(Fake.by_key(Fake.by_key(joined, "g1"), "in"), "i1") ~= nil)
+	Stream.toggle(alone.ui, "105:f1")
+	check("stream: a tap then closes that fold", Fake.by_key(Fake.by_key(Fake.by_key(open_card_of(alone), "body"), "g1"), "in") == nil)
 	for _, state in { "ended", "unknown", "idle" } do
 		local ended = open_ctx()
 		if state == "ended" then ended.detail.stream.items[8].ended = NOW

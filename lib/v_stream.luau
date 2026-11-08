@@ -22,10 +22,15 @@
 -- chrome, cards.css); no segment, no pill.
 --
 -- Acts: `stream-toggle=<pane>:<id>` opens or closes a fold (`f<n>`), a call
--- (`c<n>`), a thought (`t<n>`) or a hub row (`h<key>`), in `ui.folds`;
+-- (`c<n>`), a thought (`t<n>`) or a hub row (`h<key>`), in `ui.folds`
+-- (`true` open; a fold a tap closed is `false`, see `fold_open`);
 -- `stream-pick=<pane>:<segment>` opens or closes a segment's hovercard, in
 -- `ui.picks` (one per pane). Item numbers count from the turn's first item
--- (`stream.omitted` included), so a tap's id survives the turn growing.
+-- (`stream.omitted` included), so a tap's id survives the turn growing. A
+-- fold's id is its first item's number; once the stream's window drops that
+-- item, the fold keeps the id it had (`heads`), so an open fold stays open
+-- while the turn runs on (user, 2026-11-09: "when i expand a quiet line in a
+-- working radar card, it collapses when a new activity occurs").
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -45,7 +50,7 @@ function Stream.toggle(ui: C.Ui, value: string?)
 	end
 	local folds = ui.folds or {}
 	local key = pane .. ":" .. id
-	folds[key] = if folds[key] then nil else true
+	folds[key] = not folds[key]
 	ui.folds = folds
 end
 
@@ -62,6 +67,43 @@ end
 
 local function is_open(ui: C.Ui, pane: number, id: string): boolean
 	return ui.folds ~= nil and ui.folds[tostring(pane) .. ":" .. id] == true
+end
+
+-- A fold is open once tapped open. One never tapped opens while a thought in
+-- it is open: a thought opened on its own line stays open, in its fold, when
+-- a call joins it. That fold is then marked open, so the next tap closes it.
+local function fold_open(ui: C.Ui, pane: number, id: string, items: { C.StreamItem }, idx: { number }): boolean
+	local key = tostring(pane) .. ":" .. id
+	local state = if ui.folds ~= nil then ui.folds[key] else nil
+	if state ~= nil then
+		return state
+	end
+	for k, item in items do
+		if item.k == "think" and is_open(ui, pane, "t" .. tostring(idx[k])) then
+			local folds = ui.folds or {}
+			folds[key] = true
+			ui.folds = folds
+			return true
+		end
+	end
+	return false
+end
+
+-- The first stretch of work on each pane's stream as last drawn: its turn
+-- (`stream.started`), its id and its last item's number. The stream holds the
+-- turn's last LIMIT.stream_items items, so each new item can drop the first
+-- stretch's first item; in the same turn, while its first item now was among
+-- its items then (or came right after them), it is the same stretch and keeps
+-- its id. A turn with no known start keeps no id. Lost on a window reload, as
+-- the scroll is.
+local heads: { [number]: { turn: number?, id: number, last: number } } = {}
+
+local function head_id(pane: number, turn: number?, first: number, last: number, cut: boolean): number
+	local h = heads[pane]
+	local same = h ~= nil and turn ~= nil and h.turn == turn
+	local id = if cut and same and h ~= nil and h.id < first and first <= h.last + 1 then h.id else first
+	heads[pane] = { turn = turn, id = id, last = last }
+	return id
 end
 
 
@@ -197,19 +239,26 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 	return U.div("ar-s-callw", { row, U.div("ar-s-io-box", io, "io") }, "i" .. tostring(i))
 end
 
--- One thought: an italic title line; open, its text.
+-- One thought: an italic line, its title cut to one line; open, its whole
+-- text in the same place (user, 2026-11-09: "one line thought with elipsis
+-- or pointer, then expands in place without repetition"). The text's bold
+-- marks go; a thought the feed sent without its text opens to its title.
 local function think_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem): any
 	local id = "t" .. tostring(i)
 	local isopen = is_open(ui, pane, id)
+	local line = item.title or "thought"
+	if isopen and item.text ~= nil then
+		local whole = string.match((string.gsub(item.text, "%*%*", "")), "^%s*(.-)%s*$")
+		if whole ~= nil and whole ~= "" then
+			line = whole
+		end
+	end
 	local row = U.el("button", {
 		key = "r",
 		class = "ar-s-think" .. (if isopen then " is-open" else ""),
 		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
-	}, { U.text("ar-s-think-t", item.title or "thought", "t"), chev(isopen) })
-	if not isopen then
-		return U.div("ar-s-thinkw", { row }, "i" .. tostring(i))
-	end
-	return U.div("ar-s-thinkw", { row, U.text("ar-s-think-body", item.text or "", "body") }, "i" .. tostring(i))
+	}, { U.text("ar-s-think-t", line, "t"), chev(isopen) })
+	return U.div("ar-s-thinkw", { row }, "i" .. tostring(i))
 end
 
 -- omp's message, whole.
@@ -225,6 +274,11 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit:
 	local kids: { any } = {}
 	for gi, g in groups do
 		local is_last = gi == #groups
+		-- Only the first stretch can have lost its first items.
+		local head = if gi == 1 and g.kind ~= "text" then head_id(pane, stream.started, g.first, g.idx[#g.idx], offset > 0) else g.first
+		if gi == 1 and g.kind == "text" then
+			heads[pane] = nil
+		end
 		if g.kind == "text" then
 			table.insert(kids, text_node(g.first, g.items[1]))
 		elseif g.kind == "thoughts" then
@@ -245,8 +299,8 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit:
 					end
 				end
 			end
-			local id = "f" .. tostring(g.first)
-			local isopen = is_open(ui, pane, id)
+			local id = "f" .. tostring(head)
+			local isopen = fold_open(ui, pane, id, g.items, g.idx)
 			local line, failed = fold_text(g, live, ctx.now)
 			local row: { any } = { U.text("ar-s-fold-t", line, "t") }
 			if failed > 0 then
@@ -275,7 +329,7 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit:
 					table.insert(fold, U.div("ar-s-fold-in", inner, "in"))
 				end
 			end
-			table.insert(kids, U.div("ar-s-foldw", fold, "g" .. tostring(g.first)))
+			table.insert(kids, U.div("ar-s-foldw", fold, "g" .. tostring(head)))
 			-- The calls it runs now, after their fold, in the turn's order.
 			for k, item in g.items do
 				if runs[g.idx[k]] then

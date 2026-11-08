@@ -259,11 +259,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
     stream, in Tern's transcript shape. Messages show in full within the
     reader's limits. A quiet line folds each stretch of work between
     messages: `worked 42s · read ×2 · bash · 1 thought · 1 failed ›`.
-    A tap opens its calls and thoughts in order. A call shows its icon and
-    short summary; a second tap opens its input and output. A thought has
-    an italic title that opens to its text. A thought-only stretch needs
-    no fold. The running call comes last, with a spinner only while the
-    agent works and the feed reports a start without an end.
+    A tap opens its calls and thoughts in order, and an open fold stays
+    open while the turn goes on. A call shows its icon and short summary; a
+    second tap opens its input and output. A thought is one italic line,
+    cut with an ellipsis before its chevron; a tap opens its whole text in
+    the same place. A thought-only stretch needs no fold; a thought opened
+    there stays open in the fold that a later call makes. The running call
+    comes last, with a spinner only while the agent works and the feed
+    reports a start without an end.
 
     The body keeps its newest item in view as the turn grows.
     A bounded stream says `earlier: N items` before its retained items. No stream yet keeps the
@@ -1783,6 +1786,27 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.5
+
+- **An open fold stays open while the turn goes on** (user, 2026-11-09:
+  "when i expand a quiet line in a working radar card, it collapses when a
+  new activity occurs (while im still reading)"). The stream keeps the
+  turn's last 60 items, and a fold's id was its first item's number. In a
+  long stretch of work, each new item dropped the first fold's first item,
+  so its id changed and the fold closed. The first fold now keeps the id it
+  had while its first item was among its items, in the same turn (a new
+  turn's fold never takes it). A thought opened on its own
+  line also stays open when a call joins it and makes a fold: that fold
+  opens, and the next tap closes it.
+- **A thought is one line and opens in place** (the user: "would be more
+  useful to have one line thought with elipsis or pointer, then expands in
+  place without repitition"). The title is cut with an ellipsis before its
+  chevron. A tap shows the whole text in place of the title, without its
+  bold marks; the title no longer repeats above the text. Sandbox
+  (1280 × 860 dark and light, 390 × 844 phone shell): one line with `…`
+  closed, the whole text wrapped open. The window sliding was checked in the
+  tests, not in a sandbox. Not yet checked on the iPhone.
 
 ## Changes in 0.73.4
 

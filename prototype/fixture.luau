@@ -1718,7 +1718,7 @@ local REDESIGN: { ScriptItem } = {
 	stream_call("read", "/work/radar-kit/lib/v_lanes.luau", 1, "local Lanes = {}\n…"),
 	stream_say("The lane header has room for the counts and the oldest wait. I will add them and tighten the card gaps on the phone."),
 	stream_call("edit", "/work/radar-kit/lanes.css", 1, "[lanes.css#A1B2]\nPUT 12.=14:\n+  gap: 6px;"),
-	stream_think("Phone spacing", "At 390 px the cards need 6 px gaps, not 10, or the third card falls below the fold."),
+	stream_think("At 390 px the cards need 6 px gaps, not 10, or the third card falls below the fold.", "**At 390 px the cards need 6 px gaps, not 10, or the third card falls below the fold.**\n\nThe lane header grows by one line with the counts, so the gap is the only room left. The Mac keeps 10 px."),
 	stream_call("edit", "/work/radar-kit/lanes.css", 1, "[lanes.css#C3D4]\nPUT >40:\n+@media (max-width: 640px) { .lane { gap: 6px; } }"),
 	stream_call("bash", "bash tests/run.sh", 24, "ok tests/view_lanes.test.luau (88 checks)\nok tests/route.test.luau (140 checks)"),
 }

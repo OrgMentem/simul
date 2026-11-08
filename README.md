@@ -914,14 +914,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   design C: "i like rail"). The neighbours of the open card are slim, 36 px
   headers (59 px before), so the open card gains 46 px. The lane with the
   open card has a **rail** in its gutter: one pip per card, in lane order,
-  coloured by the card's palette tone, the open one long in an accent capsule.
-  A tap on a pip opens that card. The pips line up with the lane: the pip of
-  the header above the open card sits beside it, the open pip beside the open
-  card, the pip of the header below beside that header; cards out of sight
-  share the slot of the nearest header (a lane of many cards makes the
-  open pip shorter). The lane's own scrollbar hides while the rail shows
-  (a wheel still scrolls). On the phone the gutter is 22 px; the two stacks
-  (641 to 1100 px) have equal pips, centred. A card you have not seen since it
+  coloured by the card's palette tone, as in the prototype: each card has an
+  equal slot (at most 56 px), the slots are centred, and the open card's slot
+  is an accent capsule of the same size. A tap on a pip opens that card. The
+  rail is a map of the lane: a pip does not line up with its card (the
+  carousel shows only the headers next to the open card). When the pips do not
+  fit, they start at the rail's top and the last ones are cut off. The lane's
+  own scrollbar hides while the rail shows (a wheel still scrolls). On the
+  phone the gutter is 22 px. A card you have not seen since it
   began to wait (needs-you lane) is drawn at full strength, the others dimmed.
   A crew is one card (its root's pip, in the tone of the member its header
   shows); its members have no pips, and the pointer rows at a lane's foot have
@@ -1777,6 +1777,21 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.1
+
+- **The rail looks like the prototype again** (user, 2026-11-09, of 0.73.0 on
+  his iPhone: "this rail doesnt look like the prototypes i was show. what is
+  this ugly big recrangle?"). 0.73.0 lined the pips up with the lane: it packed
+  the pips above the open card into one group and the pips below into another,
+  and stretched the open pip over the rest of the rail, so in a sandbox with
+  the last of 16 cards open the open pip was a tinted block 333 px tall. Now
+  each card has an equal slot (at most 56 px), as in the prototype; the slots
+  are centred with auto margins (pips that do not fit start at the rail's top
+  and are cut off at its foot, never drawn over the top bar), and the open
+  card's slot is a capsule of the same size. Bars are 3 px (the open one 5 px)
+  and glyph slots at least 14 px, as in the prototype; the phone keeps its
+  22 px gutter and 18 px glyph slots.
 
 ## Changes in 0.73.0
 
@@ -3608,12 +3623,16 @@ every card itself, not with Tern's `agent` widget.
   Not proven: touch on a real iPhone, the travel frames mid-step (no frame
   capture of a step was taken), reduced motion, the glyphs in the user's own
   theme (his `--warn` is teal, the sandbox's orange), and a list update while a
-  step plays. The pips of cards out of sight are 5 px high at least, a small
-  target for a thumb. On a phone on its side (402 px tall) the glyph pips of
-  the lane's last cards do not fit and are cut off at the lane's foot; `j` and
-  `k` still reach those cards. The stuck cards' pip is in the failure tone in
-  every palette, so a user who needs more than colour has the glyph (signal)
-  only. The styles total 231,675 bytes of Tern's 262,144.
+  step plays. A bar pip is 6 px high at least, a small target for a thumb.
+  0.73.1 (the prototype's equal slots) was checked in a sandbox at 402 × 874
+  with the last of the 16 cards open (16 slots of 37 px, the open one a 37 px
+  capsule), at 1280 × 860 (32 px slots), at 900 × 860 (16 px), on a lane of
+  three cards (56 px slots, centred: 84 px free above and below) and on a phone
+  on its side (402 px tall). There the glyph pips of the lane's last cards, the
+  open one among them when it is far down, do not fit and are cut off at the
+  lane's foot; `j` and `k` still reach those cards. The stuck cards' pip is in
+  the failure tone in every palette, so a user who needs more than colour has
+  the glyph (signal) only. The styles total 230,593 bytes of Tern's 262,144.
 
 - Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
   A package probe file triggered `settings loaded`; `sync` triggered plugin

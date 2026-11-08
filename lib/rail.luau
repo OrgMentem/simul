@@ -16,10 +16,13 @@
 -- to wait (the needs-you lane's `seen` flag) is drawn at full strength, the
 -- others dimmed.
 --
--- The rail is laid out as the lane is: the cards above the open one are
--- squeezed into one slot (the header above it is the only one the carousel
--- shows), the open pip fills the rest, the cards below share the slot after
--- it (rail.css), so each pip lines up with its card.
+-- The rail is the prototype's: each card has an equal slot (rail.css), the
+-- slots are centred in the gutter, and the open card's slot is a tinted
+-- capsule. A pip does not line up with its card: the carousel shows only the
+-- headers next to the open card, so most cards have no place on screen to
+-- line up with. (0.73.0 lined them up and stretched the open pip over the open
+-- card's height, a tall tinted block; user, 2026-11-09: "what is this ugly
+-- big recrangle?")
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -97,29 +100,14 @@ function Rail.node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any?
 		return nil
 	end
 	local glyphs = Palette.read(ctx.settings.palette) == "signal"
-	local above: { any } = {}
-	local below: { any } = {}
-	local open: any? = nil
-	for _, pip in pips do
-		local node = pip_node(pip, glyphs)
-		if pip.open then
-			open = node
-		elseif open == nil then
-			table.insert(above, node)
-		else
-			table.insert(below, node)
-		end
-	end
-	if open == nil then
-		return nil
-	end
 	local kids: { any } = {}
-	if #above > 0 then
-		table.insert(kids, U.div("ar-rail-g is-above", above, "above"))
+	local open = false
+	for _, pip in pips do
+		table.insert(kids, pip_node(pip, glyphs))
+		open = open or pip.open
 	end
-	table.insert(kids, open)
-	if #below > 0 then
-		table.insert(kids, U.div("ar-rail-g is-below", below, "below"))
+	if not open then
+		return nil
 	end
 	return U.div("ar-rail is-" .. lane .. (if glyphs then " is-glyphs" else ""), kids, "rail")
 end

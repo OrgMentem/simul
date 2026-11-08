@@ -159,17 +159,18 @@ do
 	local node = Rail.node(ctx, list, "needs")
 	check("the rail has the key rail and its lane's class", node ~= nil and node.p.key == "rail" and Fake.has_class(node, "ar-rail") and Fake.has_class(node, "is-needs"))
 	check("signal draws glyphs", Fake.has_class(node, "is-glyphs") and #Fake.by_class(node, "ar-rail-gl") == #needs and #Fake.by_class(node, "ar-rail-bar") == 0)
-	local above = Fake.by_class(node, "ar-rail-g")
-	check("one card above the open one: one group above, two below", #above == 2 and Fake.has_class(above[1], "is-above") and Fake.has_class(above[2], "is-below") and #above[1].c == 1 and #above[2].c == 2)
+	local in_order = #node.c == #needs
+	for i, agent in needs do
+		in_order = in_order and node.c[i].p.key == "s" .. agent.pane
+	end
+	check("one pip per card in lane order, each the rail's own child (one equal slot each: no group stretches the open pip)", in_order)
 	local pip = Fake.by_key(node, "s" .. needs[3].pane)
 	check("a pip of another card acts head=<pane>", pip ~= nil and Fake.act(pip) == "head=" .. needs[3].pane)
 	local open_pip = Fake.by_key(node, "s" .. needs[2].pane)
 	check("the open card's pip has no act and is open", open_pip ~= nil and Fake.act(open_pip) == nil and Fake.has_class(open_pip, "is-open"))
 	check("a pip carries its tone, unseen and title", Fake.has_class(Fake.by_key(node, "s104"), "is-t-stuck") and Fake.has_class(Fake.by_key(node, "s104"), "is-unseen") and not Fake.has_class(Fake.by_key(node, "s101"), "is-unseen") and Fake.by_key(node, "s104").p.title == "Test the phone layout · blocked · 2 to-dos open · not seen")
 	local mono = Rail.node(context(list, needs[1].pane, "mono"), list, "needs")
-	check("mono draws bars, and the first card has no group above", mono ~= nil and not Fake.has_class(mono, "is-glyphs") and #Fake.by_class(mono, "ar-rail-bar") == #needs and #Fake.by_class(mono, "ar-rail-gl") == 0 and #Fake.by_class(mono, "ar-rail-g") == 1)
-	local last = Rail.node(context(list, needs[#needs].pane, "multicolour"), list, "needs")
-	check("the last card has no group below", last ~= nil and #Fake.by_class(last, "ar-rail-g") == 1 and Fake.has_class(Fake.by_class(last, "ar-rail-g")[1], "is-above"))
+	check("mono draws bars", mono ~= nil and not Fake.has_class(mono, "is-glyphs") and #Fake.by_class(mono, "ar-rail-bar") == #needs and #Fake.by_class(mono, "ar-rail-gl") == 0)
 	check("no rail, no node", Rail.node(context(list, nil), list, "needs") == nil)
 end
 

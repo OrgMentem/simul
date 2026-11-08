@@ -157,6 +157,20 @@ do
 	check("set: a renamed session is a change", Past.set({ ["/w"] = { { file = s1.file, title = "One renamed", at = 10 }, s2 } }) == true)
 	Past.set({ ["/w"] = { s1, s2 } })
 
+	-- A directory with no sessions never enters the store, so coverage tells a
+	-- finished look apart from one that has not run (a reload's saved cursor
+	-- waits on it, lib/view_state.luau).
+	local revc = Past.rev()
+	check("covered: nothing before a look", not Past.covered(nil) and not Past.covered("/empty"))
+	Past.cover({ "/w", "/empty" })
+	check("cover: an empty directory counts as looked at", Past.covered("/empty") and Past.covered(nil) and Past.all()["/empty"] == nil)
+	check("cover: new coverage grows the revision, so waiting rosters look again", Past.rev() == revc + 1)
+	Past.cover({ "/w" })
+	check("cover: the same directories again change nothing", Past.rev() == revc + 1)
+	Past.reset()
+	check("reset: forgets the coverage", not Past.covered("/empty"))
+	Past.set({ ["/w"] = { s1, s2 } })
+
 	local rev1 = Past.rev()
 	Past.claim(s1.file, 100)
 	local view = Past.view(50)

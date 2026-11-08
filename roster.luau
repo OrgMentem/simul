@@ -44,6 +44,7 @@ local Subagents = require("./lib/subagents")
 local Glide = require("./lib/glide")
 local Carousel = require("./lib/carousel")
 local U = require("./lib/ui")
+local ViewState = require("./lib/view_state")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("AGENT_RADAR_FIXTURE") == "1"
@@ -87,7 +88,7 @@ local MODE_SET: { [string]: boolean } = { steer = true, follow_up = true, interr
 
 -- Reveals scroll a node into its scroller: "nearest" (as little as needed) or
 -- "start" (its top to the scroller's top, for a tapped card).
-type Frame = { reveals: { { path: string, align: string } }, focus: string? }
+type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())? }
 
 type Roster = {
 	cx: BlockCx,
@@ -128,14 +129,13 @@ type Roster = {
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_tail: { pane: number, started: number?, count: number }?,
-	-- The open card, turn and view whose prompt anchor was last revealed (lib/v_prompt.luau).
-	prompt_shown: string?,
 	stream_second: number?,
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
 	past_rev: number, -- the Past revision last rendered
 	layers_rev: number, -- the Layers revision last rendered
+	view_state: ViewState.State,
 }
 
 local rosters: { [number]: Roster } = {}
@@ -393,7 +393,7 @@ end
 -- keeps a "start" it had: a later "nearest" for the same card would undo the
 -- place a tap gave it. In the agents view the open card's own reveal is always
 -- "start" (the carousel, Carousel.align).
-local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?)
+local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?, restore: (() -> ())?)
 	if reveals ~= nil then
 		for _, path in reveals do
 			local keep = Carousel.align(roster.ui, roster.list, path, align or "nearest")
@@ -412,6 +412,7 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 	if focus ~= nil then
 		roster.frame.focus = focus
 	end
+	if restore ~= nil then roster.frame.restore = restore end
 	if roster.frame_timer ~= nil then
 		return
 	end
@@ -428,9 +429,9 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 		if reveal ~= nil then
 			table.insert(ops, { "reveal", reveal.path, reveal.align })
 		end
-		if roster.frame.focus ~= nil and #roster.frame.reveals == 0 then
-			table.insert(ops, { "focus", roster.frame.focus })
-			roster.frame.focus = nil
+		local focus = ViewState.frame_focus(roster.frame)
+		if focus ~= nil then
+			table.insert(ops, { "focus", focus })
 		end
 		if #ops > 0 then
 			pcall(function()
@@ -881,6 +882,7 @@ local function repair_projects(roster: Roster)
 	if ui.view ~= "projects" then
 		return
 	end
+	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
 	local order = Projects.order(ctx_of(roster))
 	local pane, file = ui.cursor.projects, ui.cursor_file
 	for _, entry in order do
@@ -984,6 +986,7 @@ end
 -- stay while omp's own field is open on it, for an answer of your own or a
 -- note). Returns whether anything went.
 local function advance_answers(roster: Roster, now: number): boolean
+	if roster.list == nil then return false end
 	local ui = roster.ui
 	local changed = false
 	local answers = ui.answers
@@ -1116,7 +1119,11 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local before, lane_was = ui.cursor[ui.lane], ui.lane
 	if not roster.started then
 		roster.started = true
-		first_select(roster)
+		if ViewState.adopt(roster.view_state, ui, roster.list) then
+			repair(roster, prev)
+		else
+			first_select(roster)
+		end
 	else
 		repair(roster, prev)
 	end
@@ -4045,7 +4052,7 @@ local function dump(roster: Roster): any
 	local ui = roster.ui
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
-		if not blank(draft.buf.text) or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil then
+		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil then
 			table.insert(drafts, Reply.dump(draft))
 		end
 	end
@@ -4072,6 +4079,10 @@ local function dump(roster: Roster): any
 			table.insert(dismissed, id)
 		end
 	end
+	-- The open session explorer saves its row as the file it shows there
+	-- (the search may filter the list), not by index into every session.
+	local sheet = ui.sheet
+	local shown = if sheet ~= nil and sheet.kind == "sessions" then require("./lib/v_sessions").list(ctx_of(roster), sheet) else nil
 	return {
 		view = ui.view,
 		lane = ui.lane,
@@ -4081,6 +4092,7 @@ local function dump(roster: Roster): any
 		folded = folded,
 		layers = layers,
 		btw_dismissed = dismissed,
+		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown),
 	}
 end
 
@@ -4143,6 +4155,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		counter = 1,
 	}
 	restore(saved, ui)
+	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui)
 	local settings = read_settings(nil)
 	return {
 		cx = cx,
@@ -4180,6 +4193,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		full_since = nil,
 		past_rev = -1,
 		layers_rev = -1,
+		view_state = view_state,
 	}
 end
 
@@ -4229,6 +4243,7 @@ tern.block.define("roster", {
 
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
+		local ui = roster.ui
 		roster.ui.settings_cols, roster.ui.settings_rows = cx.cols, cx.rows
 		roster.ui.return_touch = require("./lib/return_key").touch(cx.cols, cx.rows)
 		if roster.excess then
@@ -4239,6 +4254,10 @@ tern.block.define("roster", {
 			}
 		end
 		local ctx = ctx_of(roster)
+		local restore_ready = roster.started
+		if roster.view_state.pending and ui.sheet ~= nil and ui.sheet.kind == "settings" and Route.extra(ui.sheet).field == "logo" then
+			restore_ready = ViewState.logo(ui.sheet, Sheets.logo_names(ctx), Sheets.LOGO_ROW, roster.started) and restore_ready
+		end
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
 		recent(roster, ctx)
@@ -4265,14 +4284,24 @@ tern.block.define("roster", {
 		-- scroll up (lib/v_prompt.luau): this render's anchors only.
 		require("./lib/v_prompt").begin()
 		local main = render_main(roster, ctx)
-		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), roster.prompt_shown, function(a: C.Agent): string
+		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), roster.view_state.prompt_shown, function(a: C.Agent): string
 			return card_path(roster, a)
 		end)
-		roster.prompt_shown = shown
+		if roster.started then roster.view_state.prompt_shown = shown end
 		if prompt_at ~= nil then
 			queue_frame(roster, { prompt_at }, nil, "start")
 		end
-		return { main = main, dock = Dock.render(ctx), layer = Sheets.render(ctx) }
+		local view = { main = main, dock = Dock.render(ctx), layer = Sheets.render(ctx) }
+		if roster.view_state.pending then
+			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
+				elseif ui.search_open then Search.PATH
+				elseif ui.editing ~= nil and agent ~= nil then card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
+				else nil
+			ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
+				function(callback) queue_frame(roster, nil, nil, nil, callback) end,
+				function(path) roster.frame.focus = path end)
+		end
+		return view
 	end,
 
 	save = function(roster: Roster): any
@@ -4288,7 +4317,7 @@ tern.block.define("roster", {
 	-- window behind others), so leaving the field places the card too.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
-		roster.prompt_shown = nil
+		roster.view_state.prompt_shown = nil
 		local ui = roster.ui
 		ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		ui.settings_cols, ui.settings_rows = cols, rows
@@ -4313,6 +4342,7 @@ tern.block.define("roster", {
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
 		roster.cx = cx
+		ViewState.cancel(roster.view_state)
 		if roster.excess then
 			return false
 		end
@@ -4331,6 +4361,7 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
+		ViewState.cancel(roster.view_state)
 		if roster.excess then
 			return
 		end

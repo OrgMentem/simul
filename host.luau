@@ -1977,6 +1977,7 @@ local function run_past(now: number)
 	past_seen, past_at = key, now
 	if #folders == 0 then
 		publish_past({})
+		Past.cover(dirs)
 		return
 	end
 	past_busy = true
@@ -1996,6 +1997,7 @@ local function run_past(now: number)
 					end
 				end
 				publish_past(by_dir)
+				Past.cover(dirs)
 				-- A session being resumed that this look left out as running is
 				-- out of every later look too: its claim ends.
 				Past.running(live)
@@ -2450,6 +2452,7 @@ if fixture.enabled then
 		-- the look and the reads (no real folder or file is read).
 		local ok_past, err_past = pcall(function()
 			Past.set(fixture.past(os.time()))
+			Past.cover(Past.wanted())
 			local asked = Past.asked()
 			if #asked > 0 then
 				Past.put(asked, fixture.summaries(asked))

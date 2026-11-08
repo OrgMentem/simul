@@ -441,6 +441,9 @@ local store: { [string]: { C.PastSession } } = {}
 local store_sig = ""
 local revision = 0
 local claims: { [string]: number } = {}
+-- The directories a finished look of this run covered. The store leaves out a
+-- directory with no sessions, so only this tells "none" from "not looked yet".
+local covered: { [string]: boolean } = {}
 local wants: { [number]: { string } } = {}
 local asks: { [number]: { C.PastSession } } = {}
 -- The summaries read, by file, and the modification time each was read at.
@@ -487,6 +490,29 @@ end
 -- The sessions by directory as last set, claims included.
 function Past.all(): { [string]: { C.PastSession } }
 	return store
+end
+
+-- Records the directories a finished look covered (with or without sessions);
+-- a new one grows the revision, so rosters waiting on it look again.
+function Past.cover(dirs: { string })
+	local grew = false
+	for _, dir in dirs do
+		if not covered[dir] then
+			covered[dir] = true
+			grew = true
+		end
+	end
+	if grew then
+		revision += 1
+	end
+end
+
+-- Whether a finished look of this run covered `dir` (nil: any directory).
+function Past.covered(dir: string?): boolean
+	if dir == nil then
+		return next(covered) ~= nil
+	end
+	return covered[dir] == true
 end
 
 -- Keeps `file` off the lines until `until_s` (epoch s), or until released.
@@ -662,9 +688,9 @@ function Past.summaries(): { [string]: C.PastSummary | false }
 	return sums
 end
 
--- Forgets the store, the claims, the wants and the summaries (tests).
+-- Forgets the store, the claims, the coverage, the wants and the summaries (tests).
 function Past.reset()
-	store, store_sig, revision, claims, wants = {}, "", 0, {}, {}
+	store, store_sig, revision, claims, covered, wants = {}, "", 0, {}, {}, {}
 	asks, sums, sum_at = {}, {}, {}
 	Past.wake = nil
 end

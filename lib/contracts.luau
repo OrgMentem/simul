@@ -825,12 +825,12 @@ export type Ui = {
 	settings_cols: number?,
 	settings_rows: number?,
 	view: View,
-	search: any?, -- UTF-8 text buffer; shared by both views, not saved
+	search: any?, -- UTF-8 text buffer; shared by both views, saved
 	search_open: boolean?, -- the search editor owns the keys
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
 	cursor: { [string]: number }, -- lane -> selected pane
 	-- The projects view's cursor on a past session's line (its file): then
-	-- `cursor.projects` is nil. Not saved.
+	-- `cursor.projects` is nil. Saved.
 	cursor_file: string?,
 	open: number?, -- the pane whose card is open
 	crew_pick: { [number]: number }?,
@@ -847,17 +847,17 @@ export type Ui = {
 	btw_dismissed: { [string]: boolean }?, -- side questions closed on the card (lib/btw.luau ids)
 	-- The open working card's stream (lib/v_stream.luau): `folds` holds the
 	-- folds, calls, thoughts and hub rows that are open, as `<pane>:<id>`;
-	-- `picks` the pill segment whose hovercard is open, by pane. Not saved.
+	-- `picks` the pill segment whose hovercard is open, by pane. Saved.
 	folds: { [string]: boolean }?,
 	picks: { [number]: string }?,
 	-- Whether the repos card shows its repos with no commit in
-	-- Layers.RECENT_S too (its `N more` line). Not saved.
+	-- Layers.RECENT_S too (its `N more` line). Saved.
 	repos_all: boolean?,
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
 	editing: number?, -- the pane whose editor has the focus
 	-- The working agent whose send waits for you to pick how omp takes it
-	-- (Mode): its card shows the choices in place of the send button. Not saved.
+	-- (Mode): its card shows the choices in place of the send button. Saved.
 	choosing: number?,
 	drafts: { [string]: Draft }, -- by pane
 	sheet: Sheet?,
@@ -869,10 +869,10 @@ export type Ui = {
 	-- The dialogs' answers on their way, by pane. Not saved.
 	answers: { [string]: Answering }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
-	-- One active field is enough: the roster has one text cursor. Not saved.
+	-- One active field is enough: the roster has one text cursor. Saved.
 	answer_input: { pane: number, question: string, key: string }?,
 	-- A multi-select question's checks while you make them, by pane, with the
-	-- question they belong to (the list's `picked` at the first tap). Not saved.
+	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)

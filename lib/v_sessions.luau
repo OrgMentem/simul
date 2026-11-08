@@ -26,6 +26,7 @@ local Keys = require("./keys")
 local Model = require("./model")
 local Route = require("./route")
 local U = require("./ui")
+local ViewState = require("./view_state")
 
 local Sessions = {}
 
@@ -239,7 +240,9 @@ end
 function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local list = Sessions.list(ctx, sheet)
-	sheet.sel = math.clamp(sheet.sel, 1, math.max(1, #list))
+	if ViewState.sessions(sheet, ctx.past) then
+		sheet.sel = math.clamp(sheet.sel, 1, math.max(1, #list))
+	end
 	local rows: { any } = {}
 	for i, session in list do
 		table.insert(rows, list_row(ctx, session, i, i == sheet.sel))

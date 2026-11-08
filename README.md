@@ -1689,6 +1689,40 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.70.2
+
+- **Keep the roster's choices across reloads.** The block's saved state now
+  includes the open or deliberately closed card, its projects-view placement,
+  crew member, stream folds and pills, the prompt already revealed, search text
+  and caret, active reply field, reply selection, send-mode choices, dialog
+  checks and note field,
+  past-session cursor, expanded repos, and open sheet. Sheets keep their page,
+  selection and field drafts, including the new-agent form's step, project,
+  prompt and options. The existing view, lane, cursors, reply drafts, project
+  folds and layer chips still persist.
+- **Restore after content exists.** The first list repairs hidden or missing
+  cursors without reopening a deliberately closed card. The existing keyed
+  `reveal` brings the selected open card back into view. Field focus travels
+  with the last queued reveal, after the content frame; a different lane,
+  size or field invalidates an old callback, and new input cancels it.
+  Historical selections wait until the host's first look of this run has
+  covered their directory (a directory with no sessions left is never in the
+  list, so only that look ends the wait). The session explorer saves the file
+  its selected row shows (after a search filters it) and follows that file,
+  and logo drafts follow their project name if rows reorder. A removed project
+  cancels its logo edit.
+  `lib/view_state.luau` owns this logic; it uses block `save`, not another kv
+  writer or a window-half local.
+- **No replay of an in-flight sheet action.** A form with a pending action
+  keeps its draft and asks you to check the result before trying again.
+  Existing reply delivery recovery remains unchanged.
+- **Exact scroll offsets still reset in Tern 0.9.12.** A fixed 30-row probe
+  lost 176 px after both a package-file write and sandbox `sync`, even when
+  all complete view frames were identical and `init` restored synchronously.
+  An empty-first frame also lost the offset. The API provides keyed `reveal`
+  but no block scroll event or offset getter/setter. This release restores
+  choices and the selected card, not arbitrary wheel positions.
+
 ## Changes in 0.70.1
 
 - **No subagent rows on needs-you or idle cards** (user, 2026-11-08:
@@ -3361,6 +3395,29 @@ every card itself, not with Tern's `agent` widget.
 
 ## Limits
 
+- Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
+  A package probe file triggered `settings loaded`; `sync` triggered plugin
+  reloads. Before the fix, search, sheets and form drafts disappeared; lane
+  selection and reply text survived. A native context menu stayed open in
+  the probe-file check without plugin help.
+  After the fix, tree rects matched across both triggers: a phone carousel
+  card at y=197, the reply field at y=639.59, the new-agent field at y=616.5,
+  and a settings draft at y=228.45. The filter, drafts and field focus stayed.
+  The checks also cover a closed card, form options, narrow search and the
+  landscape projects view. Wide dark/light, narrow, phone and landscape
+  screenshots were inspected. Native context menus also stayed open across
+  both reloads. After the review fixes, the session explorer kept row 3
+  (`Port the cache rules`) at y=253.20, and an active phone reply kept its card
+  at y=68 and its field at y=745.5. The logo draft stayed on `atlas-docs`;
+  its row moved 4 px (y=166.45 to 170.45). Unit tests cover the remaining
+  stored choices, changed lanes, unloaded historical lists, reordered rows
+  and stale restore callbacks.
+  Arbitrary scrolling still fails: the fleet offset changed from 98 to 0 px.
+  The fixed native-scroll probe loses 176 px even with identical view frames.
+  No physical iPhone, real-agent change during restoration, daemon restart,
+  or independent window-only restart was tested. Transient animation progress
+  and native text selection outside fields are not part of the saved state.
+
 - The carousel (0.52.0) was checked in a Tern 0.9.12 sandbox on the fixture
   (`ctl tree` rects, frame captures 120 ms apart): the roll plays (a frame
   mid-step showed the new open card at scale 0.979 and opacity 0.87, the
@@ -4087,8 +4144,8 @@ pill counts (`ledger`: 1, 0, 1, 1 in baseline), backspace to empty kept the
 field open, esc and × cleared it, ⏎ kept the filter with the icon lit, `/`
 opened it, a reply draft survived a switch to search and back, and the icon
 sat where C1 puts it at 390 × 844, 1280 × 860, 760 × 900, 874 × 402 and
-390 × 464. Not proven: the iPhone's own keyboard and scrolling; a plugin
-reload clears the query.
+390 × 464. Not proven: the iPhone's own keyboard and scrolling. That release
+cleared the query on reload; 0.70.2 keeps it.
 
 0.35.0, `not drawn` (Tern 0.9.10 sandbox, 2026-11-04): with a real omp
 18.16.0 whose surface the test closed (see [Limits](#limits)), the roster

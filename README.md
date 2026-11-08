@@ -921,9 +921,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   line up with its card (the carousel shows only the headers next to the open
   card). When the pips do not fit, they start at the rail's top and the last
   ones are cut off. The lane's own scrollbar hides while the rail shows (a
-  wheel still scrolls). On the phone the gutter is 22 px. A card you have not
-  seen since it began to wait (needs-you lane) is drawn at full strength, the
-  others dimmed.
+  wheel still scrolls). On the phone the rail runs down the roster's right
+  edge, in the lane's own 10 px margin, and the cards beside it, the open one
+  too, keep equal margins (0.73.3; Tern keeps 10 px round the roster, so 20 px
+  from each screen edge); on its side the rail stands in the lanes' 8 px
+  padding at the roster's edge; a window of 521 to 640 px keeps a 22 px gutter.
+  A card you have not seen since it began to wait (needs-you lane) is drawn at
+  full strength, the others dimmed.
   A crew is one card (its root's pip, in the tone of the member its header
   shows); its members have no pips, and the pointer rows at a lane's foot have
   none (they point to a card of another lane, which has its pip there).
@@ -1779,6 +1783,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.3
+
+- **The rail against the phone's edge, the card wider** (user, 2026-11-09:
+  "can it be hard against the phone edge so the agent card can expand (left
+  right margins equidistant)"). On the phone the rail sat in a 22 px gutter
+  inside a 28 px right padding, so the open card had 14 px of screen on its
+  left and 44 px on its right. Now the rail is 10 px wide at the roster's
+  right edge (the nearest a block can draw: Tern keeps 10 px round the
+  region), its bars flush right, in the lane's own 10 px padding; the open
+  card drops its 6 px outset beside the rail and has 20 px on both sides,
+  18 px wider. On its side the lane lets the rail out into the lanes' 8 px
+  padding, and the lane's right padding matches its left (4 px): the card has
+  28 px on both sides. A window of 521 to 640 px keeps the 22 px gutter.
 
 ## Changes in 0.73.2
 
@@ -3636,7 +3654,11 @@ every card itself, not with Tern's `agent` widget.
   Not proven: touch on a real iPhone, the travel frames mid-step (no frame
   capture of a step was taken), reduced motion, the tones in the user's own theme
   (his `--warn` is teal, the sandbox's orange), and a list update while a step
-  plays. A bar pip is 6 px high at least, a small target for a thumb. 0.73.2
+  plays. A bar pip is 6 px high at least and, on the phone and on its side,
+  10 px wide: a small target for a thumb. 0.73.3 was checked at 402 × 874 (the
+  open card 20 to 382 px, the rail 382 to 392, the bars at 389 to 392; a tap
+  at x 390 opened that pip's card) and at 874 × 402 (the card 28 to 846, the
+  rail 848 to 858; a tap at x 856 opened its card, no sheet). 0.73.2
   (bars in every palette, the open bar in the accent colour) was checked in a
   sandbox at 402 × 874 with the last of the 16 cards open (16 slots of 37 px),
   on a lane of three cards (56 px slots, centred) and on a phone on its side
@@ -3645,7 +3667,7 @@ every card itself, not with Tern's `agent` widget.
   rail's top and the last ones are cut off; `j` and `k` still reach those
   cards. The rail tells cards apart by colour and brightness only; a user who
   needs more than colour has the glyph on each card's pill. The styles total
-  229,906 bytes of Tern's 262,144.
+  231,391 bytes of Tern's 262,144.
 
 - Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
   A package probe file triggered `settings loaded`; `sync` triggered plugin

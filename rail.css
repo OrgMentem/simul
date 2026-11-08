@@ -164,10 +164,10 @@
 	}
 }
 
-/* The phone, and the phone on its side (max-height 500 px, below): the lane
-   has no header there, so the rail starts at the lane's top, and the lane
-   body makes a gutter for a thumb (the lane has none: 22 px between the cards
-   and the lane's edge). */
+/* One lane at a time in a narrow window (521 to 640 px): the lane has no
+   header there, so the rail starts at the lane's top, and the lane body makes
+   a gutter for a thumb (the lane has none: 22 px between the cards and the
+   lane's edge). The phone and the phone on its side follow. */
 @media (max-width: 640px) {
 	.ar-rail {
 		top: 0;
@@ -180,16 +180,49 @@
 		width: 22px;
 	}
 }
-@media (max-height: 500px) {
+/* The phone (520 px and below): the lane spans the roster (lanes.css: the
+   lanes have no side padding), so the rail runs down the roster's right edge,
+   the nearest a block can draw to the screen's (Tern keeps 10 px round the
+   region), in the lane body's own 10 px right padding, the bar flush right.
+   The cards keep 10 px on both sides, the open card too: its 6 px outset
+   (lanes.css) would run under the rail, so beside the rail its margins are
+   equal (user, 2026-11-09: "can it be hard against the phone edge so the
+   agent card can expand (left right margins equidistant)"). */
+@media (max-width: 520px) {
 	.ar-rail {
-		top: 0;
-		width: 22px;
+		width: 10px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
-		padding-right: 28px;
+		padding-right: 10px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
+		margin-left: 0;
+		margin-right: 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
-		width: 22px;
+		width: 10px;
+		justify-content: flex-end;
+	}
+}
+/* The phone on its side (max-height 500 px): one lane, without a panel, and
+   the lanes keep 8 px at the sides (lanes.css), so the lane lets the rail out
+   into that padding, against the roster's right edge, and the lane body's
+   right padding matches its left (4 px): the open card's margins are equal. */
+@media (max-height: 500px) {
+	.ar-lane.has-rail {
+		overflow: visible;
+	}
+	.ar-rail {
+		top: 0;
+		right: -8px;
+		width: 10px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+		padding-right: 4px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
+		width: 10px;
+		justify-content: flex-end;
 	}
 }
 

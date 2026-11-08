@@ -10,7 +10,7 @@ process.env.TERN_RADAR_FEED_DIR = dir;
 const previousPane = process.env.TERN_PANE;
 const handlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 const timers = new Map<number, { callback: () => void; ms: number }>();
-type Entry = { type: string; id?: string; timestamp?: string; message?: Record<string, unknown> };
+type Entry = { type: string; id?: string; parentId?: string; timestamp?: string; customType?: string; message?: Record<string, unknown> };
 let serial = 0;
 let branch: Entry[] = [];
 let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
@@ -38,9 +38,13 @@ const emit = (name: string, event: Record<string, unknown> = {}) => {
 	assert.ok(handler, name);
 	handler(event, ctx);
 };
+// omp's session tree: each entry's parent is the one before it.
+const persist = (entry: Entry) => {
+	branch.push({ id: `m${branch.length}`, parentId: branch.at(-1)?.id, timestamp: new Date().toISOString(), ...entry });
+};
 const message = (role: string, content: unknown, extra: Record<string, unknown> = {}) => {
 	const msg = { role, content, timestamp: Date.now() + branch.length, ...extra };
-	branch.push({ type: "message", id: `m${branch.length}`, timestamp: new Date().toISOString(), message: msg });
+	persist({ type: "message", message: msg });
 	emit("message_end", { message: msg });
 };
 const record = (value: unknown): Record<string, unknown> => {
@@ -305,6 +309,13 @@ try {
 	message("assistant", [{ type: "text", text: "Again." }], { stopReason: "stop" });
 	assert.deepEqual(record(turnOf().last).after, []);
 	console.log("ok   writer: a reply with no entry before it (a stop hook) has empty kinds");
+	// Live, omp writes its to-do reminder and custom message entries to the
+	// session with no message event: the writer reads them from the tree.
+	persist({ type: "message", message: { role: "developer", content: "You stopped with 2 incomplete todo item(s)", attribution: "agent" } });
+	persist({ type: "custom_message", customType: "async-result" });
+	message("assistant", [{ type: "text", text: "Both done." }], { stopReason: "stop" });
+	assert.deepEqual(record(turnOf().last).after, ["developer", "async-result"]);
+	console.log("ok   writer: hidden messages written with no event still say what came before a later reply");
 	message("user", "Next");
 	message("assistant", [{ type: "text", text: "One reply." }], { stopReason: "stop" });
 	turn = turnOf();

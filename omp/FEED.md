@@ -134,11 +134,15 @@ A turn can hold several **replies** (complete ended messages, `stopReason`
 (a rule check's `ttsr-injection`, an `advisor` review, an `async-result`,
 one of omp's `developer` reminders) or a stop hook can, with no entry at all.
 The writer keeps each later reply's **kinds**: the `customType` of each
-`custom` message (a `custom_message` entry at bind time), `developer`,
-`agent` for a user message attributed to another agent and `custom` for any
-other injected one, seen between the reply before and this one; each kind
-once, at most 4 of at most 40 code points. A hidden message before the
-turn's first reply is part of the work, not a kind.
+`custom` message or `custom_message` entry, `developer`, `agent` for a user
+message attributed to another agent and `custom` for any other injected one,
+seen between the reply before and this one; each kind once, at most 4 of at
+most 40 code points. omp writes many hidden messages (its to-do reminder,
+custom message entries) to the session with no message event, so when a
+later reply ends the writer reads them from the session's entries, back to the
+reply before (at most 2 000 entries; the message events stand in when that
+walk does not reach it). A hidden message before the turn's first reply is
+part of the work, not a kind.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |

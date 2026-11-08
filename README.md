@@ -1621,15 +1621,25 @@ it.
   can1357/oh-my-pi#15231. Before this change the keychain path answered
   402 since 09:34 on 2026-11-07, so live cards were
   already labelled by the phrase rules.
+- **With crews and the handoff tool** (rebased on 0.67.0 and 0.68.0):
+  crews' `awaits` phrase rule reads the whole turn too, but another
+  agent's message ends an earlier wait (see **Why an agent needs you**).
+- **What came before a later reply comes from the session's entries.** A
+  real omp showed that omp writes many hidden messages (its to-do reminder,
+  custom message entries) with no message event: the feed said `after: []`
+  where the session held a reminder. The writer now reads them back to the
+  reply before, as the transcript fold does.
 - Checked with `bash tests/run.sh` (the fold on real-shaped turns, the
   reader's stubs, the feed reader and writer, the request), on 87 real
   turns of the user's sessions read through the production reader in growing
   reads and judged with the new request (numbers in **Why an agent needs
   you**), and in a fixture sandbox (`stale`: a reply that offers, then a
   correction after a rule check) at 1280 × 860 dark and light, 760 × 900
-  and 390 × 844. Not checked with a live omp writing the feed, or on the
-  iPhone. An omp that loaded the feed extension before this version reads
-  as before (its last reply) until it restarts.
+  and 390 × 844, with crews' `crew-asks` card open. A real omp (18.18.0,
+  Haiku) with this extension wrote a turn of two replies, its to-do reminder
+  between them, as `after: [developer]`. Not checked on the iPhone. An omp
+  that loaded the feed extension before this version reads as before (its
+  last reply) until it restarts.
 
 ## Changes in 0.68.0
 

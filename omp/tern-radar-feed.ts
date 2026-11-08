@@ -28,6 +28,8 @@ const FEED_DIR = process.env.TERN_RADAR_FEED_DIR || path.join(os.homedir(), ".om
 const MAX_BYTES = 61440;
 // Session entries the bind-time replay folds (the newest of the branch).
 const REPLAY_ENTRIES = 4000;
+// Session entries walked back from a later reply to the reply before it.
+const AFTER_WALK = 2000;
 
 // Characters (Unicode code points), as Agent Radar's lib/contracts.luau LIMIT.
 const LIMIT = {
@@ -1083,6 +1085,17 @@ class Feed {
 			this.replies.push({ after: this.last.after, ...replyView(this.last.raw, first) });
 			if (this.replies.length > LIMIT.replies) this.replies.splice(1, 1);
 		}
+		// Live, omp appends many hidden messages with no message event (its
+		// to-do reminder, custom message entries): the session's own entries
+		// since the reply before say what came between, as the transcript fold
+		// reads them. Replay folds those entries itself.
+		if (complete && this.replied && entryId === null) {
+			const kinds = this.#hiddenSinceReply(num(message.timestamp));
+			if (kinds !== null) {
+				this.pending = [];
+				for (const kind of kinds) this.#wentOn(kind);
+			}
+		}
 		const after = complete && this.replied ? this.pending : null;
 		if (complete) {
 			this.replied = true;
@@ -1100,6 +1113,40 @@ class Feed {
 			after,
 		};
 		this.working = false;
+	}
+
+	// The kinds of hidden message since the turn's last complete reply, oldest
+	// first, from the session's entries (transcript.luau went_on): walked back
+	// from the leaf at most AFTER_WALK entries to an assistant message that
+	// ended with "stop" or "length". The message that ends the turn now is not
+	// persisted yet at `message_end`; one with its timestamp is passed over.
+	// Null when the walk does not reach that reply.
+	#hiddenSinceReply(ts: number | null): unknown[] | null {
+		const sm = this.ctx.sessionManager;
+		const kinds: unknown[] = [];
+		try {
+			let entry = obj(sm?.getLeafEntry?.());
+			for (let hops = 0; entry && hops < AFTER_WALK; hops += 1) {
+				const message = obj(entry.message);
+				if (entry.type === "custom_message") kinds.push(entry.customType);
+				else if (entry.type === "message" && message) {
+					if (message.role === "assistant") {
+						const stop = message.stopReason;
+						if ((stop === "stop" || stop === "length") && !(ts !== null && message.timestamp === ts)) {
+							return kinds.reverse();
+						}
+					} else if (message.role === "developer") kinds.push("developer");
+					else if (message.role === "custom") kinds.push(message.customType);
+					else if (message.role === "user") {
+						if (message.synthetic !== true && message.attribution !== "agent") return null;
+						kinds.push(message.attribution === "agent" ? "agent" : "custom");
+					}
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {}
+		return null;
 	}
 
 	#foldToolResult(message: Obj, at: number): void {

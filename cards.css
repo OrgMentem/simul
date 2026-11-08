@@ -618,22 +618,8 @@
 .ar-todo.is-in_progress .ar-todo-m {
 	color: var(--ar-info-t);
 }
-.ar-todos,
-.ar-subs,
-.ar-subs-sec {
+.ar-todos {
 	flex: none;
-}
-/* A needs-you or idle card's subagents still at work, labelled, above its
-   message. */
-.ar-subs-sec {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-}
-.ar-card-sec {
-	font-size: 11.5px;
-	color: var(--ar-fg3);
 }
 
 /* ---------------------------------------------------------- the stream */
@@ -1098,50 +1084,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.ar-s-hc { animation: none; }
-}
-.ar-subs {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-}
-.ar-sub-list {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-}
-.ar-sub {
-	display: flex;
-	align-items: baseline;
-	gap: 7px;
-	min-width: 0;
-}
-.ar-sub-n {
-	flex: none;
-	font-weight: 600;
-}
-.ar-sub-k {
-	flex: none;
-	padding: 0 6px;
-	border-radius: 8px;
-	background: rgb(from var(--ar-accent) r g b / 14%);
-	color: var(--ar-info-t);
-	font-size: 11px;
-}
-.ar-sub-t {
-	flex: 1 1 auto;
-	min-width: 0;
-	color: var(--ar-fg2);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.ar-sub.is-running .ar-todo-m {
-	color: var(--ar-info-t);
-}
-.ar-sub.is-done .ar-sub-n,
-.ar-sub.is-done .ar-sub-t {
-	color: var(--ar-fg3);
 }
 .ar-phase {
 	display: flex;

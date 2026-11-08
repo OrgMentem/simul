@@ -794,50 +794,8 @@ function Card.tool_summary(tool: C.Tool): (string, string)
 	return icon, name .. " " .. target
 end
 
--- The agents it started (lib/subagents.luau): name, what it was asked, and
--- while one runs its last tool call; a done one is dimmed with a check, a
--- `/tan` agent says `background`.
-local KIND_TAG: { [string]: string } = { tan = "background" }
-local function sub_nodes(subs: { C.Subagent }): any
-	local rows: { any } = {}
-	for i, sub in subs do
-		local running = sub.state == "running"
-		local kids: { any } = {
-			U.text("ar-todo-m", if running then "▸" else "✓", "m"),
-			U.text("ar-sub-n", sub.name, "n"),
-		}
-		local tag = if sub.kind ~= nil then KIND_TAG[sub.kind] else nil
-		if tag ~= nil then
-			table.insert(kids, U.text("ar-sub-k", tag, "k"))
-		end
-		local line: string? = sub.task
-		if running and sub.tool ~= nil then
-			local _, summary = Card.tool_summary(sub.tool)
-			line = summary
-		end
-		if line ~= nil then
-			table.insert(kids, U.text("ar-sub-t", line, "t"))
-		end
-		table.insert(rows, U.div("ar-sub is-" .. (if running then "running" else "done"), kids, "s" .. i))
-	end
-	return U.div("ar-subs", { U.div("ar-sub-list", rows, "list") }, "subs")
-end
-
 -- Builders shared with the working card's stream and plan hovercard.
 local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary }
-
--- An idle or needs-you card keeps its message and subagents above it.
-local function with_subs(ctx: C.ViewCtx, agent: C.Agent, body: { any }): { any }
-	local detail = ctx.detail
-	if detail == nil or detail.pane ~= agent.pane or detail.subagents == nil or #detail.subagents == 0 then
-		return body
-	end
-	table.insert(body, 1, U.div("ar-subs-sec", {
-		U.text("ar-card-sec", "subagents", "label"),
-		sub_nodes(detail.subagents),
-	}, "subsec"))
-	return body
-end
 
 -- Reply: quick replies, the editor, the draft state --------------------------------
 
@@ -1254,7 +1212,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			table.insert(main_kids, U.text("ar-card-todo", "to-do: " .. current, "todo"))
 		end
 		if open then
-			body = with_subs(ctx, agent, open_text(ctx, agent))
+			body = open_text(ctx, agent)
 			-- An agent Tern no longer draws may be mid-turn, with no final
 			-- message to read: Tern's last message stands in, so its open card
 			-- is not blank (its current to-do is in the header already).
@@ -1468,7 +1426,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 		if parts == nil then
 			table.insert(body, joined("ar-card-meta", "where", project_node(agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
 		end
-		for _, node in with_subs(ctx, agent, open_text(ctx, agent)) do
+		for _, node in open_text(ctx, agent) do
 			table.insert(body, node)
 		end
 		if #body > 0 then

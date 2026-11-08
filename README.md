@@ -290,7 +290,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
     One hovercard opens per card. Its × or selected segment closes it.
     No segments means no pill. The context line stays under the body.
-    Needs-you and idle cards keep their message and labelled subagents.
+    Needs-you and idle cards keep their message; they list no subagents
+    (0.70.1).
     The former layout setting and bracket keys no longer exist.
 
     Screenshots: [wide dark](docs/stream-wide-dark.png),
@@ -1685,6 +1686,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.70.1
+
+- **No subagent rows on needs-you or idle cards** (user, 2026-11-08:
+  "subagents show as text on a needs you card … this is wrong"). The
+  labelled `subagents` list above the message ran its rows together as plain
+  text. Such a card now shows only its message and context line. A working
+  card still lists subagents in its agents & jobs pill.
 
 ## Changes in 0.70.0
 

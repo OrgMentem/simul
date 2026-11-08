@@ -1016,14 +1016,14 @@ do
 	end)
 	check("an open idle card shows its text and no project or directory line under its header", Fake.by_key(open_card, "where") == nil and string.find(text_of(open_body), "/work/homebase", 1, true) == nil and open_md ~= nil and open_md.p.text == "Backups verified on both servers.")
 	check("an open idle card has the editor at path_editor", Fake.path(app_of(open), C.path_editor("idle", 108)) ~= nil)
-	-- Needs-you and idle cards ignore stream data and keep their message.
+	-- Needs-you and idle cards ignore stream data and subagents, and keep their message.
 	local subs = { { name = "tan 1", kind = "tan", state = "running", tool = { name = "read", target = "/a/b.md" } } }
 	for _, pane in { 108, 101 } do
 		local agent = by_pane(sample.list, pane)
 		local same = ctx_of({ open = pane, cursor = { [agent.lane] = pane }, detail = { pane = pane, text = "All done.", cut = false, unavailable = false, pending = false, subagents = subs, stream = { items = { { k = "text", text = "not this" } }, omitted = 0, whole = true, prompt = "prompt" } } })
 		local same_card = card_of(app_of(same), by_pane(same.list, pane))
 		local body = Fake.by_key(same_card, "body")
-		check("stream leaves the open " .. agent.lane .. " card alone", #Fake.by_class(same_card, "ar-s-body") == 0 and Fake.by_key(same_card, "ctx") ~= nil and Fake.text(Fake.by_key(Fake.by_key(body, "subsec"), "label")) == "subagents" and Fake.find(body, function(n)
+		check("stream leaves the open " .. agent.lane .. " card alone, with no subagent rows", #Fake.by_class(same_card, "ar-s-body") == 0 and Fake.by_key(same_card, "ctx") ~= nil and Fake.by_key(body, "subsec") == nil and Fake.find(body, function(n)
 			return n.k == "md" and n.p.text == "All done."
 		end) ~= nil)
 	end

@@ -1418,8 +1418,9 @@ your attention should go to an agent that waits for something only you can
 give, and each switch to an agent should cost you as little as possible.
 
 **The need, measured.** A study of the user's own sessions (2026-11-08) covered
-1,397 turns of 128 sessions since 2026-10-01, and three models (GLM 5.3,
-DeepSeek 4.1 Flash and GPT-6.1) rated 400 of them:
+1,397 turns from August to November 2026, in the 128 sessions active since
+2026-10-01, and three models (GLM 5.3, DeepSeek 4.1 Flash and GPT-6.1) rated
+400 of them:
 
 - When a turn ended, a median of 4 other agents already waited for the user
   (p75 8, at most 13). The count includes only the turns in the study, so the
@@ -1443,10 +1444,11 @@ rest. Agent Radar works toward four goals:
 to find a report, but not to name what the turn asks: 55 % of the turns with
 requests asked for more than one kind of thing, mostly optional next steps, so
 many turns have no single main request. A model that copies out each request
-and names its kind in the same call (GLM 5.3, median 2.0 s and $0.0027 a turn
-at list price) agreed with the other two models at 0.75 (Cohen's kappa, the
-agreement beyond chance, averaged over the kinds), against 0.44 for the judge
-alone. A permission and a choice count as one kind, a decision: the judge
+and names its kind in the same call agreed with the other two models at 0.74 to
+0.75 (Cohen's kappa, the agreement beyond chance, averaged over the kinds),
+against 0.44 for the judge alone: GLM 5.3 Flash (median 2.0 s and $0.0004 a
+turn at list price) as well as GLM 5.3, which costs about seven times as much.
+A permission and a choice count as one kind, a decision: the judge
 cannot tell the two apart reliably.
 
 **Limits of the study.**

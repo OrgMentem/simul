@@ -93,6 +93,43 @@ do
 	check("track drops the unlisted pane once stale", later["8"] == nil)
 end
 
+-- An automatic dismissal (the experimental `auto_dismiss` setting) is a
+-- dismissal with `auto`: it holds with the spell, across a renewal of `seen`,
+-- and goes with it when the state changes, as the dismissal does.
+do
+	local since: radar.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working" } }
+	local auto = radar.dismiss(since, 1, true)
+	local manual = radar.dismiss(since, 1)
+	check("an automatic dismissal is a dismissal marked auto", auto["1"].dismissed == true and auto["1"].auto == true and since["1"].dismissed == nil)
+	check("a dismissal by hand is not marked auto", manual["1"].dismissed == true and manual["1"].auto == nil)
+	local renewed = radar.track(auto, { { pane = 1, state = "idle" } }, 100 + 61)
+	check("the auto mark holds while the spell does, also when seen renews", renewed["1"].auto == true and renewed["1"].dismissed == true and renewed["1"].seen == 161)
+	local working = radar.track(renewed, { { pane = 1, state = "working" } }, 170)
+	check("a new state ends the dismissal and its auto mark", working["1"].dismissed == nil and working["1"].auto == nil)
+	local read = radar.since({ ["1"] = { state = "idle", at = 1, auto = true }, ["2"] = { state = "idle", at = 1, dismissed = true, auto = true } })
+	check("a stored auto mark counts only with its dismissal", read["1"].auto == nil and read["2"].auto == true)
+	-- A poll that waited may hold an agent of an older spell: its dismissal
+	-- names that spell, and a newer one another window stored stays as it is.
+	local newer: radar.Since = { ["1"] = { state = "waiting_input", at = 130, seen = 130, from = "idle" } }
+	check("a dismissal for a spell that has moved on changes nothing", radar.dismiss(newer, 1, true, { state = "idle", at = 100 }) == newer)
+	check("a dismissal for the stored spell goes through", radar.dismiss(since, 1, true, { state = "idle", at = 100 })["1"].dismissed == true)
+	-- Another idle spell in the same second (work and idle again within it):
+	-- the state before began at another time, so it is another spell.
+	local same_second: radar.Since = { ["1"] = { state = "idle", at = 100, seen = 100, from = "working", from_at = 100 } }
+	check("a new spell in the same second is still another spell", radar.dismiss(same_second, 1, true, { state = "idle", at = 100, from_at = 40 }) == same_second)
+end
+
+-- track records when the state before this one began (`from_at`), keeps it
+-- while the state holds, and reads it back only as a number.
+do
+	local working = radar.track({}, { { pane = 1, state = "working" } }, 100)
+	local idle = radar.track(working, { { pane = 1, state = "idle" } }, 160)
+	check("a new spell records when the one before it began", idle["1"].from == "working" and idle["1"].from_at == 100 and idle["1"].at == 160)
+	local renewed = radar.track(idle, { { pane = 1, state = "idle" } }, 160 + 61)
+	check("the working start holds while the spell does", renewed["1"].from_at == 100)
+	check("a stored working start reads back only as a number", radar.since({ ["1"] = { state = "idle", at = 1, from_at = "x" } })["1"].from_at == nil)
+end
+
 -- track: a window that opens after none ran finds every `seen` old, and Tern
 -- lists some agents only after its first polls. Their spells stay until the
 -- window has watched as long as an unlisted pane is kept, so a finished turn
@@ -584,6 +621,9 @@ do
 	check("all windows reads a stored boolean only", radar.settings({ all_windows = true }).all_windows and not radar.settings({ all_windows = 1 }).all_windows)
 	check("the quiet carousel is off by default and toggles on and back", not d.quiet and radar.toggle(d, "quiet").quiet and not radar.toggle(radar.toggle(d, "quiet"), "quiet").quiet)
 	check("the quiet carousel reads a stored boolean only", radar.settings({ quiet = true }).quiet and not radar.settings({ quiet = "on" }).quiet)
+	check("auto dismiss is off by default (reports stay), toggles on and back, and reads a stored boolean only",
+		not d.auto_dismiss and radar.toggle(d, "auto_dismiss").auto_dismiss and not radar.toggle(radar.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
+			and radar.settings({ auto_dismiss = true }).auto_dismiss and not radar.settings({ auto_dismiss = "on" }).auto_dismiss)
 end
 
 -- The queue and roster order as keys, for agents of several windows.

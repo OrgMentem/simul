@@ -290,6 +290,15 @@ Contracts.TIME = {
 Contracts.THRESHOLD = {
 	kind = 0.35, -- a judged kind below this shows as `unsure` (wave 0: wrong 0.23, lowest right 0.40)
 	sentence = 0.5, -- a judged sentence below this is left off the card
+	-- The `auto_dismiss` setting dismisses a finished turn judged `done` at or
+	-- above this confidence: only a report the judge is certain of. Measured
+	-- 2026-11-08 on whole turns (prompt to the last complete reply), 344 of 549
+	-- real turns of one week, against three LLM ratings (Opus 5.5 twice,
+	-- GPT-6.1): at 0.9 and at 0.95 the same 5 sampled dismissals needed the user
+	-- (each told him to restart Tern on the iPhone to load a change); at 1.0, 26
+	-- dismissals, all reports, none wrong; any value above 0.99 decides the
+	-- same (prototype/csmax/REASONS.md, round 4, branch prototype/carousel-max).
+	auto_dismiss = 1.0,
 	context_warn = 0.70, -- muted chip
 	context_bad = 0.85, -- red chip; omp auto-compacts here
 }
@@ -551,6 +560,9 @@ export type Agent = {
 	queue: number?, -- 1-based place in radar.attention; nil when not queued
 	seen: boolean,
 	dismissed: boolean,
+	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
+	-- a finished turn the judge read as a report out of the queue. Nil otherwise.
+	auto_dismissed: boolean?,
 	alert: boolean,
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.
@@ -886,6 +898,10 @@ export type Settings = {
 	-- alone, shrunk and faded (user, 2026-11-05: "G as a toggle", the quiet
 	-- carousel); lib/carousel.luau, carousel.css. Off by default.
 	quiet: boolean,
+	-- Experimental: a finished turn the judge reads as a report leaves the queue
+	-- by itself (user, 2026-11-07: "default stay, experimental dismiss
+	-- setting"); WModel.auto_dismissals. Off by default.
+	auto_dismiss: boolean,
 	return_key: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer

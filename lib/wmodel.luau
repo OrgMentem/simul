@@ -248,6 +248,56 @@ function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?, dialogs: 
 	end
 end
 
+-- The agents the experimental `auto_dismiss` setting takes out of the queue
+-- (0.70.0; user, 2026-11-07: "default stay, experimental dismiss setting";
+-- "evidence will decide"): each one that needs you only for a finished turn
+-- the judge read as a report (`done`) with at least THRESHOLD.auto_dismiss
+-- confidence. The judged turn must be the one that ended this spell: its
+-- message (`turn_at`, to the millisecond) was written at least a whole second
+-- after the working spell before it was recorded (`from_at`, the whole second
+-- of the poll that first saw it working). The turn before it was written
+-- before that working spell began, so it never passes; this turn ended after
+-- a poll saw it working, so it passes unless it ended within that second. A
+-- card may show the reason of a turn written up to TURN_SLACK before the
+-- spell, but it acts on none: after a short new turn, the facts may still hold
+-- the turn before it until the host reads again. Not a wait for input, a
+-- restart's idle, an agent Tern no longer draws, a spell whose working start
+-- no window saw, the phrase rules (no confidence) or any other kind. Empty
+-- when the setting is off.
+function WModel.auto_dismissals(agents: { radar.Agent }, turns: C.Turns?, enabled: boolean): { radar.Agent }
+	local out: { radar.Agent } = {}
+	if not enabled then
+		return out
+	end
+	local panes = if turns ~= nil then turns.panes else nil
+	for _, agent in agents do
+		local began = agent.from_at
+		if
+			radar.needs_you(agent)
+			and agent.state == "idle"
+			and agent.from == "working"
+			and began ~= nil
+			and agent.restarted ~= true
+			and agent.undrawn ~= true
+			and radar.finished(agent)
+		then
+			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
+			local written = if facts ~= nil then facts.turn_at else nil
+			local reason = reason_of(agent, facts, nil, nil)
+			if
+				written ~= nil
+				and written >= began + 1
+				and reason.kind == "done"
+				and reason.source == "judge"
+				and (reason.confidence or 0) >= C.THRESHOLD.auto_dismiss
+			then
+				table.insert(out, agent)
+			end
+		end
+	end
+	return out
+end
+
 local function cache_of(agent: radar.Agent, now: number, seen: boolean): C.Cache
 	local state = cache.state(agent.cache, now)
 	local tone: C.Tone = "unknown"
@@ -361,6 +411,7 @@ function WModel.build(input: Input): C.List
 			queue = queue_index[agent.pane],
 			seen = seen,
 			dismissed = agent.dismissed == true,
+			auto_dismissed = if agent.dismissed == true and agent.auto_dismissed == true then true else nil,
 			alert = agent.alert,
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
@@ -477,7 +528,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.alert), field(agent.undrawn),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window),
 		}

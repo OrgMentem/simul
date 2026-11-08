@@ -233,10 +233,19 @@ local function with_git(corner: { any }, agent: C.Agent, open: boolean): { any }
 end
 
 -- The muted check at the end of a dismissed agent's idle row, before its age:
--- the agent the check took out of the queue, until its state changes.
+-- the agent the check took out of the queue, until its state changes. An
+-- automatic dismissal (the experimental `auto_dismiss` setting) reads `auto`
+-- before the check, so a report that left the queue by itself is told apart.
 local function dismissed_mark(agent: C.Agent): any?
 	if not agent.dismissed then
 		return nil
+	end
+	if agent.auto_dismissed then
+		local label = "dismissed by itself: the judge read a report; back in the queue when it changes"
+		return U.el("span", { class = "ar-card-dismissed is-auto", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, {
+			U.text("ar-card-auto", "auto", "auto"),
+			U.icon("check"),
+		})
 	end
 	local label = "dismissed: back in the queue when it changes"
 	return U.el("span", { class = "ar-card-dismissed", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, { U.icon("check") })

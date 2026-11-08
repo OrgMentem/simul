@@ -993,6 +993,16 @@ do
 	check("a dismissed idle row shows a check right before its age", check_mark ~= nil and Fake.find(check_mark, function(n)
 		return n.k == "icon" and n.p.name == "check"
 	end) ~= nil and check_mark.p.actions == nil and set_aside_main.c[#set_aside_main.c - 1] == check_mark and set_aside_main.c[#set_aside_main.c].p.key == "age")
+	local by_itself = ctx_of()
+	by_pane(by_itself.list, 109).dismissed = true
+	by_pane(by_itself.list, 109).auto_dismissed = true
+	local auto_mark = Fake.by_key(Fake.by_key(card_of(app_of(by_itself), by_pane(by_itself.list, 109)), "main"), "dismissed")
+	check(
+		"an automatic dismissal reads auto before the check and says why",
+		auto_mark ~= nil and Fake.has_class(auto_mark, "is-auto") and Fake.text(auto_mark) == "auto"
+			and string.find(auto_mark.p.title or "", "the judge read a report", 1, true) ~= nil
+	)
+	check("a dismissal by hand has no auto word", Fake.text(check_mark) == "" and not Fake.has_class(check_mark, "is-auto"))
 	check("an idle row is one line of mark, title and age", #Fake.by_class(row, "ar-card-text") == 0)
 
 	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })

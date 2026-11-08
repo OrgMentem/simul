@@ -443,6 +443,10 @@ do
 	check("dismissed_note: an answered agent that starts working is no dismissal", Model.dismissed_note(before, after({ [1] = { lane = "working", state = "working" } })) == nil)
 	check("dismissed_note: an agent dismissed before says nothing again", Model.dismissed_note(before, after({ [4] = { since = NOW } })) == nil)
 	check("dismissed_note: no note for the first list", Model.dismissed_note(nil, before) == nil)
+	local auto1 = { lane = "idle", dismissed = true, auto_dismissed = true }
+	check("dismissed_note: a report that left by itself says so", Model.dismissed_note(before, after({ [1] = auto1 })) == "a report moved to idle by itself")
+	check("dismissed_note: two that left by themselves are counted", Model.dismissed_note(before, after({ [1] = auto1, [3] = auto1 })) == "2 reports moved to idle by themselves")
+	check("dismissed_note: one by hand and one by itself read as plain dismissals", Model.dismissed_note(before, after({ [1] = idle1, [3] = auto1 })) == "2 moved to idle until they change")
 end
 
 -- age and fact -----------------------------------------------------------------------

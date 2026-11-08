@@ -296,6 +296,72 @@ do
 	check("an agent that does not need you has no kind", busy.reason_kind == nil)
 end
 
+-- The experimental automatic dismissal takes only a judged report of the turn
+-- that ended this spell, at or above THRESHOLD.auto_dismiss, with the setting on.
+do
+	local since = NOW - 1000
+	local worked = since - 300 -- the working spell before the finished turn began here
+	local at = C.THRESHOLD.auto_dismiss
+	-- A finished turn whose working spell some window saw begin.
+	local function ended(extra: { [string]: any }?): radar.Agent
+		local fields: { [string]: any } = { from_at = worked }
+		for key, value in extra or {} do
+			fields[key] = value
+		end
+		return finished(1, since, fields)
+	end
+	local function due(agent: radar.Agent, reason: any, turn_at: number?, enabled: boolean?): boolean
+		local panes = { [tostring(agent.pane)] = tf({ turn_at = turn_at or since, reason = reason }) }
+		local turns: C.Turns = { schema = C.SCHEMA, at = NOW, panes = panes }
+		radar.place({ agent }, NOW)
+		return #WModel.auto_dismissals({ agent }, turns, if enabled == nil then true else enabled) == 1
+	end
+	local function done(confidence: number?, source: string?): any
+		return { kind = "done", source = source or "judge", confidence = confidence }
+	end
+	check("auto dismiss: a judged report at the threshold goes", due(ended(), done(at)))
+	check("auto dismiss: just under the threshold stays", not due(ended(), done(at - 0.01)))
+	check("auto dismiss: nothing goes with the setting off", not due(ended(), done(at), nil, false))
+	check("auto dismiss: a question, an offer or a block stays",
+		not due(ended(), { kind = "asks", source = "judge", confidence = at })
+			and not due(ended(), { kind = "offers", source = "judge", confidence = at })
+			and not due(ended(), { kind = "blocked", source = "judge", confidence = at }))
+	check("auto dismiss: a report from the phrase rules (no confidence) stays", not due(ended(), done(nil, "rules")))
+	-- A short new turn (20 s of work) ends while the facts still hold the turn
+	-- before it: the card may show that report (within TURN_SLACK), but it is
+	-- not this spell's turn, so nothing goes.
+	local short = ended({ from_at = since - 20 })
+	local stale_facts = { [1] = tf({ turn_at = since - 30, reason = done(at) }) }
+	check(
+		"auto dismiss: the report of the turn before a short new turn stays, though the card may show it",
+		not due(short, done(at), since - 30) and reason_of(build({ short }, stale_facts), 1).kind == "done"
+	)
+	-- Spell starts are whole seconds (the poll that saw the state); `turn_at`
+	-- keeps milliseconds. The turn before was written before the working spell
+	-- began: in its second at the latest, so it never passes.
+	check("auto dismiss: the report of the turn just before stays, one second apart (review case)", not due(ended({ from_at = since - 2 }), done(at), since - 3))
+	check("auto dismiss: a report from the second the working start was recorded stays (it may be the turn before)", not due(ended({ from_at = since - 20 }), done(at), since - 19.5))
+	check("auto dismiss: a report written a second or more after the recorded working start goes", due(ended({ from_at = since - 20 }), done(at), since - 19))
+	check("auto dismiss: a spell whose working start no window saw stays", not due(finished(1, since), done(at)))
+	check("auto dismiss: a restart's idle stays", not due(ended({ restarted = true, turn = true }), done(at)))
+	check("auto dismiss: a failed turn stays, whatever its message", not due(ended({ result = "failed" }), done(at)))
+	check("auto dismiss: a wait for input stays", not due(mk(1, "waiting_input", since, { from = "working", from_at = worked }), done(at)))
+	check("auto dismiss: an agent Tern no longer draws stays", not due(ended({ undrawn = true }), done(at)))
+	check("auto dismiss: an agent already dismissed is not taken again", not due(ended({ dismissed = true }), done(at)))
+	local list = build({ finished(1, since, { dismissed = true, auto_dismissed = true }), finished(2, since, { dismissed = true }) })
+	check("auto dismiss: the list marks only the automatic dismissal", find(list, 1).auto_dismissed == true and find(list, 2).auto_dismissed == nil and find(list, 2).dismissed)
+	-- crews: a handoff the receiver has not taken (an untagged one, past the
+	-- 60 s grace) puts the sender in needs you for that failure, which
+	-- outranks its judged report: it never leaves by itself.
+	local sender = ended({ hands = { { to = 2, at = since - 120 } } })
+	local receiver = mk(2, "idle", since - 2000, { turn_started = since - 2000 })
+	radar.place({ sender, receiver }, NOW)
+	local reported: C.Turns = { schema = C.SCHEMA, at = NOW, panes = { ["1"] = tf({ turn_at = since, reason = done(at) }) } }
+	check("auto dismiss: a sender whose handoff was not taken stays, whatever the judge read",
+		sender.link_reason ~= nil and sender.link_reason.kind == "not_taken"
+			and #WModel.auto_dismissals({ sender, receiver }, reported, true) == 0)
+end
+
 -- Open to-dos.
 do
 	local function open(done: number, total: number, state: string?, extra: { [string]: any }?): number?

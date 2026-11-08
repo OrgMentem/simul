@@ -166,6 +166,8 @@ type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
 	restarted: { [string]: { at: number, turn: boolean } },
 	dismissed: { [string]: boolean },
+	-- Of those, the ones the experimental `auto_dismiss` setting dismissed.
+	auto: { [string]: boolean },
 	-- Agents whose alert the roster cleared (`verbs.seen`), until their state changes.
 	seen: { [string]: boolean },
 	sessions: { [string]: number },
@@ -177,7 +179,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, seen = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, seen = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -186,7 +188,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "seen", "sessions", "started", "asks", "gone" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "seen", "sessions", "started", "asks", "gone" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -997,7 +999,8 @@ local function stale(): { Spec }
 			turn_text = "I moved the old entries to the archive and tidied the release notes. The build passes.",
 			context = 0.22, version = LATEST,
 			cache = { age = 7200, ttl = 3600 },
-			reason = { kind = "done", source = "judge", confidence = 0.9 },
+			-- A report the judge is certain of: the experimental auto_dismiss setting takes it.
+			reason = { kind = "done", source = "judge", confidence = 1.0 },
 		},
 		-- A rule check made omp go on after its reply: the turn's last
 		-- message only corrects one fact, its first one offers the next step.
@@ -1246,6 +1249,7 @@ type View = {
 	turn: boolean,
 	version: string?,
 	dismissed: boolean,
+	auto_dismissed: boolean,
 	seen: boolean,
 	session: number?,
 	started: boolean,
@@ -1271,6 +1275,7 @@ local function views(now: number): { View }
 			turn = false,
 			version = spec.version,
 			dismissed = spec.dismissed == true or m.dismissed[key] == true,
+			auto_dismissed = spec.dismissed ~= true and m.dismissed[key] == true and m.auto[key] == true,
 			seen = m.seen[key] == true,
 			session = m.sessions[key] or spec.session,
 			started = false,
@@ -1384,7 +1389,10 @@ local function agent_of(view: View, t0: number): radar.Agent
 		since = view.since,
 		from = view.from,
 		looked = spec.looked,
+		-- A finished turn's working spell began five minutes before it ended.
+		from_at = if view.from == "working" then view.since - 300 else nil,
 		dismissed = view.dismissed,
+		auto_dismissed = if view.auto_dismissed then true else nil,
 		restarted = if view.restarted then true else nil,
 		turn = if view.restarted then view.turn else nil,
 		last_message = if spec.pane == 9001 and fixture.scenario() == "huge" then string.sub(huge_message(), 1, 4000) else spec.text,
@@ -1911,13 +1919,15 @@ function fixture.delivery_error(pane: number): string?
 	return nil
 end
 
--- Dismisses an agent for the rest of the scenario, as the window's dismiss does.
-function fixture.dismiss(pane: number)
+-- Dismisses an agent for the rest of the scenario, as the window's dismiss does;
+-- `auto` when the experimental `auto_dismiss` setting did it.
+function fixture.dismiss(pane: number, auto: boolean?)
 	if not enabled then
 		return
 	end
 	local m = mutations()
 	m.dismissed[tostring(pane)] = true
+	m.auto[tostring(pane)] = if auto == true then true else nil
 	put(K.mut, m)
 end
 

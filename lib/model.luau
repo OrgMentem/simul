@@ -304,6 +304,7 @@ local function read_agent(v: any): C.Agent?
 		queue = num(t.queue),
 		seen = bool(t.seen) == true,
 		dismissed = bool(t.dismissed) == true,
+		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,
@@ -631,7 +632,9 @@ end
 
 -- The note for agents dismissed out of the needs-you lane between two lists
 -- (user, 2026-10-31: a dismissed card seemed to vanish): where they went,
--- "moved to idle until it changes" (a parked agent goes to fleet). nil when no
+-- "moved to idle until it changes" (a parked agent goes to fleet). When every
+-- one of them was dismissed automatically (the experimental `auto_dismiss`
+-- setting), the note says so: "a report moved to idle by itself". nil when no
 -- agent left the queue that way, or with no list before.
 function Model.dismissed_note(before: C.List?, after: C.List): string?
 	if before == nil then
@@ -643,11 +646,14 @@ function Model.dismissed_note(before: C.List?, after: C.List): string?
 			queued[agent.pane] = true
 		end
 	end
-	local count, mixed = 0, false
+	local count, auto, mixed = 0, 0, false
 	local lane: C.Lane? = nil
 	for _, agent in after.agents do
 		if queued[agent.pane] and agent.dismissed then
 			count += 1
+			if agent.auto_dismissed then
+				auto += 1
+			end
 			if lane == nil then
 				lane = agent.lane
 			elseif lane ~= agent.lane then
@@ -657,6 +663,10 @@ function Model.dismissed_note(before: C.List?, after: C.List): string?
 	end
 	if count == 0 then
 		return nil
+	elseif auto == count and not mixed then
+		return if count == 1
+			then "a report moved to " .. (lane :: C.Lane) .. " by itself"
+			else string.format("%d reports moved to %s by themselves", count, lane :: C.Lane)
 	elseif count == 1 then
 		return "moved to " .. (lane :: C.Lane) .. " until it changes"
 	elseif mixed then

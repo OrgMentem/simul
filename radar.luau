@@ -22,11 +22,17 @@ export type Agent = {
 	since: number, -- os.time() when it entered `state`
 	-- The state it was in before `state`, when known.
 	from: string?,
+	-- When that state began (`from_at` of its spell entry), when known: a
+	-- finished turn's reason must have been written after it.
+	from_at: number?,
 	-- Some window has had its pane focused since it entered `state`.
 	looked: boolean?,
 	-- The user dismissed it during this spell: it is out of the queue until its
 	-- state changes.
 	dismissed: boolean?,
+	-- The dismissal was automatic (the experimental `auto_dismiss` setting):
+	-- the judge read the finished turn as a report.
+	auto_dismissed: boolean?,
 	-- This idle spell began when Agent Radar restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
@@ -114,8 +120,10 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- a JSON object in `tern.kv`. Every window shares the map, and a remote pane can
 -- have a different id in each window, so an entry also records when a window
 -- last listed it (`seen`) and is dropped only once no window has for a while.
--- `from` is the state before this one; `looked` is set once a window has had
--- the pane focused during this spell; `dismissed` once the user dismissed it;
+-- `from` is the state before this one and `from_at` when that state began;
+-- `looked` is set once a window has had
+-- the pane focused during this spell; `dismissed` once the user dismissed it,
+-- and `auto` with it when the dismissal was automatic (`auto_dismiss`);
 -- `restarted` when the spell is the idle that follows a restart, and `turn`
 -- when that restart came during a finished turn (see `radar.settle_restarts`).
 -- `result` is how the last finished turn ended (`radar.finish`).
@@ -125,8 +133,10 @@ export type Since = {
 		at: number,
 		seen: number,
 		from: string?,
+		from_at: number?,
 		looked: boolean?,
 		dismissed: boolean?,
+		auto: boolean?,
 		restarted: boolean?,
 		turn: boolean?,
 		result: string?,
@@ -200,8 +210,10 @@ function radar.since(raw: any): Since
 				at = entry.at,
 				seen = if type(entry.seen) == "number" then entry.seen else entry.at,
 				from = if type(entry.from) == "string" then entry.from else nil,
+				from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 				looked = if entry.looked == true then true else nil,
 				dismissed = if entry.dismissed == true then true else nil,
+				auto = if entry.dismissed == true and entry.auto == true then true else nil,
 				restarted = if entry.restarted == true then true else nil,
 				turn = if entry.turn == true then true else nil,
 				result = if type(entry.result) == "string" then entry.result else nil,
@@ -242,8 +254,10 @@ function radar.track(
 					at = entry.at,
 					seen = now,
 					from = entry.from,
+					from_at = entry.from_at,
 					looked = if looked then true else nil,
 					dismissed = entry.dismissed,
+					auto = entry.auto,
 					restarted = entry.restarted,
 					turn = entry.turn,
 					result = entry.result,
@@ -258,6 +272,7 @@ function radar.track(
 				at = now,
 				seen = now,
 				from = if entry then entry.state else nil,
+				from_at = if entry then entry.at else nil,
 				looked = if row.focused == true then true else nil,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
 			}
@@ -285,16 +300,23 @@ function radar.began(since: Since, pane: number, state: string, now: number): nu
 end
 
 -- `since` with the pane's current spell marked dismissed: it leaves the queue
--- until its state changes. Unchanged when the pane has no entry.
-function radar.dismiss(since: Since, pane: number): Since
+-- until its state changes. `auto` marks a dismissal the experimental
+-- `auto_dismiss` setting made, so the idle card can say so. With `spell`, only
+-- that spell is dismissed: when the stored entry has moved on to another
+-- spell (another window recorded a new one while a poll waited), nothing
+-- changes. A spell is its state, its start and the start of the state before
+-- it, so two spells that begin in the same second still differ. Unchanged
+-- when the pane has no entry.
+function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?): Since
 	local key = tostring(pane)
 	local entry = since[key]
-	if entry == nil then
+	if entry == nil or (spell ~= nil and (entry.state ~= spell.state or entry.at ~= spell.at or entry.from_at ~= spell.from_at)) then
 		return since
 	end
 	local out = table.clone(since)
 	local marked = table.clone(entry)
 	marked.dismissed = true
+	marked.auto = if auto == true then true else nil
 	out[key] = marked
 	return out
 end
@@ -931,13 +953,16 @@ export type Settings = {
 	-- While a card is open, the other lanes show their cards' headers alone
 	-- (the quiet carousel, 0.52.0); off by default.
 	quiet: boolean,
+	-- Experimental (0.70.0): a finished turn that the judge reads as a report
+	-- leaves the queue by itself (WModel.auto_dismissals); off by default.
+	auto_dismiss: boolean,
 	return_key: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, return_key = "auto" }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -966,6 +991,9 @@ function radar.settings(raw: any): Settings
 	if type(raw.quiet) == "boolean" then
 		out.quiet = raw.quiet
 	end
+	if type(raw.auto_dismiss) == "boolean" then
+		out.auto_dismiss = raw.auto_dismiss
+	end
 	return out
 end
 
@@ -988,6 +1016,8 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.all_windows = not settings.all_windows
 	elseif name == "quiet" then
 		out.quiet = not settings.quiet
+	elseif name == "auto_dismiss" then
+		out.auto_dismiss = not settings.auto_dismiss
 	end
 	return out
 end

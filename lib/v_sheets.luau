@@ -39,6 +39,7 @@ Sheets.SETTINGS = {
 	{ name = "stack", label = "stack idle above fleet in one column", hint = "on a wide window, so the other lanes get more width; a narrower window always stacks them", default = true },
 	{ name = "all_windows", label = "list the agents of every Tern window", hint = "each window has its own sessions; with this on every roster lists the agents of all windows (a tag names the other window) and acts on them", default = false },
 	{ name = "quiet", label = "quiet carousel: other lanes show headers only while a card is open", hint = "the open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false },
+	{ name = "auto_dismiss", label = "dismiss reports by themselves (experimental)", hint = "a finished turn the judge is certain is a report, with nothing asked, moves to idle with an auto mark; in a test on 344 real turns it moved 26, none of which needed you", default = false },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
 } :: { Setting }
 

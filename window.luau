@@ -1723,6 +1723,16 @@ local function poll_fixture(cx: WindowCx)
 	radar.sort(list)
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, turns_view, dialogs)
+	-- The fixture takes the experimental automatic dismissal as a real poll does.
+	local auto = WModel.auto_dismissals(list, turns_view, settings.auto_dismiss)
+	if #auto > 0 then
+		for _, agent in auto do
+			fixture.dismiss(agent.pane, true)
+			agent.dismissed, agent.auto_dismissed = true, true
+		end
+		radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
+		WModel.mark_reasons(list, turns_view, dialogs)
+	end
 	agents = list
 	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
@@ -1836,6 +1846,8 @@ local function poll(cx: WindowCx)
 			agent.program = pane_program(infos[item.pane])
 		end
 		agent.dismissed = entry.dismissed
+		agent.auto_dismissed = entry.auto
+		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
 		agent.result = entry.result
@@ -1887,6 +1899,7 @@ local function poll(cx: WindowCx)
 			local entry = current[tostring(agent.pane)]
 			if entry ~= nil then
 				agent.dismissed = entry.dismissed
+				agent.auto_dismissed = entry.auto
 				agent.result = entry.result
 			end
 		end
@@ -1897,6 +1910,29 @@ local function poll(cx: WindowCx)
 	report_omp(list, locals)
 	-- The queue orders cold and unknown caches by the reason each card shows.
 	WModel.mark_reasons(list, view, found)
+	-- Experimental (the `auto_dismiss` setting): a finished turn the judge reads
+	-- as a report leaves the queue now, as a dismissal does, with no safe point
+	-- since `current` was read above, so no other window's dismissal is lost.
+	-- Only the spell the agent was built from goes: when another window stored
+	-- a new one while this poll waited, `radar.dismiss` leaves it alone.
+	-- Tern's own alert stays: clearing it passes the focus through the pane.
+	local auto = WModel.auto_dismissals(list, view, settings.auto_dismiss)
+	if #auto > 0 then
+		local stored = current
+		for _, agent in auto do
+			local built = times[tostring(agent.pane)]
+			local marked = radar.dismiss(stored, agent.pane, true, built or { state = "", at = -1 })
+			if marked ~= stored then
+				stored = marked
+				agent.dismissed, agent.auto_dismissed = true, true
+			end
+		end
+		if stored ~= current then
+			Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, stored)
+			radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
+			WModel.mark_reasons(list, view, found)
+		end
+	end
 	agents = list
 	turns_view = view
 	dialogs = found
@@ -3772,6 +3808,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		stack = settings.stack,
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,
+		auto_dismiss = settings.auto_dismiss,
 		return_key = settings.return_key,
 		quick = quick,
 		steers = steers,

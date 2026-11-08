@@ -553,12 +553,18 @@
 	font-size: 11.5px;
 	color: var(--ar-fg3);
 }
-/* The check on a dismissed agent's idle row: it went there from the queue. */
+/* The check on a dismissed agent's idle row: it went there from the queue. A
+   dismissal the experimental auto_dismiss setting made reads "auto" before it. */
 .ar-card-dismissed {
 	flex: none;
 	display: flex;
 	align-items: center;
+	gap: 3px;
 	color: var(--ar-fg3);
+}
+.ar-card-auto {
+	font-size: 10.5px;
+	letter-spacing: 0.02em;
 }
 .ar-card.is-fleet .ar-card-time,
 .ar-card.is-fleet .ar-card-project {

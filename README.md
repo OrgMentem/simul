@@ -644,6 +644,38 @@ The glimpse uses Tern's own chrome, including its translucent background.
   needed him and a last one that read as `done`, and the whole turn kept
   them all off `done` with confidence 0.9 or more (6 turns stay there,
   against 13 for the last reply alone; 15 read as `unsure`, 10 before).
+
+  **Reports that leave by themselves** (experimental, 0.70.0, off by default;
+  User, 2026-11-07: "default stay, experimental dismiss setting"; "evidence
+  will decide"). A finished turn stays in the queue until you prompt or
+  dismiss it. With **dismiss reports by themselves (experimental)** on, a
+  finished turn that the judge reads as `done` (a report that asks for
+  nothing) with full confidence (1.0) leaves the queue at once, as `d`
+  would: it moves to idle, and its row reads `auto` before the dismissed
+  check (its tooltip says why), and the note says `a report moved to idle by
+  itself`. The judge reads the whole turn (see *A turn of several replies*).
+  Only judged reports go, and only the report of the turn that ended
+  this spell: its message was written at least a second after a poll first
+  saw the agent working (`since` entries now keep `from_at`, the whole second
+  the state before began), so the turn before it never qualifies.
+  A card may still show a report written up to a minute before the spell
+  (a short new turn whose facts have not arrived yet), but none of those
+  leaves by itself. Never a wait for input, a failed turn, a restart's idle,
+  an agent Tern no longer draws, a reason from the phrase rules, a handoff
+  that crews mark `not taken` or `unanswered`, or a spell whose working start
+  no window saw. It comes back to the queue when its state changes, as any
+  dismissed agent does. Tern's own alert for it stays (clearing it would pass
+  the focus through its pane). Measured on whole turns before release
+  (2026-11-08): 344 of the 549 turns of one week, read as the fold builds
+  them and judged with this request, against three LLM ratings (Opus 5.5
+  twice, GPT-6.1). At 0.9 it would take an estimated 44 % of the reports,
+  but 5 of the 64 sampled turns it took needed you: each told you to restart
+  Tern on the iPhone to load a change, which the judge read as a report.
+  0.95 takes the same 5. At 1.0 it took 26 sampled turns (an estimated 21 %
+  of the reports, 10 % of all turns), all reports, none that needed you.
+  None in 26 is not proof: the rate could still be up to about 1 in 9. Until
+  omp ships the stdio fix for its judge role, the judge answers no turn, so
+  nothing leaves by itself (see **Limits**).
 - **Replying.** An agent that is idle or working takes a reply from its card;
   one in `waiting_input` answers through its dialog, and an exited or parked
   one takes none. Press `⇥` (or click the editor) to type;
@@ -947,6 +979,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | stack idle above fleet in one column (a window 1100 px wide or less always does) | on |
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
+    | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
     | Return key | Auto |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
@@ -1597,6 +1630,44 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.70.0
+
+- **Reports can leave the queue by themselves** (experimental, off by
+  default; user, 2026-11-07: "default stay, experimental dismiss setting"
+  and "evidence will decide, not reflexive conservatism"). A new switch in
+  the settings, **dismiss reports by themselves (experimental)**: a finished
+  turn the judge reads as `done` with full confidence (1.0) moves to idle as
+  `d` would, reads `auto ✓` there, and the dock says `a report moved to idle
+  by itself`. Only the report of the turn that ended the spell goes (its
+  message was written at least a second after a poll first saw the working
+  spell, which `since` entries now record as `from_at`); waits for input,
+  failed turns, a restart's idle, agents Tern no longer draws, crews' link
+  failures and phrase-rule reasons never go. A poll that waited at a safe
+  point dismisses only the spell it built the agent from, so a new spell
+  another window stored meanwhile (a wait for input) stays. The dismissal is
+  stored with the spell (`since` entries carry `auto`), so it ends when the
+  agent's state changes, and Tern's own alert for the agent stays.
+- **The threshold comes from whole turns.** An earlier study of last
+  messages claimed 1 wrong dismissal in 80 at 0.9. Measured again on whole
+  turns (344 of one week's 549, three LLM ratings), 0.9 and 0.95 each took 5
+  turns that needed you, all of them a request to restart Tern on the iPhone
+  to load a change. Only full confidence took none: 26 sampled turns, an
+  estimated 21 % of the reports. On turns of several replies, judging the
+  whole turn avoided 3 of the 4 wrong dismissals that the last reply alone
+  gave at 0.9. Numbers in **Why an agent needs you**.
+- Rebased on 0.69.0 and crews: an automatic dismissal places the agents
+  again (`radar.place`) and stores `since` from the poll's last read.
+- Checked with `bash tests/run.sh` (the rule at the threshold, just under it,
+  the spell checks, and a crew's `not taken` handoff that outranks a judged
+  report) and in a sandbox on the fixture: with the switch off, the `stale`
+  scenario's judged report (confidence 1.0) stays in needs you; switched on
+  from the settings sheet, it moved to idle with `auto ✓` at 1280 × 860,
+  1000 × 860 (where the dock shows the note) and 390 × 844, and the
+  finished turn with no judged reason stayed. On a window wider than 1100 px
+  the dock's hints leave no room for the note, as for any notice. Not checked
+  with real agents (omp's judge role answers no turn through the stdio
+  gateway until omp ships its fix) or on the iPhone.
 
 ## Changes in 0.69.0
 

@@ -274,6 +274,63 @@ try {
 	snapshot = { running: [], recent: [], delivery: {} };
 	console.log("ok   writer: jobs mapping, cap, signature-only writes, polling and older omp");
 
+	// A turn of several replies: a rule check made omp go on after its reply.
+	const turnOf = () => {
+		flush();
+		return record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	};
+	const offer = "The fix is ready. Tell me if you want it.";
+	message("user", "Speed up the reads");
+	message("custom", "<system-notice> job done", { customType: "async-result" });
+	message("assistant", [{ type: "text", text: offer }], { stopReason: "stop" });
+	let turn = turnOf();
+	assert.equal(turn.replies, undefined);
+	assert.equal(record(turn.last).after, undefined);
+	console.log("ok   writer: a hidden message before the first reply is work; one reply has no kinds");
+	message("custom", "<system-reminder> rule </system-reminder>", { customType: "ttsr-injection" });
+	message("assistant", [{ type: "text", text: "The rest of my previous reply is still correct." }], { stopReason: "stop" });
+	turn = turnOf();
+	assert.deepEqual(turn.replies, [{ after: null, tail: offer, chars: offer.length }]);
+	assert.deepEqual(record(turn.last).after, ["ttsr-injection"]);
+	console.log("ok   writer: the earlier reply and what made omp write the last one");
+	message("developer", "You stopped with 1 incomplete todo item(s)");
+	message("user", "[PILOT session] done", { attribution: "agent" });
+	message("assistant", [{ type: "text", text: "Partial" }], { stopReason: "aborted" });
+	message("developer", "Continue.");
+	message("assistant", [{ type: "text", text: "All closed." }], { stopReason: "stop" });
+	turn = turnOf();
+	assert.deepEqual((turn.replies as unknown[]).map(r => record(r).after), [null, ["ttsr-injection"]]);
+	assert.deepEqual(record(turn.last).after, ["developer", "agent"]);
+	console.log("ok   writer: an abort is no reply; omp's reminders and another agent's message are kinds, once each");
+	message("assistant", [{ type: "text", text: "Again." }], { stopReason: "stop" });
+	assert.deepEqual(record(turnOf().last).after, []);
+	console.log("ok   writer: a reply with no entry before it (a stop hook) has empty kinds");
+	message("user", "Next");
+	message("assistant", [{ type: "text", text: "One reply." }], { stopReason: "stop" });
+	turn = turnOf();
+	assert.equal(turn.replies, undefined);
+	assert.equal(record(turn.last).after, undefined);
+	console.log("ok   writer: a new prompt starts the replies again");
+
+	branch = [{ type: "message", id: "u", message: { role: "user", content: "Replay" } },
+		{ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "界".repeat(7000) }], stopReason: "stop" } },
+		{ type: "custom_message", customType: "advisor" } as Entry,
+		{ type: "message", id: "b", message: { role: "assistant", content: [{ type: "text", text: "Reviewed." }], stopReason: "stop" } }];
+	emit("session_switch");
+	turn = turnOf();
+	const first = record((turn.replies as unknown[])[0]);
+	assert.equal(first.chars, 7000);
+	assert.equal(first.tail, "界".repeat(6000));
+	assert.deepEqual(record(turn.last).after, ["advisor"]);
+	console.log("ok   writer: replay folds custom_message entries; the first reply's tail is its last 6000 code points");
+	const tasks = Array.from({ length: 100 }, (_, i) => ({ content: `${i}` + "界".repeat(199), status: "pending" }));
+	message("toolResult", [], { toolCallId: "big-todo", toolName: "todo", details: { phases: [{ name: "Work", tasks }] } });
+	message("assistant", [{ type: "text", text: "Again after the list." }], { stopReason: "stop" });
+	turn = turnOf();
+	assert.ok(fs.statSync(path.join(dir, "fixture.json")).size <= 61440);
+	assert.ok((turn.replies as unknown[]).every(r => record(r).tail === null && (record(r).chars as number) > 0));
+	console.log("ok   writer: the size guard drops the earlier replies' tails, never their lengths");
+
 	message("user", "Large stream");
 	message("assistant", [
 		{ type: "thinking", thinking: "**Heading**" + "界".repeat(1200) },

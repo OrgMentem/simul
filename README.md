@@ -600,7 +600,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | 4 | An open handoff needs attention | `not taken` or `finished without replying` |
   | 5 | A finished turn explicitly awaits a visible receiver | waits within its crew |
   | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
-  | 7 | The final message, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, `awaits`, ✓ `done` |
+  | 7 | The turn's replies, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, `awaits`, ✓ `done` |
 
   The judge is TypeSafe `jev-latest` through `tools/judge.sh`: the TypeSafe API
   with the macOS keychain key first, then omp's gateway. It reads
@@ -612,6 +612,29 @@ The glimpse uses Tern's own chrome, including its translucent background.
   The `awaits` kind requires an explicit wait for another agent's reply.
   Phrase rules recognize sentences such as “I handed the check to VAULT
   and wait for its answer.” Sending work alone does not imply this kind.
+
+  *A turn of several replies* (0.69.0; user, 2026-11-07: "i can see it
+  failing if the main response is followed by a post hook ans quick follow
+  up ... and the latter is judged not the real response"). A turn is
+  everything from your prompt to the next one. After a complete reply, a
+  hidden message can make omp go on: a rule check (`ttsr-injection`, such as
+  your `no-narrative-framing-judged`), an advisor's review, a background
+  job's result, one of omp's reminders ("You stopped with 1 incomplete todo
+  item(s)"), another agent's message, or a stop hook that leaves no entry.
+  The agent's next message then often corrects one fact ("The rest of my
+  previous reply is still correct.") while the reply before it asked the
+  question. Each reply keeps what made omp write it (Contracts.AFTER: "a
+  rule check", "an advisor review", "an omp continuation", …). The judge
+  reads the whole turn: the end of the first reply (6,000 characters) and
+  of each later one (1,500), each named by what came before it, and picks
+  the card's sentence from all of them. The open card shows every reply in
+  order, each later one under a hairline that says what came before it. A
+  turn of one reply is asked exactly as before. In the user's sessions of the
+  7 days to 2026-11-07, 87 of 1,005 prompts had such a turn; read as the
+  fold builds them (Jev 1.14, no panel), 14 of them had a first reply that
+  needed him and a last one that read as `done`, and the whole turn kept
+  them all off `done` with confidence 0.9 or more (6 turns stay there,
+  against 13 for the last reply alone; 15 read as `unsure`, 10 before).
 - **Replying.** An agent that is idle or working takes a reply from its card;
   one in `waiting_input` answers through its dialog, and an exited or parked
   one takes none. Press `⇥` (or click the editor) to type;
@@ -1562,6 +1585,31 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.69.0
+
+- **The judge reads the whole turn, not its last message** (user,
+  2026-11-07: "i can see it failing if the main response is followed by a
+  post hook ans quick follow up ... and the latter is judged not the real
+  response"). A turn runs from your prompt to the next one, and keeps each
+  complete reply with what made omp write it: a rule check, an advisor's
+  review, a background job's result, an omp reminder, another agent's
+  message, or nothing at all (a stop hook). A turn of several replies is
+  judged as one: the end of its first reply and of each later one, each
+  named, and the card's sentence comes from any of them. The open card
+  shows the replies in order, each later one under `after a rule check` (or
+  what came before it). See **Why an agent needs you**. The transcript
+  reader passes hidden messages as stubs of their kind; the omp feed
+  extension writes `turn.replies` and `turn.last.after` (`omp/FEED.md`).
+- Checked with `bash tests/run.sh` (the fold on real-shaped turns, the
+  reader's stubs, the feed reader and writer, the request), on 87 real
+  turns of the user's sessions read through the production reader in growing
+  reads and judged with the new request (numbers in **Why an agent needs
+  you**), and in a fixture sandbox (`stale`: a reply that offers, then a
+  correction after a rule check) at 1280 × 860 dark and light, 760 × 900
+  and 390 × 844. Not checked with a live omp writing the feed, or on the
+  iPhone. An omp that loaded the feed extension before this version reads
+  as before (its last reply) until it restarts.
 
 ## Changes in 0.68.0
 
@@ -3510,7 +3558,7 @@ with `AGENT_RADAR_FIXTURE=1` to read the real repos instead.
 | `lean` | busy3's three that need you, one working agent and two idle ones, all on the newest omp: nothing in the fleet lane |
 | `pair` | `lean` without the idle agents: only needs you and working show |
 | `quiet` | the baseline's idle and fleet agents only: all clear, nothing working |
-| `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do) and a question |
+| `stale` | hours later: every cache cold, a session omp resumed (its card shows the turn's text, not the notice), a turn you stopped (its card shows the current to-do), a question, and a turn of two replies (a rule check made omp go on: the open card shows the reply that offers, then `after a rule check` and the correction) |
 | `undrawn` | two agents Tern no longer draws (no model, no surface): TOUCH works, SHIP has a finished turn; both are in the queue as `not drawn` and restart from their card; then busy3's agents |
 | `background` | busy3's agents and two omps in the sessions of a closed window (key 2): PILOT works, LEDGER is idle; both are in the fleet lane's background part, and bring here or close takes them out |
 | `error` | every refresh fails: one error toast over the last good lanes |

@@ -129,6 +129,17 @@ rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
 
+A turn can hold several **replies** (complete ended messages, `stopReason`
+`"stop"` or `"length"`): after a reply, a hidden message can make omp go on
+(a rule check's `ttsr-injection`, an `advisor` review, an `async-result`,
+one of omp's `developer` reminders) or a stop hook can, with no entry at all.
+The writer keeps each later reply's **kinds**: the `customType` of each
+`custom` message (a `custom_message` entry at bind time), `developer`,
+`agent` for a user message attributed to another agent and `custom` for any
+other injected one, seen between the reply before and this one; each kind
+once, at most 4 of at most 40 code points. A hidden message before the
+turn's first reply is part of the work, not a kind.
+
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
 | `turn.started_at` | T? | Time of the current turn's prompt. | `Transcript.turn_start(pane)` |
@@ -155,8 +166,10 @@ its facts at once).
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
 | `turn.last.stop` | S | omp `stopReason`: `"stop"`, `"length"`, `"error"` or `"aborted"`. | `Transcript.stop(pane)` |
 | `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
-| `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.judge_text)`. | the judge's input from `Transcript.final_text(pane)` |
+| `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.judge_text)`. | the last reply of `Transcript.turn_replies(pane)` (the judge) |
 | `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |
+| `turn.last.after` | S[]? | Present when it is a **later** reply of its turn: the kinds seen since the reply before it (above); `[]` when omp went on with no entry. Absent for a turn's first reply, an error or an abort, and from writers before Agent Radar 0.69.0. | `Transcript.earlier(pane)` (its second value) |
+| `turn.replies` | object[]? | The turn's complete replies before `turn.last`, oldest first: the first and the newest three after it. Each is `{ after: S[] \| null, tail: S \| null, chars: N }`: `after` as `turn.last.after` (`null` for the first), `tail` the last 6 000 code points of the first reply or the last 1 500 of a later one (`null` when it wrote none or the size guard dropped it), `chars` its whole length. Absent when there are none, and from older writers. | the earlier replies of `Transcript.turn_replies(pane)` (the judge) and `Transcript.earlier(pane)` (the open card, once the transcript read them whole) |
 | `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
 | `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
@@ -306,8 +319,9 @@ fallback returns nil. `Transcript.stream(pane)` also returns copied items.
 | host `Link.written = cache.written(entries)` | `written_at` |
 | host `Link.changed`, `size`, `mtime`, `xseen`, `xat`, `read`, `level` | not needed: `rev` and `changed_at` |
 | host `Link.facts` (`Contracts.TurnFacts`) | `{ at = read time, turn = turn.last.id, turn_at = turn.last.at, text = turn.last.text, progress = todo.progress, tool = { name = tool.name, target = tool.target }, handoff = turn.handoff, handoffs = turn.handoffs, prompt_from = turn.prompt_from, dialog = dialog }`; keep `reason` from the previous facts while `turn` is unchanged, as `Transcript.parse` does |
-| `Transcript.final_text(pane)` (judge) | `turn.last.final_tail` |
+| `Transcript.turn_replies(pane)` (judge) | `turn.replies` (`tail`, `after`), then `turn.last.final_tail` with `turn.last.after` |
 | `Transcript.final_text(pane)` (open card) | `turn.last.final_tail` when `final_chars <= 6000`; else the transcript (§8) |
+| `Transcript.earlier(pane)` (open card) | `turn.replies` and `turn.last.after`; a reply whose `tail` is shorter than `chars` (or `null`) asks for the transcript (§8), whose whole replies stand in once its fold reached the same `turn.last.id` with as many replies. A `null` tail (the size guard) keeps the turn from the judge until then. |
 | `Transcript.stop(pane)` | `turn.last.stop` |
 | `Transcript.finished(pane)` | `not turn.working` |
 | `Transcript.blocked(pane)` | `todo.blocked` (or `{}`) |
@@ -331,10 +345,11 @@ is larger, it sheds these fields in order and stops when the document fits:
 4. Oldest stream items, one at a time, increasing `turn.items_omitted`.
 5. Every job's `caption`.
 6. Every `tools[].full` (`null`).
-7. `turn.last.final_tail` (`null`).
-8. `todo.phases` (`null`, with `phases_omitted = true`).
-9. `subagents` beyond the first eight.
-10. `tools` (`[]`) and the dialog's options (question cut to 120).
+7. Every `turn.replies[].tail` (`null`).
+8. `turn.last.final_tail` (`null`).
+9. `todo.phases` (`null`, with `phases_omitted = true`).
+10. `subagents` beyond the first eight.
+11. `tools` (`[]`) and the dialog's options (question cut to 120).
 
 A reader treats each dropped value as unknown. The size guard never drops
 `turn.work`, even when it removes all stream items.
@@ -343,8 +358,9 @@ Schema 1 has no truncation marker for `subagents`, `tools`, `tools[].full`
 or `dialog.options`. Empty arrays therefore do not prove that the writer
 observed no items. The reader uses conservative detail fallback where the
 remaining fields show an omission. It cannot detect every dropped subagent
-row or dialog option from this schema alone. `todo.phases_omitted` and
-`turn.last.final_chars` do provide explicit evidence for their fields.
+row or dialog option from this schema alone. `todo.phases_omitted`,
+`turn.last.final_chars` and `turn.replies[].chars` provide explicit evidence
+for their fields.
 
 ## 7. Example
 
@@ -359,7 +375,9 @@ row or dialog option from this schema alone. `todo.phases_omitted` and
    installed (they get it at their next start), and non-omp agents.
 2. **A final message longer than 6 000 code points in full**: the open card's
    full text (`LIMIT.full_text`, 65 536) needs the transcript then
-   (`turn.last.final_chars > 6000`). The judge needs only `final_tail`.
+   (`turn.last.final_chars > 6000`). The judge needs only `final_tail`. The
+   same holds for the earlier replies of a turn (`turn.replies`): the file
+   carries the end the judge reads, the open card shows them whole.
 3. **BTW side questions** (`/btw`): omp keeps them in
    `<session>/btw-history/entry-*.json`; the roster keeps reading those files
    (lib/btw.luau). Extensions get no BTW event.

@@ -760,6 +760,10 @@ type Spec = {
 	alert: boolean?,
 	text: string?, -- the last message, as Tern reports it
 	turn_text: string?, -- the turn's text in the transcript, when Tern's last message is another (omp's resume notice)
+	-- A turn of several replies: its complete replies before the final one
+	-- (Contracts.Reply), and what made omp write the final one.
+	earlier: { C.Reply }?,
+	after: { string }?,
 	context: number?,
 	version: string?, -- the omp it runs
 	cache: CacheSpec?,
@@ -994,6 +998,23 @@ local function stale(): { Spec }
 			context = 0.22, version = LATEST,
 			cache = { age = 7200, ttl = 3600 },
 			reason = { kind = "done", source = "judge", confidence = 0.9 },
+		},
+		-- A rule check made omp go on after its reply: the turn's last
+		-- message only corrects one fact, its first one offers the next step.
+		{
+			pane = 9217, state = "idle", title = "Speed up the findings reads", project = "rumen", age = 2 * 3600,
+			model = "Opus 5.5", from = "working", looked = true, session = 4, result = "done",
+			earlier = { {
+				text = "The slow calls come from the size of the listings, not the round trip: each `findings show` reads about 60 MB.\n\n"
+					.. "- **After compression** in the sample catalog: `findings show` went from 14.9 s to 3.9 s.\n"
+					.. "- **The rest** would go if rumen asked `bd` for only the fields it needs. That is a rumen code change.\n\n"
+					.. "Tell me if you want it.",
+			} },
+			after = { "ttsr-injection" },
+			text = "The sample catalog had a temporary connection error. It now responds normally. The rest of my previous reply is still correct.",
+			context = 0.31, version = LATEST,
+			cache = { age = 2 * 3600, ttl = 3600 },
+			reason = { kind = "offers", source = "judge", need = "Tell me if you want it.", confidence = 0.8 },
 		},
 	}
 	for _, spec in filler() do
@@ -1719,6 +1740,16 @@ function fixture.subagents(pane: number): { C.Subagent }?
 		{ name = "FixTotals › Scout", kind = "nested", state = "running", started = now - 61, tool = { name = "grep", target = "roundCents" } },
 		{ name = "MapReader", kind = "agent", task = "Find where the reader drops tool results", state = "done", started = now - 300, ended = now - 205 },
 	}
+end
+
+-- What `Transcript.earlier` gives: the complete replies of an agent's last
+-- turn before its final message, and what made omp write that message.
+function fixture.earlier(pane: number): ({ C.Reply }?, { string }?)
+	local spec = spec_of(pane)
+	if not enabled or spec == nil then
+		return nil, nil
+	end
+	return spec.earlier, spec.after
 end
 
 -- What `Transcript.final_text` gives: the whole final message of an agent's

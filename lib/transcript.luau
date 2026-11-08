@@ -20,6 +20,13 @@
 --               name, arguments } | thinking ... }; `stopReason` is "stop",
 --               "length", "toolUse", "error" or "aborted".
 --   toolResult  toolCallId, toolName, details (for `todo`: { op, phases }).
+--   developer   omp's own reminders ("You stopped with 2 incomplete todo
+--               item(s)", "Continue.").
+--   custom      a hidden message with a `customType`.
+-- A `custom_message` line ({ type = "custom_message", customType, content })
+-- is a hidden message an extension or omp added (`ttsr-injection` for a rule
+-- check, `advisor`, `async-result` for a background job's result); after a
+-- complete reply it says what made omp go on (Contracts.AFTER).
 -- The `ask` tool's arguments are `{ questions = { { question, options = {
 -- { label } } } } }`; the question is open until its toolResult arrives.
 
@@ -48,10 +55,11 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- identity); `gap` is 1 when bytes of the file or candidate lines were left
 -- out; `next offset` is -1 when no line boundary was seen in a read that began
 -- mid-file. Candidates are the lines the facts need: todo and ask results,
--- assistant entries (tool calls and final text) and user prompts. A candidate
--- longer than the line cap is cut to cap + 1 bytes (`advance` stubs it); when
--- the candidates exceed the output cap the oldest are left out, except the last
--- todo result, which is kept whenever the read holds one.
+-- assistant entries (tool calls and final text), user prompts, and hidden
+-- messages as stubs of their kind. A candidate longer than the line cap is
+-- cut to cap + 1 bytes (`advance` stubs it); when the candidates exceed the
+-- output cap the oldest are left out, except the last todo result, which is
+-- kept whenever the read holds one.
 local READER = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
@@ -91,9 +99,20 @@ fi
 first_line=1
 if [ "$skip" = 1 ]; then first_line=2; fi
 head -n "$n" "$dir/raw" | tail -n +"$first_line" | awk -v cap="$line_cap" '
+index($0, "{\"type\":\"custom_message\"") == 1 {
+  kind = match($0, /"customType":"[^"]*"/) ? substr($0, RSTART, RLENGTH) "," : ""
+  print "{" kind "\"type\":\"custom_message\"}"
+  next
+}
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 (index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"handoff\""))) {
   if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+  next
+}
+match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"developer\"" || substr($0, RSTART, RLENGTH) == "\"role\":\"custom\"") {
+  role = substr($0, RSTART + 8, RLENGTH - 9)
+  kind = match($0, /"customType":"[^"]*"/) ? "," substr($0, RSTART, RLENGTH) : ""
+  print "{\"type\":\"message\",\"message\":{\"role\":\"" role "\"" kind "}}"
   next
 }
 index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
@@ -535,7 +554,37 @@ type Memo = {
 	full: boolean?, -- false when final contains only the judge's tail
 	final_id: string?,
 	full_text: string?, -- transcript-only full text, separate from the feed's judge tail
+	-- The turn's replies (Contracts.Reply), as the open card and the judge
+	-- read them: `earlier`, its complete replies before `final`, oldest first
+	-- (a feed sends only their ends: `cut`); `after`, the kinds of hidden
+	-- message that came before `final` when it is a later reply; `missing`,
+	-- an earlier reply the feed's size guard dropped and no transcript read
+	-- has given back (the turn is not judged without it).
+	earlier: { C.Reply },
+	after: { string }?,
+	missing: boolean?,
 }
+
+-- The transcript fold's replies of a pane's current turn, kept apart from the
+-- memo: while a feed is fresh the host adopts it after every slice of a
+-- transcript read, and that replaces the memo, so the fold goes on from here.
+-- `earlier`: the complete replies before `final` (the first and the newest
+-- LIMIT.replies - 1 after it); `after`: the kinds before `final` when it is a
+-- later reply; `replied`: a complete reply ended this turn; `pending`: the
+-- kinds seen since the last one; `final`, `final_id` and `complete`: the last
+-- message that ended the turn, as the transcript holds it, and whether it is
+-- a complete reply.
+type Fold = {
+	earlier: { C.Reply },
+	after: { string }?,
+	replied: boolean?,
+	pending: { string },
+	final: string?,
+	final_id: string?,
+	complete: boolean?,
+}
+
+local folds: { [number]: Fold } = {}
 
 local memos: { [number]: Memo } = {}
 
@@ -546,7 +595,46 @@ local adopted: { [number]: { pid: number, bound_at: number, started: number? } }
 
 local function fresh(): Memo
 	return { tasks = nil, blocked = {}, final = nil, stop = nil, ask = nil, working = true,
-		tools = {}, work = nil, work_kinds = {}, work_calls = {}, pending_hands = {}, say = nil, subs = {} }
+		tools = {}, work = nil, work_kinds = {}, work_calls = {}, pending_hands = {}, say = nil, subs = {}, earlier = {} }
+end
+
+-- A new turn (a prompt) or a read that cannot see the turn's start: no reply
+-- of it is known yet.
+local function new_fold(): Fold
+	return { earlier = {}, pending = {} }
+end
+
+-- A hidden message (Contracts.AFTER's kinds): after a complete reply of the
+-- turn it is part of what made omp go on; before the first one it is part of
+-- the work.
+local function went_on(fold: Fold, kind: any)
+	if not fold.replied then
+		return
+	end
+	local name = if type(kind) == "string" and kind ~= "" then Progress.line(kind, C.LIMIT.after_kind) else "custom"
+	if not table.find(fold.pending, name) and #fold.pending < C.LIMIT.after_kinds then
+		table.insert(fold.pending, name)
+	end
+end
+
+-- A message that ended the turn (any stop). The one before it, when it was a
+-- complete reply of this turn, becomes an earlier reply (past LIMIT.replies
+-- the oldest after the first goes). This one is a later reply when a
+-- complete reply came before it: what came between is its `after`. An error
+-- or an abort is no reply.
+local function ended_turn(fold: Fold, id: string, text: string?, complete: boolean)
+	if fold.complete and fold.final ~= nil then
+		table.insert(fold.earlier, { text = fold.final, after = fold.after })
+		if #fold.earlier > C.LIMIT.replies then
+			table.remove(fold.earlier, 2)
+		end
+	end
+	fold.after = if complete and fold.replied then fold.pending else nil
+	if complete then
+		fold.replied = true
+		fold.pending = {}
+	end
+	fold.final, fold.final_id, fold.complete = text, id, complete
 end
 
 local function reset_work(memo: Memo, started: number?, complete: boolean)
@@ -596,6 +684,12 @@ local function add_item(memo: Memo, item: C.StreamItem)
 	end
 end
 
+-- Whether an earlier reply of a feed (`turn.replies`) holds less than its
+-- whole text: the end only, or nothing after the size guard.
+local function partial_reply(reply: any): boolean
+	return reply.chars > 0 and (reply.tail == nil or reply.chars > (utf8.len(reply.tail) or #reply.tail))
+end
+
 -- The host validates the payload before adoption. A heartbeat keeps any
 -- transcript-only detail already read for this revision. A changed revision
 -- replaces it; the explicit detail pass may fill only fields the feed omits.
@@ -636,6 +730,30 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		if memo.final == nil then
 			memo.final = memo.full_text
 		end
+	end
+	-- The turn's earlier replies and what came before the last one; a writer
+	-- before 0.69.0 sends neither, so its turns read as one reply. The feed
+	-- holds only each reply's end (or none, after its size guard): once the
+	-- transcript fold has read up to this same message, with as many replies,
+	-- its whole replies stand in. Until then a dropped reply keeps the turn
+	-- from the judge (`missing`).
+	memo.after = if last ~= nil then last.after else nil
+	local whole, dropped, count = true, false, 0
+	for _, reply in turn.replies or {} do
+		count += 1
+		local cut = partial_reply(reply)
+		whole = whole and not cut
+		if reply.tail ~= nil then
+			table.insert(memo.earlier, { text = reply.tail, cut = if cut then true else nil, after = reply.after })
+		elseif reply.chars > 0 then
+			dropped = true
+		end
+	end
+	local fold = folds[pane]
+	if not whole and fold ~= nil and fold.final_id ~= nil and fold.final_id == memo.final_id and #fold.earlier == count then
+		memo.earlier = fold.earlier
+	elseif dropped then
+		memo.missing = true
 	end
 	if value.todo ~= nil then
 		memo.blocked = value.todo.blocked
@@ -700,6 +818,11 @@ function Transcript.feed_needs_detail(value: any): boolean
 	if last ~= nil and (last.final_chars > 6000 or (last.final_chars > 0 and last.final_tail == nil)) then
 		return true
 	end
+	for _, reply in value.turn.replies or {} do
+		if partial_reply(reply) then
+			return true
+		end
+	end
 	if value.todo ~= nil and value.todo.phases_omitted then
 		return true
 	end
@@ -745,12 +868,39 @@ function Transcript.tasks(pane: number): { C.Task }?
 end
 
 -- The final message of `pane`'s last finished turn (at most
--- Contracts.LIMIT.full_text), kept in memory for the judge and for the open
--- card's full text; nil when the turn wrote no text, it was not read, or its
--- line was over the line cap.
+-- Contracts.LIMIT.full_text), kept in memory for the open card's full text;
+-- nil when the turn wrote no text, it was not read, or its line was over the
+-- line cap.
 function Transcript.final_text(pane: number): string?
 	local memo = memos[pane]
 	return if memo ~= nil then memo.final else nil
+end
+
+-- The finished turn of `pane` as the judge reads it: its complete replies,
+-- oldest first (Contracts.Reply), the last being the final message. Nil when
+-- the final message has no text, or while an earlier reply is missing (the
+-- feed dropped it and no transcript read gave it back). Read it only for a
+-- turn that ended in a complete reply (`stop` "stop" or "length").
+function Transcript.turn_replies(pane: number): { C.Reply }?
+	local memo = memos[pane]
+	if memo == nil or memo.final == nil or memo.missing then
+		return nil
+	end
+	local out: { C.Reply } = table.clone(memo.earlier)
+	table.insert(out, { text = memo.final, after = memo.after })
+	return out
+end
+
+-- For the open card: the complete replies of `pane`'s turn before its final
+-- message (oldest first; a feed's are cut to their ends until the transcript
+-- is read), and what made omp write the final message when it is a later
+-- reply. Nil when there are none.
+function Transcript.earlier(pane: number): ({ C.Reply }?, { string }?)
+	local memo = memos[pane]
+	if memo == nil then
+		return nil, nil
+	end
+	return if #memo.earlier > 0 then table.clone(memo.earlier) else nil, memo.after
 end
 
 -- How the last finished turn ended: omp's `stopReason` of its last message
@@ -981,6 +1131,7 @@ end
 -- Frees what the memory holds for a pane that is gone.
 function Transcript.forget(pane: number)
 	memos[pane] = nil
+	folds[pane] = nil
 	adopted[pane] = nil
 	Transcript.release(pane)
 end
@@ -998,6 +1149,7 @@ end
 function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, now: number): C.TurnFacts
 	local facts: C.TurnFacts = { at = now }
 	local memo = fresh()
+	local fold = new_fold()
 	if prev ~= nil then
 		facts.turn = prev.turn
 		facts.turn_at = prev.turn_at
@@ -1010,6 +1162,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.dialog = prev.dialog
 		facts.text = prev.text
 		memo = memos[pane] or memo
+		fold = folds[pane] or fold
 	end
 	memo.feed = nil
 	memo.jobs = nil
@@ -1040,6 +1193,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil }
 		memo.say = nil
 		memo.subs = {}
+		fold = new_fold()
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
 	end
@@ -1077,6 +1231,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.final_id = nil
 				memo.stop = nil
 				memo.working = true
+				fold = new_fold()
 			end
 			if gap == "todo" or gap == "read" then
 				facts.progress = { done = 0, total = 0, unavailable = true }
@@ -1090,6 +1245,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			continue
 		end
+		if entry.type == "custom_message" then
+			went_on(fold, entry.customType)
+			continue
+		end
 		local message = entry.message
 		if entry.type ~= "message" or type(message) ~= "table" then
 			continue
@@ -1100,7 +1259,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		if role == "user" then
 			if message.synthetic ~= true and message.attribution ~= "agent" then
 				prompted(text_of(message.content), at)
+			else
+				went_on(fold, if message.attribution == "agent" then "agent" else "custom")
 			end
+		elseif role == "developer" then
+			went_on(fold, "developer")
+		elseif role == "custom" then
+			went_on(fold, message.customType)
 		elseif role == "assistant" then
 			local stop = message.stopReason
 			-- omp writes an empty aborted message when it resumes a session whose
@@ -1184,6 +1349,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			if ended then
 				work.ended = at
 				memo.say = nil
+				local stopped = if type(stop) == "string" then stop else "stop"
 				local id = entry.id
 				facts.turn = if type(id) == "string" then id else tostring(message.timestamp or at)
 				facts.turn_at = at
@@ -1193,8 +1359,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.full_text = nil
 				memo.final_id = facts.turn
 				facts.text = if text ~= "" then Progress.clip(text, C.LIMIT.text) else nil
-				memo.stop = if type(stop) == "string" then stop else "stop"
+				memo.stop = stopped
 				memo.working = false
+				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length")
 			else
 				-- A tool call with no prompt before it (omp goes on by itself after
 				-- a compaction or another agent's message) is a turn in progress too.
@@ -1279,6 +1446,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	if prev ~= nil and facts.turn == prev.turn then
 		facts.reason = prev.reason
 	end
+	memo.earlier, memo.after, memo.missing = fold.earlier, fold.after, nil
+	folds[pane] = fold
 	memos[pane] = memo
 	return facts
 end

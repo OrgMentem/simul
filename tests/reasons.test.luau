@@ -30,6 +30,11 @@ local function show(list: { string }): string
 	return "[" .. table.concat(list, " | ") .. "]"
 end
 
+-- A finished turn of one reply.
+local function one(text: string): { C.Reply }
+	return { { text = text } }
+end
+
 -- sentences ------------------------------------------------------------------
 
 do
@@ -76,7 +81,7 @@ do
 	local early = "Early sentence must go."
 	local text = early .. "\n" .. string.rep("x", C.LIMIT.judge_text) .. "\nLast sentence stays."
 	local got = Reasons.sentences(text)
-	local body, listed = Reasons.request(text, {})
+	local body, listed = Reasons.request(one(text), {})
 	check(
 		"only the last LIMIT.judge_text characters are read",
 		got[#got] == "Last sentence stays." and not table.find(got, early) and utf8.len(body.state.final_message) == C.LIMIT.judge_text and same(listed, got)
@@ -86,7 +91,7 @@ end
 do
 	local text = string.rep("é", C.LIMIT.judge_text) .. ". Ünï?"
 	local got = Reasons.sentences(text)
-	local body = Reasons.request(text, {})
+	local body = Reasons.request(one(text), {})
 	check("the cut keeps multi-byte characters whole", utf8.len(body.state.final_message) == C.LIMIT.judge_text and got[#got] == "Ünï?" and utf8.len(got[1]) ~= nil)
 end
 
@@ -118,7 +123,7 @@ end
 
 do
 	local text = "The build is done. Should I merge it?"
-	local body, list = Reasons.request(text, { open_todos = 2, blocked = { "wait for CI" } })
+	local body, list = Reasons.request(one(text), { open_todos = 2, blocked = { "wait for CI" } })
 	check("the request has no model", body.model == nil)
 	check("the sentences come back with the request", same(list, { "The build is done.", "Should I merge it?" }), show(list))
 	check(
@@ -135,8 +140,62 @@ do
 		"waits_for chooses among the same labels and its own none",
 		q.waits_for.type == "choice" and q.waits_for.instructions == C.JUDGE.waits_for.instructions and q.waits_for.criteria.s1 == list[1] and q.waits_for.criteria.s2 == list[2] and q.waits_for.criteria.none == C.JUDGE.waits_for.none
 	)
-	local plain = Reasons.request("Done.", {})
+	local plain = Reasons.request(one("Done."), {})
 	check("no facts give zero open to-dos and an empty blocked list", plain.state.open_todos == 0 and #plain.state.blocked_reasons == 0)
+end
+
+-- A turn of several replies: a rule check (or an advisor, a background job)
+-- made omp go on after its reply. The judge reads the whole turn.
+do
+	local first = "The fix is ready. Tell me if you want it."
+	local correction = "One fact was wrong: the sample catalog responds normally. The rest of my previous reply is still correct."
+	local body, list = Reasons.request({ { text = first }, { text = correction, after = { "ttsr-injection" } } }, {})
+	check("a turn of two replies sends the first as `reply` and no `final_message`", body.state.reply == first and body.state.final_message == nil)
+	check(
+		"the later reply carries its end and what made omp write it",
+		#body.state.later_replies == 1 and body.state.later_replies[1].text == correction and body.state.later_replies[1].after == "a rule check"
+	)
+	local q = body.questions
+	check("the turn's kind question is the turn one, with the measured criteria", q.kind.instructions == C.JUDGE.turn.kind and q.kind.criteria.asks == C.JUDGE.kind.criteria.asks)
+	check(
+		"need and waits_for name both fields, and keep their own none",
+		q.need.instructions == C.JUDGE.turn.need and q.need.criteria.none == C.JUDGE.need.none and q.waits_for.instructions == C.JUDGE.turn.waits_for and q.waits_for.criteria.none == C.JUDGE.waits_for.none
+	)
+	check(
+		"the sentences run through the turn in order, first reply first",
+		same(list, { "The fix is ready.", "Tell me if you want it.", "One fact was wrong: the sample catalog responds normally.", "The rest of my previous reply is still correct." }),
+		show(list)
+	)
+	check("a question in the first reply asks for the rules too, whatever the last reply says",
+		Reasons.rules({ { text = "Done. Should I merge it?" }, { text = "The rest of my previous reply is still correct.", after = { "ttsr-injection" } } }, {}).need == "Should I merge it?")
+end
+
+do
+	local early = "Early later sentence goes."
+	local later = early .. " " .. string.rep("y", C.LIMIT.judge_later) .. "\nThe end stays."
+	local body, list = Reasons.request({ { text = "First." }, { text = later, after = {} } }, {})
+	check(
+		"a later reply shows the judge its last LIMIT.judge_later characters, and only their sentences",
+		utf8.len(body.state.later_replies[1].text) == C.LIMIT.judge_later and list[#list] == "The end stays." and not table.find(list, early)
+	)
+	local many = {}
+	for i = 1, C.LIMIT.judge_sentences do
+		table.insert(many, "Old " .. i .. ".")
+	end
+	local _, kept = Reasons.request({ { text = table.concat(many, " ") }, { text = "New one. New two.", after = { "advisor" } } }, {})
+	check(
+		"at most LIMIT.judge_sentences over the turn: the first reply's oldest go",
+		#kept == C.LIMIT.judge_sentences and kept[1] == "Old 3." and kept[#kept] == "New two.",
+		#kept .. " " .. tostring(kept[1])
+	)
+end
+
+do
+	check("after: one kind", C.after_label({ "ttsr-injection" }) == "a rule check")
+	check("after: several kinds, each label once, in order", C.after_label({ "advisor", "async-result", "advisor" }) == "an advisor review and a background job result")
+	check("after: three labels", C.after_label({ "developer", "agent", "ttsr-injection" }) == "an omp reminder, another agent's message and a rule check")
+	check("after: an unknown kind", C.after_label({ "eval-state-context" }) == "an omp message")
+	check("after: no entry at all (a stop hook)", C.after_label({}) == "an omp continuation")
 end
 
 -- parse ----------------------------------------------------------------------
@@ -216,32 +275,32 @@ end
 -- rules ----------------------------------------------------------------------
 
 do
-	local blocked = Reasons.rules("Everything passes. Should I merge it?", { blocked = { "waits for the CI key" } })
+	local blocked = Reasons.rules(one("Everything passes. Should I merge it?"), { blocked = { "waits for the CI key" } })
 	check("a blocked to-do reason wins and becomes the need", blocked.kind == "blocked" and blocked.source == "rules" and blocked.need == "waits for the CI key")
-	local cut = Reasons.rules("Done.", { blocked = { string.rep("b", C.LIMIT.need + 10) } })
+	local cut = Reasons.rules(one("Done."), { blocked = { string.rep("b", C.LIMIT.need + 10) } })
 	check("a blocked reason is cut to LIMIT.need", cut.need ~= nil and #cut.need == C.LIMIT.need)
-	local empty = Reasons.rules("Done.", { blocked = { "  " } })
+	local empty = Reasons.rules(one("Done."), { blocked = { "  " } })
 	check("an empty blocked reason is ignored", empty.kind == "done")
 
-	local q = Reasons.rules("I fixed it. Is the date format right? Also the layout changed.", {})
+	local q = Reasons.rules(one("I fixed it. Is the date format right? Also the layout changed."), {})
 	check("a question mark asks", q.kind == "asks" and q.need == "Is the date format right?" and q.source == "rules")
-	local last = Reasons.rules("Should I merge? Which branch should I use for it?", {})
+	local last = Reasons.rules(one("Should I merge? Which branch should I use for it?"), {})
 	check("the last asking sentence is the need", last.kind == "asks" and last.need == "Which branch should I use for it?")
 	for _, phrase in { "Do you want the long form.", "Should I start now.", "Shall I go on.", "Which format is better." } do
-		local r = Reasons.rules("Work is done. " .. phrase, {})
+		local r = Reasons.rules(one("Work is done. " .. phrase), {})
 		check("asks on: " .. phrase, r.kind == "asks" and r.need == phrase)
 	end
 	for _, phrase in { "I can start with step one, for you to review.", "I can start now.", "Let me know.", "If you agree, I will go on.", "If you want more, say so." } do
-		local r = Reasons.rules("Work is done. " .. phrase, {})
+		local r = Reasons.rules(one("Work is done. " .. phrase), {})
 		check("offers on: " .. phrase, r.kind == "offers" and r.need == phrase)
 	end
-	local both = Reasons.rules("I can start now. Should I?", {})
+	local both = Reasons.rules(one("I can start now. Should I?"), {})
 	check("a question outranks an offer", both.kind == "asks")
-	local only_fence = Reasons.rules("```\nWhat is this?\n```\nThe fix is in.", {})
+	local only_fence = Reasons.rules(one("```\nWhat is this?\n```\nThe fix is in."), {})
 	check("a question mark inside a code fence does not ask", only_fence.kind == "done" and only_fence.need == nil)
-	local whichever = Reasons.rules("Whichever way, the build passes.", {})
+	local whichever = Reasons.rules(one("Whichever way, the build passes."), {})
 	check("which starts a question only as a whole word", whichever.kind == "done")
-	local cut_ask = Reasons.rules("Should I " .. string.rep("go ", C.LIMIT.need) .. "?", {})
+	local cut_ask = Reasons.rules(one("Should I " .. string.rep("go ", C.LIMIT.need) .. "?"), {})
 	check("a long sentence is cut to LIMIT.need", cut_ask.need ~= nil and #cut_ask.need == C.LIMIT.need)
 end
 
@@ -249,7 +308,7 @@ do
 	local right, total, copy_bad = 0, 0, 0
 	local misses = {}
 	for _, item in labelled do
-		local r = Reasons.rules(item.text, {})
+		local r = Reasons.rules(one(item.text), {})
 		total += 1
 		if r.kind == item.kind then
 			right += 1

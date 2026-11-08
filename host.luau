@@ -1058,10 +1058,11 @@ local function last_line(text: string): string?
 	return found
 end
 
--- Starts the judge for one finished turn. Returns whether a process runs; when
--- it could not start, the phrase rules have answered already. The final text
--- goes to the script on stdin (nothing is written to disk) and never to a log.
-local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts, text: string): boolean
+-- Starts the judge for one finished turn (its complete replies, oldest first).
+-- Returns whether a process runs; when it could not start, the phrase rules
+-- have answered already. The replies go to the script on stdin (nothing is
+-- written to disk) and never to a log.
+local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }): boolean
 	-- A copy by hand: the list can be a decoded JSON array, whose protected
 	-- metatable `table.clone` refuses ("tick failed" from 16:18 on 2026-11-05).
 	local blocked: { string } = {}
@@ -1072,10 +1073,10 @@ local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts,
 		open_todos = open_todos(facts),
 		blocked = tern.json.array(blocked),
 	}
-	local body, sentences = Reasons.request(text, reasons_facts)
+	local body, sentences = Reasons.request(replies, reasons_facts)
 	local function answer(reason: Contracts.Reason?, via: string)
 		-- No answer from the judge (nil): the phrase rules decide.
-		local final: Contracts.Reason = reason or Reasons.rules(text, reasons_facts)
+		local final: Contracts.Reason = reason or Reasons.rules(replies, reasons_facts)
 		if reason == nil then
 			via = "rules"
 		end
@@ -1146,8 +1147,8 @@ kick_judge = function()
 		pending[best_pane] = nil
 		local link = sources()[best_pane]
 		local facts = if link ~= nil then link.facts else nil
-		local text = Transcript.final_text(best_pane)
-		if facts ~= nil and facts.turn == best.turn and text ~= nil and run_judge(best_pane, best.turn, facts, text) then
+		local replies = Transcript.turn_replies(best_pane)
+		if facts ~= nil and facts.turn == best.turn and replies ~= nil and run_judge(best_pane, best.turn, facts, replies) then
 			return
 		end
 	end
@@ -1193,8 +1194,8 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		record(pane, turn, { kind = "blocked", source = "signal", need = blocked[1] }, facts)
 		return
 	end
-	local text = Transcript.final_text(pane)
-	if text == nil then
+	local replies = Transcript.turn_replies(pane)
+	if replies == nil then
 		return
 	end
 	attempted[pane] = turn
@@ -1202,7 +1203,7 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
 		kick_judge()
 	else
-		record(pane, turn, Reasons.rules(text, { open_todos = open_todos(facts), blocked = {} }), facts)
+		record(pane, turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
 	end
 end
 

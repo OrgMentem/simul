@@ -1599,9 +1599,15 @@ local function build_detail(roster: Roster): C.Detail?
 	end
 	local pane = agent.pane
 	local text: string? = nil
+	local earlier: { C.Reply }?, after: { string }? = nil, nil
 	local pending, unavailable = false, false
 	if shows_full(agent) then
 		text = local_text(pane)
+		if fixture.enabled then
+			earlier, after = fixture.earlier(pane)
+		elseif Transcript.finished(pane) then
+			earlier, after = Transcript.earlier(pane)
+		end
 		if text == nil and not fixture.enabled then
 			local full = ui.full
 			if full ~= nil and full.pane == pane and full.text ~= nil then
@@ -1627,6 +1633,8 @@ local function build_detail(roster: Roster): C.Detail?
 		pane = pane,
 		text = text,
 		cut = cut,
+		earlier = earlier,
+		after = after,
 		unavailable = unavailable,
 		pending = pending,
 		tasks = if fixture.enabled then fixture.tasks(pane) else Transcript.tasks(pane),

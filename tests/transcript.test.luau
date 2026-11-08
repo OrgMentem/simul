@@ -565,6 +565,103 @@ do
 	check("forget: the memory of a pane goes", Transcript.final_text(pane) == nil and Transcript.stop(pane) == nil and Transcript.finished(pane) == false)
 end
 
+-- parse: a turn of several replies ----------------------------------------------
+-- As in the user's sessions (2026-11-07): after a complete reply, a hidden message
+-- (a rule check's `ttsr-injection`, an advisor's review, one of omp's
+-- reminders) or a stop hook makes omp go on, and the turn's last message only
+-- corrects or adds to the reply.
+
+do
+	local function prompt(id: string, text: string): any
+		return { type = "message", id = id, message = { role = "user", content = text, attribution = "user" } }
+	end
+	local function said(id: string, text: string, stop: string?): any
+		return { type = "message", id = id, message = { role = "assistant", content = { { type = "text", text = text } }, stopReason = stop or "stop" } }
+	end
+	local function hidden(kind: string): any
+		return { type = "custom_message", customType = kind }
+	end
+	local function calls(id: string): { any }
+		return {
+			{ type = "message", id = id, message = { role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = id .. "c", name = "read", arguments = { path = "a.ts" } } } } },
+			{ type = "message", message = { role = "toolResult", toolCallId = id .. "c", toolName = "read" } },
+		}
+	end
+	local function texts(replies: { C.Reply }?): string
+		local out = {}
+		for _, reply in replies or {} do
+			table.insert(out, reply.text .. "<" .. (if reply.after then table.concat(reply.after, "+") else "first") .. ">")
+		end
+		return table.concat(out, " | ")
+	end
+	local reply = "The fix is ready. Tell me if you want it."
+	local fix = "One fact was wrong. The rest of my previous reply is still correct."
+
+	local entries = { prompt("p1", "Speed up the reads."), hidden("async-result") }
+	for _, entry in calls("w1") do table.insert(entries, entry) end
+	table.insert(entries, said("a1", reply))
+	table.insert(entries, hidden("ttsr-injection"))
+	table.insert(entries, said("a2", fix))
+	local pane = 91
+	local facts = Transcript.parse(pane, entries, nil, 100)
+	check("replies: the last message still ends the turn and keys the judge", facts.turn == "a2" and Transcript.final_text(pane) == fix)
+	check("replies: the judge reads the reply, then the later one with what made omp write it",
+		texts(Transcript.turn_replies(pane)) == reply .. "<first> | " .. fix .. "<ttsr-injection>", texts(Transcript.turn_replies(pane)))
+	local earlier, after = Transcript.earlier(pane)
+	check("replies: the open card gets the earlier reply and the final one's kinds",
+		texts(earlier) == reply .. "<first>" and after ~= nil and after[1] == "ttsr-injection" and #after == 1)
+	check("replies: a hidden message before the first reply is work, not a kind",
+		(Transcript.turn_replies(pane) :: { C.Reply })[1].after == nil)
+
+	local split = Transcript.parse(92, { entries[1], entries[2], entries[3], entries[4], entries[5] }, nil, 100)
+	Transcript.parse(92, { entries[6], entries[7] }, split, 101)
+	check("replies: reading in two steps gives the same turn", texts(Transcript.turn_replies(92)) == texts(Transcript.turn_replies(pane)))
+
+	-- A stop hook leaves no entry; omp's reminders and another agent's
+	-- message are kinds too, each once.
+	local quiet = Transcript.parse(93, {
+		prompt("q1", "Go."), said("q2", "Done. Merge it?"), said("q3", "I have not merged it; I need your go-ahead."),
+		{ type = "message", message = { role = "developer", content = "You stopped with 1 incomplete todo item(s)" } },
+		{ type = "message", message = { role = "user", content = "[PILOT session] done", attribution = "agent" } },
+		{ type = "message", message = { role = "developer", content = "Continue." } },
+		said("q4", "All to-dos are closed."),
+	}, nil, 100)
+	check("replies: two complete replies in a row, no entry between: a continuation with no kind",
+		quiet.turn == "q4" and texts(Transcript.turn_replies(93)) == "Done. Merge it?<first> | I have not merged it; I need your go-ahead.<> | All to-dos are closed.<developer+agent>",
+		texts(Transcript.turn_replies(93)))
+
+	-- An error or an abort is no reply: the reply before it stays the first,
+	-- and what came before the retry counts once.
+	Transcript.parse(94, {
+		prompt("r1", "Write the notes."), said("r2", reply), hidden("ttsr-injection"),
+		said("r3", "Partial", "aborted"), hidden("ttsr-injection"), said("r4", fix),
+	}, nil, 100)
+	check("replies: an aborted retry in between is no earlier reply", texts(Transcript.turn_replies(94)) == reply .. "<first> | " .. fix .. "<ttsr-injection>", texts(Transcript.turn_replies(94)))
+	Transcript.parse(95, { prompt("e1", "Go."), said("e2", reply), hidden("advisor"), said("e3", "Provider error", "error") }, nil, 100)
+	local _, error_after = Transcript.earlier(95)
+	check("replies: a turn that ended in an error keeps its reply for the open card, with no kinds of its own",
+		texts((Transcript.earlier(95))) == reply .. "<first>" and error_after == nil and Transcript.stop(95) == "error")
+
+	-- A new prompt starts again; past LIMIT.replies the first stays.
+	Transcript.parse(pane, { prompt("p2", "Next."), said("b1", "Only one reply.") }, facts, 102)
+	check("replies: a new prompt drops the old turn's replies", texts(Transcript.turn_replies(pane)) == "Only one reply.<first>" and (Transcript.earlier(pane)) == nil)
+	local long = { prompt("m0", "Go.") }
+	for i = 1, C.LIMIT.replies + 3 do
+		table.insert(long, said("m" .. i, "R" .. i))
+		table.insert(long, hidden("advisor"))
+	end
+	table.insert(long, said("mz", "Last"))
+	Transcript.parse(96, long, nil, 100)
+	local kept = Transcript.earlier(96) :: { C.Reply }
+	check("replies: the first earlier reply and the newest after it stay",
+		#kept == C.LIMIT.replies and kept[1].text == "R1" and kept[#kept].text == "R" .. (C.LIMIT.replies + 3) and kept[2].text == "R5", texts(kept))
+
+	-- A read that cannot see the turn's start knows no earlier reply.
+	local seen = Transcript.parse(97, { prompt("g1", "Go."), said("g2", reply), hidden("advisor") }, nil, 100)
+	local gapped = Transcript.parse(97, { { gap = "read" }, said("g3", fix) }, seen, 101)
+	check("replies: after a read gap the next reply is the first known", gapped.turn == "g3" and texts(Transcript.turn_replies(97)) == fix .. "<first>")
+end
+
 -- parse: omp's notice when it resumes a session -----------------------------------------
 
 do
@@ -973,6 +1070,88 @@ do
 	check("feed: incremental transcript fallback can close an adopted ask", answered.dialog == nil)
 	Transcript.forget(pane)
 	check("feed: forget drops every adopted memo", Transcript.final_text(pane) == nil and Transcript.tools(pane) == nil)
+end
+
+-- A feed's turn of several replies: the earlier ones' ends and the last one's
+-- kinds; a cut or dropped reply asks for the transcript, which then stands in.
+do
+	local pane = 902
+	local reply = "The fix is ready. Tell me if you want it."
+	local value: any = {
+		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
+		turn = {
+			started_at = 90, working = false, hands = {},
+			replies = { { tail = reply, chars = utf8.len(reply) } },
+			last = { id = "fix", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine", after = { "ttsr-injection" } },
+		},
+		tools = {}, subagents = {},
+	}
+	Transcript.adopt_feed(pane, value)
+	local replies = Transcript.turn_replies(pane) or {}
+	check("feed replies: the judge reads the earlier reply, then the last with its kinds",
+		#replies == 2 and replies[1].text == reply and replies[1].after == nil and replies[2].text == "Fine" and (replies[2].after :: { string })[1] == "ttsr-injection")
+	check("feed replies: whole earlier replies need no transcript", not Transcript.feed_needs_detail(value))
+
+	local cut = table.clone(value)
+	cut.rev = 2
+	cut.turn = table.clone(value.turn)
+	cut.turn.replies = { { tail = "want it.", chars = utf8.len(reply) } }
+	Transcript.adopt_feed(pane, cut)
+	local earlier = Transcript.earlier(pane) or {}
+	check("feed replies: a reply cut to its end is marked so and asks for the transcript", earlier[1].cut == true and earlier[1].text == "want it." and Transcript.feed_needs_detail(cut))
+	Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", content = "Go.", attribution = "user" } },
+		{ type = "message", id = "first", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = reply } } } },
+		{ type = "custom_message", customType = "ttsr-injection" },
+		{ type = "message", id = "fix", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = "Fine" } } } },
+	}, nil, 101)
+	Transcript.adopt_feed(pane, cut, true)
+	local whole = Transcript.earlier(pane) or {}
+	check("feed replies: the transcript's whole reply stands in for the cut one", whole[1].text == reply and whole[1].cut == nil)
+
+	local dropped = table.clone(cut)
+	dropped.rev = 3
+	dropped.turn = table.clone(value.turn)
+	dropped.turn.replies = { { chars = utf8.len(reply) } }
+	Transcript.adopt_feed(pane, dropped)
+	check("feed replies: a reply the size guard dropped comes from the transcript that read the turn", ((Transcript.earlier(pane) or {})[1] or {}).text == reply and Transcript.feed_needs_detail(dropped))
+	Transcript.adopt_feed(904, dropped)
+	check("feed replies: with no transcript read, a dropped reply keeps the turn from the judge", Transcript.turn_replies(904) == nil and Transcript.earlier(904) == nil)
+	Transcript.forget(904)
+
+	local old = table.clone(value)
+	old.rev = 4
+	old.turn = { started_at = 90, working = false, last = { id = "fix", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine" } }
+	Transcript.adopt_feed(pane, old)
+	check("feed replies: a writer before 0.69.0 gives a turn of one reply", #(Transcript.turn_replies(pane) or {}) == 1 and Transcript.earlier(pane) == nil)
+	Transcript.forget(pane)
+
+	-- The host adopts the fresh feed after every slice of a transcript read,
+	-- which replaces the memo: the fold goes on where the slice stopped.
+	local long_reply = string.rep("w", 7000) .. " Tell me if you want it."
+	local sliced: any = {
+		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
+		turn = {
+			started_at = 90, working = false,
+			replies = { { tail = string.sub(long_reply, -6000), chars = utf8.len(long_reply) } },
+			last = { id = "fix2", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine", after = { "ttsr-injection" } },
+		},
+		tools = {}, subagents = {},
+	}
+	local first_slice = Transcript.parse(905, {
+		{ type = "message", message = { role = "user", content = "Go.", attribution = "user" } },
+		{ type = "message", id = "first2", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = long_reply } } } },
+	}, nil, 101)
+	Transcript.adopt_feed(905, sliced, true)
+	check("feed replies: mid-read, the cut reply shows until the read reaches the feed's message", (Transcript.earlier(905) :: { C.Reply })[1].cut == true)
+	Transcript.parse(905, {
+		{ type = "custom_message", customType = "ttsr-injection" },
+		{ type = "message", id = "fix2", message = { role = "assistant", stopReason = "stop", content = { { type = "text", text = "Fine" } } } },
+	}, first_slice, 102)
+	Transcript.adopt_feed(905, sliced, true)
+	local read_whole = Transcript.earlier(905) or {}
+	check("feed replies: once the sliced read reaches it, the whole first reply stands in", #read_whole == 1 and read_whole[1].text == long_reply and read_whole[1].cut == nil)
+	Transcript.forget(905)
 end
 
 do

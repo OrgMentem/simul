@@ -600,9 +600,16 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	return head, U.div(if live.multi and step == "question" then "ar-ask is-multi" else "ar-ask", rows, "ask")
 end
 
+-- What made omp write a later reply of the turn, as a line before it.
+local function after_line(kinds: { string }, key: string): any
+	return U.text("ar-card-after", "after " .. C.after_label(kinds), key)
+end
+
 -- The whole message of the open card, from the detail the block read for it.
 -- With no detail yet the list's own text (at most LIMIT.text) stands in. An
 -- agent Tern no longer draws has a blank pane: the notes never send you there.
+-- A turn of several replies (a rule check or an advisor made omp go on) shows
+-- them all in order, each later one led by what made omp write it.
 local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local detail = ctx.detail
 	local blank = agent.undrawn == true
@@ -613,7 +620,17 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		return {}
 	end
 	if detail.text ~= nil then
-		local out: { any } = { U.md(detail.text, "text") }
+		local out: { any } = {}
+		for i, reply in detail.earlier or {} do
+			if reply.after ~= nil then
+				table.insert(out, after_line(reply.after, "after" .. i))
+			end
+			table.insert(out, U.md(if reply.cut then "…" .. reply.text else reply.text, "reply" .. i))
+		end
+		if detail.after ~= nil then
+			table.insert(out, after_line(detail.after, "after"))
+		end
+		table.insert(out, U.md(detail.text, "text"))
 		if detail.cut then
 			table.insert(out, U.text("ar-card-note", if blank then "the rest shows in its pane after a restart" else "the rest is in the pane", "cut"))
 		end

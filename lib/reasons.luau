@@ -7,6 +7,7 @@
 -- message.
 
 local C = require("./contracts")
+local Progress = require("./progress")
 
 local Reasons = {}
 
@@ -45,14 +46,7 @@ end
 
 -- The last `limit` characters of `s`.
 local function tail(s: string, limit: number): string
-	local length = utf8.len(s)
-	if length == nil then
-		return string.sub(s, -limit)
-	end
-	if length <= limit then
-		return s
-	end
-	return string.sub(s, utf8.offset(s, length - limit + 1) :: number)
+	return (Progress.tail(s, limit))
 end
 
 -- The message's sentences for the choice questions: code fences, table rows,
@@ -111,27 +105,71 @@ local function choose(question: { instructions: string, none: string }, sentence
 	return { type = "choice", instructions = question.instructions, criteria = criteria }
 end
 
--- The System One request body (model set by tools/judge.sh) and its sentences.
-function Reasons.request(text: string, facts: Facts): (any, { string })
-	local sentences = Reasons.sentences(text)
+-- The sentences of a finished turn for the choice questions: those of its
+-- first reply (Reasons.sentences), then those of the end of each later reply
+-- (LIMIT.judge_later, what the judge sees of it); at most
+-- LIMIT.judge_sentences, the last.
+function Reasons.turn_sentences(turn: { C.Reply }): { string }
+	local out = Reasons.sentences(turn[1].text)
+	if #turn == 1 then
+		return out
+	end
+	for i = 2, #turn do
+		for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.judge_later)) do
+			table.insert(out, sentence)
+		end
+	end
+	local first = math.max(1, #out - C.LIMIT.judge_sentences + 1)
+	return if first == 1 then out else table.move(out, first, #out, 1, {})
+end
+
+-- The System One request body (model set by tools/judge.sh) and its sentences,
+-- for a finished turn: `turn` holds its complete replies, oldest first; the
+-- last one ended it. A turn of one reply is asked as measured in wave 0
+-- (`final_message`); a longer one as Contracts.JUDGE.turn: `reply` is the
+-- first, `later_replies` the others, each with what came before it (`after`).
+function Reasons.request(turn: { C.Reply }, facts: Facts): (any, { string })
+	local sentences = Reasons.turn_sentences(turn)
 	local blocked: { string } = facts.blocked or {}
-	local body = {
+	if #turn == 1 then
+		return {
+			state = {
+				final_message = tail(turn[1].text, C.LIMIT.judge_text),
+				open_todos = facts.open_todos or 0,
+				blocked_reasons = blocked,
+			},
+			questions = {
+				kind = {
+					type = "choice",
+					instructions = C.JUDGE.kind.instructions,
+					criteria = C.JUDGE.kind.criteria,
+				},
+				need = choose(C.JUDGE.need, sentences),
+				waits_for = choose(C.JUDGE.waits_for, sentences),
+			},
+		}, sentences
+	end
+	local later: { { after: string, text: string } } = {}
+	for i = 2, #turn do
+		table.insert(later, { after = C.after_label(turn[i].after or {}), text = tail(turn[i].text, C.LIMIT.judge_later) })
+	end
+	return {
 		state = {
-			final_message = tail(text, C.LIMIT.judge_text),
+			reply = tail(turn[1].text, C.LIMIT.judge_text),
+			later_replies = later,
 			open_todos = facts.open_todos or 0,
 			blocked_reasons = blocked,
 		},
 		questions = {
 			kind = {
 				type = "choice",
-				instructions = C.JUDGE.kind.instructions,
+				instructions = C.JUDGE.turn.kind,
 				criteria = C.JUDGE.kind.criteria,
 			},
-			need = choose(C.JUDGE.need, sentences),
-			waits_for = choose(C.JUDGE.waits_for, sentences),
+			need = choose({ instructions = C.JUDGE.turn.need, none = C.JUDGE.need.none }, sentences),
+			waits_for = choose({ instructions = C.JUDGE.turn.waits_for, none = C.JUDGE.waits_for.none }, sentences),
 		},
-	}
-	return body, sentences
+	}, sentences
 end
 
 -- The answer of one question: its choice and confidence, nil when malformed.
@@ -193,15 +231,16 @@ local function holds(lower: string, phrases: { string }): boolean
 	return false
 end
 
--- The phrase-rule reason (source "rules") when both judge paths fail.
-function Reasons.rules(text: string, facts: Facts): C.Reason
+-- The phrase-rule reason (source "rules") of a finished turn (its complete
+-- replies, oldest first) when both judge paths fail.
+function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	for _, reason in facts.blocked or {} do
 		local why = trim(reason)
 		if why ~= "" then
 			return { kind = "blocked", source = "rules", need = head(why, C.LIMIT.need) }
 		end
 	end
-	local sentences = Reasons.sentences(text)
+	local sentences = Reasons.turn_sentences(turn)
 	for index = #sentences, 1, -1 do
 		local sentence = sentences[index]
 		local lower = string.lower(sentence)

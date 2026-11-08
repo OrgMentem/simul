@@ -32,7 +32,11 @@ const REPLAY_ENTRIES = 4000;
 // Characters (Unicode code points), as Agent Radar's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
-	final_tail: 6000, // turn.last.final_tail (LIMIT.judge_text)
+	final_tail: 6000, // turn.last.final_tail (LIMIT.judge_text); the tail of the turn's first earlier reply
+	later_tail: 1500, // the tail of a later earlier reply (LIMIT.judge_later)
+	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
+	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
+	after_kind: 40, // one such kind (LIMIT.after_kind)
 	say: 400,
 	tool: 120,
 	tool_full: 600,
@@ -193,6 +197,16 @@ function lastView(text: string): { text: string | null; final_tail: string | nul
 		final_tail: chars.length <= LIMIT.final_tail ? text : chars.slice(-LIMIT.final_tail).join(""),
 		final_chars: chars.length,
 	};
+}
+
+// An earlier complete reply of the turn as the file shows it: the end the
+// judge reads (the first reply's last LIMIT.final_tail code points, a later
+// one's last LIMIT.later_tail) and its whole length.
+function replyView(text: string, first: boolean): { tail: string | null; chars: number } {
+	if (text === "") return { tail: null, chars: 0 };
+	const chars = Array.from(text);
+	const keep = first ? LIMIT.final_tail : LIMIT.later_tail;
+	return { tail: chars.length <= keep ? text : chars.slice(-keep).join(""), chars: chars.length };
 }
 
 // Progress.line: one line, whitespace runs as one space, trimmed by one space.
@@ -636,7 +650,12 @@ type LastTurn = {
 	raw: string; // its whole text; cut once, at the first write (the replay folds many turns)
 	view: { text: string | null; final_tail: string | null; final_chars: number } | null;
 	ended_local: number; // when this process saw it end (for the id fallback); 0 when replayed
+	after: string[] | null; // a later reply: the kinds of hidden message before it
 };
+
+// An earlier complete reply of the current turn (transcript.luau keep_reply),
+// as the file shows it (replyView).
+type EarlierReply = { after: string[] | null; tail: string | null; chars: number };
 
 type CacheFacts = {
 	at: number;
@@ -730,6 +749,13 @@ class Feed {
 	workKinds = new Map<string, { name: string; n: number }>();
 	workCalls = new Map<string, boolean>(); // false: counted; true: failure already counted
 	last: LastTurn | null = null;
+	// The turn's replies (transcript.luau's memo): the complete ones before
+	// `last`, whether one ended this turn, and the kinds of hidden message
+	// seen since the last one.
+	replies: EarlierReply[] = [];
+	replied = false;
+	lastInTurn = false; // `last` is a complete reply of the current turn
+	pending: string[] = [];
 	todo: { at: number; progress: Progress; phases: TodoPhase[] | null; blocked: string[] } | null = null;
 	usage: Usage | null = null;
 	cache: CacheFacts | null = null;
@@ -808,11 +834,29 @@ class Feed {
 		this.workKinds.clear();
 		this.workCalls.clear();
 		this.last = null;
+		this.#newReplies();
 		this.todo = null;
 		this.usage = null;
 		this.cache = null;
 		this.ttls.clear();
 		this.writtenAt = null;
+	}
+
+	// A new turn: no reply of it is known yet (transcript.luau new_replies).
+	#newReplies(): void {
+		this.replies = [];
+		this.replied = false;
+		this.lastInTurn = false;
+		this.pending = [];
+	}
+
+	// A hidden message (lib/contracts.luau AFTER's kinds): after a complete
+	// reply of the turn it is part of what made omp go on; before the first
+	// one it is part of the work (transcript.luau went_on).
+	#wentOn(kind: unknown): void {
+		if (!this.replied) return;
+		const name = typeof kind === "string" && kind !== "" ? line(kind, LIMIT.after_kind) : "custom";
+		if (!this.pending.includes(name) && this.pending.length < LIMIT.after_kinds) this.pending.push(name);
 	}
 
 	// State -------------------------------------------------------------------
@@ -846,12 +890,19 @@ class Feed {
 		if (message.role === "user") this.#foldUser(message, at);
 		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
+		else if (message.role === "developer") this.#wentOn("developer");
+		else if (message.role === "custom") this.#wentOn(message.customType);
 	}
 
 	// A prompt typed or sent (not one omp or another agent injected) starts a
-	// turn: what the last turn handed over and asked ends.
+	// turn: what the last turn handed over and asked ends. An injected one is
+	// a hidden message.
 	#foldUser(message: Obj, at: number): void {
-		if (message.synthetic === true || message.attribution === "agent") return;
+		if (message.synthetic === true || message.attribution === "agent") {
+			this.#wentOn(message.attribution === "agent" ? "agent" : "custom");
+			return;
+		}
+		this.#newReplies();
 		this.turnStarted = at;
 		this.prompt = clip(textOf(message.content), LIMIT.prompt);
 		this.items = [];
@@ -1020,14 +1071,33 @@ class Feed {
 			return;
 		}
 		this.say = null;
+		// The message before this one, when it was a complete reply of this
+		// turn, becomes an earlier reply (the first and the newest after it
+		// stay). This one is a later reply when a complete reply came before
+		// it: what came between is its `after`. An error or an abort is no
+		// reply (transcript.luau's fold).
+		const stopped = typeof stop === "string" ? stop : "stop";
+		const complete = stopped === "stop" || stopped === "length";
+		if (this.lastInTurn && this.last !== null && this.last.raw !== "") {
+			const first = this.last.after === null;
+			this.replies.push({ after: this.last.after, ...replyView(this.last.raw, first) });
+			if (this.replies.length > LIMIT.replies) this.replies.splice(1, 1);
+		}
+		const after = complete && this.replied ? this.pending : null;
+		if (complete) {
+			this.replied = true;
+			this.pending = [];
+		}
+		this.lastInTurn = complete;
 		this.last = {
 			id: entryId,
 			ts: num(message.timestamp),
 			at,
-			stop: typeof stop === "string" ? stop : "stop",
+			stop: stopped,
 			raw: textOf(message.content),
 			view: null,
 			ended_local: nowS(),
+			after,
 		};
 		this.working = false;
 	}
@@ -1365,6 +1435,7 @@ class Feed {
 			const message = obj(entry.message);
 			const at = isoToS(entry.timestamp) ?? msToS(message?.timestamp) ?? nowS();
 			if (entry.type === "message" && message) this.foldMessage(message, at, str(entry.id));
+			else if (entry.type === "custom_message") this.#wentOn(entry.customType);
 			else if (entry.type === "compaction") this.compaction(at);
 			else if (entry.type === "model_change") this.modelChange(str(entry.model), at);
 		}
@@ -1463,8 +1534,10 @@ class Feed {
 							at: round3(last.at),
 							stop: last.stop,
 							...(last.view ??= lastView(last.raw)),
+							...(last.after !== null ? { after: last.after } : {}),
 						}
 					: null,
+				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
 			},
 			dialog: this.dialog,
 			tool: this.tool
@@ -1536,6 +1609,9 @@ class Feed {
 				for (const t of doc.tools) t.full = null;
 			},
 			() => {
+				for (const reply of doc.turn.replies ?? []) reply.tail = null;
+			},
+			() => {
 				if (doc.turn.last) doc.turn.last.final_tail = null;
 			},
 			() => {
@@ -1570,7 +1646,13 @@ type FeedDoc = {
 	rev: number;
 	changed_at: number | null;
 	tools: Array<{ full: string | null }>;
-	turn: { last: { final_tail: string | null } | null; items: StreamItem[]; items_omitted: number; hands?: Array<{ to: number; at: number }> };
+	turn: {
+		last: { final_tail: string | null } | null;
+		replies?: Array<{ tail: string | null }>;
+		items: StreamItem[];
+		items_omitted: number;
+		hands?: Array<{ to: number; at: number }>;
+	};
 	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
 	subagents: unknown[];

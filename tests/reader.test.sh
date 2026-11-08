@@ -163,5 +163,21 @@ check "cut read: the rest is within the output cap" '[ "$(bytes "$tmp/body")" -l
 printf '%s\n' '{"type":"message","id":"e1","parentId":"x","timestamp":"2026-11-07T01:00:00.000Z","message":{"role":"toolResult","toolCallId":"e","toolName":"bash","content":[{"type":"text","text":"\"timestamp\":\"bad\""}],"isError":true}}' >> "$f"
 reader "$f" "$next" "$id" $big 65536 262144
 check "stub: time, error mark and call id" 'body_is "{\"type\":\"message\",\"timestamp\":\"2026-11-07T01:00:00.000Z\",\"message\":{\"role\":\"toolResult\",\"isError\":true,\"toolCallId\":\"e\"}}"'
+
+# Hidden messages come as stubs of their kind, never their text: a
+# `custom_message` entry, and omp's `developer` and `custom` role messages.
+H='{"type":"custom_message","customType":"ttsr-injection","content":"<system-reminder> \"role\":\"user\" quoted </system-reminder>","display":false,"id":"h1","parentId":"a1","timestamp":"2026-11-07T01:00:01.000Z"}'
+D='{"type":"message","id":"d1","parentId":"h1","timestamp":"2026-11-07T01:00:02.000Z","message":{"role":"developer","content":"You stopped with 1 incomplete todo item(s)"}}'
+C='{"type":"message","id":"c1","parentId":"d1","timestamp":"2026-11-07T01:00:03.000Z","message":{"role":"custom","customType":"eval-state-context","content":"state"}}'
+printf '%s\n' "$A" "$H" "$D" "$C" "$A" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "hidden messages: stubs of their kind between the replies" 'body_is "$A" "{\"customType\":\"ttsr-injection\",\"type\":\"custom_message\"}" "{\"type\":\"message\",\"message\":{\"role\":\"developer\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"custom\",\"customType\":\"eval-state-context\"}}" "$A"'
+# Kinds come from the entry itself: a hidden message's details may hold
+# objects with a role, and a tool call's arguments may too.
+HD='{"type":"custom_message","customType":"async-result","content":"done","details":{"messages":[{"role":"user","content":"x"}]},"id":"h2"}'
+AC='{"type":"message","id":"a2","message":{"role":"assistant","content":[{"type":"toolCall","id":"c","name":"send","arguments":{"messages":[{"role":"custom"}]}}],"stopReason":"toolUse"}}'
+printf '%s\n' "$HD" "$AC" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "hidden messages: a role inside details or arguments does not decide the kind" 'body_is "{\"customType\":\"async-result\",\"type\":\"custom_message\"}" "$AC"'
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

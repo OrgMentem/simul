@@ -31,6 +31,19 @@ function Progress.clip(text: string, limit: number): string
 	return string.sub(text, 1, (utf8.offset(text, limit) or (#text + 1)) - 1) .. "…"
 end
 
+-- The last `limit` characters of `text`, and whether it was cut there. Text
+-- that is not valid UTF-8 is cut by bytes.
+function Progress.tail(text: string, limit: number): (string, boolean)
+	local chars = utf8.len(text)
+	if chars == nil then
+		return string.sub(text, -limit), #text > limit
+	end
+	if chars <= limit then
+		return text, false
+	end
+	return string.sub(text, utf8.offset(text, chars - limit + 1) :: number), true
+end
+
 -- One line of at most `limit` characters: runs of whitespace become one space.
 function Progress.line(text: string, limit: number): string
 	local flat = string.gsub(text, "%s+", " ")

@@ -213,6 +213,12 @@ local malformed = {
 	{ "last id", function(v) v.turn.last.id = {} end },
 	{ "last stop", function(v) v.turn.last.stop = "toolUse" end },
 	{ "last chars", function(v) v.turn.last.final_chars = "4" end },
+	{ "last after", function(v) v.turn.last.after = { 3 } end },
+	{ "last after kind", function(v) v.turn.last.after = { "" } end },
+	{ "replies shape", function(v) v.turn.replies = { "Done" } end },
+	{ "replies chars", function(v) v.turn.replies = { { tail = "Done" } } end },
+	{ "replies tail", function(v) v.turn.replies = { { tail = string.rep("x", 6001), chars = 6001 } } end },
+	{ "replies count", function(v) v.turn.replies = table.create(5, { chars = 0 }) end },
 	{ "dialog option", function(v) v.dialog.options = { {} } end },
 	{ "dialog size", function(v) v.dialog.options = table.create(9, "x") end },
 	{ "tool shape", function(v) v.tool = true end },
@@ -249,6 +255,10 @@ nullable.wait, nullable.dialog, nullable.tool, nullable.todo = nil, nil, nil, ni
 nullable.usage, nullable.cache, nullable.context, nullable.turn.last = nil, nil, nil, nil
 nullable.tools, nullable.subagents, nullable.turn.hands = {}, {}, {}
 check("optional nested values may be absent", Feed.validate(nullable, PATH) ~= nil)
+local later = sample()
+later.turn.last.after = { "ttsr-injection" }
+later.turn.replies = { { tail = "Tell me if you want it.", chars = 23 }, { after = {}, tail = "Fine.", chars = 5 } }
+check("a later reply's kinds and the turn's earlier replies validate", Feed.validate(later, PATH) ~= nil)
 
 local function rig(persistence: any?)
 	local state = { values = {}, reads = 0, decodes = 0, calls = {}, callbacks = {}, mode = "ok" }

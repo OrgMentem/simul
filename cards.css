@@ -229,6 +229,15 @@
 .ar-card-todo {
 	overflow-wrap: anywhere;
 }
+/* A later reply of the turn (a rule check, an advisor's review or a
+   background job made omp go on) begins with what made omp write it, under a
+   hairline, so the replies read apart (lib/v_card.luau open_text). */
+.ar-card-after {
+	padding-top: 6px;
+	border-top: 1px solid var(--ar-line);
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
 .ar-card-progress {
 	font-size: 11.5px;
 }

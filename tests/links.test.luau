@@ -370,9 +370,9 @@ do
 	check("closed reply keeps responder idle on later polls", completion_ok)
 end
 
-check("phrase rules recognize an explicit awaited handoff", Reasons.rules("I handed the key check to VAULT and wait for its answer.", {}).kind == "awaits")
-check("handoff words alone never imply await", Reasons.rules("I handed the key check to VAULT.", {}).kind == "done")
-check("phrase rules reject an explicit refusal to wait", Reasons.rules("I handed the check to VAULT but do not wait for its answer.", {}).kind == "done")
+check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
+check("handoff words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
+check("phrase rules reject an explicit refusal to wait", Reasons.rules({ { text = "I handed the check to VAULT but do not wait for its answer." } }, {}).kind == "done")
 local parsed = Reasons.parse({ answers = { kind = { choice = "awaits", confidence = 0.9 }, waits_for = { choice = "s1", confidence = 0.9 } } }, { "I await its answer." })
 check("judge accepts awaits and its exact sentence", parsed and parsed.kind == "awaits" and parsed.need == "I await its answer.")
 print("ok   links: " .. checks .. " checks")

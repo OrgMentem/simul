@@ -113,6 +113,21 @@ local function stream_item(value: any): boolean
 		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
 end
 
+-- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).
+local function kinds(value: any): boolean
+	return array(value, C.LIMIT.after_kinds, function(kind: any): boolean
+		return bounded(kind, C.LIMIT.after_kind) and kind ~= ""
+	end)
+end
+
+-- An earlier complete reply of the turn: the end of its text (`tail`, nil when
+-- it wrote none or the size guard dropped it) and its whole length.
+local function reply(value: any): boolean
+	return type(value) == "table" and integer(value.chars)
+		and (value.tail == nil or bounded(value.tail, C.LIMIT.judge_text))
+		and (value.after == nil or kinds(value.after))
+end
+
 local function job(value: any): boolean
 	if type(value) ~= "table" or not text(value.id) or value.id == ""
 		or not bounded(value.label, C.LIMIT.tool) or not optional(value.kind, text)
@@ -182,7 +197,9 @@ function Feed.validate(value: any, path: string): Value?
 			or not optional(last.text, text) or not optional(last.final_tail, text)
 			or not integer(last.final_chars) then return nil end
 		if last.stop ~= "stop" and last.stop ~= "length" and last.stop ~= "error" and last.stop ~= "aborted" then return nil end
+		if last.after ~= nil and not kinds(last.after) then return nil end
 	end
+	if turn.replies ~= nil and not array(turn.replies, C.LIMIT.replies, reply) then return nil end
 	local dialog = value.dialog
 	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
 		or not array(dialog.options, 8, text)) then return nil end

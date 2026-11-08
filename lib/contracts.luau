@@ -214,8 +214,16 @@ Contracts.LIMIT = {
 	ack_bytes = 32768, -- plus one full text while it waits to be consumed
 	turns_bytes = 4194304, -- includes bounded schema-1 feed payloads
 	store_bytes = 8388608, -- envelope cap, also for the merged window lists
-	judge_text = 6000, -- the end of the final message the judge sees
+	judge_text = 6000, -- the end of the final message the judge sees (of a turn's first reply)
+	judge_later = 1500, -- the end of each later reply of the turn the judge sees
 	judge_sentences = 60,
+	-- A turn's complete replies before the one that ended it (a rule check, an
+	-- advisor or a background job made omp go on): the first one and the
+	-- newest after it. The judge sees the end of each (judge_text of the
+	-- first, judge_later of the others); the feed sends only those ends.
+	replies = 4,
+	after_kinds = 4, -- what came between two replies, as omp's kinds of hidden message
+	after_kind = 40, -- one such kind (omp's `customType`)
 	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
 	steer = 3, -- steer chips of a working card (slots after the quick replies in the settings sheet)
 	quick_label = 24, -- a quick reply button's text
@@ -315,7 +323,55 @@ Contracts.JUDGE = {
 		instructions = "Which sentence in `final_message` says what outside event (a review, a build, a key, another person) the agent waits for before it can go on? Choose none if it waits for nothing outside itself.",
 		none = "The agent waits for nothing outside itself.",
 	},
+	-- A turn of several replies (the agent went on after a hidden runtime
+	-- message: a rule check, an advisor review, a background job's result, a
+	-- reminder): `reply` is the first, `later_replies` the others, each named
+	-- by what came before it; the criteria are `kind`'s. Measured 2026-11-07
+	-- on 87 such turns of the user's sessions, as the fold builds them (Jev 1.14,
+	-- no panel): `done` at 0.9 or more fell from 13 (last reply alone) to 6,
+	-- none of whose first reply needed him; 15 read as unsure (10 before).
+	turn = {
+		kind = "A coding agent's turn has ended. `reply` is its answer to the user's prompt. `later_replies` holds what it wrote after a hidden runtime message arrived (named in `after`); one may correct, extend or replace the reply. What does the whole turn leave for the user, the person who runs the agent?",
+		need = "Which sentence in `reply` or `later_replies` states what the user must decide or do next? Choose none if no sentence asks him for anything.",
+		waits_for = "Which sentence in `reply` or `later_replies` says what outside event (a review, a build, a key, another person) the agent waits for before it can go on? Choose none if it waits for nothing outside itself.",
+	},
 }
+
+-- What made omp go on after a complete reply, by the kind of hidden message
+-- that came before the next one: omp's `customType` of a `custom_message`
+-- (or of a `custom` role message), `developer` for its reminders ("You
+-- stopped with 2 incomplete todo item(s)", "Continue."), `agent` for a
+-- message another agent sent. A kind not listed is "an omp message"; none
+-- (a stop hook leaves no entry) is "an omp continuation".
+Contracts.AFTER = {
+	["ttsr-injection"] = "a rule check",
+	advisor = "an advisor review",
+	["async-result"] = "a background job result",
+	["launch-completion"] = "a process exit",
+	["irc:incoming"] = "another agent's message",
+	agent = "another agent's message",
+	["mid-run-todo-nudge"] = "a to-do reminder",
+	developer = "an omp reminder",
+	["goal-continuation"] = "a goal continuation",
+	["lsp-late-diagnostic"] = "late diagnostics",
+} :: { [string]: string }
+
+-- The words for what came before a later reply, each label once, in order:
+-- "a rule check", "an advisor review and a background job result".
+function Contracts.after_label(kinds: { string }): string
+	local labels: { string } = {}
+	for _, kind in kinds do
+		local label = Contracts.AFTER[kind] or "an omp message"
+		if not table.find(labels, label) then
+			table.insert(labels, label)
+		end
+	end
+	if #labels == 0 then
+		return "an omp continuation"
+	end
+	local last = table.remove(labels) :: string
+	return if #labels == 0 then last else table.concat(labels, ", ") .. " and " .. last
+end
 
 -- Shapes ---------------------------------------------------------------------
 
@@ -987,11 +1043,20 @@ function Contracts.read_logos(raw: any): { [string]: string }
 	return out
 end
 
+-- One complete reply of a turn: its text (cut to its end, `cut`) and, for a
+-- reply after the turn's first, the kinds of hidden message that came before
+-- it (Contracts.AFTER; empty when none was seen).
+export type Reply = { text: string, cut: boolean?, after: { string }? }
+
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
 -- and the last tool calls. `unavailable`: the text could not be read.
+-- `earlier`: the turn's complete replies before that message, oldest first;
+-- `after`: what made omp write that message when it is a later reply.
 export type Detail = {
 	pane: number,
+	earlier: { Reply }?,
+	after: { string }?,
 	text: string?,
 	cut: boolean,
 	unavailable: boolean,

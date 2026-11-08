@@ -168,6 +168,14 @@ do
 	)
 	check("a question in the first reply asks for the rules too, whatever the last reply says",
 		Reasons.rules({ { text = "Done. Should I merge it?" }, { text = "The rest of my previous reply is still correct.", after = { "ttsr-injection" } } }, {}).need == "Should I merge it?")
+	-- crews' awaits rule over a whole turn: another agent's message answers
+	-- an earlier wait; a rule check does not.
+	check("an earlier wait that another agent's message answered leaves the turn done",
+		Reasons.rules({ { text = "I sent the task to VAULT and wait for its reply." }, { text = "The reply arrived. The work is complete.", after = { "agent" } } }, {}).kind == "done")
+	check("a wait holds through a rule check",
+		Reasons.rules({ { text = "I handed the check to VAULT and wait for its answer." }, { text = "The rest of my previous reply is still correct.", after = { "ttsr-injection" } } }, {}).kind == "awaits")
+	local again = Reasons.rules({ { text = "Done." }, { text = "VAULT asked for more. I sent it the keys and wait for its answer.", after = { "irc:incoming" } } }, {})
+	check("a wait written after another agent's message still awaits", again.kind == "awaits" and again.need == "I sent it the keys and wait for its answer.")
 end
 
 do

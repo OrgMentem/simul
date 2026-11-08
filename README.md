@@ -614,6 +614,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   The `awaits` kind requires an explicit wait for another agent's reply.
   Phrase rules recognize sentences such as “I handed the check to VAULT
   and wait for its answer.” Sending work alone does not imply this kind.
+  In a turn of several replies the wait holds through a rule check or a
+  reminder; another agent's message ends it, so the rules then read only the
+  replies written after that message. The rules cannot tell which agent
+  wrote: a message from one of two receivers ends the wait too, as reading
+  the last reply alone did before 0.69.0. This matters only for a handoff
+  with no id (`tern send`): the handoff tool's `expects_reply` sets the
+  wait of its own handoffs.
 
   *A turn of several replies* (0.69.0; user, 2026-11-07: "i can see it
   failing if the main response is followed by a post hook ans quick follow

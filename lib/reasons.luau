@@ -232,6 +232,9 @@ local function holds(lower: string, phrases: { string }): boolean
 	return false
 end
 
+-- Kinds of hidden message that bring another agent's message (Contracts.AFTER).
+local AGENT_MESSAGE: { [string]: boolean } = { agent = true, ["irc:incoming"] = true }
+
 -- The phrase-rule reason (source "rules") of a finished turn (its complete
 -- replies, oldest first) when both judge paths fail.
 function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
@@ -249,7 +252,32 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 			return { kind = "asks", source = "rules", need = head(sentence, C.LIMIT.need) }
 		end
 	end
-	for _, sentence in sentences do
+	-- A wait for another agent's reply holds through a rule check or a
+	-- reminder, but another agent's message answers it: the awaits rule reads
+	-- only the replies from the last one such a message made omp write. The
+	-- kinds name neither the sender nor the request, so a message from one of
+	-- two receivers, or from an unrelated agent, also ends the wait, as reading
+	-- the last reply alone did before 0.69.0. Only a handoff with no id takes
+	-- its wait from this kind (lib/links.luau); the handoff tool's own
+	-- `expects_reply` decides the rest, and the judge reads the whole turn.
+	local from = 1
+	for i = 2, #turn do
+		for _, kind in turn[i].after or {} do
+			if AGENT_MESSAGE[kind] then
+				from = i
+			end
+		end
+	end
+	local awaited = sentences
+	if from > 1 then
+		awaited = {}
+		for i = from, #turn do
+			for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.judge_later)) do
+				table.insert(awaited, sentence)
+			end
+		end
+	end
+	for _, sentence in awaited do
 		local lower = string.lower(sentence)
 		if (string.find(lower, "handed", 1, true) or string.find(lower, "sent", 1, true) or string.find(lower, "delegated", 1, true))
 			and (string.find(lower, "wait", 1, true) or string.find(lower, "await", 1, true))

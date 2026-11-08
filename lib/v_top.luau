@@ -180,7 +180,7 @@ function Top.tabs(ctx: C.ViewCtx): any
 			-- carousel, lib/carousel.luau).
 			local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
 			local at = if #(ctx.list.crews or {}) == 0 then Carousel.place(ctx, lane) else nil
-			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")))
+			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else "") .. Carousel.tick(ctx, lane), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")))
 		end
 		local node = U.el("button", {
 			key = "t-" .. lane,

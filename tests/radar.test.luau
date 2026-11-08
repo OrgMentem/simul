@@ -661,6 +661,10 @@ do
 			and radar.settings({ classify_model = { "off" } }).classify_model == C.CLASSIFY.model and radar.settings("off").classify_model == C.CLASSIFY.model
 			and radar.settings({ classify_model = "OFF" }).classify_model == C.CLASSIFY.model)
 	check("toggling the classifier model changes nothing (it is a choice)", radar.toggle(d, "classify_model").classify_model == d.classify_model)
+	check("the palette is signal by default and reads a stored choice only",
+		d.palette == "signal" and radar.settings({ palette = "mono" }).palette == "mono" and radar.settings({ palette = "multicolour" }).palette == "multicolour"
+			and radar.settings({ palette = "neon" }).palette == "signal" and radar.settings({ palette = true }).palette == "signal")
+	check("toggle leaves the palette alone", radar.toggle(radar.settings({ palette = "mono" }), "quiet").palette == "mono")
 end
 
 -- The queue and roster order as keys, for agents of several windows.

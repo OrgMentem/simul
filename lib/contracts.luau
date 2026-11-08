@@ -981,6 +981,9 @@ export type Settings = {
 	-- The model or omp role the classifier asks (CLASSIFY.model, `@smol`) or
 	-- `off`: phrase rules only (Contracts.CHOICES). Read by the host half.
 	classify_model: string?,
+	-- The colour scheme of the rail's pips, the card's reason pill and the
+	-- projects view's reason glyph (Contracts.CHOICES, lib/palette.luau).
+	palette: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -999,6 +1002,7 @@ Contracts.CHOICES = {
 	-- The classifier's model, measured 2026-11-08 (the recommendation first);
 	-- `@smol` is omp's role of that name; `off` runs the phrase rules only.
 	classify_model = {},
+	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
 } :: { [string]: { { string } } }
 -- The classifier's buttons: the default (Contracts.CLASSIFY.model) first, then
 -- the other recommended models, omp's role and `off`; the default is not

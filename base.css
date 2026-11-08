@@ -276,13 +276,6 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-reason-i {
 	color: var(--ar-warn-t);
 }
-.ar-reason.is-failed,
-.ar-reason.is-failed .ar-reason-i {
-	color: var(--ar-bad-t);
-}
-.ar-reason.is-unsure .ar-reason-i {
-	color: var(--ar-fg3);
-}
 
 /* Progress: a thin accent bar. */
 .ar-meter {

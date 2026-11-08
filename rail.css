@@ -1,0 +1,293 @@
+/* The rail and the palette (0.73.0; lib/rail.luau, lib/palette.luau). */
+.sf-region[data-surface='plugin.agent-radar.roster'] {
+	--ar-hue-ask: var(--ansi5);
+	--ar-hue-do: var(--ansi4);
+}
+.is-t-stuck {
+	--pt: var(--ar-bad);
+	--pt-t: var(--ar-bad-t);
+}
+.is-t-you,
+.is-t-now {
+	--pt: var(--ar-warn);
+	--pt-t: var(--ar-warn-t);
+}
+.is-t-ask {
+	--pt: var(--ar-hue-ask);
+	--pt-t: color-mix(in srgb, var(--ar-hue-ask) 70%, var(--ar-fg));
+}
+.is-t-do {
+	--pt: var(--ar-hue-do);
+	--pt-t: color-mix(in srgb, var(--ar-hue-do) 70%, var(--ar-fg));
+}
+.is-t-done {
+	--pt: var(--ar-ok);
+	--pt-t: var(--ar-ok-t);
+}
+.is-t-mute {
+	--pt: var(--ar-fg3);
+	--pt-t: var(--ar-fg2);
+}
+
+/* The reason pill and the projects view's reason glyph take their tone. */
+.ar-hd-reason.is-t-stuck,
+.ar-hd-reason.is-t-you,
+.ar-hd-reason.is-t-now,
+.ar-hd-reason.is-t-ask,
+.ar-hd-reason.is-t-do,
+.ar-hd-reason.is-t-done {
+	background: color-mix(in srgb, var(--pt) 16%, transparent);
+	color: var(--pt-t);
+}
+/* A muted pill takes the quiet chip. */
+.ar-hd-reason.is-t-mute {
+	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
+	color: var(--ar-fg2);
+}
+/* An `awaits` pill carries `waiting on <title>`, which may be long: it alone
+   gives way and ellipsizes, so a short label (`decide` in mono) keeps its
+   width. */
+.ar-hd-reason.is-long {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 60%;
+}
+.ar-hd-reason.is-long .ar-hd-rl {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ar-hd-rm {
+	flex: none;
+	font-weight: 400;
+	opacity: 0.65;
+}
+.ar-reason.is-t-stuck {
+	color: var(--ar-bad-t);
+}
+.ar-reason[class*='is-t-'] > .ar-reason-i {
+	color: var(--pt-t);
+}
+
+/* The other requests of a classified turn, under the main one. */
+.ar-card-reqs {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-top: 4px;
+}
+.ar-req {
+	display: flex;
+	gap: 8px;
+	font-size: 12.5px;
+	color: var(--ar-fg2);
+}
+.ar-req-g {
+	flex: none;
+	min-width: 44px;
+	color: var(--ar-fg3);
+}
+.ar-req-q {
+	min-width: 0;
+}
+
+/* The rail: a pip per card of the open card's lane, in the lane body's right
+   gutter. It is laid out as the lane is (the header above, the open card, the
+   header below), so a pip lines up with its card. */
+.ar-lane.has-rail {
+	position: relative;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+	scrollbar-width: none;
+}
+.ar-rail {
+	position: absolute;
+	right: 0;
+	top: 44px;
+	bottom: 24px;
+	width: 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	z-index: 6;
+}
+.ar-rail-g {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 2px;
+	min-height: 36px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
+	display: flex;
+	flex: 1 1 0;
+	justify-content: center;
+	width: 14px;
+	min-height: 5px;
+	padding: 0;
+	margin: 0;
+	background: none;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip.is-open {
+	flex: 1 1 auto;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.ar-rail-bar {
+	width: 4px;
+	height: 100%;
+	border-radius: 2px;
+	background: var(--pt);
+	opacity: 0.6;
+}
+/* Muted pips tell seen from unseen by brightness alone: the text colour
+   against a dimmed third tone, in both themes. */
+.ar-rail-pip.is-t-mute.is-unseen {
+	--pt: var(--ar-fg);
+}
+.ar-rail-pip.is-unseen .ar-rail-bar {
+	opacity: 1;
+}
+.ar-rail-pip.is-open .ar-rail-bar {
+	width: 6px;
+	opacity: 1;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .is-glyphs .ar-rail-pip {
+	align-items: center;
+	min-height: 13px;
+}
+.is-glyphs .ar-rail-pip.is-open {
+	align-items: flex-start;
+	padding-top: 12px;
+}
+.ar-rail-gl {
+	font-size: 11px;
+	line-height: 1;
+	font-weight: 700;
+	color: var(--pt);
+	opacity: 0.6;
+}
+.is-glyphs .ar-rail-pip.is-unseen .ar-rail-gl,
+.is-glyphs .ar-rail-pip.is-open .ar-rail-gl {
+	opacity: 1;
+}
+.ar-rail-pip.is-open .ar-rail-bar,
+.ar-rail-pip.is-open .ar-rail-gl {
+	animation: ar-rail-open 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+}
+@keyframes ar-rail-open {
+	from {
+		opacity: 0.4;
+		transform: scale(0.6, 0.5);
+	}
+}
+
+/* The two stacks (641 to 1100 px): each card keeps its own height, so a pip
+   cannot line up with its card: the pips are one size, centred, the open one
+   longer. */
+@media (max-width: 1100px) {
+	.ar-rail {
+		justify-content: center;
+		gap: 3px;
+	}
+	.ar-rail-g {
+		min-height: 0;
+		gap: 3px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
+		flex: none;
+		height: 14px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip.is-open {
+		flex: none;
+		height: 30px;
+	}
+	.is-glyphs .ar-rail-pip.is-open {
+		align-items: center;
+		padding-top: 0;
+	}
+}
+
+/* One lane at a time, the phone and the phone on its side (max-height 500 px,
+   below): the layout again, and a gutter for a thumb (the lane has none: 22 px
+   between the cards and the lane's edge). The lane has no header here, so the
+   rail starts at the lane's top; centred, a long rail would spill over the top
+   bar. */
+@media (max-width: 640px) {
+	.ar-rail {
+		top: 0;
+		width: 22px;
+		justify-content: flex-start;
+		gap: 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+		padding-right: 28px;
+	}
+	.ar-rail-g {
+		min-height: 36px;
+		gap: 2px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
+		flex: 1 1 0;
+		width: 22px;
+		height: auto;
+		min-height: 6px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip.is-open {
+		flex: 1 1 auto;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .is-glyphs .ar-rail-pip {
+		min-height: 18px;
+	}
+	.is-glyphs .ar-rail-pip.is-open {
+		align-items: flex-start;
+		padding-top: 12px;
+	}
+	.ar-rail-gl {
+		font-size: 13px;
+	}
+}
+@media (max-height: 500px) {
+	/* 402 px tall: the pips of cards far down do not fit; they are cut off,
+	   not drawn over the composer (j / k still reach their cards). */
+	.ar-rail {
+		overflow: hidden;
+		top: 0;
+		width: 22px;
+		justify-content: flex-start;
+		gap: 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+		padding-right: 28px;
+	}
+	.ar-rail-g {
+		min-height: 36px;
+		gap: 2px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
+		flex: 1 1 0;
+		width: 22px;
+		height: auto;
+		min-height: 6px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip.is-open {
+		flex: 1 1 auto;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .is-glyphs .ar-rail-pip {
+		min-height: 18px;
+	}
+	.is-glyphs .ar-rail-pip.is-open {
+		align-items: flex-start;
+		padding-top: 12px;
+	}
+	.ar-rail-gl {
+		font-size: 13px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ar-rail-pip.is-open .ar-rail-bar,
+	.ar-rail-pip.is-open .ar-rail-gl {
+		animation: none;
+	}
+}

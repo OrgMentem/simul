@@ -550,6 +550,9 @@ function WModel.key(list: C.List): string
 			table.insert(parts, field(reason.need))
 			table.insert(parts, field(reason.confidence))
 			table.insert(parts, field(reason.open_todos))
+			for _, request in reason.requests or {} do
+				table.insert(parts, request.kind .. "\2" .. request.quote)
+			end
 		else
 			table.insert(parts, "\1")
 		end

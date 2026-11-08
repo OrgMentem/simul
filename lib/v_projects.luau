@@ -470,10 +470,10 @@ end
 -- `awaits` reason (a crew member waiting on another member, lib/links.luau) is
 -- not in the warning colour (that is for needs-you reasons): CSS draws it muted,
 -- as on the cards.
-local function state_node(agent: C.Agent, now: number): any
+local function state_node(agent: C.Agent, now: number, palette: string?): any
 	local kind = if agent.reason ~= nil then agent.reason.kind else nil
 	if agent.lane == "needs" or kind == "awaits" then
-		local reason = U.reason(agent)
+		local reason = U.reason(agent, palette)
 		if reason ~= nil then
 			return reason
 		end
@@ -504,7 +504,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	if window ~= nil then
 		table.insert(kids, window)
 	end
-	table.insert(kids, state_node(agent, ctx.now))
+	table.insert(kids, state_node(agent, ctx.now, ctx.settings.palette))
 	local node = U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,

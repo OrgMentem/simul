@@ -4,6 +4,7 @@
 -- calls, so tests/model.test.luau runs it with plain `luau`.
 
 local C = require("./contracts")
+local Palette = require("./palette")
 
 local Model = {}
 
@@ -994,6 +995,12 @@ function Model.reason_label(agent: C.Agent): string?
 		return nil
 	end
 	local label = LABELS[reason.kind]
+	-- A classified turn says its main request's group: decide, tell, sign in,
+	-- do or wait (Palette.group).
+	local group = Palette.group(reason)
+	if group ~= nil then
+		label = (C.GROUP_LABEL :: { [string]: string })[group]
+	end
 	local open = if reason.open_todos ~= nil then math.floor(reason.open_todos) else 0
 	if open <= 0 then
 		return label
@@ -1003,6 +1010,35 @@ function Model.reason_label(agent: C.Agent): string?
 		return string.format("%s · %d of %d to-dos open", label, open, math.floor(progress.total))
 	end
 	return string.format("%s · %d to-do%s open", label, open, if open == 1 then "" else "s")
+end
+
+-- How many requests a classified turn has besides its main one (the pill's
+-- quiet `+N`), 0 for any other reason.
+function Model.more_requests(agent: C.Agent): number
+	local reason = agent.reason
+	if reason == nil or Palette.group(reason) == nil or reason.requests == nil then
+		return 0
+	end
+	return #reason.requests - 1
+end
+
+-- The requests the open card lists under its need sentence: every request but
+-- the main one (Palette.main), in the agent's order, with its group word and
+-- quote; an empty quote is skipped; at most LIMIT.requests.
+function Model.other_requests(agent: C.Agent): { { group: string, quote: string } }
+	local reason = agent.reason
+	local main = Palette.main(reason)
+	local out: { { group: string, quote: string } } = {}
+	if reason == nil or main == nil or Palette.group(reason) == nil or reason.requests == nil then
+		return out
+	end
+	for _, request in reason.requests do
+		local group = Palette.group_of(request.kind)
+		if request ~= main and group ~= nil and request.quote ~= "" and #out < C.LIMIT.requests then
+			table.insert(out, { group = group, quote = request.quote })
+		end
+	end
+	return out
 end
 
 -- Whether the roster may send text to this agent: an idle one whose card has

@@ -24,12 +24,13 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "carousel.css"
 R = ".sf-region[data-surface='plugin.agent-radar.roster']"
-EASE = "180ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
+EASE = "220ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
 SCALE = ["1", "0.955", "0.91", "0.87"]
 OPACITY = ["1", "0.72", "0.5", "0.35"]
 PLACES = ["o0", "a1", "a2", "a3", "b1", "b2", "b3"]
+MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # Each kind of stack and its nudge toward the open card by level (px). Cards of
-# the needs-you and working lanes sit 8 px apart and are 59 px or taller; idle
+# the needs-you and working lanes sit 8 px apart and are 36 px or taller; idle
 # rows (32 px, 36 on the phone) sit 2 px apart, and a 4 px nudge drew the row
 # next to the open card 1.3 px over it, so no scaled row reaches a neighbour
 # with 2/5/9 (n1: 2 - 0.72 < 2; n2: 5 - 1.44 < 2 + 2 + 0.72; n3: 9 - 2.08 <
@@ -59,9 +60,11 @@ def heads(fmt):
 # (comment, selector, LAYOUT, UNDO, SHORT); None: the block leaves it alone.
 RULES = [
     ("The lane keeps a header and its gap above the card a reveal brings to\n"
-     "the top (67 px; 38 px in the idle lane, a row and its gap): the header\n"
-     "of the card before the open one.",
-     ".ar-lane-body", "scroll-padding-top: 67px;", "scroll-padding-top: 0;", None),
+     "the top (43 px, a px under the header and its gap, 44: with exactly 44 the\n"
+     "reveal and the lane's snap ended up to eight cards off, sandbox 2026-11-08; 38\n"
+     "px in the idle lane, a row and its gap): the header of the card before the\n"
+     "open one.",
+     ".ar-lane-body", "scroll-padding-top: 43px;", "scroll-padding-top: 0;", None),
     (None, ".ar-lane.is-idle .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
@@ -70,14 +73,14 @@ RULES = [
      "bottom edge the same way (user, 2026-11-06: \"give the same treatment\n"
      "to the bottom card, so it fills to the bottom\"); a lone card takes the\n"
      "whole lane. A parked or exited row has no open form.",
-     f"{OPEN}:not(.is-fleet)", "height: calc(100% - 134px);", "height: auto;", "height: auto;"),
+     f"{OPEN}:not(.is-fleet)", "height: calc(100% - 88px);", "height: auto;", "height: auto;"),
     (None, IDLE_OPEN, "height: calc(100% - 76px);", "height: auto;", "height: auto;"),
-    (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - 44px);", "height: auto;", "height: auto;"),
     ("Only the working lane spaces its cards with a margin (lanes.css).",
      ".ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet)",
      "margin-top: 0;", "margin-top: 8px;", "margin-top: 8px;"),
     (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
-    (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - 67px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - 44px);", "height: auto;", "height: auto;"),
     (None, f"{IDLE_OPEN}.is-last", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
     (None, f"{OPEN}.is-first.is-last:not(.is-fleet)", "height: 100%;", "height: auto;", "height: auto;"),
     (None, f"{IDLE_OPEN}.is-first.is-last", "height: 100%;", "height: auto;", "height: auto;"),
@@ -100,20 +103,23 @@ RULES = [
      "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 440px;",
      "max-height: calc(100vh - 300px);"),
     ("The other cards of the open card's lane, and under the `quiet` setting\n"
-     "every card of the other lanes: the header alone, 59 px (a header and its\n"
-     "gap make the 67 px above), on the header's band. The header takes the\n"
+     "every card of the other lanes: the header alone, 36 px (a header and its\n"
+     "gap make the 44 px above), on the header's band. The header takes the\n"
      "band and centres its row; the rest of the\n"
      "card comes after it, past the card's edge, where the card (overflow\n"
      "hidden) clips it: no `display` changes, so the two stacks can undo it.\n"
      "A one-line idle or fleet row is a header already.",
-     heads(".ar-card.{k}.{s}"), "height: 59px;", "height: auto;", None),
+     heads(".ar-card.{k}.{s}"), "height: 36px;", "height: auto;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main:not(.is-row)"),
      "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
      "flex: 0 1 auto;\npadding-top: 9px;\npadding-bottom: 9px;\nbackground: none;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-head"),
-     "flex: none;\nheight: 57px;\nmargin-top: 0;\npadding-top: 0;\npadding-bottom: 0;\nbackground: none;",
+     "flex: none;\nheight: 34px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: 0;\npadding-bottom: 12px;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
+    ("The header's row is 22 px at the top of the 34 (12 px under it), the reason pill 16 (20 on a full card), so the\n"
+     "cache time under the row, above the bar, never touches the pill.",
+     sides(R + " .ar-card.{s} .ar-hd-reason"), "height: 16px;", "height: 20px;", None),
     ("A needs-you card's cache bar stays on: its bottom edge, with its time\n"
      "(user, 2026-11-06: \"can you also show the line in the bottom edge of\n"
      "non-active cards?\").",
@@ -178,6 +184,12 @@ def distances():
     return "\n".join(out)
 
 
+# The slot of a header and its gap (px): what `translate` moves a card by
+# per place (`--h`, with the number of places `--j`, lib/carousel.lua
+# Carousel.slots).
+SLOT = {"card": 44, "idle": 34}
+
+
 def rolls():
     out, reduced = [], []
     for kind, prefix, nudge in STACKS:
@@ -186,10 +198,27 @@ def rolls():
                 name = f"ar-cs-{kind}-{tag}-{place}"
                 sel = f"{prefix}.cs.cs-from-{place}.cs-roll-{tag}"
                 o, t = transform(place, nudge)
+                # The lanes' cards travel (`translate`, from `--j` places away); a
+                # project card's lines only zoom and fade.
+                move = "" if kind == "line" else " translate: 0 calc(var(--j) * var(--h));"
                 out.append(rule(sel, f"animation: {name} {EASE};"))
-                out.append(f"@keyframes {name} {{\n\tfrom {{ opacity: {o}; transform: {t}; }}\n}}")
+                out.append(f"@keyframes {name} {{\n\tfrom {{ opacity: {o}; transform: {t};{move} }}\n}}")
                 reduced.append("\t" + sel)
     out.append("@media (prefers-reduced-motion: reduce) {\n" + ",\n".join(reduced) + " {\n\t\tanimation: none;\n\t}\n}")
+    return "\n".join(out)
+
+
+def travel():
+    """The lane's travel: `--j` places (the `cs-j<n>` class, n = places + 8)
+    times `--h` (the stack's slot), in the layout widths only; z order, so the
+    open card is drawn over the cards that pass behind it."""
+    out = [rule(f"{R} .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
+           rule(f"{R} .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
+           rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
+    for lv, z in ((0, 4), (1, 3), (2, 2), (3, 1)):
+        out.append(rule(f"{R} .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
+    for n in range(2 * MAX_SLOTS + 1):
+        out.append(rule(f"{R} .ar-card.cs-j{n}", f"--jj: {n - MAX_SLOTS};"))
     return "\n".join(out)
 
 
@@ -202,7 +231,10 @@ HEAD = """/* The carousel (0.52.0; lib/carousel.luau). Written by tools/carousel
    of its lane is its header alone, shrunk and faded by its distance from the
    open card (cs-n1..n3, cs-above / cs-below) and nudged toward it, so the
    lane reads as a wheel around the open card. A step to another card of the
-   lane rolls the wheel (cs-from-*, cs-roll-a|b, 180 ms). The layout holds
+   lane rolls the wheel (cs-from-*, cs-roll-a|b, 220 ms): each card that moved
+   travels from where it was, as many places as it moved (cs-j<n>, below).
+   The neighbours are slim, 36 px (0.71.0, the rail: user, 2026-11-07: "i
+   like rail"), so the open card gains 46 px. The layout holds
    wider than 1100 px and at 640 px or narrower (one lane; the phone); the two
    stacks between keep each card's own height and contents and only zoom. In
    the projects view the lines of the project card with the open card shrink,
@@ -287,17 +319,47 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 """
 
 
+TICK = """/* The lane's `2 of 6` (the phone tab's `2/6`) ticks in from the side the open
+   card came from (lib/carousel.luau Carousel.tick). */
+@keyframes ar-tk-n {
+	from { opacity: 0; transform: translateY(80%); }
+}
+@keyframes ar-tk-p {
+	from { opacity: 0; transform: translateY(-80%); }
+}
+.cs-tk-n-a, .cs-tk-n-b {
+	display: inline-block;
+	animation: ar-tk-n 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cs-tk-p-a, .cs-tk-p-b {
+	display: inline-block;
+	animation: ar-tk-p 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+	.cs-tk-n-a, .cs-tk-n-b, .cs-tk-p-a, .cs-tk-p-b {
+		animation: none;
+	}
+}"""
+
+
 def build():
     parts = [
         HEAD,
         STATIC + distances(),
         "/* The roll: a line whose level or side changed plays from where it was\n"
-        "   (a above, b below, o the open card) to its own place. */\n" + rolls(),
+        "   (a above, b below, o the open card) to its own place. A card of a lane\n"
+        "   (not a project card's line) also starts `--j` places of `--h` px away\n"
+        "   (`translate`; the cs-j<n> classes hold `--jj`, which the layout widths\n"
+        "   copy to `--j`; the two stacks between keep none, as they keep no slim\n"
+        "   headers), under the z order below, so the open card is over the cards\n"
+        "   that pass behind it. */\n" + rolls() + "\n" + travel() + "\n" + TICK,
         "/* The layout. */\n" + layout(0, ""),
         media("max-width: 1100px", "The two stacks: each lane is too short for the layout (at 760 x 900 the\n"
               "   open card's text was cut), so every card keeps its own height and\n"
-              "   contents and only the zoom and the roll play.", layout(1, "\t")),
-        media("max-width: 640px", "One lane at a time, and the phone: the layout again.", layout(0, "\t")),
+              "   contents and only the zoom and the roll play (no travel).",
+              layout(1, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
+        media("max-width: 640px", "One lane at a time, and the phone: the layout again.",
+              layout(0, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")),
         media("max-height: 500px", "A short window (the phone's keyboard is up, or the phone is on its\n"
               "   side): the open card keeps its own height and the text box is sized to\n"
               "   the window (cards.css); while a reply is typed on the phone the card\n"

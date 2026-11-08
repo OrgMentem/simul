@@ -982,16 +982,20 @@ export type Settings = {
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
 	classify_model: string?,
+	-- The colour scheme of the rail, the reason pill and the projects glyph
+	-- (0.73.0; Contracts.CHOICES.palette): signal, multicolour or mono.
+	palette: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal" }
 	if type(raw) ~= "table" then
 		return out
 	end
 	out.return_key = require("./lib/return_key").read(raw.return_key)
+	out.palette = Contracts.read_choice("palette", raw.palette)
 	if type(raw.toast_waiting) == "boolean" then
 		out.toast_waiting = raw.toast_waiting
 	end

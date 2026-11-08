@@ -18,6 +18,15 @@
 # references under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
+#
+# `tools/shots.sh rail` takes the rail (lib/rail.luau) of the `palette`
+# scenario, which has every tone in one roster: the open card is the seventh
+# of its lane, opened by a tap on its pip, for each of the three palettes
+# (signal, multicolour, mono: the Palette setting, chosen in the settings
+# sheet) at wide 1280 x 860 dark and light, narrow 760 x 900, phone 390 x 844
+# and a phone on its side 874 x 402 (docs/rail-<palette>-<size>-<theme>.png),
+# then frames of a step and of a jump of four cards mid-travel
+# (docs/rail-travel-*.png, taken at about 14 a second with the Tern CLI).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -53,6 +62,80 @@ t() {
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 check_shot() { (OUT="${TMPDIR:-/tmp}/radar-checks"; mkdir -p "$OUT"; shot "$1"); }
 scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
+# The rail's pip number N (1 is the lane's first card) is a tap away from its
+# card: tap it and let the carousel settle (the step, the scroll, the second
+# placing of the open card).
+open_pip() {
+	local rect x y
+	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-rail-pip\"))] | .[$(($1 - 1))].rect")
+	x=$(jq -n "$rect | .[0] + .[2] / 2")
+	y=$(jq -n "$rect | .[1] + .[3] / 2")
+	t ctl click "$x" "$y" >/dev/null
+	sleep 2.2
+}
+# The same, by a word in the card's title (the pip's tooltip): the palette
+# scenario's MAILROOM card has three requests of different groups.
+open_title() {
+	local rect x y
+	# A card already open has no tap: open the lane's first first (a closed
+	# sheet leaves the open card's scroll off, and a tap places it again). With
+	# no card open there is no rail yet: `j` opens one.
+	if [ "$(t ctl tree | jq '[.. | objects | select((.class? // "") | test("ar-rail-pip"))] | length')" = 0 ]; then
+		t key j
+		sleep 2
+	fi
+	rect=$(t ctl tree | jq -c '[.. | objects | select((.class? // "") | test("ar-rail-pip"))] | .[0].rect')
+	x=$(jq -n "$rect | .[0] + .[2] / 2")
+	y=$(jq -n "$rect | .[1] + .[3] / 2")
+	t ctl click "$x" "$y" >/dev/null
+	sleep 2
+	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-rail-pip\")) | select((.title // \"\") | test(\"$1\"))] | .[0].rect")
+	x=$(jq -n "$rect | .[0] + .[2] / 2")
+	y=$(jq -n "$rect | .[1] + .[3] / 2")
+	t ctl click "$x" "$y" >/dev/null
+	sleep 2.2
+}
+# The Palette setting (the last choice row of the settings sheet) set from the
+# sheet at wide: signal, multicolour or mono. A tap in the phone shell can leave
+# the reply field focused, where `,` would be typed: Esc first. Esc closes the
+# sheet and the open card with it.
+set_palette() {
+	local index rect x y
+	case "$1" in signal) index=0 ;; multicolour) index=1 ;; *) index=2 ;; esac
+	t key escape
+	sleep 0.5
+	t key ,
+	sleep 1
+	t ctl move 1100 500 >/dev/null
+	t ctl wheel 0 1200 >/dev/null
+	sleep 0.8
+	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-choice-segments\"))] | last | [.. | objects | select((.class? // \"\") | test(\"ar-btn ar-choice\"))] | .[$index].rect")
+	x=$(jq -n "$rect | .[0] + .[2] / 2")
+	y=$(jq -n "$rect | .[1] + .[3] / 2")
+	t ctl click "$x" "$y" >/dev/null
+	sleep 1.5
+	t key escape
+	sleep 1
+}
+# Frames of what the next tap does: `travel NAME PIP` taps pip number PIP and
+# takes frames for about 0.7 s (the tool's own `shot` is too slow for this).
+# The Tern CLI needs the instance's environment and control socket.
+travel() {
+	local base=/tmp/tern-sandbox/agent-radar/$NAME rect x y i
+	local tc=(env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin
+		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" ctl --control "$base/control.sock")
+	t ctl tree >/dev/null # keep the window awake
+	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-rail-pip\"))] | .[$(($2 - 1))].rect")
+	x=$(jq -n "$rect | .[0] + .[2] / 2")
+	y=$(jq -n "$rect | .[1] + .[3] / 2")
+	mkdir -p "$OUT/.frames"
+	rm -f "$OUT/.frames/$1"-*.png
+	"${tc[@]}" click "$x" "$y" >/dev/null
+	for i in 0 1 2 3 4 5 6 7 8 9; do
+		"${tc[@]}" shot "$1-$i" >/dev/null 2>&1 || true
+	done
+	sleep 2.2
+}
 # A failed refresh is one error toast (about 4 s long) over the last good
 # roster, no banner and no status: shoot it as soon as it is up.
 toast_shot() { t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
@@ -60,6 +143,44 @@ mkdir -p "$OUT"
 trap 't stop >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT TERM
 t stop >/dev/null 2>&1 || true
+if [ "${1:-}" = rail ]; then
+	t start
+	for palette in signal multicolour mono; do
+		t ctl phone off
+		t size 1280 860
+		t theme dark
+		scenario palette
+		set_palette "$palette"
+		for spec in wide-dark:1280:860:dark:off wide-light:1280:860:light:off narrow-dark:760:900:dark:off phone-dark:390:844:dark:on side-dark:874:402:dark:on; do
+			IFS=: read -r label width height theme phone <<<"$spec"
+			t ctl phone "$phone"
+			t size "$width" "$height"
+			t theme "$theme"
+			sleep 2
+			open_title MAILROOM
+			shot "rail-$palette-${label%-*}-$theme"
+		done
+	done
+	t ctl phone off
+	t size 1280 860
+	t theme dark
+	scenario palette
+	set_palette signal
+	open_pip 3
+	travel rail-travel-step 4
+	open_pip 3
+	travel rail-travel-jump 8
+	# The Palette row of the settings sheet.
+	t key ,
+	sleep 1
+	t ctl move 1100 500 >/dev/null
+	t ctl wheel 0 1200 >/dev/null
+	sleep 0.8
+	shot settings-palette
+	t key escape
+	t log
+	exit
+fi
 if [ "${1:-}" = crews ]; then
 	t start
 	for state in asks both; do
@@ -445,6 +566,12 @@ scenario busy3
 shot busy-3
 scenario busy6
 shot busy-6
+# The rail: the palette scenario (every tone in one roster), MAILROOM's card
+# (three requests of different groups) open, in the default signal palette.
+scenario palette
+sleep 1.5
+open_title MAILROOM
+shot agents-rail
 # Two agents Tern no longer draws (`not drawn`): TOUCH's card open, with its
 # note and restart where the reply field would be, then its restart sheet.
 scenario undrawn

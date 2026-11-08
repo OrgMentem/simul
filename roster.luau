@@ -309,6 +309,7 @@ local function read_settings(raw: any): C.Settings
 		auto_dismiss = base.auto_dismiss,
 		return_key = base.return_key,
 		classify_model = base.classify_model,
+		palette = base.palette,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -337,6 +338,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss),
 		tostring(s.return_key),
 		tostring(s.classify_model),
+		tostring(s.palette),
 		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end
@@ -708,6 +710,22 @@ local function select_pane(roster: Roster, pane: number, align: string?, tab: bo
 				pcall(function()
 					roster.cx:render()
 				end)
+				-- The reveal that came with the step ran while the old open card
+				-- was closing, and Tern's scroll then ended a few cards off in
+				-- the sandbox (2026-11-08; a card near the end of a long lane
+				-- most): place the open card again once the lane has settled.
+				if roster.ui.view == "agents" and roster.ui.open == pane then
+					place_open(roster)
+				end
+			end
+		end)
+	elseif ui.view == "agents" then
+		-- No roll (the first card opened, or a tap that is not a step): the
+		-- reveal can end off all the same (sandbox, 2026-11-08: a pip tap with
+		-- no card open ended 113 px above the lane): place it once more.
+		tern.timer(Carousel.MS + 20, function()
+			if roster.ui.view == "agents" and roster.ui.open == pane then
+				place_open(roster)
 			end
 		end)
 	end

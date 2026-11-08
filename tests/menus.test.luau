@@ -329,6 +329,16 @@ do
 		Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-" .. rows_by_name.return_key .. ".r.sw") == nil
 			and Sheets.parse_switch("layer.scrim.sheet.content.body.inner.row-7.r.logo.editor") == nil
 	)
+	-- The palette: one segmented row (signal, multicolour, mono), signal chosen by default.
+	local palette_row = Fake.by_key(layer, "row-" .. tostring(rows_by_name.palette))
+	local segments = if palette_row ~= nil then Fake.by_class(palette_row, "ar-choice") else {}
+	check("the palette is one row with a segmented control of three choices", #segments == 3 and Fake.act(segments[2]) == "choice=palette:multicolour" and Fake.act(segments[3]) == "choice=palette:mono")
+	check("the default palette (signal) is the chosen segment, and the row has no Reset", Fake.has_class(segments[1], "is-primary") and not Fake.has_class(segments[2], "is-primary") and Fake.by_key(palette_row, "reset") == nil)
+	settings.palette = "mono"
+	local mono_layer = Sheets.render(sctx) :: Fake.Node
+	local mono_row = Fake.by_key(mono_layer, "row-" .. tostring(rows_by_name.palette))
+	check("another palette is the chosen segment and offers Reset", Fake.has_class(Fake.by_class(mono_row, "ar-choice")[3], "is-primary") and Fake.act(Fake.by_key(mono_row, "reset")) == "settings-reset=" .. rows_by_name.palette)
+	settings.palette = nil
 	local quiet_row = rows_by_name.quiet
 	local quiet_node = if quiet_row ~= nil then Fake.by_key(layer, "row-" .. quiet_row) else nil
 	check(

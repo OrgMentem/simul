@@ -22,7 +22,12 @@ for f in $styles; do
 	total=$((total + $(wc -c <"$f")))
 done
 limit=$((256 * 1024))
-if [ "$total" -ge "$limit" ]; then
+# A margin under the limit: the next feature must not find it used up.
+margin=$((248 * 1024))
+if [ "$total" -ge "$margin" ]; then
+	echo "FAIL the styles total $total bytes: less than 8 KiB left under Tern's limit of $limit"
+	fail=1
+elif [ "$total" -ge "$limit" ]; then
 	echo "FAIL the styles total $total bytes, Tern's limit is $limit"
 	fail=1
 else

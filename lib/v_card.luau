@@ -46,6 +46,7 @@ local Keys = require("./keys")
 local Images = require("./images")
 local Menus = require("./menus")
 local Model = require("./model")
+local Palette = require("./palette")
 local Reply = require("./reply")
 local Route = require("./route")
 local TextEdit = require("./textedit")
@@ -113,8 +114,8 @@ local function is_dialog(agent: C.Agent): boolean
 	return agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog")
 end
 
-local function reason_node(agent: C.Agent): any?
-	return U.reason(agent)
+local function reason_node(ctx: C.ViewCtx, agent: C.Agent): any?
+	return U.reason(agent, ctx.settings.palette)
 end
 
 -- The ✎ mark of a draft that holds text.
@@ -242,7 +243,7 @@ local function dismissed_mark(agent: C.Agent): any?
 		return nil
 	end
 	if agent.auto_dismissed then
-		local label = "dismissed by itself: the judge read a report; back in the queue when it changes"
+		local label = "dismissed by itself: the classifier found no request; back in the queue when it changes"
 		return U.el("span", { class = "ar-card-dismissed is-auto", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, {
 			U.text("ar-card-auto", "auto", "auto"),
 			U.icon("check"),
@@ -278,15 +279,6 @@ end
 -- around it already names the project).
 export type HeadParts = { lead: { any }, trail: { any } }
 
-local function reason_tone(kind: string): string
-	if kind == "failed" then
-		return "is-bad"
-	elseif kind == "unsure" or kind == "finished" or kind == "awaits" then
-		return "is-mute"
-	end
-	return "is-warn"
-end
-
 -- The open to-dos, short: `4/6` against the to-do list, else `2 open`.
 local function todos_short(agent: C.Agent): string?
 	local reason = agent.reason
@@ -301,26 +293,34 @@ local function todos_short(agent: C.Agent): string?
 	return string.format("%d open", open)
 end
 
-local function reason_pill(agent: C.Agent, age: string): any?
+local function reason_pill(ctx: C.ViewCtx, agent: C.Agent, age: string): any?
 	local label = Model.reason_label(agent)
 	if label == nil then
 		return nil
 	end
 	local reason = agent.reason
-	local kind = if reason ~= nil then reason.kind else "finished"
+	local mark = Palette.mark(ctx.settings.palette, reason)
 	local tip = label .. " · " .. age
 	if reason ~= nil and reason.source == "rules" then
 		tip ..= " · by rules"
 	end
 	local kids: { any } = {
-		U.text("ar-hd-ri", U.GLYPH[kind] or "•", "i"),
+		U.text("ar-hd-ri", mark.glyph, "i"),
 		U.text("ar-hd-rl", string.match(label, "^(.-) · ") or label, "l"),
 	}
+	-- A classified turn with more requests than its main one: a quiet `+N`.
+	local more = Model.more_requests(agent)
+	if more > 0 then
+		table.insert(kids, U.text("ar-hd-rm", "+" .. more, "m"))
+		tip ..= " · " .. (more + 1) .. " requests"
+	end
 	local todo = todos_short(agent)
 	if todo ~= nil then
 		table.insert(kids, U.text("ar-hd-rx", "· " .. todo, "x"))
 	end
-	return U.el("span", { class = "ar-hd-reason " .. reason_tone(kind), key = "reason", title = tip }, kids)
+	-- `waiting on <title>` may be long: that pill alone gives way (rail.css).
+	local long = if reason ~= nil and reason.kind == "awaits" then " is-long" else ""
+	return U.el("span", { class = "ar-hd-reason is-t-" .. mark.tone .. long, key = "reason", title = tip }, kids)
 end
 
 function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
@@ -339,7 +339,7 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	end
 	local age = Model.age(math.max(0, ctx.now - agent.since))
 	local said = if agent.lane == "needs" then age else in_state(ctx, agent)
-	local pill = if agent.lane == "needs" then reason_pill(agent, said) else nil
+	local pill = if agent.lane == "needs" then reason_pill(ctx, agent, said) else nil
 	if pill ~= nil then
 		table.insert(trail, pill)
 	end
@@ -1167,7 +1167,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(main_kids, joined(
 			"ar-card-meta",
 			"meta",
-			reason_node(agent),
+			reason_node(ctx, agent),
 			project_node(agent),
 			U.text("ar-card-time", Model.age(math.max(0, ctx.now - agent.since)), "time"),
 			if reason ~= nil and reason.source == "rules" then U.chip("by rules", nil, "rules") else nil
@@ -1205,6 +1205,21 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		local said = if agent.text ~= "" then agent.text else nil
 		if need ~= nil then
 			table.insert(main_kids, U.text("ar-card-need", need, "need"))
+		end
+		-- A classified turn's other requests, under the main one: the open
+		-- card lists each with its group word.
+		if open then
+			local others = Model.other_requests(agent)
+			if #others > 0 then
+				local rows: { any } = {}
+				for i, other in others do
+					table.insert(rows, U.div("ar-req", {
+						U.text("ar-req-g", (C.GROUP_LABEL :: { [string]: string })[other.group], "g"),
+						U.text("ar-req-q", other.quote, "q"),
+					}, "r" .. i))
+				end
+				table.insert(main_kids, U.div("ar-card-reqs", rows, "reqs"))
+			end
 		end
 		-- A turn that ended with no text (one you stopped) still says where the
 		-- agent was: its current to-do.
@@ -1336,7 +1351,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), with_git(corner, agent, open), parts),
 	}
 	if parts == nil then
-		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
 	end
 	-- The open card's stream ends with the call it runs now, so the header
 	-- keeps no step line above it (user, 2026-11-07: "the current command

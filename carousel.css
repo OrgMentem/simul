@@ -7,7 +7,10 @@
    of its lane is its header alone, shrunk and faded by its distance from the
    open card (cs-n1..n3, cs-above / cs-below) and nudged toward it, so the
    lane reads as a wheel around the open card. A step to another card of the
-   lane rolls the wheel (cs-from-*, cs-roll-a|b, 180 ms). The layout holds
+   lane rolls the wheel (cs-from-*, cs-roll-a|b, 220 ms): each card that moved
+   travels from where it was, as many places as it moved (cs-j<n>, below).
+   The neighbours are slim, 36 px (0.71.0, the rail: user, 2026-11-07: "i
+   like rail"), so the open card gains 46 px. The layout holds
    wider than 1100 px and at 640 px or narrower (one lane; the phone); the two
    stacks between keep each card's own height and contents and only zoom. In
    the projects view the lines of the project card with the open card shrink,
@@ -163,255 +166,260 @@
 }
 
 /* The roll: a line whose level or side changed plays from where it was
-   (a above, b below, o the open card) to its own place. */
+   (a above, b below, o the open card) to its own place. A card of a lane
+   (not a project card's line) also starts `--j` places of `--h` px away
+   (`translate`; the cs-j<n> classes hold `--jj`, which the layout widths
+   copy to `--j`; the two stacks between keep none, as they keep no slim
+   headers), under the z order below, so the open card is over the cards
+   that pass behind it. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-o0.cs-roll-a {
-	animation: ar-cs-card-a-o0 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-o0 {
-	from { opacity: 1; transform: none; }
+	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a1.cs-roll-a {
-	animation: ar-cs-card-a-a1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-a1 {
-	from { opacity: 0.72; transform: translateY(4px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a2.cs-roll-a {
-	animation: ar-cs-card-a-a2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-a2 {
-	from { opacity: 0.5; transform: translateY(10px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a3.cs-roll-a {
-	animation: ar-cs-card-a-a3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-a3 {
-	from { opacity: 0.35; transform: translateY(18px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b1.cs-roll-a {
-	animation: ar-cs-card-a-b1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-b1 {
-	from { opacity: 0.72; transform: translateY(-4px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b2.cs-roll-a {
-	animation: ar-cs-card-a-b2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-b2 {
-	from { opacity: 0.5; transform: translateY(-10px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b3.cs-roll-a {
-	animation: ar-cs-card-a-b3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-b3 {
-	from { opacity: 0.35; transform: translateY(-18px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-o0.cs-roll-b {
-	animation: ar-cs-card-b-o0 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-o0 {
-	from { opacity: 1; transform: none; }
+	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a1.cs-roll-b {
-	animation: ar-cs-card-b-a1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-a1 {
-	from { opacity: 0.72; transform: translateY(4px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a2.cs-roll-b {
-	animation: ar-cs-card-b-a2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-a2 {
-	from { opacity: 0.5; transform: translateY(10px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a3.cs-roll-b {
-	animation: ar-cs-card-b-a3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-a3 {
-	from { opacity: 0.35; transform: translateY(18px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b1.cs-roll-b {
-	animation: ar-cs-card-b-b1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-b1 {
-	from { opacity: 0.72; transform: translateY(-4px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b2.cs-roll-b {
-	animation: ar-cs-card-b-b2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-b2 {
-	from { opacity: 0.5; transform: translateY(-10px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b3.cs-roll-b {
-	animation: ar-cs-card-b-b3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-card-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-b3 {
-	from { opacity: 0.35; transform: translateY(-18px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-o0.cs-roll-a {
-	animation: ar-cs-idle-a-o0 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-o0 {
-	from { opacity: 1; transform: none; }
+	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a1.cs-roll-a {
-	animation: ar-cs-idle-a-a1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a1 {
-	from { opacity: 0.72; transform: translateY(2px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a2.cs-roll-a {
-	animation: ar-cs-idle-a-a2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a2 {
-	from { opacity: 0.5; transform: translateY(5px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a3.cs-roll-a {
-	animation: ar-cs-idle-a-a3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a3 {
-	from { opacity: 0.35; transform: translateY(9px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b1.cs-roll-a {
-	animation: ar-cs-idle-a-b1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b1 {
-	from { opacity: 0.72; transform: translateY(-2px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b2.cs-roll-a {
-	animation: ar-cs-idle-a-b2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b2 {
-	from { opacity: 0.5; transform: translateY(-5px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b3.cs-roll-a {
-	animation: ar-cs-idle-a-b3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b3 {
-	from { opacity: 0.35; transform: translateY(-9px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-o0.cs-roll-b {
-	animation: ar-cs-idle-b-o0 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-o0 {
-	from { opacity: 1; transform: none; }
+	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a1.cs-roll-b {
-	animation: ar-cs-idle-b-a1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a1 {
-	from { opacity: 0.72; transform: translateY(2px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a2.cs-roll-b {
-	animation: ar-cs-idle-b-a2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a2 {
-	from { opacity: 0.5; transform: translateY(5px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-a3.cs-roll-b {
-	animation: ar-cs-idle-b-a3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a3 {
-	from { opacity: 0.35; transform: translateY(9px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b1.cs-roll-b {
-	animation: ar-cs-idle-b-b1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b1 {
-	from { opacity: 0.72; transform: translateY(-2px) scale(0.955); }
+	from { opacity: 0.72; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b2.cs-roll-b {
-	animation: ar-cs-idle-b-b2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b2 {
-	from { opacity: 0.5; transform: translateY(-5px) scale(0.91); }
+	from { opacity: 0.5; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-from-b3.cs-roll-b {
-	animation: ar-cs-idle-b-b3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-idle-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b3 {
-	from { opacity: 0.35; transform: translateY(-9px) scale(0.87); }
+	from { opacity: 0.35; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-o0.cs-roll-a {
-	animation: ar-cs-line-a-o0 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-o0 {
 	from { opacity: 1; transform: none; }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a1.cs-roll-a {
-	animation: ar-cs-line-a-a1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-a1 {
 	from { opacity: 0.72; transform: translateY(1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a2.cs-roll-a {
-	animation: ar-cs-line-a-a2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-a2 {
 	from { opacity: 0.5; transform: translateY(3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a3.cs-roll-a {
-	animation: ar-cs-line-a-a3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-a3 {
 	from { opacity: 0.35; transform: translateY(6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b1.cs-roll-a {
-	animation: ar-cs-line-a-b1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-b1 {
 	from { opacity: 0.72; transform: translateY(-1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b2.cs-roll-a {
-	animation: ar-cs-line-a-b2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-b2 {
 	from { opacity: 0.5; transform: translateY(-3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b3.cs-roll-a {
-	animation: ar-cs-line-a-b3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-b3 {
 	from { opacity: 0.35; transform: translateY(-6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-o0.cs-roll-b {
-	animation: ar-cs-line-b-o0 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-o0 {
 	from { opacity: 1; transform: none; }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a1.cs-roll-b {
-	animation: ar-cs-line-b-a1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-a1 {
 	from { opacity: 0.72; transform: translateY(1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a2.cs-roll-b {
-	animation: ar-cs-line-b-a2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-a2 {
 	from { opacity: 0.5; transform: translateY(3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a3.cs-roll-b {
-	animation: ar-cs-line-b-a3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-a3 {
 	from { opacity: 0.35; transform: translateY(6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b1.cs-roll-b {
-	animation: ar-cs-line-b-b1 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-b1 {
 	from { opacity: 0.72; transform: translateY(-1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b2.cs-roll-b {
-	animation: ar-cs-line-b-b2 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-b2 {
 	from { opacity: 0.5; transform: translateY(-3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b3.cs-roll-b {
-	animation: ar-cs-line-b-b3 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-cs-line-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-b3 {
 	from { opacity: 0.35; transform: translateY(-6px) scale(0.87); }
@@ -462,13 +470,109 @@
 		animation: none;
 	}
 }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card {
+	--h: 44px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card {
+	--h: 34px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs {
+	--j: var(--jj, 0);
+	position: relative;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0 {
+	z-index: 4;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n1 {
+	z-index: 3;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n2 {
+	z-index: 2;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n3 {
+	z-index: 1;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j0 {
+	--jj: -8;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j1 {
+	--jj: -7;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j2 {
+	--jj: -6;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j3 {
+	--jj: -5;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j4 {
+	--jj: -4;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j5 {
+	--jj: -3;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j6 {
+	--jj: -2;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j7 {
+	--jj: -1;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j8 {
+	--jj: 0;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j9 {
+	--jj: 1;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j10 {
+	--jj: 2;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j11 {
+	--jj: 3;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j12 {
+	--jj: 4;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j13 {
+	--jj: 5;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j14 {
+	--jj: 6;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j15 {
+	--jj: 7;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-j16 {
+	--jj: 8;
+}
+/* The lane's `2 of 6` (the phone tab's `2/6`) ticks in from the side the open
+   card came from (lib/carousel.luau Carousel.tick). */
+@keyframes ar-tk-n {
+	from { opacity: 0; transform: translateY(80%); }
+}
+@keyframes ar-tk-p {
+	from { opacity: 0; transform: translateY(-80%); }
+}
+.cs-tk-n-a, .cs-tk-n-b {
+	display: inline-block;
+	animation: ar-tk-n 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cs-tk-p-a, .cs-tk-p-b {
+	display: inline-block;
+	animation: ar-tk-p 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+	.cs-tk-n-a, .cs-tk-n-b, .cs-tk-p-a, .cs-tk-p-b {
+		animation: none;
+	}
+}
 
 /* The layout. */
 /* The lane keeps a header and its gap above the card a reveal brings to
-   the top (67 px; 38 px in the idle lane, a row and its gap): the header
-   of the card before the open one. */
+   the top (43 px, a px under the header and its gap, 44: with exactly 44 the
+   reveal and the lane's snap ended up to eight cards off, sandbox 2026-11-08; 38
+   px in the idle lane, a row and its gap): the header of the card before the
+   open one. */
 .ar-lane-body {
-	scroll-padding-top: 67px;
+	scroll-padding-top: 43px;
 }
 .ar-lane.is-idle .ar-lane-body {
 	scroll-padding-top: 38px;
@@ -481,13 +585,13 @@
    to the bottom card, so it fills to the bottom"); a lone card takes the
    whole lane. A parked or exited row has no open form. */
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
-	height: calc(100% - 134px);
+	height: calc(100% - 88px);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 	height: calc(100% - 76px);
 }
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
-	height: calc(100% - 67px);
+	height: calc(100% - 44px);
 }
 /* Only the working lane spaces its cards with a margin (lanes.css). */
 .ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
@@ -497,7 +601,7 @@
 	height: calc(100% - 38px);
 }
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
-	height: calc(100% - 67px);
+	height: calc(100% - 44px);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 	height: calc(100% - 38px);
@@ -535,8 +639,8 @@
 	max-height: none;
 }
 /* The other cards of the open card's lane, and under the `quiet` setting
-   every card of the other lanes: the header alone, 59 px (a header and its
-   gap make the 67 px above), on the header's band. The header takes the
+   every card of the other lanes: the header alone, 36 px (a header and its
+   gap make the 44 px above), on the header's band. The header takes the
    band and centres its row; the rest of the
    card comes after it, past the card's edge, where the card (overflow
    hidden) clips it: no `display` changes, so the two stacks can undo it.
@@ -547,7 +651,7 @@
 .ar-card.is-working.cs-above,
 .ar-card.is-working.cs-below,
 .ar-card.is-working.cs-quiet {
-	height: 59px;
+	height: 36px;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main:not(.is-row),
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main:not(.is-row),
@@ -561,11 +665,19 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-head,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
 	flex: none;
-	height: 57px;
+	height: 34px;
+	box-sizing: border-box;
 	margin-top: 0;
 	padding-top: 0;
-	padding-bottom: 0;
+	padding-bottom: 12px;
 	background: none;
+}
+/* The header's row is 22 px at the top of the 34 (12 px under it), the reason pill 16 (20 on a full card), so the
+   cache time under the row, above the bar, never touches the pill. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
+	height: 16px;
 }
 /* A needs-you card's cache bar stays on: its bottom edge, with its time
    (user, 2026-11-06: "can you also show the line in the bottom edge of
@@ -602,7 +714,7 @@
 
 /* The two stacks: each lane is too short for the layout (at 760 x 900 the
    open card's text was cut), so every card keeps its own height and
-   contents and only the zoom and the roll play. */
+   contents and only the zoom and the roll play (no travel). */
 @media (max-width: 1100px) {
 	.ar-lane-body {
 		scroll-padding-top: 0;
@@ -682,6 +794,11 @@
 		padding-bottom: 8px;
 		background: var(--ar-head);
 	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
+		height: 20px;
+	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet {
@@ -710,15 +827,20 @@
 		overflow: visible;
 		text-overflow: clip;
 	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs {
+		--j: 0;
+	}
 }
 
 /* One lane at a time, and the phone: the layout again. */
 @media (max-width: 640px) {
 	/* The lane keeps a header and its gap above the card a reveal brings to
-	   the top (67 px; 38 px in the idle lane, a row and its gap): the header
-	   of the card before the open one. */
+	   the top (43 px, a px under the header and its gap, 44: with exactly 44 the
+	   reveal and the lane's snap ended up to eight cards off, sandbox 2026-11-08; 38
+	   px in the idle lane, a row and its gap): the header of the card before the
+	   open one. */
 	.ar-lane-body {
-		scroll-padding-top: 67px;
+		scroll-padding-top: 43px;
 	}
 	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 38px;
@@ -731,13 +853,13 @@
 	   to the bottom card, so it fills to the bottom"); a lone card takes the
 	   whole lane. A parked or exited row has no open form. */
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
-		height: calc(100% - 134px);
+		height: calc(100% - 88px);
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
 		height: calc(100% - 76px);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
-		height: calc(100% - 67px);
+		height: calc(100% - 44px);
 	}
 	/* Only the working lane spaces its cards with a margin (lanes.css). */
 	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
@@ -747,7 +869,7 @@
 		height: calc(100% - 38px);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
-		height: calc(100% - 67px);
+		height: calc(100% - 44px);
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 		height: calc(100% - 38px);
@@ -785,8 +907,8 @@
 		max-height: none;
 	}
 	/* The other cards of the open card's lane, and under the `quiet` setting
-	   every card of the other lanes: the header alone, 59 px (a header and its
-	   gap make the 67 px above), on the header's band. The header takes the
+	   every card of the other lanes: the header alone, 36 px (a header and its
+	   gap make the 44 px above), on the header's band. The header takes the
 	   band and centres its row; the rest of the
 	   card comes after it, past the card's edge, where the card (overflow
 	   hidden) clips it: no `display` changes, so the two stacks can undo it.
@@ -797,7 +919,7 @@
 	.ar-card.is-working.cs-above,
 	.ar-card.is-working.cs-below,
 	.ar-card.is-working.cs-quiet {
-		height: 59px;
+		height: 36px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main:not(.is-row),
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main:not(.is-row),
@@ -811,11 +933,19 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-head,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
 		flex: none;
-		height: 57px;
+		height: 34px;
+		box-sizing: border-box;
 		margin-top: 0;
 		padding-top: 0;
-		padding-bottom: 0;
+		padding-bottom: 12px;
 		background: none;
+	}
+	/* The header's row is 22 px at the top of the 34 (12 px under it), the reason pill 16 (20 on a full card), so the
+	   cache time under the row, above the bar, never touches the pill. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
+		height: 16px;
 	}
 	/* A needs-you card's cache bar stays on: its bottom edge, with its time
 	   (user, 2026-11-06: "can you also show the line in the bottom edge of
@@ -848,6 +978,9 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs {
+		--j: var(--jj, 0);
 	}
 }
 

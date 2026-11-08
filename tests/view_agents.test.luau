@@ -629,7 +629,7 @@ local function pill_of(card: Fake.Node): Fake.Node?
 end
 do
 	local kinds = { "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "finished", "awaits", "not_taken", "unanswered" }
-	local TONE = { failed = "is-bad", unsure = "is-mute", finished = "is-mute", awaits = "is-mute" }
+	local TONE = { dialog = "is-t-you", waiting = "is-t-you", asks = "is-t-you", offers = "is-t-you", failed = "is-t-stuck", blocked = "is-t-stuck", undrawn = "is-t-stuck" }
 	local all_ok, detail = true, ""
 	for _, kind in kinds do
 		local ctx = ctx_of()
@@ -642,7 +642,7 @@ do
 		local full = Model.reason_label(agent) or ""
 		if pill == nil or glyph == nil or label == nil or glyph.p.text ~= U.GLYPH[kind] or label.p.text ~= (string.match(full, "^(.-) · ") or full) then
 			all_ok, detail = false, detail .. " " .. kind
-		elseif not Fake.has_class(pill, TONE[kind] or "is-warn") then
+		elseif not Fake.has_class(pill, TONE[kind] or "is-t-mute") then
 			all_ok, detail = false, detail .. " tone " .. kind
 		elseif string.sub(pill.p.title, 1, #full) ~= full then
 			all_ok, detail = false, detail .. " title " .. kind
@@ -670,6 +670,77 @@ do
 	agent.reason = { kind = "asks", source = "classifier", open_todos = 4 }
 	local four = pill_of(card_of(app_of(counted), agent)) :: Fake.Node
 	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
+end
+
+-- A classified turn (0.71.0): the pill says the main request's group with a
+-- quiet `+N` for the others, the need sentence is the main request's quote, and
+-- the open card lists the other requests under it (group word + quote).
+do
+	local function classified(pane, requests, need, palette)
+		local ctx = ctx_of({ open = pane })
+		if palette ~= nil then
+			ctx.settings = table.clone(ctx.settings)
+			ctx.settings.palette = palette
+		end
+		local agent = by_pane(ctx.list, pane)
+		agent.reason = { kind = "asks", source = "classifier", need = need, requests = requests }
+		return ctx, agent
+	end
+	local three = {
+		{ quote = "Restart the daemon.", kind = "use" },
+		{ quote = "Tell me the account.", kind = "inform" },
+		{ quote = "Replace the old rules or keep both?", kind = "decide" },
+	}
+	local ctx, agent = classified(101, three, "Replace the old rules or keep both?")
+	local card = card_of(app_of(ctx), agent)
+	local pill = pill_of(card) :: Fake.Node
+	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "decide" and Fake.by_key(pill, "i").p.text == "⑂", text_of(pill))
+	check("with two more requests the pill has a quiet +2", Fake.by_key(pill, "m") ~= nil and Fake.by_key(pill, "m").p.text == "+2" and Fake.has_class(Fake.by_key(pill, "m"), "ar-hd-rm"))
+	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
+	check("the signal palette: a decide request is your answer", Fake.has_class(pill, "is-t-you"))
+	check("the need sentence is the main request's quote", Fake.by_key(card, "need").p.text == "Replace the old rules or keep both?")
+	local reqs = Fake.by_key(card, "reqs")
+	local rows = if reqs ~= nil then reqs.c else {}
+	check("the open card lists the other requests in the agent's order, group word then quote", #rows == 2 and Fake.by_key(rows[1], "g").p.text == "do" and Fake.by_key(rows[1], "q").p.text == "Restart the daemon." and Fake.by_key(rows[2], "g").p.text == "tell" and Fake.by_key(rows[2], "q").p.text == "Tell me the account.")
+	local closed_ctx = ctx_of({ open = 102 })
+	local closed_agent = by_pane(closed_ctx.list, 101)
+	closed_agent.reason = { kind = "asks", source = "classifier", need = "Replace the old rules or keep both?", requests = three }
+	check("a closed card does not list them", Fake.by_key(card_of(app_of(closed_ctx), closed_agent), "reqs") == nil)
+	local multi, magent = classified(101, three, "Replace the old rules or keep both?", "multicolour")
+	check("multicolour: decide is the ask hue", Fake.has_class(pill_of(card_of(app_of(multi), magent)) :: Fake.Node, "is-t-ask"))
+	local mono, nagent = classified(101, three, "Replace the old rules or keep both?", "mono")
+	local mono_pill = pill_of(card_of(app_of(mono), nagent)) :: Fake.Node
+	check("mono: only stuck has a colour", Fake.has_class(mono_pill, "is-t-mute"))
+	-- Only `waiting on <title>` may shrink; a muted short label keeps its width.
+	local waiter = ctx_of()
+	local wagent = by_pane(waiter.list, 101)
+	wagent.reason = { kind = "awaits", source = "classifier" }
+	check("only an awaits pill gives way (is-long), not a mono decide pill",
+		not Fake.has_class(mono_pill, "is-long") and Fake.has_class(pill_of(card_of(app_of(waiter), wagent)) :: Fake.Node, "is-long"))
+	-- One request: no +N and no list.
+	local one_ctx, one = classified(101, { { quote = "Run make deploy.", kind = "run" } }, "Run make deploy.")
+	local one_card = card_of(app_of(one_ctx), one)
+	local one_pill = pill_of(one_card) :: Fake.Node
+	check("one request: the group is do, muted in signal, with no +N and no list", Fake.by_key(one_pill, "l").p.text == "do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute") and Fake.by_key(one_card, "reqs") == nil)
+	-- Empty quotes are skipped; the list holds at most LIMIT.requests.
+	local blanks = {
+		{ quote = "Pick one.", kind = "decide" }, { quote = "", kind = "inform" }, { quote = "Run it.", kind = "run" },
+	}
+	local blank_ctx, blank = classified(101, blanks, "Pick one.")
+	local blank_rows = Fake.by_key(card_of(app_of(blank_ctx), blank), "reqs").c
+	check("an empty quote is skipped", #blank_rows == 1 and Fake.by_key(blank_rows[1], "q").p.text == "Run it.")
+	local many = {}
+	for i = 1, 12 do
+		table.insert(many, { quote = "Step " .. i .. ".", kind = "run" })
+	end
+	table.insert(many, 1, { quote = "Choose.", kind = "decide" })
+	local many_ctx, many_agent = classified(101, many, "Choose.")
+	check("at most LIMIT.requests are listed", #Fake.by_key(card_of(app_of(many_ctx), many_agent), "reqs").c == C.LIMIT.requests)
+	-- A reason from the phrase rules keeps today's label and no list.
+	local rules_ctx = ctx_of({ open = 101 })
+	local rules_card = card_of(app_of(rules_ctx), by_pane(rules_ctx.list, 101))
+	local rules_pill = pill_of(rules_card) :: Fake.Node
+	check("a reason from the rules keeps its label, glyph and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.by_key(rules_pill, "i").p.text == "?" and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
 end
 
 -- The header parts in the agents view (0.53.0; the user: "A - mark. but no
@@ -1000,7 +1071,7 @@ do
 	check(
 		"an automatic dismissal reads auto before the check and says why",
 		auto_mark ~= nil and Fake.has_class(auto_mark, "is-auto") and Fake.text(auto_mark) == "auto"
-			and string.find(auto_mark.p.title or "", "the judge read a report", 1, true) ~= nil
+			and string.find(auto_mark.p.title or "", "the classifier found no request", 1, true) ~= nil
 	)
 	check("a dismissal by hand has no auto word", Fake.text(check_mark) == "" and not Fake.has_class(check_mark, "is-auto"))
 	check("an idle row is one line of mark, title and age", #Fake.by_class(row, "ar-card-text") == 0)

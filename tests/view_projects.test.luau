@@ -333,7 +333,7 @@ do
 	-- (it is idle); unanswered work keeps the warning colour.
 	local waiter = row_at(sample_root, i_of("browser-kit"), 107)
 	local waiter_chips = if waiter then Fake.by_class(waiter, "ar-reason") else {}
-	check("row: an awaiting crew member has a muted reason chip", #waiter_chips == 1 and Fake.has_class(waiter_chips[1], "is-unsure"))
+	check("row: an awaiting crew member has a muted reason chip", #waiter_chips == 1 and Fake.has_class(waiter_chips[1], "is-t-mute"))
 	local stopped_list = list_of({
 		agent(1, "needs", "alpha", {
 			queue = 1,
@@ -345,12 +345,26 @@ do
 	local stopped = row_at(stopped_root, 1, 1)
 	local stopped_chips = if stopped then Fake.by_class(stopped, "ar-reason") else {}
 	check(
-		"row: unanswered work has an attention chip",
-		#stopped_chips == 1 and not Fake.has_class(stopped_chips[1], "is-unsure") and state_of(stopped :: Fake.Node) == "unanswered"
+		"row: unanswered work has a chip with its own glyph (a handoff state is muted in the signal palette)",
+		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-t-mute") and state_of(stopped :: Fake.Node) == "unanswered"
 	)
 	local asking = row_at(sample_root, i_of("ledger-app"), 101)
 	local asking_chips = if asking then Fake.by_class(asking, "ar-reason") else {}
-	check("row: an ask has an attention chip", #asking_chips == 1 and not Fake.has_class(asking_chips[1], "is-unsure"))
+	check("row: an ask has an attention chip", #asking_chips == 1 and Fake.has_class(asking_chips[1], "is-t-you"))
+
+	-- The palette setting colours the glyph (lib/palette.luau): the same ask in the three palettes.
+	for palette, want in { signal = "is-t-you", multicolour = "is-t-ask", mono = "is-t-mute" } do
+		local pctx = ctx_of(sample.list)
+		pctx.settings = table.clone(SETTINGS)
+		pctx.settings.palette = palette
+		local prow = row_at(tree(pctx), i_of("ledger-app"), 101)
+		local pchips = if prow then Fake.by_class(prow, "ar-reason") else {}
+		check("row: the ask's glyph is " .. want .. " in the " .. palette .. " palette", #pchips == 1 and Fake.has_class(pchips[1], want))
+		-- 103 failed: stuck in every palette.
+		local frow = row_at(tree(pctx), i_of("ledger-app"), 103)
+		local fchips = if frow then Fake.by_class(frow, "ar-reason") else {}
+		check("row: a failed agent's glyph is stuck in the " .. palette .. " palette", #fchips == 1 and Fake.has_class(fchips[1], "is-t-stuck"))
+	end
 
 	local row = row_at(sample_root, i_of("ledger-app"), 101)
 	check("row: act opens the card", row ~= nil and Fake.act(row) == "card=101")

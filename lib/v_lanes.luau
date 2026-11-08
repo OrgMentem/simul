@@ -22,6 +22,7 @@ local U = require("./ui")
 local Card = require("./v_card")
 local Top = require("./v_top")
 local Crew = require("./v_crew")
+local Rail = require("./rail")
 
 local Lanes = {}
 
@@ -46,7 +47,7 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
-		table.insert(text, U.text("ar-lhead-pos", tostring(at) .. " of " .. tostring(#Model.lane(list, lane)), "pos"))
+		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(at) .. " of " .. tostring(#Model.lane(list, lane)), "pos"))
 	end
 	if fact ~= nil then
 		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
@@ -226,7 +227,14 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	if gone then
 		class ..= " is-gone"
 	end
-	return U.div(class, { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }, lane), gone, count == 0 and not held
+	local kids = { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }
+	-- The rail of the lane that holds the open card (lib/rail.luau).
+	local rail = Rail.node(ctx, list, lane)
+	if rail ~= nil then
+		table.insert(kids, rail)
+		class ..= " has-rail"
+	end
+	return U.div(class, kids, lane), gone, count == 0 and not held
 end
 
 -- A stack of two lanes (key `a` or `b`) and how many of its lanes show.

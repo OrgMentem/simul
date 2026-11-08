@@ -8,6 +8,7 @@
 local C = require("./contracts")
 local Keys = require("./keys")
 local Model = require("./model")
+local Palette = require("./palette")
 
 local U = {}
 
@@ -202,39 +203,21 @@ function U.lamp(state: string): any
 end
 
 -- The reason glyphs of plan 3.1, and ◌ for an agent Tern no longer draws (an
--- empty place where its block was).
-U.GLYPH = {
-	undrawn = "◌",
-	dialog = "◇",
-	waiting = "⏸",
-	failed = "✕",
-	blocked = "◷",
-	asks = "?",
-	offers = "→",
-	done = "✓",
-	unsure = "?",
-	finished = "•",
-	awaits = "◷",
-	not_taken = "!",
-	unanswered = "?",
-} :: { [string]: string }
+-- empty place where its block was); lib/palette.luau also has the request
+-- groups'.
+U.GLYPH = Palette.GLYPH
 
--- Why an agent is where it is: a glyph and Model.reason_label. nil when the
--- agent has no reason.
-function U.reason(agent: C.Agent): any?
+-- Why an agent is where it is: a glyph and Model.reason_label, in the tone
+-- and glyph of the palette (lib/palette.luau). nil when the agent has no
+-- reason.
+function U.reason(agent: C.Agent, palette: string?): any?
 	local label = Model.reason_label(agent)
 	if label == nil then
 		return nil
 	end
-	local kind = if agent.reason then agent.reason.kind else "finished"
-	local class = "ar-reason"
-	if kind == "failed" then
-		class ..= " is-failed"
-	elseif kind == "unsure" or kind == "finished" or kind == "awaits" then
-		class ..= " is-unsure"
-	end
-	return U.el("span", { class = class }, {
-		U.text("ar-reason-i", U.GLYPH[kind] or "•"),
+	local mark = Palette.mark(palette, agent.reason)
+	return U.el("span", { class = "ar-reason is-t-" .. mark.tone }, {
+		U.text("ar-reason-i", mark.glyph),
 		U.text("ar-reason-l", label),
 	})
 end

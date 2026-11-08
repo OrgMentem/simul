@@ -159,8 +159,7 @@
 .ar-hd-tile.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
 .ar-hd-tile.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
 .ar-hd-tile.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
-/* The reason pill: a tinted chip in the reason's tone (needs you: warning;
-   failed: error; unsure, finished and the loop kinds: muted). */
+/* The reason pill: a chip tinted in its palette tone (rail.css). */
 .ar-hd-reason {
 	display: inline-flex;
 	align-items: center;
@@ -175,23 +174,6 @@
 	white-space: nowrap;
 	background: color-mix(in srgb, var(--ar-warn) 16%, transparent);
 	color: var(--ar-warn-t);
-}
-.ar-hd-reason.is-bad {
-	background: color-mix(in srgb, var(--ar-bad) 16%, transparent);
-	color: var(--ar-bad-t);
-}
-/* A loop waiter's `waiting on <title>` may be long: it gives way and ellipsizes. */
-.ar-hd-reason.is-mute {
-	flex: 0 1 auto;
-	min-width: 0;
-	max-width: 60%;
-	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
-	color: var(--ar-fg2);
-}
-.ar-hd-reason.is-mute .ar-hd-rl {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .ar-hd-ri {
 	flex: none;

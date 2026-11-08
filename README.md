@@ -834,7 +834,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | --- | --- |
   | a card comes into the needs-you lane (from one list to the next) | it slides in, with an accent border and tint for 1.8 s |
   | the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
-  | the open card steps to another card of its lane, or to another line of its project card (0.52.0, the carousel) | the stack rolls in 180 ms: each card whose distance from the open card changed grows, shrinks and moves from where it was |
+  | the open card steps to another card of its lane (0.73.0, the rail) | the lane travels in 220 ms (`cubic-bezier(0.2, 0.8, 0.2, 1)`): each card that moved starts where it was, as many places away as it moved (a jump of several cards too), and the lane's `2 of 6` ticks in over 240 ms; no travel or tick under reduced motion |
+  | the open card steps to another line of its project card (0.52.0) | the lines roll in 220 ms: each line whose distance changed grows, shrinks and moves from where it was |
   | a lane's count goes up | the number pops in the accent colour |
   | a card is dismissed (mark as done, `d`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
   | omp takes a steer or follow-up | its pinned row drops in over the field |
@@ -908,6 +909,57 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   Fixture stills: [the carousel](docs/carousel-wide.png),
   [quiet](docs/carousel-quiet.png), and [the projects view](docs/projects-carousel.png).
+
+  **The rail and the palette** (0.73.0; user, of the carousel prototype's
+  design C: "i like rail"). The neighbours of the open card are slim, 36 px
+  headers (59 px before), so the open card gains 46 px. The lane with the
+  open card has a **rail** in its gutter: one pip per card, in lane order,
+  coloured by the card's palette tone, the open one long in an accent capsule.
+  A tap on a pip opens that card. The pips line up with the lane: the pip of
+  the header above the open card sits beside it, the open pip beside the open
+  card, the pip of the header below beside that header; cards out of sight
+  share the slot of the nearest header (a lane of many cards makes the
+  open pip shorter). The lane's own scrollbar hides while the rail shows
+  (a wheel still scrolls). On the phone the gutter is 22 px; the two stacks
+  (641 to 1100 px) have equal pips, centred. A card you have not seen since it
+  began to wait (needs-you lane) is drawn at full strength, the others dimmed.
+  A crew is one card (its root's pip, in the tone of the member its header
+  shows); its members have no pips, and the pointer rows at a lane's foot have
+  none (they point to a card of another lane, which has its pip there).
+  After a step the open card is placed again once the roll ends (Tern's first
+  reveal ended up to eight cards off in the sandbox).
+
+  The **Palette** setting picks the colours of the rail, the card's reason
+  pill and the projects view's glyph, one function (`lib/palette.luau`):
+
+  | Reason | signal (default) | multicolour | mono |
+  | --- | --- | --- | --- |
+  | failed `✕`, not drawn `◌`, blocked `◷` | stuck (failure tone) | stuck | stuck |
+  | dialog `◇`, waiting `⏸` | your answer (needs-you tone) | now (needs-you tone) | muted |
+  | asks `?`, offers `→` (phrase rules) | your answer | ask (violet, `--ansi5`) | muted |
+  | classified: decide `⑂`, tell `✎`, sign in `⚿` | your answer | ask | muted |
+  | classified: do `▷` | muted | do (blue, `--ansi4`) | muted |
+  | classified: wait `◔` | muted | muted | muted |
+  | done `✓` | muted | done (green) | muted |
+  | awaits `◷`, unsure `?`, finished `•`, not taken `!`, unanswered `?` | muted | muted | muted |
+
+  Signal draws each card's glyph on the rail; multicolour and mono draw bars.
+  Mono tells seen from unseen by brightness alone. A classified turn's pill
+  says its main request's group (`decide`, `tell`, `sign in`, `do`, `wait`)
+  with a quiet `+N` when it has N more requests; the need sentence is the
+  main request's copied quote and the open card lists the other requests under
+  it (group word and quote). Reasons from the phrase rules keep their labels.
+  Fixture scenario `palette` has every tone in one roster; its MAILROOM card
+  has three requests of different groups. Fixture stills: the rail in
+  [signal](docs/rail-signal-wide-dark.png) ([light](docs/rail-signal-wide-light.png),
+  [phone](docs/rail-signal-phone-dark.png), [side](docs/rail-signal-side-dark.png),
+  [narrow](docs/rail-signal-narrow-dark.png)),
+  [multicolour](docs/rail-multicolour-wide-dark.png)
+  ([light](docs/rail-multicolour-wide-light.png)) and
+  [mono](docs/rail-mono-wide-dark.png) ([light](docs/rail-mono-wide-light.png)),
+  [the Palette row](docs/settings-palette.png) and the default roster with the
+  rail ([agents-rail](docs/agents-rail.png)); `tools/shots.sh rail` takes the
+  palette set (`docs/rail-<palette>-<size>-<theme>.png`) and travel frames.
 
   The roster never sends a reply to an agent in `waiting_input`: its dialog
   card answers the dialog instead (see **Answering a dialog**), and a dialog
@@ -1016,6 +1068,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
     | classifier model: GLM 5.3, GLM 5.3 Flash, `@smol` or off (see **Why an agent needs you**) | GLM 5.3 (`mistral/zai-glm-5-3`) |
     | Return key | Auto |
+    | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
@@ -1724,6 +1777,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.0
+
+- **The rail** (user, 2026-11-07, of the carousel prototype: "i like rail").
+  The open card's neighbours are slim 36 px headers (the open card gains
+  46 px); the lane has a rail of pips, one per card, that a tap opens; a step
+  travels the lane in 220 ms (a jump of several cards moves every card as many
+  places) and ticks the lane's `2 of 6`; the old open card's body is no longer
+  waited for (the new card rises one place only). After a step the open card is
+  placed again once the lane has settled. `lib/rail.luau`, `rail.css`,
+  `tools/carousel-css.py`.
+- **A Palette setting** (signal, multicolour, mono) colours the rail, the card's
+  reason pill and the projects view's glyph from one function
+  (`lib/palette.luau`); a classified turn's pill says its main request's group
+  with a quiet `+N`, and the open card lists the other requests under the need
+  sentence.
 
 ## Changes in 0.72.0
 
@@ -3524,6 +3593,27 @@ The CSS files of the manifest `styles` (`base.css`, `top.css`, `lanes.css`,
 every card itself, not with Tern's `agent` widget.
 
 ## Limits
+
+- The rail and the palettes (0.73.0) were checked in a Tern 0.9.12 sandbox on
+  the `palette` fixture (16 cards in the needs lane): shots at wide 1280 × 860
+  dark and light, narrow 760 × 900, phone 390 × 844 and on its side 874 × 402
+  for each palette, and the open card's top after a tap on each of the 16
+  pips (all 194 or 195 px, the lane's top 151 px plus 43, after the second
+  placing; before it, cards near the end of the lane ended up to 220 px off,
+  and the old 59 px layout had the same fault for its last three cards).
+  `tools/shots.sh rail` makes the docs set: every palette at wide dark and
+  light, narrow, phone and side (`docs/rail-<palette>-<size>-<theme>.png`) and
+  the Palette row (`docs/settings-palette.png`); the other docs/*.png come from
+  the normal run.
+  Not proven: touch on a real iPhone, the travel frames mid-step (no frame
+  capture of a step was taken), reduced motion, the glyphs in the user's own
+  theme (his `--warn` is teal, the sandbox's orange), and a list update while a
+  step plays. The pips of cards out of sight are 5 px high at least, a small
+  target for a thumb. On a phone on its side (402 px tall) the glyph pips of
+  the lane's last cards do not fit and are cut off at the lane's foot; `j` and
+  `k` still reach those cards. The stuck cards' pip is in the failure tone in
+  every palette, so a user who needs more than colour has the glyph (signal)
+  only. The styles total 231,675 bytes of Tern's 262,144.
 
 - Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
   A package probe file triggered `settings loaded`; `sync` triggered plugin

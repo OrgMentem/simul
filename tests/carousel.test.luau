@@ -73,11 +73,13 @@ do
 	state.roll = first
 	Carousel.decorate(state, ctx, 1100)
 	local view = ctx.carousel
+	view.lane = "needs" -- the sample's panes are not these: the agents view's lane
 	check("the render carries the roll while it plays", view.roll == first)
-	check("the new open card plays from below level 1", Carousel.classes(view, "a3", 0) == " cs cs-n0 cs-from-b1 cs-roll-a")
-	check("the card that closed plays from the open place", Carousel.classes(view, "a2", -1) == " cs cs-n1 cs-above cs-from-o0 cs-roll-a")
-	check("a card whose level changed plays from its old level", Carousel.classes(view, "a1", -2) == " cs cs-n2 cs-above cs-from-a1 cs-roll-a")
-	check("a line on the same level and side does not play", Carousel.classes(view, "p1", 5) == " cs cs-n3 cs-below")
+	check("the new open card plays from below level 1", Carousel.classes(view, "a3", 0) == " cs cs-n0 cs-from-b1 cs-j9 cs-roll-a")
+	check("the card that closed plays from the open place", Carousel.classes(view, "a2", -1) == " cs cs-n1 cs-above cs-from-o0 cs-j9 cs-roll-a")
+	check("a card whose level changed plays from its old level", Carousel.classes(view, "a1", -2) == " cs cs-n2 cs-above cs-from-a1 cs-j9 cs-roll-a")
+	check("a card on the same level and side travels too (two places further away)", Carousel.classes(view, "p1", 5) == " cs cs-n3 cs-below cs-from-b3 cs-j6 cs-roll-a")
+	check("a card that did not move does not play", Carousel.classes(view, "p1", 3) == " cs cs-n3 cs-below")
 	check("a line that was not drawn before does not play", Carousel.classes(view, "a8", 1) == " cs cs-n1 cs-below")
 	check("a render resets what was seen", state.seen == view.seen and state.seen.a4 == nil)
 	local later = context(3)
@@ -93,7 +95,59 @@ do
 	Carousel.step(jump, 2, 4, 0)
 	local jctx = context(4)
 	Carousel.decorate(jump, jctx, 10)
-	check("a card that changes side plays from its old side", Carousel.classes(jctx.carousel, "a3", -1) == " cs cs-n1 cs-above cs-from-b1 cs-roll-a")
+	jctx.carousel.lane = "needs"
+	check("a card that changes side plays from its old side", Carousel.classes(jctx.carousel, "a3", -1) == " cs cs-n1 cs-above cs-from-b1 cs-j9 cs-roll-a")
+end
+
+-- The places a card travels (carousel.css: `--j` places of a slot) --------------------------------
+do
+	check("cards on one side start where they were", Carousel.slots(-1, -2) == 1 and Carousel.slots(-3, -2) == -1 and Carousel.slots(2, 1) == 1 and Carousel.slots(1, 2) == -1)
+	check("a jump of several cards moves them as many places", Carousel.slots(-1, -4) == 3 and Carousel.slots(5, 1) == 4)
+	check("the old open card starts behind the open card at its own edge", Carousel.slots(0, -1) == 1 and Carousel.slots(0, -3) == 3 and Carousel.slots(0, 1) == -1 and Carousel.slots(0, 4) == -4)
+	check("the card that becomes the open one comes from above by its distance", Carousel.slots(-1, 0) == -1 and Carousel.slots(-3, 0) == -3)
+	check("and from below by one place only (the old open card's room is gone at once)", Carousel.slots(1, 0) == 1 and Carousel.slots(6, 0) == 1)
+	check("a card that crosses the open card starts behind it", Carousel.slots(2, -1) == 1 and Carousel.slots(-1, 2) == -2 and Carousel.slots(1, -2) == 2)
+	check("a long jump travels at most Carousel.MAX_SLOTS", Carousel.slots(-20, -1) == -Carousel.MAX_SLOTS and Carousel.slots(1, 30) == -Carousel.MAX_SLOTS and Carousel.slots(0, -40) == Carousel.MAX_SLOTS)
+	-- A jump of three cards: every card carries its own number of places.
+	local state = Carousel.new()
+	state.seen = { a1 = -1, a2 = 0, a3 = 1, a4 = 2, a5 = 3 }
+	Carousel.step(state, 2, 5, 0)
+	local ctx = context(5)
+	Carousel.decorate(state, ctx, 10)
+	ctx.carousel.lane = "needs"
+	check("the card jumped to rises one place", Carousel.classes(ctx.carousel, "a5", 0) == " cs cs-n0 cs-from-b3 cs-j9 cs-roll-a")
+	check("the old open card starts three places down", Carousel.classes(ctx.carousel, "a2", -3) == " cs cs-n3 cs-above cs-from-o0 cs-j11 cs-roll-a")
+	check("the card above moves three places", Carousel.classes(ctx.carousel, "a1", -4) == " cs cs-n3 cs-above cs-from-a1 cs-j11 cs-roll-a")
+	-- The projects view's lines only zoom and fade (no lane in the view).
+	local pctx = context(5)
+	pctx.ui.view, pctx.ui.open_in_projects = "projects", true
+	local pstate = Carousel.new()
+	pstate.seen = { a1 = -1, a2 = 0, a3 = 1 }
+	Carousel.step(pstate, 2, 3, 0)
+	Carousel.decorate(pstate, pctx, 10)
+	check("a project card's lines roll without travelling", Carousel.classes(pctx.carousel, "a2", -1) == " cs cs-n1 cs-above cs-from-o0 cs-roll-a" and Carousel.classes(pctx.carousel, "a3", 0) == " cs cs-n0 cs-from-b1 cs-roll-a")
+end
+
+-- The tick: the lane's `2 of 6` -----------------------------------------------------------------
+do
+	local state = Carousel.new()
+	state.seen = { a2 = 0, a3 = 1 }
+	Carousel.step(state, 2, 3, 0)
+	local ctx = context(3)
+	Carousel.decorate(state, ctx, 10)
+	ctx.carousel.lane = "needs"
+	check("a step to the next card ticks in from below", Carousel.tick(ctx, "needs") == " cs-tk-n-a")
+	check("only the lane with the open card ticks", Carousel.tick(ctx, "working") == "")
+	local back = Carousel.new()
+	back.seen = { a2 = -1, a3 = 0 }
+	Carousel.step(back, 3, 2, 0)
+	local bctx = context(2)
+	Carousel.decorate(back, bctx, 10)
+	bctx.carousel.lane = "needs"
+	check("a step to the previous card ticks in from above", Carousel.tick(bctx, "needs") == " cs-tk-p-a")
+	local idle = context(3)
+	Carousel.decorate(Carousel.new(), idle, 10)
+	check("no step, no tick", Carousel.tick(idle, "needs") == "")
 end
 
 -- Place, quiet and the root class --------------------------------------------------------------

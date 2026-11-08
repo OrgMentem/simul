@@ -98,10 +98,53 @@ function Carousel.classes(view: View?, key: string, d: number?, quiet: boolean?)
 	view.seen[key] = d
 	local roll = view.roll
 	local was = if roll ~= nil then roll.prev[key] else nil
-	if roll ~= nil and was ~= nil and (Carousel.level(was) ~= lv or side(was) ~= side(d)) then
+	if roll ~= nil and was ~= nil and view.lane ~= nil and was ~= d then
+		-- The agents view's lane travels (carousel.css): every card that
+		-- moved starts where it was, by `slots` places from its own.
+		out ..= " cs-from-" .. side(was) .. Carousel.level(was) .. " cs-j" .. (Carousel.slots(was, d) + Carousel.MAX_SLOTS) .. " " .. roll.tag
+	elseif roll ~= nil and was ~= nil and (Carousel.level(was) ~= lv or side(was) ~= side(d)) then
 		out ..= " cs-from-" .. side(was) .. Carousel.level(was) .. " " .. roll.tag
 	end
 	return out
+end
+
+-- The most places a card travels in one step (a further jump travels this far).
+Carousel.MAX_SLOTS = 8
+
+-- How many header slots below its own place a card starts when its signed
+-- distance from the open card goes from `was` to `d` (negative: above it).
+-- Cards that stay on one side start where they were. A card that was the open
+-- one, or crosses it, starts behind the open card at the edge nearest its own
+-- place, so it comes out from under it; the card that becomes the open one
+-- comes from where it was above, and from one slot below when it was below
+-- (the room of the old open card's body is gone at once, so a longer rise
+-- would show the lane's well).
+function Carousel.slots(was: number, d: number): number
+	local j: number
+	if was * d > 0 then
+		j = was - d
+	elseif d == 0 then
+		j = if was < 0 then was else 1
+	else
+		j = -d
+	end
+	return math.clamp(j, -Carousel.MAX_SLOTS, Carousel.MAX_SLOTS)
+end
+
+-- The class of the lane's `2 of 6` (and the phone tab's `2/6`) while a step
+-- plays in that lane, with a leading space, or "": the number ticks in from
+-- the side the open card came from (carousel.css).
+function Carousel.tick(ctx: C.ViewCtx, lane: string): string
+	local view = ctx.carousel
+	local open = ctx.ui.open
+	if view == nil or view.lane ~= lane or view.roll == nil or open == nil then
+		return ""
+	end
+	local was = view.roll.prev["a" .. open]
+	if was == nil or was == 0 then
+		return ""
+	end
+	return " cs-tk-" .. (if was > 0 then "n" else "p") .. "-" .. string.sub(view.roll.tag, -1)
 end
 
 -- Called before the open card changes from `from` to `to` (panes). Starts a

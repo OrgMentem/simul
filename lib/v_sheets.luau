@@ -43,6 +43,7 @@ Sheets.SETTINGS = {
 	{ name = "auto_dismiss", label = "dismiss reports by themselves (experimental)", hint = "a finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you", default = false },
 	{ name = "classify_model", label = "classifier model", hint = "the model omp asks to copy out what a finished turn asks of you; off uses the phrase rules only", default = C.CLASSIFY.model },
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
+	{ name = "palette", label = "Palette", hint = "the colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {

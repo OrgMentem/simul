@@ -61,6 +61,7 @@ fixture.SCENARIOS = {
 	"pair",
 	"quiet",
 	"busy6",
+	"palette",
 	"stale",
 	"undrawn",
 	"background",
@@ -807,7 +808,7 @@ local function baseline(): { Spec }
 		prediction = "Migrate now, and keep the old reader for a week.",
 		cache = { age = 1200, ttl = 3600 },
 		progress = { phase = "migrate", phase_i = 1, phase_n = 2, done = 2, total = 6, current = "Wait for the migration choice" },
-		reason = { kind = "asks" :: C.ReasonKind, source = "judge" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97, open_todos = 4 },
+		reason = { kind = "asks" :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97, open_todos = 4 },
 	})
 	table.insert(specs, {
 		pane = 9002, state = "waiting_input", title = "\u{f0453} SHIP: Publish the release", project = "papyrus", age = 540,
@@ -906,7 +907,7 @@ local function filler(): { Spec }
 end
 
 -- Three needs-you agents with reasons the baseline lacks: a failed turn, a
--- label the judge was unsure of, and a finished turn with no reason yet.
+-- label the classifier was unsure of, and a finished turn with no reason yet.
 local function busy3(): { Spec }
 	local specs: { Spec } = {
 		{
@@ -919,7 +920,7 @@ local function busy3(): { Spec }
 			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done",
 			text = "I made the change. Let me know how it looks.", context = 0.37, version = LATEST,
 			cache = { age = 235, ttl = 300 },
-			reason = { kind = "unsure", source = "judge", confidence = 0.22 },
+			reason = { kind = "unsure", source = "classifier", confidence = 0.22 },
 		},
 		{
 			pane = 9213, state = "idle", title = "Update the changelog", project = "papyrus", age = 1500,
@@ -980,7 +981,7 @@ local function stale(): { Spec }
 			text = "The ledger has 412 rows in the old schema. I can migrate them now, or keep both readers for a week. Which do you want?",
 			context = 0.24, version = LATEST,
 			cache = { age = 3 * 3600, ttl = 3600 },
-			reason = { kind = "asks", source = "judge", need = "Which do you want?", confidence = 0.97 },
+			reason = { kind = "asks", source = "classifier", need = "Which do you want?", confidence = 0.97 },
 		},
 		-- A turn you stopped: no text, an open to-do.
 		{
@@ -999,8 +1000,8 @@ local function stale(): { Spec }
 			turn_text = "I moved the old entries to the archive and tidied the release notes. The build passes.",
 			context = 0.22, version = LATEST,
 			cache = { age = 7200, ttl = 3600 },
-			-- A report the judge is certain of: the experimental auto_dismiss setting takes it.
-			reason = { kind = "done", source = "judge", confidence = 1.0 },
+			-- A report the classifier is certain of: the experimental auto_dismiss setting takes it.
+			reason = { kind = "done", source = "classifier", confidence = 1.0 },
 		},
 		-- A rule check made omp go on after its reply: the turn's last
 		-- message only corrects one fact, its first one offers the next step.
@@ -1017,7 +1018,7 @@ local function stale(): { Spec }
 			text = "The sample catalog had a temporary connection error. It now responds normally. The rest of my previous reply is still correct.",
 			context = 0.31, version = LATEST,
 			cache = { age = 2 * 3600, ttl = 3600 },
-			reason = { kind = "offers", source = "judge", need = "Tell me if you want it.", confidence = 0.8 },
+			reason = { kind = "offers", source = "classifier", need = "Tell me if you want it.", confidence = 0.8 },
 		},
 	}
 	for _, spec in filler() do
@@ -1043,7 +1044,7 @@ local function undrawn(): { Spec }
 			model = "Sonnet 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, undrawn = true,
 			text = "The release is tagged and the notes are published.", context = 0.31,
 			cache = { age = 900, ttl = 3600 },
-			reason = { kind = "done", source = "judge", confidence = 0.9 },
+			reason = { kind = "done", source = "classifier", confidence = 0.9 },
 		},
 	}
 	for _, spec in busy3() do
@@ -1062,7 +1063,7 @@ local function busy6(): { Spec }
 			context = 0.24, version = LATEST,
 			cache = { age = 900, ttl = 3600 },
 			progress = { phase = "migrate", phase_i = 1, phase_n = 2, done = 2, total = 6, current = "Wait for the migration choice" },
-			reason = { kind = "asks", source = "judge", need = "Which do you want?", confidence = 0.97, open_todos = 4 },
+			reason = { kind = "asks", source = "classifier", need = "Which do you want?", confidence = 0.97, open_todos = 4 },
 		},
 		{
 			pane = 9202, state = "idle", title = "\u{f0453} ATLAS: Clean up the old docs", project = "atlas-docs", age = 420,
@@ -1070,7 +1071,7 @@ local function busy6(): { Spec }
 			text = "The docs build passes. I can remove the 14 unused pages now; say go-ahead and I will.",
 			context = 0.31, version = LATEST,
 			cache = { age = 235, ttl = 300 },
-			reason = { kind = "offers", source = "judge", need = "I can remove the 14 unused pages now; say go-ahead and I will.", confidence = 0.81 },
+			reason = { kind = "offers", source = "classifier", need = "I can remove the 14 unused pages now; say go-ahead and I will.", confidence = 0.81 },
 		},
 		{
 			pane = 9203, state = "idle", title = "Test the phone layout", project = "radar-kit", age = 1500,
@@ -1079,7 +1080,7 @@ local function busy6(): { Spec }
 			context = 0.33, version = LATEST,
 			progress = { phase = "verify", phase_i = 2, phase_n = 2, done = 3, total = 7, current = "Test the phone layout" },
 			blocked = 4,
-			reason = { kind = "blocked", source = "judge", need = "The store review is still pending, so I cannot test the phone layout yet.", confidence = 0.88, open_todos = 4 },
+			reason = { kind = "blocked", source = "classifier", need = "The store review is still pending, so I cannot test the phone layout yet.", confidence = 0.88, open_todos = 4 },
 		},
 		{
 			pane = 9204, state = "idle", title = "Update the changelog", project = "papyrus", age = 3000,
@@ -1118,6 +1119,91 @@ local function busy6(): { Spec }
 	}
 	for _, spec in filler() do
 		table.insert(specs, spec)
+	end
+	return specs
+end
+
+-- Every tone of the palettes in one roster (the rail's pips, the reason pill,
+-- the projects glyph): stuck (failed, not drawn, a blocked to-do), your answer
+-- (a dialog, a wait, classified asks of each request group), the rest (awaits,
+-- done, finished, unsure) and a release crew; some seen (`looked`), some not
+-- (`alert`). The classified turns carry the classifier's requests
+-- (Contracts.Request); one has three, of different groups.
+local function request_reason(need: string, requests: { C.Request }): C.Reason
+	return { kind = "asks" :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = need, confidence = 0.9, requests = requests }
+end
+
+local function palette(): { Spec }
+	local base = by_pane(baseline())
+	local b3 = by_pane(busy3())
+	local b6 = by_pane(busy6())
+	local lost = by_pane(undrawn())
+	local specs: { Spec } = {}
+	for _, spec in { b3[9211], lost[9221], b6[9203], b6[9205] } do
+		table.insert(specs, spec)
+	end
+	table.insert(specs, {
+		pane = 9231, state = "waiting_input", title = "Confirm the draft review", project = "courier-kit", age = 240,
+		model = "Opus 5.5", alert = true, session = 5, text = "Waiting for the review.", context = 0.28, version = LATEST,
+		cache = { age = 240, ttl = 3600 },
+	})
+	local decide = "Do you want the old pages removed now or after the release?"
+	table.insert(specs, {
+		pane = 9241, state = "idle", title = "\u{f0453} ATLAS: Clean up the old docs", project = "atlas-docs", age = 300,
+		model = "Opus 5.5", from = "working", alert = true, session = 6, result = "done", context = 0.31, version = LATEST,
+		cache = { age = 600, ttl = 3600 },
+		text = "The docs build passes and 14 pages are unused. " .. decide,
+		reason = request_reason(decide, { { quote = decide, kind = "decide" } }),
+	})
+	local tell = "Which region does the ledger run in?"
+	table.insert(specs, {
+		pane = 9242, state = "idle", title = "LEDGER: Tune the import", project = "ledger-app", age = 900,
+		model = "Sonnet 5.5", from = "working", looked = true, session = 3, result = "done", context = 0.42, version = LATEST,
+		cache = { age = 900, ttl = 3600 },
+		text = "The import runs in 40 seconds. " .. tell,
+		reason = request_reason(tell, { { quote = tell, kind = "inform" } }),
+	})
+	local sign = "Sign in to the registry so I can publish."
+	table.insert(specs, {
+		pane = 9243, state = "idle", title = "\u{f0237} PILOT: Publish the package", project = "mailroom", age = 1100,
+		model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done", context = 0.36, version = LATEST,
+		cache = { age = 1500, ttl = 3600 },
+		text = "The package is built and tested. " .. sign,
+		reason = request_reason(sign, { { quote = sign, kind = "sign_in" } }),
+	})
+	local step = "Run `make deploy` on the staging host."
+	table.insert(specs, {
+		pane = 9244, state = "idle", title = "Deploy the staging build", project = "harbor-ci", age = 1800,
+		model = "Sonnet 5.5", from = "working", looked = true, session = 2, result = "done", context = 0.2, version = LATEST,
+		cache = { age = 1800, ttl = 3600 },
+		text = "The build is ready. " .. step,
+		reason = request_reason(step, { { quote = step, kind = "run" } }),
+	})
+	local wait = "Wait for the nightly job to finish before you merge."
+	table.insert(specs, {
+		pane = 9245, state = "idle", title = "Merge the vendor update", project = "pixel-forge", age = 2400,
+		model = "Sonnet 5.5", from = "working", alert = true, session = 2, result = "done", context = 0.18, version = LATEST,
+		cache = { age = 2000, ttl = 3600 },
+		text = "The update is ready. " .. wait,
+		reason = request_reason(wait, { { quote = wait, kind = "wait" } }),
+	})
+	-- Three requests of different groups: the main one is the first of the
+	-- earliest group (decide), not the first the agent wrote.
+	local first = "Restart the mail daemon on the Mac."
+	local second = "Tell me the account name the rules should use."
+	local third = "Should the new rules replace the old ones or sit beside them?"
+	table.insert(specs, {
+		pane = 9246, state = "idle", title = "\u{eafe} MAILROOM: Move the inbox rules", project = "mailroom", age = 700,
+		model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done", context = 0.47, version = LATEST,
+		cache = { age = 300, ttl = 3600 },
+		text = "The rules are written. " .. first .. " " .. second .. " " .. third,
+		reason = request_reason(third, { { quote = first, kind = "use" }, { quote = second, kind = "inform" }, { quote = third, kind = "decide" } }),
+	})
+	for _, spec in { b6[9204], b6[9206], b6[9207], b3[9213], b3[9212] } do
+		table.insert(specs, spec)
+	end
+	for _, pane in { 9003, 9004, 9005, 9006, 9007, 9010, 9012, 9018 } do
+		table.insert(specs, base[pane])
 	end
 	return specs
 end
@@ -1177,7 +1263,7 @@ local function perf(): { Spec }
 			local kind = PERF_KINDS[i]
 			spec.reason = {
 				kind = kind,
-				source = "judge",
+				source = "classifier",
 				need = pad("Which do you want: migrate now, or keep both readers?", C.LIMIT.need),
 				confidence = 0.9,
 				open_todos = if kind == "blocked" then 6 else nil,
@@ -1223,6 +1309,8 @@ local function specs_of(name: string): { Spec }
 		built = quiet()
 	elseif name == "busy6" then
 		built = busy6()
+	elseif name == "palette" then
+		built = palette()
 	elseif name == "stale" then
 		built = stale()
 	elseif name == "undrawn" then
@@ -1485,7 +1573,7 @@ end
 -- The transcript facts that match `fixture.agents`. In the perf scenario the
 -- host's extractor reads the session files, so the window should take
 -- `progress` and `tool` from kv `turns_v2` for those panes and the rest from
--- here: the judge never runs in the fixture.
+-- here: the classifier never runs in the fixture.
 function fixture.turns(now: number): C.Turns
 	local out: C.Turns = { schema = C.SCHEMA, at = now, panes = {} }
 	if not enabled then
@@ -1827,14 +1915,14 @@ function fixture.window_lists(now: number): { C.List }
 	local agents: { C.Agent } = {
 		agent(9302, "needs", "idle", 400, "\u{f0453} LEDGER-2: Review the diff", "ledger-app", {
 			text = "The diff touches the migration and two readers. I checked both; say go-ahead and I merge it.",
-			reason = { kind = "offers", source = "judge", need = "Say go-ahead and I merge it.", confidence = 0.9 },
+			reason = { kind = "offers", source = "classifier", need = "Say go-ahead and I merge it.", confidence = 0.9 },
 			cache = { tone = "expiring", left_s = 200, deadline = now + 200, ttl = 3600, seen = false },
 			queue = 1,
 			alert = true,
 		}),
 		agent(9301, "needs", "idle", 900, "\u{f0453} DOCS: Publish the guide", "docs-site", {
 			text = "The guide is drafted and the build passes; the publish step waits for your go-ahead.",
-			reason = { kind = "done", source = "judge", confidence = 0.8 },
+			reason = { kind = "done", source = "classifier", confidence = 0.8 },
 			cache = { tone = "warm", left_s = 1500, deadline = now + 1500, ttl = 3600, seen = false },
 			queue = 2,
 		}),

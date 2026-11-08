@@ -1315,7 +1315,11 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 				break
 			end
 		end
-		local previous = if link.feed_fresh then link.detail_facts else link.facts
+		-- A read that goes on from a kept offset goes on with the fold that read up
+		-- to it, also when the feed's new revision dropped `detail_facts`: a
+		-- previous of nil would start the fold again and lose the turn's earlier
+		-- blocks (the classifier's input).
+		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else link.facts
 		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now)
 		first = false
 		if link.feed_fresh then

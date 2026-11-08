@@ -258,6 +258,17 @@ do
 	check("a quote not in the text is never the need (the main request's quote is empty: no need)", invented ~= nil and invented.need == nil)
 	local only_invented = ask({ { quote = "Totally invented.", category = 4 } })
 	check("a lone request with an invented quote is still a request", only_invented ~= nil and only_invented.kind == "asks" and only_invented.need == nil and #(only_invented.requests :: { C.Request }) == 1)
+	-- A quote is checked against each block alone: one that runs over two blocks is not copied text.
+	local two = input_of({ { after = "a", text = "Ready to ship. Deploy" }, { after = "b", text = "now to production." } })
+	local across = Reasons.classify_reason({ requests = { { quote = "Deploy now", category = 1 }, { quote = "Deploy\nnow", category = 1 }, { quote = "now to production.", category = 5 } } }, two)
+	local across_requests = if across ~= nil then across.requests :: { C.Request } else {}
+	check("a quote that spans two blocks keeps its kind with quote = \"\"", across ~= nil and #across_requests == 3
+		and across_requests[1].quote == "" and across_requests[1].kind == "decide" and across_requests[2].quote == "" and across_requests[3].quote == "now to production.")
+	check("a quote across blocks is never the need", across ~= nil and across.need == nil)
+	local block_end = Reasons.classify_reason({ requests = { { quote = "Deploy", category = 1 } } }, two)
+	check("a quote inside one block is still copied text", block_end ~= nil and block_end.need == "Deploy")
+	local wait_across = Reasons.classify_reason({ requests = {}, waits = { { quote = "Deploy now", on = "ci" } } }, two)
+	check("a wait that spans two blocks is a wait with no need", wait_across ~= nil and wait_across.kind == "awaits" and wait_across.need == nil)
 	-- Invalid requests.
 	local bad_category = ask({ { quote = "Which database should we use?", category = 10 } })
 	check("a category above the last kind is not a request (the answer is no answer)", bad_category == nil)

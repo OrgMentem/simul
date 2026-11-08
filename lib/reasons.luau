@@ -215,8 +215,8 @@ end
 -- or nil when it is not shaped like one (the caller then uses Reasons.rules).
 -- A request is valid with a non-empty `quote` and an integer `category` from 1
 -- to #REQUEST_KINDS; at most LIMIT.requests are kept, in the agent's order.
--- A quote that is not in the text the classifier read (white space collapsed)
--- is not copied text: the request keeps its kind with `quote = ""`, and its
+-- A quote that is not in one block of the text the classifier read (white
+-- space collapsed) is not copied text: the request keeps its kind with `quote = ""`, and its
 -- quote is never a `need`. Entries that are not valid requests are dropped;
 -- when the model wrote some and none is valid, the answer is no answer.
 --   requests: `asks`, `requests`, `need` = the main request's quote
@@ -227,16 +227,24 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 	if type(answer) ~= "table" or type(answer.requests) ~= "table" then
 		return nil
 	end
-	local text = ""
+	-- Each block is checked on its own: a quote that runs over two blocks is
+	-- not text the agent wrote in one piece.
+	local collapsed: { string }? = nil
 	local function copied(quote: string): boolean
-		if text == "" then
-			local parts: { string } = {}
+		if collapsed == nil then
+			local list: { string } = {}
 			for _, block in input.blocks do
-				table.insert(parts, block.text)
+				table.insert(list, collapse(block.text))
 			end
-			text = collapse(table.concat(parts, "\n"))
+			collapsed = list
 		end
-		return string.find(text, collapse(quote), 1, true) ~= nil
+		local wanted = collapse(quote)
+		for _, text in collapsed :: { string } do
+			if string.find(text, wanted, 1, true) ~= nil then
+				return true
+			end
+		end
+		return false
 	end
 	local raw = answer.requests :: { any }
 	local requests: { C.Request } = {}

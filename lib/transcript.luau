@@ -591,6 +591,9 @@ type Fold = {
 	-- before the next block (a CLASSIFY.AFTER text); `before_kinds`, the kinds
 	-- of the hidden messages that came since the last text or tool result.
 	blocks: { Reasons.Block },
+	-- The fold saw the turn's prompt, so `blocks` is the whole turn (a read that
+	-- began mid-turn, or a fold started again from a later offset, is not).
+	opened: boolean?,
 	chars: number,
 	before: string,
 	before_kinds: { string }?,
@@ -795,7 +798,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	end
 	-- The transcript fold's blocks stand in for the feed's replies while the
 	-- fold has read up to this same message.
-	if fold ~= nil and fold.final_id ~= nil and fold.final_id == memo.final_id then
+	if fold ~= nil and fold.opened and fold.final_id ~= nil and fold.final_id == memo.final_id then
 		memo.blocks = fold.blocks
 	end
 	if value.todo ~= nil then
@@ -1274,6 +1277,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.say = nil
 		memo.subs = {}
 		fold = new_fold()
+		fold.opened = text ~= nil
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
@@ -1534,7 +1538,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	if prev ~= nil and facts.turn == prev.turn then
 		facts.reason = prev.reason
 	end
-	memo.earlier, memo.after, memo.missing, memo.blocks = fold.earlier, fold.after, nil, fold.blocks
+	memo.earlier, memo.after, memo.missing, memo.blocks = fold.earlier, fold.after, nil, if fold.opened then fold.blocks else nil
 	folds[pane] = fold
 	memos[pane] = memo
 	return facts

@@ -1572,6 +1572,42 @@ do
 	Transcript.adopt_feed(939, short_feed, true)
 	local stale = Transcript.classify_input(939, "x") :: Reasons.ClassifyInput
 	check("blocks_ready: a fold that has not reached the feed's message is not used", Transcript.blocks_ready(939) == false and stale.blocks[#stale.blocks].text == "Late")
+	-- A working feed needed transcript detail; its final revision needs none, but
+	-- the retained offset goes on: the later slice must go on with the fold that
+	-- read up to it (the host passes a previous), else the turn's earlier blocks
+	-- are lost and the classifier would see only what came after the offset.
+	local function sequence(pane_id: number, keep_fold: boolean): (boolean, Reasons.ClassifyInput)
+		local feed_value: any = {
+			pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
+			turn = { started_at = 90, working = false, hands = {}, prompt = "Pick the database.",
+				last = { id = "fin", at = 99, stop = "stop", final_chars = 21, final_tail = "Please decide: A or B?" } },
+			tools = {}, subagents = {},
+		}
+		local first_slice = Transcript.parse(pane_id, {
+			prompt("s0", "Pick the database."),
+			assistant("s1", { { type = "text", text = "I need a decision first." }, { type = "toolCall", id = "sc", name = "read", arguments = { path = "x" } } }, "toolUse"),
+			result("sc", "read"),
+		}, nil, 100)
+		Transcript.adopt_feed(pane_id, feed_value)
+		-- The next slice begins where the first stopped.
+		Transcript.parse(pane_id, { assistant("fin", { { type = "text", text = "Please decide: A or B?" } }) }, if keep_fold then { at = 101 } else nil, 101)
+		Transcript.adopt_feed(pane_id, feed_value, true)
+		local input = Transcript.classify_input(pane_id, "x") :: Reasons.ClassifyInput
+		local ready = Transcript.blocks_ready(pane_id)
+		Transcript.forget(pane_id)
+		return ready, input
+	end
+	local whole_ready, whole_turn = sequence(941, true)
+	check("a read that goes on with its fold gives the whole turn: the earlier request is read", whole_ready and #whole_turn.blocks == 2 and whole_turn.blocks[1].text == "I need a decision first." and whole_turn.opening == "Pick the database.")
+	local lost_ready, lost = sequence(942, false)
+	check("a fold started again from the offset is not the whole turn: not ready, the feed's replies serve", not lost_ready and #lost.blocks == 1 and lost.blocks[1].text == "Please decide: A or B?")
+	Transcript.adopt_feed(943, { pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
+		turn = { started_at = 90, working = false, hands = {}, last = { id = "fin", at = 99, stop = "stop", final_chars = 4, final_tail = "Done" } }, tools = {}, subagents = {} })
+	Transcript.parse(943, { assistant("fin", { { type = "text", text = "Done" } }) }, nil, 101)
+	Transcript.adopt_feed(943, { pid = 11, bound_at = 10, rev = 2, updated_at = 101, heartbeat_s = 60,
+		turn = { started_at = 90, working = false, hands = {}, last = { id = "fin", at = 99, stop = "stop", final_chars = 4, final_tail = "Done" } }, tools = {}, subagents = {} }, true)
+	check("blocks_ready: a fold that never saw the turn's prompt is not ready, even at the feed's last message", Transcript.blocks_ready(943) == false)
+	Transcript.forget(943)
 	for _, pane_id in { 931, 932, 933, 934, 935, 936, 937, 938, 939, 940 } do
 		Transcript.forget(pane_id)
 	end

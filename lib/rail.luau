@@ -9,20 +9,21 @@
 -- members it hides have no pip of their own, and the pointer rows at the
 -- lane's foot (Crew.rows) point to a card of another lane, which has its pip
 -- in that lane's rail), so a pip always matches a card the user can see and
--- select. A pip's tone and glyph come from its card's reason (lib/palette.luau):
+-- select. A pip's tone comes from its card's reason (lib/palette.luau):
 -- a crew card's from the member its header shows: the picked member while it is
 -- open, else the member that needs you first (the crew's root already holds that
 -- member's reason), else the root's own. A card you have not seen since it began
 -- to wait (the needs-you lane's `seen` flag) is drawn at full strength, the
 -- others dimmed.
 --
--- The rail is the prototype's: each card has an equal slot (rail.css), the
--- slots are centred in the gutter, and the open card's slot is a tinted
--- capsule. A pip does not line up with its card: the carousel shows only the
--- headers next to the open card, so most cards have no place on screen to
--- line up with. (0.73.0 lined them up and stretched the open pip over the open
--- card's height, a tall tinted block; user, 2026-11-09: "what is this ugly
--- big recrangle?")
+-- The rail is the prototype's design C: each card has an equal slot
+-- (rail.css) with a slim bar, so the slots make a segmented line, centred in
+-- the gutter; the open card's bar is wider and in the accent colour. A pip
+-- does not line up with its card: the carousel shows only the headers next to
+-- the open card, so most cards have no place on screen to line up with.
+-- (0.73.0 lined them up and stretched the open pip over the open card's
+-- height, a tall tinted block; user, 2026-11-09: "what is this ugly big
+-- recrangle?")
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -37,7 +38,6 @@ export type Pip = {
 	pane: number,
 	open: boolean,
 	tone: string,
-	glyph: string,
 	-- Not seen since it began to wait: drawn at full strength.
 	unseen: boolean,
 	title: string,
@@ -74,7 +74,6 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 			pane = agent.pane,
 			open = agent.pane == ctx.ui.open,
 			tone = mark.tone,
-			glyph = mark.glyph,
 			unseen = unseen,
 			title = agent.title .. (if label ~= nil then " · " .. label else "") .. (if unseen then " · not seen" else ""),
 		})
@@ -82,34 +81,36 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 	return out
 end
 
-local function pip_node(pip: Pip, glyphs: boolean): any
+local function pip_node(pip: Pip): any
 	local class = "ar-rail-pip is-t-" .. pip.tone .. (if pip.open then " is-open" else "") .. (if pip.unseen then " is-unseen" else "")
 	return U.el("button", {
 		key = "s" .. pip.pane,
 		class = class,
 		title = pip.title,
 		actions = if pip.open then nil else { click = "head=" .. pip.pane },
-	}, { if glyphs then U.text("ar-rail-gl", pip.glyph, "gl") else U.div("ar-rail-bar", nil, "bar") })
+	}, { U.div("ar-rail-bar", nil, "bar") })
 end
 
--- The rail node of `lane` (key `rail`), or nil when it has none. Signal draws
--- each card's glyph; the other palettes draw a bar.
+-- The rail node of `lane` (key `rail`), or nil when it has none. Every
+-- palette draws a bar per card, so the pips make the prototype's slim
+-- segmented line (user, 2026-11-09: "it was a slim segmented line style";
+-- 0.73.1 drew signal's glyphs, a column of dots on a lane of idle cards). The
+-- glyphs stay on the card's pill and the projects view.
 function Rail.node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any?
 	local pips = Rail.pips(ctx, list, lane)
 	if pips == nil then
 		return nil
 	end
-	local glyphs = Palette.read(ctx.settings.palette) == "signal"
 	local kids: { any } = {}
 	local open = false
 	for _, pip in pips do
-		table.insert(kids, pip_node(pip, glyphs))
+		table.insert(kids, pip_node(pip))
 		open = open or pip.open
 	end
 	if not open then
 		return nil
 	end
-	return U.div("ar-rail is-" .. lane .. (if glyphs then " is-glyphs" else ""), kids, "rail")
+	return U.div("ar-rail is-" .. lane, kids, "rail")
 end
 
 return Rail

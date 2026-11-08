@@ -2,7 +2,7 @@
 -- Run with: luau tests/rail.test.luau
 -- lib/rail.luau: which pips the rail has (the lane that holds the open card,
 -- one per card, lane order, the open one marked), what a pip says (tone,
--- glyph, unseen, title, tap) in each palette, how a crew card and its pointer
+-- unseen, title, tap) in each palette, how a crew card and its pointer
 -- rows map to pips, and the node it draws; then the rail inside the lanes.
 local C = require("../lib/contracts")
 local Carousel = require("../lib/carousel")
@@ -93,7 +93,7 @@ do
 	check("a filter that hides the open card: no rail", Rail.pips(context(visible, needs[2].pane, nil, { visible = { agents = {}, facts = visible.facts } }), visible, "needs") == nil)
 end
 
--- A pip: tone, glyph, unseen, title, tap ------------------------------------------------------------
+-- A pip: tone, unseen, title, tap ------------------------------------------------------------
 do
 	local list = clone(sample.list)
 	local ctx = context(list, 102)
@@ -103,7 +103,6 @@ do
 	end
 	-- 102 dialog (not seen), 101 asks (seen), 104 blocked (not seen), 103 failed (not seen).
 	check("signal: a dialog and an ask are your answer, blocked and failed are stuck", by[102].tone == "you" and by[101].tone == "you" and by[104].tone == "stuck" and by[103].tone == "stuck")
-	check("a pip takes its reason's glyph", by[102].glyph == "◇" and by[101].glyph == "?" and by[104].glyph == "◷" and by[103].glyph == "✕")
 	check("a card not seen since it began to wait is unseen, one you looked at is not", by[102].unseen and not by[101].unseen and by[104].unseen)
 	check("the title names the agent, the reason and `not seen`", by[102].title == "Publish the release · dialog · not seen" and by[101].title == "Pick a migration path · asks")
 	local mono = context(list, 102, "mono")
@@ -132,7 +131,7 @@ do
 	for _, pip in Rail.pips(cctx, classified, "needs") or {} do
 		k[pip.pane] = pip
 	end
-	check("signal: a decide request is your answer, a do request is muted", k[101].tone == "you" and k[101].glyph == "⑂" and k[104].tone == "mute" and k[104].glyph == "▷")
+	check("signal: a decide request is your answer, a do request is muted", k[101].tone == "you" and k[104].tone == "mute")
 	check("the title says the group", k[101].title == "Pick a migration path · decide" or string.find(k[101].title, "decide", 1, true) ~= nil)
 	local kmulti = context(classified, 102, "multicolour")
 	local km = {}
@@ -158,7 +157,12 @@ do
 	local ctx = context(list, needs[2].pane)
 	local node = Rail.node(ctx, list, "needs")
 	check("the rail has the key rail and its lane's class", node ~= nil and node.p.key == "rail" and Fake.has_class(node, "ar-rail") and Fake.has_class(node, "is-needs"))
-	check("signal draws glyphs", Fake.has_class(node, "is-glyphs") and #Fake.by_class(node, "ar-rail-gl") == #needs and #Fake.by_class(node, "ar-rail-bar") == 0)
+	local bars = true
+	for _, palette in { "signal", "multicolour", "mono" } do
+		local drawn = Rail.node(context(list, needs[2].pane, palette), list, "needs")
+		bars = bars and drawn ~= nil and #Fake.by_class(drawn, "ar-rail-bar") == #needs
+	end
+	check("every palette draws one bar per card (the segmented line)", bars)
 	local in_order = #node.c == #needs
 	for i, agent in needs do
 		in_order = in_order and node.c[i].p.key == "s" .. agent.pane
@@ -169,8 +173,6 @@ do
 	local open_pip = Fake.by_key(node, "s" .. needs[2].pane)
 	check("the open card's pip has no act and is open", open_pip ~= nil and Fake.act(open_pip) == nil and Fake.has_class(open_pip, "is-open"))
 	check("a pip carries its tone, unseen and title", Fake.has_class(Fake.by_key(node, "s104"), "is-t-stuck") and Fake.has_class(Fake.by_key(node, "s104"), "is-unseen") and not Fake.has_class(Fake.by_key(node, "s101"), "is-unseen") and Fake.by_key(node, "s104").p.title == "Test the phone layout · blocked · 2 to-dos open · not seen")
-	local mono = Rail.node(context(list, needs[1].pane, "mono"), list, "needs")
-	check("mono draws bars", mono ~= nil and not Fake.has_class(mono, "is-glyphs") and #Fake.by_class(mono, "ar-rail-bar") == #needs and #Fake.by_class(mono, "ar-rail-gl") == 0)
 	check("no rail, no node", Rail.node(context(list, nil), list, "needs") == nil)
 end
 
@@ -231,7 +233,7 @@ do
 	for _, pip in pips or {} do
 		by[pip.pane] = pip
 	end
-	check("a closed crew's pip shows the member that needs you first (its dialog)", by[1].tone == "you" and by[1].glyph == "◇" and not by[1].open)
+	check("a closed crew's pip shows the member that needs you first (its dialog)", by[1].tone == "you" and string.find(by[1].title, " · dialog", 1, true) ~= nil and not by[1].open)
 	check("its tap opens the crew card", Fake.act(Fake.by_key(Rail.node(ctx, list, "needs"), "s1")) == "head=1")
 	-- Open: the picked member's reason, the header's.
 	local open = context(list, 1)
@@ -240,13 +242,13 @@ do
 	for _, pip in Rail.pips(open, list, "needs") or {} do
 		opened[pip.pane] = pip
 	end
-	check("an open crew's pip takes the picked member (W2 is done: muted)", opened[1].open and opened[1].tone == "mute" and opened[1].glyph == "✓")
+	check("an open crew's pip takes the picked member (W2 is done: muted)", opened[1].open and opened[1].tone == "mute" and string.find(opened[1].title, " · done", 1, true) ~= nil)
 	open.ui.crew_pick = { [1] = 4 }
 	local again = {}
 	for _, pip in Rail.pips(open, list, "needs") or {} do
 		again[pip.pane] = pip
 	end
-	check("picking the dialog member makes the pip your answer", again[1].tone == "you" and again[1].glyph == "◇")
+	check("picking the dialog member makes the pip your answer", again[1].tone == "you" and string.find(again[1].title, " · dialog", 1, true) ~= nil)
 	check("the pip is unseen while its shown member is", again[1].unseen)
 	-- The pointer rows: the working lane lists the crew's working members, no card of its own.
 	local working = Model.lane(list, "working")

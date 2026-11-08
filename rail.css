@@ -93,8 +93,9 @@
 
 /* The rail (the prototype's design C): a pip per card of the open card's
    lane, in the lane body's right gutter. Each card has an equal slot (at most
-   56 px), the slots are centred, and the open card's slot is a tinted capsule
-   of the same size. A pip does not line up with its card (lib/rail.luau). */
+   56 px) with a slim bar in its tone, so the slots make a segmented line,
+   centred; the open card's bar is wider and in the accent colour. A pip does
+   not line up with its card (lib/rail.luau). */
 .ar-lane.has-rail {
 	position: relative;
 }
@@ -133,10 +134,6 @@
 	margin: 0;
 	background: none;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip.is-open {
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--accent) 24%, transparent);
-}
 .ar-rail-bar {
 	width: 3px;
 	height: 100%;
@@ -152,27 +149,12 @@
 .ar-rail-pip.is-unseen .ar-rail-bar {
 	opacity: 1;
 }
+/* The open card's segment, as in design C: a wider bar in the accent colour,
+   part of the line (no capsule around it). */
 .ar-rail-pip.is-open .ar-rail-bar {
-	width: 5px;
+	width: 6px;
+	background: var(--accent);
 	opacity: 1;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .is-glyphs .ar-rail-pip {
-	align-items: center;
-	min-height: 14px;
-}
-.ar-rail-gl {
-	font-size: 11px;
-	line-height: 1;
-	font-weight: 700;
-	color: var(--pt);
-	opacity: 0.6;
-}
-.is-glyphs .ar-rail-pip.is-unseen .ar-rail-gl,
-.is-glyphs .ar-rail-pip.is-open .ar-rail-gl {
-	opacity: 1;
-}
-.ar-rail-pip.is-open .ar-rail-bar,
-.ar-rail-pip.is-open .ar-rail-gl {
 	animation: ar-rail-open 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 @keyframes ar-rail-open {
@@ -197,12 +179,6 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .is-glyphs .ar-rail-pip {
-		min-height: 18px;
-	}
-	.ar-rail-gl {
-		font-size: 13px;
-	}
 }
 @media (max-height: 500px) {
 	.ar-rail {
@@ -215,17 +191,10 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .is-glyphs .ar-rail-pip {
-		min-height: 18px;
-	}
-	.ar-rail-gl {
-		font-size: 13px;
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.ar-rail-pip.is-open .ar-rail-bar,
-	.ar-rail-pip.is-open .ar-rail-gl {
+	.ar-rail-pip.is-open .ar-rail-bar {
 		animation: none;
 	}
 }

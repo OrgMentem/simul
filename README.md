@@ -913,16 +913,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
   **The rail and the palette** (0.73.0; user, of the carousel prototype's
   design C: "i like rail"). The neighbours of the open card are slim, 36 px
   headers (59 px before), so the open card gains 46 px. The lane with the
-  open card has a **rail** in its gutter: one pip per card, in lane order,
-  coloured by the card's palette tone, as in the prototype: each card has an
-  equal slot (at most 56 px), the slots are centred, and the open card's slot
-  is an accent capsule of the same size. A tap on a pip opens that card. The
-  rail is a map of the lane: a pip does not line up with its card (the
-  carousel shows only the headers next to the open card). When the pips do not
-  fit, they start at the rail's top and the last ones are cut off. The lane's
-  own scrollbar hides while the rail shows (a wheel still scrolls). On the
-  phone the gutter is 22 px. A card you have not seen since it
-  began to wait (needs-you lane) is drawn at full strength, the others dimmed.
+  open card has a **rail** in its gutter: one pip per card, in lane order, as
+  in the prototype's design C: each card has an equal slot (at most 56 px)
+  with a slim bar in the card's palette tone, so the slots make a segmented
+  line, centred; the open card's bar is wider and in the accent colour. A tap
+  on a pip opens that card. The rail is a map of the lane: a pip does not
+  line up with its card (the carousel shows only the headers next to the open
+  card). When the pips do not fit, they start at the rail's top and the last
+  ones are cut off. The lane's own scrollbar hides while the rail shows (a
+  wheel still scrolls). On the phone the gutter is 22 px. A card you have not
+  seen since it began to wait (needs-you lane) is drawn at full strength, the
+  others dimmed.
   A crew is one card (its root's pip, in the tone of the member its header
   shows); its members have no pips, and the pointer rows at a lane's foot have
   none (they point to a card of another lane, which has its pip there).
@@ -943,7 +944,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | done `✓` | muted | done (green) | muted |
   | awaits `◷`, unsure `?`, finished `•`, not taken `!`, unanswered `?` | muted | muted | muted |
 
-  Signal draws each card's glyph on the rail; multicolour and mono draw bars.
+  Every palette draws the rail as bars (0.73.2); the glyphs are on the card's
+  pill and in the projects view.
   Mono tells seen from unseen by brightness alone. A classified turn's pill
   says its main request's group (`decide`, `tell`, `sign in`, `do`, `wait`)
   with a quiet `+N` when it has N more requests; the need sentence is the
@@ -1777,6 +1779,17 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.2
+
+- **The rail is a slim segmented line in every palette** (user, 2026-11-09:
+  "this still doesnt look like my recall of the proto ... it was a slim
+  segmented line style"). 0.73.1 drew signal's glyphs on the rail (prototype
+  J), so a lane of idle cards was a column of dots. Every palette now draws a
+  3 px bar per card, as design C did, and the open card's bar is 6 px wide in
+  the accent colour, part of the line, in place of the tinted capsule. The
+  glyphs stay on the card's pill and in the projects view. With 6 px slots the
+  phone on its side (874 × 402) now fits all 16 bars of the fixture's lane.
 
 ## Changes in 0.73.1
 
@@ -3621,18 +3634,18 @@ every card itself, not with Tern's `agent` widget.
   the Palette row (`docs/settings-palette.png`); the other docs/*.png come from
   the normal run.
   Not proven: touch on a real iPhone, the travel frames mid-step (no frame
-  capture of a step was taken), reduced motion, the glyphs in the user's own
-  theme (his `--warn` is teal, the sandbox's orange), and a list update while a
-  step plays. A bar pip is 6 px high at least, a small target for a thumb.
-  0.73.1 (the prototype's equal slots) was checked in a sandbox at 402 × 874
-  with the last of the 16 cards open (16 slots of 37 px, the open one a 37 px
-  capsule), at 1280 × 860 (32 px slots), at 900 × 860 (16 px), on a lane of
-  three cards (56 px slots, centred: 84 px free above and below) and on a phone
-  on its side (402 px tall). There the glyph pips of the lane's last cards, the
-  open one among them when it is far down, do not fit and are cut off at the
-  lane's foot; `j` and `k` still reach those cards. The stuck cards' pip is in
-  the failure tone in every palette, so a user who needs more than colour has
-  the glyph (signal) only. The styles total 230,593 bytes of Tern's 262,144.
+  capture of a step was taken), reduced motion, the tones in the user's own theme
+  (his `--warn` is teal, the sandbox's orange), and a list update while a step
+  plays. A bar pip is 6 px high at least, a small target for a thumb. 0.73.2
+  (bars in every palette, the open bar in the accent colour) was checked in a
+  sandbox at 402 × 874 with the last of the 16 cards open (16 slots of 37 px),
+  on a lane of three cards (56 px slots, centred) and on a phone on its side
+  (874 × 402: 16 slots of 8 px, the open one among them). A lane whose bars
+  need more than the rail's height (6 px and a 3 px gap each) starts at the
+  rail's top and the last ones are cut off; `j` and `k` still reach those
+  cards. The rail tells cards apart by colour and brightness only; a user who
+  needs more than colour has the glyph on each card's pill. The styles total
+  229,906 bytes of Tern's 262,144.
 
 - Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
   A package probe file triggered `settings loaded`; `sync` triggered plugin

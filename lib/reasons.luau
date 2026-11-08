@@ -2,9 +2,9 @@
 -- Reasons for finished turns: the judge request with Contracts.JUDGE's measured
 -- questions (`kind`, `need`, `waits_for`), its parser with Contracts.THRESHOLD,
 -- and the phrase rules used when no decision model answers. tools/judge.sh
--- carries the request (keychain key first, omp second); this module never sees
--- a key. The model only chooses: every `need` is a sentence copied from the
--- message.
+-- carries the request to omp's judge role (`omp auth-gateway stdio`); this
+-- module never sees a key. The model only chooses: every `need` is a sentence
+-- copied from the message.
 
 local C = require("./contracts")
 local Progress = require("./progress")
@@ -14,11 +14,12 @@ local Reasons = {}
 export type Facts = { open_todos: number?, blocked: { string }? }
 
 -- tools/judge.sh reads the request body (JSON) on stdin (tern.process.run's
--- `stdin` option, Tern 0.9.7), sets the model of each path (Contracts.JUDGE),
--- and prints one JSON line: this shape, or `{ error }` when both paths fail.
--- 5 s for keychain/curl, 7 s for omp; the host waits Contracts.TIME.judge_total_s.
+-- `stdin` option, Tern 0.9.7), asks omp's judge role (Contracts.JUDGE.omp_model)
+-- and prints one JSON line: this shape, with the model that answered, or
+-- `{ error }` when omp gave none. 7 s for omp; the host waits
+-- Contracts.TIME.judge_total_s.
 export type JudgeOut = {
-	via: ("omp" | "keychain")?,
+	via: "omp"?,
 	model: string?,
 	answers: any?,
 	usage: any?,

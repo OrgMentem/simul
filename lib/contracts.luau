@@ -263,8 +263,7 @@ Contracts.TIME = {
 	leave_ms = 200, -- the closed new-agent form slides down this long (sheets.css `ar-new-out`)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	receipt_last = 12, -- transcript messages read per receipt check
-	judge_path_s = 5, -- the keychain path; the omp fallback gets 7 s (tools/judge.sh)
-	judge_total_s = 15, -- the host's call to tools/judge.sh
+	judge_total_s = 15, -- the host's call to tools/judge.sh (omp itself gets 7 s there)
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
@@ -301,10 +300,9 @@ Contracts.THRESHOLD = {
 -- 41/42). The texts below are the measured ones; change them only with a new
 -- measurement.
 Contracts.JUDGE = {
-	omp_model = "typesafe/jev-latest", -- path 1: `omp auth-gateway stdio`, always provider-qualified
-	direct_model = "jev-latest", -- path 2: the TypeSafe API with the keychain key
-	direct_url = "https://api.typesafe.ai/v1/systemone",
-	keychain_service = "typesafe-api-key", -- account: the user; both overridable
+	-- tools/judge.sh asks omp's judge role through `omp auth-gateway stdio`, so
+	-- the user's omp picks the model and its credentials (fallbacks: judge.sh).
+	omp_model = "@judge",
 	kind = {
 		instructions = "A coding agent's turn has ended. Its final message is in `final_message`. What does that message leave for the user, the person who runs the agent?",
 		criteria = {

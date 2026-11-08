@@ -602,11 +602,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
   | 7 | The turn's replies, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, `awaits`, ✓ `done` |
 
-  The judge is TypeSafe `jev-latest` through `tools/judge.sh`: the TypeSafe API
-  with the macOS keychain key first, then omp's gateway. It reads
+  The judge is omp's judge role (`@judge`) through `tools/judge.sh`, which
+  sends one request to `omp auth-gateway stdio`: your omp picks the model and
+  its credentials, and Agent Radar holds no key (fallbacks: see
+  [Limits](#limits)). It reads
   the end of the final message (at most 6,000 characters) once per finished
   turn. A `kind` below confidence 0.35 shows as `unsure`; a sentence below 0.5
-  is left off the card. When both paths fail, phrase rules (a question mark,
+  is left off the card. When omp gives no answer, phrase rules (a question mark,
   "do you want", "should I", "which", "let me know", …) set the label and the
   card says `by rules`. See [Limits](#limits) for what was measured.
   The `awaits` kind requires an explicit wait for another agent's reply.
@@ -1526,8 +1528,8 @@ versions and the restart use `tern process`, `tern wait --until idle=MS` and
 `tern send`, tried with Tern 0.9.6 on macOS. The plugin has a window half and,
 since 0.5.0, a host half that runs in the session daemon. Its only network
 use is the reason judge: with it, the end of a finished turn's last message
-goes to TypeSafe (see [Limits](#limits)); without a judge path, phrase rules
-run locally.
+goes to the provider of omp's judge role (see [Limits](#limits)); without an
+answer from omp, phrase rules run locally.
 
 Version 0.49 targets the generated Tern 0.9.12 API, including bounded file
 reads. The runtime probes below used 0.9.12. Older releases have not been
@@ -1601,6 +1603,17 @@ it.
   what came before it). See **Why an agent needs you**. The transcript
   reader passes hidden messages as stubs of their kind; the omp feed
   extension writes `turn.replies` and `turn.last.after` (`omp/FEED.md`).
+- **The judge is omp's judge role** (user, 2026-11-07: "why aren't we
+  using omp judge role, with its fallbacks?"). `tools/judge.sh` sends
+  `@judge` to `omp auth-gateway stdio` and nothing else: your omp chooses
+  the model and its credentials, and the TypeSafe key in the
+  macOS keychain is no longer read. The log line names the model that
+  answered. In omp 18.18.0 the stdio gateway picks only chat models, so
+  `@judge` answers 404 (`modelRoles.judge` names a judge model) or 422 (it
+  falls through to a chat model), and the phrase rules decide until omp ships
+  can1357/oh-my-pi#15231. Before this change the keychain path answered
+  402 since 09:34 on 2026-11-07, so live cards were
+  already labelled by the phrase rules.
 - Checked with `bash tests/run.sh` (the fold on real-shaped turns, the
   reader's stubs, the feed reader and writer, the request), on 87 real
   turns of the user's sessions read through the production reader in growing
@@ -2707,8 +2720,8 @@ test the Tern runtime, not this complete plugin.
 - **Timings:** `agent-radar perf` records p50/p90/max every ten minutes,
   split by poll part, kv write and callback, with wall and Lua-clock times.
   Polls over 100 ms also produce a rate-limited slow line.
-- **Judge:** keychain plus curl comes first with a 5 s limit. Omp's gateway
-  follows with 7 s; the host allows 15 s in total.
+- **Judge:** one `omp auth-gateway stdio` process per judgment, with a 7 s
+  limit; the host allows 15 s. A failure skips omp for 10 minutes.
 
 **Several windows.** Each window must keep its own agent poll: Tern's API
 cannot list another window's agents. The export-lease holder computes shared
@@ -3148,11 +3161,11 @@ It defaults to a dry run; an apply makes a backup and checks the file hash.
 **Reasons.** The host reads the feed or transcript for the signals. For a
 finished turn it runs `tools/judge.sh` once per turn (keyed by the last
 assistant message, so not on each poll) with the request on stdin. The script
-asks the TypeSafe API with the macOS keychain key first, then omp's gateway
-(`typesafe/jev-latest`) if the direct path fails.
-The key goes from `security` into curl's header input inside the script; it
-never reaches Lua, an argument list, the environment, `tern.kv` or a log.
-The direct path has 5 s, omp has 7 s, and the host allows 15 s. The judge answers three questions in one
+asks omp's judge role (`@judge`) through `omp auth-gateway stdio`, so the
+model and its credentials come from your omp configuration.
+No key passes through Agent Radar, and the request text never reaches an
+argument list, the environment, `tern.kv` or a log. Omp has 7 s, and the
+host allows 15 s. The judge answers three questions in one
 request: the `kind` (`asks`, `offers`, `blocked`, `done`), the sentence that
 states the need and the sentence that states what the agent waits for; code
 copies the chosen sentence (at most 160 characters), the model writes no text.
@@ -3431,10 +3444,17 @@ every card itself, not with Tern's `agent` widget.
     window; another window appears as a note that expires after 60 s without
     its heartbeat. The bar and the hotkey keep one queue per window. No action
     crosses windows.
-  - The omp gateway path of the judge. On 2026-10-29 it answered 404
-    "No available model matches" for `typesafe/jev-latest`.
-    Version 0.49 tries the keychain path first. A missing or locked key
-    falls through to omp; if both fail, phrase rules label the reasons.
+  - The judge through omp. Until 0.69.0 a TypeSafe key in the macOS keychain
+    came first. 0.69.0 asks only omp's judge role (user, 2026-11-07: "why
+    aren't we using omp judge role, with its fallbacks?"). In omp 18.18.0,
+    `auth-gateway stdio` picks only chat models, so `@judge` answers 404 or
+    422 and the phrase rules label the reasons until omp ships the stdio fix
+    (can1357/oh-my-pi#15231). Even with that fix, the stdio gateway walks
+    fewer fallbacks than omp's own judge: it tries the role's model, then
+    only a `retry.fallbackChains` entry, and only while `modelRoles.judge` is
+    set. It never uses the role's built-in list (TypeSafe, then OpenRouter),
+    and with the role unset it drops the chain too. Checked on 2026-11-07
+    against a #15231 build; omp main has the same code.
 - **Sends.** The roster never sends a reply to an agent in `waiting_input`:
   probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
   open and the text arrives as a new prompt after the dialog closes. Tern gives no
@@ -3496,7 +3516,7 @@ bash tests/run.sh
 `tests/run.sh` runs every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
 the progress and transcript readers, the judge's parser and `tools/judge.sh`
-(with stubbed `omp`, `security` and `curl`), the editor and the reply states,
+(with a stubbed `omp`; stub `security` and `curl` must never run), the editor and the reply states,
 the window half's actions (with a fake agents API), both views (with a fake
 `tern.ui` that records nodes), the queue logic in `radar.luau`, the past
 sessions' reader and its `sh` script (on session folders in a temporary

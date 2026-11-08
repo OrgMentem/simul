@@ -1106,7 +1106,10 @@ local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts,
 						local parsed_ok, parsed = pcall(Reasons.parse, out, sentences)
 						if parsed_ok and parsed ~= nil then
 							reason = parsed
-							via = if type(out.via) == "string" then out.via else "judge"
+							-- The model that answered goes in the log: omp's judge role may
+							-- fall back to another provider.
+							via = (if type(out.via) == "string" then out.via else "judge")
+								.. (if type(out.model) == "string" then " " .. string.sub(out.model, 1, 80) else "")
 						end
 					end
 				end

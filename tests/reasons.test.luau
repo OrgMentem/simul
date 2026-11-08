@@ -204,8 +204,8 @@ local SENTENCES = { "The change is ready.", "Should I merge it now?", "I wait fo
 
 local function out(kind: string, kind_conf: number, need: string?, need_conf: number?, waits: string?, waits_conf: number?): Reasons.JudgeOut
 	return {
-		via = "keychain",
-		model = "jev-1.14.0",
+		via = "omp",
+		model = "openrouter/typesafe/jev-1.14",
 		answers = {
 			kind = { choice = kind, confidence = kind_conf },
 			need = { choice = need or "none", confidence = need_conf or 0.9 },
@@ -261,7 +261,7 @@ do
 end
 
 do
-	check("an error output gives nil", Reasons.parse({ error = "omp: omp not found; keychain: no keychain key" }, SENTENCES) == nil)
+	check("an error output gives nil", Reasons.parse({ error = "omp answered status 422: Model mistral/mistral-medium-latest does not answer System One judgments" }, SENTENCES) == nil)
 	check("an output with no answers gives nil", Reasons.parse({ via = "omp" }, SENTENCES) == nil)
 	check("an unknown kind gives nil", Reasons.parse(out("maybe", 0.9), SENTENCES) == nil)
 	local no_conf: Reasons.JudgeOut = { answers = { kind = { choice = "done" } } }

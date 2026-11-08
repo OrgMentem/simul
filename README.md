@@ -1784,6 +1784,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.73.4
+
+- **The open card keeps its place after the phone comes back** (user,
+  2026-11-09: "sometimes the active radar card loses its alignment in the
+  carousel after i unlock my phone or something, and thr top of the first
+  card is cut off"). After every resize the roster placed the open card and
+  then, with the render, revealed its prompt anchor, so the last reveal of the
+  burst was the anchor inside the card's text box, not the card. The phone
+  can coalesce frames that come close together and keep only the last one,
+  so the card's place could be lost. The resize hook now places the card (or
+  the field in use) again about 280 ms later, after the anchor; a later
+  resize, key or tap cancels that second place. Sandbox
+  (390 × 844 phone shell, to 1280 × 860 and back): the frames go card, anchor,
+  card; the card ends 44 px under the lane's top with its response first.
+  Not yet checked on the iPhone.
+
 ## Changes in 0.73.3
 
 - **The rail against the phone's edge, the card wider** (user, 2026-11-09:
@@ -4351,7 +4367,12 @@ kept filter, icon toggling, and focus moving between search and reply.
   about 105 px taller than the roster (measured on a screenshot, 2026-10-31).
   The card takes its place again when it is replaced (its agent left the lane
   and the next card opened), when any card above it comes, goes or moves, and when the
-  window resizes (the keyboard going down, the phone turning back). With the
+  window resizes (the keyboard going down, the phone turning back, the phone
+  coming back from its lock screen): at once and again about 280 ms later
+  (only for the last resize, and not after a key or a tap), so the place is
+  the last reveal the phone gets after the resize (the render after a resize
+  also reveals the open card's prompt anchor, and the phone can coalesce
+  frames that come close together). With the
   keyboard up the card keeps its own height and the text box is sized to the
   window instead, as on its side.
 - **The lane runs to the bottom** of the roster: the 12 px that the lanes

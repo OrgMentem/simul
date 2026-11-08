@@ -127,6 +127,7 @@ type Roster = {
 	glide: Glide.State,
 	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
+	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_tail: { pane: number, started: number?, count: number }?,
 	stream_second: number?,
@@ -4339,34 +4340,52 @@ tern.block.define("roster", {
 	-- or the pane took the size of the other device's window). Tern 0.9.10
 	-- did not always call this hook on a window resize in a sandbox (a
 	-- window behind others), so leaving the field places the card too.
+	-- The place goes out once more after the layout settles, so it is the
+	-- last reveal: the render after a resize reveals the open card's prompt
+	-- anchor (lib/v_prompt.luau) after the first place, and the phone can
+	-- coalesce frames that come close together (queue_frame). A phone back
+	-- from its lock screen showed the open card off its place, the top of
+	-- the lane's first card cut (user, 2026-11-09). Only the last resize's
+	-- second place goes out, and none after a key or an event: its frame
+	-- would come after the focus a tap on a field sends.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
 		roster.view_state.prompt_shown = nil
-		local ui = roster.ui
-		ui.return_touch = require("./lib/return_key").touch(cols, rows)
-		ui.settings_cols, ui.settings_rows = cols, rows
-		if ui.search_open then
-			queue_frame(roster, { Search.REVEAL }, nil)
-			return
-		end
-		if ui.sheet ~= nil then
-			local path = Sheets.field_path(ui.sheet)
-			if path ~= nil then
-				queue_frame(roster, { path }, nil, "nearest")
+		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
+		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
+		local function place()
+			local ui = roster.ui
+			if ui.search_open then
+				queue_frame(roster, { Search.REVEAL }, nil)
+			elseif ui.sheet ~= nil then
+				local path = Sheets.field_path(ui.sheet)
+				if path ~= nil then
+					queue_frame(roster, { path }, nil, "nearest")
+				end
+			elseif ui.editing ~= nil then
+				local agent = find_agent(roster.list, ui.editing)
+				if agent ~= nil then
+					reveal_reply(roster, agent, true)
+				end
+			else
+				place_open(roster)
 			end
-		elseif ui.editing ~= nil then
-			local agent = find_agent(roster.list, ui.editing)
-			if agent ~= nil then
-				reveal_reply(roster, agent, true)
-			end
-		else
-			place_open(roster)
 		end
+		place()
+		local token = {}
+		roster.settle = token
+		tern.timer(Carousel.MS + 20, function()
+			if roster.settle == token then
+				roster.settle = nil
+				pcall(place)
+			end
+		end)
 	end,
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
 		roster.cx = cx
 		ViewState.cancel(roster.view_state)
+		roster.settle = nil -- newer input: a resize's deferred place must not follow it
 		if roster.excess then
 			return false
 		end
@@ -4386,6 +4405,7 @@ tern.block.define("roster", {
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
 		ViewState.cancel(roster.view_state)
+		roster.settle = nil
 		if roster.excess then
 			return
 		end

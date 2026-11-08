@@ -4315,6 +4315,22 @@ tern.block.define("roster", {
 		if roster.started then roster.view_state.prompt_shown = shown end
 		if prompt_at ~= nil then
 			queue_frame(roster, { prompt_at }, nil, "start")
+			-- A reveal of the anchor scrolls the lane as well when the card's
+			-- text box cannot scroll that far (a short response), and the open
+			-- card leaves its place (sandbox, 2026-11-09: a step down a long
+			-- lane ended the card up to 351 px high until the place after the
+			-- roll, and a quick next tap landed on a card further on; with no
+			-- anchor reveal every step ended in place). So in the agents view
+			-- the card's own place (or a reply's field) goes after the anchor;
+			-- the text box keeps its scroll.
+			if ui.view == "agents" and ui.open_in_projects ~= true then
+				local typing = if ui.editing ~= nil then find_agent(roster.list, ui.editing) else nil
+				if typing ~= nil then
+					reveal_reply(roster, typing, true)
+				else
+					place_open(roster)
+				end
+			end
 		end
 		local view = { main = main, dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 		if roster.view_state.pending then
@@ -4341,9 +4357,8 @@ tern.block.define("roster", {
 	-- did not always call this hook on a window resize in a sandbox (a
 	-- window behind others), so leaving the field places the card too.
 	-- The place goes out once more after the layout settles, so it is the
-	-- last reveal: the render after a resize reveals the open card's prompt
-	-- anchor (lib/v_prompt.luau) after the first place, and the phone can
-	-- coalesce frames that come close together (queue_frame). A phone back
+	-- last reveal the phone gets: the phone can coalesce frames that come
+	-- close together (queue_frame). A phone back
 	-- from its lock screen showed the open card off its place, the top of
 	-- the lane's first card cut (user, 2026-11-09). Only the last resize's
 	-- second place goes out, and none after a key or an event: its frame

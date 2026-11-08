@@ -1787,6 +1787,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.73.6
+
+- **Quick next and previous taps land where you tap** (user, 2026-11-09:
+  "i get some other jankiness when i try to quick scroll a list by tapping
+  the next/previous card headers in a long list. stuttery/slow sometimes").
+  Each card that opens reveals its prompt anchor in its text box (the
+  response first, the prompt one scroll up). When the text box could not
+  scroll that far (a short response), the reveal scrolled the lane instead,
+  and the open card ended up to 351 px above its place (sandbox, 390 × 844
+  phone shell, the `palette` fixture's 17 cards: from the sixth card on).
+  The place after the roll (about 280 ms later) put it back with a jump, and
+  a quicker next tap landed on a card further down the lane. In the agents
+  view the card's place (or the reply field, while you type) now goes after
+  the anchor, and the text box keeps its scroll: all 14 steps down the lane
+  ended in place with no jump, and each quick tap that registered stepped
+  one card. Not yet checked on the iPhone. Still open: a tap that comes while
+  the roll plays (about 220 ms) can do nothing, because the next card's
+  header is still on its way to the place under your finger (in the sandbox,
+  4 of 8 taps 150 ms apart did nothing).
+
 ## Changes in 0.73.5
 
 - **An open fold stays open while the turn goes on** (user, 2026-11-09:
@@ -4394,9 +4414,10 @@ kept filter, icon toggling, and focus moving between search and reply.
   window resizes (the keyboard going down, the phone turning back, the phone
   coming back from its lock screen): at once and again about 280 ms later
   (only for the last resize, and not after a key or a tap), so the place is
-  the last reveal the phone gets after the resize (the render after a resize
-  also reveals the open card's prompt anchor, and the phone can coalesce
-  frames that come close together). With the
+  the last reveal the phone gets after the resize (the phone can coalesce
+  frames that come close together). Each render that reveals the open card's
+  prompt anchor places the card after it too: the anchor's reveal scrolls the
+  lane when the text box cannot scroll that far. With the
   keyboard up the card keeps its own height and the text box is sized to the
   window instead, as on its side.
 - **The lane runs to the bottom** of the roster: the 12 px that the lanes

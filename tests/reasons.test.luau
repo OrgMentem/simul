@@ -66,33 +66,40 @@ end
 
 do
 	local lines = {}
-	for i = 1, C.LIMIT.judge_sentences + 15 do
+	for i = 1, C.LIMIT.rule_sentences + 15 do
 		table.insert(lines, "Sentence " .. i .. ".")
 	end
 	local got = Reasons.sentences(table.concat(lines, " "))
 	check(
-		"at most LIMIT.judge_sentences sentences, the last ones",
-		#got == C.LIMIT.judge_sentences and got[1] == "Sentence 16." and got[#got] == "Sentence " .. (C.LIMIT.judge_sentences + 15) .. ".",
+		"at most LIMIT.rule_sentences sentences, the last ones",
+		#got == C.LIMIT.rule_sentences and got[1] == "Sentence 16." and got[#got] == "Sentence " .. (C.LIMIT.rule_sentences + 15) .. ".",
 		#got .. " " .. tostring(got[1])
 	)
 end
 
 do
 	local early = "Early sentence must go."
-	local text = early .. "\n" .. string.rep("x", C.LIMIT.judge_text) .. "\nLast sentence stays."
+	local text = early .. "\n" .. string.rep("x", C.LIMIT.reply_tail) .. "\nLast sentence stays."
 	local got = Reasons.sentences(text)
-	local body, listed = Reasons.request(one(text), {})
 	check(
-		"only the last LIMIT.judge_text characters are read",
-		got[#got] == "Last sentence stays." and not table.find(got, early) and utf8.len(body.state.final_message) == C.LIMIT.judge_text and same(listed, got)
+		"only the last LIMIT.reply_tail characters are read",
+		got[#got] == "Last sentence stays." and not table.find(got, early)
 	)
 end
 
 do
-	local text = string.rep("é", C.LIMIT.judge_text) .. ". Ünï?"
+	local text = string.rep("é", C.LIMIT.reply_tail) .. ". Ünï?"
 	local got = Reasons.sentences(text)
-	local body = Reasons.request(one(text), {})
-	check("the cut keeps multi-byte characters whole", utf8.len(body.state.final_message) == C.LIMIT.judge_text and got[#got] == "Ünï?" and utf8.len(got[1]) ~= nil)
+	check("the cut keeps multi-byte characters whole", got[#got] == "Ünï?" and utf8.len(got[1]) ~= nil)
+end
+
+do
+	local first = { { text = "First reply. Should I merge?" }, { text = "Later reply asks nothing.", after = { "ttsr-injection" } } }
+	local sentences = Reasons.turn_sentences(first)
+	check("turn_sentences: the first reply's sentences, then the later ones", same(sentences, { "First reply.", "Should I merge?", "Later reply asks nothing." }), show(sentences))
+	local long_later = { { text = "First." }, { text = string.rep("x", C.LIMIT.reply_later + 100) .. ". Tail sentence.", after = {} } }
+	local tail = Reasons.turn_sentences(long_later)
+	check("turn_sentences: a later reply is read at its end only", tail[#tail] == "Tail sentence." and #tail == 3 and utf8.len(tail[2]) <= C.LIMIT.reply_later)
 end
 
 do
@@ -119,165 +126,181 @@ do
 	check("every labelled message has sentences", empty == 0, empty .. " empty")
 end
 
--- request --------------------------------------------------------------------
+-- classify_prompt and classify_body --------------------------------------------
 
-do
-	local text = "The build is done. Should I merge it?"
-	local body, list = Reasons.request(one(text), { open_todos = 2, blocked = { "wait for CI" } })
-	check("the request has no model", body.model == nil)
-	check("the sentences come back with the request", same(list, { "The build is done.", "Should I merge it?" }), show(list))
-	check(
-		"the state holds the message, the open to-dos and the blocked reasons",
-		body.state.final_message == text and body.state.open_todos == 2 and body.state.blocked_reasons[1] == "wait for CI"
-	)
-	local q = body.questions
-	check("the kind question is the measured one", q.kind.type == "choice" and q.kind.instructions == C.JUDGE.kind.instructions and q.kind.criteria.asks == C.JUDGE.kind.criteria.asks and q.kind.criteria.done == C.JUDGE.kind.criteria.done and q.kind.criteria.s1 == nil)
-	check(
-		"need chooses among labelled sentences and none",
-		q.need.type == "choice" and q.need.instructions == C.JUDGE.need.instructions and q.need.criteria.s1 == list[1] and q.need.criteria.s2 == list[2] and q.need.criteria.s3 == nil and q.need.criteria.none == C.JUDGE.need.none
-	)
-	check(
-		"waits_for chooses among the same labels and its own none",
-		q.waits_for.type == "choice" and q.waits_for.instructions == C.JUDGE.waits_for.instructions and q.waits_for.criteria.s1 == list[1] and q.waits_for.criteria.s2 == list[2] and q.waits_for.criteria.none == C.JUDGE.waits_for.none
-	)
-	local plain = Reasons.request(one("Done."), {})
-	check("no facts give zero open to-dos and an empty blocked list", plain.state.open_todos == 0 and #plain.state.blocked_reasons == 0)
-end
-
--- A turn of several replies: a rule check (or an advisor, a background job)
--- made omp go on after its reply. The judge reads the whole turn.
-do
-	local first = "The fix is ready. Tell me if you want it."
-	local correction = "One fact was wrong: the sample catalog responds normally. The rest of my previous reply is still correct."
-	local body, list = Reasons.request({ { text = first }, { text = correction, after = { "ttsr-injection" } } }, {})
-	check("a turn of two replies sends the first as `reply` and no `final_message`", body.state.reply == first and body.state.final_message == nil)
-	check(
-		"the later reply carries its end and what made omp write it",
-		#body.state.later_replies == 1 and body.state.later_replies[1].text == correction and body.state.later_replies[1].after == "a rule check"
-	)
-	local q = body.questions
-	check("the turn's kind question is the turn one, with the measured criteria", q.kind.instructions == C.JUDGE.turn.kind and q.kind.criteria.asks == C.JUDGE.kind.criteria.asks)
-	check(
-		"need and waits_for name both fields, and keep their own none",
-		q.need.instructions == C.JUDGE.turn.need and q.need.criteria.none == C.JUDGE.need.none and q.waits_for.instructions == C.JUDGE.turn.waits_for and q.waits_for.criteria.none == C.JUDGE.waits_for.none
-	)
-	check(
-		"the sentences run through the turn in order, first reply first",
-		same(list, { "The fix is ready.", "Tell me if you want it.", "One fact was wrong: the sample catalog responds normally.", "The rest of my previous reply is still correct." }),
-		show(list)
-	)
-	check("a question in the first reply asks for the rules too, whatever the last reply says",
-		Reasons.rules({ { text = "Done. Should I merge it?" }, { text = "The rest of my previous reply is still correct.", after = { "ttsr-injection" } } }, {}).need == "Should I merge it?")
-	-- crews' awaits rule over a whole turn: another agent's message answers
-	-- an earlier wait; a rule check does not.
-	check("an earlier wait that another agent's message answered leaves the turn done",
-		Reasons.rules({ { text = "I sent the task to VAULT and wait for its reply." }, { text = "The reply arrived. The work is complete.", after = { "agent" } } }, {}).kind == "done")
-	check("a wait holds through a rule check",
-		Reasons.rules({ { text = "I handed the check to VAULT and wait for its answer." }, { text = "The rest of my previous reply is still correct.", after = { "ttsr-injection" } } }, {}).kind == "awaits")
-	local again = Reasons.rules({ { text = "Done." }, { text = "VAULT asked for more. I sent it the keys and wait for its answer.", after = { "irc:incoming" } } }, {})
-	check("a wait written after another agent's message still awaits", again.kind == "awaits" and again.need == "I sent it the keys and wait for its answer.")
+local function input_of(blocks: { Reasons.Block }, who: string?, opening: string?): Reasons.ClassifyInput
+	return { opening = opening or "Fix the export.", who = who or C.CLASSIFY.WHO.user, blocks = blocks }
 end
 
 do
-	local early = "Early later sentence goes."
-	local later = early .. " " .. string.rep("y", C.LIMIT.judge_later) .. "\nThe end stays."
-	local body, list = Reasons.request({ { text = "First." }, { text = later, after = {} } }, {})
-	check(
-		"a later reply shows the judge its last LIMIT.judge_later characters, and only their sentences",
-		utf8.len(body.state.later_replies[1].text) == C.LIMIT.judge_later and list[#list] == "The end stays." and not table.find(list, early)
-	)
-	local many = {}
-	for i = 1, C.LIMIT.judge_sentences do
-		table.insert(many, "Old " .. i .. ".")
+	local input = input_of({
+		{ after = C.CLASSIFY.AFTER.opening, text = "I read the code." },
+		{ after = C.CLASSIFY.AFTER.tools, text = "The export is fixed.\nWhich date format do you want?" },
+	}, C.CLASSIFY.WHO.agent, "Fix the export, then ask me.")
+	local kinds: { string } = {}
+	for n, entry in C.REQUEST_KINDS do
+		table.insert(kinds, n .. ". " .. entry.name .. " \u{2014} " .. entry.definition .. " Excludes: " .. entry.excludes)
 	end
-	local _, kept = Reasons.request({ { text = table.concat(many, " ") }, { text = "New one. New two.", after = { "advisor" } } }, {})
-	check(
-		"at most LIMIT.judge_sentences over the turn: the first reply's oldest go",
-		#kept == C.LIMIT.judge_sentences and kept[1] == "Old 3." and kept[#kept] == "New two.",
-		#kept .. " " .. tostring(kept[1])
-	)
+	local expected = C.CLASSIFY.head .. "\n\n" .. C.CLASSIFY.schema .. "\n\n" .. C.CLASSIFY.rules
+		.. "\n\nCategories for \"what the user must do\":\n" .. table.concat(kinds, "\n") .. "\n0. none of these"
+		.. "\n\nTHE MESSAGE THAT STARTED THE TURN (from another agent; context only, find no requests in it):"
+		.. "\n<<<\nFix the export, then ask me.\n>>>\n\n"
+		.. "THE AGENT'S VISIBLE TEXT:\n"
+		.. "[after the message that started the turn]\n<<<\nI read the code.\n>>>\n"
+		.. "[after tool results]\n<<<\nThe export is fixed.\nWhich date format do you want?\n>>>"
+	local prompt = Reasons.classify_prompt(input)
+	check("classify_prompt: the exact layout of the assembly comment", prompt == expected)
+	check("classify_prompt: nine numbered kinds, then 0 none of these", string.find(prompt, "\n1. Decide \u{2014} Give consent", 1, true) ~= nil
+		and string.find(prompt, "\n9. Wait or refrain \u{2014} Wait for a time", 1, true) ~= nil and #C.REQUEST_KINDS == 9
+		and string.find(prompt, "\n0. none of these\n\nTHE MESSAGE", 1, true) ~= nil)
+	check("classify_prompt: each kind line is `N. Name \u{2014} definition Excludes: excludes`", string.find(prompt, "\n3. Check or test \u{2014} " .. C.REQUEST_KINDS[3].definition .. " Excludes: " .. C.REQUEST_KINDS[3].excludes .. "\n4. ", 1, true) ~= nil)
+	check("classify_prompt: the opening's sender is named", string.find(prompt, "(from another agent;", 1, true) ~= nil
+		and string.find(Reasons.classify_prompt(input_of({ { after = "x", text = "y" } })), "(from the user or the system;", 1, true) ~= nil)
+	check("classify_prompt: no trailing newline, one block per entry in order",
+		string.sub(prompt, -4) == "\n>>>" and select(2, string.gsub(prompt, "%[after ", "")) == 2)
+	local body = Reasons.classify_body(input, "mistral/zai-glm-5-3-flash")
+	local messages = body.messages :: { { role: string, content: string } }
+	check("classify_body: model, one user message holding the prompt", body.model == "mistral/zai-glm-5-3-flash" and #messages == 1
+		and messages[1].role == "user" and messages[1].content == prompt)
+	check("classify_body: max_tokens and reasoning_effort from Contracts.CLASSIFY", body.max_tokens == C.CLASSIFY.max_tokens and body.reasoning_effort == C.CLASSIFY.reasoning and body.reasoning_effort == "low")
+	check("classify_body: nothing else rides along", (function(): boolean
+		local count = 0
+		for _ in body do
+			count += 1
+		end
+		return count == 4
+	end)())
+	check("classify_body: the model is the one asked for (a role too)", Reasons.classify_body(input, "@smol").model == "@smol")
+end
+
+-- after_text, who, fit_blocks --------------------------------------------------------
+
+do
+	check("after_text: omp's hidden-message kinds keep their labels", Reasons.after_text({ "ttsr-injection" }) == "a rule check"
+		and Reasons.after_text({ "advisor", "async-result" }) == "an advisor review and a background job result"
+		and Reasons.after_text({ "ttsr-injection", "advisor", "async-result" }) == "a rule check, an advisor review and a background job result")
+	check("after_text: an unknown kind, or none, is a hidden system message", Reasons.after_text({ "weird-kind" }) == C.CLASSIFY.AFTER.hidden
+		and Reasons.after_text({}) == C.CLASSIFY.AFTER.hidden and Reasons.after_text({ "weird-kind", "custom" }) == C.CLASSIFY.AFTER.hidden)
+	check("after_text: another agent's message, once", Reasons.after_text({ "agent", "irc:incoming" }) == "another agent's message")
+	check("who: another agent or the user or the system", Reasons.who(true) == "another agent" and Reasons.who(false) == "the user or the system")
 end
 
 do
-	check("after: one kind", C.after_label({ "ttsr-injection" }) == "a rule check")
-	check("after: several kinds, each label once, in order", C.after_label({ "advisor", "async-result", "advisor" }) == "an advisor review and a background job result")
-	check("after: three labels", C.after_label({ "developer", "agent", "ttsr-injection" }) == "an omp reminder, another agent's message and a rule check")
-	check("after: an unknown kind", C.after_label({ "eval-state-context" }) == "an omp message")
-	check("after: no entry at all (a stop hook)", C.after_label({}) == "an omp continuation")
-end
-
--- parse ----------------------------------------------------------------------
-
-local SENTENCES = { "The change is ready.", "Should I merge it now?", "I wait for Sam Lee to review it." }
-
-local function out(kind: string, kind_conf: number, need: string?, need_conf: number?, waits: string?, waits_conf: number?): Reasons.JudgeOut
-	return {
-		via = "omp",
-		model = "openrouter/typesafe/jev-1.14",
-		answers = {
-			kind = { choice = kind, confidence = kind_conf },
-			need = { choice = need or "none", confidence = need_conf or 0.9 },
-			waits_for = { choice = waits or "none", confidence = waits_conf or 0.9 },
-		},
+	local blocks: { Reasons.Block } = {
+		{ after = "a", text = string.rep("a", 100) },
+		{ after = "b", text = string.rep("b", 100) },
+		{ after = "c", text = string.rep("c", 100) },
 	}
+	local all = Reasons.fit_blocks(blocks, 400)
+	check("fit_blocks: blocks that fit stay as they are", #all == 3 and all[1] == blocks[1])
+	local two = Reasons.fit_blocks(blocks, 200)
+	check("fit_blocks: the earliest block drops first", #two == 2 and two[1].after == "b" and two[2].after == "c")
+	local cut = Reasons.fit_blocks(blocks, 250)
+	check("fit_blocks: the earliest kept block is cut to its end", #cut == 3 and cut[1].after == "a" and cut[1].text == string.rep("a", 50) and cut[3].text == blocks[3].text)
+	local only = Reasons.fit_blocks({ { after = "z", text = string.rep("x", 90) .. "END" } }, 10)
+	check("fit_blocks: a single long block keeps its end", #only == 1 and only[1].text == string.rep("x", 7) .. "END")
+	local wide = Reasons.fit_blocks({ { after = "z", text = string.rep("\u{e9}", 30) .. "\u{fc}\u{fc}" } }, 5)
+	check("fit_blocks: counts characters, not bytes", wide[1].text == string.rep("\u{e9}", 3) .. "\u{fc}\u{fc}")
+	check("fit_blocks: the input is not changed", blocks[1].text == string.rep("a", 100) and #blocks == 3)
+	local default = Reasons.fit_blocks({ { after = "z", text = string.rep("x", C.LIMIT.classify_text + 50) } })
+	check("fit_blocks: the default is LIMIT.classify_text", utf8.len(default[1].text) == C.LIMIT.classify_text)
+	check("fit_blocks: no blocks, no blocks", #Reasons.fit_blocks({}, 100) == 0)
 end
 
-do
-	local r = Reasons.parse(out("asks", 0.9, "s2", 0.9, "s3", 0.9), SENTENCES)
-	check("asks takes the need sentence", r ~= nil and r.kind == "asks" and r.source == "judge" and r.need == "Should I merge it now?" and r.confidence == 0.9)
-	local o = Reasons.parse(out("offers", 0.8, "s1", 0.7, "s3", 0.9), SENTENCES)
-	check("offers takes the need sentence", o ~= nil and o.kind == "offers" and o.need == "The change is ready." and o.confidence == 0.8)
-	local b = Reasons.parse(out("blocked", 0.7, "s2", 0.9, "s3", 0.6), SENTENCES)
-	check("blocked takes the waits_for sentence", b ~= nil and b.kind == "blocked" and b.need == "I wait for Sam Lee to review it.")
-	local d = Reasons.parse(out("done", 0.95, "s2", 0.9, "s3", 0.9), SENTENCES)
-	check("done carries no sentence", d ~= nil and d.kind == "done" and d.need == nil and d.confidence == 0.95)
-end
+-- classify_reason --------------------------------------------------------------------
 
 do
-	local at = Reasons.parse(out("asks", C.THRESHOLD.kind, "s2", 0.9), SENTENCES)
-	local under = Reasons.parse(out("asks", C.THRESHOLD.kind - 0.01, "s2", 0.9), SENTENCES)
-	check("a kind at the threshold stands", at ~= nil and at.kind == "asks")
-	check(
-		"a kind below the threshold becomes unsure, with no sentence",
-		under ~= nil and under.kind == "unsure" and under.need == nil and under.source == "judge" and under.confidence == C.THRESHOLD.kind - 0.01
-	)
-end
-
-do
-	local at = Reasons.parse(out("asks", 0.9, "s2", C.THRESHOLD.sentence), SENTENCES)
-	local under = Reasons.parse(out("asks", 0.9, "s2", C.THRESHOLD.sentence - 0.01), SENTENCES)
-	check("a sentence at its threshold stays", at ~= nil and at.need == "Should I merge it now?")
-	check("a sentence under its threshold is left out, the kind stays", under ~= nil and under.kind == "asks" and under.need == nil and under.confidence == 0.9)
-	local weak_wait = Reasons.parse(out("blocked", 0.9, "s2", 0.9, "s3", 0.3), SENTENCES)
-	check("a weak waits_for sentence is left out for blocked", weak_wait ~= nil and weak_wait.kind == "blocked" and weak_wait.need == nil)
-	local wrong_field = Reasons.parse(out("blocked", 0.9, "s2", 0.9, nil, nil), SENTENCES)
-	check("blocked ignores the need answer", wrong_field ~= nil and wrong_field.need == nil)
-	local none = Reasons.parse(out("asks", 0.9, nil, nil), SENTENCES)
-	check("none leaves the sentence out", none ~= nil and none.need == nil)
-	local out_of_range = Reasons.parse(out("asks", 0.9, "s9", 0.9), SENTENCES)
-	local junk_label = Reasons.parse(out("asks", 0.9, "second", 0.9), SENTENCES)
-	check("a label with no sentence leaves the sentence out", out_of_range ~= nil and out_of_range.need == nil and junk_label ~= nil and junk_label.need == nil)
-end
-
-do
-	local long = string.rep("a", C.LIMIT.need + 40)
-	local r = Reasons.parse(out("asks", 0.9, "s1", 0.9), { long })
-	check("a long sentence is cut to LIMIT.need", r ~= nil and r.need ~= nil and #r.need == C.LIMIT.need and string.find(long, r.need, 1, true) == 1)
-	local wide = string.rep("é", C.LIMIT.need + 5)
-	local w = Reasons.parse(out("asks", 0.9, "s1", 0.9), { wide })
-	check("the cut counts characters", w ~= nil and w.need ~= nil and utf8.len(w.need) == C.LIMIT.need)
-end
-
-do
-	check("an error output gives nil", Reasons.parse({ error = "omp answered status 422: Model mistral/mistral-medium-latest does not answer System One judgments" }, SENTENCES) == nil)
-	check("an output with no answers gives nil", Reasons.parse({ via = "omp" }, SENTENCES) == nil)
-	check("an unknown kind gives nil", Reasons.parse(out("maybe", 0.9), SENTENCES) == nil)
-	local no_conf: Reasons.JudgeOut = { answers = { kind = { choice = "done" } } }
-	check("a kind with no confidence gives nil", Reasons.parse(no_conf, SENTENCES) == nil)
-	local no_kind: Reasons.JudgeOut = { answers = { need = { choice = "s1", confidence = 0.9 } } }
-	check("answers with no kind give nil", Reasons.parse(no_kind, SENTENCES) == nil)
-	local bad_shape: Reasons.JudgeOut = { answers = "text" }
-	check("answers that are not a table give nil", Reasons.parse(bad_shape, SENTENCES) == nil)
+	local text = "The build is done.\nWhich database should we use?   Or  keep SQLite? Run `make ship` when you are ready. I am waiting for the ledger agent to reply."
+	local input = input_of({ { after = C.CLASSIFY.AFTER.opening, text = text } })
+	local function ask(requests: { any }, waits: { any }?): C.Reason?
+		return Reasons.classify_reason({ requests = requests, waits = waits or {} }, input)
+	end
+	local one_decide = ask({ { quote = "Which database should we use?", category = 1 } })
+	check("one request: asks, source classifier, the quote is the need", one_decide ~= nil and one_decide.kind == "asks" and one_decide.source == "classifier"
+		and one_decide.need == "Which database should we use?" and one_decide.requests ~= nil and #one_decide.requests == 1
+		and one_decide.requests[1].kind == "decide" and one_decide.requests[1].quote == "Which database should we use?")
+	-- The main request: the first (agent's order) of the earliest group.
+	local mixed = ask({
+		{ quote = "Run `make ship` when you are ready.", category = 5 }, -- run: do
+		{ quote = "Which database should we use?", category = 1 }, -- decide
+		{ quote = "Or keep SQLite?", category = 2 }, -- inform: tell
+	})
+	check("main request: a decision beats a step that came first, and the requests keep the agent's order",
+		mixed ~= nil and mixed.need == "Which database should we use?" and #(mixed.requests :: { C.Request }) == 3
+		and (mixed.requests :: { C.Request })[1].kind == "run" and (mixed.requests :: { C.Request })[2].kind == "decide" and (mixed.requests :: { C.Request })[3].kind == "inform")
+	local tell_first = ask({
+		{ quote = "Or keep SQLite?", category = 2 },
+		{ quote = "Run `make ship` when you are ready.", category = 5 },
+		{ quote = "Which database should we use?", category = 1 },
+	})
+	check("main request: decide before tell whatever the order", tell_first ~= nil and tell_first.need == "Which database should we use?")
+	local two_tell = ask({ { quote = "Or keep SQLite?", category = 2 }, { quote = "The build is done.", category = 2 } })
+	check("main request: the first of a group in the agent's order", two_tell ~= nil and two_tell.need == "Or keep SQLite?")
+	local sign = ask({ { quote = "Run `make ship` when you are ready.", category = 5 }, { quote = "Or keep SQLite?", category = 4 } })
+	check("main request: sign in comes before do", sign ~= nil and sign.need == "Or keep SQLite?")
+	local step_wait = ask({ { quote = "I am waiting for the ledger agent to reply.", category = 9 }, { quote = "Run `make ship` when you are ready.", category = 5 } })
+	check("main request: do comes before wait", step_wait ~= nil and step_wait.need == "Run `make ship` when you are ready.")
+	local group_of_each = ask({
+		{ quote = "I am waiting for the ledger agent to reply.", category = 9 },
+		{ quote = "x", category = 3 }, { quote = "y", category = 4 }, { quote = "Or keep SQLite?", category = 2 }, { quote = "Which database should we use?", category = 1 },
+	})
+	check("main request: decide, tell, sign in, do, wait in that order", group_of_each ~= nil and group_of_each.need == "Which database should we use?")
+	for category, kind in { "decide", "inform", "check", "sign_in", "run", "change", "use", "contact", "wait" } do
+		local reason = ask({ { quote = "The build is done.", category = category } })
+		check("category " .. category .. " is " .. kind, reason ~= nil and (reason.requests :: { C.Request })[1].kind == kind)
+	end
+	-- Whitespace collapsed on both sides.
+	local spaced = ask({ { quote = "Which database should we use? Or keep SQLite?", category = 1 }, { quote = "Which   database\nshould we use?", category = 1 } })
+	check("a quote matches with its white space collapsed", spaced ~= nil and (spaced.requests :: { C.Request })[1].quote ~= "" and (spaced.requests :: { C.Request })[2].quote ~= "")
+	-- A quote that is not in the text.
+	local invented = ask({ { quote = "Please pick the postgres option.", category = 1 }, { quote = "Run `make ship` when you are ready.", category = 5 } })
+	check("a quote not in the text keeps its kind with quote = \"\"", invented ~= nil and (invented.requests :: { C.Request })[1].kind == "decide" and (invented.requests :: { C.Request })[1].quote == "")
+	check("a quote not in the text is never the need (the main request's quote is empty: no need)", invented ~= nil and invented.need == nil)
+	local only_invented = ask({ { quote = "Totally invented.", category = 4 } })
+	check("a lone request with an invented quote is still a request", only_invented ~= nil and only_invented.kind == "asks" and only_invented.need == nil and #(only_invented.requests :: { C.Request }) == 1)
+	-- Invalid requests.
+	local bad_category = ask({ { quote = "Which database should we use?", category = 10 } })
+	check("a category above the last kind is not a request (the answer is no answer)", bad_category == nil)
+	check("category 0 (none of these) is not a request", ask({ { quote = "Which database should we use?", category = 0 } }) == nil)
+	check("a fractional category is not a request", ask({ { quote = "Which database should we use?", category = 1.5 } }) == nil)
+	check("a category that is text is not a request", ask({ { quote = "Which database should we use?", category = "1" } }) == nil)
+	check("an empty or blank quote is not a request", ask({ { quote = "", category = 1 } }) == nil and ask({ { quote = "   ", category = 1 } }) == nil)
+	check("an entry that is not a table is not a request", ask({ "Which database should we use?", 7 }) == nil)
+	local some_valid = ask({ { quote = "Which database should we use?", category = 99 }, { quote = "Or keep SQLite?", category = 2 } })
+	check("valid requests stay when others are invalid", some_valid ~= nil and some_valid.kind == "asks" and #(some_valid.requests :: { C.Request }) == 1 and some_valid.need == "Or keep SQLite?")
+	-- At most LIMIT.requests.
+	local many: { any } = {}
+	for i = 1, C.LIMIT.requests + 4 do
+		table.insert(many, { quote = "The build is done.", category = (i % 9) + 1 })
+	end
+	local capped = ask(many)
+	check("at most LIMIT.requests requests, the first ones", capped ~= nil and #(capped.requests :: { C.Request }) == C.LIMIT.requests and (capped.requests :: { C.Request })[1].kind == "inform")
+	-- need is cut at LIMIT.need.
+	local long_quote = "Which database " .. string.rep("really ", 60) .. "should we use?"
+	local long_input = input_of({ { after = "x", text = "Intro. " .. long_quote } })
+	local long = Reasons.classify_reason({ requests = { { quote = long_quote, category = 1 } }, waits = {} }, long_input)
+	check("need and quote are cut at LIMIT.need", long ~= nil and long.need ~= nil and utf8.len(long.need) == C.LIMIT.need and string.sub(long_quote, 1, #(long.need :: string)) == long.need
+		and utf8.len((long.requests :: { C.Request })[1].quote) == C.LIMIT.need)
+	-- Waits and done.
+	local waiting = ask({}, { { quote = "I am waiting for the ledger agent to reply.", on = "ledger agent" } })
+	check("no request and a wait: awaits, the wait's quote is the need", waiting ~= nil and waiting.kind == "awaits" and waiting.source == "classifier"
+		and waiting.need == "I am waiting for the ledger agent to reply." and waiting.requests == nil)
+	local wait_invented = ask({}, { { quote = "Waiting for a build that is not in the text.", on = "the build" } })
+	check("a wait whose quote is not in the text is still a wait, with no need", wait_invented ~= nil and wait_invented.kind == "awaits" and wait_invented.need == nil)
+	local wait_blank = ask({}, { { quote = " ", on = "x" }, "x" })
+	check("a wait with no quote is no wait: done", wait_blank ~= nil and wait_blank.kind == "done")
+	local with_both = ask({ { quote = "Or keep SQLite?", category = 2 } }, { { quote = "I am waiting for the ledger agent to reply.", on = "ledger agent" } })
+	check("a request outranks a wait", with_both ~= nil and with_both.kind == "asks")
+	local nothing = ask({}, {})
+	check("no request and no wait: done, no need, no requests", nothing ~= nil and nothing.kind == "done" and nothing.source == "classifier" and nothing.need == nil and nothing.requests == nil)
+	check("no waits key at all: done", Reasons.classify_reason({ requests = {} }, input) ~= nil and (Reasons.classify_reason({ requests = {} }, input) :: C.Reason).kind == "done")
+	-- Shapes that are no answer: the rules decide.
+	check("an answer that is not a table gives nil", Reasons.classify_reason("text", input) == nil and Reasons.classify_reason(nil, input) == nil and Reasons.classify_reason(5, input) == nil)
+	check("an answer with no requests list gives nil", Reasons.classify_reason({ waits = {} }, input) == nil and Reasons.classify_reason({ requests = "none" }, input) == nil)
+	-- Text the classifier read is what the quote is checked against (the kept end).
+	local fitted = input_of(Reasons.fit_blocks({ { after = "a", text = "Early request: pick one?" .. string.rep(" filler", 20) }, { after = "b", text = "Late text only." } }, 30))
+	local early = Reasons.classify_reason({ requests = { { quote = "Early request: pick one?", category = 1 } } }, fitted)
+	check("a quote from text the classifier did not read is not copied text", early ~= nil and (early.requests :: { C.Request })[1].quote == "" and early.need == nil)
 end
 
 -- rules ----------------------------------------------------------------------

@@ -79,7 +79,7 @@ end
 local function needs(pane: number, project: string, queue: number, left: number): C.Agent
 	return agent(pane, "needs", project, {
 		queue = queue,
-		reason = { kind = "asks", source = "judge" },
+		reason = { kind = "asks", source = "classifier" },
 		cache = { tone = "warm", left_s = left, deadline = NOW + left, ttl = 300, seen = false },
 	})
 end

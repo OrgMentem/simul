@@ -3810,6 +3810,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		quiet = settings.quiet,
 		auto_dismiss = settings.auto_dismiss,
 		return_key = settings.return_key,
+		classify_model = settings.classify_model,
 		quick = quick,
 		steers = steers,
 		logos = logos,

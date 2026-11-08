@@ -145,7 +145,7 @@ do
 			agents = { finished(1, NOW - 100) }
 		else
 			agents = { finished(1, NOW - 100) }
-			facts[1] = tf({ turn_at = NOW - 100, reason = { kind = kind, source = "judge", need = "Which one?", confidence = 0.9 } })
+			facts[1] = tf({ turn_at = NOW - 100, reason = { kind = kind, source = "classifier", need = "Which one?", confidence = 0.9 } })
 		end
 		local list = build(agents, facts)
 		local row = find(list, 1)
@@ -155,15 +155,15 @@ do
 			string.format("lane %s, reason %s", row.lane, if row.reason then row.reason.kind else "none")
 		)
 	end
-	local list = build({ finished(1, NOW - 100) }, { [1] = tf({ turn_at = NOW - 100, reason = { kind = "asks", source = "judge", need = "Which one?", confidence = 0.9 } }) })
+	local list = build({ finished(1, NOW - 100) }, { [1] = tf({ turn_at = NOW - 100, reason = { kind = "asks", source = "classifier", need = "Which one?", confidence = 0.9 } }) })
 	local reason = find(list, 1).reason :: C.Reason
-	check("a judged reason keeps its source, need and confidence", reason.source == "judge" and reason.need == "Which one?" and reason.confidence == 0.9)
+	check("a classified reason keeps its source, need and confidence", reason.source == "classifier" and reason.need == "Which one?" and reason.confidence == 0.9)
 	check("only a needs agent has a reason", build({ mk(1, "working", NOW - 5), mk(2, "idle", NOW - 5) }).agents[1].reason == nil)
 end
 
 -- Reason precedence.
 do
-	local judged = { turn_at = NOW - 100, reason = { kind = "asks", source = "judge", need = "Which one?" } }
+	local judged = { turn_at = NOW - 100, reason = { kind = "asks", source = "classifier", need = "Which one?" } }
 	local asked = build({ mk(1, "waiting_input", NOW - 100, { result = "failed" }) }, { [1] = tf({ turn_at = NOW - 100, reason = judged.reason, dialog = { question = "Q?", options = {} } }) })
 	local row = find(asked, 1)
 	check("a dialog beats every other reason", row.reason ~= nil and row.reason.kind == "dialog" and row.reason.source == "signal")
@@ -244,7 +244,7 @@ end
 do
 	local since = NOW - 1000
 	local function kind_at(turn_at: number?): string
-		local reason = { kind = "asks" :: C.ReasonKind, source = "judge" :: C.ReasonSource, need = "Which one?" }
+		local reason = { kind = "asks" :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = "Which one?" }
 		local list = build({ finished(1, since) }, { [1] = tf({ turn_at = turn_at, reason = reason }) })
 		return reason_of(list, 1).kind
 	end
@@ -252,9 +252,9 @@ do
 	check("a turn written a minute before the spell still applies", kind_at(since - 60) == "asks")
 	check("a reason from an older turn gives finished", kind_at(since - 61) == "finished", kind_at(since - 61))
 	check("a reason with no turn time gives finished", kind_at(nil) == "finished")
-	local list = build({ finished(1, since) }, { [1] = tf({ turn_at = since - 500, reason = { kind = "asks", source = "judge", need = "Which one?" } }) })
+	local list = build({ finished(1, since) }, { [1] = tf({ turn_at = since - 500, reason = { kind = "asks", source = "classifier", need = "Which one?" } }) })
 	check("an older turn's need is not shown", reason_of(list, 1).need == nil)
-	local marked = build({ finished(1, since) }, { [1] = tf({ turn_at = since, reason = { kind = "asks", source = "judge", need = "**Ledger:** push `ledger-v2` to [origin](http://x)?" } }) })
+	local marked = build({ finished(1, since) }, { [1] = tf({ turn_at = since, reason = { kind = "asks", source = "classifier", need = "**Ledger:** push `ledger-v2` to [origin](http://x)?" } }) })
 	check("a need sentence loses its markdown marks", reason_of(marked, 1).need == "Ledger: push ledger-v2 to origin?", tostring(reason_of(marked, 1).need))
 end
 
@@ -286,8 +286,8 @@ do
 	local old_done = finished(1, since - 500)
 	local new_ask = finished(2, since)
 	local list = build({ old_done, new_ask }, {
-		[1] = tf({ turn_at = since - 500, reason = { kind = "done", source = "judge" } }),
-		[2] = tf({ turn_at = since, reason = { kind = "asks", source = "judge", need = "Which one?" } }),
+		[1] = tf({ turn_at = since - 500, reason = { kind = "done", source = "classifier" } }),
+		[2] = tf({ turn_at = since, reason = { kind = "asks", source = "classifier", need = "Which one?" } }),
 	})
 	check("mark_reasons gives each needs-you agent its card's kind", old_done.reason_kind == "done" and new_ask.reason_kind == "asks")
 	check("a question comes before an older report when no cache decides", find(list, 2).queue == 1 and find(list, 1).queue == 2)
@@ -296,12 +296,12 @@ do
 	check("an agent that does not need you has no kind", busy.reason_kind == nil)
 end
 
--- The experimental automatic dismissal takes only a judged report of the turn
--- that ended this spell, at or above THRESHOLD.auto_dismiss, with the setting on.
+-- The experimental automatic dismissal takes only a report the classifier
+-- read (`done` from source classifier: it found no request) of the turn that
+-- ended this spell, with the setting on.
 do
 	local since = NOW - 1000
 	local worked = since - 300 -- the working spell before the finished turn began here
-	local at = C.THRESHOLD.auto_dismiss
 	-- A finished turn whose working spell some window saw begin.
 	local function ended(extra: { [string]: any }?): radar.Agent
 		local fields: { [string]: any } = { from_at = worked }
@@ -316,38 +316,39 @@ do
 		radar.place({ agent }, NOW)
 		return #WModel.auto_dismissals({ agent }, turns, if enabled == nil then true else enabled) == 1
 	end
-	local function done(confidence: number?, source: string?): any
-		return { kind = "done", source = source or "judge", confidence = confidence }
+	local function done(source: string?): any
+		return { kind = "done", source = source or "classifier" }
 	end
-	check("auto dismiss: a judged report at the threshold goes", due(ended(), done(at)))
-	check("auto dismiss: just under the threshold stays", not due(ended(), done(at - 0.01)))
-	check("auto dismiss: nothing goes with the setting off", not due(ended(), done(at), nil, false))
-	check("auto dismiss: a question, an offer or a block stays",
-		not due(ended(), { kind = "asks", source = "judge", confidence = at })
-			and not due(ended(), { kind = "offers", source = "judge", confidence = at })
-			and not due(ended(), { kind = "blocked", source = "judge", confidence = at }))
-	check("auto dismiss: a report from the phrase rules (no confidence) stays", not due(ended(), done(nil, "rules")))
+	check("auto dismiss: a classified report goes (no confidence is read)", due(ended(), done()) and due(ended(), { kind = "done", source = "classifier", confidence = 0.1 }))
+	check("auto dismiss: nothing goes with the setting off", not due(ended(), done(), nil, false))
+	check("auto dismiss: a request, an offer, a block or a wait on someone else stays",
+		not due(ended(), { kind = "asks", source = "classifier", requests = { { quote = "Which?", kind = "decide" } } })
+			and not due(ended(), { kind = "offers", source = "classifier" })
+			and not due(ended(), { kind = "blocked", source = "classifier" })
+			and not due(ended(), { kind = "awaits", source = "classifier" }))
+	check("auto dismiss: a report from the phrase rules stays", not due(ended(), done("rules")))
+	check("auto dismiss: a report from a signal stays", not due(ended(), done("signal")))
 	-- A short new turn (20 s of work) ends while the facts still hold the turn
 	-- before it: the card may show that report (within TURN_SLACK), but it is
 	-- not this spell's turn, so nothing goes.
 	local short = ended({ from_at = since - 20 })
-	local stale_facts = { [1] = tf({ turn_at = since - 30, reason = done(at) }) }
+	local stale_facts = { [1] = tf({ turn_at = since - 30, reason = done() }) }
 	check(
 		"auto dismiss: the report of the turn before a short new turn stays, though the card may show it",
-		not due(short, done(at), since - 30) and reason_of(build({ short }, stale_facts), 1).kind == "done"
+		not due(short, done(), since - 30) and reason_of(build({ short }, stale_facts), 1).kind == "done"
 	)
 	-- Spell starts are whole seconds (the poll that saw the state); `turn_at`
 	-- keeps milliseconds. The turn before was written before the working spell
 	-- began: in its second at the latest, so it never passes.
-	check("auto dismiss: the report of the turn just before stays, one second apart (review case)", not due(ended({ from_at = since - 2 }), done(at), since - 3))
-	check("auto dismiss: a report from the second the working start was recorded stays (it may be the turn before)", not due(ended({ from_at = since - 20 }), done(at), since - 19.5))
-	check("auto dismiss: a report written a second or more after the recorded working start goes", due(ended({ from_at = since - 20 }), done(at), since - 19))
-	check("auto dismiss: a spell whose working start no window saw stays", not due(finished(1, since), done(at)))
-	check("auto dismiss: a restart's idle stays", not due(ended({ restarted = true, turn = true }), done(at)))
-	check("auto dismiss: a failed turn stays, whatever its message", not due(ended({ result = "failed" }), done(at)))
-	check("auto dismiss: a wait for input stays", not due(mk(1, "waiting_input", since, { from = "working", from_at = worked }), done(at)))
-	check("auto dismiss: an agent Tern no longer draws stays", not due(ended({ undrawn = true }), done(at)))
-	check("auto dismiss: an agent already dismissed is not taken again", not due(ended({ dismissed = true }), done(at)))
+	check("auto dismiss: the report of the turn just before stays, one second apart (review case)", not due(ended({ from_at = since - 2 }), done(), since - 3))
+	check("auto dismiss: a report from the second the working start was recorded stays (it may be the turn before)", not due(ended({ from_at = since - 20 }), done(), since - 19.5))
+	check("auto dismiss: a report written a second or more after the recorded working start goes", due(ended({ from_at = since - 20 }), done(), since - 19))
+	check("auto dismiss: a spell whose working start no window saw stays", not due(finished(1, since), done()))
+	check("auto dismiss: a restart's idle stays", not due(ended({ restarted = true, turn = true }), done()))
+	check("auto dismiss: a failed turn stays, whatever its message", not due(ended({ result = "failed" }), done()))
+	check("auto dismiss: a wait for input stays", not due(mk(1, "waiting_input", since, { from = "working", from_at = worked }), done()))
+	check("auto dismiss: an agent Tern no longer draws stays", not due(ended({ undrawn = true }), done()))
+	check("auto dismiss: an agent already dismissed is not taken again", not due(ended({ dismissed = true }), done()))
 	local list = build({ finished(1, since, { dismissed = true, auto_dismissed = true }), finished(2, since, { dismissed = true }) })
 	check("auto dismiss: the list marks only the automatic dismissal", find(list, 1).auto_dismissed == true and find(list, 2).auto_dismissed == nil and find(list, 2).dismissed)
 	-- crews: a handoff the receiver has not taken (an untagged one, past the
@@ -356,7 +357,7 @@ do
 	local sender = ended({ hands = { { to = 2, at = since - 120 } } })
 	local receiver = mk(2, "idle", since - 2000, { turn_started = since - 2000 })
 	radar.place({ sender, receiver }, NOW)
-	local reported: C.Turns = { schema = C.SCHEMA, at = NOW, panes = { ["1"] = tf({ turn_at = since, reason = done(at) }) } }
+	local reported: C.Turns = { schema = C.SCHEMA, at = NOW, panes = { ["1"] = tf({ turn_at = since, reason = done() }) } }
 	check("auto dismiss: a sender whose handoff was not taken stays, whatever the judge read",
 		sender.link_reason ~= nil and sender.link_reason.kind == "not_taken"
 			and #WModel.auto_dismissals({ sender, receiver }, reported, true) == 0)
@@ -391,7 +392,7 @@ do
 	local facts: { [number]: C.TurnFacts } = {
 		[1] = tf({
 			turn_at = NOW - 100,
-			reason = { kind = "asks", source = "judge", need = string.rep("need ", 100) },
+			reason = { kind = "asks", source = "classifier", need = string.rep("need ", 100) },
 			progress = {
 				phase = string.rep("p", 300), phase_i = 1, phase_n = 2, done = 1, total = 3, current = string.rep("c", 300),
 				tasks = { { text = "a task", status = "pending" } },
@@ -527,7 +528,7 @@ do
 	local function scene(shift: number, change: string?): C.List
 		local at = NOW + shift
 		local cached = { last = NOW - 100, ttl = 300, source = "rule" }
-		local reason: C.Reason = { kind = if change == "reason" then "offers" else "asks", source = "judge", need = "Which one?" }
+		local reason: C.Reason = { kind = if change == "reason" then "offers" else "asks", source = "classifier", need = "Which one?" }
 		local agents = {
 			finished(1, if change == "since" then NOW - 90 else NOW - 100, {
 				cache = cached,
@@ -639,6 +640,59 @@ do
 	local before = WModel.key(merged)
 	local moved = WModel.merge(main, { build({ finished(11, NOW - 400, cached(300)), finished(12, NOW - 200, cached(1500)), mk(13, "working", NOW - 900), mk(14, "idle", NOW - 5000), mk(15, "exited", NOW - 100) }, nil, { window = "2", gen = "g-2" }, NOW + 10) }, NOW + 10)
 	check("merge: the clock alone does not change the key", WModel.key(moved) == before)
+end
+
+-- Classified requests: the card's reason carries them, and the queue weighs a
+-- classified `asks` by its main request (decide, tell and sign in: 2; do and
+-- wait: 3, as an offer). Only where the cache does not decide (all unknown).
+do
+	local function classified(kind: string, requests: { C.Request }?, source: string?): C.TurnFacts
+		return tf({ turn_at = NOW - 100, reason = { kind = kind, source = source or "classifier", need = "Which one?", requests = requests } })
+	end
+	local decide: { C.Request } = { { quote = "Which one?", kind = "decide" } }
+	local list = build({ finished(1, NOW - 100) }, { [1] = classified("asks", decide) })
+	local reason = reason_of(list, 1)
+	check("a classified reason keeps its requests", reason.requests ~= nil and #reason.requests == 1 and reason.requests[1].kind == "decide" and reason.requests[1].quote == "Which one?")
+	check("a reason with no requests carries none", reason_of(build({ finished(1, NOW - 100) }, { [1] = classified("done") }), 1).requests == nil)
+	local function queue_of(requests: { C.Request }?, kind: string?): number
+		local agents = { finished(1, NOW - 100), finished(2, NOW - 100) }
+		local facts = { [1] = classified(kind or "asks", requests), [2] = classified("asks", decide) }
+		local got = build(agents, facts)
+		return find(got, 1).queue :: number
+	end
+	-- Agent 2 asks for a decision (weight 2) and waits as long as agent 1.
+	check("a request to decide, tell or sign in weighs as an ask: ties break by pane", queue_of(decide) == 1
+		and queue_of({ { quote = "Tell me.", kind = "inform" } }) == 1 and queue_of({ { quote = "Sign in.", kind = "sign_in" } }) == 1)
+	check("a request to do (check, run, change, use, contact) weighs as an offer: after a decision",
+		queue_of({ { quote = "Run it.", kind = "run" } }) == 2 and queue_of({ { quote = "Look.", kind = "check" } }) == 2
+		and queue_of({ { quote = "Edit.", kind = "change" } }) == 2 and queue_of({ { quote = "Open.", kind = "use" } }) == 2
+		and queue_of({ { quote = "Ask Sam.", kind = "contact" } }) == 2)
+	check("a request to wait weighs as an offer", queue_of({ { quote = "Hold on.", kind = "wait" } }) == 2)
+	check("the main request decides: a decision after a step still weighs as an ask",
+		queue_of({ { quote = "Run it.", kind = "run" }, { quote = "Which one?", kind = "decide" } }) == 1)
+	check("a step before a wait is a step: the same weight", queue_of({ { quote = "Hold on.", kind = "wait" }, { quote = "Run it.", kind = "run" } }) == 2)
+	check("a rules `asks` with no requests keeps its weight", queue_of(nil) == 1 and radar.queue_kind({ kind = "asks", source = "rules" }) == "asks")
+	check("queue_kind: only a classified asks changes", radar.queue_kind({ kind = "done", source = "classifier" }) == "done"
+		and radar.queue_kind({ kind = "awaits", source = "classifier" }) == "awaits"
+		and radar.queue_kind({ kind = "asks", source = "classifier", requests = { { quote = "", kind = "run" } } }) == "offers"
+		and radar.queue_kind(nil) == nil)
+	-- Weight beats the wait: a decision that began later still comes first.
+	local mixed = build({
+		finished(1, NOW - 500),
+		finished(2, NOW - 400),
+		finished(3, NOW - 100),
+		finished(4, NOW - 300),
+		finished(5, NOW - 200),
+	}, {
+		[1] = classified("done"),
+		[2] = classified("awaits"),
+		[3] = classified("asks", decide),
+		[4] = classified("asks", { { quote = "Run it.", kind = "run" } }),
+		[5] = classified("asks", { { quote = "Sign in.", kind = "sign_in" } }),
+	})
+	check("the queue puts decisions before steps before waits before reports",
+		find(mixed, 5).queue == 1 and find(mixed, 3).queue == 2 and find(mixed, 4).queue == 3 and find(mixed, 2).queue == 4 and find(mixed, 1).queue == 5,
+		string.format("%s %s %s %s %s", tostring(find(mixed, 1).queue), tostring(find(mixed, 2).queue), tostring(find(mixed, 3).queue), tostring(find(mixed, 4).queue), tostring(find(mixed, 5).queue)))
 end
 
 -- The summary.

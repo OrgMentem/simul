@@ -60,8 +60,34 @@ local KINDS: { [string]: boolean } = {
 	undrawn = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
 	done = true, unsure = true, finished = true, awaits = true, not_taken = true, unanswered = true,
 }
-local SOURCES: { [string]: boolean } = { signal = true, judge = true, rules = true }
+local SOURCES: { [string]: boolean } = { signal = true, classifier = true, rules = true }
 local TONES: { [string]: boolean } = { warm = true, expiring = true, cold = true, unknown = true }
+
+-- The classifier's requests (C.Request): each a `quote` (cut at LIMIT.need
+-- characters; empty when the classifier's quote was not copied text) and a
+-- `kind` of C.REQUEST_KINDS; at most LIMIT.requests; nil when none is sound.
+local function read_requests(v: any): { C.Request }?
+	local list = tbl(v)
+	if list == nil then
+		return nil
+	end
+	local out: { C.Request } = {}
+	for i = 1, #list do
+		local item = tbl(list[i])
+		local quote, kind = if item ~= nil then str(item.quote) else nil, if item ~= nil then str(item.kind) else nil
+		if #out >= C.LIMIT.requests then
+			break
+		end
+		if quote ~= nil and kind ~= nil and C.request_group(kind) ~= nil then
+			if (utf8.len(quote) or #quote) > C.LIMIT.need then
+				local stop = utf8.offset(quote, C.LIMIT.need + 1)
+				quote = if stop ~= nil then string.sub(quote, 1, stop - 1) else quote
+			end
+			table.insert(out, { quote = quote, kind = kind :: C.RequestKind })
+		end
+	end
+	return if #out > 0 then out else nil
+end
 
 local function read_reason(v: any): C.Reason?
 	local t = tbl(v)
@@ -78,6 +104,7 @@ local function read_reason(v: any): C.Reason?
 		need = str(t.need),
 		confidence = num(t.confidence),
 		open_todos = num(t.open_todos),
+		requests = read_requests(t.requests),
 	}
 end
 

@@ -124,7 +124,7 @@ end
 -- it wrote none or the size guard dropped it) and its whole length.
 local function reply(value: any): boolean
 	return type(value) == "table" and integer(value.chars)
-		and (value.tail == nil or bounded(value.tail, C.LIMIT.judge_text))
+		and (value.tail == nil or bounded(value.tail, C.LIMIT.reply_tail))
 		and (value.after == nil or kinds(value.after))
 end
 

@@ -117,7 +117,7 @@ local function agent_menu(a: C.Agent, view: string): { any }
 	return Menus.agent(a, view, NOW) or {}
 end
 
-local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "judge" }, text = "what do you think?" })
+local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?" })
 local menu = agent_menu(needs, "agents")
 check(
 	"needs-you card: new agent, copy path, terminal, copy message, mark as done (its x closes it; no jump or reply: a click reaches them)",
@@ -340,6 +340,23 @@ do
 	check(
 		"dismiss reports by themselves is an experimental switch, off, and its row flips it",
 		auto_row ~= nil and switches[auto_row].p.on == false and Fake.act(auto_node :: Fake.Node) == "set=auto_dismiss" and string.find(Fake.text(auto_node :: Fake.Node), "(experimental)", 1, true) ~= nil
+	)
+	local classify_row = rows_by_name.classify_model
+	local classify_node = if classify_row ~= nil then Fake.by_key(layer, "row-" .. classify_row) else nil
+	local segments = if classify_node ~= nil then Fake.all(classify_node, function(n: Fake.Node): boolean
+		return n.p.tag == "button" and string.find(Fake.act(n) or "", "^choice=classify_model:") ~= nil
+	end) else {}
+	local acts: { string } = {}
+	for _, segment in segments do
+		table.insert(acts, Fake.act(segment) or "")
+	end
+	check(
+		"the classifier model is a choice row: the recommendation (GLM 5.3), GLM 5.3 Flash, @smol and off, the default marked",
+		classify_row ~= nil and #segments == 4
+			and table.concat(acts, " ") == "choice=classify_model:mistral/zai-glm-5-3 choice=classify_model:mistral/zai-glm-5-3-flash choice=classify_model:@smol choice=classify_model:off"
+			and string.find(segments[1].p.class or "", "is-primary", 1, true) ~= nil and string.find(segments[4].p.class or "", "is-primary", 1, true) == nil
+			and Fake.by_key(classify_node :: Fake.Node, "reset") == nil,
+		table.concat(acts, " ")
 	)
 	local overlay = Fake.by_key(layer, "sheet")
 	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "settings" and overlay.p.icon == "sliders")

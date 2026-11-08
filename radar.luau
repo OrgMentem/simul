@@ -31,7 +31,7 @@ export type Agent = {
 	-- state changes.
 	dismissed: boolean?,
 	-- The dismissal was automatic (the experimental `auto_dismiss` setting):
-	-- the judge read the finished turn as a report.
+	-- the classifier read the finished turn as a report.
 	auto_dismissed: boolean?,
 	-- This idle spell began when Agent Radar restarted it: omp's start is not a
 	-- finished turn.
@@ -80,6 +80,9 @@ export type Agent = {
 	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
 	-- queue orders agents whose cache does not decide by it.
 	reason_kind: string?,
+	-- What the queue weighs the agent's reason as (`radar.queue_kind`); nil:
+	-- `reason_kind`. Set with it by `WModel.mark_reasons`.
+	queue_kind: string?,
 	-- Tern lists the agent but no longer draws it: its row has no model and its
 	-- pane has no surface (`radar.undrawn`). Its pane looks
 	-- blank, so it is in the queue until a restart draws it again.
@@ -604,8 +607,11 @@ local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, 
 -- How much a reason weighs, most important first: an agent Tern no longer
 -- draws (nothing else can be done with it before a restart) or a question open
 -- in the pane (the turn waits), a question in the message, an offer that waits
--- for a go-ahead, work that cannot go on, a failed handoff or an unsure reason,
--- was unsure of, then a report. The kinds are the judge's (Contracts.JUDGE).
+-- for a go-ahead, work that cannot go on, a failed handoff,
+-- a wait on someone else, then a report. The kinds are the reasons' (Contracts.ReasonKind).
+-- A classified `asks` weighs as `asks` when its main request decides, tells
+-- or signs in, and as `offers` when it asks for a step or a wait
+-- (`radar.queue_kind`).
 local IMPORTANCE: { [string]: number } = {
 	undrawn = 1,
 	dialog = 1,
@@ -617,7 +623,6 @@ local IMPORTANCE: { [string]: number } = {
 	not_taken = 5,
 	unanswered = 5,
 	awaits = 5,
-	unsure = 5,
 	done = 6,
 	finished = 6,
 }
@@ -625,7 +630,23 @@ local IMPORTANCE: { [string]: number } = {
 -- An agent's IMPORTANCE; without a marked kind, a wait for input counts as
 -- one and anything else as a finished turn.
 local function weight(agent: Agent): number
-	return radar.reason_weight(agent.reason_kind, agent.state)
+	return radar.reason_weight(agent.queue_kind or agent.reason_kind, agent.state)
+end
+
+-- The kind a reason weighs as in the queue: its own, except that a classified
+-- `asks` whose main request is a step (do) or a wait counts as `offers`.
+function radar.queue_kind(reason: Contracts.Reason?): string?
+	if reason == nil then
+		return nil
+	end
+	if reason.kind == "asks" and reason.source == "classifier" then
+		local main = Contracts.main_request(reason.requests)
+		local group = if main ~= nil then Contracts.request_group(main.kind) else nil
+		if group == "step" or group == "wait" then
+			return "offers"
+		end
+	end
+	return reason.kind
 end
 
 -- The weight of a reason kind; without one, a wait for input counts as one
@@ -953,16 +974,20 @@ export type Settings = {
 	-- While a card is open, the other lanes show their cards' headers alone
 	-- (the quiet carousel, 0.52.0); off by default.
 	quiet: boolean,
-	-- Experimental (0.70.0): a finished turn that the judge reads as a report
-	-- leaves the queue by itself (WModel.auto_dismissals); off by default.
+	-- Experimental (0.70.0): a finished turn that the classifier reads as a
+	-- report (it found no request) leaves the queue by itself
+	-- (WModel.auto_dismissals); off by default.
 	auto_dismiss: boolean,
 	return_key: string?,
+	-- The model or omp role the classifier asks, or `off` for the phrase rules
+	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
+	classify_model: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto" }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -994,6 +1019,7 @@ function radar.settings(raw: any): Settings
 	if type(raw.auto_dismiss) == "boolean" then
 		out.auto_dismiss = raw.auto_dismiss
 	end
+	out.classify_model = Contracts.read_choice("classify_model", raw.classify_model)
 	return out
 end
 

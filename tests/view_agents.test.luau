@@ -634,7 +634,7 @@ do
 	for _, kind in kinds do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
-		agent.reason = { kind = kind, source = "judge", open_todos = if kind == "blocked" then 2 else nil }
+		agent.reason = { kind = kind, source = "classifier", open_todos = if kind == "blocked" then 2 else nil }
 		local card = card_of(app_of(ctx), agent)
 		local pill = pill_of(card)
 		local glyph = pill and Fake.by_key(pill, "i")
@@ -654,7 +654,7 @@ do
 	for kind, want in expected do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
-		agent.reason = { kind = kind, source = "judge" }
+		agent.reason = { kind = kind, source = "classifier" }
 		local text = text_of(pill_of(card_of(app_of(ctx), agent)) :: Fake.Node)
 		if string.find(text, want[1] .. " " .. want[2], 1, true) == nil then
 			plan_ok = false
@@ -667,7 +667,7 @@ do
 	local counted = ctx_of()
 	local agent = by_pane(counted.list, 104)
 	agent.progress = { done = 2, total = 6, current = "x" }
-	agent.reason = { kind = "asks", source = "judge", open_todos = 4 }
+	agent.reason = { kind = "asks", source = "classifier", open_todos = 4 }
 	local four = pill_of(card_of(app_of(counted), agent)) :: Fake.Node
 	check("against the to-do list the pill counts `4/6`", string.find(text_of(four), "asks · 4/6", 1, true) ~= nil and string.find(four.p.title, "4 of 6 to-dos open", 1, true) ~= nil, text_of(four))
 end

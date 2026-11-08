@@ -88,8 +88,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   Where the cache does not decide (3 and 4), the reason on the card does, most
   important first: `not drawn`, a dialog or another wait for input, then
   `asks`, `offers`, `blocked` or `failed`, an unanswered handoff or `unsure`, then
-  `done` or a plain finished turn. Within one of these the longest wait comes
-  first.
+  `done` or a plain finished turn. A classified `asks` (0.71.0) weighs as `asks`
+  when its main request is to decide, to tell or to sign in, and as `offers`
+  when it is to do something or to wait (see **Why an agent needs you**).
+  Within one of these the longest wait comes first.
 
   An unknown lifetime is never red: Agent Radar does not warn about a clock it
   cannot read. Grey means there is nothing to hurry for any more. The roster's
@@ -219,8 +221,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     The meta line under the title
     (`asks · ledger-app · 3m`) is gone from the agents view; the card the
     projects view opens in place keeps it.
-  - *The need sentence:* the sentence the judge picked from the final message
-    (for example `asks: Which layout: C or A?`), copied without its Markdown
+  - *The need sentence:* the quote the classifier copied from the agent's text
+    (for example `asks: Which layout: C or A?`), without its Markdown
     marks, never written by the model, under the semibold session title. It
     is in italics behind a rule in the needs colour (0.34.0; the user: "the text
     selected by jev that shows under the session title needs to be styled
@@ -608,18 +610,34 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | 4 | An open handoff needs attention | `not taken` or `finished without replying` |
   | 5 | A finished turn explicitly awaits a visible receiver | waits within its crew |
   | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
-  | 7 | The turn's replies, judged, else phrase rules | ? `asks`, → `offers`, ◷ `blocked`, `awaits`, ✓ `done` |
+  | 7 | The turn's text, classified, else phrase rules | ? `asks` (with its requests), `awaits`, ✓ `done`; the phrase rules also set → `offers` and ◷ `blocked` |
 
-  The judge is omp's judge role (`@judge`) through `tools/judge.sh`, which
-  sends one request to `omp auth-gateway stdio`: your omp picks the model and
-  its credentials, and Agent Radar holds no key (fallbacks: see
-  [Limits](#limits)). It reads
-  the end of the final message (at most 6,000 characters) once per finished
-  turn. A `kind` below confidence 0.35 shows as `unsure`; a sentence below 0.5
-  is left off the card. When omp gives no answer, phrase rules (a question mark,
-  "do you want", "should I", "which", "let me know", …) set the label and the
-  card says `by rules`. See [Limits](#limits) for what was measured.
-  The `awaits` kind requires an explicit wait for another agent's reply.
+  The classifier (0.71.0) is one chat-model call per finished turn, made by
+  `tools/classify.sh`, which sends it to `omp auth-gateway stdio`: your omp
+  picks the credentials for the model, and Agent Radar holds no key. The model
+  is the **classifier model** setting: `mistral/zai-glm-5-3` (GLM 5.3, the
+  default and the steadier one), `mistral/zai-glm-5-3-flash`, omp's
+  `@smol` role, or `off` (phrase rules only). The settings sheet offers these
+  four; it has no text field for another selector. The prompt holds the
+  message that started the turn (as context; from another agent or from you or
+  the system) and the agent's visible text; the model copies out each request
+  that text makes of you (the shortest exact quote) and gives it one of nine
+  kinds: decide, provide information, check or test, authenticate, run
+  commands, make changes, use an interface, contact others, wait or refrain.
+  Code checks each quote against the text it sent, with white space collapsed:
+  a quote that is not in the text stays as a request of that kind with no text,
+  and is never the card's sentence. A turn with requests is `asks`: its
+  requests, at most six, stay in the agent's order, and the card's sentence is
+  the quote of the main request, the first one (in that order) of the earliest
+  group among decide, tell (provide information), sign in (authenticate), do
+  (check, run, change, use, contact) and wait. A turn with no request but a
+  wait on someone else (a build, a review, a person) is `awaits`, with the
+  wait's quote. A turn with neither is `done`. When omp gives no usable answer
+  (no omp, a status other than 200, a timeout, text that is no JSON object or a
+  JSON object of another shape), phrase rules (a question mark, "do you want",
+  "should I", "which", "let me know", …) set the label and the card says `by
+  rules`. See [Limits](#limits) for what was measured and what was not.
+  The phrase rules' `awaits` kind requires an explicit wait for another agent's reply.
   Phrase rules recognize sentences such as “I handed the check to VAULT
   and wait for its answer.” Sending work alone does not imply this kind.
   In a turn of several replies the wait holds through a rule check or a
@@ -629,6 +647,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   the last reply alone did before 0.69.0. This matters only for a handoff
   with no id (`tern send`): the handoff tool's `expects_reply` sets the
   wait of its own handoffs.
+
+  A classified `awaits` is about a build, a review or a person as often as
+  about an agent. It places an agent within a crew only when the turn handed
+  work to a receiver with a handoff that has no id (`tern send`), as the
+  phrase rules' `awaits` does; a turn with no such handoff stays in needs you
+  and nests nothing. A turn with such a handoff and a wait on a build is
+  indistinguishable from a wait for that receiver: the reason carries no
+  more than the wait's quote.
 
   *A turn of several replies* (0.69.0; user, 2026-11-07: "i can see it
   failing if the main response is followed by a post hook ans quick follow
@@ -641,29 +667,29 @@ The glimpse uses Tern's own chrome, including its translucent background.
   The agent's next message then often corrects one fact ("The rest of my
   previous reply is still correct.") while the reply before it asked the
   question. Each reply keeps what made omp write it (Contracts.AFTER: "a
-  rule check", "an advisor review", "an omp continuation", …). The judge
-  reads the whole turn: the end of the first reply (6,000 characters) and
-  of each later one (1,500), each named by what came before it, and picks
-  the card's sentence from all of them. The open card shows every reply in
-  order, each later one under a hairline that says what came before it. A
-  turn of one reply is asked exactly as before. In the user's sessions of the
-  7 days to 2026-11-07, 87 of 1,005 prompts had such a turn; read as the
-  fold builds them (Jev 1.14, no panel), 14 of them had a first reply that
-  needed him and a last one that read as `done`, and the whole turn kept
-  them all off `done` with confidence 0.9 or more (6 turns stay there,
-  against 13 for the last reply alone; 15 read as `unsure`, 10 before).
+  rule check", "an advisor review", "an omp continuation", …). The classifier
+  reads the whole turn, not only these replies: every visible text block the
+  agent wrote, in order, each named by what came just before it (the message
+  that started the turn, tool results, your answer in a dialog, its own earlier
+  text, or a hidden message by those same names, `a hidden system message to
+  the agent` for a kind with no name), so the reply that asked and the later
+  one that corrected a fact are both read, and a request in either is a
+  request. It reads at most 20,000 characters of text, the end kept. The open
+  card shows every reply in
+  order, each later one under a hairline that says what came before it.
 
   **Reports that leave by themselves** (experimental, 0.70.0, off by default;
   User, 2026-11-07: "default stay, experimental dismiss setting"; "evidence
   will decide"). A finished turn stays in the queue until you prompt or
   dismiss it. With **dismiss reports by themselves (experimental)** on, a
-  finished turn that the judge reads as `done` (a report that asks for
-  nothing) with full confidence (1.0) leaves the queue at once, as `d`
-  would: it moves to idle, and its row reads `auto` before the dismissed
-  check (its tooltip says why), and the note says `a report moved to idle by
-  itself`. The judge reads the whole turn (see *A turn of several replies*).
-  Only judged reports go, and only the report of the turn that ended
-  this spell: its message was written at least a second after a poll first
+  finished turn in which the classifier found no request (`done`, source
+  classifier: no request, and no wait on someone else either) leaves the queue
+  at once, as `d` would: it moves to idle, and its row reads `auto` before the
+  dismissed check (its tooltip says why), and the note says `a report moved to
+  idle by itself`. Since 0.71.0 the rule has no confidence to meet: the
+  classifier gives none, and `done` from the phrase rules never counts.
+  Only the report of the turn that ended
+  this spell goes: its message was written at least a second after a poll first
   saw the agent working (`since` entries now keep `from_at`, the whole second
   the state before began), so the turn before it never qualifies.
   A card may still show a report written up to a minute before the spell
@@ -673,17 +699,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
   that crews mark `not taken` or `unanswered`, or a spell whose working start
   no window saw. It comes back to the queue when its state changes, as any
   dismissed agent does. Tern's own alert for it stays (clearing it would pass
-  the focus through its pane). Measured on whole turns before release
-  (2026-11-08): 344 of the 549 turns of one week, read as the fold builds
-  them and judged with this request, against three LLM ratings (Opus 5.5
-  twice, GPT-6.1). At 0.9 it would take an estimated 44 % of the reports,
-  but 5 of the 64 sampled turns it took needed you: each told you to restart
-  Tern on the iPhone to load a change, which the judge read as a report.
-  0.95 takes the same 5. At 1.0 it took 26 sampled turns (an estimated 21 %
-  of the reports, 10 % of all turns), all reports, none that needed you.
-  None in 26 is not proof: the rate could still be up to about 1 in 9. Until
-  omp ships the stdio fix for its judge role, the judge answers no turn, so
-  nothing leaves by itself (see **Limits**).
+  the focus through its pane). Evidence (verb study, 2026-11-08, 400 of
+  the user's turns): the default model, GLM 5.3, found no request in 85, 74 and
+  73 turns over three runs; in 1 of these 232 turns one of two other models
+  marked a request as required, and in none did both of them or the panel
+  majority. One in 232 cannot rule out a rate up to about 1 in 40. GLM 5.3
+  Flash, the cheaper choice, varied more: its no-request turns held such a
+  request in 3 of 4 runs (up to 3 in 91). With only the feed's reply ends (no
+  text written between tool calls), 2 of 86 no-request turns were blocking,
+  which is why the classifier reads the transcript first. The 0.70.0 rule
+  (the judge at confidence 1.0, tested on 26 sampled turns of 344) is gone
+  with the judge.
 - **Replying.** An agent that is idle or working takes a reply from its card;
   one in `waiting_input` answers through its dialog, and an exited or parked
   one takes none. Press `⇥` (or click the editor) to type;
@@ -951,7 +977,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Sheets and forms:** sheets open over the roster; `esc` or a click outside closes them. The new-agent form expands inline.
   - *settings* (`,` or the sliders icon): a native glass side sheet on wide
     panes, or a bottom drawer at 60 columns or less or 22 rows or less.
-    **General** holds the eight switches and the **Return key** choice
+    **General** holds the eight switches and the **classifier model** and **Return key** choices
     (0.56.0). **Replies** holds four quick replies and three steer chips, each
     with button text and prompt fields. **Logos** lists up to 64 projects with
     a PNG path field (`~/` works), or an empty state when no projects exist.
@@ -988,6 +1014,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
+    | classifier model: GLM 5.3, GLM 5.3 Flash, `@smol` or off (see **Why an agent needs you**) | GLM 5.3 (`mistral/zai-glm-5-3`) |
     | Return key | Auto |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
@@ -1313,7 +1340,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
 | settings sheet | `1` / `2` / `3` | General / Replies / Logos |
 | settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick-reply edit |
-| settings sheet | `←` `→` / `h` `l` | change the Return key choice |
+| settings sheet | `←` `→` / `h` `l` | change a choice (Return key, classifier model) |
 | settings sheet | `⌫` | reset the selected row, outside a field |
 | settings sheet | `⏎` / Space | change it |
 | settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
@@ -1435,20 +1462,23 @@ rest. Agent Radar works toward four goals:
 
 | Goal | What Agent Radar does now | What the study measured |
 | --- | --- | --- |
-| Fewer interruptions | A turn that asks for nothing can leave the queue: you dismiss it with `d`, or the judge moves a report out by itself (**dismiss reports by themselves**, experimental, 0.70.0; it waits on an omp fix, see [Limits](#limits)). | 18 % of the turns asked for nothing. Asked "does the agent ask anything?" about each whole turn, omp's judge model (Jev 1.14) would have moved 16 % of the turns out (P below 0.1), none that blocked. |
-| The right order | The queue puts the agent whose cache runs out soonest first; where the cache does not decide, the reason on the card does (see **The queue**). | 75 % of the requests that blocked were decisions, information from the user, or sign-ins; these kinds were 43 % of all requests. Ordering by the kind of request is not built. |
+| Fewer interruptions | A turn that asks for nothing can leave the queue: you dismiss it with `d`, or the classifier moves a report out by itself (**dismiss reports by themselves**, experimental, 0.70.0, off by default; see **Why an agent needs you**). | 18 % of the turns asked for nothing. Asked "does the agent ask anything?" about each whole turn, the judge of 0.70.0 (omp's judge model, Jev 1.14) would have moved 16 % of the turns out (P below 0.1), none that blocked. |
+| The right order | The queue puts the agent whose cache runs out soonest first; where the cache does not decide, the reason on the card does, and a classified request to do something or to wait weighs as an offer (see **The queue**). | 75 % of the requests that blocked were decisions, information from the user, or sign-ins; these kinds were 43 % of all requests. A full ordering by the kind of request is not built: only decide, tell and sign in rank above do and wait. |
 | A cheaper switch | The card shows the reason and the sentence that asks, and takes a reply or a dialog answer, so you can answer from the card without opening the pane. | The user answered 49 % of the decisions and 15 to 24 % of the changes, checks and commands asked of him. Showing the kind of request on the card is not built. |
 | Fewer requests at the source | The feature is not built. The plan is to count, for each project, the steps that agents ask of you but could do themselves, as input for the agents' rules. | 52 % of the changes, checks and commands were such steps. The models agreed only moderately on which ones, so the count is not reliable yet. |
 
-**Reading the kind of request.** The judge alone reads a whole turn well enough
-to find a report, but not to name what the turn asks: 55 % of the turns with
+**Reading the kind of request.** The judge that 0.70.0 shipped (one fixed
+choice about the whole turn) reads a turn well enough to find a report, but
+not to name what the turn asks: 55 % of the turns with
 requests asked for more than one kind of thing, mostly optional next steps, so
 many turns have no single main request. A model that copies out each request
-and names its kind in the same call agreed with the other two models at 0.74 to
-0.75 (Cohen's kappa, the agreement beyond chance, averaged over the kinds),
-against 0.44 for the judge alone: GLM 5.3 Flash (median 2.0 s and $0.0004 a
-turn at list price) as well as GLM 5.3, which costs about seven times as much.
-A permission and a choice count as one kind, a decision: the judge
+and names its kind in the same call agreed with the other two models at
+0.72 to 0.79 (Cohen's kappa, the agreement beyond chance, averaged over the kinds),
+against 0.44 for the judge alone. GLM 5.3 (median 1.9 s and about $0.003 a
+turn at list price) gave the same results run after run; GLM 5.3 Flash costs
+a seventh as much but varied more. That call is the classifier of 0.71.0 (see
+**Why an agent needs you**).
+A permission and a choice count as one kind, a decision: the models
 cannot tell the two apart reliably.
 
 **Limits of the study.**
@@ -1622,15 +1652,20 @@ is left the host half writes `"live":false` so the bar hides.
 
 ## Install
 
-Needs Tern 0.9.7 or later on macOS or Linux (the judge passes its request on
+Needs Tern 0.9.7 or later on macOS or Linux (the classifier passes its request on
 the `stdin` option of `tern.process.run`, added in 0.9.7);
 the window half also runs on Windows (without the cache state). The omp
 versions and the restart use `tern process`, `tern wait --until idle=MS` and
 `tern send`, tried with Tern 0.9.6 on macOS. The plugin has a window half and,
 since 0.5.0, a host half that runs in the session daemon. Its only network
-use is the reason judge: with it, the end of a finished turn's last message
-goes to the provider of omp's judge role (see [Limits](#limits)); without an
-answer from omp, phrase rules run locally.
+use is the classifier (0.71.0): the agent's visible text of a finished turn
+(at most 20,000 characters) and the prompt that began it go to the provider of
+the model in the **classifier model** setting (see [Limits](#limits)). omp
+needs a credential for that model: the default is `mistral/zai-glm-5-3`,
+so `omp` must be logged in to the provider that serves it; the same holds for
+`mistral/zai-glm-5-3-flash` and for whatever your omp gives the `@smol` role.
+Without a credential, with no `omp` on the PATH of Tern's daemon, or with the
+setting `off`, phrase rules run locally.
 
 Version 0.49 targets the generated Tern 0.9.12 API, including bounded file
 reads. The runtime probes below used 0.9.12. Older releases have not been
@@ -1688,6 +1723,39 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.71.0
+
+- **The classifier replaces the judge** (user, 2026-11-08, after the verb
+  study of 1,397 turns). One chat-model call per finished turn copies out each
+  request the agent's text makes of you and gives it one of nine kinds
+  (decide, provide information, check or test, authenticate, run commands, make
+  changes, use an interface, contact others, wait or refrain). A turn with
+  requests is `asks`, and the card's sentence is the main request's quote (the
+  first request of the earliest group among decide, tell, sign in, do, wait);
+  with none but a wait on someone else it is `awaits`; with neither it is
+  `done`. The judge's System One request (`/v1/systemone`, `@judge`), its three
+  choice questions and its confidence thresholds are gone. Nothing sets `unsure`
+  any more (its card label stays for now); the phrase rules still set `offers`.
+- **Input and transport.** The model reads every visible text block of the
+  turn (no thinking, no tool calls), each named by what came before it, and
+  the prompt that started the turn, at most 20,000 characters, the end kept;
+  the host reads the transcript for it first, also while omp's status feed
+  runs (the feed's reply ends serve only when that read cannot reach the turn's
+  last message, and each such turn is logged). `tools/judge.sh` is now
+  `tools/classify.sh` and posts `/v1/chat/completions` to `omp auth-gateway
+  stdio` (14 s for omp, 20 s for the host). It returns the model's JSON object, or
+  an error of kind `transport` (no omp, a status other than 200, a timeout:
+  omp is skipped for 10 minutes) or `output` (not JSON: no pause). Either one
+  gives the phrase rules.
+- **Classifier model** setting: GLM 5.3 (`mistral/zai-glm-5-3`, the default),
+  GLM 5.3 Flash, `@smol` or off.
+- **Auto-dismiss** takes a `done` from the classifier and no longer reads a
+  confidence (the evidence is in **Why an agent needs you**). The other guards
+  stay.
+- **The queue** weighs a classified `asks` as `asks` when its main request is
+  to decide, to tell or to sign in, and as `offers` when it is to do something
+  or to wait. Nothing else in the order changes.
 
 ## Changes in 0.70.2
 
@@ -3278,8 +3346,8 @@ stays.
   as the last tab of the current session. A roster leaves that list only when
   a window reports its pane closed (`roster_closed_v1:<window>`,
   `lib/registry.luau`); the host's `tern.pane.list()` is no evidence.
-- **The host half reads status files or transcripts and runs the judge**
-  (`lib/feed.luau`, `lib/transcript.luau`, `lib/reasons.luau`, `tools/judge.sh`).
+- **The host half reads status files or transcripts and runs the classifier**
+  (`lib/feed.luau`, `lib/transcript.luau`, `lib/reasons.luau`, `tools/classify.sh`).
   It stores file-backed `turns_v2` per pane: the progress, last tool, last handoff,
   sender prefix of the last prompt, an open question dialog and the reason of
   the last finished turn.
@@ -3333,7 +3401,7 @@ while a typed prompt holds the dialog's keys. A dialog the window cannot read
 question and options as text.
 
 **Budgets and file records.** Field limits still bound titles, card text and
-judge sentences (`contracts.luau`, `LIMIT`). Large roster, turn, past-session
+classifier quotes (`contracts.luau`, `LIMIT`). Large roster, turn, past-session
 and version values use two files per key in the plugin's data directory.
 The writer fills the inactive A/B file before publishing a small `{file, rev}`
 pointer in `tern.kv`. Readers read only that file, check its envelope and
@@ -3350,18 +3418,39 @@ unused 0.13 keys (`roster`, `roster_action`, `roster_handled`).
 It defaults to a dry run; an apply makes a backup and checks the file hash.
 
 **Reasons.** The host reads the feed or transcript for the signals. For a
-finished turn it runs `tools/judge.sh` once per turn (keyed by the last
-assistant message, so not on each poll) with the request on stdin. The script
-asks omp's judge role (`@judge`) through `omp auth-gateway stdio`, so the
-model and its credentials come from your omp configuration.
-No key passes through Agent Radar, and the request text never reaches an
-argument list, the environment, `tern.kv` or a log. Omp has 7 s, and the
-host allows 15 s. The judge answers three questions in one
-request: the `kind` (`asks`, `offers`, `blocked`, `done`), the sentence that
-states the need and the sentence that states what the agent waits for; code
-copies the chosen sentence (at most 160 characters), the model writes no text.
-When both paths fail, phrase rules label the case and the card says
-`by rules`.
+finished turn it runs `tools/classify.sh` once per turn (keyed by the last
+assistant message, so not on each poll) with the chat request on stdin
+(`lib/reasons.luau` builds the prompt and the body). The script sends it to
+`omp auth-gateway stdio` as `/v1/chat/completions`, so the model and its
+credentials come from your omp configuration. No key passes through Agent
+Radar, and the request text never reaches an argument list, the environment,
+`tern.kv` or a log. Omp has 14 s, and the host allows 20 s. The model copies
+out each request the agent's text makes of you (a quote of the text) and gives
+it one of nine kinds; code takes the JSON object from the answer (a code fence
+around it goes), checks each quote against the text it sent (white space
+collapsed) and cuts it at 160 characters. The script answers with the model
+that answered and its usage, or with an error of kind `transport` (no omp, a
+status other than 200, a timeout; omp is then skipped for 10 minutes) or
+`output` (the text is no JSON object; no pause). Either error, or an answer
+of the wrong shape, hands the turn to the phrase rules, and the card says
+`by rules`. The `classify_model` setting names the model; `off` skips the call.
+
+The input is the transcript's whole visible text. When a turn finishes while
+omp's status feed runs, the host first reads the pane's transcript (the same
+bounded reader as for any transcript, one process at a time, from where it last
+stopped), so the fold holds every visible text block of the turn in order,
+with what came just before each (the message that started the turn, tool
+results, your answer in a dialog, its own earlier text, or a hidden message by
+its kind), at most 20,000 characters, the end kept. Study test 10 (2026-11-08)
+showed why: with the feed's reply ends alone, GLM 5.3 missed 2 requests that
+the panel majority marked as blocking, written between tool calls (0 with the
+whole text). Only when the transcript cannot be read up to the feed's last
+message (no file, a read error, a read that does not reach it) does the
+classifier get the feed's prompt and the replies' ends instead, and the host
+logs `classifier input is the feed's reply ends only` once for that turn.
+The read is logged too (`classifier read the transcript`, its bytes and
+milliseconds); in a sandbox turn with a request before a tool call it read an
+8,142-byte session file in 61 ms (3,152 bytes of candidate lines).
 
 A turn is the assistant message that ended it. When omp resumes a session
 whose process exited, it writes an empty `aborted` message (`Previous OMP
@@ -3658,17 +3747,12 @@ every card itself, not with Tern's `agent` widget.
     window; another window appears as a note that expires after 60 s without
     its heartbeat. The bar and the hotkey keep one queue per window. No action
     crosses windows.
-  - The judge through omp. Until 0.69.0 a TypeSafe key in the macOS keychain
-    came first. 0.69.0 asks only omp's judge role (user, 2026-11-07: "why
-    aren't we using omp judge role, with its fallbacks?"). In omp 18.18.0,
-    `auth-gateway stdio` picks only chat models, so `@judge` answers 404 or
-    422 and the phrase rules label the reasons until omp ships the stdio fix
-    (can1357/oh-my-pi#15231). Even with that fix, the stdio gateway walks
-    fewer fallbacks than omp's own judge: it tries the role's model, then
-    only a `retry.fallbackChains` entry, and only while `modelRoles.judge` is
-    set. It never uses the role's built-in list (TypeSafe, then OpenRouter),
-    and with the role unset it drops the chain too. Checked on 2026-11-07
-    against a #15231 build; omp main has the same code.
+  - The classifier through omp. 0.71.0 sends `/v1/chat/completions` to
+    `omp auth-gateway stdio`, as the judge's request did with System One
+    (`/v1/systemone`, until 0.70.2). On omp 18.18.1 that gateway answered no
+    System One request; chat completions work (see the classifier's bullet
+    below). The model's credentials are your omp's: `omp` must have one for the
+    chosen model, or the phrase rules label every turn.
 - **Sends.** The roster never sends a reply to an agent in `waiting_input`:
   probed on 2026-10-29, `ask` into an omp question dialog leaves the dialog
   open and the text arrives as a new prompt after the dialog closes. Tern gives no
@@ -3702,15 +3786,47 @@ every card itself, not with Tern's `agent` widget.
   while you type in omp's composer (the card then refuses: `the question
   takes no note now`).
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
-  whatever its reason; the label changes, never the place in the queue. A
-  kind below 0.35 shows as `unsure`.
-- **The judge sends data out.** The end of the final message (at most 6,000
-  characters) goes to TypeSafe, through omp or directly. Measured on 2026-10-29
-  on 57 synthetic messages by the direct path: `kind` right in 56 (98 %; the
-  one miss had confidence 0.23, the lowest right one 0.40), the sentence right
-  in 41 of 42, median 0.27 s, a median 933 input and 202 output tokens per
-  request. The thresholds, 0.35 and 0.5, come from that set. A wrong `kind` on
-  real messages is possible and was not measured.
+  whatever its reason; the label changes, and the order changes only where the
+  cache does not decide (see **The queue**).
+- **The classifier sends data out** (0.71.0). The agent's visible text of each
+  finished turn it reads (at most 20,000 characters, the end kept) and the
+  prompt that began the turn (at most 2,000) go to the provider of the model in
+  the **classifier model** setting, through your omp. Measured on 2026-11-08 on
+  400 of the user's 1,397 turns (see *What it is for*), against the ratings of two
+  other models: one call of GLM 5.3 or GLM 5.3 Flash reached a mean Cohen's
+  kappa of 0.72 to 0.79 over the kinds of request, against 0.44 for the judge
+  alone on the whole turn. The default, GLM 5.3, took a median 1.9 s (p90
+  4.7 s) and about $0.003 a turn at list price; three runs agreed closely.
+  GLM 5.3 Flash costs about $0.0004 a turn but varied from run to run. In the
+  study the model's output was not valid JSON in about 0.3 % of the calls; the
+  phrase rules then label that turn. What was not proven:
+  - The study read every text block of whole transcripts, and so does the
+    host: it reads the transcript first, also while omp's status feed runs
+    (`omp/FEED.md`). Only when that read cannot reach the turn's last message
+    does the classifier get the feed's replies (the end of each: 6,000
+    characters of the first, 1,500 of a later one, 6,000 of the last), which
+    miss text written between tool calls; the host logs each such turn. A
+    transcript read that restarts past the 256 KB of candidate lines the reader
+    keeps has no opening and loses the earliest blocks. How often either case
+    happens was not measured.
+  - The agreement is with two other models, not with the user's own labels, and it
+    was measured on GLM 5.3 and GLM 5.3 Flash only. `@smol` is whatever model
+    your omp gives that role: it was not measured.
+  - The quote check collapses white space only. A model that drops Markdown
+    marks or fixes a typo gives a request of the right kind with no quote, and
+    the card then shows the start of the last message.
+  - Three sandbox turns with a real omp (Haiku) and the default model: a question
+    turn gave `asks` with one `decide` request and the copied sentence; a report
+    gave `done`; with the setting `off` the phrase rules answered. The
+    transcript path's labels were tested on synthetic transcripts, the feed
+    path on those real turns.
+  - The settings sheet takes only the four choices. Another model selector or
+    role needs a text field there, which the sheet does not have.
+  - Auto-dismiss: a turn the classifier reads as a report can still be one that
+    needed you; see the evidence in **Why an agent needs you**.
+  - A failed call (no omp, a status other than 200, a timeout) makes the script
+    skip omp for 10 minutes, whatever the model setting; a model that wrote bad
+    JSON does not.
 - **A loop is only a handoff to a live agent pane** (`tern run` or `tern send`
   in the turn's own `bash` calls). A handoff to a shell pane does not count.
 - **Progress is bounded.** The reader takes at most the last 4 MiB of a
@@ -3729,7 +3845,7 @@ bash tests/run.sh
 
 `tests/run.sh` runs every `tests/*.test.luau` with `luau` and every
 `tests/*.test.sh` with bash. It exits 1 when one fails. They cover the model,
-the progress and transcript readers, the judge's parser and `tools/judge.sh`
+the progress and transcript readers, the classifier's prompt and parser and `tools/classify.sh`
 (with a stubbed `omp`; stub `security` and `curl` must never run), the editor and the reply states,
 the window half's actions (with a fake agents API), both views (with a fake
 `tern.ui` that records nodes), the queue logic in `radar.luau`, the past

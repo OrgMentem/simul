@@ -1,10 +1,10 @@
 --!strict
--- Reasons for finished turns: the judge request with Contracts.JUDGE's measured
--- questions (`kind`, `need`, `waits_for`), its parser with Contracts.THRESHOLD,
--- and the phrase rules used when no decision model answers. tools/judge.sh
--- carries the request to omp's judge role (`omp auth-gateway stdio`); this
--- module never sees a key. The model only chooses: every `need` is a sentence
--- copied from the message.
+-- Reasons for finished turns: the classifier's prompt and chat body
+-- (Contracts.CLASSIFY and REQUEST_KINDS, measured 2026-11-08), the reason from
+-- its answer, and the phrase rules used when it gives none. tools/classify.sh
+-- carries the request to omp (`omp auth-gateway stdio`); this module never
+-- sees a key. The model only copies and labels: every `need` is a quote of
+-- the agent's text.
 
 local C = require("./contracts")
 local Progress = require("./progress")
@@ -12,19 +12,6 @@ local Progress = require("./progress")
 local Reasons = {}
 
 export type Facts = { open_todos: number?, blocked: { string }? }
-
--- tools/judge.sh reads the request body (JSON) on stdin (tern.process.run's
--- `stdin` option, Tern 0.9.7), asks omp's judge role (Contracts.JUDGE.omp_model)
--- and prints one JSON line: this shape, with the model that answered, or
--- `{ error }` when omp gave none. 7 s for omp; the host waits
--- Contracts.TIME.judge_total_s.
-export type JudgeOut = {
-	via: "omp"?,
-	model: string?,
-	answers: any?,
-	usage: any?,
-	error: string?,
-}
 
 -- Text helpers count Unicode characters, so a cut never splits a UTF-8 sequence.
 -- Text that is not valid UTF-8 is cut by bytes.
@@ -50,15 +37,15 @@ local function tail(s: string, limit: number): string
 	return (Progress.tail(s, limit))
 end
 
--- The message's sentences for the choice questions: code fences, table rows,
--- headings and list markers left out; the last Contracts.LIMIT.judge_text
--- characters only; at most Contracts.LIMIT.judge_sentences, the last. Each
+-- The message's sentences for the phrase rules: code fences, table rows,
+-- headings and list markers left out; the last Contracts.LIMIT.reply_tail
+-- characters only; at most Contracts.LIMIT.rule_sentences, the last. Each
 -- sentence is a trimmed stretch of one line of the message, so it can be
 -- copied back as written.
 function Reasons.sentences(text: string): { string }
 	local out: { string } = {}
 	local fenced = false
-	for line in string.gmatch(tail(text, C.LIMIT.judge_text), "[^\n]+") do
+	for line in string.gmatch(tail(text, C.LIMIT.reply_tail), "[^\n]+") do
 		local s = trim(line)
 		if string.find(s, "^```") or string.find(s, "^~~~") then
 			fenced = not fenced
@@ -85,139 +72,202 @@ function Reasons.sentences(text: string): { string }
 			end
 		end
 	end
-	local first = math.max(1, #out - C.LIMIT.judge_sentences + 1)
+	local first = math.max(1, #out - C.LIMIT.rule_sentences + 1)
 	if first == 1 then
 		return out
 	end
 	return table.move(out, first, #out, 1, {})
 end
 
-local function label(index: number): string
-	return "s" .. index
-end
-
--- One choice question over the sentences (labels s1, s2, ...) and `none`.
-local function choose(question: { instructions: string, none: string }, sentences: { string }): any
-	local criteria: { [string]: string } = {}
-	for index, sentence in sentences do
-		criteria[label(index)] = sentence
-	end
-	criteria.none = question.none
-	return { type = "choice", instructions = question.instructions, criteria = criteria }
-end
-
--- The sentences of a finished turn for the choice questions: those of its
--- first reply (Reasons.sentences), then those of the end of each later reply
--- (LIMIT.judge_later, what the judge sees of it); at most
--- LIMIT.judge_sentences, the last.
+-- The sentences of a finished turn for the phrase rules: those of its first
+-- reply (Reasons.sentences), then those of the end of each later reply
+-- (LIMIT.reply_later); at most LIMIT.rule_sentences, the last.
 function Reasons.turn_sentences(turn: { C.Reply }): { string }
 	local out = Reasons.sentences(turn[1].text)
 	if #turn == 1 then
 		return out
 	end
 	for i = 2, #turn do
-		for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.judge_later)) do
+		for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.reply_later)) do
 			table.insert(out, sentence)
 		end
 	end
-	local first = math.max(1, #out - C.LIMIT.judge_sentences + 1)
+	local first = math.max(1, #out - C.LIMIT.rule_sentences + 1)
 	return if first == 1 then out else table.move(out, first, #out, 1, {})
 end
 
--- The System One request body (model set by tools/judge.sh) and its sentences,
--- for a finished turn: `turn` holds its complete replies, oldest first; the
--- last one ended it. A turn of one reply is asked as measured in wave 0
--- (`final_message`); a longer one as Contracts.JUDGE.turn: `reply` is the
--- first, `later_replies` the others, each with what came before it (`after`).
-function Reasons.request(turn: { C.Reply }, facts: Facts): (any, { string })
-	local sentences = Reasons.turn_sentences(turn)
-	local blocked: { string } = facts.blocked or {}
-	if #turn == 1 then
-		return {
-			state = {
-				final_message = tail(turn[1].text, C.LIMIT.judge_text),
-				open_todos = facts.open_todos or 0,
-				blocked_reasons = blocked,
-			},
-			questions = {
-				kind = {
-					type = "choice",
-					instructions = C.JUDGE.kind.instructions,
-					criteria = C.JUDGE.kind.criteria,
-				},
-				need = choose(C.JUDGE.need, sentences),
-				waits_for = choose(C.JUDGE.waits_for, sentences),
-			},
-		}, sentences
+-- The classifier ---------------------------------------------------------------
+
+-- What the classifier reads (Contracts.CLASSIFY): the message that started the
+-- turn (`opening`, from `who`: "the user or the system", or "another agent")
+-- and the agent's visible text blocks in order, each with what came just
+-- before it (`after`, a label from CLASSIFY.AFTER or Reasons.after_text).
+export type Block = { after: string, text: string }
+export type ClassifyInput = { opening: string, who: string, blocks: { Block } }
+
+-- What tools/classify.sh prints, one JSON line: the answer's JSON object, the
+-- model that answered and its token usage; or `{ error, kind }` where kind is
+-- `transport` (no omp, a status other than 200, a timeout, authentication) or
+-- `output` (omp answered, but not with a JSON object). The host waits
+-- Contracts.TIME.classify_total_s; omp gets TIME.classify_omp_s.
+export type ClassifyOut = {
+	via: "omp"?,
+	model: string?,
+	answer: any?,
+	usage: any?,
+	error: string?,
+	kind: ("transport" | "output")?,
+}
+
+-- The words for what came before a text block that follows hidden messages
+-- of these kinds: each label once, in order ("a rule check", "an advisor review
+-- and a background job result"). A kind Contracts.AFTER does not name, and a
+-- reply after no hidden entry (a stop hook), count as CLASSIFY.AFTER.hidden.
+function Reasons.after_text(kinds: { string }): string
+	local labels: { string } = {}
+	for _, kind in kinds do
+		local label = C.AFTER[kind] or C.CLASSIFY.AFTER.hidden
+		if not table.find(labels, label) then
+			table.insert(labels, label)
+		end
 	end
-	local later: { { after: string, text: string } } = {}
-	for i = 2, #turn do
-		table.insert(later, { after = C.after_label(turn[i].after or {}), text = tail(turn[i].text, C.LIMIT.judge_later) })
+	if #labels == 0 then
+		return C.CLASSIFY.AFTER.hidden
 	end
+	local last = table.remove(labels) :: string
+	return if #labels == 0 then last else table.concat(labels, ", ") .. " and " .. last
+end
+
+-- Who sent the message that started the turn, in the prompt's words.
+function Reasons.who(from_agent: boolean): string
+	return if from_agent then C.CLASSIFY.WHO.agent else C.CLASSIFY.WHO.user
+end
+
+-- The blocks that fit C.LIMIT.classify_text characters of text, keeping the
+-- end: the earliest blocks drop, and the earliest one kept is cut to its end
+-- when it alone is too long. The input is not changed.
+function Reasons.fit_blocks(blocks: { Block }, limit: number?): { Block }
+	local room = limit or C.LIMIT.classify_text
+	local kept: { Block } = {}
+	for i = #blocks, 1, -1 do
+		if room <= 0 then
+			break
+		end
+		local block = blocks[i]
+		local length = utf8.len(block.text) or #block.text
+		if length > room then
+			table.insert(kept, 1, { after = block.after, text = tail(block.text, room) })
+			break
+		end
+		table.insert(kept, 1, block)
+		room -= length
+	end
+	return kept
+end
+
+-- The prompt, assembled as the comment above Contracts.CLASSIFY says. Pure:
+-- callable from plain `luau` (no `tern`).
+function Reasons.classify_prompt(input: ClassifyInput): string
+	local k = C.CLASSIFY
+	local kinds: { string } = {}
+	for n, entry in C.REQUEST_KINDS do
+		table.insert(kinds, string.format("%d. %s \u{2014} %s Excludes: %s", n, entry.name, entry.definition, entry.excludes))
+	end
+	local blocks: { string } = { k.blocks_head }
+	for _, block in input.blocks do
+		table.insert(blocks, "[after " .. block.after .. "]\n<<<\n" .. block.text .. "\n>>>")
+	end
+	return table.concat({
+		k.head,
+		"\n\n",
+		k.schema,
+		"\n\n",
+		k.rules,
+		"\n\nCategories for \"what the user must do\":\n",
+		table.concat(kinds, "\n"),
+		"\n0. none of these",
+		"\n\n",
+		string.format(k.opening_head, input.who),
+		"\n<<<\n",
+		input.opening,
+		"\n>>>\n\n",
+		table.concat(blocks, "\n"),
+	})
+end
+
+-- The chat-completions body for `model` (a selector or an omp role).
+function Reasons.classify_body(input: ClassifyInput, model: string): { [string]: any }
 	return {
-		state = {
-			reply = tail(turn[1].text, C.LIMIT.judge_text),
-			later_replies = later,
-			open_todos = facts.open_todos or 0,
-			blocked_reasons = blocked,
-		},
-		questions = {
-			kind = {
-				type = "choice",
-				instructions = C.JUDGE.turn.kind,
-				criteria = C.JUDGE.kind.criteria,
-			},
-			need = choose({ instructions = C.JUDGE.turn.need, none = C.JUDGE.need.none }, sentences),
-			waits_for = choose({ instructions = C.JUDGE.turn.waits_for, none = C.JUDGE.waits_for.none }, sentences),
-		},
-	}, sentences
+		model = model,
+		messages = { { role = "user", content = Reasons.classify_prompt(input) } },
+		max_tokens = C.CLASSIFY.max_tokens,
+		reasoning_effort = C.CLASSIFY.reasoning,
+	}
 end
 
--- The answer of one question: its choice and confidence, nil when malformed.
-local function answer(answers: { [string]: any }, name: string): (string?, number?)
-	local a = answers[name]
-	if type(a) ~= "table" or type(a.choice) ~= "string" or type(a.confidence) ~= "number" then
-		return nil, nil
-	end
-	return a.choice, a.confidence
+-- Runs of white space as one space, so a quote copied across a line break
+-- still matches the text.
+local function collapse(text: string): string
+	return (string.gsub(text, "%s+", " "))
 end
 
--- The sentence a question chose, only at or above Contracts.THRESHOLD.sentence;
--- `none`, an unknown label and a weak choice all give nil.
-local function chosen(answers: { [string]: any }, name: string, sentences: { string }): string?
-	local choice, confidence = answer(answers, name)
-	if choice == nil or confidence == nil or confidence < C.THRESHOLD.sentence then
+-- The reason from the classifier's answer (the JSON object the model wrote),
+-- or nil when it is not shaped like one (the caller then uses Reasons.rules).
+-- A request is valid with a non-empty `quote` and an integer `category` from 1
+-- to #REQUEST_KINDS; at most LIMIT.requests are kept, in the agent's order.
+-- A quote that is not in the text the classifier read (white space collapsed)
+-- is not copied text: the request keeps its kind with `quote = ""`, and its
+-- quote is never a `need`. Entries that are not valid requests are dropped;
+-- when the model wrote some and none is valid, the answer is no answer.
+--   requests: `asks`, `requests`, `need` = the main request's quote
+--             (Contracts.main_request);
+--   none, a wait on someone else (`waits`): `awaits`, `need` = its quote;
+--   neither: `done`.
+function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
+	if type(answer) ~= "table" or type(answer.requests) ~= "table" then
 		return nil
 	end
-	local index = tonumber(string.match(choice, "^s(%d+)$"))
-	local sentence = if index ~= nil then sentences[index] else nil
-	return if sentence ~= nil then head(sentence, C.LIMIT.need) else nil
-end
-
-local KINDS: { [string]: boolean } = { asks = true, offers = true, blocked = true, done = true, awaits = true }
-
--- The reason from the judge's output: `need` for asks and offers, `waits_for`
--- for blocked; `unsure` under the kind threshold; no sentence under its
--- threshold; nil for `{ error }` (the caller then uses Reasons.rules).
-function Reasons.parse(out: JudgeOut, sentences: { string }): C.Reason?
-	local answers = out.answers
-	if out.error ~= nil or type(answers) ~= "table" then
+	local text = ""
+	local function copied(quote: string): boolean
+		if text == "" then
+			local parts: { string } = {}
+			for _, block in input.blocks do
+				table.insert(parts, block.text)
+			end
+			text = collapse(table.concat(parts, "\n"))
+		end
+		return string.find(text, collapse(quote), 1, true) ~= nil
+	end
+	local raw = answer.requests :: { any }
+	local requests: { C.Request } = {}
+	for _, item in raw do
+		if #requests >= C.LIMIT.requests then
+			break
+		end
+		if type(item) == "table" and type(item.quote) == "string" and string.match(item.quote, "%S") ~= nil
+			and type(item.category) == "number" and item.category == math.floor(item.category)
+			and item.category >= 1 and item.category <= #C.REQUEST_KINDS then
+			local quote = trim(item.quote)
+			table.insert(requests, {
+				quote = if copied(quote) then head(quote, C.LIMIT.need) else "",
+				kind = C.REQUEST_KINDS[item.category].id :: C.RequestKind,
+			})
+		end
+	end
+	if #requests > 0 then
+		local main = C.main_request(requests) :: C.Request
+		return { kind = "asks", source = "classifier", need = if main.quote ~= "" then main.quote else nil, requests = requests }
+	end
+	if next(raw) ~= nil then
 		return nil
 	end
-	local kind, confidence = answer(answers, "kind")
-	if kind == nil or confidence == nil or not KINDS[kind] then
-		return nil
+	for _, wait in if type(answer.waits) == "table" then answer.waits else {} do
+		if type(wait) == "table" and type(wait.quote) == "string" and string.match(wait.quote, "%S") ~= nil then
+			local quote = trim(wait.quote)
+			return { kind = "awaits", source = "classifier", need = if copied(quote) then head(quote, C.LIMIT.need) else nil }
+		end
 	end
-	if confidence < C.THRESHOLD.kind then
-		return { kind = "unsure", source = "judge", confidence = confidence }
-	end
-	local need: string? = nil
-	if kind == "asks" or kind == "offers" then
-		need = chosen(answers, "need", sentences)
-	elseif kind == "blocked" or kind == "awaits" then
-		need = chosen(answers, "waits_for", sentences)
-	end
-	return { kind = kind :: C.ReasonKind, source = "judge", need = need, confidence = confidence }
+	return { kind = "done", source = "classifier" }
 end
 
 local ASK_PHRASES = { "do you want", "should i", "shall i" }
@@ -236,7 +286,7 @@ end
 local AGENT_MESSAGE: { [string]: boolean } = { agent = true, ["irc:incoming"] = true }
 
 -- The phrase-rule reason (source "rules") of a finished turn (its complete
--- replies, oldest first) when both judge paths fail.
+-- replies, oldest first) when the classifier gives no answer.
 function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	for _, reason in facts.blocked or {} do
 		local why = trim(reason)
@@ -259,7 +309,7 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	-- two receivers, or from an unrelated agent, also ends the wait, as reading
 	-- the last reply alone did before 0.69.0. Only a handoff with no id takes
 	-- its wait from this kind (lib/links.luau); the handoff tool's own
-	-- `expects_reply` decides the rest, and the judge reads the whole turn.
+	-- `expects_reply` decides the rest, and the classifier reads the whole turn.
 	local from = 1
 	for i = 2, #turn do
 		for _, kind in turn[i].after or {} do
@@ -272,7 +322,7 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	if from > 1 then
 		awaited = {}
 		for i = from, #turn do
-			for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.judge_later)) do
+			for _, sentence in Reasons.sentences(tail(turn[i].text, C.LIMIT.reply_later)) do
 				table.insert(awaited, sentence)
 			end
 		end

@@ -34,8 +34,8 @@ const AFTER_WALK = 2000;
 // Characters (Unicode code points), as Agent Radar's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
-	final_tail: 6000, // turn.last.final_tail (LIMIT.judge_text); the tail of the turn's first earlier reply
-	later_tail: 1500, // the tail of a later earlier reply (LIMIT.judge_later)
+	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of the turn's first earlier reply
+	later_tail: 1500, // the tail of a later earlier reply (LIMIT.reply_later)
 	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
 	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
 	after_kind: 40, // one such kind (LIMIT.after_kind)
@@ -190,7 +190,7 @@ function clip(text: string, limit: number): string {
 }
 
 // What the file shows of an ended turn's text: its head (turn.last.text),
-// its last LIMIT.final_tail code points (the judge's input) and its length.
+// its last LIMIT.final_tail code points (the classifier's input) and its length.
 function lastView(text: string): { text: string | null; final_tail: string | null; final_chars: number } {
 	if (text === "") return { text: null, final_tail: null, final_chars: 0 };
 	const chars = Array.from(text);
@@ -202,7 +202,7 @@ function lastView(text: string): { text: string | null; final_tail: string | nul
 }
 
 // An earlier complete reply of the turn as the file shows it: the end the
-// judge reads (the first reply's last LIMIT.final_tail code points, a later
+// classifier reads (the first reply's last LIMIT.final_tail code points, a later
 // one's last LIMIT.later_tail) and its whole length.
 function replyView(text: string, first: boolean): { tail: string | null; chars: number } {
 	if (text === "") return { tail: null, chars: 0 };

@@ -20,7 +20,7 @@
 --    (`lib/transcript.luau`) gives its new candidate lines; the facts folded
 --    from them (to-do progress, the last tool, handoffs between agents, an open
 --    question, the finished turn) go to `tern.kv` (`turns_v2`). A finished turn
---    gets its reason from `tools/judge.sh`, else from phrase rules
+--    gets its reason from `tools/classify.sh`, else from phrase rules
 --    (`lib/reasons.luau`).
 -- 5. Past sessions. For the project directories the rosters show, the omp
 --    sessions of each directory's folder that no pane writes, newest first
@@ -50,14 +50,14 @@
 -- Nothing here runs in a window.
 --
 -- Turn facts add one `sh` per changed transcript (2 s at most), one at a time,
--- and one judge call per finished turn. Past sessions add one `sh` when the
+-- and one classifier call per finished turn. Past sessions add one `sh` when the
 -- directories or the panes' session files change, and every TIME.past_s; it
 -- runs one `stat` per directory and `head` on at most LIMIT.past files each.
 
 -- The roster block draws what a window lists, on every platform.
 require("./roster")
 -- The isolated prototype starts no real backend: no inspect, no real panes, no
--- judge unless asked. Its performance scenario (`fixture.files()`) runs only
+-- classifier unless asked. Its performance scenario (`fixture.files()`) runs only
 -- the turn extractor, over synthetic transcripts (end of this file). Outside it
 -- the fixture's module (87 KB) is not loaded.
 local fixture: any = if tern.getenv("AGENT_RADAR_FIXTURE") == "1" then require("./prototype/fixture") else { enabled = false }
@@ -164,6 +164,12 @@ type Link = {
 	facts: Contracts.TurnFacts?,
 	feed_fresh: boolean?,
 	feed_detail: boolean?,
+	-- The classifier wants the transcript's whole visible text for this
+	-- finished turn (its id) while the feed is fresh: next_extract reads the
+	-- transcript for it, out of the feed's turn. `blocks_for`: the turn it
+	-- was asked for last, so each turn is asked once.
+	want_blocks: string?,
+	blocks_for: string?,
 	feed_key: string?,
 	feed_seq: number?,
 	feed_value: any?,
@@ -770,12 +776,12 @@ end
 -- stats them; the prototype's performance scenario stats its own files), one
 -- bounded reader process (lib/transcript.luau) gives the new candidate lines.
 -- They are decoded, folded into `TurnFacts` and published as `turns_v2`. A
--- finished turn then gets its reason: a blocked to-do, else the judge
--- (tools/judge.sh), else phrase rules.
+-- finished turn then gets its reason: a blocked to-do, else the classifier
+-- (tools/classify.sh), else phrase rules.
 
 local FIXTURE = fixture.enabled
--- The prototype runs the judge only when asked; a real session always does.
-local JUDGE = not FIXTURE or tern.getenv("AGENT_RADAR_JUDGE") == "1"
+-- The prototype runs the classifier only when asked; a real session always does.
+local CLASSIFY = not FIXTURE or tern.getenv("AGENT_RADAR_CLASSIFY") == "1"
 
 -- The prototype's synthetic transcripts, by pane.
 local fx_links: { [number]: Link } = {}
@@ -794,15 +800,18 @@ local turns_published = ""
 local turns_stamp = 0
 
 -- Reasons by pane: the finished turn each was set for. `attempted` is the
--- newest turn the reasons were started for, so no turn is judged twice;
--- `pending` holds the turns waiting for the judge process.
+-- newest turn the reasons were started for, so no turn is classified twice;
+-- `pending` holds the turns waiting for the classifier process.
 local settled: { [number]: { turn: string, reason: Contracts.Reason } } = {}
 local attempted: { [number]: string } = {}
-local pending: { [number]: { turn: string, at: number } } = {}
-local judge_busy = false
+local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
+-- The turn whose classifier input fell back to the feed's reply ends, by pane
+-- (logged once per turn).
+local logged_turn: { [number]: string } = {}
+local classify_busy = false
 
 -- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
--- reason whose turn is still the pane's finished turn, so no turn is judged
+-- reason whose turn is still the pane's finished turn, so no turn is classified
 -- twice across reloads. Each is used on the pane's first fold or never.
 local stored: { [number]: { turn: string, reason: Contracts.Reason } } = {}
 -- Retry each cold value independently. Acquisition must continue if a stored
@@ -822,7 +831,7 @@ local function restore_values()
 					local link = if pane ~= nil then sources()[pane] else nil
 					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) and (link == nil or link.facts == nil) then
 						carried_turns[pane] = facts
-						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and type(facts.reason.source) == "string" then
+						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
 							stored[pane] = { turn = facts.turn, reason = facts.reason }
 						end
 					end
@@ -856,7 +865,7 @@ local function restore_values()
 	end
 end
 
-local kick_judge: () -> ()
+local kick_classify: () -> ()
 
 -- One pane's facts as stored, without its `at` (set by `publish_turns`): a new
 -- table, as the facts may be a read-only table from tern.kv. `level` drops the
@@ -1049,7 +1058,7 @@ local function record(pane: number, turn: string, reason: Contracts.Reason, fact
 	end
 end
 
--- The last non-empty line of the judge's output: it prints one JSON line.
+-- The last non-empty line of the carrier's output: it prints one JSON line.
 local function last_line(text: string): string?
 	local found: string? = nil
 	for line in string.gmatch(text, "[^\n]+") do
@@ -1058,107 +1067,148 @@ local function last_line(text: string): string?
 	return found
 end
 
--- Starts the judge for one finished turn (its complete replies, oldest first).
--- Returns whether a process runs; when it could not start, the phrase rules
--- have answered already. The replies go to the script on stdin (nothing is
--- written to disk) and never to a log.
-local function run_judge(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }): boolean
-	-- A copy by hand: the list can be a decoded JSON array, whose protected
-	-- metatable `table.clone` refuses ("tick failed" from 16:18 on 2026-11-05).
-	local blocked: { string } = {}
-	for i, why in Transcript.blocked(pane) do
-		blocked[i] = why
-	end
-	local reasons_facts: Reasons.Facts = {
-		open_todos = open_todos(facts),
-		blocked = tern.json.array(blocked),
-	}
-	local body, sentences = Reasons.request(replies, reasons_facts)
+-- The model or role the classifier asks (the `classify_model` setting, read
+-- again for each turn so a change counts at once); nil when the setting is
+-- `off`: the phrase rules answer alone.
+local function classify_model(): string?
+	local ok, raw = pcall(tern.kv.get, "settings")
+	local model = radar.settings(if ok then raw else nil).classify_model
+	return if model == "off" then nil else model
+end
+
+-- Starts the classifier for one finished turn. `input` is what it reads
+-- (Transcript.classify_input); `replies` (the turn's complete replies, oldest
+-- first) are for the phrase rules, which answer when it gives none. Returns
+-- whether a process runs; when it could not start, the phrase rules have
+-- answered already. The request goes to the script on stdin (nothing is
+-- written to disk) and neither it nor the answer goes to a log.
+local function run_classify(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }, input: Reasons.ClassifyInput, model: string): boolean
+	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
 	local function answer(reason: Contracts.Reason?, via: string)
-		-- No answer from the judge (nil): the phrase rules decide.
+		-- No usable answer (nil): the phrase rules decide.
 		local final: Contracts.Reason = reason or Reasons.rules(replies, reasons_facts)
 		if reason == nil then
 			via = "rules"
 		end
-		warn_once("judge-" .. via, "reasons answered via", via)
+		warn_once("classify-" .. via, "reasons answered via", via)
 		record(pane, turn, final, facts)
 		publish_turns()
 	end
-	judge_busy = true
+	classify_busy = true
 	local started, err = pcall(function()
 		tern.process.run(
-			{ "/bin/bash", tern.plugin.dir .. "/tools/judge.sh" },
-			{ stdin = tern.json.encode(body), timeout_ms = Contracts.TIME.judge_total_s * 1000 },
+			{ "/bin/bash", tern.plugin.dir .. "/tools/classify.sh" },
+			{ stdin = tern.json.encode(Reasons.classify_body(input, model)), timeout_ms = Contracts.TIME.classify_total_s * 1000 },
 			function(result: ProcessResult, _cx: any)
-				judge_busy = false
+				classify_busy = false
 				local reason: Contracts.Reason? = nil
 				local via = "rules"
 				local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
 				if line == nil then
-					warn_once("judge-run", "judge script gave no answer", result.status, result.timed_out)
+					warn_once("classify-run", "classifier script gave no answer", result.status, result.timed_out)
 				else
 					local ok, out = pcall(tern.json.decode, line)
 					if not ok or type(out) ~= "table" then
-						warn_once("judge-json", "judge script gave no JSON")
+						warn_once("classify-json", "classifier script gave no JSON")
 					elseif type(out.error) == "string" then
-						warn_once("judge-error", "judge failed:", string.sub(out.error, 1, 120))
+						warn_once("classify-" .. tostring(out.kind), "classifier failed:", tostring(out.kind), string.sub(out.error, 1, 120))
 					else
-						local parsed_ok, parsed = pcall(Reasons.parse, out, sentences)
+						local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
 						if parsed_ok and parsed ~= nil then
 							reason = parsed
-							-- The model that answered goes in the log: omp's judge role may
-							-- fall back to another provider.
-							via = (if type(out.via) == "string" then out.via else "judge")
+							-- The model that answered goes in the log: omp may route a
+							-- role or a selector to another model.
+							via = (if type(out.via) == "string" then out.via else "classifier")
 								.. (if type(out.model) == "string" then " " .. string.sub(out.model, 1, 80) else "")
+						else
+							warn_once("classify-shape", "classifier answer is not the expected shape")
 						end
 					end
 				end
 				local applied, failure = pcall(answer, reason, via)
 				if not applied then
-					warn_once("judge-apply", "cannot apply a judged reason", tostring(failure))
+					warn_once("classify-apply", "cannot apply a classified reason", tostring(failure))
 				end
-				kick_judge()
+				kick_classify()
 			end
 		)
 	end)
 	if not started then
-		judge_busy = false
-		warn_once("judge-spawn", "cannot run the judge", tostring(err))
+		classify_busy = false
+		warn_once("classify-spawn", "cannot run the classifier", tostring(err))
 		answer(nil, "rules")
 		return false
 	end
 	return true
 end
 
--- Runs the judge for the newest waiting turn, one process at a time. A turn
--- that is no longer its pane's last finished one is dropped.
-kick_judge = function()
-	if judge_busy then
-		return
-	end
+-- Whether the classifier should first read the pane's transcript: the feed is
+-- fresh (it sends the replies' ends only) and the transcript fold has not read
+-- up to the turn's last message, so `memo.blocks` does not hold the whole
+-- visible text yet. Asked once per turn.
+local function wants_transcript(pane: number, link: Link, turn: string): boolean
+	return link.feed_fresh == true and not Transcript.blocks_ready(pane) and link.path ~= nil and link.via ~= "ambiguous" and link.blocks_for ~= turn
+end
+
+-- Runs the classifier for the newest waiting turn, one process at a time. A
+-- turn that is no longer its pane's last finished one is dropped; one with the
+-- setting `off` (or no text to read) gets the phrase rules. While the feed is
+-- fresh the transcript is read first, so the classifier sees every visible text
+-- block (the user's study, test 10: reply ends alone missed requests the agent
+-- wrote between tool calls); the turn waits for that read (`wait`) while
+-- others go on. The feed's reply ends serve only when that read cannot give
+-- the turn's last message: logged once per turn.
+kick_classify = function()
 	while true do
+		if classify_busy then
+			return
+		end
 		local best_pane = 0
-		local best: { turn: string, at: number }? = nil
+		local best: { turn: string, at: number, wait: boolean? }? = nil
 		for pane, job in pending do
-			if best == nil or job.at > best.at or (job.at == best.at and pane < best_pane) then
+			if not job.wait and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
 				best_pane, best = pane, job
 			end
 		end
 		if best == nil then
 			return
 		end
-		pending[best_pane] = nil
 		local link = sources()[best_pane]
 		local facts = if link ~= nil then link.facts else nil
 		local replies = Transcript.turn_replies(best_pane)
-		if facts ~= nil and facts.turn == best.turn and replies ~= nil and run_judge(best_pane, best.turn, facts, replies) then
-			return
+		local model = classify_model()
+		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
+			link.want_blocks, link.xseen = best.turn, nil
+			best.wait = true
+			kick_extract()
+			if not extracting then
+				-- Nothing started (no read to wait for): go on with what is known.
+				link.want_blocks, link.blocks_for = nil, best.turn
+				best.wait = nil
+			end
+			continue
+		end
+		pending[best_pane] = nil
+		if facts ~= nil and facts.turn == best.turn and replies ~= nil then
+			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(facts.prompt_env ~= nil or facts.prompt_from ~= nil)) else nil
+			if model ~= nil and input ~= nil then
+				if link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
+					logged_turn[best_pane] = best.turn
+					tern.log.warn("agent-radar host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
+				end
+				if run_classify(best_pane, best.turn, facts, replies, input, model) then
+					return
+				end
+			else
+				record(best_pane, best.turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
+				publish_turns()
+			end
 		end
 	end
 end
 
 -- Decides how a finished turn gets its reason, including an explicit await.
--- Open questions, errors, aborts and replaced turns need no judge.
+-- Open questions, errors, aborts and replaced turns need no classifier.
 -- A blocked to-do supplies its own reason.
 -- todo statuses include `blocked`, with a `blocker` text).
 local function settle(pane: number, facts: Contracts.TurnFacts)
@@ -1202,9 +1252,9 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		return
 	end
 	attempted[pane] = turn
-	if JUDGE then
+	if CLASSIFY then
 		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
-		kick_judge()
+		kick_classify()
 	else
 		record(pane, turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
 	end
@@ -1227,9 +1277,17 @@ end
 -- reader that failed or timed out leaves the facts as they were; the file is
 -- read again when it next changes.
 local SLICE_MS = 20
+-- What a transcript read is keyed by: the file's size and mtime, or, for the
+-- classifier's own read while the feed is fresh, its turn.
+local function extract_key(link: Link): string?
+	if link.want_blocks ~= nil then
+		return "blocks:" .. link.want_blocks
+	end
+	return stat_key(link)
+end
 local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, result: ProcessResult, done: () -> ())
 	local now = os.time()
-	if sources()[pane] ~= link or stat_key(link) ~= key or (link.feed_fresh and not link.feed_detail) then
+	if sources()[pane] ~= link or extract_key(link) ~= key or (link.feed_fresh and not link.feed_detail and link.want_blocks == nil) then
 		return done()
 	end
 	if result.status ~= 0 or result.timed_out then
@@ -1242,7 +1300,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	local at = 1
 	local first = true
 	local function slice()
-		if sources()[pane] ~= link or stat_key(link) ~= key or link.feed_key ~= feed_key then
+		if sources()[pane] ~= link or extract_key(link) ~= key or link.feed_key ~= feed_key then
 			return done()
 		end
 		local began = tern.now()
@@ -1297,8 +1355,8 @@ local function next_extract(): (number?, Link?, string?)
 	local best: Link? = nil
 	local best_key: string? = nil
 	for pane, link in sources() do
-		local key = stat_key(link)
-		if link.path ~= nil and (not link.feed_fresh or link.feed_detail) and link.via ~= "ambiguous" and key ~= nil and key ~= link.xseen then
+		local key = extract_key(link)
+		if link.path ~= nil and (not link.feed_fresh or link.feed_detail or link.want_blocks ~= nil) and link.via ~= "ambiguous" and key ~= nil and key ~= link.xseen then
 			if best == nil or best_pane == nil or (link.xat or 0) < (best.xat or 0) or ((link.xat or 0) == (best.xat or 0) and pane < best_pane) then
 				best_pane, best, best_key = pane, link, key
 			end
@@ -1319,13 +1377,25 @@ kick_extract = function()
 	end
 	local pane, link, key = found_pane, found_link, found_key
 	local state = link.read or Transcript.start(found_link.path)
+	local wanted = link.want_blocks
+	local began = tern.now()
 	extracting = true
 	local started, err = pcall(function()
 		tern.process.run(Transcript.reader(state), { timeout_ms = Contracts.TIME.progress_process_s * 1000 }, function(result: ProcessResult, _cx: any)
 			local function done()
 				extracting = false
+				if wanted ~= nil and link.want_blocks == wanted then
+					-- The classifier's read is over, whatever it found: the turn goes on.
+					link.want_blocks, link.blocks_for = nil, wanted
+					local job = pending[pane]
+					if job ~= nil then
+						job.wait = nil
+					end
+					tern.log.warn("agent-radar host: classifier read the transcript:", #result.stdout, "bytes of lines,", tern.now() - began, "ms, header", string.match(result.stdout, "^[^\n]*") or "none")
+				end
 				pcall(publish_turns)
 				kick_extract()
+				kick_classify()
 			end
 			local ok, failure = pcall(finish_extract, pane, link, state, key, result, done)
 			if not ok then
@@ -1337,6 +1407,13 @@ kick_extract = function()
 	if not started then
 		extracting = false
 		link.xseen = key
+		if wanted ~= nil and link.want_blocks == wanted then
+			link.want_blocks, link.blocks_for = nil, wanted
+			local job = pending[pane]
+			if job ~= nil then
+				job.wait = nil
+			end
+		end
 		warn_once("extract-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
@@ -1347,6 +1424,7 @@ local function drop_pane(pane: number)
 	settled[pane] = nil
 	attempted[pane] = nil
 	pending[pane] = nil
+	logged_turn[pane] = nil
 	carried_cache[pane] = nil
 	carried_turns[pane] = nil
 	turns_dirty = true

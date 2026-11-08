@@ -373,6 +373,28 @@ end
 check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
 check("handoff words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
 check("phrase rules reject an explicit refusal to wait", Reasons.rules({ { text = "I handed the check to VAULT but do not wait for its answer." } }, {}).kind == "done")
-local parsed = Reasons.parse({ answers = { kind = { choice = "awaits", confidence = 0.9 }, waits_for = { choice = "s1", confidence = 0.9 } } }, { "I await its answer." })
-check("judge accepts awaits and its exact sentence", parsed and parsed.kind == "awaits" and parsed.need == "I await its answer.")
+-- A classifier `awaits` is about a build, a review or a person as often as an
+-- agent. With no handoff in the turn there is no edge to wait on: the agent
+-- stays in needs you and nothing nests; with a handoff that has no id it
+-- still stands for the wait on that receiver, as the judge's did.
+do
+	local function classified(hands, kind)
+		local list = { agent(1, "idle", 10, "ROOT", hands, kind), agent(2, "working", 21, "WORKER") }
+		list[1].reason.source = "classifier"
+		return list
+	end
+	local no_hand = classified(nil, "awaits")
+	local saved, placed, list = step(no_hand, nil, 30)
+	check("a classified wait on a build or a person with no handoff nests nothing", #L.read(saved) == 0 and #list.crews == 0
+		and placed[1].lane == "needs" and placed[1].under == nil and placed[2].lane == "working" and placed[2].under == nil)
+	local handed = classified({ { to = 2, at = 20 } }, "awaits")
+	local _, waiting, crewed = step(handed, nil, 30)
+	check("a classified wait still stands for an older handoff without an id", waiting[1].lane == "working" and waiting[1].under == 2 and #crewed.crews == 1)
+	local reported = classified({ { to = 2, at = 20 } }, "done")
+	local _, quiet = step(reported, nil, 30)
+	check("a classified report with a handoff does not wait", quiet[1].lane == "needs" and quiet[1].under == nil)
+	local asked = classified({ { to = 2, at = 20 } }, "asks")
+	local _, ask = step(asked, nil, 30)
+	check("a classified request with a handoff does not wait", ask[1].lane == "needs" and ask[1].under == nil)
+end
 print("ok   links: " .. checks .. " checks")

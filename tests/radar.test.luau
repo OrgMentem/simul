@@ -345,7 +345,7 @@ end
 
 -- Where the cache does not decide (cold or unknown), the reason does: a
 -- question open in the pane, then asks, offers, blocked or failed, a failed
--- handoff or unsure, then done or finished; longest wait first within each.
+-- handoff or a wait on someone else, then done or finished; longest wait first within each.
 -- A warm cache still goes first, by its deadline, whatever its reason.
 do
 	local now = 10000
@@ -361,11 +361,34 @@ do
 		ended(5, 50, "finished"),
 		agent(6, "waiting_input", 600, { cache = cold, reason_kind = "dialog" }),
 		ended(7, 700, "asks"),
-		ended(8, 800, "unsure"),
+		ended(8, 800, "awaits"),
 		ended(9, 900, "failed"),
 		ended(10, 150, nil),
 		agent(11, "idle", 990, { from = "working", cache = { last = 9900, ttl = 300, source = "measured" }, reason_kind = "done" }),
 	}
+	-- A classified `asks` weighs by its main request (`queue_kind`): decide, tell
+	-- and sign in as asks (2), do and wait as offers (3); the queue's order
+	-- agrees with the weights.
+	local function classified(kind: string): string?
+		return radar.queue_kind({ kind = "asks", source = "classifier", requests = { { quote = "x", kind = kind :: any } } })
+	end
+	local weights = {}
+	for _, kind in { "decide", "inform", "sign_in", "check", "run", "change", "use", "contact", "wait" } do
+		table.insert(weights, radar.reason_weight(classified(kind), "idle"))
+	end
+	check("the queue weighs a classified asks 2 for decide, tell and sign in and 3 for do and wait", table.concat(weights, ",") == "2,2,2,3,3,3,3,3,3", table.concat(weights, ","))
+	check("a classified asks of a step sits with offers, after a decision, before blocked",
+		radar.reason_weight("asks", "idle") == 2 and radar.reason_weight("offers", "idle") == 3 and radar.reason_weight("blocked", "idle") == 4)
+	local steps = {
+		agent(1, "idle", 100, { from = "working", cache = cold, reason_kind = "asks", queue_kind = "offers" }),
+		agent(2, "idle", 200, { from = "working", cache = cold, reason_kind = "asks", queue_kind = "asks" }),
+		agent(3, "idle", 50, { from = "working", cache = cold, reason_kind = "blocked" }),
+	}
+	local step_order = {}
+	for _, a in radar.attention(steps, now) do
+		table.insert(step_order, a.pane)
+	end
+	check("attention reads queue_kind before reason_kind: a step waits behind a decision whatever its wait", table.concat(step_order, ",") == "2,1,3", table.concat(step_order, ","))
 	local order = {}
 	for _, a in radar.attention(list, now) do
 		table.insert(order, a.pane)
@@ -624,6 +647,20 @@ do
 	check("auto dismiss is off by default (reports stay), toggles on and back, and reads a stored boolean only",
 		not d.auto_dismiss and radar.toggle(d, "auto_dismiss").auto_dismiss and not radar.toggle(radar.toggle(d, "auto_dismiss"), "auto_dismiss").auto_dismiss
 			and radar.settings({ auto_dismiss = true }).auto_dismiss and not radar.settings({ auto_dismiss = "on" }).auto_dismiss)
+	local C = require("../lib/contracts")
+	check("the classifier model defaults to the measured recommendation", d.classify_model == "mistral/zai-glm-5-3" and d.classify_model == C.CLASSIFY.model and radar.settings({}).classify_model == C.CLASSIFY.model)
+	check("the classifier model offers the recommendation (GLM 5.3), GLM 5.3 Flash, @smol and off, in that order",
+		#C.CHOICES.classify_model == 4 and C.CHOICES.classify_model[1][1] == "mistral/zai-glm-5-3" and C.CHOICES.classify_model[2][1] == "mistral/zai-glm-5-3-flash"
+			and C.CHOICES.classify_model[3][1] == "@smol" and C.CHOICES.classify_model[4][1] == "off")
+	for _, option in C.CHOICES.classify_model do
+		check("the classifier model keeps a stored choice: " .. option[1], radar.settings({ classify_model = option[1] }).classify_model == option[1])
+	end
+	check("the classifier model falls back to the default for anything else",
+		radar.settings({ classify_model = "openai/gpt-9" }).classify_model == C.CLASSIFY.model and radar.settings({ classify_model = "" }).classify_model == C.CLASSIFY.model
+			and radar.settings({ classify_model = 7 }).classify_model == C.CLASSIFY.model and radar.settings({ classify_model = true }).classify_model == C.CLASSIFY.model
+			and radar.settings({ classify_model = { "off" } }).classify_model == C.CLASSIFY.model and radar.settings("off").classify_model == C.CLASSIFY.model
+			and radar.settings({ classify_model = "OFF" }).classify_model == C.CLASSIFY.model)
+	check("toggling the classifier model changes nothing (it is a choice)", radar.toggle(d, "classify_model").classify_model == d.classify_model)
 end
 
 -- The queue and roster order as keys, for agents of several windows.

@@ -40,7 +40,7 @@ export type Input = {
 }
 
 local LIMIT = C.LIMIT
--- A judged reason and a turn's text belong to the idle spell the turn began:
+-- A classified reason and a turn's text belong to the idle spell the turn began:
 -- the turn was written at most this many seconds before the spell began.
 local TURN_SLACK = 60
 
@@ -128,7 +128,7 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 	local tool: C.Tool? = nil
 	local dialog: C.Dialog? = nil
 	if facts ~= nil then
-		-- The judge copies the sentence as written: its markdown marks go, as
+		-- The classifier copies the quote as written: its markdown marks go, as
 		-- they do for the last message.
 		local sentence = if facts.reason ~= nil then facts.reason.need else nil
 		if type(sentence) == "string" then
@@ -201,8 +201,8 @@ end
 -- Why a needs-you agent needs the user. The first that applies: Tern no longer
 -- draws it (only a restart brings it back), it waits for input (a dialog when
 -- the pane or the transcript shows an open question), its turn failed, it
--- handed work to a partner that never took it, the judged reason of this idle
--- spell's turn, else a plain finished turn. A turn written long before the
+-- handed work to a partner that never took it, the classified reason of this
+-- idle spell's turn, else a plain finished turn. A turn written long before the
 -- spell began is an older turn's, and its reason does not apply.
 local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
 	if agent.undrawn == true then
@@ -219,14 +219,15 @@ local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?,
 		return agent.link_reason
 	end
 	if facts ~= nil then
-		local judged = facts.reason
-		if judged ~= nil and of_spell(agent, facts) then
+		local classified = facts.reason
+		if classified ~= nil and of_spell(agent, facts) then
 			return {
-				kind = judged.kind,
-				source = judged.source,
+				kind = classified.kind,
+				source = classified.source,
 				need = need,
-				confidence = judged.confidence,
+				confidence = classified.confidence,
 				open_todos = open,
+				requests = classified.requests,
 			}
 		end
 	end
@@ -234,16 +235,20 @@ local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?,
 end
 
 -- Marks each agent that needs the user with the reason kind its card shows
--- (`agent.reason_kind`), so `radar.attention` can order the agents whose cache
--- does not decide. Runs on every poll, after `radar.place`.
+-- (`agent.reason_kind`) and the kind the queue weighs it as (`queue_kind`: a
+-- classified request to do or wait counts as an offer), so `radar.attention`
+-- can order the agents whose cache does not decide. Runs on every poll, after
+-- `radar.place`.
 function WModel.mark_reasons(agents: { radar.Agent }, turns: C.Turns?, dialogs: { [number]: C.Dialog }?)
 	local panes = if turns ~= nil then turns.panes else nil
 	for _, agent in agents do
 		if radar.needs_you(agent) then
 			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
-			agent.reason_kind = reason_of(agent, facts, nil, if dialogs ~= nil then dialogs[agent.pane] else nil).kind
+			local reason = reason_of(agent, facts, nil, if dialogs ~= nil then dialogs[agent.pane] else nil)
+			agent.reason_kind = reason.kind
+			agent.queue_kind = radar.queue_kind(reason)
 		else
-			agent.reason_kind = nil
+			agent.reason_kind, agent.queue_kind = nil, nil
 		end
 	end
 end
@@ -251,8 +256,8 @@ end
 -- The agents the experimental `auto_dismiss` setting takes out of the queue
 -- (0.70.0; user, 2026-11-07: "default stay, experimental dismiss setting";
 -- "evidence will decide"): each one that needs you only for a finished turn
--- the judge read as a report (`done`) with at least THRESHOLD.auto_dismiss
--- confidence. The judged turn must be the one that ended this spell: its
+-- the classifier read as a report (`done`: it found no request in the agent's
+-- text; 0.71.0). The classified turn must be the one that ended this spell: its
 -- message (`turn_at`, to the millisecond) was written at least a whole second
 -- after the working spell before it was recorded (`from_at`, the whole second
 -- of the poll that first saw it working). The turn before it was written
@@ -262,8 +267,15 @@ end
 -- spell, but it acts on none: after a short new turn, the facts may still hold
 -- the turn before it until the host reads again. Not a wait for input, a
 -- restart's idle, an agent Tern no longer draws, a spell whose working start
--- no window saw, the phrase rules (no confidence) or any other kind. Empty
--- when the setting is off.
+-- no window saw, the phrase rules or any other kind. Empty when the setting
+-- is off.
+-- Evidence (verb study, 2026-11-08, 400 of the user's turns): GLM 5.3 (the
+-- default) found no request in 85, 74 and 73 turns over three runs; in 1 of
+-- these 232 turns one of two other models marked a request as required, and
+-- in none did both or the panel majority. One in 232 cannot rule out a rate
+-- up to about 1 in 40. GLM 5.3 Flash's no-request turns held such a request in
+-- 3 of 4 runs, and the feed's reply ends alone (no text between tool calls)
+-- left 2 blocking turns in 86, so the classifier reads the transcript first.
 function WModel.auto_dismissals(agents: { radar.Agent }, turns: C.Turns?, enabled: boolean): { radar.Agent }
 	local out: { radar.Agent } = {}
 	if not enabled then
@@ -288,8 +300,7 @@ function WModel.auto_dismissals(agents: { radar.Agent }, turns: C.Turns?, enable
 				written ~= nil
 				and written >= began + 1
 				and reason.kind == "done"
-				and reason.source == "judge"
-				and (reason.confidence or 0) >= C.THRESHOLD.auto_dismiss
+				and reason.source == "classifier"
 			then
 				table.insert(out, agent)
 			end
@@ -728,7 +739,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		if agent.lane == "needs" then
 			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
 			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
-			local kind = if agent.reason ~= nil then agent.reason.kind else nil
+			local kind = radar.queue_kind(agent.reason)
 			table.insert(queued, {
 				agent = agent,
 				key = {

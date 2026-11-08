@@ -308,6 +308,7 @@ local function read_settings(raw: any): C.Settings
 		quiet = base.quiet,
 		auto_dismiss = base.auto_dismiss,
 		return_key = base.return_key,
+		classify_model = base.classify_model,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -335,6 +336,7 @@ local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss),
 		tostring(s.return_key),
+		tostring(s.classify_model),
 		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
 	}, "|")
 end

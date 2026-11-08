@@ -195,7 +195,7 @@ do
 	local raw: any = clone(sample.list)
 	local bad = {
 		pane = 20, lane = "needs", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w",
-		reason = { kind = "gossip", source = "judge" },
+		reason = { kind = "gossip", source = "classifier" },
 		dialog = { question = "q", options = { "yes", 3, NULL, "no" } },
 		cache = { tone = "lukewarm", deadline = NOW },
 		context = "0.5",
@@ -253,7 +253,7 @@ do
 	valid.agents = {
 		{
 			pane = 21, lane = "needs", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w",
-			reason = { kind = "asks", source = "judge", need = 5, confidence = "high", open_todos = 2 },
+			reason = { kind = "asks", source = "classifier", need = 5, confidence = "high", open_todos = 2 },
 			cache = { tone = "warm", left_s = NULL, deadline = NOW + 5, ttl = NULL, seen = NULL },
 			progress = { done = 2, total = 4, tasks = { { text = "a", status = "done" }, { text = 5, status = "x" }, "b" } },
 		},
@@ -270,6 +270,48 @@ do
 			and cache ~= nil and cache.left_s == nil and cache.ttl == nil and cache.seen == false
 			and tasks ~= nil and #tasks == 1
 	)
+end
+
+-- The classifier's requests on a list's reason, and the source `judge` that no
+-- longer exists.
+do
+	local function reason_of(reason: any): C.Reason?
+		local raw: any = clone(sample.list)
+		raw.agents = { { pane = 30, lane = "needs", state = "idle", since = NOW, title = "t", project = "p", cwd = "/w", reason = reason } }
+		local list = Model.read(raw)
+		return if list ~= nil and list.agents[1] ~= nil then list.agents[1].reason else nil
+	end
+	local long = string.rep("q", C.LIMIT.need + 40)
+	local read = reason_of({
+		kind = "asks", source = "classifier", need = "Which one?",
+		requests = {
+			{ quote = "Which one?", kind = "decide" }, { quote = "", kind = "run" }, { quote = long, kind = "inform" },
+			{ quote = "x", kind = "gossip" }, { quote = 5, kind = "decide" }, "text", { kind = "wait" },
+		},
+	})
+	local requests = if read ~= nil then read.requests else nil
+	check("read: a classifier reason keeps its sound requests in order", read ~= nil and read.source == "classifier" and requests ~= nil and #requests == 3
+		and requests[1].kind == "decide" and requests[1].quote == "Which one?" and requests[2].kind == "run" and requests[2].quote == "" and requests[3].kind == "inform")
+	check("read: a request's quote is cut at LIMIT.need", requests ~= nil and utf8.len(requests[3].quote) == C.LIMIT.need)
+	local many: { any } = {}
+	for i = 1, C.LIMIT.requests + 3 do
+		table.insert(many, { quote = "r" .. i, kind = "decide" })
+	end
+	local capped = reason_of({ kind = "asks", source = "classifier", requests = many })
+	check("read: at most LIMIT.requests requests", capped ~= nil and capped.requests ~= nil and #capped.requests == C.LIMIT.requests and capped.requests[C.LIMIT.requests].quote == "r" .. C.LIMIT.requests)
+	check("read: no sound request leaves none", (reason_of({ kind = "asks", source = "classifier", requests = { { quote = "a", kind = "gossip" } } }) :: C.Reason).requests == nil
+		and (reason_of({ kind = "done", source = "classifier", requests = "none" }) :: C.Reason).requests == nil and (reason_of({ kind = "done", source = "classifier" }) :: C.Reason).requests == nil)
+	check("read: every kind of the contract is a sound request", (function(): boolean
+		local list: { any } = {}
+		for _, entry in C.REQUEST_KINDS do
+			table.insert(list, { quote = entry.id, kind = entry.id })
+		end
+		local got = reason_of({ kind = "asks", source = "classifier", requests = list })
+		return got ~= nil and got.requests ~= nil and #got.requests == math.min(#C.REQUEST_KINDS, C.LIMIT.requests)
+	end)())
+	check("read: the three sources are signal, classifier and rules; the judge's is gone",
+		reason_of({ kind = "asks", source = "signal" }) ~= nil and reason_of({ kind = "asks", source = "classifier" }) ~= nil and reason_of({ kind = "asks", source = "rules" }) ~= nil
+			and reason_of({ kind = "asks", source = "judge" }) == nil)
 end
 
 -- stale ----------------------------------------------------------------------------
@@ -713,17 +755,17 @@ do
 	check("reason_label: no reason gives nil", Model.reason_label(plain) == nil)
 
 	local with_progress = agent(5, "needs", "idle", NOW, {
-		reason = { kind = "asks", source = "judge", open_todos = 4 },
+		reason = { kind = "asks", source = "classifier", open_todos = 4 },
 		progress = { done = 2, total = 6 },
 	})
 	check("reason_label: open to-dos with known progress", Model.reason_label(with_progress) == "asks · 4 of 6 to-dos open", tostring(Model.reason_label(with_progress)))
-	local no_progress = agent(6, "needs", "idle", NOW, { reason = { kind = "offers", source = "judge", open_todos = 2 } })
+	local no_progress = agent(6, "needs", "idle", NOW, { reason = { kind = "offers", source = "classifier", open_todos = 2 } })
 	check("reason_label: open to-dos without progress", Model.reason_label(no_progress) == "offers · 2 to-dos open", tostring(Model.reason_label(no_progress)))
-	local one = agent(7, "needs", "idle", NOW, { reason = { kind = "done", source = "judge", open_todos = 1 } })
+	local one = agent(7, "needs", "idle", NOW, { reason = { kind = "done", source = "classifier", open_todos = 1 } })
 	check("reason_label: one open to-do", Model.reason_label(one) == "done · 1 to-do open", tostring(Model.reason_label(one)))
-	local none = agent(8, "needs", "idle", NOW, { reason = { kind = "done", source = "judge", open_todos = 0 }, progress = { done = 3, total = 3 } })
+	local none = agent(8, "needs", "idle", NOW, { reason = { kind = "done", source = "classifier", open_todos = 0 }, progress = { done = 3, total = 3 } })
 	check("reason_label: no open to-dos adds nothing", Model.reason_label(none) == "done")
-	local stale_progress = agent(9, "needs", "idle", NOW, { reason = { kind = "blocked", source = "judge", open_todos = 5 }, progress = { done = 0, total = 3 } })
+	local stale_progress = agent(9, "needs", "idle", NOW, { reason = { kind = "blocked", source = "classifier", open_todos = 5 }, progress = { done = 0, total = 3 } })
 	check("reason_label: progress smaller than the open count is not used", Model.reason_label(stale_progress) == "blocked · 5 to-dos open", tostring(Model.reason_label(stale_progress)))
 end
 
@@ -738,7 +780,7 @@ do
 			check("can_send: " .. state .. " in " .. lane, Model.can_send(a) == want)
 		end
 	end
-	local queued = agent(2, "needs", "idle", NOW, { reason = { kind = "asks", source = "judge" } })
+	local queued = agent(2, "needs", "idle", NOW, { reason = { kind = "asks", source = "classifier" } })
 	check("can_send: a finished turn in the queue takes a reply", Model.can_send(queued))
 	local member = agent(3, "working", "idle", NOW, { crew = 4, hidden_in_crew = true })
 	check("can_send: a selected idle crew member takes a reply", Model.can_send(member))

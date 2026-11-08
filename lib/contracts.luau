@@ -5,7 +5,7 @@
 --
 -- Halves: the window half lists agents, publishes them and acts (50 ms per
 -- call); the block half (roster) renders and owns the roster's UI state (2 s per
--- call); the host half reads transcripts and runs the judge.
+-- call); the host half reads transcripts and runs the classifier.
 --
 -- kv rules: `tern.kv` has only `get` and `set`, so every key below has ONE
 -- writer and is named after an id both sides already know (a roster pane, a
@@ -181,7 +181,7 @@ Contracts.LIMIT = {
 	project = 40,
 	context_total = 12, -- the context window as omp writes it ("1M")
 	text = 600, -- a card's last message
-	need = 160, -- the judge's sentence on a card
+	need = 160, -- the classifier's quote on a card
 	prediction = 600, -- omp's predicted next message (its composer's ghost text)
 	step = 120, -- the current to-do task
 	tool = 120, -- a tool call's target
@@ -214,13 +214,16 @@ Contracts.LIMIT = {
 	ack_bytes = 32768, -- plus one full text while it waits to be consumed
 	turns_bytes = 4194304, -- includes bounded schema-1 feed payloads
 	store_bytes = 8388608, -- envelope cap, also for the merged window lists
-	judge_text = 6000, -- the end of the final message the judge sees (of a turn's first reply)
-	judge_later = 1500, -- the end of each later reply of the turn the judge sees
-	judge_sentences = 60,
+	-- What a finished turn's replies keep for the phrase rules and what the
+	-- feed sends of them: the end of a turn's first reply, the end of each
+	-- later one; at most `rule_sentences` sentences of them.
+	reply_tail = 6000,
+	reply_later = 1500,
+	rule_sentences = 60,
 	-- A turn's complete replies before the one that ended it (a rule check, an
 	-- advisor or a background job made omp go on): the first one and the
-	-- newest after it. The judge sees the end of each (judge_text of the
-	-- first, judge_later of the others); the feed sends only those ends.
+	-- newest after it. The feed sends the end of each (reply_tail of the
+	-- first, reply_later of the others).
 	replies = 4,
 	after_kinds = 4, -- what came between two replies, as omp's kinds of hidden message
 	-- The classifier (Contracts.CLASSIFY): the turn's visible text it reads,
@@ -267,9 +270,8 @@ Contracts.TIME = {
 	leave_ms = 200, -- the closed new-agent form slides down this long (sheets.css `ar-new-out`)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	receipt_last = 12, -- transcript messages read per receipt check
-	judge_total_s = 15, -- the host's call to tools/judge.sh (omp itself gets 7 s there)
 	classify_total_s = 20, -- the host's call to the classifier (omp itself gets classify_omp_s there)
-	classify_omp_s = 14, -- GLM 5.3 Flash: median 2.0 s, p90 4.6 s (2026-11-08), plus omp's start (0.5 to 3.5 s)
+	classify_omp_s = 14, -- GLM 5.3: median 1.9 s, p90 4.7 s (2026-11-08), plus omp's start (0.5 to 3.5 s)
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
@@ -294,73 +296,26 @@ Contracts.TIME = {
 -- Thresholds -----------------------------------------------------------------
 
 Contracts.THRESHOLD = {
-	kind = 0.35, -- a judged kind below this shows as `unsure` (wave 0: wrong 0.23, lowest right 0.40)
-	sentence = 0.5, -- a judged sentence below this is left off the card
-	-- The `auto_dismiss` setting dismisses a finished turn judged `done` at or
-	-- above this confidence: only a report the judge is certain of. Measured
-	-- 2026-11-08 on whole turns (prompt to the last complete reply), 344 of 549
-	-- real turns of one week, against three LLM ratings (Opus 5.5 twice,
-	-- GPT-6.1): at 0.9 and at 0.95 the same 5 sampled dismissals needed the user
-	-- (each told him to restart Tern on the iPhone to load a change); at 1.0, 26
-	-- dismissals, all reports, none wrong; any value above 0.99 decides the
-	-- same (prototype/csmax/REASONS.md, round 4, branch prototype/carousel-max).
-	auto_dismiss = 1.0,
 	context_warn = 0.70, -- muted chip
 	context_bad = 0.85, -- red chip; omp auto-compacts here
 }
 
--- The judge ------------------------------------------------------------------
-
--- Measured in wave 0 on 57 synthetic final messages (kind 56/57, sentences
--- 41/42). The texts below are the measured ones; change them only with a new
--- measurement.
-Contracts.JUDGE = {
-	-- tools/judge.sh asks omp's judge role through `omp auth-gateway stdio`, so
-	-- the user's omp picks the model and its credentials (fallbacks: judge.sh).
-	omp_model = "@judge",
-	kind = {
-		instructions = "A coding agent's turn has ended. Its final message is in `final_message`. What does that message leave for the user, the person who runs the agent?",
-		criteria = {
-			asks = "It asks the user a question or a choice that he must answer before the agent can go on.",
-			offers = "It proposes a next step and waits for the user's go-ahead, without asking a direct question.",
-			blocked = "It cannot go on until something outside the agent happens (a login, a build, another person), and says so.",
-			awaits = "It explicitly waits for another agent's reply to work it handed off, rather than asking the user.",
-			done = "It reports finished work and asks the user for nothing.",
-		},
-	},
-	need = {
-		instructions = "Which sentence in `final_message` states what the user must decide or do next? Choose none if no sentence asks him for anything.",
-		none = "No sentence asks the user for anything.",
-	},
-	waits_for = {
-		instructions = "Which sentence in `final_message` says what outside event (a review, a build, a key, another person) the agent waits for before it can go on? Choose none if it waits for nothing outside itself.",
-		none = "The agent waits for nothing outside itself.",
-	},
-	-- A turn of several replies (the agent went on after a hidden runtime
-	-- message: a rule check, an advisor review, a background job's result, a
-	-- reminder): `reply` is the first, `later_replies` the others, each named
-	-- by what came before it; the criteria are `kind`'s. Measured 2026-11-07
-	-- on 87 such turns of the user's sessions, as the fold builds them (Jev 1.14,
-	-- no panel): `done` at 0.9 or more fell from 13 (last reply alone) to 6,
-	-- none of whose first reply needed him; 15 read as unsure (10 before).
-	turn = {
-		kind = "A coding agent's turn has ended. `reply` is its answer to the user's prompt. `later_replies` holds what it wrote after a hidden runtime message arrived (named in `after`); one may correct, extend or replace the reply. What does the whole turn leave for the user, the person who runs the agent?",
-		need = "Which sentence in `reply` or `later_replies` states what the user must decide or do next? Choose none if no sentence asks him for anything.",
-		waits_for = "Which sentence in `reply` or `later_replies` says what outside event (a review, a build, a key, another person) the agent waits for before it can go on? Choose none if it waits for nothing outside itself.",
-	},
-}
 
 -- The classifier ---------------------------------------------------------------
 
 -- One chat-model call per finished turn copies out each request the agent's
 -- text makes of the user and gives it one of the REQUEST_KINDS. Measured
--- 2026-11-08 on 400 turns of the user's sessions against two other models
--- (verb study, tests 4 to 6): mean kappa over the kinds 0.74 to 0.75 for one
--- call of GLM 5.3 or GLM 5.3 Flash (0.44 for the judge alone on the whole
--- turn); a turn with no request held no request that either other model
--- marked as required (85 of 85 for Flash). The texts below are the measured
--- ones with "The user" written as "the user"; change them only with a new
--- measurement. The prompt is assembled as:
+-- 2026-11-08 on 400 turns of the user's sessions against two other models (verb
+-- study, tests 4 to 10): with this exact prompt (the plugin's own
+-- Reasons.classify_prompt), GLM 5.3 agreed at a mean kappa of 0.785 over the
+-- kinds and 0.897 on whether the turn asks anything (0.44 for omp's judge
+-- alone on the whole turn). GLM 5.3 Flash costs a seventh as much but varied
+-- from run to run (needs-you kappa 0.897, 0.850, 0.843 for one prompt), and
+-- its no-request turns held a request another model marked as required in 3
+-- of 4 runs; GLM 5.3 had none that both others marked in 3 runs. The
+-- auto-dismiss evidence is in WModel.auto_dismissals. The texts below are the
+-- measured ones; change them only with a new measurement. The prompt is
+-- assembled as:
 --   head, "\n\n", schema, "\n\n", rules, "\n\nCategories for \"what the user must do\":\n",
 --   the numbered kinds ("N. Name — definition Excludes: excludes"), "\n0. none of these",
 --   "\n\n", opening_head, "\n<<<\n", the prompt that started the turn, "\n>>>\n\n",
@@ -369,8 +324,9 @@ Contracts.JUDGE = {
 Contracts.CLASSIFY = {
 	-- The user's setting (`classify_model`) overrides it: any omp model
 	-- selector or role (`@smol`). Recommended, measured 2026-11-08:
-	-- mistral/zai-glm-5-3-flash (default), mistral/zai-glm-5-3.
-	model = "mistral/zai-glm-5-3-flash",
+	-- mistral/zai-glm-5-3 (default; about $0.003 a turn at list price, median
+	-- 1.9 s), mistral/zai-glm-5-3-flash (cheaper, less steady).
+	model = "mistral/zai-glm-5-3",
 	reasoning = "low",
 	max_tokens = 4000,
 	head = "You read one turn of work between the user and an AI coding agent. A turn runs from the message that started it to the point where the agent stopped and waited for the user. You see the agent's visible text in order; each block says what came just before it.\n\nFind every request that the agent's text makes of the user.",
@@ -378,6 +334,7 @@ Contracts.CLASSIFY = {
 	rules = 'Rules:\n- Write each need in your own plain words. Give each request the number of the one category below that fits it best.\n- A request is anything the agent asks of the user: to do, decide, choose, give, check, test, permit or answer something. An offer ("say go and I will") is a request with "required": false.\n- One entry for each separate request. Two requests in one sentence are two entries.\n- No request: "requests": []. Nothing awaited from others: "waits": [].\n- Copy each quote exactly. Do not fix typos, shorten words or join separate sentences.',
 	opening_head = "THE MESSAGE THAT STARTED THE TURN (from %s; context only, find no requests in it):", -- %s: "the user or the system", or "another agent"
 	blocks_head = "THE AGENT'S VISIBLE TEXT:",
+	WHO = { user = "the user or the system", agent = "another agent" }, -- the opening's sender
 	AFTER = {
 		opening = "the message that started the turn",
 		tools = "tool results",
@@ -428,6 +385,32 @@ Contracts.REQUEST_GROUPS = { "decide", "tell", "sign_in", "step", "wait" }
 -- The card's words for the groups (`step` shows as "do"; `do` is a Luau keyword).
 Contracts.GROUP_LABEL = { decide = "decide", tell = "tell", sign_in = "sign in", step = "do", wait = "wait" }
 
+-- The group of a request kind (`decide`, `tell`, `sign_in`, `step` or
+-- `wait`); nil for a kind that is not one of the REQUEST_KINDS.
+function Contracts.request_group(kind: string): RequestGroup?
+	for _, entry in Contracts.REQUEST_KINDS do
+		if entry.id == kind then
+			return entry.group :: RequestGroup
+		end
+	end
+	return nil
+end
+
+-- The request a card and the queue read first: the first one (in the agent's
+-- order) of the earliest group of REQUEST_GROUPS.
+function Contracts.main_request(requests: { Request }?): Request?
+	local best: Request? = nil
+	local best_rank = math.huge
+	for _, request in requests or {} do
+		local group = Contracts.request_group(request.kind)
+		local rank = if group ~= nil then table.find(Contracts.REQUEST_GROUPS, group) else nil
+		if rank ~= nil and rank < best_rank then
+			best, best_rank = request, rank
+		end
+	end
+	return best
+end
+
 -- What made omp go on after a complete reply, by the kind of hidden message
 -- that came before the next one: omp's `customType` of a `custom_message`
 -- (or of a `custom` role message), `developer` for its reminders ("You
@@ -468,11 +451,11 @@ end
 
 export type Lane = "needs" | "working" | "idle" | "fleet"
 export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
--- `finished`: a finished turn whose reason is not known yet (no judge or rules
--- answer for this turn so far); the card shows the plain label. `undrawn`:
+-- `finished`: a finished turn whose reason is not known yet (no classifier or
+-- rules answer for this turn so far); the card shows the plain label. `undrawn`:
 -- Tern lists the agent but draws no surface for it (its pane looks blank).
 export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered"
-export type ReasonSource = "signal" | "judge" | "rules"
+export type ReasonSource = "signal" | "classifier" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
 export type RequestKind = "decide" | "inform" | "check" | "sign_in" | "run" | "change" | "use" | "contact" | "wait"
@@ -653,7 +636,7 @@ export type Agent = {
 	seen: boolean,
 	dismissed: boolean,
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
-	-- a finished turn the judge read as a report out of the queue. Nil otherwise.
+	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,
 	alert: boolean,
 	-- omp's prediction of your next message: the ghost text its composer
@@ -832,7 +815,7 @@ export type TurnFacts = {
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
 	prompt_env: PromptEnv?,
 	dialog: Dialog?,
-	reason: Reason?, -- the judged (or rules) reason of `turn`
+	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
 }
 
 export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts } }
@@ -990,11 +973,14 @@ export type Settings = {
 	-- alone, shrunk and faded (user, 2026-11-05: "G as a toggle", the quiet
 	-- carousel); lib/carousel.luau, carousel.css. Off by default.
 	quiet: boolean,
-	-- Experimental: a finished turn the judge reads as a report leaves the queue
-	-- by itself (user, 2026-11-07: "default stay, experimental dismiss
-	-- setting"); WModel.auto_dismissals. Off by default.
+	-- A finished turn the classifier reads as a report (it found no request)
+	-- leaves the queue by itself (user, 2026-11-07: "default stay,
+	-- experimental dismiss setting"); WModel.auto_dismissals. Off by default.
 	auto_dismiss: boolean,
 	return_key: string?,
+	-- The model or omp role the classifier asks (CLASSIFY.model, `@smol`) or
+	-- `off`: phrase rules only (Contracts.CHOICES). Read by the host half.
+	classify_model: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -1010,7 +996,22 @@ export type Settings = {
 -- only these values.
 Contracts.CHOICES = {
 	return_key = { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } },
+	-- The classifier's model, measured 2026-11-08 (the recommendation first);
+	-- `@smol` is omp's role of that name; `off` runs the phrase rules only.
+	classify_model = {},
 } :: { [string]: { { string } } }
+-- The classifier's buttons: the default (Contracts.CLASSIFY.model) first, then
+-- the other recommended models, omp's role and `off`; the default is not
+-- listed twice.
+local MODEL_NAMES: { [string]: string } = { ["mistral/zai-glm-5-3-flash"] = "GLM 5.3 Flash", ["mistral/zai-glm-5-3"] = "GLM 5.3" }
+table.insert(Contracts.CHOICES.classify_model, { Contracts.CLASSIFY.model, MODEL_NAMES[Contracts.CLASSIFY.model] or Contracts.CLASSIFY.model })
+for _, name in { { "mistral/zai-glm-5-3-flash", "GLM 5.3 Flash" }, { "mistral/zai-glm-5-3", "GLM 5.3" } } do
+	if name[1] ~= Contracts.CLASSIFY.model then
+		table.insert(Contracts.CHOICES.classify_model, name)
+	end
+end
+table.insert(Contracts.CHOICES.classify_model, { "@smol", "@smol" })
+table.insert(Contracts.CHOICES.classify_model, { "off", "off" })
 
 -- `value` when it is one of the choice's values, else its default; nil for a
 -- name that is not a choice.

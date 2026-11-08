@@ -4,6 +4,7 @@
 -- same with tests/helpers/json.luau. The reader's shell script is checked by
 -- tests/reader.test.sh.
 local C = require("../lib/contracts")
+local Reasons = require("../lib/reasons")
 local Transcript = require("../lib/transcript")
 local json = require("./helpers/json")
 
@@ -691,7 +692,7 @@ do
 	local pane = 86
 	local f1 = Transcript.parse(pane, ended, nil, at(5, 0, 0))
 	check("text: the facts carry the turn's text", f1.turn == "r2" and f1.text == "I reviewed the three branches. Merge the first?", show(f1))
-	f1.reason = { kind = "asks", source = "judge", need = "Merge the first?" }
+	f1.reason = { kind = "asks", source = "classifier", need = "Merge the first?" }
 	local f2 = Transcript.parse(pane, { notice, after }, f1, at(30, 26, 0))
 	check("resume: the notice after an ended turn is not a turn; the reason stays", f2.turn == "r2" and f2.turn_at == at(3, 45, 40) and f2.reason ~= nil and f2.reason.kind == "asks", show(f2))
 	check(
@@ -1406,6 +1407,174 @@ do
 	local stream = Transcript.stream(pane)
 	check("feed tools: another turn's stream takes no running call", stream == nil or #stream.items == 1)
 	Transcript.forget(pane)
+end
+
+-- classify_input: every visible text block of the turn, each labelled by what
+-- came just before it; the prompt that started the turn; the end kept.
+do
+	local function prompt(id: string, text: string): any
+		return { type = "message", id = id, message = { role = "user", content = text, attribution = "user" } }
+	end
+	local function assistant(id: string, content: any, stop: string?): any
+		return { type = "message", id = id, message = { role = "assistant", content = content, stopReason = stop or "stop" } }
+	end
+	local function result(call: string, tool: string): any
+		return { type = "message", message = { role = "toolResult", toolCallId = call, toolName = tool } }
+	end
+	local function listing(input: any): string
+		local out = {}
+		for _, block in input.blocks do
+			table.insert(out, "[" .. block.after .. "] " .. block.text)
+		end
+		return table.concat(out, " | ")
+	end
+	local LABEL = C.CLASSIFY.AFTER
+	local pane = 931
+	local facts = Transcript.parse(pane, {
+		prompt("p1", "Pick the database for the ledger."),
+		assistant("a1", {
+			{ type = "thinking", thinking = "hidden thoughts" },
+			{ type = "text", text = "Let me look at the schema." },
+			{ type = "toolCall", id = "c1", name = "read", arguments = { path = "schema.sql" } },
+		}, "toolUse"),
+		result("c1", "read"),
+		assistant("a2", {
+			{ type = "text", text = "Two options fit." },
+			{ type = "thinking", thinking = "more hidden thoughts" },
+			{ type = "text", text = "Postgres or SQLite." },
+			{ type = "toolCall", id = "c2", name = "ask", arguments = { questions = { { question = "Which one?", options = { "Postgres", "SQLite" } } } } },
+		}, "toolUse"),
+		result("c2", "ask"),
+		assistant("a3", { { type = "text", text = "SQLite it is." }, { type = "toolCall", id = "c3", name = "bash", arguments = { command = "ls" } } }, "toolUse"),
+		result("c3", "bash"),
+		assistant("a4", { { type = "text", text = "The ledger now uses SQLite. Want a migration?" } }),
+		{ type = "custom_message", customType = "ttsr-injection" },
+		{ type = "custom_message", customType = "advisor" },
+		assistant("a5", { { type = "text", text = "One correction: the file is ledger.db." } }),
+		{ type = "message", message = { role = "developer", content = "Continue." } },
+		{ type = "message", message = { role = "user", content = "[PILOT session] note", attribution = "agent" } },
+		assistant("a6", { { type = "text", text = "Noted." } }),
+	}, nil, 200)
+	check("classify_input: the turn ended on its last message", facts.turn == "a6")
+	local input = Transcript.classify_input(pane, "the user or the system") :: Reasons.ClassifyInput
+	check("classify_input: the opening is the prompt that started the turn, with its sender", input ~= nil and input.opening == "Pick the database for the ledger." and input.who == "the user or the system")
+	check("classify_input: every text block in order, labelled by what came before it, no thinking and no tool calls",
+		listing(input) == "[" .. LABEL.opening .. "] Let me look at the schema."
+			.. " | [" .. LABEL.tools .. "] Two options fit."
+			.. " | [" .. LABEL.own .. "] Postgres or SQLite."
+			.. " | [" .. LABEL.answer .. "] SQLite it is."
+			.. " | [" .. LABEL.tools .. "] The ledger now uses SQLite. Want a migration?"
+			.. " | [a rule check and an advisor review] One correction: the file is ledger.db."
+			.. " | [an omp reminder and another agent's message] Noted.",
+		listing(input))
+	check("classify_input: the blocks are the fold's, not the replies' (text before tool calls is read)", #input.blocks == 7 and #(Transcript.turn_replies(pane) :: { C.Reply }) == 3)
+
+	-- A hidden message of a kind with no label, and a stop hook (no entry).
+	Transcript.parse(932, {
+		prompt("q1", "Go."), assistant("q2", { { type = "text", text = "Done." } }),
+		{ type = "custom_message", customType = "mystery-kind" },
+		assistant("q3", { { type = "text", text = "Second." } }),
+		assistant("q4", { { type = "text", text = "Third." } }),
+	}, nil, 200)
+	local hidden = Transcript.classify_input(932, "another agent") :: Reasons.ClassifyInput
+	check("classify_input: an unknown hidden kind is a hidden system message; no entry means its own earlier text",
+		listing(hidden) == "[" .. LABEL.opening .. "] Done. | [" .. LABEL.hidden .. "] Second. | [" .. LABEL.own .. "] Third." and hidden.who == "another agent", listing(hidden))
+
+	-- A message that is a plain string, and an empty prompt.
+	Transcript.parse(933, { prompt("s1", "Hi."), { type = "message", id = "s2", message = { role = "assistant", content = "Plain text answer.", stopReason = "stop" } } }, nil, 200)
+	check("classify_input: a message whose content is a string is one block", listing(Transcript.classify_input(933, "x") :: any) == "[" .. LABEL.opening .. "] Plain text answer.")
+
+	-- Reading in two steps gives the same blocks.
+	local entries: { any } = {
+		prompt("t1", "Go."), assistant("t2", { { type = "text", text = "First." }, { type = "toolCall", id = "tc", name = "read", arguments = { path = "x" } } }, "toolUse"),
+		result("tc", "read"), assistant("t3", { { type = "text", text = "Second?" } }),
+	}
+	local part = Transcript.parse(934, { entries[1], entries[2] }, nil, 200)
+	Transcript.parse(934, { entries[3], entries[4] }, part, 201)
+	check("classify_input: a read in two steps gives the same blocks", listing(Transcript.classify_input(934, "x") :: any) == "[" .. LABEL.opening .. "] First. | [" .. LABEL.tools .. "] Second?")
+
+	-- The end is kept at LIMIT.classify_text: early blocks drop, the first kept one is cut.
+	local big = string.rep("a", 15000)
+	local huge = Transcript.parse(935, {
+		prompt("u1", "Go."), assistant("u2", { { type = "text", text = big }, { type = "toolCall", id = "uc", name = "read", arguments = { path = "x" } } }, "toolUse"),
+		result("uc", "read"), assistant("u3", { { type = "text", text = string.rep("b", 9000) .. "END" } }),
+		}, nil, 200)
+	local kept = Transcript.classify_input(935, "x") :: Reasons.ClassifyInput
+	local total = 0
+	for _, block in kept.blocks do total += utf8.len(block.text) :: number end
+	check("classify_input: at most LIMIT.classify_text characters, the end kept",
+		huge.turn == "u3" and total == C.LIMIT.classify_text and #kept.blocks == 2 and kept.blocks[1].after == LABEL.opening and utf8.len(kept.blocks[1].text) == C.LIMIT.classify_text - 9003
+		and string.sub(kept.blocks[2].text, -3) == "END")
+	local memory = 0
+	for _, block in (Transcript.classify_input(935, "x") :: Reasons.ClassifyInput).blocks do memory += 1 end
+	check("classify_input: a turn of many blocks keeps memory bounded", (function(): boolean
+		local list: { any } = { prompt("m1", "Go.") }
+		for i = 1, 40 do
+			table.insert(list, assistant("m" .. (i + 1), { { type = "text", text = string.rep("z", 3000) }, { type = "toolCall", id = "mc" .. i, name = "read", arguments = { path = "x" } } }, "toolUse"))
+			table.insert(list, result("mc" .. i, "read"))
+		end
+		table.insert(list, assistant("mend", { { type = "text", text = "The end." } }))
+		Transcript.parse(936, list, nil, 200)
+		local got = Transcript.classify_input(936, "x") :: Reasons.ClassifyInput
+		local chars = 0
+		for _, block in got.blocks do chars += utf8.len(block.text) :: number end
+		return chars == C.LIMIT.classify_text and got.blocks[#got.blocks].text == "The end."
+	end)())
+
+	-- No final text, or the turn never ended in text: nothing to classify.
+	Transcript.parse(937, { prompt("n1", "Go."), assistant("n2", { { type = "toolCall", id = "nc", name = "read", arguments = { path = "x" } } }) }, nil, 200)
+	check("classify_input: a turn that ended with no text gives nil", Transcript.classify_input(937, "x") == nil)
+	check("classify_input: an unknown pane gives nil", Transcript.classify_input(9999, "x") == nil)
+
+	-- A gap read: the prompt is unknown, so the opening is empty.
+	Transcript.parse(938, { { gap = "read" }, assistant("g1", { { type = "text", text = "Late." } }) }, nil, 200)
+	check("classify_input: a read that began mid-turn has no opening", (Transcript.classify_input(938, "x") :: Reasons.ClassifyInput).opening == "")
+
+	-- With the feed and no transcript read: the replies stand in as the blocks.
+	local reply = "The fix is ready. Tell me if you want it."
+	local value: any = {
+		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
+		turn = {
+			started_at = 90, working = false, hands = {}, prompt = "Fix it, please.",
+			replies = { { tail = reply, chars = utf8.len(reply) }, { tail = "Second.", chars = 7, after = { "ttsr-injection" } } },
+			last = { id = "fix", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine", after = { "advisor", "async-result" } },
+		},
+		tools = {}, subagents = {},
+	}
+	Transcript.adopt_feed(939, value)
+	local fed = Transcript.classify_input(939, "the user or the system") :: Reasons.ClassifyInput
+	check("classify_input: a feed's prompt is the opening", fed ~= nil and fed.opening == "Fix it, please.")
+	check("classify_input: a feed's replies are the blocks (the first after the opening, later ones after their hidden kinds)",
+		listing(fed) == "[" .. LABEL.opening .. "] " .. reply .. " | [a rule check] Second. | [an advisor review and a background job result] Fine", listing(fed))
+	check("blocks_ready: a feed alone has only the replies' ends, so the host reads the transcript first", Transcript.blocks_ready(939) == false and Transcript.blocks_ready(931) == true)
+	local old_feed = table.clone(value)
+	old_feed.rev = 2
+	old_feed.turn = { started_at = 90, working = false, last = { id = "fix", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine" } }
+	Transcript.adopt_feed(940, old_feed)
+	local bare = Transcript.classify_input(940, "x") :: Reasons.ClassifyInput
+	check("classify_input: a feed with no prompt gives an empty opening, and one reply is one block", bare.opening == "" and listing(bare) == "[" .. LABEL.opening .. "] Fine")
+	-- A transcript read of the same turn gives the fold's whole blocks over the feed's replies.
+	Transcript.parse(939, {
+		prompt("f0", "Fix it, please."), assistant("f1", { { type = "text", text = "Looking." }, { type = "toolCall", id = "fc", name = "read", arguments = { path = "x" } } }, "toolUse"),
+		result("fc", "read"), assistant("fix", { { type = "text", text = "Fine" } }),
+	}, nil, 201)
+	value.rev = 2
+	Transcript.adopt_feed(939, value, true)
+	local both = Transcript.classify_input(939, "x") :: Reasons.ClassifyInput
+	check("classify_input: once the transcript fold has read the feed's message, its blocks stand in", listing(both) == "[" .. LABEL.opening .. "] Looking. | [" .. LABEL.tools .. "] Fine", listing(both))
+	check("blocks_ready: once the fold reached the feed's last message, the classifier reads the text written between tool calls",
+		Transcript.blocks_ready(939) and #both.blocks == 2 and both.blocks[1].text == "Looking." and both.blocks[2].text == "Fine")
+	-- A transcript that stops short of the feed's message gives no blocks: the feed's reply ends serve (the host logs it).
+	local short_feed = table.clone(value)
+	short_feed.rev = 3
+	short_feed.turn = table.clone(value.turn)
+	short_feed.turn.last = { id = "later", at = 120, stop = "stop", final_chars = 4, final_tail = "Late" }
+	Transcript.adopt_feed(939, short_feed, true)
+	local stale = Transcript.classify_input(939, "x") :: Reasons.ClassifyInput
+	check("blocks_ready: a fold that has not reached the feed's message is not used", Transcript.blocks_ready(939) == false and stale.blocks[#stale.blocks].text == "Late")
+	for _, pane_id in { 931, 932, 933, 934, 935, 936, 937, 938, 939, 940 } do
+		Transcript.forget(pane_id)
+	end
 end
 
 if failures > 0 then

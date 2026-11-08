@@ -4,7 +4,7 @@
 -- complete lines of its answer, and folds the decoded entries into `TurnFacts`
 -- (lib/contracts.luau): progress (lib/progress.luau), the last tool call, a
 -- handoff (`tern run|send <pane>` in a bash tool call), the "[NAME session]"
--- prompt prefix, an open omp `ask` dialog, and the turn id the judge keys on.
+-- prompt prefix, an open omp `ask` dialog, and the turn id a reason keys on.
 -- Pure: no `tern` call at load time or anywhere else, so the plain `luau` CLI
 -- runs its tests.
 --
@@ -34,6 +34,7 @@ local C = require("./contracts")
 local Progress = require("./progress")
 local Subagents = require("./subagents")
 local Feed = require("./feed")
+local Reasons = require("./reasons")
 
 local Transcript = {}
 
@@ -563,6 +564,8 @@ type Memo = {
 	earlier: { C.Reply },
 	after: { string }?,
 	missing: boolean?,
+	prompt: string?, -- the prompt that began the turn, cut at LIMIT.prompt (the classifier's context)
+	blocks: { Reasons.Block }?, -- the turn's visible text blocks as the transcript fold read them (Fold.blocks)
 }
 
 -- The transcript fold's replies of a pane's current turn, kept apart from the
@@ -582,6 +585,15 @@ type Fold = {
 	final: string?,
 	final_id: string?,
 	complete: boolean?,
+	-- Every visible text block of the turn in order (the classifier's input,
+	-- each with what came just before it), at most LIMIT.classify_text
+	-- characters (`chars`) of them, the end kept. `before` is what came just
+	-- before the next block (a CLASSIFY.AFTER text); `before_kinds`, the kinds
+	-- of the hidden messages that came since the last text or tool result.
+	blocks: { Reasons.Block },
+	chars: number,
+	before: string,
+	before_kinds: { string }?,
 }
 
 local folds: { [number]: Fold } = {}
@@ -601,19 +613,41 @@ end
 -- A new turn (a prompt) or a read that cannot see the turn's start: no reply
 -- of it is known yet.
 local function new_fold(): Fold
-	return { earlier = {}, pending = {} }
+	return { earlier = {}, pending = {}, blocks = {}, chars = 0, before = C.CLASSIFY.AFTER.opening }
 end
 
 -- A hidden message (Contracts.AFTER's kinds): after a complete reply of the
 -- turn it is part of what made omp go on; before the first one it is part of
 -- the work.
 local function went_on(fold: Fold, kind: any)
+	local name = if type(kind) == "string" and kind ~= "" then Progress.line(kind, C.LIMIT.after_kind) else "custom"
+	local hidden = fold.before_kinds or {}
+	fold.before_kinds = hidden
+	if not table.find(hidden, name) and #hidden < C.LIMIT.after_kinds then
+		table.insert(hidden, name)
+	end
 	if not fold.replied then
 		return
 	end
-	local name = if type(kind) == "string" and kind ~= "" then Progress.line(kind, C.LIMIT.after_kind) else "custom"
 	if not table.find(fold.pending, name) and #fold.pending < C.LIMIT.after_kinds then
 		table.insert(fold.pending, name)
+	end
+end
+
+-- A visible text block of the agent: it takes what came just before it as its
+-- label, and the next block is "its own earlier text" unless a hidden message,
+-- a tool result or a dialog's answer comes first.
+local function add_block(fold: Fold, text: string)
+	local after = if fold.before_kinds ~= nil then Reasons.after_text(fold.before_kinds) else fold.before
+	table.insert(fold.blocks, { after = after, text = text })
+	fold.before, fold.before_kinds = C.CLASSIFY.AFTER.own, nil
+	fold.chars += utf8.len(text) or #text
+	if fold.chars > C.LIMIT.classify_text then
+		fold.blocks = Reasons.fit_blocks(fold.blocks)
+		fold.chars = 0
+		for _, block in fold.blocks do
+			fold.chars += utf8.len(block.text) or #block.text
+		end
 	end
 end
 
@@ -707,6 +741,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.started = turn.started_at
 	if old ~= nil and old.started == turn.started_at then memo.pending_hands = old.pending_hands end
 	memo.say = turn.say
+	memo.prompt = turn.prompt
 	if turn.items ~= nil then
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
 			prompt = turn.prompt, started = turn.started_at }
@@ -754,6 +789,14 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		memo.earlier = fold.earlier
 	elseif dropped then
 		memo.missing = true
+	end
+	if memo.prompt == nil and detail ~= nil and old ~= nil and old.started == turn.started_at then
+		memo.prompt = old.prompt
+	end
+	-- The transcript fold's blocks stand in for the feed's replies while the
+	-- fold has read up to this same message.
+	if fold ~= nil and fold.final_id ~= nil and fold.final_id == memo.final_id then
+		memo.blocks = fold.blocks
 	end
 	if value.todo ~= nil then
 		memo.blocked = value.todo.blocked
@@ -889,6 +932,43 @@ function Transcript.turn_replies(pane: number): { C.Reply }?
 	local out: { C.Reply } = table.clone(memo.earlier)
 	table.insert(out, { text = memo.final, after = memo.after })
 	return out
+end
+
+-- The finished turn of `pane` as the classifier reads it, with the message
+-- that started it as context. `who`: Reasons.who of the prompt's sender. The
+-- blocks are the turn's visible text in order, each with what came just
+-- before it (at most LIMIT.classify_text characters, the end kept): those the
+-- transcript fold read when it has the whole turn (`blocks`), else the
+-- replies a feed sent (their ends; the first reply follows the opening, a
+-- later one the hidden messages `after` names). Nil when the turn has no
+-- final text, an earlier reply is missing (as turn_replies), or no block.
+function Transcript.classify_input(pane: number, who: string): Reasons.ClassifyInput?
+	local replies = Transcript.turn_replies(pane)
+	local memo = memos[pane]
+	if replies == nil or memo == nil then
+		return nil
+	end
+	local blocks: { Reasons.Block } = {}
+	if memo.blocks ~= nil and #memo.blocks > 0 then
+		blocks = memo.blocks
+	else
+		for i, reply in replies do
+			table.insert(blocks, { after = if i == 1 then C.CLASSIFY.AFTER.opening else Reasons.after_text(reply.after or {}), text = reply.text })
+		end
+	end
+	blocks = Reasons.fit_blocks(blocks)
+	if #blocks == 0 then
+		return nil
+	end
+	return { opening = memo.prompt or "", who = who, blocks = blocks }
+end
+
+-- Whether `pane`'s finished turn has every visible text block of the transcript
+-- fold (`memo.blocks`, with its final message): a feed alone gives only the
+-- replies' ends, until a transcript read has reached the feed's last message.
+function Transcript.blocks_ready(pane: number): boolean
+	local memo = memos[pane]
+	return memo ~= nil and memo.final ~= nil and memo.blocks ~= nil and #memo.blocks > 0
 end
 
 -- For the open card: the complete replies of `pane`'s turn before its final
@@ -1194,6 +1274,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.say = nil
 		memo.subs = {}
 		fold = new_fold()
+		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
 	end
@@ -1222,6 +1303,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.ask = nil
 				memo.tools = {}
 				memo.started = nil
+				memo.prompt = nil
 				reset_work(memo, nil, false)
 				memo.stream = { items = {}, omitted = 0, whole = false }
 				memo.say = nil
@@ -1284,6 +1366,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local calls = 0
 			if type(message.content) == "string" and message.content ~= "" then
 				add_item(memo, { k = "text", text = Progress.clip(message.content, C.LIMIT.stream_text) })
+				add_block(fold, message.content)
 			end
 			if type(message.content) == "table" then
 				for _, part in message.content do
@@ -1292,6 +1375,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						add_item(memo, thought(part))
 					elseif type(part) == "table" and part.type == "text" and type(part.text) == "string" and part.text ~= "" then
 						add_item(memo, { k = "text", text = Progress.clip(part.text, C.LIMIT.stream_text) })
+						add_block(fold, part.text)
 					end
 					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
 						calls += 1
@@ -1369,6 +1453,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				work.ended = nil
 			end
 		elseif role == "toolResult" then
+			-- What came just before the agent's next text: the user's answer to a
+			-- dialog, else a tool's result.
+			fold.before = if message.toolName == "ask" then C.CLASSIFY.AFTER.answer else C.CLASSIFY.AFTER.tools
+			fold.before_kinds = nil
 			-- A tool result is a turn at work: in a normal turn one never follows
 			-- the turn's end, but omp runs a pending call again when it resumes
 			-- a session, so an abort after that result is a real turn end.
@@ -1446,7 +1534,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	if prev ~= nil and facts.turn == prev.turn then
 		facts.reason = prev.reason
 	end
-	memo.earlier, memo.after, memo.missing = fold.earlier, fold.after, nil
+	memo.earlier, memo.after, memo.missing, memo.blocks = fold.earlier, fold.after, nil, fold.blocks
 	folds[pane] = fold
 	memos[pane] = memo
 	return facts

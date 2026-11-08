@@ -13,6 +13,13 @@ the agents that need you in one queue, and shows the head of that queue where yo
 can always see it: in the roster, with a hotkey that works from any app, and in
 one SketchyBar item.
 
+Both answers (which agent needs you, and what waiting costs) serve one purpose:
+to spend your attention well while many agents work for you. You are the human
+on the loop: the agents work alone until one needs something that only you can
+give (user, 2026-11-08: "the human on the loop part of agent-human
+collaboration"). [What it is for](#what-it-is-for) explains the purpose and
+what the study measured.
+
 Version 0.56 adds **Return key** to settings: **Auto**, **Send**, or **New line**.
 Auto sends on Return in a Mac-sized pane and inserts a line on the phone.
 Shift-Return always inserts a line; Command-Return always sends.
@@ -1401,6 +1408,54 @@ on the clipboard and say so in the dock (`path copied`, `message copied`,
 menu, and the hold does not also tap what is under it (Tern 0.9.9; proven in a
 sandbox with Tern's simulated touch, on a card and on a project card's header,
 not yet checked on the iPhone). The iPhone now runs Tern 0.9.12.
+
+## What it is for
+
+Agent Radar exists to spend your attention well. Many agents work for you at
+once, and a turn ends when an agent stops and waits for you. Each minute of
+your attention should go to an agent that waits for something only you can
+give, and each switch to an agent should cost you as little as possible.
+
+**The need, measured.** A study of the user's own sessions (2026-11-08) covered
+1,397 turns of 128 sessions since 2026-10-01, and three models (GLM 5.3,
+DeepSeek 4.1 Flash and GPT-6.1) rated 400 of them:
+
+- When a turn ended, a median of 4 other agents already waited for the user
+  (p75 8, at most 13). The count includes only the turns in the study, so the
+  real number is higher.
+- In the 400 turns the agents made 1,038 requests of the user. He answered 31 %
+  of them, and 57 % of his replies started something new.
+- 77 % of the requests did not block the agent, and 26 % were steps that the
+  agent could have done itself.
+
+So most turns can wait, and the few that cannot are hard to find among the
+rest. Agent Radar works toward four goals:
+
+| Goal | What Agent Radar does now | What the study measured |
+| --- | --- | --- |
+| Fewer interruptions | A turn that asks for nothing can leave the queue: you dismiss it with `d`, or the judge moves a report out by itself (**dismiss reports by themselves**, experimental, 0.70.0; it waits on an omp fix, see [Limits](#limits)). | 18 % of the turns asked for nothing. Asked "does the agent ask anything?" about each whole turn, omp's judge model (Jev 1.14) would have moved 16 % of the turns out (P below 0.1), none that blocked. |
+| The right order | The queue puts the agent whose cache runs out soonest first; where the cache does not decide, the reason on the card does (see **The queue**). | 75 % of the requests that blocked were decisions, information from the user, or sign-ins; these kinds were 43 % of all requests. Ordering by the kind of request is not built. |
+| A cheaper switch | The card shows the reason and the sentence that asks, and takes a reply or a dialog answer, so you can answer from the card without opening the pane. | The user answered 49 % of the decisions and 15 to 24 % of the changes, checks and commands asked of him. Showing the kind of request on the card is not built. |
+| Fewer requests at the source | The feature is not built. The plan is to count, for each project, the steps that agents ask of you but could do themselves, as input for the agents' rules. | 52 % of the changes, checks and commands were such steps. The models agreed only moderately on which ones, so the count is not reliable yet. |
+
+**Reading the kind of request.** The judge alone reads a whole turn well enough
+to find a report, but not to name what the turn asks: 55 % of the turns with
+requests asked for more than one kind of thing, mostly optional next steps, so
+many turns have no single main request. A model that copies out each request
+and names its kind in the same call (GLM 5.3, median 2.0 s and $0.0027 a turn
+at list price) agreed with the other two models at 0.75 (Cohen's kappa, the
+agreement beyond chance, averaged over the kinds), against 0.44 for the judge
+alone. A permission and a choice count as one kind, a decision: the judge
+cannot tell the two apart reliably.
+
+**Limits of the study.**
+
+- "Is the agent blocked?" is a weak question: each model agreed with the other
+  two at a kappa of only 0.45 to 0.84. The kind of request is the better signal
+  for the order.
+- The numbers show where the user's attention went before these features. They do
+  not show that Agent Radar shortens the waits. That needs the time from a
+  blocking turn to his first look at the agent, measured before and after.
 
 ## The prompt cache
 

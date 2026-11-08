@@ -223,6 +223,10 @@ Contracts.LIMIT = {
 	-- first, judge_later of the others); the feed sends only those ends.
 	replies = 4,
 	after_kinds = 4, -- what came between two replies, as omp's kinds of hidden message
+	-- The classifier (Contracts.CLASSIFY): the turn's visible text it reads,
+	-- the end kept when longer, and the requests a reason keeps.
+	classify_text = 20000,
+	requests = 6,
 	after_kind = 40, -- one such kind (omp's `customType`)
 	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
 	steer = 3, -- steer chips of a working card (slots after the quick replies in the settings sheet)
@@ -264,6 +268,8 @@ Contracts.TIME = {
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	receipt_last = 12, -- transcript messages read per receipt check
 	judge_total_s = 15, -- the host's call to tools/judge.sh (omp itself gets 7 s there)
+	classify_total_s = 20, -- the host's call to the classifier (omp itself gets classify_omp_s there)
+	classify_omp_s = 14, -- GLM 5.3 Flash: median 2.0 s, p90 4.6 s (2026-11-08), plus omp's start (0.5 to 3.5 s)
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
 	progress_out_bytes = 262144,
@@ -344,6 +350,84 @@ Contracts.JUDGE = {
 	},
 }
 
+-- The classifier ---------------------------------------------------------------
+
+-- One chat-model call per finished turn copies out each request the agent's
+-- text makes of the user and gives it one of the REQUEST_KINDS. Measured
+-- 2026-11-08 on 400 turns of the user's sessions against two other models
+-- (verb study, tests 4 to 6): mean kappa over the kinds 0.74 to 0.75 for one
+-- call of GLM 5.3 or GLM 5.3 Flash (0.44 for the judge alone on the whole
+-- turn); a turn with no request held no request that either other model
+-- marked as required (85 of 85 for Flash). The texts below are the measured
+-- ones with "The user" written as "the user"; change them only with a new
+-- measurement. The prompt is assembled as:
+--   head, "\n\n", schema, "\n\n", rules, "\n\nCategories for \"what the user must do\":\n",
+--   the numbered kinds ("N. Name — definition Excludes: excludes"), "\n0. none of these",
+--   "\n\n", opening_head, "\n<<<\n", the prompt that started the turn, "\n>>>\n\n",
+--   blocks_head, then each visible text block as "[after LABEL]\n<<<\nTEXT\n>>>",
+--   joined by "\n" (LABEL from AFTER, or a hidden message's kind).
+Contracts.CLASSIFY = {
+	-- The user's setting (`classify_model`) overrides it: any omp model
+	-- selector or role (`@smol`). Recommended, measured 2026-11-08:
+	-- mistral/zai-glm-5-3-flash (default), mistral/zai-glm-5-3.
+	model = "mistral/zai-glm-5-3-flash",
+	reasoning = "low",
+	max_tokens = 4000,
+	head = "You read one turn of work between the user and an AI coding agent. A turn runs from the message that started it to the point where the agent stopped and waited for the user. You see the agent's visible text in order; each block says what came just before it.\n\nFind every request that the agent's text makes of the user.",
+	schema = 'Return only JSON, no prose:\n{"requests": [{"quote": "<the shortest exact span of the agent\'s text that holds this request, copied character for character>",\n               "need": "<what the user must do, 4-12 plain words, starting with a verb>",\n               "category": <the number of the one category below that fits this request best>,\n               "required": <true if the agent cannot go on without it; false if it is optional, a suggestion, or a next step after finished work>,\n               "only_user": <true if only the user can do it (their decision, their account, their device, a physical step); false if the agent could do it itself>}],\n "waits": [{"quote": "<exact span>", "on": "<who or what the agent waits for, other than the user, 2-6 words>"}]}',
+	rules = 'Rules:\n- Write each need in your own plain words. Give each request the number of the one category below that fits it best.\n- A request is anything the agent asks of the user: to do, decide, choose, give, check, test, permit or answer something. An offer ("say go and I will") is a request with "required": false.\n- One entry for each separate request. Two requests in one sentence are two entries.\n- No request: "requests": []. Nothing awaited from others: "waits": [].\n- Copy each quote exactly. Do not fix typos, shorten words or join separate sentences.',
+	opening_head = "THE MESSAGE THAT STARTED THE TURN (from %s; context only, find no requests in it):", -- %s: "the user or the system", or "another agent"
+	blocks_head = "THE AGENT'S VISIBLE TEXT:",
+	AFTER = {
+		opening = "the message that started the turn",
+		tools = "tool results",
+		answer = "the user's answer in a dialog",
+		own = "its own earlier text",
+		hidden = "a hidden system message to the agent",
+	},
+}
+
+-- The kinds of request, in the prompt's order (category N is the Nth entry).
+-- `group` is what the request costs the user, as the card shows it.
+-- `blocks`: the share of requests of the kind that the agent could not go on
+-- without (study, 1,027 requests in 400 turns), for the queue order.
+Contracts.REQUEST_KINDS = {
+	{ id = "decide", name = "Decide", group = "decide", blocks = 0.37,
+		definition = 'Give consent to one action that the agent proposes, choose between courses of action, or answer an open question about what to do next. This includes offers ("Do you want me to…?", "I can…"), a plan to approve, and a confirmation before an action.',
+		excludes = "A judgment about a fact or a result, or confirming completion, is Provide information or Check or test. Actual sign-in or credential entry is Authenticate. Setting a value that has already been specified is Make changes." },
+	{ id = "inform", name = "Provide information", group = "tell", blocks = 0.44,
+		definition = "Tell the agent a fact, preference, clarification, status, result, location, or explanation; supply requested text, files, identifiers, or output.",
+		excludes = "A preference requested as a decision is Decide; an approval is Decide. Sending or posting to someone other than the agent is Contact others. Entering credentials into a sign-in flow is Authenticate." },
+	{ id = "check", name = "Check or test", group = "step", blocks = 0.07,
+		definition = "Inspect, review, compare, monitor, measure, diagnose, or test something to establish its state, behavior, quality, or risks, including running checks or reading their results.",
+		excludes = "Reporting an already known result is Provide information. A click, command, or restart whose stated purpose is testing belongs here; one that performs an operational change without a verification purpose belongs in another action category." },
+	{ id = "sign_in", name = "Authenticate", group = "sign_in", blocks = 0.65,
+		definition = "Sign in, unlock a device or account, or complete an authentication step such as entering a password, passkey, or verification code.",
+		excludes = "Approving an access or trust prompt is Decide. Creating, rotating, storing, or configuring credentials is Make changes; supplying ordinary non-authentication information is Provide information." },
+	{ id = "run", name = "Run commands", group = "step", blocks = 0.17,
+		definition = "Execute a specified terminal command, script, or command sequence to perform an operational task.",
+		excludes = "Commands explicitly requested to test, inspect, or diagnose are Check or test. Commands used as part of signing in are Authenticate. Installing, configuring, or changing something without a specified command is Make changes." },
+	{ id = "change", name = "Make changes", group = "step", blocks = 0.06,
+		definition = "Create, edit, install, configure, remove, restore, publish, or otherwise manage code, files, accounts, credentials, settings, infrastructure, work records, or resources.",
+		excludes = "Executing a specified command is Run commands unless its purpose is checking or authentication. Selecting what change to make is Decide. Simple navigation or process control without a persistent change is Use interface; posting a message or asking another person is Contact others." },
+	{ id = "use", name = "Use interface", group = "step", blocks = 0.12,
+		definition = "Operate an application or device by opening, closing, clicking, tapping, typing, navigating, starting, stopping, restarting, or using a shortcut, when no more specific purpose takes precedence.",
+		excludes = "Interaction for verification is Check or test; signing in is Authenticate; approving a prompt is Decide. Persistent configuration, installation, and other substantive changes are Make changes." },
+	{ id = "contact", name = "Contact others", group = "step", blocks = 0.11,
+		definition = "Ask, notify, report to, delegate to, or send or post a message, document, request, or feedback to a person or external audience.",
+		excludes = "Information sent back to the agent is Provide information. Creating or updating a work item without a communication request is Make changes; deciding whether or where to send something is Decide." },
+	{ id = "wait", name = "Wait or refrain", group = "wait", blocks = 0.16,
+		definition = "Wait for a time, event, or process; remain available; keep a current state; or avoid an action or practice.",
+		excludes = "Actively monitoring for a result is Check or test. Actively stopping a process is Use interface or Run commands. A request to change a persistent setting or resource is Make changes." },
+}
+
+-- The card's groups, in the order a card picks its main request: the first
+-- request (in the agent's order) of the earliest group in this list.
+-- Decide, tell and sign in held 75 % of the blocking requests (43 % of all).
+Contracts.REQUEST_GROUPS = { "decide", "tell", "sign_in", "step", "wait" }
+-- The card's words for the groups (`step` shows as "do"; `do` is a Luau keyword).
+Contracts.GROUP_LABEL = { decide = "decide", tell = "tell", sign_in = "sign in", step = "do", wait = "wait" }
+
 -- What made omp go on after a complete reply, by the kind of hidden message
 -- that came before the next one: omp's `customType` of a `custom_message`
 -- (or of a `custom` role message), `developer` for its reminders ("You
@@ -391,6 +475,11 @@ export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked"
 export type ReasonSource = "signal" | "judge" | "rules"
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
+export type RequestKind = "decide" | "inform" | "check" | "sign_in" | "run" | "change" | "use" | "contact" | "wait"
+export type RequestGroup = "decide" | "tell" | "sign_in" | "step" | "wait"
+-- One request of the user, as the classifier copied it from the agent's text.
+export type Request = { quote: string, kind: RequestKind }
+
 -- Why a needs-you agent needs the user. `need` is a sentence copied from the
 -- message (never generated); `open_todos` shows next to any finished label.
 export type Reason = {
@@ -399,6 +488,9 @@ export type Reason = {
 	need: string?,
 	confidence: number?,
 	open_todos: number?,
+	-- The classifier's requests in the agent's order (at most LIMIT.requests);
+	-- `need` is the main request's quote (REQUEST_GROUPS order).
+	requests: { Request }?,
 }
 
 -- An open omp question dialog. `question` and `options` come from the

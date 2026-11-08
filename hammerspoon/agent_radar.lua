@@ -92,17 +92,34 @@ local function tern_bundle_id()
   return _bundle_id
 end
 
+-- Sandboxes share Tern's bundle id. Classify each process once; an unreadable
+-- command line is not a safe target for global hotkeys.
+local sandbox_pids = {}
+local function tern_is_sandbox(app)
+  local pid = app:pid()
+  if sandbox_pids[pid] == nil then
+    local args, ok = hs.execute("/bin/ps -o args= -p " .. pid)
+    sandbox_pids[pid] = not ok or args:find("--control /tmp/tern-sandbox/", 1, true) ~= nil
+  end
+  return sandbox_pids[pid]
+end
+
 local function tern_app()
   local id = tern_bundle_id()
   if not id then
     return nil
   end
-  return hs.application.applicationsForBundleID(id)[1]
+  for _, app in ipairs(hs.application.applicationsForBundleID(id)) do
+    if not tern_is_sandbox(app) then
+      return app
+    end
+  end
+  return nil
 end
 
 local function tern_is_frontmost()
   local front = hs.application.frontmostApplication()
-  return front ~= nil and front:bundleID() == tern_bundle_id()
+  return front ~= nil and front:bundleID() == tern_bundle_id() and not tern_is_sandbox(front)
 end
 
 -- Returns the decoded attention.json, or nil when it is missing, unreadable,

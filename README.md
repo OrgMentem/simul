@@ -1511,7 +1511,10 @@ is left the host half writes `"live":false` so the bar hides.
   Radar's own `next-attention` key, so pressing it again cycles. `hammerspoon://agent-radar` does what the hotkey does (the
   bar item's click uses it). Put the folder on `package.path` and call
   `require("agent_radar").start()` from `~/.hammerspoon/init.lua`. The chords sit
-  in one `M.config` table at the top.
+  in one `M.config` table at the top. The hotkey and kanata layer ignore Tern
+  sandbox processes, even when a sandbox is frontmost. They check each pid's
+  command line once with `ps`; `--control /tmp/tern-sandbox/` marks a sandbox.
+  An unreadable command line also excludes that process from hotkey targets.
 - **kanata agent layer** (optional): hold `a` and press a right-hand key.
   Each key sends a kanata `push-msg`; the Hammerspoon module is a client of
   kanata's TCP server (`127.0.0.1:5829`, `M.config.kanata_port`), brings Tern
@@ -3565,6 +3568,12 @@ For editor type checks of `window.luau`, `host.luau` and `publish.luau`, run
 Run `prototype/run` for a synthetic roster in one disposable sandbox. Press
 Enter in its terminal to close it. `prototype/run sync` reloads edits, and
 `prototype/run stop` closes the sandbox from another terminal.
+
+Each sandbox's native window title is `agent-radar/<name>`. The sandbox tool
+installs a title-only plugin in that instance's config, with no visible UI.
+It leaves the workspace name unchanged: renaming the workspace also changes
+the header inside `shot` images. A frozen before/after capture with the
+title-only formatter gives byte-identical PNGs (Tern 0.9.12, 2026-11-08).
 
 The scripts use `~/@dev/tern-plugins/tools/tern-sandbox`. Its configuration,
 daemon and plugin copy live under `/tmp/tern-sandbox/agent-radar/`. The fixture

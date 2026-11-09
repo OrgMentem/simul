@@ -17,6 +17,7 @@ local ReturnKey = require("./return_key")
 local OmpKeys = require("./omp_keys")
 local New = require("./new_agent")
 local Crew = require("./v_crew")
+local Page = require("./v_page")
 
 local Route = {}
 Route.Crew = Crew
@@ -60,7 +61,6 @@ export type Extra = {
 	title: string?,
 	targets: { Target }?,
 	project: string?, -- the restart review of one project card's pill
-	logo: string?, -- the project whose logo path the settings sheet edits
 	pending: string?,
 	error: string?,
 	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
@@ -81,6 +81,8 @@ export type State = {
 	field: string?,
 	settings_page: number?,
 	editing: boolean,
+	page: boolean, -- a project's page is open (lib/v_page.luau)
+	page_edit: boolean, -- its logo path is being edited
 	search: boolean?,
 	new_step: number?,
 	new_filter: boolean?, -- the project filter contains text
@@ -181,7 +183,7 @@ function Route.cursor_cwd(ctx: C.ViewCtx): string?
 	for _, project in Model.projects(ctx.list, ctx.now) do
 		for _, member in project.agents do
 			if member.pane == agent.pane then
-				return project.cwd
+				return Page.primary(ctx, project)
 			end
 		end
 	end
@@ -311,6 +313,8 @@ function Route.state(ctx: C.ViewCtx): State
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
 		settings_page = if sheet ~= nil and sheet.kind == "settings" then Route.extra(sheet).page or 1 else nil,
 		editing = editing,
+		page = ui.page ~= nil,
+		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
 		search = ui.search_open == true,
 		new_step = if extra ~= nil then extra.step or 1 else nil,
 		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
@@ -346,6 +350,10 @@ function Route.holds(state: State, when: string?): boolean
 		return true
 	elseif when == "crew" then
 		return state.crew == true and state.open
+	elseif when == "page" then
+		return state.page and not state.page_edit
+	elseif when == "page-edit" then
+		return state.page_edit
 	elseif when == "search" then
 		return state.search == true
 	elseif when == "not-search" then
@@ -455,6 +463,10 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 		local include = false
 		if sheet ~= nil then
 			include = row.when ~= nil and string.sub(row.when, 1, 6) == "sheet:"
+		elseif state.page then
+			-- An open page takes the view's place: its own keys alone (the
+			-- logo path's field has its own while it is edited).
+			include = scope == "page"
 		elseif state.editing then
 			include = scope == "editor"
 		else
@@ -598,7 +610,7 @@ function Route.sheet_key(state: State, key: any): Command?
 		end
 		if is_plain and name == "tab" then
 			return { act = "settings-page", n = if key.shift == true then -1 else 1 }
-		elseif is_plain and (k == "1" or k == "2" or k == "3") then
+		elseif is_plain and (k == "1" or k == "2") then
 			return { act = "settings-page", value = k }
 		elseif is_plain and name == "backspace" then
 			return { act = "settings-reset" }
@@ -676,6 +688,34 @@ local function editor_key(state: State, key: any): Command?
 		return { act = "edit", key = key }
 	end
 	return nil
+end
+
+-- An open project page: esc goes back, `n` starts an agent in its primary
+-- folder, `?` and `,` open their sheets; while the logo path is edited the
+-- field takes the keys, ⏎ saves and esc stops.
+local function page_key(state: State, key: any): Command?
+	if state.page_edit then
+		if is_escape(key) then
+			return { act = "page-edit-cancel" }
+		elseif key.name == "enter" and plain(key) then
+			return { act = "page-logo-save" }
+		end
+		return if editor_owns(key) then { act = "page-key", key = key } else nil
+	end
+	if not plain(key) then
+		return nil
+	end
+	local k = char(key)
+	if is_escape(key) then
+		return { act = "page-close" }
+	elseif k == "n" then
+		return { act = "page-new" }
+	elseif k == "?" then
+		return { act = "sheet-keys" }
+	elseif k == "," then
+		return { act = "sheet-settings" }
+	end
+	return none()
 end
 
 local function view_key(state: State, key: any): Command?
@@ -756,6 +796,9 @@ function Route.key(state: State, key: any): Command?
 	end
 	if state.sheet ~= nil then
 		return Route.sheet_key(state, key)
+	end
+	if state.page then
+		return page_key(state, key)
 	end
 	if state.editing then
 		return editor_key(state, key)

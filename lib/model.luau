@@ -850,10 +850,20 @@ end
 local PALETTE = { 1, 2, 3, 4, 5, 6, 8 }
 local UNKNOWN_COLOR = 7
 
--- A stable colour index 1..8 for a project name ("" gets 7, slate).
+-- The colours a project's page set (`settings.colors`, project name -> 1..8;
+-- the roster hands them in with each view context): they win over the one a
+-- name gives.
+Model.colors = {} :: { [string]: number }
+
+-- A stable colour index 1..8 for a project name ("" gets 7, slate), or the
+-- colour its page set.
 function Model.color(project: string): number
 	if project == "" then
 		return UNKNOWN_COLOR
+	end
+	local set = Model.colors[project]
+	if set ~= nil then
+		return set
 	end
 	local lowered = string.lower(project)
 	local hash = 5381

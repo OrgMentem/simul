@@ -236,6 +236,7 @@ Contracts.LIMIT = {
 	quick_label = 24, -- a quick reply button's text
 	quick_prompt = 200, -- the prompt a quick reply button sends
 	logos = 64, -- projects with a logo path in the settings
+	marks = 64, -- projects with a colour, a pin or a primary folder in the settings (each map)
 	logo_path = 1024, -- a logo path's characters
 	logo_bytes = 262144, -- a logo PNG read from disk
 	roster_blocks = 2, -- one per window; a third block shows `one roster per window`
@@ -745,6 +746,8 @@ export type ActKind =
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
+	| "omp-screen" -- omp's own screen payload.screen (/extensions …) in payload.cwd: a new tab, shown, no model turn
+	| "open-file" -- the file payload.path in Tern's editor, beside the roster's pane
 	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once
 	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or the session explorer)
@@ -904,6 +907,10 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- it waits (`done`) until the list shows another question or step, or
 -- TIME.answer_wait_s passed.
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number }
+-- A project's open page: its project, the logo path being edited (a text
+-- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
+-- passing checks show, and when the page last asked for a probe.
+export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number? }
 export type Ui = {
 	return_touch: boolean?,
 	settings_cols: number?,
@@ -940,6 +947,7 @@ export type Ui = {
 	-- The past sessions being resumed, by session file.
 	resumes: { [string]: Resume }?,
 	editing: number?, -- the pane whose editor has the focus
+	page: PageUi?, -- the project page that is open (lib/v_page.luau); not saved
 	-- The working agent whose send waits for you to pick how omp takes it
 	-- (Mode): its card shows the choices in place of the send button. Saved.
 	choosing: number?,
@@ -1000,6 +1008,14 @@ export type Settings = {
 	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
 	-- path per project in settings"); Contracts.read_logos. Absent: none.
 	logos: { [string]: string }?,
+	-- What a project's page sets (lib/v_page.luau; each is project name -> value,
+	-- Contracts.read_colors, read_pins, read_primary; absent: none): a colour
+	-- 1..8 in place of the one its name gives (Model.color), a pin that puts its
+	-- card first in the projects view, and its primary folder (an absolute path
+	-- that is still one of its folders), where its plus starts an agent.
+	colors: { [string]: number }?,
+	pins: { [string]: boolean }?,
+	primary: { [string]: string }?,
 }
 
 -- The settings that pick one of a few values: their values and button
@@ -1163,6 +1179,53 @@ function Contracts.read_logos(raw: any): { [string]: string }
 	return out
 end
 
+-- A project's page maps from `settings` in `tern.kv` (project name -> value;
+-- anything else is dropped, at most LIMIT.marks by name).
+local function read_marks(raw: any, keep: (value: any) -> any?): { [string]: any }
+	local out: { [string]: any } = {}
+	if type(raw) ~= "table" then
+		return out
+	end
+	local names: { string } = {}
+	for name, value in raw do
+		if type(name) == "string" and name ~= "" then
+			local kept = keep(value)
+			if kept ~= nil then
+				out[name] = kept
+				table.insert(names, name)
+			end
+		end
+	end
+	if #names > Contracts.LIMIT.marks then
+		table.sort(names)
+		for i = Contracts.LIMIT.marks + 1, #names do
+			out[names[i]] = nil
+		end
+	end
+	return out
+end
+
+-- Colours: a whole number 1..8.
+function Contracts.read_colors(raw: any): { [string]: number }
+	return read_marks(raw, function(value: any): any?
+		return if type(value) == "number" and value >= 1 and value <= 8 and value == math.floor(value) then value else nil
+	end)
+end
+
+-- Pins: true.
+function Contracts.read_pins(raw: any): { [string]: boolean }
+	return read_marks(raw, function(value: any): any?
+		return if value == true then true else nil
+	end)
+end
+
+-- Primary folders: an absolute path of at most LIMIT.logo_path characters.
+function Contracts.read_primary(raw: any): { [string]: string }
+	return read_marks(raw, function(value: any): any?
+		return if type(value) == "string" and string.sub(value, 1, 1) == "/" and #value <= Contracts.LIMIT.logo_path then value else nil
+	end)
+end
+
 -- One complete reply of a turn: its text (cut to its end, `cut`) and, for a
 -- reply after the turn's first, the kinds of hidden message that came before
 -- it (Contracts.AFTER; empty when none was seen).
@@ -1274,6 +1337,9 @@ export type ViewCtx = {
 	now: number,
 	detail: Detail?,
 	logos: { [string]: string }?,
+	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), read by the
+	-- roster while a project's page is open (lib/v_page.luau).
+	probes: { [string]: any }?,
 	model_roles: { [string]: string }?, -- omp roles, snapshotted when the new-agent form opens
 	omp_keys: any?, -- omp's model and thinking chords (lib/omp_keys.luau), read with the roles
 	past: { [string]: { PastSession } }?,

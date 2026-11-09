@@ -118,6 +118,8 @@ type Roster = {
 	failed_full: { pane: number, since: number }?,
 	full_since: number?,
 	logo_blobs: { [string]: string | false }, -- logo PNG path -> its image blob id; false: it could not be read
+	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open
+	probes_sig: string?, -- what Page.poll last saw of them
 	-- What changed a moment ago (tern.now() ms), for the animations that play
 	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
 	arrived_at: { [number]: number },
@@ -296,8 +298,9 @@ end
 -- Settings ---------------------------------------------------------------------------------
 
 -- The settings value from `tern.kv`: the booleans through radar.settings, the
--- quick reply slots through Contracts.read_quick and the projects' logo paths
--- through Contracts.read_logos.
+-- quick reply slots through Contracts.read_quick, the projects' logo paths
+-- through Contracts.read_logos, and a project page's colours, pins and primary
+-- folders through Contracts.read_colors, read_pins and read_primary.
 local function read_settings(raw: any): C.Settings
 	local base = radar.settings(raw)
 	return {
@@ -316,6 +319,9 @@ local function read_settings(raw: any): C.Settings
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
+		colors = C.read_colors(if type(raw) == "table" then raw.colors else nil),
+		pins = C.read_pins(if type(raw) == "table" then raw.pins else nil),
+		primary = C.read_primary(if type(raw) == "table" then raw.primary else nil),
 	}
 end
 
@@ -327,10 +333,11 @@ local function quick_sig(quick: { C.Quick }): string
 	return table.concat(parts, "\0")
 end
 
-local function logos_sig(logos: { [string]: string }?): string
+-- A settings map (logos, colors, pins, primary) as one string, to tell two apart.
+local function map_sig(map: { [string]: any }?): string
 	local parts: { string } = {}
-	for name, path in logos or {} do
-		table.insert(parts, name .. "\1" .. path)
+	for name, value in map or {} do
+		table.insert(parts, name .. "\1" .. tostring(value))
 	end
 	table.sort(parts)
 	return table.concat(parts, "\0")
@@ -342,7 +349,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.palette),
-		quick_sig(s.quick), quick_sig(s.steers), logos_sig(s.logos),
+		quick_sig(s.quick), quick_sig(s.steers), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
 end
 
@@ -371,11 +378,11 @@ local function sync_settings(roster: Roster, now: number): boolean
 			else
 				effective.steers = pending.value
 			end
-		elseif name == "logos" then
-			if logos_sig(effective.logos) == logos_sig(pending.value) then
+		elseif name == "logos" or name == "colors" or name == "pins" or name == "primary" then
+			if map_sig(values[name]) == map_sig(pending.value) then
 				roster.pending[name] = nil
 			else
-				effective.logos = pending.value
+				values[name] = pending.value
 			end
 		elseif values[name] == pending.value then
 			roster.pending[name] = nil
@@ -476,8 +483,10 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	Route.Crew.sync(roster.ui, roster.list)
 	local now = os.time()
 	local filtered = roster.filtered
+	Model.colors = roster.settings.colors or {}
 	return {
 		list = roster.list,
+		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
 		ui = roster.ui,
@@ -1458,6 +1467,11 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status == "refused" then
 				notice(roster, "not started: " .. (detail or status))
 			end
+		elseif record.act == "omp-screen" or record.act == "open-file" then
+			-- The new tab or the opened file is the feedback.
+			if status ~= "done" then
+				notice(roster, (if record.act == "omp-screen" then "omp did not open: " else "the file did not open: ") .. (detail or status))
+			end
 		elseif record.act == "terminal" then
 			-- The new tab is the feedback of a shell that opened.
 			if status ~= "done" then
@@ -1742,6 +1756,10 @@ local function look(roster: Roster): boolean
 		ensure_full(roster)
 	end
 	if sync_settings(roster, now) then
+		due = true
+	end
+	-- The probes the open project page shows (lib/v_page.luau).
+	if roster.ui.page ~= nil and require("./lib/v_page").poll(roster) then
 		due = true
 	end
 	-- A session being resumed may have run out of time.
@@ -2316,6 +2334,7 @@ local function set_view(roster: Roster, view: C.View)
 		return
 	end
 	leave_editor(roster)
+	ui.page = nil
 	local pane = Route.selected_pane(ui)
 	ui.view = view
 	ui.cursor_file = nil
@@ -2513,10 +2532,12 @@ local function open_explorer(roster: Roster, value: string?)
 	queue_frame(roster, { require("./lib/v_sessions").row_path(roster.ui.sheet.sel) }, nil)
 end
 
-local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
+-- `brief` (a new agent): the message the form starts with; nothing is sent.
+local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, brief: string?)
 	local ui = roster.ui
 	leave_editor(roster)
 	if kind == "new" then
+		ui.page = nil
 		local direct = value ~= nil and value ~= ""
 		local ctx = ctx_of(roster)
 		ctx.past = Past.view(ctx.now)
@@ -2524,7 +2545,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?)
 		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
-		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct)
+		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct, brief)
 		ui.sheet = sheet
 		ui.leaving = nil
 		-- The tapped plus raises the keyboard; move to the shared field before
@@ -2616,47 +2637,13 @@ local function commit_quick(roster: Roster)
 	end
 end
 
--- Starts editing project `name`'s logo path, its row in the settings sheet.
-local function begin_logo(roster: Roster, name: string)
-	local sheet = roster.ui.sheet
-	if sheet == nil or sheet.kind ~= "settings" then
-		return
-	end
-	local k = table.find(Sheets.logo_names(ctx_of(roster)), name)
-	if k == nil then
-		return
-	end
-	local extra = Route.extra(sheet)
-	sheet.sel = Sheets.LOGO_ROW + k
-	extra.edit = text_buf((roster.settings.logos or {})[name] or "")
-	extra.part = nil
-	extra.logo = name
-	focus_field(roster, sheet, "logo")
-end
-
--- Saves the edited logo path for every window; an empty one removes the
--- logo, so the card shows its first letter again.
-local function commit_logo(roster: Roster)
-	local sheet = roster.ui.sheet
-	if sheet == nil then
-		return
-	end
-	local extra = Route.extra(sheet)
-	local name, edit = extra.logo, extra.edit
-	extra.edit, extra.logo = nil, nil
-	focus_field(roster, sheet, nil)
-	if name == nil or edit == nil then
-		return
-	end
-	local path = string.match(edit.text, "^%s*(.-)%s*$") or ""
-	local logos = table.clone(roster.settings.logos or {})
-	if (logos[name] or "") == path then
-		return
-	end
-	logos[name] = if path ~= "" then path else nil
-	if make_action(roster, "settings", nil, nil, { name = "logos", value = logos }) ~= nil then
-		roster.pending.logos = { value = logos, expires = os.time() + PENDING_S }
-		roster.settings.logos = logos
+-- Saves a settings map a project's page edits (logos, colors, pins or
+-- primary: project name -> value, all of them) for every window; it shows at
+-- once and stays until the window's value agrees.
+local function commit_map(roster: Roster, name: string, value: any)
+	if make_action(roster, "settings", nil, nil, { name = name, value = value }) ~= nil then
+		roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
+		;(roster.settings :: any)[name] = value
 		roster.settings_sig = settings_sig(roster.settings)
 	end
 end
@@ -2703,20 +2690,13 @@ local function reset_setting(roster: Roster, row: number?)
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
 		end
-	elseif index <= Sheets.LOGO_ROW then
+	elseif index <= Sheets.LAST_ROW then
 		local n = index - #Sheets.SETTINGS
 		local _, _, base = C.chip_of(n)
 		if base ~= nil then
 			begin_quick(roster, n)
 			Route.extra(sheet).edit = { label = text_buf(base.label), prompt = text_buf(base.prompt) }
 			commit_quick(roster)
-		end
-	else
-		local name = Sheets.logo_names(ctx_of(roster))[index - Sheets.LOGO_ROW]
-		if name ~= nil then
-			begin_logo(roster, name)
-			Route.extra(sheet).edit = text_buf("")
-			commit_logo(roster)
 		end
 	end
 end
@@ -2742,26 +2722,17 @@ local function sheet_change(roster: Roster)
 		return
 	end
 	if sheet.kind == "settings" then
-		-- "save" in the dock: a quick reply or a logo path being edited is
-		-- committed (as ⏎ does).
+		-- "save" in the dock: a quick reply being edited is committed (as ⏎ does).
 		local field = Route.extra(sheet).field
 		if field == "quick" then
 			commit_quick(roster)
-			return
-		elseif field == "logo" then
-			commit_logo(roster)
 			return
 		end
 		local setting = Sheets.SETTINGS[sheet.sel]
 		if setting ~= nil then
 			toggle_setting(roster, setting.name)
-		elseif sheet.sel <= Sheets.LOGO_ROW then
+		elseif sheet.sel <= Sheets.LAST_ROW then
 			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
-		else
-			local name = Sheets.logo_names(ctx_of(roster))[sheet.sel - Sheets.LOGO_ROW]
-			if name ~= nil then
-				begin_logo(roster, name)
-			end
 		end
 	elseif sheet.kind == "sessions" then
 		-- ⏎ or `resume` in the session explorer resumes the selected session
@@ -2805,18 +2776,6 @@ local function field_key(roster: Roster, key: any)
 		elseif result == "cut" then
 			copy_text(roster, payload)
 		end
-	elseif extra.field == "logo" then
-		local edit = extra.edit
-		if edit == nil then
-			return
-		end
-		-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
-		local result, payload = (TextEdit.key :: any)(edit, key, false)
-		if result == "submit" then
-			commit_logo(roster)
-		elseif result == "cut" then
-			copy_text(roster, payload)
-		end
 	elseif sheet.kind == "new" and extra.form ~= nil then
 		local filtering = extra.step == 1
 		local buf = if filtering then extra.filter else extra.form.prompt
@@ -2842,7 +2801,7 @@ local function sheet_cancel(roster: Roster)
 	end
 	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
 		local extra = Route.extra(sheet)
-		extra.edit, extra.part, extra.logo = nil, nil, nil
+		extra.edit, extra.part = nil, nil
 		focus_field(roster, sheet, nil)
 		return
 	end
@@ -3458,6 +3417,48 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if string.sub(act, 1, 5) == "page-" then
+		-- A project's page (lib/v_page.luau): what it needs of this file comes in
+		-- as hooks (roster.luau is at Luau's local limit).
+		local Page = require("./lib/v_page")
+		if act == "page-open" then
+			leave_editor(roster)
+		end
+		if act == "page-key" then
+			local page = ui.page
+			if page ~= nil and page.edit ~= nil then
+				-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
+				local result, payload = (TextEdit.key :: any)(page.edit, key, false)
+				if result == "submit" then
+					perform(roster, "page-logo-save", nil, nil, nil)
+				elseif result == "cut" then
+					copy_text(roster, payload)
+				end
+			end
+			return
+		end
+		Page.act(roster, act, value, {
+			ctx = function(): C.ViewCtx
+				return ctx_of(roster)
+			end,
+			commit = function(name: string, map: any)
+				commit_map(roster, name, map)
+			end,
+			action = function(kind: string, payload: { [string]: any })
+				make_action(roster, kind :: C.ActKind, nil, nil, payload)
+			end,
+			open_new = function(cwd: string, brief: string?)
+				open_sheet(roster, "new", cwd, brief)
+			end,
+			focus = function(path: string?)
+				queue_frame(roster, nil, path or "main.app")
+			end,
+			notice = function(text: string)
+				notice(roster, text)
+			end,
+		})
+		return
+	end
 	if act == "session-glimpse" and value ~= nil then
 		roster.cx:open(require("./lib/glimpse").url(value))
 		return
@@ -3566,8 +3567,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then
 			local extra = Route.extra(sheet)
-			if extra.field == "quick" then commit_quick(roster)
-			elseif extra.field == "logo" then commit_logo(roster) end
+			if extra.field == "quick" then commit_quick(roster) end
 			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
 			Sheets.select_page(ctx_of(roster), page)
 			queue_frame(roster, { C.path_sheet_row(sheet.sel, sheet.kind), "layer.scrim.sheet.content.tabs" }, "main.app", "start")
@@ -3665,11 +3665,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "set" then
 		if value ~= nil then
 			local quick = string.match(value, "^quick:(%d+)$")
-			local logo = string.match(value, "^logo:(.+)$")
 			if quick ~= nil then
 				begin_quick(roster, tonumber(quick) :: number)
-			elseif logo ~= nil then
-				begin_logo(roster, logo)
 			else
 				toggle_setting(roster, value)
 			end
@@ -3727,6 +3724,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if origin ~= nil then
 				Fx.copied(roster, origin)
 			end
+		end
+	elseif act == "omp-screen" then
+		-- `<screen>:<folder>` from a project page's "in omp" buttons: omp opens
+		-- on that screen in a new tab (the window starts it).
+		local screen, cwd = string.match(value or "", "^([a-z]+):(.+)$")
+		if screen ~= nil then
+			make_action(roster, "omp-screen", nil, nil, { cwd = cwd, screen = screen })
 		end
 	elseif act == "terminal" then
 		-- A right-click entry: a shell tab in the folder (the window opens it).
@@ -3938,6 +3942,13 @@ local function on_focus(roster: Roster, id: string)
 		-- must then retain the caret, even when its handler needs no focus op.
 		queue_frame(roster, nil, id)
 	end
+	if id == require("./lib/v_page").PATH and ui.sheet == nil then
+		-- A tap on the open page's logo field edits the path.
+		if ui.page ~= nil and ui.page.edit == nil then
+			perform(roster, "page-logo", nil, nil, nil)
+		end
+		return
+	end
 	local box = tonumber(string.match(id, "%.p(%d+)%.new%.editor$"))
 	if id == "main.app.new.body.prompt.editor" and ui.sheet == nil then
 		open_sheet(roster, "new", nil)
@@ -3991,18 +4002,12 @@ local function on_focus(roster: Roster, id: string)
 				-- A tap on the quick reply's other field moves the typing there.
 				extra.part = part
 			end
-		elseif field == "logo" and sheet.kind == "settings" and n ~= nil then
-			-- A tap on a logo field: that project's path is edited.
-			local name = Sheets.logo_names(ctx_of(roster))[n - Sheets.LOGO_ROW]
-			if name ~= nil and (extra.field ~= "logo" or extra.logo ~= name) then
-				begin_logo(roster, name)
-			end
 		end
 		return
 	end
 	if box ~= nil then
 		-- The plus field raises the keyboard before the shared form takes it.
-		local cwd = Projects.cwd_of(roster.list, box, os.time())
+		local cwd = Projects.cwd_of(roster.list, box, os.time(), ctx_of(roster))
 		if cwd ~= nil then
 			open_sheet(roster, "new", cwd)
 		end
@@ -4253,8 +4258,12 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if note ~= nil then
 		table.insert(children, note)
 	end
-	table.insert(children, U.div("ar-body", { if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx) }, "body"))
-	table.insert(children, NewView.form(ctx))
+	-- An open project page takes the body's place (lib/v_page.luau).
+	local page = require("./lib/v_page").render(ctx)
+	table.insert(children, U.div("ar-body", { page or (if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx)) }, "body"))
+	if page == nil then
+		table.insert(children, NewView.form(ctx))
+	end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
@@ -4308,9 +4317,6 @@ tern.block.define("roster", {
 		end
 		local ctx = ctx_of(roster)
 		local restore_ready = roster.started
-		if roster.view_state.pending and ui.sheet ~= nil and ui.sheet.kind == "settings" and Route.extra(ui.sheet).field == "logo" then
-			restore_ready = ViewState.logo(ui.sheet, Sheets.logo_names(ctx), Sheets.LOGO_ROW, roster.started) and restore_ready
-		end
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
 		recent(roster, ctx)
@@ -4517,6 +4523,13 @@ tern.block.define("roster", {
 		elseif ev.ev == "change" and type(ev.id) == "string" then
 			-- The switch of a settings row (Tern 0.9.9) sends the state it drew:
 			-- the setting takes it, as ⏎ and a click on the row's text flip it.
+			if roster.ui.page ~= nil and string.match(ev.id, "%.look%.pin%.c%.sw$") ~= nil then
+				perform(roster, "page-pin", tostring(ev.value == true), nil, nil)
+				pcall(function()
+					cx:render()
+				end)
+				return
+			end
 			local row = Sheets.parse_switch(ev.id)
 			local field = if row ~= nil then Sheets.SETTINGS[row] else nil
 			local values: any = roster.settings

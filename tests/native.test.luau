@@ -233,12 +233,19 @@ do
 	check("an edit for the other part is ignored", not Native.event(r, edit(path, 0, 0, "", 0, 3), h))
 	Native.event(r, edit(Native.path(r, h), 2, 2, "", 2, 8), h)
 	check("the prompt part takes its own edit", sheet.edit.prompt.cursor == 2)
-	sheet.field, sheet.edit, sheet.part = "logo", { text = "/a.png", cursor = 6 }, nil
-	Native.event(r, edit(Native.path(r, h), 2, 2, "", 2, 6), h)
-	check("the logo field takes an edit", sheet.edit.cursor == 2)
 	sheet.field, sheet.edit = nil, nil
 	check("a sheet with no field has no path", Native.path(r, h) == nil)
 	check("and takes no edit", not Native.event(r, edit("main.x", 0, 0, "", 0, 0), h))
+	-- A project page's logo path (lib/v_page.luau).
+	r.ui.sheet = nil
+	r.ui.page = { name = "radar-kit" }
+	check("a page with no edit has no path", Native.path(r, h) == nil)
+	r.ui.page.edit = { text = "/a.png", cursor = 6 }
+	local Page = require("../lib/v_page")
+	check("the page's logo field is its path", Native.path(r, h) == Page.PATH)
+	check("the logo path takes an edit", Native.event(r, edit(Page.PATH, 2, 2, "", 2, 6), h) and r.ui.page.edit.cursor == 2)
+	check("an edit for another field is ignored", not Native.event(r, edit("main.x", 0, 0, "", 0, 6), h))
+	r.ui.page = nil
 end
 
 check("nothing that is not an edit goes in", not Native.event(roster(), { ev = "focus", id = "x" }, hooks({})))

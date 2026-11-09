@@ -401,11 +401,10 @@ do
 	local replies = Sheets.render(sctx)
 	check("Replies has seven chip rows and no switches", #Fake.by_class(replies, "ar-set-text") == 7 and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
 	local first, last = Sheets.page_bounds(sctx)
-	check("Replies cursor stays within its rows", first == #Sheets.SETTINGS + 1 and last == Sheets.LOGO_ROW and sctx.ui.sheet.sel == first)
+	check("Replies cursor stays within its rows", first == #Sheets.SETTINGS + 1 and last == Sheets.LAST_ROW and sctx.ui.sheet.sel == first)
+	check("the settings sheet has General and Replies only", table.concat(Sheets.PAGES, ",") == "General,Replies")
 	Sheets.select_page(sctx, 3)
-	check("Logos includes every fixture project", #Fake.by_class(Sheets.render(sctx), "ar-set-text") == #Sheets.logo_names(sctx))
-	sctx.list, sctx.settings.logos = nil, {}
-	check("Logos keeps an empty state", Fake.by_key(Sheets.render(sctx), "empty") ~= nil)
+	check("a third page wraps to General", Sheets.page(sctx.ui.sheet) == 1)
 end
 
 if failures > 0 then

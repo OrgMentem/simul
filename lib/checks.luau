@@ -1,0 +1,175 @@
+--!strict
+-- The checks of a project's page (Agent Radar 0.76.0): problems that need
+-- several sources at once, each with fixes. Pure: `Checks.of(probe, cwd)` reads
+-- the `Probe` the host published (lib/probe.luau) and returns the checks, the
+-- failing ones with their fixes and the passing ones for "show N passing".
+-- Check ids are stable (the page keys its rows and its fix state by them).
+local Probe = require("./probe")
+
+local Checks = {}
+
+-- kind "agent" (`brief`: opens the new-agent form with it), "remove-worktree"
+-- (`path`), "open-file" (`path`), "omp" (`screen`) or "probe" (probe again).
+export type Fix = { kind: string, label: string, brief: string?, path: string?, screen: string? }
+export type Check = { id: string, ok: boolean, text: string, sub: string?, fixes: { Fix } }
+
+-- A loaded context file is big over this many tokens, or over this share of the start.
+Checks.BIG_TOKENS = 4000
+Checks.BIG_SHARE = 0.2
+-- Remove buttons per worktree check.
+Checks.REMOVE_FIXES = 3
+
+local function basename(path: string): string
+	return string.match(path, "([^/]+)/*$") or path
+end
+
+local function shadowed_check(entry: Probe.Shadowed, probe: Probe.ProbeValue, cwd: string): Check
+	local name = Probe.short(entry.path, cwd)
+	local by = if entry.by ~= nil then Probe.short(entry.by, cwd) else nil
+	local brief: string
+	if by ~= nil then
+		brief = name
+			.. " in this repo is shadowed by "
+			.. by
+			.. " (omp loads that file and drops "
+			.. name
+			.. ", so its rules never reach an agent). Move every rule in "
+			.. name
+			.. " that "
+			.. by
+			.. " lacks into "
+			.. by
+			.. ", in its style, then delete "
+			.. name
+			.. ". Show me the diff and wait for my go-ahead before you delete anything."
+	else
+		local loaded: { string } = {}
+		if probe.files ~= nil then
+			for _, path in probe.files.loaded do
+				table.insert(loaded, Probe.short(path, cwd))
+			end
+		end
+		brief = name
+			.. " in this repo does not load: omp skips it"
+			.. (if #loaded > 0 then " (the context files that load are " .. table.concat(loaded, ", ") .. ")" else "")
+			.. ". Read it, decide which of those files should hold its rules, and move every rule they lack into that file, in its style, then delete "
+			.. name
+			.. ". Show me the diff and wait for my go-ahead before you delete anything."
+	end
+	return {
+		id = "shadowed:" .. entry.path,
+		ok = false,
+		text = name .. " does not load" .. (if by ~= nil then ": " .. by .. " wins" else ""),
+		fixes = {
+			{ kind = "agent", label = "fix with agent", brief = brief },
+			{ kind = "open-file", label = "open", path = entry.path },
+		},
+	}
+end
+
+local function plural(n: number, one: string, many: string): string
+	return tostring(n) .. " " .. (if n == 1 then one else many)
+end
+
+local function worktree_check(orphans: { Probe.Orphan }, cwd: string): Check
+	local sub = Probe.short(orphans[1].path, cwd)
+	if #orphans > 1 then
+		sub ..= " and " .. tostring(#orphans - 1) .. " more"
+	end
+	local fixes: { Fix } = {}
+	for i, orphan in orphans do
+		if i > Checks.REMOVE_FIXES then
+			break
+		end
+		table.insert(fixes, { kind = "remove-worktree", label = "remove " .. basename(orphan.path), path = orphan.path })
+	end
+	return {
+		id = "worktrees",
+		ok = false,
+		text = plural(#orphans, "leftover worktree", "leftover worktrees") .. " of this repo",
+		sub = sub,
+		fixes = fixes,
+	}
+end
+
+local function big_file_check(path: string, tokens: number, total: number?, cwd: string): Check
+	local name = Probe.short(path, cwd)
+	local share = if total ~= nil and total > 0 then math.floor(tokens * 100 / total + 0.5) else nil
+	return {
+		id = "big-file:" .. path,
+		ok = false,
+		text = name .. " is " .. Probe.k(tokens) .. " tokens" .. (if share ~= nil then ", " .. tostring(share) .. "% of the start" else ""),
+		fixes = {
+			{
+				kind = "agent",
+				label = "tighten with agent",
+				brief = name
+					.. " is "
+					.. Probe.k(tokens)
+					.. " tokens"
+					.. (if share ~= nil then " (" .. tostring(share) .. "% of what a new agent starts with)" else "")
+					.. ", and every agent in this repo reads all of it at the start. Shorten it without losing a rule: merge duplicates, cut what the repo already shows (file lists, commands a README holds), keep each rule in one line. Show me the diff and wait for my go-ahead before you write anything.",
+			},
+		},
+	}
+end
+
+-- The checks for the folder `cwd`. No probe yet: one failing "not probed yet".
+function Checks.of(probe: Probe.ProbeValue?, cwd: string): { Check }
+	local out: { Check } = {}
+	if probe == nil or (probe.total == nil and probe.error == nil) then
+		table.insert(out, { id = "probe", ok = false, text = "not probed yet", fixes = { { kind = "probe", label = "probe" } } })
+		return out
+	end
+	if probe.ok == false then
+		table.insert(out, {
+			id = "probe",
+			ok = false,
+			text = "omp could not be probed",
+			sub = probe.error,
+			fixes = { { kind = "probe", label = "probe again" } },
+		})
+	end
+	local passing: { Check } = {}
+
+	local files = probe.files
+	if files ~= nil then
+		if #files.shadowed == 0 then
+			table.insert(passing, { id = "shadowed", ok = true, text = "context files load", fixes = {} })
+		else
+			for _, entry in files.shadowed do
+				table.insert(out, shadowed_check(entry, probe, cwd))
+			end
+		end
+	end
+
+	local orphans = probe.orphans
+	if orphans ~= nil then
+		if #orphans == 0 then
+			table.insert(passing, { id = "worktrees", ok = true, text = "no leftover worktrees", fixes = {} })
+		else
+			table.insert(out, worktree_check(orphans, cwd))
+		end
+	end
+
+	if files ~= nil then
+		local big = 0
+		for _, path in files.loaded do
+			local tokens = files.tokens[path] or 0
+			if tokens > Checks.BIG_TOKENS or (probe.total ~= nil and probe.total > 0 and tokens > probe.total * Checks.BIG_SHARE) then
+				big += 1
+				table.insert(out, big_file_check(path, tokens, probe.total, cwd))
+			end
+		end
+		if big == 0 then
+			table.insert(passing, { id = "big-file", ok = true, text = "no context file over 4k tokens", fixes = {} })
+		end
+	end
+
+	for _, check in passing do
+		table.insert(out, check)
+	end
+	return out
+end
+
+return Checks

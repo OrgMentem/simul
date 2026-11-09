@@ -537,6 +537,53 @@ local function fixture_have(): C.LayersHave
 	return { rumen = string.find(list, ",rumen,", 1, true) ~= nil, forge = string.find(list, ",forge,", 1, true) ~= nil }
 end
 
+-- The project page's probe of a fixture folder (host.luau `Probing`): canned,
+-- believable numbers in the shape of lib/probe.luau's `Probe`. Its parts add up
+-- to its total, as real ones do. The folder has a CLAUDE.md that does not load
+-- and one leftover worktree, so the page shows a failing check and a fix.
+function fixture.probe(cwd: string, now: number): any
+	local mine = cwd .. "/.omp/AGENTS.md"
+	local user = "/Users/me/.omp/agent/AGENTS.md"
+	local day = 86400
+	return {
+		at = now,
+		ok = true,
+		omp = "18.18.3",
+		model = "claude-opus-5-5",
+		window = 1000000,
+		total = 24310,
+		parts = {
+			{ id = "main", label = "main prompt", tokens = 5100 },
+			{ id = "skills", label = "skill list", tokens = 1846 },
+			{ id = "tools", label = "tool definitions", tokens = 14200 },
+			{ id = "files", label = "context files", tokens = 2292 },
+			{ id = "other", label = "other prompt blocks", tokens = 872 },
+		},
+		largest = {
+			{ name = "eval", kind = "tool", tokens = 9050 },
+			{ name = "task", kind = "tool", tokens = 1880 },
+			{ name = "skill list", kind = "skills", tokens = 1846 },
+			{ name = ".omp/AGENTS.md", kind = "file", tokens = 1190 },
+			{ name = "~/.omp/agent/AGENTS.md", kind = "file", tokens = 1102 },
+		},
+		files = {
+			loaded = { user, mine },
+			shadowed = { { path = cwd .. "/CLAUDE.md", by = mine } },
+			tokens = { [user] = 1102, [mine] = 1190 },
+		},
+		changes = {
+			{ at = now - 2 * day, text = "tool eval grew", tokens = 420 },
+			{ at = now - 6 * day, text = "omp 18.18.2 → 18.18.3", tokens = 310 },
+			{ at = now - 9 * day, text = ".omp/AGENTS.md grew", tokens = 180 },
+			{ at = now - 14 * day, text = "skill list grew", tokens = 260 },
+			{ at = now - 20 * day, text = "tool jira_issue removed", tokens = -540 },
+		},
+		orphans = {
+			{ path = "/Users/me/.omp/wt/t012345678", reason = "task-isolation leftover (no live task owns it)" },
+		},
+	}
+end
+
 function fixture.layers(now: number): C.Layers
 	local out: C.Layers = { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
 	if not enabled then

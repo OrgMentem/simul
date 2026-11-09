@@ -352,7 +352,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   While replying, scrolling the card's text or its lane keeps the phone
   keyboard up. The working composer's **back** control and an image's × return
   focus to the reply field. Sending still ends typing. In settings, scrolling
-  the Replies or Logos page keeps the current field active; tapping another
+  the Replies page keeps the current field active; tapping another
   field moves typing there. Changing a settings page saves and ends the edit.
   Reply images use a horizontal scroller, so later images stay reachable when
   the keyboard leaves too little height for several rows.
@@ -381,26 +381,67 @@ The glimpse uses Tern's own chrome, including its translucent background.
   window the cards fill three columns, each card in the shortest one (0.21.0;
   the user: rows of cards left holes under the short ones), 14 px apart. Each
   header starts with the project's **mark**: its logo, a PNG whose path you
-  set in the settings sheet (*project logos*), else the first letter of its
+  set on the project's page, else the first letter of its
   name on a tile in the project's colour (user, 2026-11-01: "would be nice if
-  it showed the logo of each project", then the colour tile of two). The colour
+  it showed the logo of each project", then the colour tile of two; the page
+  picks the colour, 0.76.0). The colour
   is on that tile alone, never a dot (the user: "no dot colour - mixes semantics
   with agent status"): a dot on the roster is always an agent's lamp. The
   header sits on the plain band of a card header and shows the name, the
   earliest cache deadline while it is warm (`cold in 4m`; once it has passed,
   nothing, since cold is the normal state), one older omp pill for the card
-  and, at the top right, an icon-only **plus**. The pill names the oldest omp
+  and, at the top right, the **sliders** icon (the project's page, below) and
+  an icon-only **plus**. The pill names the oldest omp
   among the card's agents whose cache is cold, and how many (`18.13.3 · 4`); a
   tap opens the restart review for those agents alone. Under the header comes
   one line per agent: the lamp or spinner, the title, and what the agent says
   about itself (why it needs you, with the reason glyph; its progress; how long
   it has been idle, parked or exited). The cards have no count chips and no
   care notes: a line says its own state, and the lane headers of view 1 keep
-  the counts. Projects that have a needs you agent come first, by their
-  earliest deadline; then by agent count; ties by name. An `unknown project`
-  card holds agents without a directory and has no plus and no mark. The
-  project is the name of the nearest folder at or above the agent's directory
-  that holds `.git`, else the directory's own name.
+  the counts. Pinned projects come first (0.76.0); then projects that have a
+  needs you agent, by their earliest deadline; then by agent count; ties by
+  name. An `unknown project`
+  card holds agents without a directory and has no plus, no mark and no page.
+  The project is the name of the nearest folder at or above the agent's
+  directory that holds `.git`, else the directory's own name.
+
+  **The project's page** (0.76.0; user, 2026-11-09: "a new per project
+  config UI, not in settings", then "i want to avoid reconstructing omp's own
+  surfaces"). The sliders icon on a project card, or a tap on its tile or
+  name, replaces the view with that project's page; `esc` or the back arrow
+  returns, and the plus in its header starts an agent in the primary folder.
+  It holds only what omp cannot show, since omp shows its screens inside one
+  running session while Radar sees every project with no agent running:
+  - **checks**, each failing one with its fixes beside it (under it on the
+    phone); the passing ones fold behind `show N passing`. A context file that
+    exists but does not load (`CLAUDE.md does not load: .omp/AGENTS.md wins`:
+    fix with agent, open); leftover worktrees of this repo, omp's task folders
+    included (remove, after a second tap); a loaded context file over 4k
+    tokens or 20% of the start (tighten with agent); a probe that failed. *Fix
+    with agent* opens the new-agent form in the folder with a brief in its
+    message; nothing is sent until you send it.
+  - **the start of a new agent**: the tokens omp puts in front of a new
+    agent's first message, its share of the model's window, the parts (main
+    prompt, skills, tools, context files, other: an estimate by characters,
+    scaled to omp's own total), the five largest items and **what changed**
+    since earlier probes (a context file that now loads or grew, a tool, an
+    omp update). A probe runs `omp --mode rpc --no-session` with one
+    `get_state` call in the folder (no model turn, about a second;
+    `tools/probe.sh`) when the page opens and the last probe is a day old,
+    and on **probe**. The host keeps 12 snapshots per folder
+    (`probe_history_v1`) and publishes `probes_v1`.
+  - **in Radar**: pin to the top, the logo path (the settings sheet's old
+    Logos page), the tile's colour.
+  - **folders**: the folders the project knows (its agents', its card's, its
+    Tern sessions'), one spelling each (`/private/tmp` is `/tmp`); the
+    **primary** one is where the plus on the card, the page's plus and `n`
+    start omp, and `make primary` picks another.
+  - **in omp**: `/extensions`, `/context`, `/model` and `/settings`, each
+    opening omp's own screen in a new full-width tab in the primary folder
+    (`cx.agents:start` with the command as its prompt: Tern sends it once omp's
+    composer can, and omp runs it as if typed). The tab opens on the Mac; a
+    tap on the iPhone opens it on the Mac too, as a jump does.
+  Two columns on a wide window (capped at 1360 px), one at 900 px or less.
 
   A tap or click on a line grows it into that agent's full card **in place**,
   inside the project card, and the view stays projects: the card of view 1 for
@@ -1068,11 +1109,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     panes, or a bottom drawer at 60 columns or less or 22 rows or less.
     **General** holds the eight switches and the **classifier model** and **Return key** choices
     (0.56.0). **Replies** holds four quick replies and three steer chips, each
-    with button text and prompt fields. **Logos** lists up to 64 projects with
-    a PNG path field (`~/` works), or an empty state when no projects exist.
-    Tabs keep the growing lists separate. The phone has one sideways-scrolling
-    tab row; a short drawer scrolls the tabs with its rows.
-    `1`/`2`/`3` choose a page, and `⇥`/`⇧⇥` move between pages.
+    with button text and prompt fields. A project's logo moved to its page
+    (0.76.0). Tabs keep the growing lists separate. The phone has one
+    sideways-scrolling tab row; a short drawer scrolls the tabs with its rows.
+    `1`/`2` choose a page, and `⇥`/`⇧⇥` move between pages.
     While editing a quick reply or steer chip, Tab keeps its old job: switching
     between button text and prompt. Digits type into the active field.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
@@ -1429,12 +1469,14 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
-| settings sheet | `1` / `2` / `3` | General / Replies / Logos |
+| settings sheet | `1` / `2` | General / Replies |
 | settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick-reply edit |
 | settings sheet | `←` `→` / `h` `l` | change a choice (Return key, classifier model) |
 | settings sheet | `⌫` | reset the selected row, outside a field |
 | settings sheet | `⏎` / Space | change it |
 | settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
+| project page | `esc` | back to the projects (while its logo path is edited: stop editing) |
+| project page | `⏎` | save the logo path, while it is edited |
 | settings sheet, quick-reply edit | `⇥` / `⇧⇥` | button text or prompt |
 | keys sheet | `esc` | close |
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on confirm) |
@@ -1813,6 +1855,38 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.76.0
+
+- **A page for each project** (user, 2026-11-09; designed in the
+  `prototype/project-page` branch over designs A, A2 and A3). The sliders icon
+  on a project card, or a tap on its tile or name, opens the project's page:
+  checks with their fixes, the start of a new agent with what changed in it,
+  pin, logo and colour, the project's folders with a primary one, and four
+  buttons that open omp's own `/extensions`, `/context`, `/model` and
+  `/settings` in a new tab (*The project's page* above). New modules:
+  `lib/v_page.luau`, `lib/probe.luau`, `lib/checks.luau`, `tools/probe.sh`,
+  `page.css`.
+- **Probe.** The host runs `omp --mode rpc --no-session` with one `get_state`
+  call in the folder when a page asks (`probe_requests`), parses the start
+  from omp's answer, keeps 12 snapshots per folder and lists this repo's
+  leftover worktrees (git's prunable ones, and omp's task folders matched by
+  common dir or `origin`). A removal never forces: git refuses a dirty
+  worktree, and an omp task folder is deleted only under `~/.omp/wt` with
+  omp's owner file, still listed by omp as a leftover, clean and with no
+  local-only commit.
+- **Settings.** New maps `colors`, `pins` and `primary` (by project name)
+  beside `logos`. The settings sheet loses its Logos page (and the `3` key):
+  the logo path is edited on the page.
+- **The plus** on a card, the page's plus and `n` start omp in the project's
+  primary folder.
+- Checked in a Tern 0.9.12 sandbox with a real omp 18.18.3: a probe of a real
+  folder (24.0k tokens; `CLAUDE.md does not load: .omp/AGENTS.md wins` after
+  adding both files), *open* showing CLAUDE.md in a file block beside,
+  *fix with agent* opening the form with the brief at 390×844, `/extensions`
+  opening the Extension Control Center in a new tab; fixture data at
+  1280×860, 1728×1050, 760×900, 390×844 and 874×402. Not checked: the
+  iPhone, and the removal of a real omp task folder.
 
 ## Changes in 0.75.0
 
@@ -4508,11 +4582,12 @@ appear until that script runs.
 | Settings sheet, light | ![Settings, light](docs/settings-sheet-light.png) |
 | General, native overlay | ![General](docs/settings-general-wide-dark.png) |
 | Replies, native overlay | ![Replies](docs/settings-replies-wide-dark.png) |
-| Logos, native overlay | ![Logos](docs/settings-logos-wide-dark.png) |
-| Settings, 1280×860 light | [General](docs/settings-general-wide-light.png) · [Replies](docs/settings-replies-wide-light.png) · [Logos](docs/settings-logos-wide-light.png) |
-| Settings, 760×900 | [General](docs/settings-general-narrow.png) · [Replies](docs/settings-replies-narrow.png) · [Logos](docs/settings-logos-narrow.png) |
-| Settings, 390×844 | [General](docs/settings-general-phone.png) · [Replies](docs/settings-replies-phone.png) · [Logos](docs/settings-logos-phone.png) |
-| Settings, 874×402 | [General](docs/settings-general-side.png) · [Replies](docs/settings-replies-side.png) · [Logos](docs/settings-logos-side.png) |
+| Project page, 1280×860 | ![Project page](docs/page-wide-dark.png) |
+| Project page, 390×844 | ![Project page, phone](docs/page-phone.png) |
+| Settings, 1280×860 light | [General](docs/settings-general-wide-light.png) · [Replies](docs/settings-replies-wide-light.png) |
+| Settings, 760×900 | [General](docs/settings-general-narrow.png) · [Replies](docs/settings-replies-narrow.png) |
+| Settings, 390×844 | [General](docs/settings-general-phone.png) · [Replies](docs/settings-replies-phone.png) |
+| Settings, 874×402 | [General](docs/settings-general-side.png) · [Replies](docs/settings-replies-side.png) |
 | Settings, reduced height while editing | [Phone field](docs/settings-phone-keyboard.png) |
 | Right-click menu on a needs-you card | ![Menu, card](docs/menu-card.png) |
 | Right-click menu on an agent's line in the projects view | ![Menu, line](docs/menu-project-line.png) |

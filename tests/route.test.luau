@@ -416,10 +416,7 @@ do
 	check("a quick reply being edited takes ⏎", act_of(route(quick, { name = "enter" })) == "field-key")
 	check("esc still leaves a quick reply being edited", act_of(route(quick, { name = "escape" })) == "sheet-cancel")
 	check("⇥ goes to the quick reply's other field", act_of(route(quick, { name = "tab" })) == "sheet-field" and route(quick, { name = "tab", shift = true }).n == -1)
-	local editing_logo = Route.sheet("settings")
-	editing_logo.field = "logo"
-	local logo = make({ sheet = editing_logo })
-	check("a logo path being edited takes typing and ⏎, and esc leaves it", act_of(route(logo, { name = "a", text = "a" })) == "field-key" and act_of(route(logo, { name = "enter" })) == "field-key" and act_of(route(logo, { name = "escape" })) == "sheet-cancel")
+	check("settings has no third page key", act_of(route(settings, { name = "3", text = "3" })) == "none")
 
 	local keys = make({ sheet = Route.sheet("keys") })
 	check("esc and ? close the keys sheet", act_of(route(keys, { name = "escape" })) == "sheet-cancel" and act_of(route(keys, { name = "/", text = "?", shift = true })) == "sheet-cancel")
@@ -602,11 +599,14 @@ do
 						needs = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, past = true, older = true, crew = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
-						search = kind == "keys",
+						search = kind == "keys", page = true, page_edit = false,
 					}
 					if Route.holds(full, row.when) then
 						seen = true
 					end
+					full.page_edit = true
+					if Route.holds(full, row.when) then seen = true end
+					full.page_edit = false
 					full.field = nil
 					if Route.holds(full, row.when) then seen = true end
 					full.new_step, full.new_empty = 2, true

@@ -74,6 +74,7 @@ local Links = require("./lib/links")
 local cache = require("./cache")
 local Past = require("./lib/past")
 local Layers = require("./lib/layers")
+local Probe = require("./lib/probe")
 local publish = require("./publish")
 local radar = require("./radar")
 
@@ -2422,6 +2423,412 @@ local function poll_feeds(now: number)
 	end
 end
 
+-- Project probes ---------------------------------------------------------------------
+
+-- The project page asks, through kv `probe_requests` (`{ [folder]: os.time }`),
+-- what a new agent would start with in a folder, and through `probe_actions`
+-- (`{ { cwd, op = "remove-worktree", path, at } }`) to remove a leftover
+-- worktree of the folder's repo. Both keys are read and cleared here. One probe
+-- or removal runs at a time (tools/probe.sh, lib/probe.luau reads its output);
+-- the answer goes to kv `probes_v1` and each folder's history to
+-- `probe_history_v1`. In the fixture, canned probes stand in and no folder,
+-- omp or worktree is touched.
+local Probing = {
+	REQUESTS = "probe_requests",
+	ACTIONS = "probe_actions",
+	PUBLISHED = "probes_v1",
+	HISTORY = "probe_history_v1",
+	TIMEOUT_MS = 30000,
+	REMOVE_TIMEOUT_MS = 60000,
+	QUEUE_MAX = 16,
+	-- A folder's history is kept this long after its newest snapshot.
+	HISTORY_KEEP_S = 180 * 86400,
+	busy = false,
+	loaded = false,
+	probes = {} :: { string },
+	removals = {} :: { { cwd: string, path: string } },
+}
+
+function Probing.read(key: string): any
+	local ok, value = pcall(tern.kv.get, key)
+	return if ok then value else nil
+end
+
+-- The published probes, as a table this code may change.
+function Probing.projects(): { [string]: any }
+	local current = Probing.read(Probing.PUBLISHED)
+	if type(current) == "table" and current.schema == 1 and type(current.projects) == "table" then
+		return Probe.copy(current.projects)
+	end
+	return {}
+end
+
+-- Writes `projects` as kv `probes_v1`: a probe older than Probe.KEEP_S goes,
+-- and each list is a JSON array, so an empty one stays one.
+function Probing.publish(projects: { [string]: any })
+	local now = os.time()
+	for cwd, value in projects do
+		if type(value) ~= "table" or type(value.at) ~= "number" or now - value.at > Probe.KEEP_S then
+			projects[cwd] = nil
+		else
+			for _, name in { "parts", "largest", "changes", "orphans" } do
+				if type(value[name]) == "table" then
+					value[name] = tern.json.array(value[name])
+				end
+			end
+			if type(value.files) == "table" then
+				for _, name in { "loaded", "shadowed" } do
+					if type(value.files[name]) == "table" then
+						value.files[name] = tern.json.array(value.files[name])
+					end
+				end
+			end
+		end
+	end
+	require("./lib/kv").set(tern, Probing.PUBLISHED, { schema = 1, projects = projects })
+end
+
+-- `busy` on or off for a folder's probe (a placeholder when it has none yet).
+function Probing.mark(cwd: string, busy: boolean)
+	local projects = Probing.projects()
+	local value = projects[cwd]
+	if type(value) ~= "table" then
+		value = { at = os.time(), ok = true }
+	end
+	value.busy = if busy then true else nil
+	projects[cwd] = value
+	Probing.publish(projects)
+end
+
+-- A host that reloaded while a probe ran left `busy` set: nothing runs now.
+function Probing.clear_busy()
+	local projects = Probing.projects()
+	local any = false
+	for _, value in projects do
+		if type(value) == "table" and value.busy ~= nil then
+			value.busy = nil
+			any = true
+		end
+	end
+	if any then
+		Probing.publish(projects)
+	end
+end
+
+-- The folder's snapshots, oldest first (entries that are not one are dropped).
+function Probing.history(cwd: string): { Probe.Snapshot }
+	local raw = Probing.read(Probing.HISTORY)
+	local out: { Probe.Snapshot } = {}
+	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" and type(raw.projects[cwd]) == "table" then
+		for _, snap in raw.projects[cwd] do
+			if type(snap) == "table" and type(snap.at) == "number" and type(snap.total) == "number" and type(snap.items) == "table" then
+				table.insert(out, Probe.copy(snap))
+			end
+		end
+	end
+	return out
+end
+
+function Probing.save_history(cwd: string, list: { Probe.Snapshot })
+	local raw = Probing.read(Probing.HISTORY)
+	local projects: { [string]: any } = {}
+	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then
+		projects = Probe.copy(raw.projects)
+	end
+	projects[cwd] = list
+	local now = os.time()
+	for key, snaps in projects do
+		local newest = if type(snaps) == "table" then snaps[#snaps] else nil
+		if type(newest) ~= "table" or type(newest.at) ~= "number" or now - newest.at > Probing.HISTORY_KEEP_S then
+			projects[key] = nil
+		end
+	end
+	require("./lib/kv").set(tern, Probing.HISTORY, { schema = 1, projects = projects })
+end
+
+-- Publishes what a probe found. `parsed` nil: the probe failed (`why`), and the
+-- published probe keeps its last numbers. `leftovers` nil: the worktree look
+-- failed, and the last orphans stand.
+function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why: string?, leftovers: { Probe.Leftover }?)
+	local now = os.time()
+	local projects = Probing.projects()
+	local shadowed: { Probe.Shadowed }? = nil
+	local changes: { Probe.Change }? = nil
+	if parsed ~= nil then
+		shadowed = Probe.shadowed(cwd, parsed.loaded, tern.fs.exists)
+		local recorded, changed = Probe.record(Probing.history(cwd), Probe.snapshot(parsed, now, version))
+		if changed then
+			Probing.save_history(cwd, recorded)
+		end
+		changes = Probe.changes(recorded, cwd)
+	end
+	projects[cwd] = Probe.make(now, version, {
+		parsed = parsed,
+		error = why,
+		shadowed = shadowed,
+		changes = changes,
+		orphans = if leftovers ~= nil then Probe.public_orphans(leftovers) else nil,
+	}, projects[cwd])
+	Probing.publish(projects)
+end
+
+-- After a removal: the new orphans and the result, for the folder's probe.
+function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string)
+	local projects = Probing.projects()
+	local value = projects[cwd]
+	if type(value) ~= "table" then
+		value = { at = os.time(), ok = true }
+	end
+	if leftovers ~= nil then
+		value.orphans = Probe.public_orphans(leftovers)
+	end
+	value.busy, value.note = nil, note
+	projects[cwd] = value
+	Probing.publish(projects)
+end
+
+-- Runs `tools/probe.sh MODE ARGS` in `cwd`. `done` gets the result, or nil and
+-- why it did not start; an error in `done` stops the run (`fail`).
+function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: number, fail: (string) -> (), done: (result: ProcessResult?, why: string?) -> ())
+	local argv: { string } = { "/bin/bash", tern.plugin.dir .. "/tools/probe.sh", mode }
+	for _, arg in args do
+		table.insert(argv, arg)
+	end
+	local started, err = pcall(function()
+		tern.process.run(argv, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
+			local ok, failure = pcall(done, result, nil)
+			if not ok then
+				fail(tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		local ok, failure = pcall(done, nil, "cannot run /bin/bash: " .. tostring(err))
+		if not ok then
+			fail(tostring(failure))
+		end
+	end
+end
+
+-- Why a result is no answer: its words, or nil when it is one.
+function Probing.refusal(result: ProcessResult?, why: string?, what: string): string?
+	if result == nil then
+		return why or (what .. " did not run")
+	elseif result.timed_out then
+		return what .. " took too long"
+	elseif result.status ~= 0 then
+		local first = string.match(result.stderr, "[^\n]+")
+		return what .. " failed" .. (if first ~= nil then ": " .. first else " (status " .. tostring(result.status) .. ")")
+	end
+	return nil
+end
+
+-- The folder's leftover worktrees: git's prunable entries, and omp's leftover
+-- task folders that belong to the folder's repo.
+function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		local refusal = Probing.refusal(result, why, "the worktree look")
+		if refusal ~= nil or result == nil then
+			return done(nil, refusal)
+		end
+		local repo, porcelain_text, omp_text = Probe.read_worktrees(result.stdout)
+		local from_omp = Probe.omp_leftovers(omp_text, tern.json)
+		local porcelain = Probe.porcelain(porcelain_text)
+		if #from_omp == 0 or (repo.common == nil and repo.origin == nil) then
+			return done(Probe.orphans(repo, {}, porcelain, {}), nil)
+		end
+		local paths: { string } = {}
+		for _, entry in from_omp do
+			table.insert(paths, entry.path)
+		end
+		Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
+			local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
+			if owners_refusal ~= nil or owners == nil then
+				return done(nil, owners_refusal)
+			end
+			done(Probe.orphans(repo, from_omp, porcelain, Probe.read_owners(owners.stdout)), nil)
+		end)
+	end)
+end
+
+-- The fixture's probe: canned numbers, a moment later so the page shows busy.
+function Probing.fixture_probe(cwd: string, done: () -> ())
+	Probing.mark(cwd, true)
+	tern.timer(500, function(_cx: any)
+		local ok, failure = pcall(function()
+			local projects = Probing.projects()
+			projects[cwd] = fixture.probe(cwd, os.time())
+			Probing.publish(projects)
+		end)
+		if not ok then
+			warn_once("probe-fixture", "cannot publish the fixture probe", tostring(failure))
+		end
+		done()
+	end)
+end
+
+-- The probe of one folder: omp's `get_state`, then the worktree look.
+function Probing.probe(cwd: string, done: () -> ())
+	if fixture.enabled then
+		return Probing.fixture_probe(cwd, done)
+	end
+	local function fail(why: string)
+		warn_once("probe-run", "probe failed", cwd, why)
+		local ok, failure = pcall(Probing.store, cwd, nil, nil, why, nil)
+		if not ok then
+			warn_once("probe-store", "cannot store a failed probe", tostring(failure))
+		end
+		done()
+	end
+	local bin = omp_binary()
+	if bin == nil then
+		Probing.store(cwd, nil, nil, "omp was not found", nil)
+		return done()
+	elseif not tern.fs.exists(cwd) then
+		Probing.store(cwd, nil, nil, "the folder does not exist", nil)
+		return done()
+	end
+	Probing.mark(cwd, true)
+	Probing.run("state", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		local version: string? = nil
+		local parsed: Probe.Parsed? = nil
+		local refusal = Probing.refusal(result, why, "omp")
+		if refusal == nil and result ~= nil then
+			version = Probe.version(string.match(result.stdout, "@@ version ([^\n]*)") or "")
+			parsed, refusal = Probe.parse(result.stdout, tern.json, cwd)
+		end
+		Probing.scan(cwd, bin, fail, function(leftovers, scan_why)
+			if scan_why ~= nil then
+				warn_once("probe-scan", "worktree look failed", cwd, scan_why)
+			end
+			Probing.store(cwd, version, parsed, refusal, leftovers)
+			done()
+		end)
+	end)
+end
+
+-- One removal (never --force: git refuses a dirty worktree, and the script
+-- keeps a task folder with changes), then a new look at the leftovers.
+function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
+	local cwd, path = action.cwd, action.path
+	local name = string.match(path, "([^/]+)/*$") or path
+	if fixture.enabled then
+		-- Nothing real: the fixture's probe loses that orphan.
+		local projects = Probing.projects()
+		local value = projects[cwd]
+		if type(value) == "table" and type(value.orphans) == "table" then
+			local kept: { any } = {}
+			for _, orphan in value.orphans do
+				if orphan.path ~= path then
+					table.insert(kept, orphan)
+				end
+			end
+			value.orphans, value.note = kept, "removed " .. name
+			projects[cwd] = value
+			Probing.publish(projects)
+		end
+		return done()
+	end
+	local function fail(why: string)
+		warn_once("probe-remove", "worktree removal failed", cwd, why)
+		local ok, failure = pcall(Probing.settle, cwd, nil, "removing " .. name .. " failed: " .. why)
+		if not ok then
+			warn_once("probe-settle", "cannot store a removal result", tostring(failure))
+		end
+		done()
+	end
+	local bin = omp_binary()
+	if bin == nil then
+		Probing.settle(cwd, nil, "omp was not found")
+		return done()
+	end
+	Probing.mark(cwd, true)
+	Probing.scan(cwd, bin, fail, function(leftovers, why)
+		if leftovers == nil then
+			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
+			return done()
+		end
+		local found: Probe.Leftover? = nil
+		for _, entry in leftovers do
+			if entry.path == path then
+				found = entry
+			end
+		end
+		if found == nil then
+			Probing.settle(cwd, leftovers, name .. " is not a leftover of this repo any more")
+			return done()
+		end
+		Probing.run("remove", { found.how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
+			local note = if result ~= nil and not result.timed_out then Probe.read_removal(result.stdout, result.stderr, name) else (run_why or ("removing " .. name .. " took too long"))
+			Probing.scan(cwd, bin, fail, function(after)
+				Probing.settle(cwd, after or leftovers, note)
+				done()
+			end)
+		end)
+	end)
+end
+
+-- Reads and clears the two request keys; what they hold waits in a queue.
+function Probing.take()
+	local kv = require("./lib/kv")
+	local requests = Probing.read(Probing.REQUESTS)
+	if type(requests) == "table" then
+		for cwd in requests do
+			if type(cwd) == "string" and string.sub(cwd, 1, 1) == "/" and not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
+				table.insert(Probing.probes, cwd)
+			end
+		end
+		-- Shared with the roster, which writes it.
+		kv.shared(tern, Probing.REQUESTS, nil)
+	end
+	local actions = Probing.read(Probing.ACTIONS)
+	if type(actions) == "table" then
+		for _, action in actions do
+			if type(action) == "table" and action.op == "remove-worktree" and type(action.cwd) == "string" and type(action.path) == "string" and string.sub(action.cwd, 1, 1) == "/" and #Probing.removals < Probing.QUEUE_MAX then
+				local again = false
+				for _, queued in Probing.removals do
+					again = again or (queued.cwd == action.cwd and queued.path == action.path)
+				end
+				if not again then
+					table.insert(Probing.removals, { cwd = action.cwd, path = action.path })
+				end
+			end
+		end
+		kv.shared(tern, Probing.ACTIONS, nil)
+	end
+end
+
+function Probing.pump()
+	if Probing.busy then
+		return
+	end
+	local function idle()
+		Probing.busy = false
+		Probing.pump()
+	end
+	local action = table.remove(Probing.removals, 1)
+	if action ~= nil then
+		Probing.busy = true
+		Probing.remove(action, idle)
+		return
+	end
+	local cwd = table.remove(Probing.probes, 1)
+	if cwd ~= nil then
+		Probing.busy = true
+		Probing.probe(cwd, idle)
+	end
+end
+
+-- One look each tick.
+function Probing.poll()
+	if not Probing.loaded then
+		Probing.loaded = true
+		Probing.clear_busy()
+	end
+	Probing.take()
+	Probing.pump()
+end
+
 local function step()
 	restore_values()
 	local now = os.time()
@@ -2513,6 +2920,11 @@ local function step()
 		layers_busy = false
 		warn_once("layers-step", "cannot read the layers", tostring(failure_layers))
 	end
+	local ok_probe, failure_probe = pcall(Probing.poll)
+	if not ok_probe then
+		Probing.busy = false
+		warn_once("probe-step", "cannot run the probes", tostring(failure_probe))
+	end
 end
 
 -- A kv write that the other process's write undid goes out again (lib/kv.luau).
@@ -2541,6 +2953,11 @@ if fixture.enabled then
 		local ok, err = pcall(fixture_step)
 		if not ok then
 			warn_once("fixture-step", "tick failed", tostring(err))
+		end
+		local ok_probe, err_probe = pcall(Probing.poll)
+		if not ok_probe then
+			Probing.busy = false
+			warn_once("fixture-probe", "cannot run the probes", tostring(err_probe))
 		end
 		-- The fixture's past sessions and their canned summaries stand in for
 		-- the look and the reads (no real folder or file is read).

@@ -1,0 +1,364 @@
+--!strict
+-- Run with: luau tests/probe.test.luau
+-- lib/probe.luau: reads the output of one `omp --mode rpc` get_state call
+-- (samples/probe/get_state.luau, cut down from a real run in a folder with a
+-- .omp/AGENTS.md, omp 18.18.3, 2026-11-09), splits omp's token count over the
+-- parts, finds the shadowed context files, keeps the history and its changes,
+-- and reads the worktree look. No process runs here.
+local Probe = require("../lib/probe")
+local Json = require("./helpers/json")
+local sample = require("./samples/probe/get_state")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+-- The test's `tern.json.encode`: keys sorted, arrays for tables with keys 1..n.
+local function encode(value: any): string
+	local kind = type(value)
+	if kind == "string" then
+		return Json.quote(value)
+	elseif kind == "table" then
+		if #value > 0 or next(value) == nil then
+			local out = {}
+			for _, item in value do
+				table.insert(out, encode(item))
+			end
+			return "[" .. table.concat(out, ",") .. "]"
+		end
+		local keys = {}
+		for key in value do
+			table.insert(keys, key)
+		end
+		table.sort(keys)
+		local out = {}
+		for _, key in keys do
+			table.insert(out, Json.quote(key) .. ":" .. encode(value[key]))
+		end
+		return "{" .. table.concat(out, ",") .. "}"
+	end
+	return tostring(value)
+end
+local json: Probe.Json = { decode = Json.decode, encode = encode }
+
+local CWD = "/tmp/pt"
+local USER_FILE = "/Users/me/.omp/agent/AGENTS.md"
+local MINE = CWD .. "/.omp/AGENTS.md"
+
+local function sum(parts: { Probe.Part }): number
+	local total = 0
+	for _, part in parts do
+		total += part.tokens
+	end
+	return total
+end
+
+-- The sample ------------------------------------------------------------------
+
+local parsed, why = Probe.parse(sample, json, CWD)
+check("the sample parses", parsed ~= nil, why)
+local p = parsed :: Probe.Parsed
+
+check("total is omp's count", p.total == 12345, tostring(p.total))
+check("model and window", p.model == "claude-opus-5-5" and p.window == 1000000)
+check("parts add up to the total", math.abs(sum(p.parts) - p.total) <= 1, tostring(sum(p.parts)))
+do
+	local ids = {}
+	for _, part in p.parts do
+		table.insert(ids, part.id)
+	end
+	check("parts come in the contract's order", table.concat(ids, ",") == "main,skills,tools,files,other", table.concat(ids, ","))
+	local by: { [string]: number } = {}
+	for _, part in p.parts do
+		by[part.id] = part.tokens
+	end
+	-- Six tools of about 30 KB of JSON against about 4 KB of prompt: tools lead.
+	check("tools are the biggest part of the sample", by.tools > by.main and by.tools > by.files, tostring(by.tools))
+	check("the skill list is a part of its own", by.skills > 0 and by.skills < by.main)
+	check("labels are set", p.parts[1].label == "main prompt" and p.parts[3].label == "tool definitions")
+end
+check("loaded files in the prompt's order", #p.loaded == 2 and p.loaded[1] == USER_FILE and p.loaded[2] == MINE, table.concat(p.loaded, ","))
+check("each loaded file has tokens", (p.tokens[USER_FILE] or 0) > 0 and (p.tokens[MINE] or 0) > 0)
+check("the project file is bigger than the user file", p.tokens[MINE] > p.tokens[USER_FILE])
+check("the files' tokens stay inside the files part", p.tokens[MINE] + p.tokens[USER_FILE] <= (function(): number
+	for _, part in p.parts do
+		if part.id == "files" then
+			return part.tokens + 2
+		end
+	end
+	return 0
+end)())
+check("largest has five items", #p.largest == 5, tostring(#p.largest))
+check("largest is sorted by tokens, biggest first", (function(): boolean
+	for i = 2, #p.largest do
+		if p.largest[i - 1].tokens < p.largest[i].tokens then
+			return false
+		end
+	end
+	return true
+end)())
+check("the biggest item is the eval tool", p.largest[1].name == "eval" and p.largest[1].kind == "tool", p.largest[1].name)
+do
+	local kinds: { [string]: boolean } = {}
+	local names: { string } = {}
+	for _, item in p.largest do
+		kinds[item.kind] = true
+		table.insert(names, item.name)
+	end
+	check("largest names files relative to the folder", table.concat(names, ","):find(".omp/AGENTS.md", 1, true) ~= nil and table.concat(names, ","):find("/tmp/pt/.omp", 1, true) == nil, table.concat(names, ","))
+	check("largest holds tools and files", kinds.tool == true and kinds.file == true, table.concat(names, ","))
+end
+check("items are keyed by kind", p.items["t:eval"] ~= nil and p.items["f:" .. MINE] == p.tokens[MINE] and p.items.skills ~= nil and p.items.main ~= nil and p.items.other ~= nil)
+
+-- Shadowed files ---------------------------------------------------------------
+
+do
+	local all = function(path: string): boolean
+		for _, name in Probe.NAMES do
+			if path == CWD .. "/" .. name then
+				return true
+			end
+		end
+		return false
+	end
+	local shadowed = Probe.shadowed(CWD, p.loaded, all)
+	local names: { string } = {}
+	for _, entry in shadowed do
+		table.insert(names, Probe.short(entry.path, CWD) .. "<-" .. Probe.short(entry.by or "none", CWD))
+	end
+	check("the files that exist and did not load are shadowed, by the one that did", table.concat(names, " ") == "AGENTS.md<-.omp/AGENTS.md CLAUDE.md<-.omp/AGENTS.md .claude/CLAUDE.md<-.omp/AGENTS.md", table.concat(names, " "))
+	local none = Probe.shadowed(CWD, { USER_FILE }, function(path: string): boolean
+		return path == CWD .. "/CLAUDE.md"
+	end)
+	check("no loaded file in the folder: shadowed without `by`", #none == 1 and none[1].path == CWD .. "/CLAUDE.md" and none[1].by == nil)
+	check("a file that does not exist is not shadowed", #Probe.shadowed(CWD, p.loaded, function(_: string): boolean
+		return false
+	end) == 0)
+	check("a loaded file is not shadowed", #Probe.shadowed(CWD, { MINE }, function(path: string): boolean
+		return path == MINE
+	end) == 0)
+	-- Tern gives /private/tmp/… while omp names /tmp/… (a real sandbox, 2026-11-09).
+	local winner = Probe.shadowed("/private/tmp/p", { "/tmp/p/.omp/AGENTS.md" }, function(path: string): boolean
+		return path == "/private/tmp/p/.omp/AGENTS.md" or path == "/private/tmp/p/CLAUDE.md"
+	end)
+	check("a /private folder matches omp's /tmp spelling", #winner == 1 and winner[1].path == "/private/tmp/p/CLAUDE.md" and winner[1].by == "/private/tmp/p/.omp/AGENTS.md", encode(winner))
+	check("a /private path shortens against its /tmp folder", Probe.short("/tmp/p/.omp/AGENTS.md", "/private/tmp/p") == ".omp/AGENTS.md")
+end
+
+-- Parts by characters ----------------------------------------------------------
+
+do
+	local function line(blocks: { string }, tokens: number?, tools: string?): string
+		local quoted = {}
+		for _, block in blocks do
+			table.insert(quoted, Json.quote(block))
+		end
+		local usage = if tokens ~= nil then ',"contextUsage":{"tokens":' .. tostring(tokens) .. ',"contextWindow":200000}' else ""
+		return '{"type":"ready"}\n{"id":"1","type":"response","command":"get_state","success":true,"data":{"systemPrompt":[' .. table.concat(quoted, ",") .. '],"dumpTools":' .. (tools or "[]") .. usage .. "}}\n"
+	end
+	-- 100 characters of main prompt, a skills section of 100, a file of 100.
+	local main = string.rep("m", 100 - 1) .. "\n"
+	local skills = "<skills>" .. string.rep("s", 100 - 8 - 9) .. "</skills>"
+	local file = '<file path="/x/AGENTS.md">' .. string.rep("f", 100 - 26 - 7) .. "</file>"
+	local other = "<project-context>\n" .. file .. "\n</project-context>"
+	local result, err = Probe.parse(line({ main .. skills, other }, 300), json, "/x")
+	check("character counts: parse works", result ~= nil, err)
+	local r = result :: Probe.Parsed
+	local by: { [string]: number } = {}
+	for _, part in r.parts do
+		by[part.id] = part.tokens
+	end
+	-- main 100 + skills 100 + file 100 + wrapper 36: about 100/336 of 300 each.
+	check("main prompt and skill list split by characters", math.abs(by.main - by.skills) <= 1 and math.abs(by.main - by.files) <= 1, string.format("%d %d %d", by.main, by.skills, by.files))
+	check("the wrapper around the file is `other`", by.other ~= nil and by.other > 0 and by.other < by.files)
+	check("a split adds up exactly", sum(r.parts) == 300, tostring(sum(r.parts)))
+	check("the skill list counts as one item of largest", (function(): boolean
+		for _, item in r.largest do
+			if item.name == "skill list" and item.kind == "skills" then
+				return true
+			end
+		end
+		return false
+	end)())
+	check("a skills mention inside a sentence is not the section", (function(): boolean
+		local mention = "See the <skills> list.\n" .. skills
+		local again = Probe.parse(line({ mention }, 100), json, "/x") :: Probe.Parsed
+		local skills_part = 0
+		for _, part in again.parts do
+			if part.id == "skills" then
+				skills_part = part.tokens
+			end
+		end
+		-- The 100-character section is about 100/123 of the block.
+		return skills_part >= 78 and skills_part <= 84
+	end)(), "")
+	local without, why_without = Probe.parse(line({ main }, nil), json, "/x")
+	check("no count from omp: about four characters a token", without ~= nil and (without :: Probe.Parsed).total == 25, tostring(why_without or (without :: Probe.Parsed).total))
+	check("a prompt with no file lists none", #(without :: Probe.Parsed).loaded == 0)
+	check("a model given as a string", (Probe.parse(line({ main }, 10):gsub('"dumpTools"', '"model":"opus","dumpTools"'), json, "/x") :: Probe.Parsed).model == "opus")
+end
+
+-- Failures ---------------------------------------------------------------------
+
+do
+	local none, err = Probe.parse('{"type":"ready"}\n{"type":"extension_ui_request"}\n', json, CWD)
+	check("no answer line is an error", none == nil and err == "omp did not answer get_state", tostring(err))
+	local refused, why_refused = Probe.parse('{"id":"1","type":"response","success":false,"error":"no session"}\n', json, CWD)
+	check("a refused call says why", refused == nil and why_refused == "omp refused get_state: no session", tostring(why_refused))
+	local other_id, _ = Probe.parse('{"id":"2","type":"response","success":true,"data":{}}\n', json, CWD)
+	check("an answer to another call is not ours", other_id == nil)
+	local garbage, _ = Probe.parse('{"id":"1","type":"response" broken\nnot json at all\n', json, CWD)
+	check("broken lines are skipped", garbage == nil)
+	local empty, why_empty = Probe.parse('{"id":"1","type":"response","success":true,"data":{"systemPrompt":[]}}\n', json, CWD)
+	check("an empty prompt is an error", empty == nil and why_empty == "omp's get_state answer has no system prompt", tostring(why_empty))
+end
+
+-- Small helpers ----------------------------------------------------------------
+
+check("k formats thousands", Probe.k(640) == "640" and Probe.k(6100) == "6.1k" and Probe.k(4000) == "4k" and Probe.k(24310) == "24.3k")
+check("short: inside the folder", Probe.short("/tmp/pt/.omp/AGENTS.md", "/tmp/pt") == ".omp/AGENTS.md")
+check("short: a home folder is ~", Probe.short("/Users/me/.omp/agent/AGENTS.md", "/tmp/pt") == "~/.omp/agent/AGENTS.md")
+check("short: a folder with the same prefix is not inside", Probe.short("/tmp/pt2/AGENTS.md", "/tmp/pt") == "/tmp/pt2/AGENTS.md")
+check("version from omp --version", Probe.version("omp/18.18.3") == "18.18.3" and Probe.version("nothing") == nil)
+
+-- History ----------------------------------------------------------------------
+
+local function snap(at: number, omp: string, total: number, items: { [string]: number }): Probe.Snapshot
+	return { at = at, omp = omp, model = "m", total = total, items = items }
+end
+
+do
+	local first = Probe.snapshot(p, 1000, "18.18.3")
+	check("a snapshot keeps the total and the items", first.total == p.total and first.items["t:eval"] == p.items["t:eval"] and first.omp == "18.18.3")
+	local history, changed = Probe.record({}, first)
+	check("the first snapshot is recorded", changed and #history == 1)
+	local same, changed_again = Probe.record(history, Probe.snapshot(p, 2000, "18.18.3"))
+	check("a probe that says the same adds nothing", not changed_again and #same == 1)
+	local other = Probe.snapshot(p, 3000, "18.18.4")
+	local more, changed_omp = Probe.record(history, other)
+	check("a new omp version is a new snapshot", changed_omp and #more == 2 and more[2].at == 3000)
+	check("the old history is not changed", #history == 1)
+	local long: { Probe.Snapshot } = {}
+	for i = 1, 20 do
+		long, _ = Probe.record(long, snap(i, "1.0.0", i, { skills = i }))
+	end
+	check("the history keeps the last 12", #long == 12 and long[1].at == 9 and long[12].at == 20, tostring(#long))
+end
+
+do
+	local DAY = 86400
+	local s1 = snap(1000, "18.18.2", 20000, { ["t:eval"] = 9000, ["f:/p/.omp/AGENTS.md"] = 1000, ["f:/p/CLAUDE.md"] = 400, skills = 1800, main = 5000, other = 800 })
+	local s2 = snap(2000, "18.18.3", 20700, { ["t:eval"] = 9400, ["t:jira"] = 300, ["f:/p/.omp/AGENTS.md"] = 1050, ["f:/p/CLAUDE.md"] = 400, skills = 1800, main = 5000, other = 800 })
+	local s3 = snap(3000, "18.18.3", 20400, { ["t:eval"] = 9400, ["t:jira"] = 300, ["f:/p/.omp/AGENTS.md"] = 1050, skills = 2050, main = 5000, other = 800 })
+	local rows = Probe.changes({ s1, s2, s3 }, "/p")
+	local lines: { string } = {}
+	for _, row in rows do
+		table.insert(lines, string.format("%d|%s|%+d", row.at, row.text, row.tokens))
+	end
+	local text = table.concat(lines, "\n")
+	check("changes: newest snapshot first", rows[1] ~= nil and rows[1].at == 3000 and rows[#rows].at == 2000, text)
+	check("changes: an item that grew by 250", text:find("3000|skill list grew|+250", 1, true) ~= nil, text)
+	check("changes: a file that no longer loads, with its tokens", text:find("3000|CLAUDE.md no longer loads|-400", 1, true) ~= nil, text)
+	check("changes: an omp version change", text:find("2000|omp 18.18.2 → 18.18.3|", 1, true) ~= nil, text)
+	check("changes: a tool that grew by 400", text:find("2000|tool eval grew|+400", 1, true) ~= nil, text)
+	check("changes: a tool that came", text:find("2000|tool jira added|+300", 1, true) ~= nil, text)
+	check("changes: 50 tokens is not a change", text:find("AGENTS.md grew", 1, true) == nil, text)
+	check("changes: the omp row carries what the items do not explain", text:find("2000|omp 18.18.2 → 18.18.3|+0", 1, true) ~= nil, text)
+	check("changes: the omp row comes first in its snapshot", (function(): boolean
+		for i, row in rows do
+			if row.text:sub(1, 3) == "omp" then
+				return i == 3 or rows[i - 1].at ~= 2000
+			end
+		end
+		return false
+	end)(), text)
+	check("changes: 99 tokens do not count, 100 do", #Probe.changes({ snap(1, "1", 100, { skills = 0 }), snap(2, "1", 199, { skills = 99 }) }, "/p") == 0 and #Probe.changes({ snap(1, "1", 100, { skills = 0 }), snap(2, "1", 200, { skills = 100 }) }, "/p") == 1)
+	check("changes: a shrink says shrank", Probe.changes({ snap(1, "1", 300, { main = 300 }), snap(2, "1", 100, { main = 100 }) }, "/p")[1].text == "main prompt shrank")
+	check("changes: one snapshot has none", #Probe.changes({ s1 }, "/p") == 0 and #Probe.changes({}, "/p") == 0)
+	local many: { Probe.Snapshot } = {}
+	for i = 1, 12 do
+		table.insert(many, snap(i * DAY, "1", i * 200, { skills = i * 200 }))
+	end
+	local capped = Probe.changes(many, "/p")
+	check("changes: at most 8 rows, newest first", #capped == 8 and capped[1].at == 12 * DAY and capped[8].at == 5 * DAY, tostring(#capped))
+end
+
+-- Worktrees --------------------------------------------------------------------
+
+do
+	local omp_json = '[{"path":"/Users/me/.omp/wt/tAAA","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
+		.. '{"path":"/Users/me/.omp/wt/tBBB","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
+		.. '{"path":"/Users/me/.omp/wt/tLIVE","kind":"pr"}]'
+	local listed = Probe.omp_leftovers(omp_json, json)
+	check("omp's list: only entries with an orphan reason", #listed == 2 and listed[1].path == "/Users/me/.omp/wt/tAAA" and listed[2].reason:find("leftover", 1, true) ~= nil)
+	check("omp's list: junk is an empty list", #Probe.omp_leftovers("not json", json) == 0 and #Probe.omp_leftovers("{}", json) == 0)
+
+	local porcelain = Probe.porcelain("worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /r-wt/gone\nHEAD def\ndetached\nprunable gitdir file points to non-existent location\n\nworktree /r-wt/live\nHEAD 123\nbranch refs/heads/x\n")
+	check("porcelain: three entries, one prunable", #porcelain == 3 and porcelain[2].prunable == "gitdir file points to non-existent location" and porcelain[1].prunable == nil and porcelain[3].prunable == nil)
+	check("porcelain: a bare `prunable` line has a reason", Probe.porcelain("worktree /a\nprunable\n")[1].prunable == "its folder is gone")
+
+	local out = "@@ repo /r/.git\thttps://example.com/r.git\n@@ porcelain\nworktree /r\nHEAD abc\n\n@@ omp\n[]\n"
+	local repo, porcelain_text, omp_text = Probe.read_worktrees(out)
+	check("read_worktrees: identity and the two sections", repo.common == "/r/.git" and repo.origin == "https://example.com/r.git" and porcelain_text:find("worktree /r", 1, true) ~= nil and omp_text:find("[]", 1, true) ~= nil)
+	local no_repo = Probe.read_worktrees("@@ repo \t\n@@ porcelain\n@@ omp\n[]\n")
+	check("read_worktrees: not a repo", no_repo.common == nil and no_repo.origin == nil)
+	local owners = Probe.read_owners("@@ /Users/me/.omp/wt/tAAA\t/Users/me/.omp/wt/tAAA/m/.git\thttps://example.com/r.git\n@@ /Users/me/.omp/wt/tBBB\t/other/.git\thttps://example.com/other.git\n@@ /gone\t\t\n")
+	check("read_owners: identity per path", owners["/Users/me/.omp/wt/tAAA"].origin == "https://example.com/r.git" and owners["/gone"].common == nil and owners["/gone"].origin == nil)
+
+	local leftovers = Probe.orphans({ common = "/r/.git", origin = "https://example.com/r.git" }, listed, porcelain, owners)
+	local summary: { string } = {}
+	for _, entry in leftovers do
+		table.insert(summary, entry.path .. ":" .. entry.how)
+	end
+	check("orphans: the clone with the repo's origin and the prunable entry", table.concat(summary, " ") == "/Users/me/.omp/wt/tAAA:clone /r-wt/gone:prunable", table.concat(summary, " "))
+	local by_common = Probe.orphans({ common = "/r/.git" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { common = "/r/.git" } })
+	check("orphans: a linked worktree has the repo's common dir", #by_common == 1 and by_common[1].how == "clone")
+	local linked = Probe.orphans({ common = "/r/.git" }, { { path = "/r-wt/live", reason = "x" } }, porcelain, { ["/r-wt/live"] = { common = "/r/.git" } })
+	check("orphans: omp's leftover that git lists is a worktree; git's prunable entry too", #linked == 2 and linked[1].how == "prunable" and linked[2].how == "worktree" and linked[2].path == "/r-wt/live", tostring(linked[1].how))
+	check("orphans: another repo's folder is not ours", #Probe.orphans({ common = "/z/.git", origin = "https://example.com/z.git" }, listed, {}, owners) == 0)
+	check("orphans: no identity, no match", #Probe.orphans({}, listed, {}, owners) == 0)
+	check("orphans: an empty origin never matches", #Probe.orphans({ origin = "" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { origin = "" } }) == 0)
+	check("orphans: a path with no look is not matched", #Probe.orphans({ origin = "https://example.com/r.git" }, listed, {}, {}) == 0)
+	local public = Probe.public_orphans(leftovers)
+	check("public orphans carry path and reason only", #public == 2 and public[1].path ~= nil and public[1].reason ~= nil and (public[1] :: any).how == nil)
+
+	check("removal read: ok", Probe.read_removal("@@ ok git removed it\n", "", "t1") == "removed t1 (git removed it)")
+	check("removal read: refused", Probe.read_removal("@@ refused git refused: 'x' contains modified or untracked files\n", "", "t1") == "git refused: 'x' contains modified or untracked files")
+	check("removal read: no verdict", Probe.read_removal("", "boom\nmore", "t1") == "removing t1 failed: boom")
+end
+
+-- The published Probe ----------------------------------------------------------
+
+do
+	local files = Probe.shadowed(CWD, p.loaded, function(path: string): boolean
+		return path == CWD .. "/CLAUDE.md" or path == MINE
+	end)
+	local changes = { { at = 5, text = "skill list grew", tokens = 250 } }
+	local orphans = { { path = "/w/t1", reason = "leftover" } }
+	local made = Probe.make(5000, "18.18.3", { parsed = p, shadowed = files, changes = changes, orphans = orphans }, nil)
+	check("make: a good probe", made.ok and made.at == 5000 and made.omp == "18.18.3" and made.total == 12345 and made.window == 1000000 and made.model == "claude-opus-5-5" and made.busy == nil and made.error == nil)
+	check("make: files, changes and orphans", made.files ~= nil and #made.files.loaded == 2 and #made.files.shadowed == 1 and made.files.shadowed[1].by == MINE and made.files.tokens[MINE] == p.tokens[MINE] and #(made.changes :: any) == 1 and #(made.orphans :: any) == 1)
+	local failed = Probe.make(6000, nil, { error = "omp took too long" }, (function(): Probe.ProbeValue
+		local before = Probe.copy(made)
+		before.busy, before.note = true, "old note"
+		return before
+	end)())
+	check("make: a failed probe keeps the last numbers", not failed.ok and failed.error == "omp took too long" and failed.at == 6000 and failed.total == 12345 and failed.omp == "18.18.3")
+	check("make: and clears busy and the old note", failed.busy == nil and failed.note == nil)
+	check("make: a failed probe keeps the last orphans when the look failed", #(failed.orphans :: any) == 1)
+	local fresh = Probe.make(7000, nil, { error = "no omp" }, nil)
+	check("make: a first probe that failed has no numbers", not fresh.ok and fresh.total == nil and fresh.parts == nil and fresh.at == 7000)
+	local rescanned = Probe.make(8000, "18.18.3", { parsed = p, orphans = {} }, made)
+	check("make: a new orphan list replaces the old", #(rescanned.orphans :: any) == 0)
+end
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

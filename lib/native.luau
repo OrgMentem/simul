@@ -21,6 +21,7 @@
 local C = require("./contracts")
 local Images = require("./images")
 local Model = require("./model")
+local Page = require("./v_page")
 local Reply = require("./reply")
 local Route = require("./route")
 local Search = require("./search")
@@ -46,6 +47,8 @@ function Native.path(roster: any, hooks: Hooks): string?
 	local ui = roster.ui
 	if ui.sheet ~= nil then
 		return Sheets.field_path(ui.sheet)
+	elseif ui.page ~= nil and ui.page.edit ~= nil then
+		return Page.PATH
 	elseif ui.search_open then
 		return Search.PATH
 	elseif ui.editing ~= nil then
@@ -94,8 +97,6 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		if extra.field == "quick" then
 			local edit: any = extra.edit
 			buf = if edit == nil then nil elseif extra.part == "prompt" then edit.prompt else edit.label
-		elseif extra.field == "logo" then
-			buf = extra.edit
 		elseif sheet.kind == "new" and extra.form ~= nil then
 			filtering = extra.step == 1
 			prompt = not filtering
@@ -125,6 +126,9 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 			end
 		end
 		return true
+	elseif ui.page ~= nil then
+		-- A project page's logo path: one line.
+		return ui.page.edit ~= nil and (TextEdit.native :: any)(ui.page.edit, ev, true) ~= nil
 	elseif ui.search_open then
 		local result = (TextEdit.native :: any)(Search.buffer(ui), ev, true)
 		if result == nil then

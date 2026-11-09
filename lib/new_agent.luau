@@ -2,6 +2,7 @@
 -- Pure data and transitions for the new-agent form. The block owns effects.
 local C = require("./contracts")
 local Model = require("./model")
+local Page = require("./v_page")
 local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
 
@@ -24,7 +25,7 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 	local out: { Project } = {}
 	if ctx.list == nil then return out end
 	for _, project in Model.projects(ctx.list, ctx.now) do
-		local cwd = project.cwd
+		local cwd = Page.primary(ctx, project)
 		if cwd == nil then
 			for _, agent in project.agents do
 				if agent.cwd ~= "" then cwd = agent.cwd; break end
@@ -140,7 +141,8 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 end
 
 -- `cwd` also seeds the step-one cursor; only an explicit direct entry skips it.
-function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?): C.Sheet
+-- `prompt` fills the message (a project page's fix brief): nothing is sent.
+function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt: string?): C.Sheet
 	local sheet: any = {
 		kind = "new", sel = 1, cancel = false, step = 1, field = "prompt",
 		filter = { text = "", cursor = 0 }, form = { cwd = cwd or "", prompt = { text = "", cursor = 0 } },
@@ -150,6 +152,7 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?): C.Shee
 	}
 	NewAgent.back(sheet, ctx)
 	if direct == true and cwd ~= nil and cwd ~= "" then NewAgent.select(sheet, ctx, cwd) end
+	if prompt ~= nil then TextEdit.set(sheet.form.prompt, prompt) end
 	return sheet
 end
 

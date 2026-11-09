@@ -174,19 +174,6 @@ function ViewState.sessions(sheet: any, past: any): boolean
 	return true
 end
 
--- A logo draft belongs to its project name, not its previous sorted row.
-function ViewState.logo(sheet: any, names: { string }, first: number, ready: boolean?): boolean
-	local index = table.find(names, sheet.logo)
-	if index == nil then
-		if not ready then return false end
-		sheet.field, sheet.logo, sheet.edit = nil, nil, nil
-		sheet.sel = math.clamp(sheet.sel, first + 1, first + math.max(1, #names))
-		return true
-	end
-	sheet.sel = first + index
-	return true
-end
-
 -- Run a guarded restore with the last reveal, never in an earlier frame that
 -- the phone could coalesce away. New input still cancels it before this point.
 function ViewState.frame_focus(frame: any): string?

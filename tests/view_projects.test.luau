@@ -666,7 +666,7 @@ do
 	for _, name in {
 		"card", "head", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
 		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"new-here", "set", "sheet-confirm", "sheet-cancel", "resume", "older", "fold",
+		"new-here", "set", "sheet-confirm", "sheet-cancel", "resume", "older", "fold", "page-open",
 	} do
 		ACTS[name] = true
 	end
@@ -806,32 +806,71 @@ do
 	check("carousel: no rich fill in the projects view", #Fake.by_class(tree(tail_ctx), "ar-fill") == 0)
 end
 
--- The settings sheet's project logos (user, 2026-11-01: "a path per project
--- in settings"): a row per project, the path or the first letter, an editor
--- while one is edited, and the field's path both ways.
+-- A project's page (lib/v_page.luau): the sliders icon and the taps on the
+-- mark and the name open it; a pin puts the card first, the colour setting
+-- changes the card's colour and the primary folder is where the plus starts.
 do
-	local Sheets = require("../lib/v_sheets")
-	local ctx = ctx_of(sample.list)
-	ctx.settings = table.clone(SETTINGS)
-	ctx.settings.logos = { zeta = "/logos/zeta.png", homebase = "~/logos/home.png" }
-	local names = Sheets.logo_names(ctx)
-	check("logos: a row per named project with agents and per saved path, by name", table.concat(names, ",") == "browser-kit,homebase,ledger-app,papyrus,radar-kit,zeta", table.concat(names, ","))
-	local sheet = Route.sheet("settings")
-	ctx.ui.sheet = sheet
-	check("logos: the settings sheet's cursor moves over them", Sheets.rows(ctx) == Sheets.LOGO_ROW + #names)
-	Sheets.select_page(ctx, 3)
-	local layer = Sheets.render(ctx) :: Fake.Node
-	local home = Fake.by_key(layer, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node
-	local ledger = Fake.by_key(layer, "row-" .. (Sheets.LOGO_ROW + 3)) :: Fake.Node
-	check("logos: a saved path shows on its project's row", string.find(Fake.text(home), "~/logos/home.png", 1, true) ~= nil)
-	check("logos: an unset path is already a tappable editor", Fake.by_key(ledger, "editor").p.text == "" and Fake.act(ledger) == nil)
-	local extra = Route.extra(sheet)
-	sheet.sel, extra.field, extra.logo, extra.edit = Sheets.LOGO_ROW + 2, "logo", "homebase", { text = "~/logos/home.png", cursor = 16 }
-	local editing = Sheets.render(ctx) :: Fake.Node
-	local path = Sheets.field_path(sheet)
-	local field, row = Sheets.parse_focus(path or "")
-	check("logos: the edited row holds an editor at the field's path", path == C.path_sheet_row(Sheets.LOGO_ROW + 2, "settings") .. ".r.logo.editor" and Fake.by_key(Fake.by_key(editing, "row-" .. (Sheets.LOGO_ROW + 2)) :: Fake.Node, "editor") ~= nil)
-	check("logos: a focus on that editor names the logo field and its row", field == "logo" and row == Sheets.LOGO_ROW + 2)
+	local Model = require("../lib/model")
+	local function with(settings: { [string]: any }): C.ViewCtx
+		local ctx = ctx_of(sample.list)
+		ctx.settings = table.clone(SETTINGS)
+		for k, v in settings do
+			(ctx.settings :: any)[k] = v
+		end
+		Model.colors = ctx.settings.colors or {}
+		return ctx
+	end
+	local ctx = with({})
+	local root = tree(ctx)
+	local names = box_names(root)
+	local at = table.find(names, "radar-kit") :: number
+	local head = Fake.path(root, box_path(root, at) .. ".head") :: Fake.Node
+	local icon = Fake.by_key(head, "page") :: Fake.Node
+	check("page: the header has a sliders icon that opens the project's page", icon.k == "el" and Fake.act(icon) == "page-open=radar-kit" and icon.p.title == "settings for radar-kit")
+	check("page: a tap on the mark opens it", Fake.act(Fake.by_key(head, "tile") :: Fake.Node) == "page-open=radar-kit")
+	check("page: a tap on the name opens it", Fake.act(Fake.by_key(head, "name") :: Fake.Node) == "page-open=radar-kit")
+	check("page: the rest of the header still folds the card", Fake.act(head) == "fold=p:radar-kit")
+	local unknown = Fake.path(root, box_path(root, #names) .. ".head") :: Fake.Node
+	check("page: the unknown project has no page", Fake.by_key(unknown, "page") == nil)
+
+	local pinned = with({ pins = { ["ledger-app"] = true, papyrus = true } })
+	local pnames = box_names(tree(pinned))
+	check("pins: pinned cards come first, in their own order", pnames[1] == names[table.find(names, "ledger-app") :: number] or pnames[1] == "papyrus", table.concat(pnames, ","))
+	local rest: { string } = {}
+	for _, name in names do
+		if name ~= "ledger-app" and name ~= "papyrus" then table.insert(rest, name) end
+	end
+	local after: { string } = {}
+	for i = 3, #pnames do table.insert(after, pnames[i]) end
+	check("pins: the others keep their order", table.concat(after, ",") == table.concat(rest, ","), table.concat(after, ","))
+
+	local before = Model.color("radar-kit")
+	local recoloured = with({ colors = { ["radar-kit"] = if before == 3 then 4 else 3 } })
+	local rroot = tree(recoloured)
+	local rbox = Fake.path(rroot, box_path(rroot, table.find(box_names(rroot), "radar-kit") :: number)) :: Fake.Node
+	check("colour: a colour from the settings wins over the name's", Fake.has_class(rbox, "is-c" .. (if before == 3 then 4 else 3)) and not Fake.has_class(rbox, "is-c" .. before))
+
+	local plain = with({})
+	local plus = Fake.by_key(Fake.path(tree(plain), box_path(tree(plain), table.find(box_names(tree(plain)), "radar-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
+	check("primary: with no setting the plus starts in the card's folder", Fake.act(plus) == "new-here=/work/radar-kit")
+	local other = with({ primary = { ["radar-kit"] = "/work/radar-kit-2" } })
+	local oroot = tree(other)
+	local oplus = Fake.by_key(Fake.path(oroot, box_path(oroot, table.find(box_names(oroot), "radar-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
+	check("primary: a folder the project does not know is ignored", Fake.act(oplus) == "new-here=/work/radar-kit")
+	local known = with({ primary = { ["radar-kit"] = "/work/radar-kit-2" } })
+	for _, a in (known.list :: C.List).agents do
+		if a.project == "radar-kit" then
+			a.home = "/work/radar-kit-2"
+			break
+		end
+	end
+	local kroot = tree(known)
+	local kplus = Fake.by_key(Fake.path(kroot, box_path(kroot, table.find(box_names(kroot), "radar-kit") :: number) .. ".head") :: Fake.Node, "plus") :: Fake.Node
+	check("primary: one of the project's own folders moves the plus there", Fake.act(kplus) == "new-here=/work/radar-kit-2")
+	for _, a in (known.list :: C.List).agents do
+		a.home = nil
+	end
+	Model.colors = {}
 end
 
 -- The launcher, project filter and message share one field path; the launcher and the filter are one-line

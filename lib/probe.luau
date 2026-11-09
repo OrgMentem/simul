@@ -1,0 +1,683 @@
+--!strict
+-- What a new agent in a folder starts with (Agent Radar 0.76.0, the project
+-- page). The host asks omp for it with one RPC call, `get_state`, which loads
+-- the folder's context files, skills and tools and answers with the system
+-- prompt, the tool definitions and the token count, and runs no model turn:
+--   printf '{"id":"1","type":"get_state"}\n' | omp --mode rpc --no-session
+-- (0.5 to 0.8 s on the user's Mac, 2026-11-09, about 92 KB of JSON lines.) This
+-- module is pure: it reads that output and the host's other facts and builds
+-- the `Probe` of kv `probes_v1`; the host runs the processes.
+--
+-- omp gives ONE token count (`contextUsage.tokens`) for the whole start. The
+-- parts, the largest items and the history are estimates: the count is split
+-- over them by their share of the characters. They tell you where the start
+-- is spent, not an exact count per item.
+local Probe = {}
+
+export type Part = { id: string, label: string, tokens: number }
+export type Largest = { name: string, kind: string, tokens: number }
+export type Shadowed = { path: string, by: string? }
+export type Change = { at: number, text: string, tokens: number }
+export type Orphan = { path: string, reason: string }
+export type Files = { loaded: { string }, shadowed: { Shadowed }, tokens: { [string]: number } }
+export type ProbeValue = {
+	at: number,
+	ok: boolean,
+	error: string?,
+	omp: string?,
+	model: string?,
+	window: number?,
+	total: number?,
+	parts: { Part }?,
+	largest: { Largest }?,
+	files: Files?,
+	changes: { Change }?,
+	orphans: { Orphan }?,
+	busy: boolean?,
+	note: string?,
+}
+-- One probe's facts for the history: the start's total and each item's tokens
+-- under a short key: `t:<tool>`, `f:<file path>`, `skills`, `main`, `other`.
+export type Snapshot = { at: number, omp: string?, model: string?, total: number, items: { [string]: number } }
+export type Json = { decode: (string) -> any, encode: (any) -> string }
+export type Parsed = {
+	model: string?,
+	window: number?,
+	total: number,
+	parts: { Part },
+	largest: { Largest },
+	loaded: { string },
+	tokens: { [string]: number },
+	items: { [string]: number },
+}
+
+Probe.HISTORY = 12 -- snapshots kept per folder
+Probe.CHANGES = 8 -- rows of "what changed"
+Probe.CHANGE_MIN = 100 -- tokens an item must move to count as a change
+Probe.LARGEST = 5
+Probe.KEEP_S = 30 * 86400 -- a published probe older than this is dropped
+
+-- The context file names omp looks for in a folder, and that can shadow each
+-- other (omp loads the native `.omp/AGENTS.md` and drops the rest at the same
+-- depth: observed 2026-11-09 with all four present, only `.omp/AGENTS.md` loaded).
+Probe.NAMES = { "AGENTS.md", "CLAUDE.md", ".omp/AGENTS.md", ".claude/CLAUDE.md" }
+
+local PART_LABELS: { [string]: string } = {
+	main = "main prompt",
+	skills = "skill list",
+	tools = "tool definitions",
+	files = "context files",
+	other = "other prompt blocks",
+}
+local PART_ORDER = { "main", "skills", "tools", "files", "other" }
+
+-- A deep copy, so a table read from kv can be changed.
+function Probe.copy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for k, v in value do
+		out[k] = Probe.copy(v)
+	end
+	return out
+end
+
+local function equal(a: any, b: any): boolean
+	if a == b then
+		return true
+	end
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return false
+	end
+	for k, v in a do
+		if not equal(v, b[k]) then
+			return false
+		end
+	end
+	for k in b do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- "6.1k" for 6100, "640" for 640.
+function Probe.k(tokens: number): string
+	local n = math.abs(tokens)
+	if n < 1000 then
+		return tostring(math.floor(n + 0.5))
+	end
+	local text = string.format("%.1f", n / 1000)
+	return (string.gsub(text, "%.0$", "")) .. "k"
+end
+
+-- One spelling for a macOS path: `/tmp`, `/var` and `/etc` are links into
+-- `/private`, and omp names a file by the short form while Tern gives a pane's
+-- folder by the long one (seen 2026-11-09: cwd `/private/tmp/…`, loaded
+-- `/tmp/…/.omp/AGENTS.md`).
+function Probe.canon(path: string): string
+	for _, top in { "/tmp", "/var", "/etc" } do
+		local long = "/private" .. top
+		if path == long or string.sub(path, 1, #long + 1) == long .. "/" then
+			return string.sub(path, 9)
+		end
+	end
+	return path
+end
+
+-- A path as the page shows it: relative to the folder, `~` for a home folder.
+function Probe.short(full: string, folder: string): string
+	local path, cwd = Probe.canon(full), Probe.canon(folder)
+	if cwd ~= "" and string.sub(path, 1, #cwd + 1) == cwd .. "/" then
+		return string.sub(path, #cwd + 2)
+	end
+	local home = string.match(path, "^/Users/[^/]+") or string.match(path, "^/home/[^/]+")
+	if home ~= nil and (#path == #home or string.sub(path, #home + 1, #home + 1) == "/") then
+		return "~" .. string.sub(path, #home + 1)
+	end
+	return path
+end
+
+-- The text of `omp --version` ("omp/18.18.3") as a version, or nil.
+function Probe.version(text: string): string?
+	return string.match(text, "(%d+%.%d+%.%d+[%w%.%-]*)")
+end
+
+-- parse -------------------------------------------------------------------------
+
+-- The first `<tag>`…`</tag>` section of `text` that begins a line (the main
+-- prompt mentions the tag in a sentence too): its first and last byte.
+local function section(text: string, tag: string): (number?, number?)
+	local open = "<" .. tag .. ">"
+	local from: number? = nil
+	if string.sub(text, 1, #open) == open then
+		from = 1
+	else
+		local at = string.find(text, "\n" .. open, 1, true)
+		if at ~= nil then
+			from = at + 1
+		end
+	end
+	if from == nil then
+		return nil, nil
+	end
+	local close = string.find(text, "</" .. tag .. ">", from, true)
+	if close == nil then
+		return nil, nil
+	end
+	return from, close + #tag + 2
+end
+
+-- The `<file path="…">…</file>` entries inside a block's `<project-context>`:
+-- `{ path, first, last }` byte spans.
+local function file_spans(block: string): { { path: string, first: number, last: number } }
+	local out = {}
+	local from, to = section(block, "project-context")
+	if from == nil or to == nil then
+		return out
+	end
+	local at = from
+	while true do
+		local first = string.find(block, '<file path="', at, true)
+		if first == nil or first > to then
+			break
+		end
+		local path_end = string.find(block, '">', first + 12, true)
+		if path_end == nil then
+			break
+		end
+		local close = string.find(block, "</file>", path_end, true)
+		if close == nil then
+			break
+		end
+		table.insert(out, { path = string.sub(block, first + 12, path_end - 1), first = first, last = close + 6 })
+		at = close + 7
+	end
+	return out
+end
+
+-- Splits `total` over `weights` in proportion (each weight is a character
+-- count); the pieces are whole numbers that add up to `total` exactly.
+local function split(total: number, weights: { number }): { number }
+	local sum = 0
+	for _, w in weights do
+		sum += w
+	end
+	local out: { number } = {}
+	if sum <= 0 then
+		for i = 1, #weights do
+			out[i] = 0
+		end
+		return out
+	end
+	local given = 0
+	local largest, at = -1, 1
+	for i, w in weights do
+		local part = math.floor(total * w / sum)
+		out[i] = part
+		given += part
+		if w > largest then
+			largest, at = w, i
+		end
+	end
+	-- The rounding left over goes to the biggest piece.
+	out[at] += total - given
+	return out
+end
+
+local function number_of(value: any): number?
+	return if type(value) == "number" and value == value then value else nil
+end
+
+-- Reads the output of `omp --mode rpc` for one `get_state` call (id "1").
+-- Returns the facts, or nil and why not. `cwd` names the files in the largest list.
+function Probe.parse(stdout: string, json: Json, cwd: string): (Parsed?, string?)
+	local response: any = nil
+	for line in string.gmatch(stdout, "[^\n]+") do
+		if string.find(line, '"response"', 1, true) ~= nil and string.sub(line, 1, 1) == "{" then
+			local ok, decoded = pcall(json.decode, line)
+			if ok and type(decoded) == "table" and decoded.type == "response" and decoded.id == "1" then
+				response = decoded
+				break
+			end
+		end
+	end
+	if response == nil then
+		return nil, "omp did not answer get_state"
+	end
+	if response.success == false then
+		local why = response.error
+		return nil, "omp refused get_state: " .. (if type(why) == "string" then why else "no reason given")
+	end
+	local data = response.data
+	if type(data) ~= "table" then
+		return nil, "omp's get_state answer has no data"
+	end
+	local blocks: { string } = {}
+	if type(data.systemPrompt) == "string" then
+		blocks = { data.systemPrompt }
+	elseif type(data.systemPrompt) == "table" then
+		for _, block in data.systemPrompt do
+			if type(block) == "string" then
+				table.insert(blocks, block)
+			end
+		end
+	end
+	if #blocks == 0 then
+		return nil, "omp's get_state answer has no system prompt"
+	end
+
+	-- The characters of each part and of each single item.
+	local chars = { main = 0, skills = 0, tools = 0, files = 0, other = 0 }
+	local tool_chars: { { name: string, chars: number } } = {}
+	local file_chars: { { path: string, chars: number } } = {}
+	for i, block in blocks do
+		local size = #block
+		local files_here = file_spans(block)
+		for _, span in files_here do
+			local n = span.last - span.first + 1
+			size -= n
+			chars.files += n
+			table.insert(file_chars, { path = span.path, chars = n })
+		end
+		if i == 1 then
+			local first, last = section(block, "skills")
+			if first ~= nil and last ~= nil then
+				local n = last - first + 1
+				chars.skills += n
+				size -= n
+			end
+			chars.main += size
+		else
+			chars.other += size
+		end
+	end
+	if type(data.dumpTools) == "table" then
+		for _, tool in data.dumpTools do
+			if type(tool) == "table" then
+				local ok, text = pcall(json.encode, tool)
+				local n = if ok then #text else 0
+				chars.tools += n
+				table.insert(tool_chars, { name = if type(tool.name) == "string" then tool.name else "?", chars = n })
+			end
+		end
+	end
+
+	local weights: { number } = {}
+	local sum = 0
+	for i, id in PART_ORDER do
+		weights[i] = (chars :: any)[id]
+		sum += weights[i]
+	end
+	local usage: any = data.contextUsage
+	local total = if type(usage) == "table" then number_of(usage.tokens) else nil
+	-- No count from omp: about four characters a token.
+	local counted = if total ~= nil then math.floor(total + 0.5) else math.floor(sum / 4 + 0.5)
+	local pieces = split(counted, weights)
+	local parts: { Part } = {}
+	for i, id in PART_ORDER do
+		if weights[i] > 0 then
+			table.insert(parts, { id = id, label = PART_LABELS[id], tokens = pieces[i] })
+		end
+	end
+
+	-- One item's tokens: its share of the characters of the whole start.
+	local function tokens_of(n: number): number
+		return if sum > 0 then math.floor(counted * n / sum + 0.5) else 0
+	end
+	local items: { [string]: number } = {}
+	local largest: { Largest } = {}
+	local loaded: { string } = {}
+	local tokens: { [string]: number } = {}
+	for _, tool in tool_chars do
+		local t = tokens_of(tool.chars)
+		items["t:" .. tool.name] = t
+		table.insert(largest, { name = tool.name, kind = "tool", tokens = t })
+	end
+	for _, file in file_chars do
+		local t = tokens_of(file.chars)
+		if tokens[file.path] == nil then
+			table.insert(loaded, file.path)
+		end
+		tokens[file.path] = (tokens[file.path] or 0) + t
+		items["f:" .. file.path] = tokens[file.path]
+	end
+	for _, file in loaded do
+		table.insert(largest, { name = Probe.short(file, cwd), kind = "file", tokens = tokens[file] })
+	end
+	for _, id in { "main", "skills", "other" } do
+		items[id] = tokens_of((chars :: any)[id])
+	end
+	if chars.skills > 0 then
+		table.insert(largest, { name = "skill list", kind = "skills", tokens = items.skills })
+	end
+	table.sort(largest, function(a: Largest, b: Largest): boolean
+		if a.tokens ~= b.tokens then
+			return a.tokens > b.tokens
+		end
+		return a.name < b.name
+	end)
+	while #largest > Probe.LARGEST do
+		table.remove(largest)
+	end
+
+	local model: string? = nil
+	if type(data.model) == "table" and type(data.model.id) == "string" then
+		model = data.model.id
+	elseif type(data.model) == "string" then
+		model = data.model
+	end
+	return {
+		model = model,
+		window = if type(usage) == "table" then number_of(usage.contextWindow) else nil,
+		total = counted,
+		parts = parts,
+		largest = largest,
+		loaded = loaded,
+		tokens = tokens,
+		items = items,
+	}, nil
+end
+
+-- Which of the context file names exist in the folder and did not load.
+-- `by` is the file of the same folder that did load, if any.
+function Probe.shadowed(cwd: string, loaded: { string }, exists: (string) -> boolean): { Shadowed }
+	local is_loaded: { [string]: boolean } = {}
+	for _, path in loaded do
+		is_loaded[Probe.canon(path)] = true
+	end
+	local winner: string? = nil
+	for _, name in Probe.NAMES do
+		if is_loaded[Probe.canon(cwd .. "/" .. name)] then
+			winner = cwd .. "/" .. name
+			break
+		end
+	end
+	local out: { Shadowed } = {}
+	for _, name in Probe.NAMES do
+		local path = cwd .. "/" .. name
+		if not is_loaded[Probe.canon(path)] and exists(path) then
+			table.insert(out, { path = path, by = winner })
+		end
+	end
+	return out
+end
+
+-- history ----------------------------------------------------------------------
+
+function Probe.snapshot(parsed: Parsed, at: number, omp: string?): Snapshot
+	return { at = at, omp = omp, model = parsed.model, total = parsed.total, items = Probe.copy(parsed.items) }
+end
+
+-- The history with `snap` added at the end, kept to the last HISTORY ones; the
+-- same history, and false, when `snap` says what the newest one says.
+function Probe.record(history: { Snapshot }, snap: Snapshot): ({ Snapshot }, boolean)
+	local last = history[#history]
+	if
+		last ~= nil
+		and last.omp == snap.omp
+		and last.model == snap.model
+		and last.total == snap.total
+		and equal(last.items, snap.items)
+	then
+		return history, false
+	end
+	local out: { Snapshot } = {}
+	for _, old in history do
+		table.insert(out, old)
+	end
+	table.insert(out, snap)
+	while #out > Probe.HISTORY do
+		table.remove(out, 1)
+	end
+	return out, true
+end
+
+-- The words for one item that changed between two probes.
+local function change_text(key: string, before: number?, after: number?, cwd: string): string
+	local kind, name = string.match(key, "^(%a):(.*)$")
+	if kind == "t" then
+		return "tool " .. (name :: string) .. (if before == nil then " added" elseif after == nil then " removed" elseif after > before then " grew" else " shrank")
+	elseif kind == "f" then
+		local short = Probe.short(name :: string, cwd)
+		return short .. (if before == nil then " now loads" elseif after == nil then " no longer loads" elseif after > before then " grew" else " shrank")
+	end
+	local label = if key == "skills" then "skill list" elseif key == "main" then "main prompt" else "other prompt blocks"
+	return label .. (if (after or 0) > (before or 0) then " grew" else " shrank")
+end
+
+-- What changed between consecutive snapshots, newest first, at most CHANGES
+-- rows: an omp version change, an item that came or went, an item that moved
+-- by CHANGE_MIN tokens or more. Each row has the signed token change and the
+-- `at` of the later snapshot. The omp row carries what the item rows do not
+-- explain, so a snapshot's rows add up to its change in total.
+function Probe.changes(history: { Snapshot }, cwd: string): { Change }
+	local out: { Change } = {}
+	for i = #history, 2, -1 do
+		local before, after = history[i - 1], history[i]
+		local rows: { Change } = {}
+		local keys: { [string]: boolean } = {}
+		for key in before.items do
+			keys[key] = true
+		end
+		for key in after.items do
+			keys[key] = true
+		end
+		local explained = 0
+		for key in keys do
+			local was, now = before.items[key], after.items[key]
+			local delta = (now or 0) - (was or 0)
+			local per_item = string.sub(key, 1, 2) == "t:" or string.sub(key, 1, 2) == "f:"
+			-- A tool or file that came or went always counts; any item counts when it moved enough.
+			local counts = (per_item and (was == nil or now == nil)) or math.abs(delta) >= Probe.CHANGE_MIN
+			if counts then
+				explained += delta
+				table.insert(rows, { at = after.at, text = change_text(key, was, now, cwd), tokens = delta })
+			end
+		end
+		table.sort(rows, function(a: Change, b: Change): boolean
+			if math.abs(a.tokens) ~= math.abs(b.tokens) then
+				return math.abs(a.tokens) > math.abs(b.tokens)
+			end
+			return a.text < b.text
+		end)
+		if before.omp ~= nil and after.omp ~= nil and before.omp ~= after.omp then
+			table.insert(rows, 1, {
+				at = after.at,
+				text = "omp " .. before.omp .. " → " .. after.omp,
+				tokens = (after.total - before.total) - explained,
+			})
+		end
+		for _, row in rows do
+			if #out >= Probe.CHANGES then
+				return out
+			end
+			table.insert(out, row)
+		end
+	end
+	return out
+end
+
+-- worktrees --------------------------------------------------------------------
+
+export type Leftover = { path: string, reason: string, how: string }
+
+-- `omp worktree list --json`: `{ { path, kind, orphanReason } }`. Entries
+-- with an `orphanReason` are the ones omp calls leftovers.
+function Probe.omp_leftovers(text: string, json: Json): { { path: string, reason: string } }
+	local out: { { path: string, reason: string } } = {}
+	local ok, decoded = pcall(json.decode, text)
+	if not ok or type(decoded) ~= "table" then
+		return out
+	end
+	for _, entry in decoded do
+		if type(entry) == "table" and type(entry.path) == "string" and type(entry.orphanReason) == "string" then
+			table.insert(out, { path = entry.path, reason = entry.orphanReason })
+		end
+	end
+	return out
+end
+
+-- `git worktree list --porcelain`: blocks of `worktree <path>`, `HEAD …`,
+-- `branch …`, and `prunable <why>` for an entry whose folder is gone.
+function Probe.porcelain(text: string): { { path: string, prunable: string? } }
+	local out: { { path: string, prunable: string? } } = {}
+	local current: { path: string, prunable: string? }? = nil
+	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+		local path = string.match(line, "^worktree (.+)$")
+		if path ~= nil then
+			current = { path = path, prunable = nil }
+			table.insert(out, current :: any)
+		elseif current ~= nil then
+			local why = string.match(line, "^prunable ?(.*)$")
+			if why ~= nil then
+				current.prunable = if why == "" then "its folder is gone" else why
+			end
+		end
+	end
+	return out
+end
+
+export type Identity = { common: string?, origin: string? }
+
+-- The leftovers that belong to the folder's repo. An omp task folder is a
+-- full clone (clone-first isolation: `<path>/m` has its own `.git`, observed
+-- 2026-11-09, all 25 leftovers on the user's Mac), so it belongs to the repo when
+-- its git common dir is the repo's (a linked worktree) or its `origin` URL is
+-- the repo's (a clone). `how` is "worktree", "clone" or "prunable".
+function Probe.orphans(repo: Identity, from_omp: { { path: string, reason: string } }, porcelain: { { path: string, prunable: string? } }, found: { [string]: Identity }): { Leftover }
+	local out: { Leftover } = {}
+	local seen: { [string]: boolean } = {}
+	local linked: { [string]: boolean } = {}
+	for _, entry in porcelain do
+		linked[entry.path] = true
+	end
+	for _, entry in from_omp do
+		local who = found[entry.path]
+		if who ~= nil and not seen[entry.path] then
+			local same_common = repo.common ~= nil and repo.common ~= "" and who.common == repo.common
+			local same_origin = repo.origin ~= nil and repo.origin ~= "" and who.origin == repo.origin
+			if same_common or same_origin then
+				seen[entry.path] = true
+				table.insert(out, { path = entry.path, reason = entry.reason, how = if linked[entry.path] then "worktree" else "clone" })
+			end
+		end
+	end
+	for _, entry in porcelain do
+		if entry.prunable ~= nil and not seen[entry.path] then
+			seen[entry.path] = true
+			table.insert(out, { path = entry.path, reason = "git can prune it: " .. entry.prunable, how = "prunable" })
+		end
+	end
+	table.sort(out, function(a: Leftover, b: Leftover): boolean
+		return a.path < b.path
+	end)
+	return out
+end
+
+-- The `omp` list for the page: path and reason only.
+function Probe.public_orphans(list: { Leftover }): { Orphan }
+	local out: { Orphan } = {}
+	for _, entry in list do
+		table.insert(out, { path = entry.path, reason = entry.reason })
+	end
+	return out
+end
+
+local function identity(common: string, origin: string): Identity
+	local who: Identity = {}
+	if common ~= "" then
+		who.common = common
+	end
+	if origin ~= "" then
+		who.origin = origin
+	end
+	return who
+end
+
+-- The output of tools/probe.sh worktrees: "@@ repo <common>\t<origin>",
+-- "@@ porcelain" then git's lines, "@@ omp" then omp's JSON.
+function Probe.read_worktrees(stdout: string): (Identity, string, string)
+	local repo: Identity = { common = nil, origin = nil }
+	local porcelain: { string } = {}
+	local omp: { string } = {}
+	local into: { string }? = nil
+	for line in string.gmatch(stdout, "([^\n]*)\n?") do
+		local common, origin = string.match(line, "^@@ repo ([^\t]*)\t?(.*)$")
+		if common ~= nil then
+			repo = identity(common, origin :: string)
+			into = nil
+		elseif line == "@@ porcelain" then
+			into = porcelain
+		elseif line == "@@ omp" then
+			into = omp
+		elseif into ~= nil then
+			table.insert(into, line)
+		end
+	end
+	return repo, table.concat(porcelain, "\n"), table.concat(omp, "\n")
+end
+
+-- The output of tools/probe.sh owners: "@@ <path>\t<common>\t<origin>" each.
+function Probe.read_owners(stdout: string): { [string]: Identity }
+	local out: { [string]: Identity } = {}
+	for line in string.gmatch(stdout, "[^\n]+") do
+		local path, common, origin = string.match(line, "^@@ ([^\t]+)\t([^\t]*)\t?(.*)$")
+		if path ~= nil then
+			out[path] = identity(common :: string, origin :: string)
+		end
+	end
+	return out
+end
+
+-- The output of tools/probe.sh remove: "@@ ok <text>" or "@@ refused <text>".
+function Probe.read_removal(stdout: string, stderr: string, name: string): string
+	local verdict, text = string.match(stdout, "@@ (%a+) ([^\n]*)")
+	if verdict == "ok" then
+		return "removed " .. name .. (if text ~= nil and text ~= "" then " (" .. text .. ")" else "")
+	elseif verdict == "refused" then
+		return text :: string
+	end
+	local first = string.match(stderr, "[^\n]+")
+	return "removing " .. name .. " failed" .. (if first ~= nil then ": " .. first else "")
+end
+
+-- publish ----------------------------------------------------------------------
+
+-- The `Probe` for kv `probes_v1`. `fresh` holds what this attempt found; a
+-- failed attempt keeps `before`'s numbers (and says it failed).
+function Probe.make(at: number, omp: string?, fresh: { parsed: Parsed?, error: string?, shadowed: { Shadowed }?, changes: { Change }?, orphans: { Orphan }? }, before: ProbeValue?): ProbeValue
+	local out: ProbeValue
+	if fresh.parsed ~= nil then
+		local parsed = fresh.parsed
+		out = {
+			at = at,
+			ok = true,
+			omp = omp,
+			model = parsed.model,
+			window = parsed.window,
+			total = parsed.total,
+			parts = parsed.parts,
+			largest = parsed.largest,
+			files = { loaded = parsed.loaded, shadowed = fresh.shadowed or {}, tokens = parsed.tokens },
+			changes = fresh.changes or {},
+		}
+	else
+		out = if before ~= nil then Probe.copy(before) else { at = at, ok = false }
+		out.at, out.ok, out.error = at, false, fresh.error or "omp could not be probed"
+		out.busy, out.note = nil, nil
+		if omp ~= nil then
+			out.omp = omp
+		end
+	end
+	if fresh.orphans ~= nil then
+		out.orphans = fresh.orphans
+	elseif before ~= nil and out.orphans == nil then
+		out.orphans = before.orphans
+	end
+	return out
+end
+
+return Probe

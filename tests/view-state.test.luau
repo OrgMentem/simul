@@ -199,14 +199,6 @@ do
 end
 
 do
-	local sheet = { logo = "zebra", field = "logo", sel = 11, edit = { text = "/draft.png", cursor = 10 } }
-	check("logo focus waits without losing its draft before the list loads", not V.logo(sheet, {}, 10, false) and sheet.edit.text == "/draft.png")
-	check("logo focus follows the project after names reorder", V.logo(sheet, { "ant", "zebra" }, 10, true) and sheet.sel == 12)
-	check("logo reconciliation keeps the unsaved draft", sheet.edit.text == "/draft.png")
-	check("a project removed from the loaded list cancels logo editing", V.logo(sheet, { "ant" }, 10, true) and sheet.field == nil and sheet.logo == nil and sheet.edit == nil)
-end
-
-do
 	local view = { main = { c = { { p = { key = "editor" } } } } }
 	local state = restored()
 	local frame = { reveals = { "card", "prompt" } }

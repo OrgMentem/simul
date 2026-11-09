@@ -1,0 +1,97 @@
+#!/bin/bash
+# The probe carrier for Agent Radar's project page (host.luau runs it with the
+# project's folder as the working directory; lib/probe.luau reads what it
+# prints). One mode per call:
+#
+#   state BIN                    omp's version, then one RPC `get_state` call (no
+#                                model turn): the start of a new agent here.
+#   worktrees BIN                the folder's repo identity, git's worktree
+#                                list and omp's list of leftover task folders.
+#   owners PATH...               the repo identity of each path (an omp task
+#                                folder is a clone, so its `.git` is in `<path>/m`).
+#   remove HOW BIN FOLDER PATH   removes one leftover (HOW: prunable | worktree
+#                                | clone). Never --force, never `omp worktree
+#                                clear` (that one is global). Prints
+#                                "@@ ok <text>" or "@@ refused <text>".
+#
+# Exit status is 0 unless the call itself broke.
+set -u
+umask 077
+export GIT_OPTIONAL_LOCKS=0
+export PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+
+mode=${1:-}
+shift || true
+
+one_line() { tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
+
+case $mode in
+state)
+	bin=$1
+	printf '@@ version %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"
+	printf '@@ state\n'
+	printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null
+	;;
+worktrees)
+	bin=$1
+	common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+	origin=$(git remote get-url origin 2>/dev/null) || origin=
+	printf '@@ repo %s\t%s\n' "$common" "$origin"
+	printf '@@ porcelain\n'
+	if [ -n "$common" ]; then git worktree list --porcelain 2>/dev/null; fi
+	printf '@@ omp\n'
+	"$bin" worktree list --json 2>/dev/null
+	;;
+owners)
+	for p in "$@"; do
+		d=$p
+		[ -e "$d/.git" ] || d=$p/m
+		common=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+		origin=$(git -C "$d" remote get-url origin 2>/dev/null) || origin=
+		printf '@@ %s\t%s\t%s\n' "$p" "$common" "$origin"
+	done
+	;;
+remove)
+	how=$1 bin=$2 folder=$3 target=$4
+	case $how in
+	prunable)
+		out=$(git -C "$folder" worktree prune 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
+		printf '@@ ok pruned\n'
+		;;
+	worktree)
+		out=$(git -C "$folder" worktree remove -- "$target" 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
+		printf '@@ ok git removed it\n'
+		;;
+	clone)
+		# omp's own task folders only: under ~/.omp/wt, with omp's owner file,
+		# still listed by omp as a leftover, clean, and with no commit that
+		# exists nowhere else. The checks mirror what `git worktree remove` does
+		# for a worktree: a dirty folder stays.
+		case $target in
+		/*/.omp/wt/*) ;;
+		*) refuse "not an omp task folder" ;;
+		esac
+		case $target in
+		*..*) refuse "not an omp task folder" ;;
+		esac
+		[ -d "$target" ] && [ ! -L "$target" ] || refuse "the folder is gone"
+		[ -f "$target/.omp-isolation-owner.json" ] || refuse "no omp owner file in it"
+		"$bin" worktree list --json 2>/dev/null | grep -qF -- "\"$target\"" || refuse "omp no longer lists it as a leftover"
+		m=$target/m
+		[ -d "$m/.git" ] || m=$target
+		status=$(git -C "$m" status --porcelain 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
+		[ -z "$status" ] || refuse "it has uncommitted changes"
+		ahead=$(git -C "$m" log --branches --not --remotes --oneline -n 1 2>&1) || refuse "git cannot read it: $(printf '%s' "$ahead" | one_line)"
+		[ -z "$ahead" ] || refuse "it has a commit that exists nowhere else"
+		rm -rf -- "$target" || refuse "rm failed"
+		printf '@@ ok deleted the clone\n'
+		;;
+	*) refuse "unknown removal $how" ;;
+	esac
+	;;
+*)
+	echo "usage: probe.sh state|worktrees|owners|remove ..." >&2
+	exit 2
+	;;
+esac

@@ -29,6 +29,7 @@
 --   takes an answer of your own) · sheet:<kind> · sheet:settings-field (a
 --   quick reply of the settings sheet is being edited)
 --   · search (the search editor) · not-search (any other editor)
+--   · page (a project's page is open) · page-edit (its logo path is edited)
 
 export type Key = {
 	scope: string,
@@ -76,6 +77,12 @@ local KEYS: { Key } = {
 	{ scope = "projects", keys = { "n" }, label = "new agent in this project", act = "new-here", when = "always" },
 	{ scope = "projects", keys = { "o" }, label = "explore the past sessions of this project", act = "older", when = "older" },
 
+	-- A project's page (lib/v_page.luau) takes the view's place; `n`, `?` and `,`
+	-- keep their meaning there and the header has their buttons.
+	{ scope = "page", keys = { "esc" }, label = "back to the projects", act = "page-close", when = "page" },
+	{ scope = "page", keys = { "⏎" }, label = "save the logo path", act = "page-logo-save", when = "page-edit" },
+	{ scope = "page", keys = { "esc" }, label = "stop editing", act = "page-edit-cancel", when = "page-edit" },
+
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-quick" },
@@ -112,7 +119,6 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "1" }, label = "General", act = "settings-page-1", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "2" }, label = "Replies", act = "settings-page-2", when = "sheet:settings-pages" },
-	{ scope = "settings sheet", keys = { "3" }, label = "Logos", act = "settings-page-3", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l)", when = "sheet:settings-choice" },
 	{ scope = "settings sheet", keys = { "⌫" }, label = "reset to default", act = "settings-reset", when = "sheet:settings-pages" },

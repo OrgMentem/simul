@@ -3363,6 +3363,41 @@ local real_verbs = {
 		return true, nil
 	end,
 	open = open_omp,
+	-- One of omp's own screens (/extensions, /context, /model, /settings) in a
+	-- new tab in `cwd`, shown. `cx.agents:start` holds the prompt until omp's
+	-- composer can send, and omp runs a sent built-in slash command as if
+	-- typed, so no model turn starts (sandbox, 2026-11-09, a real omp:
+	-- /extensions and /context opened in a new full-width tab).
+	omp_screen = function(cx: any, cwd: string, screen: string): (number?, string?)
+		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
+		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
+			return nil, "no such directory: " .. cwd
+		end
+		if string.match(screen, "^[a-z]+$") == nil then
+			return nil, "no such screen: " .. screen
+		end
+		local ok, pane = pcall(function()
+			return cx.agents:start({ prompt = "/" .. screen, cwd = cwd, how = "tab" })
+		end)
+		if not ok then
+			return nil, plain_error(pane)
+		end
+		return pane, nil
+	end,
+	-- A file in Tern's editor, beside the roster (`cx.docs:open`).
+	open_file = function(cx: any, path: string): (boolean, string?)
+		local found, exists = pcall(tern.fs.exists, path)
+		if not found or exists ~= true then
+			return false, "no such file: " .. path
+		end
+		local ok, err = pcall(function()
+			return cx.docs:open(path, { how = "beside" })
+		end)
+		if not ok then
+			return false, plain_error(err)
+		end
+		return true, nil
+	end,
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
 	shell = function(cx: any, cwd: string): (number?, string?)
@@ -3581,6 +3616,12 @@ local fixture_verbs = {
 		end
 		return pane, nil
 	end,
+	omp_screen = function(cx: any, cwd: string, screen: string): (number?, string?)
+		return real_verbs.omp_screen(cx, cwd, screen) -- a real folder only: the fixture's are not on disk
+	end,
+	open_file = function(cx: any, path: string): (boolean, string?)
+		return real_verbs.open_file(cx, path)
+	end,
 	shell = function(_cx: any, cwd: string): (number?, string?)
 		return fixture.verbs.shell(cwd)
 	end,
@@ -3741,10 +3782,17 @@ end
 
 -- Changes one setting for every window: a boolean one to the given value (or
 -- flipped, without one), `quick`, the quick reply slots, or `logos`, the
--- projects' logo paths (project name -> PNG path; all of them, as the roster
--- block's settings sheet edits them).
+-- projects' logo paths (project name -> PNG path; all of them, as a project's
+-- page edits them), or `colors`, `pins` or `primary`, a project page's maps
+-- (all of them, by project name).
 local function change_setting(_cx: WindowCx, name: string, value: any)
 	load_shared()
+	local kept_ok, kept = pcall(tern.kv.get, SETTINGS_KEY)
+	local marks: { [string]: any } = {
+		colors = Contracts.read_colors(if kept_ok and type(kept) == "table" then kept.colors else nil),
+		pins = Contracts.read_pins(if kept_ok and type(kept) == "table" then kept.pins else nil),
+		primary = Contracts.read_primary(if kept_ok and type(kept) == "table" then kept.primary else nil),
+	}
 	if name == "quick" or name == "steers" then
 		local n = if name == "quick" then Contracts.LIMIT.quick else Contracts.LIMIT.steer
 		local what = if name == "quick" then "quick replies" else "steer chips"
@@ -3778,6 +3826,19 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		logos = read
+	elseif name == "colors" or name == "pins" or name == "primary" then
+		-- A project's page sets these (lib/v_page.luau); they are written back
+		-- below with the other maps, read from kv here (no module local).
+		if type(value) ~= "table" then
+			error("the " .. name .. " must be a table of project names", 0)
+		end
+		local read = (Contracts :: any)["read_" .. name](value)
+		for project in value do
+			if read[project] == nil then
+				error(string.format("%s: a project name and a valid value, at most %d of them", name, Contracts.LIMIT.marks), 0)
+			end
+		end
+		marks[name] = read
 	elseif Contracts.CHOICES[name] ~= nil then
 		if Contracts.read_choice(name, value) ~= value then
 			local values: { string } = {}
@@ -3815,6 +3876,9 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		quick = quick,
 		steers = steers,
 		logos = logos,
+		colors = marks.colors,
+		pins = marks.pins,
+		primary = marks.primary,
 	})
 	refresh_segments()
 end

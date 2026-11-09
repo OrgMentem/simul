@@ -58,6 +58,7 @@ local Model = require("./model")
 local Menus = require("./menus")
 local U = require("./ui")
 local Layers = require("./layers")
+local Page = require("./v_page")
 local Search = require("./search")
 
 local Projects = {}
@@ -66,7 +67,7 @@ local UNKNOWN = "unknown project"
 
 local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
 
-type Box = { index: number, project: Model.Project, rows: { C.Agent }, col: number }
+type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number }
 
 -- Cards go into COLUMNS columns, each into the shortest so far (user,
 -- 2026-11-01: rows of cards left holes under the short ones). The heights are
@@ -237,7 +238,29 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 		table.sort(rows, function(a: C.Agent, b: C.Agent): boolean
 			return (rank[a] or math.huge) < (rank[b] or math.huge)
 		end)
-		table.insert(boxes, { index = i, project = project, rows = rows, col = 1 })
+		table.insert(boxes, { index = i, ord = 0, project = project, rows = rows, col = 1 })
+	end
+	-- A pinned project's card comes first (its page's switch, `settings.pins`);
+	-- the rest, and the pinned ones among themselves, keep their order.
+	local pins = ctx.settings.pins
+	if pins ~= nil and next(pins) ~= nil then
+		local first: { Box } = {}
+		for _, box in boxes do
+			if pins[box.project.name] == true then
+				table.insert(first, box)
+			end
+		end
+		if #first > 0 and #first < #boxes then
+			for _, box in boxes do
+				if pins[box.project.name] ~= true then
+					table.insert(first, box)
+				end
+			end
+			boxes = first
+		end
+	end
+	for i, box in boxes do
+		box.ord = i
 	end
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
 	for _, box in boxes do
@@ -399,11 +422,23 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
+	-- A tap on the mark or the name opens the project's page; the rest of the
+	-- header still folds the card.
+	local page = if project.name ~= "" then "page-open=" .. project.name else nil
 	local mark = U.tile(project.name, ctx.logos)
 	if mark ~= nil then
+		if page ~= nil then
+			mark.p.actions = { click = page }
+			mark.p.title = "open the project's page"
+		end
 		table.insert(children, mark)
 	end
-	table.insert(children, U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name"))
+	local name_node = U.text("ar-pname", if project.name == "" then UNKNOWN else project.name, "name")
+	if page ~= nil then
+		name_node.p.actions = { click = page }
+		name_node.p.title = "open the project's page"
+	end
+	table.insert(children, name_node)
 	local git = header_facts(project.cwd, project.working, ctx)
 	if git ~= nil then table.insert(children, git) end
 	if fold then
@@ -420,11 +455,17 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	if pill ~= nil then
 		table.insert(children, pill)
 	end
-	-- The plus opens the form in this directory; the unknown project has none.
-	if project.cwd ~= nil then
+	-- The page's icon (user, 2026-11-09: "you haven't put the settings icon
+	-- on the project UI"), then the plus, which opens the form in the primary
+	-- folder; the unknown project has no page and no directory.
+	if page ~= nil then
+		table.insert(children, U.ibutton("page", "sliders", "settings for " .. project.name, page, "is-plus"))
+	end
+	local primary = Page.primary(ctx, project)
+	if primary ~= nil then
 		table.insert(
 			children,
-			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. project.cwd, "is-plus")
+			U.ibutton("plus", "plus", "new agent in " .. project.name, "new-here=" .. primary, "is-plus")
 		)
 	end
 	local node = U.el("div", {
@@ -593,7 +634,7 @@ end
 -- card is its header alone (`is-folded`).
 local function box_node(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
-	local class = "ar-pbox ar-ord-" .. tostring(box.index)
+	local class = "ar-pbox ar-ord-" .. tostring(box.ord)
 	if project.name == "" then
 		class ..= " is-unknown"
 	else
@@ -763,12 +804,16 @@ function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
 end
 
 -- The project card of an index: its directory, for the plus and `n`.
-function Projects.cwd_of(list: C.List?, index: number, now: number): string?
+-- With `ctx`, the project's primary folder (its page's setting).
+function Projects.cwd_of(list: C.List?, index: number, now: number, ctx: C.ViewCtx?): string?
 	if list == nil then
 		return nil
 	end
 	local project = Model.projects(list, now)[index]
-	return if project ~= nil then project.cwd else nil
+	if project == nil then
+		return nil
+	end
+	return if ctx ~= nil then Page.primary(ctx, project) else project.cwd
 end
 
 return Projects

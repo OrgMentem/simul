@@ -67,6 +67,13 @@ export type Verbs = {
 	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
 	-- it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
+	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
+	-- "settings") in a new tab in `cwd`, shown. Fails when `cwd` is not a
+	-- folder or `screen` is not a lowercase word.
+	omp_screen: (cx: any, cwd: string, screen: string) -> (number?, string?),
+	-- The file at `path` (a full path) in Tern's editor, beside the roster.
+	-- Fails when it is not a file.
+	open_file: (cx: any, path: string) -> (boolean, string?),
 	-- Tern's git block for the repo that holds `cwd` (a full path), shown: a
 	-- git block of this window whose root holds `cwd` comes forward, else a
 	-- new one opens, beside agent pane `beside` (its session and tab shown
@@ -634,6 +641,44 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
+-- One of omp's own screens, from a project page's "in omp" buttons and a
+-- check's fix (payload.cwd, payload.screen). The window starts omp with the
+-- screen's slash command as its prompt: omp runs a built-in command a prompt
+-- sends as if typed, so no model turn starts.
+local function act_omp_screen(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local cwd = if payload ~= nil then payload.cwd else nil
+	local screen = if payload ~= nil then payload.screen else nil
+	if type(cwd) ~= "string" or type(screen) ~= "string" then
+		return make_ack(ctx, "failed", "needs a directory and a screen")
+	end
+	local pane, err = ctx.verbs.omp_screen(cx, cwd, screen)
+	if pane == nil then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not open omp's /" .. screen, err or "could not start")
+		end
+		return make_ack(ctx, "failed", err or "could not start")
+	end
+	return make_ack(ctx, "done", tostring(pane))
+end
+
+-- A file a project page's check names (payload.path), in Tern's editor.
+local function act_open_file(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local path = if payload ~= nil then payload.path else nil
+	if type(path) ~= "string" or string.sub(path, 1, 1) ~= "/" or string.find(path, "[\r\n]") ~= nil then
+		return make_ack(ctx, "failed", "needs a file")
+	end
+	local ok, err = ctx.verbs.open_file(cx, path)
+	if not ok then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not open the file", err or "could not open it")
+		end
+		return make_ack(ctx, "failed", err or "could not open it")
+	end
+	return make_ack(ctx, "done", nil)
+end
+
 -- A shell tab in a folder (the right-click entry "open a terminal here"). The
 -- block names a folder it listed: an absolute path on one line.
 local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
@@ -864,6 +909,10 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return act_start(cx, record, ctx)
 	elseif kind == "resume" then
 		return act_resume(cx, record, ctx)
+	elseif kind == "omp-screen" then
+		return act_omp_screen(cx, record, ctx)
+	elseif kind == "open-file" then
+		return act_open_file(cx, record, ctx)
 	elseif kind == "terminal" then
 		return act_terminal(cx, record, ctx)
 	elseif kind == "git" then

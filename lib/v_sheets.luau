@@ -10,15 +10,13 @@
 --
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
 -- `body.row-<n>.r.label.editor` and `body.row-<n>.r.prompt.editor` (a quick
--- reply's button text and prompt in settings), `body.row-<n>.r.logo.editor`
--- (a project's logo path in settings). The new-agent flow uses
+-- reply's button text and prompt in settings). The new-agent flow uses
 -- `main.app.new.body.prompt.editor` for both its filter and message.
 -- `Sheets.field_path` names the focus target; `parse_focus` reads its event.
 
 local C = require("./contracts")
 local Keys = require("./keys")
 local Dock = require("./v_dock")
-local Model = require("./model")
 local New = require("./new_agent")
 local Route = require("./route")
 local TextEdit = require("./textedit")
@@ -52,6 +50,7 @@ local SCOPE_NAMES: { [string]: string } = {
 	projects = "projects view",
 	cards = "an open card (both views)",
 	editor = "reply editor",
+	page = "a project's page",
 }
 
 -- Lookups ---------------------------------------------------------------------------
@@ -68,41 +67,10 @@ local function find_agent(list: C.List?, pane: number?): C.Agent?
 	return nil
 end
 
--- The projects the settings sheet offers a logo path for (user, 2026-11-01:
--- "a path per project in settings"): each named project with agents now and
--- each one with a path saved, by name, at most LIMIT.logos. Their rows come
--- after the quick replies (Sheets.LOGO_ROW + k).
-function Sheets.logo_names(ctx: C.ViewCtx): { string }
-	local seen: { [string]: boolean } = {}
-	local out: { string } = {}
-	if ctx.list ~= nil then
-		for _, project in Model.projects(ctx.list, ctx.now) do
-			if project.name ~= "" and not seen[project.name] then
-				seen[project.name] = true
-				table.insert(out, project.name)
-			end
-		end
-	end
-	for name in ctx.settings.logos or {} do
-		if not seen[name] then
-			seen[name] = true
-			table.insert(out, name)
-		end
-	end
-	table.sort(out, function(a: string, b: string): boolean
-		local la, lb = string.lower(a), string.lower(b)
-		return if la == lb then a < b else la < lb
-	end)
-	while #out > C.LIMIT.logos do
-		table.remove(out)
-	end
-	return out
-end
+-- The settings rows: the toggles, then the quick replies and the steer chips.
+Sheets.LAST_ROW = #Sheets.SETTINGS + C.LIMIT.quick + C.LIMIT.steer
 
--- The settings rows before the first logo row: the toggles and the quick replies.
-Sheets.LOGO_ROW = #Sheets.SETTINGS + C.LIMIT.quick + C.LIMIT.steer
-
-Sheets.PAGES = { "General", "Replies", "Logos" }
+Sheets.PAGES = { "General", "Replies" }
 
 function Sheets.page(sheet: C.Sheet): number
 	return Route.extra(sheet).page or 1
@@ -111,8 +79,7 @@ end
 function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
 	local sheet = ctx.ui.sheet
 	local page = if sheet ~= nil then Sheets.page(sheet) else 1
-	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.LOGO_ROW end
-	if page == 3 then return Sheets.LOGO_ROW + 1, Sheets.LOGO_ROW + #Sheets.logo_names(ctx) end
+	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.LAST_ROW end
 	return 1, #Sheets.SETTINGS
 end
 
@@ -138,7 +105,7 @@ function Sheets.rows(ctx: C.ViewCtx): number
 	if sheet == nil then
 		return 0
 	elseif sheet.kind == "settings" then
-		return Sheets.LOGO_ROW + #Sheets.logo_names(ctx)
+		return Sheets.LAST_ROW
 	elseif sheet.kind == "new" then
 		return #New.rows(ctx, Route.extra(sheet).filter.text)
 	elseif sheet.kind == "sessions" then
@@ -156,22 +123,18 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	local field = extra.field
 	if field == "quick" then
 		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
-	elseif field == "logo" then
-		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r.logo.editor"
 	end
 	return nil
 end
 
 -- A focus event's node id: which sheet field it names ("quick" with its slot
--- and its part, "label" or "prompt"; "logo" with its row; or the new-agent
--- "prompt"), or nil for any other node.
+-- and its part, "label" or "prompt"; or the new-agent "prompt"), or nil for any
+-- other node.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
 	local row, part = string.match(id, "%.body%.inner%.row%-(%d+)%.r%.(%a+)%.editor$")
 	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
 		return if n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer then "quick" else nil, n, part
-	elseif row ~= nil and part == "logo" then
-		return "logo", tonumber(row), nil
 	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
 		return "prompt", nil, nil
 	end
@@ -248,7 +211,7 @@ local function reset_button(changed: boolean, row: number): any?
 	}, { U.icon("refresh"), U.text("ar-btn-l", "Reset") }) else nil
 end
 
--- Quick-reply and logo fields stay tappable before editing. The active field
+-- Quick-reply fields stay tappable before editing. The active field
 -- alone shows its caret; its stable wrapper survives cancel and save.
 local function quick_field(part: string, label: string, buf: any, active: boolean, placeholder: string): any
 	return U.div("ar-field ar-pref-field" .. (if active then " is-active" else ""), {
@@ -331,37 +294,9 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}))
 	end
 	end
-	if page == 3 then
-	-- Project logos: a PNG path per project, shown as the mark on its card in
-	-- the projects view; without one the card shows its first letter.
-	local names = Sheets.logo_names(ctx)
-	if #names == 0 then
-		table.insert(body, U.node("empty", { key = "empty", icon = "folder", title = "no projects yet", text = "Projects with agents or saved logos appear here." }))
-	end
-	local logos = ctx.settings.logos or {}
-	for k, name in names do
-		local i = Sheets.LOGO_ROW + k
-		local editing = extra.field == "logo" and extra.logo == name and extra.edit ~= nil
-		local path = logos[name]
-		local edit = if editing then extra.edit else { text = path or "", cursor = 0 }
-		local right: { any } = { quick_field("logo", "png", edit, editing, "the path of a png file") }
-		local reset = reset_button(not editing and path ~= nil and path ~= "", i)
-		if reset ~= nil then table.insert(right, reset) end
-		table.insert(body, U.el("div", {
-			key = "row-" .. i,
-			class = "ar-set ar-set-text" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
-		}, {
-			U.div("ar-set-b", {
-				U.text("ar-set-l", name),
-				U.text("ar-set-h", if editing then "empty the field to show its first letter again" else "a png shown on its card in the projects view"),
-			}, "b"),
-			U.div("ar-set-r is-wide is-fields", right, "r"),
-		}))
-	end
-	end
-	-- While a quick reply or a logo path is edited the footer stops or saves
-	-- the edit, so a touch screen needs no ⏎; otherwise it closes the sheet.
-	local editing_field = extra.field == "quick" or extra.field == "logo"
+	-- While a quick reply is edited the footer stops or saves the edit, so a
+	-- touch screen needs no ⏎; otherwise it closes the sheet.
+	local editing_field = extra.field == "quick"
 	local buttons: { any } = if editing_field
 		then {
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
@@ -371,7 +306,6 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		else { U.button("close", "close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
-		elseif extra.field == "logo" then "⏎ saves · ⇥ next page · esc stops editing"
 		else "↑↓ choose · ⏎ changes · esc closes"
 	table.insert(buttons, 1, U.text("ar-sheet-note", note, "note"))
 	local tabs = {}

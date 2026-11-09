@@ -1,8 +1,7 @@
-/* The new-agent form (lib/v_new.luau, 0.63.0). Closed, it is the launcher at
-   the roster's foot; open, it claims the block and rises from there: one
-   centred column, its content anchored to the field at the foot (the filter
-   in step 1, the composer in step 2), so the eye and the iPhone's keyboard
-   stay in one place. Every colour is a Tern token through base.css. */
+/* The new-agent form (lib/v_new.luau). Closed, the launcher at the roster's
+   foot; open, one centred column that claims the block, no top row, its
+   content over the foot row where the thumb works (back and the search; the
+   composer, whose bar leads with back). Colours are Tern tokens (base.css). */
 
 /* The roster stays hidden through both steps and the retained exit frame. */
 .ar-app.is-new-step1 > .ar-top,
@@ -14,10 +13,10 @@
 	display: none;
 }
 
-/* A card, the back chip, an option or a detail row is itself a field for the
-   phone keyboard. */
+/* A card, a pill, an option or a detail row is itself a field for the phone
+   keyboard. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
 	position: relative;
@@ -73,10 +72,9 @@
 	animation: ar-naf-down 180ms cubic-bezier(0.4, 0, 1, 1) both;
 	pointer-events: none;
 }
-/* The head at the top, the field at the foot, the content between them from
-   its top: a filter, a step or a longer message moves nothing (0.64.3). On a
-   tall window the column stops at 680px and is centred, so the gap above the
-   field stays short; the phone takes the whole height. */
+/* The content above the foot row, which stays put as the content changes
+   (0.64.3). A tall window's column stops at 680px and is centred; the phone
+   takes the whole height. */
 .ar-app .ar-naf-panel.is-open > .ar-naf-body {
 	flex: 1 1 0;
 	width: 100%;
@@ -86,21 +84,28 @@
 	gap: 14px;
 	padding: 14px 20px 16px;
 }
+/* Step 1 is wider: the cards sit three across. */
+.ar-app .ar-naf-panel.is-step1 > .ar-naf-body { max-width: 1100px; }
 
-/* Closed: the launcher pill. */
+/* Closed: the launcher, a button so the keyboard stays down. */
 .ar-app .ar-naf-panel.is-closed .ar-naf-body {
 	padding: 2px 12px 4px;
 }
-.ar-app .ar-naf-field.is-launcher .sf-input {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-launch {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
 	min-height: 36px;
 	box-sizing: border-box;
 	padding: 8px 16px;
 	border: 1px solid transparent;
 	border-radius: 18px;
 	background: color-mix(in srgb, var(--ar-fg) 6%, transparent);
+	color: var(--ar-fg3);
 	font: 13px/1.5 var(--sans);
+	text-align: left;
 }
-.ar-app .ar-naf-field.is-launcher .sf-input:hover {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-launch:hover {
 	background: color-mix(in srgb, var(--ar-fg) 9%, transparent);
 }
 .ar-app .ar-naf-field:not(.is-active) .sf-caret {
@@ -118,55 +123,7 @@
 	box-shadow: none;
 }
 
-/* The head: the title and the steps, or the project chip; close at the end. */
-.ar-app .ar-naf-head {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 12px;
-	min-width: 0;
-	min-height: 36px;
-}
-.ar-app .ar-naf-title {
-	flex: none;
-	color: var(--ar-fg);
-	font: 600 15px/1.2 var(--sans);
-}
-.ar-app .ar-naf-steps {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-}
-.ar-app .ar-naf-step {
-	color: var(--ar-fg3);
-	font: 12px/1 var(--sans);
-}
-.ar-app .ar-naf-step.is-on {
-	color: var(--ar-primary-fg);
-	font-weight: 600;
-}
-.ar-app .ar-naf-step-rule {
-	width: 14px;
-	height: 1px;
-	background: var(--ar-line2);
-}
-.ar-app .ar-naf-fill { flex: 1 1 auto; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-x {
-	display: flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
-	width: 34px;
-	height: 34px;
-	padding: 0;
-	border-radius: 17px;
-	color: var(--ar-fg2);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-x:hover {
-	background: var(--ar-hover);
-	color: var(--ar-fg);
-}
+.ar-naf-fill { flex: 1 1 auto; }
 
 /* The project tile (the projects view's mark, a size up). */
 .ar-app .ar-naf-mark,
@@ -191,17 +148,17 @@
 	border-radius: 6px;
 	font-size: 11px;
 }
-.ar-app .ar-naf-panel .is-c1 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c1) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c2 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c2) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c3 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c3) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c4 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c4) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c5 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c5) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
-.ar-app .ar-naf-panel .is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+.ar-naf-panel .is-c1 { --nc: var(--ar-c1); }
+.ar-naf-panel .is-c2 { --nc: var(--ar-c2); }
+.ar-naf-panel .is-c3 { --nc: var(--ar-c3); }
+.ar-naf-panel .is-c4 { --nc: var(--ar-c4); }
+.ar-naf-panel .is-c5 { --nc: var(--ar-c5); }
+.ar-naf-panel .is-c6 { --nc: var(--ar-c6); }
+.ar-naf-panel .is-c7 { --nc: var(--ar-c7); }
+.ar-naf-panel .is-c8 { --nc: var(--ar-c8); }
+.ar-naf-panel .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--nc) 32%, transparent); }
 
-/* The content fills the room between the head and the field, from its top,
-   and scrolls once it is taller. */
+/* The content fills the room above the foot row and scrolls once taller. */
 .ar-app .ar-naf-scroll,
 .ar-app .ar-naf-work {
 	display: flex;
@@ -216,16 +173,15 @@
 	scrollbar-color: var(--ar-scroll) transparent;
 	overscroll-behavior: contain;
 }
-.ar-app .ar-naf-quiet {
+.ar-naf-quiet {
 	flex: none;
 	padding: 0 2px 8px;
 	color: var(--ar-fg3);
 	font: 13px/1.6 var(--sans);
 }
-/* Step 2's details sit over one field as tall as the details or the
-   scroller (v_new.luau `work`): headings, gaps and the empty room let a touch
-   through to it, the rows keep their own, so a drag that scrolls the details
-   from anywhere keeps the phone's keyboard up. */
+/* Step 2's details sit over one field (v_new.luau `work`): a touch on a
+   heading or a gap lands on it, the rows keep their own, so a drag that
+   scrolls the details keeps the phone's keyboard up. */
 .ar-app .ar-naf-work-in {
 	position: relative;
 	display: flex;
@@ -239,37 +195,41 @@
 	position: relative;
 	z-index: 1;
 }
-.ar-app .ar-naf-sections,
-.ar-app .ar-naf-section,
-.ar-app .ar-naf-section-head,
-.ar-app .ar-naf-lines,
-.ar-app .ar-naf-quiet {
+.ar-naf-sections,
+.ar-naf-section,
+.ar-naf-section-head,
+.ar-naf-lines,
+.ar-naf-quiet {
 	pointer-events: none;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line {
 	pointer-events: auto;
 }
 
-/* Step 1: the cards ----------------------------------------------------------- */
+/* Step 1: the projects ------------------------------------------------------- */
 
+/* Newest first from the top left, three across (two at 900px or less), at
+   the foot of the scroller above the pills and the search. */
 .ar-app .ar-naf-grid {
 	display: flex;
 	flex: none;
+	flex-direction: row;
 	flex-wrap: wrap;
-	gap: 8px;
+	gap: 6px;
 	min-width: 0;
+	margin-top: auto;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
 	display: flex;
-	flex: 0 0 calc(33.333% - 6px);
-	align-items: flex-start;
-	gap: 11px;
+	flex: 0 0 calc(33.333% - 4px);
+	align-items: center;
+	gap: 12px;
 	min-width: 0;
-	min-height: 60px;
+	min-height: 56px;
 	box-sizing: border-box;
-	padding: 11px 12px 11px 11px;
+	padding: 8px 14px 8px 10px;
 	border: 1px solid var(--ar-line);
-	border-radius: 12px;
+	border-radius: 14px;
 	background: var(--ar-surface);
 	text-align: left;
 	color: var(--ar-fg);
@@ -282,161 +242,276 @@
 	border-color: var(--ar-cursor);
 	background: color-mix(in srgb, var(--ar-accent) 12%, var(--ar-surface));
 }
-.ar-app .ar-naf-card-text {
+.ar-naf-card-text {
 	display: flex;
 	flex: 1 1 auto;
 	flex-direction: column;
-	gap: 5px;
+	gap: 3px;
 	min-width: 0;
 }
-.ar-app .ar-naf-card-top,
-.ar-app .ar-naf-card-facts {
+.ar-naf-card-top {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	min-width: 0;
-	overflow: hidden;
 }
-.ar-app .ar-naf-fact.is-needs { flex: 0 1 auto; }
-.ar-app .ar-naf-card-name {
-	flex: 1 1 auto;
+.ar-naf-card-name {
+	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font: 600 13.5px/1.25 var(--sans);
+	font: 600 14px/1.25 var(--sans);
 }
 .ar-app .ar-naf-card.is-custom .ar-naf-card-name {
 	font: 500 12.5px/1.25 var(--mono);
 }
-.ar-app .ar-naf-age {
+.ar-naf-card-needs {
+	flex: none;
+	color: var(--ar-warn-t);
+	font: 12px/1.2 var(--sans);
+}
+.ar-naf-age {
 	flex: none;
 	color: var(--ar-fg3);
 	font: 11.5px/1.2 var(--sans);
 	font-variant-numeric: tabular-nums;
 }
-.ar-app .ar-naf-card-last {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	padding-top: 1px;
-	color: var(--ar-fg2);
-	font: 12px/1.3 var(--sans);
-}
-.ar-app .ar-naf-fact {
-	flex: none;
+.ar-naf-card-last {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--ar-fg2);
-	font: 11.5px/1.2 var(--sans);
+	font: 12.5px/1.3 var(--sans);
 }
-.ar-app .ar-naf-fact.is-needs {
-	color: var(--ar-warn-t);
-}
-.ar-app .ar-naf-lamps {
+.ar-naf-lamps {
 	display: flex;
 	flex: none;
 	align-items: center;
 	gap: 3px;
 }
-.ar-app .ar-naf-dot {
+.ar-naf-dot {
 	flex: none;
 	width: 6px;
 	height: 6px;
 	border-radius: 3px;
 	background: var(--ar-fg3);
 }
-.ar-app .ar-naf-dot.is-needs { background: var(--ar-warn); }
-.ar-app .ar-naf-dot.is-working { background: var(--ar-accent); }
-.ar-app .ar-naf-more {
+.ar-naf-dot.is-needs { background: var(--ar-warn); }
+.ar-naf-dot.is-working { background: var(--ar-accent); }
+.ar-naf-more {
 	color: var(--ar-fg3);
 	font: 10.5px var(--sans);
 }
 
-/* The filter: the field the cards rise from. */
+/* A message typed into the search: the line says so; ⏎ shakes it. */
+.ar-naf-carry {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 0 8px;
+	color: var(--ar-fg2);
+	font: 12.5px/1.35 var(--sans);
+}
+.ar-app .ar-naf-carry > .sf-icon {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	color: var(--ar-accent);
+}
+.ar-naf-carry.is-nudge,
+.ar-naf-making-path.is-nudge {
+	color: var(--ar-fg);
+	animation: ar-naf-shake 160ms ease-in-out 3;
+}
+@keyframes ar-naf-shake {
+	0%, 100% { transform: none; }
+	25% { transform: translateX(-4px); }
+	75% { transform: translateX(4px); }
+}
+
+/* New project and temp above the search; dashed: not projects. */
+.ar-naf-also {
+	display: flex;
+	flex: none;
+	gap: 8px;
+	padding-left: 54px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	height: 38px;
+	box-sizing: border-box;
+	padding: 0 14px 0 12px;
+	border: 1px dashed var(--ar-line2);
+	border-radius: 19px;
+	background: transparent;
+	color: var(--ar-fg2);
+	font: 500 13px/1 var(--sans);
+	white-space: nowrap;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill:hover {
+	background: var(--ar-hover);
+	color: var(--ar-fg);
+}
+.ar-app .ar-naf-pill > .sf-icon { flex: none; width: 15px; height: 15px; }
+
+/* Naming a new project. */
+.ar-naf-making {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: auto;
+	padding: 0 8px 4px 62px;
+}
+.ar-naf-making-h {
+	color: var(--ar-fg3);
+	font: 600 11.5px/1.2 var(--sans);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+.ar-naf-making-path {
+	color: var(--ar-fg);
+	font: 500 16px/1.3 var(--mono);
+	overflow-wrap: anywhere;
+}
+.ar-naf-making-path.is-empty { color: var(--ar-fg3); }
+.ar-naf-making-t {
+	color: var(--ar-fg2);
+	font: 13px/1.45 var(--sans);
+}
+
+/* The foot row of step 1: back, then the search (the name while naming). */
 .ar-app .ar-naf-field.is-filter {
+	position: relative;
 	display: flex;
 	flex: none;
 	align-items: center;
 	gap: 10px;
-	min-height: 50px;
-	box-sizing: border-box;
-	padding: 0 12px 0 16px;
-	border: 1px solid var(--ar-line2);
-	border-radius: 16px;
-	background: var(--ar-surface);
+	min-height: 44px;
 	color: var(--ar-fg3);
 }
-.ar-app .ar-naf-field.is-filter.is-active {
-	border-color: color-mix(in srgb, var(--ar-cursor) 70%, var(--ar-line2));
-}
-.ar-app .ar-naf-field.is-filter > .sf-icon {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next {
+	display: flex;
 	flex: none;
-	width: 16px;
-	height: 16px;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	padding: 0;
+	color: var(--ar-fg);
 }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back {
+	width: 44px;
+	height: 44px;
+	border: 1px solid var(--ar-line2);
+	border-radius: 22px;
+	background: var(--ar-surface);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back:hover,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead:hover {
+	background: color-mix(in srgb, var(--ar-fg) 7%, var(--ar-surface));
+}
+.ar-app .ar-naf-back > .sf-icon { width: 17px; height: 17px; }
 .ar-app .ar-naf-field.is-filter .sf-input {
 	flex: 1 1 auto;
 	min-width: 0;
-	padding: 13px 0;
-	border: none;
-	background: none;
+	height: 44px;
+	box-sizing: border-box;
+	padding: 11px 40px;
+	border: 1px solid var(--ar-line2);
+	border-radius: 22px;
+	background: var(--ar-surface);
 	color: var(--ar-fg);
-	font: 15px/1.45 var(--sans);
+	font: 14.5px/1.4 var(--sans);
 }
-.ar-app .ar-naf-enter {
-	flex: none;
+.ar-app .ar-naf-field.is-filter.is-active .sf-input {
+	border-color: color-mix(in srgb, var(--ar-cursor) 70%, var(--ar-line2));
+}
+.ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
+.ar-naf-glass {
+	position: absolute;
+	left: 68px;
+	top: 14px;
+	z-index: 2;
+	display: flex;
+	color: var(--ar-fg3);
+	pointer-events: none;
+}
+.ar-app .ar-naf-glass > .sf-icon { width: 16px; height: 16px; }
+.ar-naf-enter {
+	position: absolute;
+	top: 12px;
+	right: 12px;
 	padding: 3px 7px;
 	border: 1px solid var(--ar-line2);
 	border-radius: 6px;
 	color: var(--ar-fg3);
 	font: 11px/1.2 var(--sans);
 }
+/* The next arrow carries a field: its tap keeps the phone's keyboard up. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next {
+	position: absolute;
+	top: 5px;
+	right: 5px;
+	z-index: 2;
+	width: 34px;
+	height: 34px;
+	border-radius: 17px;
+	background: color-mix(in srgb, var(--ar-fg) 12%, transparent);
+	color: var(--ar-fg3);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-next.is-on {
+	background: var(--ar-accent);
+	color: var(--ar-surface);
+}
+.ar-app .ar-naf-next > .sf-icon { width: 16px; height: 16px; }
 
 /* Step 2: the project's work ---------------------------------------------------- */
 
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back {
+/* The project heads its details, to read: nothing up here is a control. */
+.ar-naf-proj {
+	position: relative;
+	z-index: 1;
 	display: flex;
-	flex: 0 1 auto;
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
-	height: 36px;
-	box-sizing: border-box;
-	padding: 0 14px 0 10px;
-	border: 1px solid var(--ar-line);
-	border-radius: 18px;
-	background: var(--ar-surface);
-	color: var(--ar-fg);
+	padding: 2px 8px 14px;
+	pointer-events: none;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-back:hover {
-	border-color: var(--ar-line2);
-	background: color-mix(in srgb, var(--ar-fg) 5%, var(--ar-surface));
-}
-.ar-app .ar-naf-back > .sf-icon {
+.ar-naf-proj-name {
 	flex: none;
-	width: 14px;
-	height: 14px;
-	color: var(--ar-fg2);
+	color: var(--ar-fg);
+	font: 600 15px/1.2 var(--sans);
 }
-.ar-app .ar-naf-chip-name {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font: 600 13.5px var(--sans);
+.ar-naf-proj .ar-naf-dir { flex: 0 1 auto; }
+.ar-naf-made {
+	flex: none;
+	padding: 2px 7px;
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--ar-accent) 16%, transparent);
+	color: var(--ar-fg);
+	font: 500 11.5px/1.2 var(--sans);
 }
-.ar-app .ar-naf-head-facts {
-	display: flex;
-	flex: 0 1 auto;
-	align-items: baseline;
-	gap: 10px;
-	min-width: 0;
+.ar-app .ar-naf-made-mark > .sf-icon { width: 15px; height: 15px; }
+/* Back and the tile lead the composer's bar, where step 1's back is. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-lead {
+	gap: 6px;
+	height: 34px;
+	padding: 0 8px 0 10px;
+	border: 1px solid var(--ar-line2);
+	border-radius: 17px;
+	background: transparent;
 }
-.ar-app .ar-naf-dir {
+.ar-app .ar-naf-lead > .sf-icon { flex: none; width: 15px; height: 15px; }
+.ar-naf-dir {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -444,12 +519,12 @@
 	color: var(--ar-fg3);
 	font: 11.5px/1.4 var(--mono);
 }
-.ar-app .ar-naf-head-needs {
+.ar-naf-head-needs {
 	flex: none;
 	color: var(--ar-warn-t);
 	font: 12px var(--sans);
 }
-.ar-app .ar-naf-sections {
+.ar-naf-sections {
 	display: flex;
 	flex: none;
 	flex-wrap: wrap;
@@ -457,29 +532,29 @@
 	min-width: 0;
 	padding-bottom: 4px;
 }
-.ar-app .ar-naf-section {
+.ar-naf-section {
 	display: flex;
 	flex: 1 1 340px;
 	flex-direction: column;
 	gap: 6px;
 	min-width: 0;
 }
-.ar-app .ar-naf-section-head {
+.ar-naf-section-head {
 	display: flex;
 	align-items: baseline;
 	gap: 6px;
 	padding: 0 8px;
 }
-.ar-app .ar-naf-section-name {
+.ar-naf-section-name {
 	color: var(--ar-fg2);
 	font: 600 12px/1.4 var(--sans);
 }
-.ar-app .ar-naf-section-count {
+.ar-naf-section-count {
 	color: var(--ar-fg3);
 	font: 12px/1.4 var(--sans);
 	font-variant-numeric: tabular-nums;
 }
-.ar-app .ar-naf-lines {
+.ar-naf-lines {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
@@ -507,7 +582,7 @@
 	height: 14px;
 	color: var(--ar-fg3);
 }
-.ar-app .ar-naf-line-title {
+.ar-naf-line-title {
 	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -515,8 +590,8 @@
 	white-space: nowrap;
 	font: 13px/1.35 var(--sans);
 }
-.ar-app .ar-naf-line.is-past .ar-naf-line-title { color: var(--ar-fg2); }
-.ar-app .ar-naf-line-state {
+.ar-naf-line.is-past .ar-naf-line-title { color: var(--ar-fg2); }
+.ar-naf-line-state {
 	flex: 0 1 auto;
 	max-width: 45%;
 	overflow: hidden;
@@ -525,8 +600,8 @@
 	color: var(--ar-fg3);
 	font: 11.5px/1.35 var(--sans);
 }
-.ar-app .ar-naf-line.is-needs .ar-naf-line-state { color: var(--ar-warn-t); }
-.ar-app .ar-naf-line.is-working .ar-naf-line-state { color: var(--ar-info-t); }
+.ar-naf-line.is-needs .ar-naf-line-state { color: var(--ar-warn-t); }
+.ar-naf-line.is-working .ar-naf-line-state { color: var(--ar-info-t); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--ar-primary-fg); }
 
 /* The composer: the message, then its own bar of start options and send. */
@@ -560,18 +635,13 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 }
-/* The message grows with its text up to the field's own cap (55 % of the
-   form, 50 % in a short window), which is a share of the form and not a count
-   of lines, so Tern's line cap cannot size it. `maxLines` (v_new.luau) only
-   makes Tern scroll `.sf-ed-scroll` and keep the caret in view; the line cap
-   it adds is taken off, and the box is bounded by flex instead: the editor
-   shrinks to the field's room (never under its 76px floor above), and its
-   scroller, stretched to the editor, scrolls (user,
-   2026-11-09: "all input boxes should autoscroll on new lines (the composer
-   doesnt)"; Tern 0.9.12 sandbox, 1280 x 860: 15 lines kept the caret at the
-   scroller's bottom edge, 0.76.0 had it 40px below the editor). Tern scrolls
-   the caret's 16.5px box, not the 22.5px line, so a transparent border
-   makes up the line and the line under the caret is never cut. */
+/* The message grows up to the field's cap (55 % of the form, 50 % in a short
+   window), a share and not a count of lines. `maxLines` (v_new.luau) only
+   makes Tern scroll `.sf-ed-scroll` and keep the caret in view (user,
+   2026-11-09: "all input boxes should autoscroll on new lines"); the line
+   cap it adds is taken off and flex bounds the box: the editor shrinks to
+   the field's room, its scroller scrolls. Tern scrolls the caret's 16.5px
+   box, not the 22.5px line, so a transparent border makes up the line. */
 [data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped {
 	align-items: stretch;
 	overflow: hidden;
@@ -637,7 +707,7 @@
 	width: 14px;
 	height: 14px;
 }
-.ar-app .ar-naf-opt-l {
+.ar-naf-opt-l {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -645,7 +715,7 @@
 	white-space: nowrap;
 	font: 500 12px/1 var(--sans);
 }
-.ar-app .ar-naf-opt-d {
+.ar-naf-opt-d {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -680,9 +750,8 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off .sf-icon {
 	color: var(--ar-fg3);
 }
-/* The form's arrow breathes while the agent starts (lib/v_new.luau), the
-   agent's card drops in where it lands (cards.css `is-started`); the cause
-   of a failed start stays a line, led by the x-circle that shakes once. */
+/* The arrow breathes while the agent starts; a failed start stays a line,
+   led by the x-circle that shakes once. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
@@ -717,35 +786,38 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.ar-app .ar-naf-panel.is-open,
-	.ar-app .ar-naf-panel.is-open.is-leaving {
+	.ar-app .ar-naf-panel.is-open.is-leaving,
+	.ar-naf-carry.is-nudge,
+	.ar-naf-making-path.is-nudge {
 		animation: none;
 	}
 }
 
-/* Narrow: two cards across. */
+/* Narrow (a Mac window, a phone on its side): a closer column. */
+@media (max-width: 900px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card { flex-basis: calc(50% - 3px); }
+}
 @media (max-width: 640px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
-		flex-basis: calc(50% - 4px);
-	}
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		padding: 12px 14px 14px;
 	}
 }
-/* Phone: two cards across, a smaller card, the bar's labels kept short. */
+/* Phone: one list turned round, the newest right above the pills and the
+   search; the bar's worktree and git init pills show icons only. */
 @media (max-width: 520px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		max-height: none;
 		gap: 10px;
 		padding: 8px 8px 8px;
 	}
-	.ar-app .ar-naf-head { min-height: 40px; padding-left: 4px; }
-	.ar-app .ar-naf-steps { display: none; }
-	.ar-app .ar-naf-grid { gap: 6px; }
+	.ar-app .ar-naf-grid {
+		flex-direction: column-reverse;
+		flex-wrap: nowrap;
+		gap: 4px;
+	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-card {
-		flex-basis: calc(50% - 3px);
-		gap: 9px;
-		min-height: 56px;
-		padding: 8px 9px;
+		flex: none;
+		width: 100%;
 	}
 	.ar-app .ar-naf-mark .ar-ptile {
 		width: 26px;
@@ -755,19 +827,21 @@
 	}
 	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
 	.ar-app .ar-naf-enter { display: none; }
-	.ar-app .ar-naf-fact.is-count,
-	.ar-app .ar-naf-fact.is-sep,
+	.ar-app .ar-naf-field.is-filter .sf-input { padding-right: 14px; }
+	.ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
 	.ar-app .ar-naf-opt-d { display: none; }
-	.ar-app .ar-naf-head-facts .ar-naf-dir { display: none; }
 	.ar-app .ar-naf-section { flex-basis: 100%; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line { min-height: 40px; }
 	.ar-app .ar-naf-field.is-message > .sf-editor { padding: 13px 14px 4px; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt { height: 34px; border-radius: 17px; }
-	/* The bar's three pills and the arrow fit 390 px: the model and thinking
-	   pills drop their icons and keep fixed widths. */
+	.ar-app .ar-naf-opt.is-worktree > .ar-naf-opt-l,
+	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-worktree,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-git { padding: 0 8px; }
+	/* Back, the pills and the arrow fit 390 px: model and thinking drop their icons. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 66px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 120px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 100px; }
 	.ar-app .ar-naf-opt.is-model > .sf-icon,
 	.ar-app .ar-naf-opt.is-thinking > .sf-icon { display: none; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
@@ -776,30 +850,27 @@
 		border-radius: 19px;
 	}
 }
-/* Short windows and the keyboard: a compact head; the details and the
-   composer share the room. */
+/* Short windows and the keyboard: the details and the composer share the room. */
 @media (max-height: 500px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		gap: 8px;
 		padding: 6px 12px 8px;
 	}
-	.ar-app .ar-naf-steps { display: none; }
-	.ar-app .ar-naf-head { min-height: 34px; }
-	/* The project's details stay, a scroller of their own between the head and
-	   the composer, so they scroll with the keyboard up (0.64.5; user,
-	   2026-11-07: "scroll the content while keeping the keyboard open. works
-	   on stage 1, not 2"). The composer keeps at most half the room. */
+	/* The details scroll with the keyboard up (0.64.5); the composer keeps at
+	   most half the room. */
 	.ar-app .ar-naf-field.is-message { max-height: 50%; }
 	.ar-app .ar-naf-field.is-message > .sf-editor { min-height: 40px; padding: 10px 14px 4px; }
 	.ar-app .ar-naf-images { max-height: 40px; }
 }
-/* The phone with its keyboard up keeps the head and the padding where they
-   were, so the head does not move as the keyboard opens. */
+/* The phone with its keyboard up keeps its padding: nothing moves. */
 @media (max-width: 520px) and (max-height: 500px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		gap: 10px;
 		padding: 8px;
 	}
-	.ar-app .ar-naf-head { min-height: 40px; }
 	.ar-app .ar-naf-card { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-app .ar-naf-carry.is-nudge,
+	.ar-app .ar-naf-making-path.is-nudge { animation: none; }
 }

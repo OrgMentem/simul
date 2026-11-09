@@ -26,8 +26,11 @@ Route.Crew = Crew
 -- below); `n` is a direction or a number, `key` the key an editor field gets.
 export type Command = { act: string, value: string?, n: number?, key: any? }
 
--- The new-agent sheet's directory and message buffer.
-export type Form = { cwd: string, prompt: any }
+-- The new-agent sheet's directory and message buffer. `fresh`: the folder is
+-- made by the start, not picked: a new project (`name` as typed, `git`: run
+-- `git init` in it) or a temp agent's throwaway folder.
+export type Fresh = { kind: string, cwd: string, name: string, git: boolean }
+export type Form = { cwd: string, prompt: any, fresh: Fresh? }
 
 -- What a sheet holds beyond the frozen Contracts.Sheet. All optional; the
 -- block and lib/v_sheets.luau read and write them through `Route.extra`.
@@ -35,6 +38,14 @@ export type Form = { cwd: string, prompt: any }
 --   edit      the quick reply being edited: buffers `label` and `prompt`
 --   part      which of them has the focus: "label" or "prompt"
 --   form      the new-agent sheet's fields
+--   root      where a plain name of a new project goes (lib/new_folder.luau)
+--   naming    step 1's search is the name of a new project
+--   searching step 1's search has the typing (the phone's keyboard is up
+--             for it, or a key reached it): its pill looks active
+--   moved     the search text an arrow chose a project for (a message typed
+--             into the search goes with the pick only then)
+--   nudge     how many times ⏎ was refused for a message no project was
+--             chosen for (the line over the search shakes; `nudge_at`: when)
 --   identity  what the block saw of the agent a confirmation names
 --   title     that agent's title (a fallback when it has left the list)
 --   targets   the restart review's frozen targets
@@ -51,6 +62,12 @@ export type Extra = {
 	edit: any?,
 	part: string?,
 	form: Form?,
+	root: string?,
+	naming: boolean?,
+	searching: boolean?,
+	moved: string?,
+	nudge: number?,
+	nudge_at: number?,
 	step: number?,
 	filter: any?,
 	options: { worktree: boolean, model: string, thinking: string }?,
@@ -86,6 +103,9 @@ export type State = {
 	search: boolean?,
 	new_step: number?,
 	new_filter: boolean?, -- the project filter contains text
+	new_naming: boolean?, -- step 1's search is the name of a new project
+	new_made: boolean?, -- step 2 starts in a new project's folder (its `git init` pill)
+	new_fresh: boolean?, -- step 2 starts in a folder the start makes (a new project's or a temp's): no worktree
 	new_prompt: boolean?, -- the message contains text
 	omp_keys: OmpKeys.Bindings?, -- the open form's omp chords for model and thinking
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
@@ -318,6 +338,9 @@ function Route.state(ctx: C.ViewCtx): State
 		search = ui.search_open == true,
 		new_step = if extra ~= nil then extra.step or 1 else nil,
 		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
+		new_naming = extra ~= nil and extra.naming == true,
+		new_made = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project",
+		new_fresh = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil,
 		new_prompt = extra ~= nil and extra.form ~= nil and extra.form.prompt.text ~= "",
 		omp_keys = if extra ~= nil then OmpKeys.read(extra.omp_keys) else nil,
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
@@ -407,8 +430,18 @@ function Route.holds(state: State, when: string?): boolean
 		return CONFIRM[state.sheet] == true
 	elseif kind == "new1" then
 		return state.sheet == "new" and (state.new_step or 1) == 1
+	elseif kind == "new-list" then
+		return state.sheet == "new" and (state.new_step or 1) == 1 and state.new_naming ~= true
+	elseif kind == "new-naming" then
+		return state.sheet == "new" and (state.new_step or 1) == 1 and state.new_naming == true
+	elseif kind == "new-close" then
+		return state.sheet == "new" and state.new_naming ~= true
 	elseif kind == "new2" then
 		return state.sheet == "new" and state.new_step == 2
+	elseif kind == "new-worktree" then
+		return state.sheet == "new" and state.new_step == 2 and state.new_fresh ~= true
+	elseif kind == "new-made" then
+		return state.sheet == "new" and state.new_step == 2 and state.new_made == true
 	elseif kind == "new2-empty" then
 		return state.sheet == "new" and state.new_step == 2 and not state.new_prompt
 	elseif kind == "settings-field" then
@@ -569,10 +602,25 @@ function Route.sheet_key(state: State, key: any): Command?
 	if kind == "new" then
 		if name == "tab" and not (state.new_step == 2 and state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.thinking, key)) then return none() end
 		if is_escape(key) then
+			if (state.new_step or 1) == 1 and state.new_naming then
+				return { act = "new-name-off" }
+			end
 			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
 		end
+		-- ⌃⌥: the two other ways to start, chords no editor takes.
+		local chord = key.alt == true and key.ctrl == true and not key.meta
+		if (state.new_step or 1) == 1 and not state.new_naming and chord and name == "n" then
+			return { act = "new-project" }
+		elseif (state.new_step or 1) == 1 and not state.new_naming and chord and name == "t" then
+			return { act = "new-temp" }
+		end
 		if (state.new_step or 1) == 1 then
-			if is_plain and (name == "up" or name == "down" or name == "left" or name == "right") then
+			if state.new_naming then
+				-- The name is a one-line field: the arrows move its caret.
+				if name == "enter" and not key.shift and not key.alt and not key.ctrl then
+					return { act = "new-next" }
+				end
+			elseif is_plain and (name == "up" or name == "down" or name == "left" or name == "right") then
 				return { act = "new-move", n = if name == "up" or name == "left" then -1 else 1 }
 			elseif name == "enter" and not key.shift and not key.alt and not key.ctrl then
 				return { act = "new-next" }
@@ -587,6 +635,9 @@ function Route.sheet_key(state: State, key: any): Command?
 		elseif key.alt == true and key.ctrl == true and not key.meta and name == "w" then
 			-- omp has no worktree chord; Control keeps macOS from typing the Option character.
 			return { act = "new-option", value = "worktree", n = 1 }
+		elseif chord and name == "g" then
+			-- A new project's `git init` pill.
+			return { act = "new-option", value = "git", n = 1 }
 		elseif is_plain and name == "backspace" then
 			return { act = "new-backspace", key = key }
 		elseif ReturnKey.submit(key, state.return_sends ~= false) then
@@ -959,7 +1010,17 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if cwd == "" or prompt == "" then
 			return nil
 		end
-		return { act = "start", payload = { cwd = cwd, prompt = Images.expand(prompt, form.prompt.images), options = New.options(sheet) } }
+		local fresh = form.fresh
+		return {
+			act = "start",
+			payload = {
+				cwd = cwd,
+				prompt = Images.expand(prompt, form.prompt.images),
+				options = New.options(sheet),
+				-- A new folder: the window makes it (and runs `git init` when asked) before omp opens there.
+				make = if fresh ~= nil then { git = fresh.git } else nil,
+			},
+		}
 	end
 	return nil
 end

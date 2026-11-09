@@ -1167,41 +1167,89 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Codex) still gets Ctrl-C. Close and interrupt check the agent's identity
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
-  - *new agent* (0.62.0, redrawn in 0.64.0): the **start an agent…** field and
-    `n` in agents open **1 where**. Both steps fill the block and hide its
-    header and roster. The form is one column (860 × 680 px at most, centred;
-    the whole block on the phone): the head stays at its top and the field at
-    its foot, and the content fills the room between them from its top.
-    Project cards show recent activity first, three across (two at 640 px or
-    less), each with the project's mark, name and age, its agent lamps, agent
-    count and needs-you count, and what it was last about: the title of the
-    agent whose state changed last, else of the newest past session. The phone
-    keeps the lamps and the needs-you count.
-    Type to filter project names or paths; `↑↓←→` choose adjacent cards and
-    `⏎` continues. CSS chooses columns per client, so all arrows move one card.
-    A filter starting with `/` or `~` that matches no project offers
-    **start in &lt;path&gt;**, so a new folder needs no separate directory field.
-    `esc` clears a nonempty filter, then closes.
-    **2 what** shows the project chip, its directory and needs-you count, then
-    up to five running agents and three past sessions (side by side where
-    there is room), above the composer. Open an agent instead, or resume a
-    past session, to close the form. With the phone's keyboard up the details
-    stay, scrolling on their own, and the composer keeps at most half the
-    room; a drag that scrolls them, from a row, a heading or the empty room,
-    keeps the keyboard up.
-    The back chip returns to step 1. On an empty message, a fresh `⌫` also
+  - *new agent* (0.62.0, redrawn in 0.64.0, thumb-first in 0.77.0): the
+    **start an agent…** button and `n` in agents open **1 where**. The
+    launcher is a button, not a field, so on the phone opening the form
+    leaves the keyboard down; a tap on the search raises it (user,
+    2026-11-09: "first screen has a full width search box that i keep typing
+    the prompt into (forgetting to select the project first)"). Both steps
+    fill the block and hide its header and roster. The form is one column
+    (860 px wide, 1100 px in step 1, 680 px high at most, centred; the whole
+    block on the phone) with no top row and no close button ("the close
+    button is top-right, and the top row its in wastes space"): the way back
+    is the round `←` at the bottom left in both steps, and `esc` still closes
+    it on the Mac. The content sits above the foot row.
+    **Step 1, where.** The projects, newest first (recent activity), each
+    with the project's mark, name, agent lamps, needs-you count and age, and
+    what it was last about: the title of the agent whose state changed last,
+    else of the newest past session. Over 520 px the cards sit three across
+    from the top left (two at 900 px or less; the user: "on desktop, single row
+    per project wastes space. for that I prefer 2 or 3 columns"); at 520 px
+    or less they are one list turned round (`column-reverse`), so the newest
+    sits right above the pills and the search. The form scrolls that list to
+    its foot 320 ms after it opens (a reveal during the 260 ms rise did not
+    scroll it) and again when the window resizes. Right above the search are
+    two dashed pills, **new project** and **temp, no project**; each carries
+    an invisible field, so a tap keeps or raises the phone's keyboard. The
+    foot row is `←` (close) and the search pill ("find a project"), which
+    looks idle until a tap, or a key on the Mac, searches. Type to filter
+    project names or paths; `↑↓←→` choose adjacent cards and `⏎` continues.
+    CSS chooses columns per client, so all arrows move one card in list
+    order (on the phone's turned-round list `↑` goes to a newer project,
+    lower on the screen; only a Mac window at phone width has arrows). A
+    filter starting with `/` or `~` that matches no project offers
+    **start in &lt;path&gt;**, so a new folder needs no separate directory
+    field. `esc` clears a nonempty filter, then closes.
+    **A message typed into the search** (carry-over): text that matches no
+    project name or folder and is not a `/` or `~` path is a message typed
+    early. The list then shows every project, a line over the search says
+    “…” is no project and that the pick takes the text along, and the pick (a
+    tap, or an arrow then `⏎`) moves it into step 2's message (on a new line
+    after what is there). `⏎` before any arrow shakes the line instead of
+    guessing a project; the first arrow only puts the cursor on the newest.
+    The text goes along into new project and temp too.
+    **New project.** The search row becomes the name field (a folder-plus
+    for the glass, a round next arrow in the pill, `←` back to the list, `esc`
+    too). Above it are the folder the name makes and what the start does. A
+    plain name goes under the first folder of `AGENT_RADAR_ROOTS` (default
+    `~/@dev`) as its slug (lower case, a dash for each run of other
+    characters, none at either end); text starting with `/` or `~/` is that
+    folder (`~` alone, `/`, `~name` and a last part of `.` or `..` name
+    nothing). `⏎`, the keyboard's return or the arrow go to step 2, which
+    shows the name (the folder's), a **new** tag and the folder; `←` there
+    returns to the name as typed. An empty name shakes the folder line.
+    **Temp, no project.** Straight to step 2 in `/tmp/omp-scratch/<MMDD-HHMMSS>-p<pane>-<n>`,
+    headed **temp** and tagged **no project** (the user: "the session isn't saved
+    there, just it's outputs"). No `git init`.
+    **Step 2, what.** The project's tile and name head the details (to read;
+    nothing there is a control), with its directory in mono and its needs-you
+    count, then up to five running agents and three past sessions (side by
+    side where there is room), above the composer. Open an agent instead, or
+    resume a past session, to close the form. With the phone's keyboard up
+    the details stay, scrolling on their own, and the composer keeps at most
+    half the room; a drag that scrolls them, from a row, a heading or the
+    empty room, keeps the keyboard up.
+    `←` and the project's tile lead the composer's bar, where step 1's `←`
+    is, and return to step 1. On an empty message, a fresh `⌫` also
     returns; repeats within 400 ms never do. Timing uses `tern.now()`,
-    Tern's monotonic wall clock in milliseconds.
+    Tern's monotonic wall clock in milliseconds. A new project's bar also
+    has a **git init** pill, on unless turned off (a tap, or `⌃⌥g`).
     The project plus, repo plus, `n` in projects and a card's **new agent in
     this project** skip step 1. The message follows the Return key setting
     and supports pasted images.
-    The composer is one box: the message, then its own bar with the start
-    options at the left and the round start arrow at the right (user,
+    The composer is one box: the message, then its own bar with back and the
+    start options at the left and the round start arrow at the right (user,
     2026-11-07: "the send button must be in the composer box, no new line").
     The message grows with its text up to 55 % of the form (50 % when the
     window is short) and then scrolls inside itself with the caret in view
     (0.76.2; user, 2026-11-09: "all input boxes should autoscroll on new
-    lines (the composer doesnt)").
+    lines (the composer doesnt)"). On the phone the worktree and git init
+    pills show their icons only, so back, the pills and the arrow fit 390 px.
+    A new project and a temp agent have **no worktree pill** (its key does
+    nothing there, and the start never requests one even if a project's
+    step 2 turned it on earlier in the same form): a temp folder has no git
+    and a fresh `git init` repo has no commit, so omp's
+    `worktree.onStart: create` cannot work.
     **Worktree** toggles an omp-managed linked worktree through a config overlay
     containing `worktree.onStart: create`; omp chooses its base directory.
     **Model** cycles `default`, then configured `slow`, `plan`, and `smol` roles
@@ -1219,11 +1267,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
     dock shows the chord the file sets. Tern hands Option and a letter to a
     plugin as the letter's Option character (`π`) without the Option flag, so
     an `alt+<letter>` chord also matches that character (US layout).
-    `⌃⌥w` toggles the worktree (omp has no chord for it).
-    `Tab` alone stays reserved in both steps. `esc` or × closes step 2.
-    The editor keeps `main.app.new.body.prompt.editor` in all three states:
-    launcher, filter and message. Project cards, options and the back chip
-    carry invisible fields so a tap keeps the phone keyboard open.
+    `⌃⌥w` toggles the worktree (omp has no chord for it). In step 1 `⌃⌥n`
+    starts a new project and `⌃⌥t` a temp agent (no editor takes ⌃⌥ chords);
+    `⌃⌥g` toggles a new project's `git init`.
+    `Tab` alone stays reserved in both steps. `esc` closes the form from
+    step 2 and from the list; in the name field it goes back to the list.
+    The editor keeps `main.app.new.body.prompt.editor` in step 1 (the
+    search, or the new project's name) and step 2 (the message); the
+    closed launcher is a button. Project cards, the two pills, the name's
+    arrow and the options carry invisible fields so a tap keeps the phone
+    keyboard open; the two `←` are plain buttons, so a tap on one drops the
+    keyboard (the next tap on the search raises it again).
     Closing returns focus to the roster, so the next tap opens it again.
     The form keeps its slide-out (`C.TIME.leave_ms`), including after a start.
     While pending the arrow breathes; failure keeps the project and message
@@ -1242,6 +1296,38 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Tern would open the tab in your home folder instead. If omp refuses the
     prompt, its tab is closed again. The phone shows the same form; agents
     still run on the Mac.
+    **A new project's or a temp agent's folder** is made by the window half
+    before omp opens (`lib/new_folder.luau`; the start's payload carries
+    `make = { git }`): `tern.fs.mkdir` makes it and its parents, then, for a
+    new project with **git init** on, `git init -q` runs there (a process,
+    so the start's ack is `making` until it ends; the end wakes the
+    roster's actions, which open omp; the process has 15 s). The start is
+    refused, with the form's own `could not start: …` line and one toast, and
+    the message kept, when the folder exists and holds anything but a `.git`
+    (an earlier try of this form that failed after `git init` can be started
+    again), when it cannot be made, or when `git init` fails or times out;
+    omp is never opened for it. While a process runs the start stays tied to
+    its record and its ack (0.77.0 review): once the block no longer holds
+    the record (a roster reload drops it, and the restored sheet may send
+    again) the start fails with `the roster dropped this start (it reloaded)
+    while it waited; nothing was opened` and opens no omp; a finished start
+    keeps its ack and replays it until the block consumes it, so a lost
+    write does not turn a running agent into a failure; and a new folder has
+    no project session, so its agent goes back to the session the start came
+    from if you switched sessions while git ran. The phone's window half runs
+    nothing; its start reaches the Mac's through the outbox as every start
+    does, and the verb also refuses on iOS.
+    In a sandbox (`AGENT_RADAR_FIXTURE=1`) a new project's root is
+    `/tmp/agent-radar-fixture-projects` (`AGENT_RADAR_FIXTURE_NEW_ROOT`
+    overrides). Before anything is made a shell resolves the real place of the
+    folder (`pwd -P` of its deepest existing part, links followed, a dangling
+    link refused) and the start proceeds only when it lies under the
+    resolved new-project root or `/tmp/omp-scratch`, and each resolved root
+    itself lies under the real `/tmp` (a root that is a link out of `/tmp`
+    is not trusted); the fixture's make-folder
+    verb also still refuses a path outside `/tmp/`. So a link in `/tmp` to a
+    real folder leads nowhere, and no sandbox run makes a folder in a real
+    root; the fixture's agents still start on stubs.
 - **Responsive** (CSS `max-width` and `max-height`; Tern measures the window,
   not the pane):
   - 1280 px and up: a column per lane; the needs you lane is 1.5 times wider
@@ -1489,15 +1575,20 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on confirm) |
 | confirm sheets | `⏎` | do the chosen button |
 | confirm sheets | `esc` | cancel |
-| new agent, where | `↑` `↓` `←` `→` | choose the previous or next card |
-| new agent, where | `⏎` | next |
+| new agent, where | `↑` `↓` `←` `→` | choose the previous or next card (over a message typed into the search, the first arrow only puts the cursor on the newest) |
+| new agent, where | `⏎` | next (over a message and no arrow: shakes the line, picks nothing) |
+| new agent, where | `⌃⌥n` | new project |
+| new agent, where | `⌃⌥t` | temp, no project |
+| new agent, new project's name | `⏎` | next: the message, in the folder the name makes |
+| new agent, new project's name | `esc` | back to the projects |
 | new agent, where | `esc` | clear the filter, then cancel |
+| new agent, what, a new project | `⌃⌥g` | toggle `git init` in the new folder |
 | new agent, what | `⏎` when Return sends; `⌘⏎` otherwise | start the agent |
 | new agent, what | `⇧⏎` when Return sends; `⏎` otherwise | new line |
 | new agent, what, empty message | fresh `⌫` | back; repeats within 400 ms stay in the message |
 | new agent, what | `⌃p` / `⌃P` (omp's model chords; your omp keybindings file wins) | next / previous configured model role |
 | new agent, what | `⇧⇥` (omp's thinking chord; your omp keybindings file wins) | cycle thinking: auto, off, low, medium, high, xhigh, max |
-| new agent, what | `⌃⌥w` | toggle the omp-managed worktree |
+| new agent, what | `⌃⌥w` | toggle the omp-managed worktree (not for a new project or temp) |
 | new agent, what | `esc` | cancel |
 | session explorer | `j` `k` | session (also ↑ ↓) |
 | session explorer | `⏎` | resume it |
@@ -1862,6 +1953,96 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.77.0
+
+- **The new-agent form, thumb-first** (user, 2026-11-09, from the switchable
+  prototype `thumb-nav`, design "B2" with carry-over: "I like B with carry-over.
+  but on desktop, single row per project wastes space. for that I prefer 2 or 3
+  columns", then "we need to add new project and temp (no project) to the proto
+  first with B revisions", then "i actually want to land the B2 design now").
+  No top row and no ×: back is the round `←` at the bottom left of both steps
+  (`esc` still closes on the Mac). The launcher is a button, so opening the
+  form leaves the phone's keyboard down; a tap on the search raises it. Step 1
+  lists the projects newest first, cards three across on the Mac (two at
+  900 px or less) and one turned-round list on the phone with the newest right
+  above the search; **new project** and **temp, no project** are two dashed
+  pills above the search; text typed into the search that names no project is a
+  message and goes along with the pick (`⏎` before an arrow shakes the line).
+  Step 2: the project heads its details, and `←` with its tile leads the
+  composer's bar. Details: **New agent** in *Sheets and forms*.
+- **A new project and a temp agent start for real.** The name field takes a
+  plain name (the slug, under the first folder of `AGENT_RADAR_ROOTS`, default
+  `~/@dev`) or a path starting with `/` or `~/`; step 2 shows the folder and a
+  **git init** pill (on; tap or `⌃⌥g`). The start makes the folder before omp
+  opens (`lib/new_folder.luau`, `lib/actions.luau` `act_start`): a folder that
+  exists and holds anything but a `.git`, one that cannot be made and a failed
+  or timed-out `git init` refuse the start, with the form's `could not start:
+  …` line and one toast; `git init` is a process, so its ack is `making`
+  (new status) until the process ends. Temp runs in
+  `/tmp/omp-scratch/<MMDD-HHMMSS>-p<pane>-<n>` (the roster's whole pane id and its count of temp taps, made when temp is tapped and kept for a retry of that start), with no git. `⌃⌥n` and `⌃⌥t` start these
+  from step 1. Nothing is made on the phone (its window half runs nothing and
+  the verb refuses on iOS). A sandbox run uses `/tmp/agent-radar-fixture-projects`
+  as its root and refuses any folder whose real path, links followed, is outside that root and `/tmp/omp-scratch`.
+- No worktree pill for a new project or a temp agent (Main's review): its key
+  is a no-op there and `New.options` reports `worktree = false` for them, so
+  such a start never asks for one (pinned in `tests/new_agent.test.luau`).
+  The phone bar then needs no narrower thinking pill.
+- Review fixes to the start path (`ReviewB2Start`): the sandbox guard resolves
+  links before anything is made (a `/tmp` link to `$HOME` is refused; checked
+  with a shell on a link, a dangling link and `..`); a start that waits for
+  `git init` fails without opening omp when the block dropped its record, and
+  replays its ack until the block consumes it; it keeps the session it came
+  from when the folder has no project session; and a temp folder is
+  `<MMDD-HHMMSS>-p<pane>-<n>` so two starts in a second never share one; a pending start is kept per roster (another roster's pass no longer drops it); a root that links out of `/tmp` is refused. Tests:
+  `tests/actions.test.luau` (wait, replay, session, guard),
+  `tests/new_folder.test.luau` (temp stamp, guard result) and
+  `tests/new_agent.test.luau` (a retry keeps its folder).
+- Removed with the old design: the top row, its title and step labels, the ×,
+  the back chip, the card's agent-count facts and the launcher input (the
+  closed launcher no longer has `main.app.new.body.prompt.editor`). The styles
+  total 253,911 bytes (`tests/styles.test.sh`: 248 KiB margin).
+- Tests: `tests/new_folder.test.luau` (slug, root, name and path
+  resolution, the folder guard on a fake file system, `git init`'s command and
+  failures), the carry-over, new project and temp transitions in
+  `tests/new_agent.test.luau`, their keys in `tests/route.test.luau`, the
+  start with a folder (the order make, git init, open, ask; every refusal; a
+  reload while `git init` ran) in `tests/actions.test.luau`, and the new form's
+  tree in `tests/view_projects.test.luau`.
+- Checked in a Tern 0.9.12 sandbox (`AGENT_RADAR_FIXTURE=1`, window `b2`):
+  Mac 1280 × 860 dark and light, 760 × 900 (two across), phone 390 × 844 with
+  `ctl phone on` and touch (`softkeys.typing` false after the launcher tap,
+  true after a tap on the search, on the new project pill, on the temp pill and
+  on the name's arrow; false after a tap on `←`), the phone on its side
+  874 × 402, and 390 × 464. Typed `fix the flaky test` into the search: every
+  project listed, the line over the search, `⏎` shook it (`is-nudge`), the first
+  arrow put the cursor on the newest, a pick moved the text into step 2's
+  message, and `←` returned to step 1 with the message kept. New project with
+  `Demo App`: step 2 showed `demo-app`, **new** and
+  `/tmp/agent-radar-fixture-projects/demo-app`; send made the folder with a
+  `.git`, and the fixture agent started (the log shows its open). With git
+  init off (`⌃⌥g`) the folder had no `.git`; a `~/…` path was refused by the
+  fixture's guard on the form and nothing appeared in the home folder; a
+  `/tmp/…/Client Site` path made that folder (before the guard resolved links; the sandbox now allows only its own roots); a folder holding a file refused
+  with `already exists and is not empty`; a folder that held only `.git` (a
+  repeated name) started again; an empty name shook the folder line. Temp made
+  `/tmp/omp-scratch/<stamp>` (no `.git`) and started. `⌃⌥n`, `⌃⌥t`, `⌃⌥g` and
+  `esc` worked on the Mac, `esc` in the name went back to the list, and the
+  phone's `←` buttons closed the form (`esc` does not reach the block in
+  `ctl phone on`, as before). `$T b2 log` showed no error after each start.
+  Screenshots: `docs/new-agent-*.png` and `docs/phone-new-agent-*.png`
+  (`tools/shots.sh new-agent`).
+- Not checked: the iPhone itself (its keyboard, touch, hold, and its CSS
+  cache); that a tap on a pill raises the real keyboard (the sandbox's
+  `softkeys.typing` models it); a real `git init` through the app's own
+  environment (the sandbox ran the real `git`, but from a sandbox window,
+  with its `PATH`); a real omp start in a new folder (the fixture's open is a
+  stub, so "omp opens in the new folder" is proven only through the call's
+  arguments in `tests/actions.test.luau`); a `git init` that hangs (the 15 s
+  timeout is tested on its failure text, not run). On the phone's turned-round
+  list `↑` goes to a newer project, lower on the screen (only a Mac window at
+  phone width has arrows). In the 760 × 900 step-2 shot the
+  dock clips its last hints (`git init`, `esc`); not compared with 0.76.2.
 
 ## Changes in 0.76.2
 
@@ -4530,6 +4711,14 @@ never reads a session folder and never writes the export.
 Layer chips use canned facts in the fixture. Set `AGENT_RADAR_LAYERS=real`
 with `AGENT_RADAR_FIXTURE=1` to read the real repos instead.
 
+The one folder a fixture run makes is a new project's or a temp agent's
+(0.77.0): the form's root for a new project is
+`/tmp/agent-radar-fixture-projects` (`AGENT_RADAR_FIXTURE_NEW_ROOT` replaces
+it) and the fixture refuses any folder whose real path (links followed) is outside it and `/tmp/omp-scratch`, so a typed
+`~/…` path shows the refusal on the form and writes nothing to the home
+folder. The folder, its `.git` and `/tmp/omp-scratch/<stamp>` are real; the
+agent opened in it is a stub. Remove them after a run.
+
 `prototype/run scenario NAME` switches the open sandbox to a scenario
 (each is also the palette command `fixture-NAME`):
 
@@ -4637,8 +4826,12 @@ appear until that script runs.
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |
-| New agent, project grid, 1280 × 860 | ![New agent, where](docs/new-agent-sheet.png) |
+| New agent, projects three across with new project and temp above the search, 1280 × 860 | ![New agent, where](docs/new-agent-sheet.png) |
+| New agent, a message typed into the search (no project matches), 1280 × 860 | ![New agent, carry-over](docs/new-agent-carry.png) |
 | New agent, details and options, 1280 × 860 | ![New agent, what](docs/new-agent-message.png) |
+| New agent, naming a new project, 1280 × 860 | ![New agent, name](docs/new-agent-name.png) |
+| New agent, a new project's details with git init, 1280 × 860 | ![New agent, new project](docs/new-agent-project.png) |
+| New agent, temp, no project, 1280 × 860 | ![New agent, temp](docs/new-agent-temp.png) |
 | Agents, 1200 × 860 (four lanes, idle above fleet) | ![Agents, 1200](docs/agents-1200.png) |
 | Agents, 1000 × 800 (two stacks) | ![Agents, 1000](docs/agents-1000.png) |
 | Agents, 1000 × 800, only needs you and working (`pair`: a column each) | ![Pair, 1000](docs/pair-1000.png) |
@@ -4647,9 +4840,12 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you | ![Phone, needs you](docs/phone-needs.png) |
-| Phone, two-column project grid, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
+| Phone, one project list with the newest at the foot, keyboard down, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
 | Phone, details and options, 390 × 844 | ![Phone, what](docs/phone-new-agent-message.png) |
 | Phone with keyboard, options and composer, 390 × 464 | ![Phone keyboard, what](docs/phone-new-agent-keyboard.png) |
+| Phone, naming a new project, 390 × 844 | ![Phone, name](docs/phone-new-agent-name.png) |
+| Phone, a new project's details with git init, 390 × 844 | ![Phone, new project](docs/phone-new-agent-project.png) |
+| Phone, temp, no project, 390 × 844 | ![Phone, temp](docs/phone-new-agent-temp.png) |
 | Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](docs/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
 | Phone, a tapped card (the lane's first after the crew card, whose header shows alone above it); the cards run edge to edge and end at the rail | ![Phone, open card](docs/phone-open.png) |

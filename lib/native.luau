@@ -118,7 +118,9 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		if sheet.kind == "new" then
 			if filtering and result == "changed" then
 				sheet.sel = 1
-				hooks.queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
+				if extra.naming ~= true then
+					hooks.queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
+				end
 			end
 			local path = Sheets.field_path(sheet)
 			if path ~= nil then

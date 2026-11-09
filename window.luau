@@ -3363,6 +3363,35 @@ local real_verbs = {
 		return true, nil
 	end,
 	open = open_omp,
+	-- The session you are in: a start in a new folder keeps its agent there
+	-- while git init runs.
+	current_session = function(cx: any): number?
+		local ok, id = pcall(function()
+			return cx.sessions:current().id
+		end)
+		return if ok and type(id) == "number" then id else nil
+	end,
+	-- A new project's or a temp agent's folder, made before `open_omp` (it
+	-- refuses a missing folder): lib/new_folder.luau. Never on the phone,
+	-- which runs no window half; its start reaches the Mac's.
+	make_folder = function(_cx: any, cwd: string): (boolean, string?)
+		if tern.runtime.os == "ios" then
+			return false, "a folder is made on the Mac"
+		end
+		return require("./lib/new_folder").prepare(tern.fs, cwd)
+	end,
+	-- `git init` in it, started here; `done` gets how it ended, with the
+	-- callback's fresh `cx` (lib/actions.luau `Actions.dispatch` then opens omp).
+	init_repo = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		local Folder = require("./lib/new_folder")
+		local started, err = pcall(tern.process.run, Folder.init_argv(cwd), { timeout_ms = 15000 }, function(result: ProcessResult, now_cx: WindowCx?)
+			done(result.status == 0, if result.status == 0 then nil else Folder.init_failure(result.status, result.timed_out, result.stderr), now_cx)
+		end)
+		if not started then
+			return false, "cannot run /bin/sh: " .. plain_error(err)
+		end
+		return true, nil
+	end,
 	-- One of omp's own screens (/extensions, /context, /model, /settings) in a
 	-- new tab in `cwd`, shown. `cx.agents:start` holds the prompt until omp's
 	-- composer can send, and omp runs a sent built-in slash command as if
@@ -3615,6 +3644,32 @@ local fixture_verbs = {
 			return nil, err or "the fixture cannot start more agents"
 		end
 		return pane, nil
+	end,
+	-- A sandbox makes folders under /tmp only (lib/new_folder.luau): the form's
+	-- root is the fixture's own folder there, a temp agent's is /tmp already.
+	make_folder = function(_cx: any, cwd: string): (boolean, string?)
+		if string.sub(cwd, 1, 5) ~= "/tmp/" or string.find(cwd, "..", 1, true) ~= nil then
+			return false, "the fixture makes folders under /tmp only: " .. cwd
+		end
+		return require("./lib/new_folder").prepare(tern.fs, cwd)
+	end,
+	-- Before that, the real place of the folder (links followed, by a shell)
+	-- must lie under the sandbox's new-project root or /tmp/omp-scratch: a
+	-- link in /tmp to a real folder passes a check of the typed path.
+	guard_folder = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		local Folder = require("./lib/new_folder")
+		local roots = { tern.getenv("AGENT_RADAR_FIXTURE_NEW_ROOT") or Folder.FIXTURE_ROOT, Folder.TEMP }
+		local started, err = pcall(tern.process.run, Folder.canon_argv(cwd, roots), { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
+			local ok, why = Folder.guard_result(result.status, result.stdout, cwd)
+			done(ok, why, now_cx)
+		end)
+		if not started then
+			return false, "cannot run /bin/sh: " .. plain_error(err)
+		end
+		return true, nil
+	end,
+	init_repo = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		return real_verbs.init_repo(cx, cwd, done)
 	end,
 	omp_screen = function(cx: any, cwd: string, screen: string): (number?, string?)
 		return real_verbs.omp_screen(cx, cwd, screen) -- a real folder only: the fixture's are not on disk
@@ -3900,6 +3955,10 @@ local function make_ctx(cx: WindowCx, pane: number)
 		settings = change_setting,
 		toast = function(toast_cx: any, text: string, detail: string?)
 			toast_cx:toast("error", text, detail)
+		end,
+		-- A `git init` ended: this roster's records are handled now.
+		wake = function(wake_cx: any)
+			pcall(Cross.act_now, wake_cx, pane)
 		end,
 	}
 end

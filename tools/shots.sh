@@ -216,18 +216,50 @@ if [ "${1:-}" = new-agent ]; then
 		if [ "$label" = phone ] || [ "$label" = typing ] || [ "$label" = side ]; then t ctl phone on; fi
 		t size "$width" "$height"
 		t theme dark
-		t click '.ar-naf-field.is-launcher'
+		# The launcher is a button: the form opens with the keyboard down.
+		t click '.ar-naf-launch'
 		case "$label" in
 			wide) shot new-agent-sheet ;;
 			phone) shot phone-new-agent ;;
 		esac
-		t key enter
+		if [ "$label" = wide ]; then
+			# A message typed into the search names no project: the line over
+			# the search says so, and the pick takes the text along.
+			t type 'Tidy the release notes'
+			shot new-agent-carry
+			t key down
+			t key enter
+		else
+			t click '.ar-naf-card'
+		fi
 		t key ctrl+alt+w ctrl+p shift+tab shift+tab
-		t type 'Tidy the release notes'
+		if [ "$label" != wide ]; then t type 'Tidy the release notes'; fi
 		case "$label" in
 			wide) shot new-agent-message ;;
 			phone) shot phone-new-agent-message ;;
 			typing) shot phone-new-agent-keyboard ;;
+		esac
+		if [ "$label" = typing ]; then continue; fi
+		# New project: the search becomes the name; step 2 shows the folder and
+		# its git init. Then temp. Nothing is sent, so no folder is made.
+		t click '.ar-naf-lead'
+		t click '.ar-naf-pill'
+		t type 'Demo App'
+		case "$label" in
+			wide) shot new-agent-name ;;
+			phone) shot phone-new-agent-name ;;
+		esac
+		t key enter
+		case "$label" in
+			wide) shot new-agent-project ;;
+			phone) shot phone-new-agent-project ;;
+		esac
+		t click '.ar-naf-lead'
+		t click '.ar-naf-back'
+		t click '.ar-naf-pill:nth-child(2)'
+		case "$label" in
+			wide) shot new-agent-temp ;;
+			phone) shot phone-new-agent-temp ;;
 		esac
 	done
 	for spec in wide:1280:860 phone:390:844; do

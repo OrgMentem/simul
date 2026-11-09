@@ -1,0 +1,156 @@
+--!nonstrict
+-- Run with: luau tests/new_folder.test.luau
+-- Where a new project or a temp agent starts, and the folder the window makes for it.
+local NewFolder = require("../lib/new_folder")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+-- The folder name of a typed name.
+for _, case in {
+	{ "Demo App", "demo-app" },
+	{ "  Demo   App  ", "demo-app" },
+	{ "my_project.v2", "my_project.v2" },
+	{ "Client: Site / Redesign!", "client-site-redesign" },
+	{ "--Edge--", "edge" },
+	{ ".hidden", "hidden" },
+	{ "..", "" },
+	{ ".", "" },
+	{ "a/../b", "a-..-b" },
+	{ "***", "" },
+	{ "", "" },
+} do
+	check("slug of '" .. case[1] .. "' is '" .. case[2] .. "'", NewFolder.slug(case[1]) == case[2], NewFolder.slug(case[1]))
+end
+
+-- The root: the first of AGENT_RADAR_ROOTS, else ~/@dev; a sandbox's own folder wins.
+check("no roots: ~/@dev", NewFolder.root(nil, nil) == "~/@dev" and NewFolder.root("", nil) == "~/@dev")
+check("the first root of a colon list", NewFolder.root("/Users/e/code:/Users/e/work", nil) == "/Users/e/code")
+check("a trailing slash goes", NewFolder.root("/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root("~/@dev/", nil) == "~/@dev")
+check("a root of only slashes is the default", NewFolder.root("/", nil) == "~/@dev")
+check("the forced root (the fixture's) replaces the roots", NewFolder.root("/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
+check("an empty first entry is skipped", NewFolder.root(":/Users/e/code", nil) == "/Users/e/code")
+
+-- What the name field makes of its text.
+local function resolved(text: string, root: string?): string
+	local cwd, name = NewFolder.resolve(text, root or "~/@dev")
+	return tostring(cwd) .. "|" .. tostring(name)
+end
+check("a plain name goes under the root as its slug", resolved("Demo App") == "~/@dev/demo-app|demo-app")
+check("the root is the caller's", resolved("Demo App", "/tmp/x") == "/tmp/x/demo-app|demo-app")
+check("a name with nothing to keep makes no folder", resolved("***") == "nil|nil" and resolved("   ") == "nil|nil" and resolved("") == "nil|nil")
+check("a full path is that folder", resolved("/Users/e/work/Client Site") == "/Users/e/work/Client Site|Client Site")
+check("a ~/ path is that folder", resolved("~/work/Client Site/") == "~/work/Client Site|Client Site")
+check("a path keeps its case and spaces", resolved("  ~/Work/My App ") == "~/Work/My App|My App")
+check("the home folder and the root folder are no new project", resolved("~") == "nil|nil" and resolved("/") == "nil|nil" and resolved("~/") == "nil|nil")
+check("~user is not a path the window can expand", resolved("~user/x") == "nil|nil")
+check("a path's last part must name a folder", resolved("/tmp/..") == "nil|nil" and resolved("/tmp/.") == "nil|nil")
+check("is_path knows / and ~ only", NewFolder.is_path("/a") and NewFolder.is_path("~/a") and not NewFolder.is_path("a/b") and not NewFolder.is_path(""))
+
+check("a temp agent's folder", NewFolder.temp("1109-142507-p7-1") == "/tmp/omp-scratch/1109-142507-p7-1")
+-- Two temp starts in the same second never share a folder: the whole pane id and the roster's tap count.
+do
+	local a = NewFolder.temp_stamp("1109-142507", 7, 1)
+	local same_low_bits = NewFolder.temp_stamp("1109-142507", 7 + 256, 1)
+	local big_a = NewFolder.temp_stamp("1109-142507", 17592186044417, 1)
+	local big_b = NewFolder.temp_stamp("1109-142507", 17592186044417 + 65536, 1)
+	check("a temp stamp is the time, the pane and the count", a == "1109-142507-p7-1", a)
+	check("two panes that share their low bits differ", a ~= same_low_bits and big_a ~= big_b, big_a .. " " .. big_b)
+	check("a big pane id (the user's daemon) is whole, not rounded to an exponent", big_a == "1109-142507-p17592186044417-1", big_a)
+	check("two taps of one roster in the same second differ", a ~= NewFolder.temp_stamp("1109-142507", 7, 2))
+	check("the same pane and count give the same name", a == NewFolder.temp_stamp("1109-142507", 7, 1))
+end
+
+-- A sandbox's guard: the real path of the folder must lie under a real root, and a real root
+-- under the real /tmp. The shell prints: the folder, /tmp, then the roots.
+do
+	local roots = { "/private/tmp/agent-radar-fixture-projects", "/private/tmp/omp-scratch" }
+	local function out(real: string, tmp: string?, list: { string }?): string
+		return real .. "\n" .. (tmp or "/private/tmp") .. "\n" .. table.concat(list or roots, "\n") .. "\n"
+	end
+	local function ok(real: string, tmp: string?, list: { string }?): boolean
+		return (NewFolder.guard_result(0, out(real, tmp, list), "/tmp/x"))
+	end
+	check("the guard passes a folder under the project root", ok("/private/tmp/agent-radar-fixture-projects/demo-app"))
+	check("the guard passes a temp folder", ok("/private/tmp/omp-scratch/1109-142507-p7-1"))
+	check("the guard refuses what a /tmp link leads to (the home folder)", not ok("/Users/e/new-project"))
+	check("the guard refuses a real path that only starts like a root", not ok("/private/tmp/agent-radar-fixture-projects-evil/x") and not ok("/private/tmp/omp-scratch2/x"))
+	check("the guard refuses the root itself and a dotted path", not ok("/private/tmp/omp-scratch") and not ok("/private/tmp/omp-scratch/a/../../b"))
+	check("the guard refuses a path the shell could not resolve (a dangling link, a file)", not NewFolder.guard_result(0, "\n/private/tmp\n" .. table.concat(roots, "\n") .. "\n", "/tmp/x") and not NewFolder.guard_result(1, out("/private/tmp/omp-scratch/x"), "/tmp/x"))
+	check("no root, no pass", not NewFolder.guard_result(0, "/private/tmp/x\n/private/tmp\n\n", "/tmp/x"))
+	-- A root that is itself a link out of /tmp is not trusted, whatever lies under it.
+	local linked = { "/Users/e/real-home-root", "/private/tmp/omp-scratch" }
+	check("a root whose real path leaves /tmp is not trusted", not ok("/Users/e/real-home-root/demo", nil, linked))
+	check("the other root still is", ok("/private/tmp/omp-scratch/1109-142507-p7-1", nil, linked))
+	check("a root that only starts like /tmp is not under it", not ok("/private/tmpx/root/a", nil, { "/private/tmpx/root" }))
+	check("a root equal to /tmp is not under it", not ok("/private/tmp/a", nil, { "/private/tmp" }))
+	check("no real /tmp, no pass", not NewFolder.guard_result(0, "/private/tmp/omp-scratch/x\n\n" .. roots[2] .. "\n", "/tmp/x") and not NewFolder.guard_result(0, "/private/tmp/omp-scratch/x\n/\n" .. roots[2] .. "\n", "/tmp/x"))
+	local argv = NewFolder.canon_argv("/tmp/a b", roots)
+	check("the shell gets the folder, /tmp and the roots as arguments", argv[1] == "/bin/sh" and argv[2] == "-c" and argv[5] == "/tmp/a b" and argv[6] == "/tmp" and argv[7] == roots[1] and argv[8] == roots[2] and string.find(argv[3], "pwd -P", 1, true) ~= nil and string.find(argv[3], "a b", 1, true) == nil)
+	local slashed = NewFolder.canon_argv("/tmp/root/demo/", { "/tmp/root/", "/" })
+	check("trailing slashes go before the shell, / stays", slashed[5] == "/tmp/root/demo" and slashed[7] == "/tmp/root" and slashed[8] == "/")
+end
+
+-- Making the folder: a fake file system.
+local function fs_of(entries: { [string]: { string } | boolean })
+	local made = {}
+	return {
+		made = made,
+		exists = function(path: string): boolean
+			return entries[path] ~= nil or made[path] == true
+		end,
+		list = function(path: string): { string }
+			local value = entries[path]
+			if type(value) ~= "table" then
+				error("not a folder")
+			end
+			return value
+		end,
+		mkdir = function(path: string)
+			if entries["!mkdir"] ~= nil then
+				error("permission denied", 0)
+			end
+			made[path] = true
+		end,
+	}
+end
+do
+	local fs = fs_of({})
+	local ok, why = NewFolder.prepare(fs, "/Users/e/@dev/demo-app")
+	check("a missing folder is made", ok and why == nil and fs.made["/Users/e/@dev/demo-app"] == true)
+	ok, why = NewFolder.prepare(fs_of({ ["/a/b"] = {} }), "/a/b")
+	check("an empty folder is used as it is", ok and why == nil)
+	local lone = fs_of({ ["/a/b"] = { ".git" } })
+	ok, why = NewFolder.prepare(lone, "/a/b")
+	check("a folder holding only .git (an earlier try's) is used as it is", ok and next(lone.made) == nil)
+	local full = fs_of({ ["/a/b"] = { ".git", "README.md" } })
+	ok, why = NewFolder.prepare(full, "/a/b")
+	check("a folder that holds something is refused, and nothing is made", not ok and why == "/a/b already exists and is not empty" and next(full.made) == nil, tostring(why))
+	ok, why = NewFolder.prepare(fs_of({ ["/a/file"] = true }), "/a/file")
+	check("a file is refused", not ok and why == "/a/file exists and is not a folder", tostring(why))
+	ok, why = NewFolder.prepare(fs_of({}), "relative/dir")
+	check("a path that is not full is refused", not ok and why == "not a full path: relative/dir", tostring(why))
+	ok, why = NewFolder.prepare(fs_of({ ["!mkdir"] = true }), "/locked/dir")
+	check("a folder that cannot be made says why", not ok and why == "cannot make /locked/dir: permission denied", tostring(why))
+end
+
+-- git init.
+do
+	local argv = NewFolder.init_argv("/Users/e/@dev/demo app")
+	check("git init runs in a shell with the folder as an argument, never inside the command", argv[1] == "/bin/sh" and argv[2] == "-c" and string.find(argv[3], "git -C \"$1\" init -q", 1, true) ~= nil and argv[5] == "/Users/e/@dev/demo app" and string.find(argv[3], "demo", 1, true) == nil)
+	check("a failed git init gives its words", NewFolder.init_failure(128, false, "  fatal: cannot mkdir\n") == "git init: fatal: cannot mkdir")
+	check("a silent failure gives the exit code", NewFolder.init_failure(1, false, "") == "git init exited 1")
+	check("a timeout says so", NewFolder.init_failure(-1, true, "") == "git init took longer than 15 s")
+	check("a long message is cut", #NewFolder.init_failure(1, false, string.rep("x", 500)) == #"git init: " + 160)
+end
+
+if failures > 0 then
+	error(tostring(failures) .. " new-folder checks failed")
+end

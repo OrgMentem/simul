@@ -4,6 +4,7 @@ local C = require("../lib/contracts")
 local Keys = require("../lib/keys")
 local Route = require("../lib/route")
 local NewAgent = require("../lib/new_agent")
+local TextEdit = require("../lib/textedit")
 local sample = require("./samples/model")
 
 local failures = 0
@@ -539,6 +540,73 @@ do
 	extra.model_roles = { smol = "provider/small:max" }
 	local started = Route.outcome(sheet, sample.list)
 	check("start payload carries selected options", started.payload.options.worktree and started.payload.options.model == "provider/small:max" and started.payload.options.thinking == "low")
+	check("a project's start makes no folder", started.payload.make == nil)
+end
+
+-- New project and temp: their keys, the name field's keys and what the start asks for.
+do
+	local sheet = NewAgent.create(make(), "/work/ledger-app")
+	local ctx = make({ sheet = sheet })
+	local extra = Route.extra(sheet)
+	local chord = function(name: string): any
+		return { name = name, ctrl = true, alt = true, text = "x" }
+	end
+	check("step one: ⌃⌥N is a new project", act_of(route(ctx, chord("n"))) == "new-project")
+	check("step one: ⌃⌥T is a temp agent", act_of(route(ctx, chord("t"))) == "new-temp")
+	check("step one: both are in the dock", Route.holds(Route.state(ctx), "sheet:new-list") and not Route.holds(Route.state(ctx), "sheet:new-naming"))
+	check("step one: esc closes the form (its dock row too)", Route.holds(Route.state(ctx), "sheet:new-close") and act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
+	extra.naming = true
+	TextEdit.set(extra.filter, "Demo App")
+	ctx = make({ sheet = sheet })
+	check("naming: ⏎ is next", act_of(route(ctx, { name = "enter" })) == "new-next")
+	check("naming: esc goes back to the list, text or none", act_of(route(ctx, { name = "escape" })) == "new-name-off")
+	check("naming: the arrows move the caret", act_of(route(ctx, { name = "left" })) == "field-key" and act_of(route(ctx, { name = "down" })) == "field-key")
+	check("naming: letters type", act_of(route(ctx, { name = "j", text = "j" })) == "field-key")
+	check("naming: the other starts are not offered", act_of(route(ctx, chord("n"))) ~= "new-project" and act_of(route(ctx, chord("t"))) ~= "new-temp")
+	check("naming: the dock shows back, not new project, not close", Route.holds(Route.state(ctx), "sheet:new-naming") and not Route.holds(Route.state(ctx), "sheet:new-list") and not Route.holds(Route.state(ctx), "sheet:new-close") and Route.holds(Route.state(ctx), "sheet:new1"))
+	check("step one: ⌃⌥G does nothing yet", act_of(route(ctx, chord("g"))) ~= "new-option")
+	check("a new project's start asks for its folder and git", (function()
+		NewAgent.finish_name(sheet, "~/@dev")
+		extra.form.prompt.text = "hello"
+		local outcome = Route.outcome(sheet, sample.list)
+		return outcome ~= nil and outcome.payload.cwd == "~/@dev/demo-app" and outcome.payload.make.git == true
+	end)())
+	ctx = make({ sheet = sheet })
+	local git = route(ctx, chord("g"))
+	check("step two: ⌃⌥G toggles git init of a new project", git ~= nil and git.act == "new-option" and git.value == "git")
+	check("step two: its dock row", (function()
+		for _, row in Route.rows(Route.state(ctx)) do
+			if row.act == "new-option=git" then return table.concat(row.keys, "") == "⌃⌥g" end
+		end
+		return false
+	end)())
+	check("step two of a new project: esc still closes", act_of(route(ctx, { name = "escape" })) == "sheet-cancel")
+	NewAgent.back(sheet, ctx)
+	NewAgent.select(sheet, ctx, "/work/ledger-app")
+	ctx = make({ sheet = sheet })
+	local rows = Route.rows(Route.state(ctx))
+	check("a project's step two has the worktree row", (function()
+		for _, row in rows do
+			if row.act == "new-option=worktree" then return true end
+		end
+		return false
+	end)())
+	NewAgent.back(sheet, ctx)
+	NewAgent.begin_temp(sheet, ctx, "1109-142507")
+	check("a temp's step two has no worktree row, and no git init row", (function()
+		for _, row in Route.rows(Route.state(make({ sheet = sheet }))) do
+			if row.act == "new-option=worktree" or row.act == "new-option=git" then return false end
+		end
+		return true
+	end)())
+	NewAgent.back(sheet, ctx)
+	NewAgent.select(sheet, ctx, "/work/ledger-app")
+	check("a project's step two has no git init row", (function()
+		for _, row in rows do
+			if row.act == "new-option=git" then return false end
+		end
+		return true
+	end)())
 end
 
 -- The row cursor -------------------------------------------------------------------------------------
@@ -610,6 +678,10 @@ do
 					full.field = nil
 					if Route.holds(full, row.when) then seen = true end
 					full.new_step, full.new_empty = 2, true
+					if Route.holds(full, row.when) then seen = true end
+					full.new_made = true
+					if Route.holds(full, row.when) then seen = true end
+					full.new_step, full.new_naming = 1, true
 					if Route.holds(full, row.when) then seen = true end
 				end
 			end

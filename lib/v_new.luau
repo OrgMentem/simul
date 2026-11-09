@@ -1,11 +1,18 @@
 --!strict
 -- The new-agent form (0.64.0; CSS in new-agent.css). One column that rises
--- from the launcher and claims the block: step 1 picks the project from a
--- grid of cards that sits right above the filter, step 2 shows the project's
--- work above the composer, whose own bar holds the start options and send.
--- The launcher, the filter and the message are one editor at
--- `main.app.new.body.prompt.editor`, so on the iPhone the keyboard never
--- moves; every control that leads to typing carries a transparent field.
+-- from the launcher and claims the block. There is no top row and no close
+-- button: the foot is where the thumb works, so the way back is bottom-left in
+-- both steps (esc still closes it on the Mac). Step 1 picks where the agent
+-- runs: the projects, newest first (cards three across on the Mac, one list
+-- on the phone with the newest right above the search), then the two other
+-- ways to start, "new project" and "temp, no project", then the row at the
+-- foot: back and the search. Step 2 shows the project's work above the
+-- composer, whose bar leads with back and ends with send.
+-- The closed launcher is a button, so opening the form leaves the phone's
+-- keyboard down; the search, the name of a new project and the message are
+-- one editor at `main.app.new.body.prompt.editor`, so the keyboard never
+-- moves once it is up; every control that leads to typing carries a
+-- transparent field.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -15,6 +22,7 @@ local Images = require("./images")
 local New = require("./new_agent")
 local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
+local NewFolder = require("./new_folder")
 
 local V = {}
 
@@ -24,10 +32,6 @@ local function ago(now: number, at: number): string
 	if seconds < 3600 then return string.format("%dm", seconds // 60) end
 	if seconds < 86400 then return string.format("%dh", seconds // 3600) end
 	return string.format("%dd", seconds // 86400)
-end
-
-local function plural(n: number, one: string): string
-	return string.format("%d %s%s", n, one, if n == 1 then "" else "s")
 end
 
 local function tap_field(): any
@@ -82,30 +86,24 @@ local function latest(p: New.Project): string?
 	return if p.past[1] ~= nil then p.past[1].title else nil
 end
 
+-- A project: its tile, its name with the lamps of its agents, what needs you
+-- and its age, then what it was last about. The card's own field keeps the
+-- phone's keyboard (and does the pick: roster.luau `on_focus`).
 local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, inert: boolean): any
-	local facts: { any } = {}
-	if p.custom then
-		table.insert(facts, U.text("ar-naf-fact", "a folder with no agents yet", "fact"))
-	else
-		if #p.agents > 0 then
-			table.insert(facts, lamps(p))
-		end
-		local words = if #p.agents > 0 then plural(#p.agents, "agent") elseif #p.past > 0 then "no agent running" else "nothing yet"
-		-- The phone's narrow card keeps the lamps and the needs count only.
-		table.insert(facts, U.text("ar-naf-fact" .. (if #p.agents > 0 then " is-count" else ""), words, "fact"))
-		if p.needs > 0 then
-			table.insert(facts, U.text("ar-naf-fact is-sep", "·", "sep"))
-			table.insert(facts, U.text("ar-naf-fact is-needs", p.needs .. " needs you", "needs"))
-		end
+	local top: { any } = { U.text("ar-naf-card-name", if p.custom then p.cwd else p.name, "name") }
+	if not p.custom and #p.agents > 0 then
+		table.insert(top, lamps(p))
 	end
-	local text: { any } = {
-		U.div("ar-naf-card-top", {
-			U.text("ar-naf-card-name", if p.custom then p.cwd else p.name, "name"),
-			U.text("ar-naf-age", if p.last > 0 then ago(ctx.now, p.last) else "", "age"),
-		}, "top"),
-		U.div("ar-naf-card-facts", facts, "facts"),
-	}
-	local last = if p.custom then nil else latest(p)
+	if p.needs > 0 then
+		table.insert(top, U.text("ar-naf-card-needs", p.needs .. " needs you", "needs"))
+	end
+	table.insert(top, U.div("ar-naf-fill", nil, "fill"))
+	table.insert(top, U.text("ar-naf-age", if p.last > 0 then ago(ctx.now, p.last) else "", "age"))
+	local text: { any } = { U.div("ar-naf-card-top", top, "top") }
+	local last = if p.custom then "a folder with no agents yet" else latest(p)
+	if last == nil and #p.agents == 0 then
+		last = "nothing yet"
+	end
 	if last ~= nil then
 		table.insert(text, U.text("ar-naf-card-last", last, "last"))
 	end
@@ -122,21 +120,6 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 		title = (if p.custom then "start in " else "new agent in ") .. p.cwd,
 		actions = if inert then nil else { click = "new-pick=" .. p.cwd },
 	}, kids)
-end
-
-local function head(inert: boolean, title: { any }): any
-	local kids: { any } = title
-	table.insert(kids, U.div("ar-naf-fill", nil, "fill"))
-	table.insert(kids, U.ibutton("cancel", "x", "close (esc)", if inert then nil else "sheet-cancel", "ar-naf-x"))
-	return U.div("ar-naf-head", kids, "head")
-end
-
-local function steps(on: number): any
-	return U.div("ar-naf-steps", {
-		U.text("ar-naf-step" .. (if on == 1 then " is-on" else ""), "where", "s1"),
-		U.div("ar-naf-step-rule", nil, "rule"),
-		U.text("ar-naf-step" .. (if on == 2 then " is-on" else ""), "what", "s2"),
-	}, "steps")
 end
 
 -- Step 2 ------------------------------------------------------------------------
@@ -161,8 +144,9 @@ local function agent_state(agent: C.Agent): string
 end
 
 -- The project's work, right above the composer: what runs there (a tap opens
--- its card instead of starting another) and the sessions to pick up.
-local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean): any
+-- its card instead of starting another) and the sessions to pick up. `proj`
+-- heads them (the project's name, to read); `quiet` is what an empty place says.
+local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, quiet: string?): any
 	local sections: { any } = {}
 	if p ~= nil and #p.agents > 0 then
 		local rows: { any } = {}
@@ -234,10 +218,11 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean): any
 	if not inert then
 		table.insert(kids, U.div("ar-naf-tap is-back", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"))
 	end
+	table.insert(kids, proj)
 	if #sections > 0 then
 		table.insert(kids, U.div("ar-naf-sections", sections, "sections"))
 	else
-		table.insert(kids, U.text("ar-naf-quiet", if p ~= nil and p.custom then "a new place: nothing has run here yet." else "nothing runs here yet.", "quiet"))
+		table.insert(kids, U.text("ar-naf-quiet", quiet or (if p ~= nil and p.custom then "a new place: nothing has run here yet." else "nothing runs here yet."), "quiet"))
 	end
 	return U.div("ar-naf-work", { U.div("ar-naf-work-in", kids, "inner") }, "context")
 end
@@ -278,17 +263,115 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	local thinking = selected.thinking or "auto"
 	local state = Route.state(ctx)
 	local roles = table.concat(StartOptions.roles(record), " · ")
-	return U.div("ar-naf-opts", {
-		option("worktree", "branch", "worktree", nil,
-			"start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert),
-		option("model", "layers", role, if model ~= nil then "· " .. model else nil,
-			"model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous", role ~= "default", inert),
-		option("thinking", "sliders", if thinking == "auto" then "thinking" else "thinking " .. thinking, nil,
-			"thinking: auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert),
-	}, "opts")
+	local fresh = if extra.form ~= nil then extra.form.fresh else nil
+	local pills: { any } = {}
+	if fresh ~= nil and fresh.kind == "project" then
+		-- A new project's `git init`, on unless turned off; a temp folder has none.
+		table.insert(pills, option("git", "commit", "git init", nil,
+			"run git init in the new folder · " .. chord_text(state, "new-option=git"), fresh.git == true, inert))
+	end
+	-- A new folder has no commit (and a temp one no git), so omp's worktree
+	-- cannot be made there: no pill.
+	if fresh == nil then
+		table.insert(pills, option("worktree", "branch", "worktree", nil,
+			"start in a new worktree, which omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
+	end
+	table.insert(pills, option("model", "layers", role, if model ~= nil then "· " .. model else nil,
+		"model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous", role ~= "default", inert))
+	table.insert(pills, option("thinking", "sliders", if thinking == "auto" then "thinking" else "thinking " .. thinking, nil,
+		"thinking: auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"), thinking ~= "auto", inert))
+	return U.div("ar-naf-opts", pills, "opts")
 end
 
 -- The form ---------------------------------------------------------------------
+
+local function short(text: string, n: number): string
+	local len = utf8.len(text)
+	if len == nil or len <= n then
+		return text
+	end
+	local cut = utf8.offset(text, n) or (#text + 1)
+	return string.sub(text, 1, cut - 1) .. "…"
+end
+
+-- The line over the search while its text names no project: it is a message
+-- typed early, and the pick takes it along. ⏎ before an arrow chose a project
+-- shakes it (roster.luau `new-next`).
+local function carry(ctx: C.ViewCtx, extra: any): any
+	local nudged = extra.nudge ~= nil and U.fresh(ctx.now, extra.nudge_at)
+	return U.div("ar-naf-carry" .. (if nudged then " is-nudge" else ""), {
+		U.icon("arrow-up"),
+		U.text("ar-naf-carry-t", "“" .. short(extra.filter.text, 24) .. "” is no project: pick where it runs, the text goes with it", "t"),
+	}, if nudged then "carry" .. tostring(extra.nudge) else "carry")
+end
+
+-- New project and temp, right above the search. Each carries a field, so a
+-- tap keeps (or raises) the phone's keyboard (roster.luau `on_focus`).
+local function also(inert: boolean, state: Route.State, root: string): any
+	local function pill(key: string, icon: string, label: string, title: string): any
+		local kids: { any } = { U.icon(icon), U.text("ar-naf-pill-t", label, "t") }
+		if not inert then
+			table.insert(kids, tap_field())
+		end
+		return U.el("button", { key = key, class = "ar-naf-pill", title = title }, kids)
+	end
+	return U.div("ar-naf-also", {
+		pill("mk", "folder-plus", "new project", "a new folder in " .. root .. ", then the message · " .. chord_text(state, "new-project")),
+		pill("tmp", "timer", "temp, no project", "a throwaway folder in " .. NewFolder.TEMP .. ", no project · " .. chord_text(state, "new-temp")),
+	}, "also")
+end
+
+-- Step 1 while naming a new project: the folder the name makes and what the
+-- start does, over the search row whose field is the name.
+local function making(ctx: C.ViewCtx, extra: any, root: string): any
+	local cwd = NewFolder.resolve(extra.filter.text, root)
+	-- A name that makes no folder shakes the line that shows it (keyed by the
+	-- count, so each ⏎ plays it again).
+	local nudged = extra.nudge ~= nil and U.fresh(ctx.now, extra.nudge_at)
+	return U.div("ar-naf-making", {
+		U.text("ar-naf-making-h", "new project", "h"),
+		U.text("ar-naf-making-path" .. (if cwd == nil then " is-empty" else "") .. (if nudged then " is-nudge" else ""), cwd or (root .. "/name"), if nudged then "path" .. tostring(extra.nudge) else "path"),
+		U.text("ar-naf-making-t", "the start makes this folder and opens the agent there; it becomes a project card. A plain name goes under " .. root .. "; a path from / or ~ is used as typed.", "t"),
+	}, "making")
+end
+
+-- The row at the foot of step 1: back, then the search, which is the name of a
+-- new project while `naming`. `active`: the typing is in it.
+local function search_row(extra: any, active: boolean, inert: boolean, naming: boolean, root: string): any
+	local kids: { any } = {
+		U.el("button", {
+			key = "back",
+			class = "ar-naf-back",
+			title = if naming then "back to the projects (esc)" else "close (esc)",
+			attrs = { ["aria-label"] = if naming then "back to the projects" else "close" },
+			actions = if inert then nil else { click = if naming then "new-name-off" else "sheet-cancel" },
+		}, { U.icon("arrow-left") }),
+		U.el("span", { key = "glass", class = "ar-naf-glass" }, { U.icon(if naming then "folder-plus" else "search") }),
+		U.node("input", {
+			key = "editor",
+			text = extra.filter.text,
+			cursor = TextEdit.cursor16(extra.filter),
+			placeholder = if naming then "name the new project" else "find a project",
+		}),
+	}
+	if naming then
+		-- The next button carries a field, so its tap keeps the phone's keyboard up for the message.
+		local next_kids: { any } = { U.icon("arrow-right") }
+		if not inert then
+			table.insert(next_kids, tap_field())
+		end
+		local named = NewFolder.resolve(extra.filter.text, root) ~= nil
+		table.insert(kids, U.el("button", {
+			key = "next",
+			class = "ar-naf-next" .. (if named then " is-on" else ""),
+			title = "next: the message (⏎)",
+			attrs = { ["aria-label"] = "next" },
+		}, next_kids))
+	else
+		table.insert(kids, U.text("ar-naf-enter", "⏎", "enter"))
+	end
+	return U.div("ar-naf-field is-filter" .. (if active then " is-active" else "") .. (if naming then " is-naming" else ""), kids, "prompt")
+end
 
 function V.form(ctx: C.ViewCtx): any
 	local leaving = ctx.ui.leaving
@@ -304,75 +387,113 @@ function V.form(ctx: C.ViewCtx): any
 	local form = extra.form or { cwd = "", prompt = { text = "", cursor = 0 } }
 	local step = if open then extra.step or 1 else 0
 	local active = open and not inert
-	-- The head stays at the top and the field at the foot; the content takes the
-	-- room between them from its top, so nothing moves as it grows or shrinks.
+	local root: string = extra.root or NewFolder.DEFAULT_ROOT
+	-- The content fills the room above the foot row, from the top (the
+	-- phone's list runs the other way, newest at the foot).
 	local body: { any } = {}
-	local field: any
-	if step == 1 then
+	if step == 1 and extra.naming == true then
+		table.insert(body, U.div("ar-naf-scroll", { making(ctx, extra, root) }, "cols"))
+		if form.prompt.text ~= "" then
+			table.insert(body, U.div("ar-naf-carry", {
+				U.icon("corner-down-right"),
+				U.text("ar-naf-carry-t", "your message goes with it", "t"),
+			}, "carry"))
+		end
+		table.insert(body, search_row(extra, active, inert, true, root))
+	elseif step == 1 then
 		local rows = New.rows(ctx, extra.filter.text)
-		local cursor = New.clamp(sheet.sel, #rows)
-		table.insert(body, head(inert, { U.text("ar-naf-title", "new agent", "title"), steps(1) }))
+		local cursor = if New.may_pick(sheet, ctx) then New.clamp(sheet.sel, #rows) else 0
 		local cards: { any } = {}
 		for i, p in rows do
 			table.insert(cards, card(ctx, p, i, cursor, inert))
 		end
-		local grid: { any } = {}
+		local inner: { any } = {}
 		if #rows == 0 then
-			table.insert(grid, U.text("ar-naf-quiet", "no project matches. type a full folder path to start somewhere new.", "empty"))
+			table.insert(inner, U.text("ar-naf-quiet", "no project matches. type a full folder path to start somewhere new.", "empty"))
 		end
-		table.insert(grid, U.div("ar-naf-grid", cards, "rail"))
-		table.insert(body, U.div("ar-naf-scroll", grid, "cols"))
-		field = U.div("ar-naf-field is-filter" .. (if active then " is-active" else ""), {
-			U.icon("search"),
-			U.node("input", { key = "editor", text = extra.filter.text, cursor = TextEdit.cursor16(extra.filter), placeholder = "type a project, or a folder path" }),
-			U.text("ar-naf-enter", "⏎", "enter"),
-		}, "prompt")
+		table.insert(inner, U.div("ar-naf-grid", cards, "rail"))
+		table.insert(body, U.div("ar-naf-scroll", inner, "cols"))
+		if New.carrying(ctx, extra.filter.text) then
+			table.insert(body, carry(ctx, extra))
+		end
+		table.insert(body, also(inert, Route.state(ctx), root))
+		-- The pill looks idle until a tap (or a key on the Mac) searches:
+		-- the keyboard is down until then.
+		table.insert(body, search_row(extra, active and extra.searching == true, inert, false, root))
 	elseif step == 2 then
-		local p = New.project(ctx, form.cwd)
-		local name = if p ~= nil then p.name else "a project"
-		local chip: { any } = { U.icon("arrow-left") }
-		if p ~= nil then
-			table.insert(chip, mark(ctx, p, "ar-naf-chip-mark"))
+		local fresh = form.fresh
+		local p = if fresh ~= nil then nil else New.project(ctx, form.cwd)
+		local folder = string.match(form.cwd, "([^/]+)$") or form.cwd
+		local name = if fresh ~= nil and fresh.kind == "temp" then "temp" elseif fresh ~= nil then folder elseif p ~= nil then p.name else "a project"
+		local mark_node: any
+		if fresh ~= nil then
+			mark_node = U.div("ar-naf-chip-mark ar-naf-made-mark", { U.icon(if fresh.kind == "temp" then "timer" else "folder-plus") }, "mark")
+		elseif p ~= nil then
+			mark_node = mark(ctx, p, "ar-naf-chip-mark")
 		end
-		table.insert(chip, U.text("ar-naf-chip-name", name, "name"))
-		if not inert then
-			table.insert(chip, tap_field())
+		-- The project heads its details, to read: nothing up there is a control.
+		local head: { any } = {}
+		if mark_node ~= nil then
+			table.insert(head, mark_node)
 		end
-		local facts: { any } = { U.el("span", { key = "dir", class = "ar-naf-dir", text = form.cwd, title = form.cwd }) }
-		if p ~= nil and p.needs > 0 then
-			table.insert(facts, U.text("ar-naf-head-needs", p.needs .. " needs you", "needs"))
+		table.insert(head, U.text("ar-naf-proj-name", name, "name"))
+		if fresh ~= nil then
+			table.insert(head, U.text("ar-naf-made", if fresh.kind == "temp" then "no project" else "new", "made"))
+		elseif p ~= nil and p.needs > 0 then
+			table.insert(head, U.text("ar-naf-head-needs", p.needs .. " needs you", "needs"))
 		end
-		table.insert(body, head(inert, {
-			U.el("button", {
-				key = "back",
-				class = "ar-naf-back",
-				title = "another project (⌫ on an empty message) · " .. form.cwd,
-				actions = if inert then nil else { click = "new-back" },
-			}, chip),
-			U.div("ar-naf-head-facts", facts, "facts"),
-		}))
-		table.insert(body, work(ctx, p, inert))
+		table.insert(head, U.el("span", { key = "dir", class = "ar-naf-dir", text = form.cwd, title = form.cwd }))
+		local quiet: string? = nil
+		if fresh ~= nil then
+			quiet = if fresh.kind == "temp"
+				then "a throwaway folder: the agent belongs to no project, and the system clears the folder in time."
+				elseif fresh.git then "the start makes this folder and runs git init, then omp starts there."
+				else "the start makes this folder, then omp starts there."
+		end
+		table.insert(body, work(ctx, p, inert, U.div("ar-naf-proj", head, "proj"), quiet))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
 		-- `maxLines` is only the switch for Tern's caret follow: new-agent.css takes
 		-- the line cap off and bounds the box by the form's share instead (55 %).
 		local kids: { any } = {
-			U.node("editor", { key = "editor", text = form.prompt.text, cursor = TextEdit.cursor16(form.prompt), decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?", maxLines = 99 }),
+			U.node("editor", {
+				key = "editor",
+				text = form.prompt.text,
+				cursor = TextEdit.cursor16(form.prompt),
+				decor = Images.decor(form.prompt.text),
+				placeholder = "what should the agent in " .. (if fresh ~= nil and fresh.kind == "temp" then "a temp folder" else name) .. " do?",
+				maxLines = 99,
+			}),
 		}
 		local images = Images.strip(ctx, form.prompt, "f")
 		if images ~= nil then
 			table.insert(kids, U.div("ar-naf-images", { images }, "images"))
 		end
+		-- Back and the project's tile lead the bar, where step 1's back is.
+		local lead: { any } = { U.icon("arrow-left") }
+		if mark_node ~= nil then
+			table.insert(lead, mark_node)
+		end
 		table.insert(kids, U.div("ar-naf-bar", {
+			U.el("button", {
+				key = "back",
+				class = "ar-naf-lead",
+				title = "back to the projects (⌫ on an empty message) · " .. form.cwd,
+				attrs = { ["aria-label"] = "back to the projects" },
+				actions = if inert then nil else { click = "new-back" },
+			}, lead),
 			options(ctx, extra, inert),
 			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting the agent" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
-		field = U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt")
+		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
 	else
-		field = U.div("ar-naf-field is-launcher", {
-			U.node("input", { key = "editor", text = form.prompt.text, cursor = TextEdit.cursor16(form.prompt), placeholder = "start an agent…" }),
-		}, "prompt")
+		-- A button, not a field: the form opens with the keyboard down, and a
+		-- tap on the search raises it.
+		table.insert(body, U.div("ar-naf-field is-launcher", {
+			U.el("button", { key = "open", class = "ar-naf-launch", title = "start an agent (n)", actions = { click = "sheet-new" } }, {
+				U.text("ar-naf-launch-t", "start an agent…", "t"),
+			}),
+		}, "prompt"))
 	end
-	table.insert(body, field)
 	-- While the agent starts the form's arrow breathes (cards.css), and the
 	-- agent's card drops in where it lands (user, 2026-11-09, C11); the
 	-- cause of a failed start stays as a line, led by the failed glyph.

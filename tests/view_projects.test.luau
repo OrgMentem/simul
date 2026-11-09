@@ -873,8 +873,9 @@ do
 	Model.colors = {}
 end
 
--- The launcher, project filter and message share one field path; the launcher and the filter are one-line
--- inputs (a wrapped editor would take ↑ and ↓ from the project rows), the message a multi-line editor.
+-- The search, the new project's name and the message share one field path; the search is a one-line input
+-- (a wrapped editor would take ↑ and ↓ from the project rows), the message a multi-line editor. The
+-- closed launcher is a button, so no keyboard rises with it.
 do
 	local Sheets = require("../lib/v_sheets")
 	local New = require("../lib/new_agent")
@@ -884,26 +885,77 @@ do
 		return U.div("", { U.div("ar-app" .. NewView.app_class(ctx), { NewView.form(ctx) }, "app") }, "main")
 	end
 	local path = "main.app.new.body.prompt.editor"
-	local closed = Fake.path(form_tree(), path)
-	check("new form: its launcher is a visible one-line input", closed ~= nil and closed.k == "input" and closed.p.placeholder == "start an agent…")
+	-- Closed, the launcher is a button, not a field: opening the form leaves the phone's keyboard down.
+	local launcher = Fake.path(form_tree(), "main.app.new.body.prompt.open") :: Fake.Node
+	check("new form: its launcher is a button that opens the form, with no field", launcher ~= nil and launcher.k == "el" and Fake.act(launcher) == "sheet-new" and Fake.path(form_tree(), path) == nil and string.find(Fake.text(launcher), "start an agent…", 1, true) ~= nil)
 	ctx.ui.sheet = New.create(ctx)
 	local filter = Fake.path(form_tree(), path)
-	check("new form: the filter keeps the launcher path", filter ~= nil and filter.k == "input" and NewView.app_class(ctx) == " is-new-step1")
+	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "find a project" and NewView.app_class(ctx) == " is-new-step1")
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_key(pick, "tap"), "editor") ~= nil)
+	local projects = New.projects(ctx)
+	check("new form: the projects list newest first", #assert(rail.c) == #projects and string.find(Fake.text(pick), projects[1].name, 1, true) ~= nil)
 	check("new form: step one has no context pane", Fake.path(form_tree(), "main.app.new.body.context") == nil and Fake.path(form_tree(), "main.app.new.body.cols.context") == nil)
+	check("new form: no top row and no close button in step one", Fake.path(form_tree(), "main.app.new.body.head") == nil and Fake.by_key(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "cancel") == nil and #Fake.by_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "ar-naf-x") == 0)
+	local back = Fake.path(form_tree(), "main.app.new.body.prompt.back") :: Fake.Node
+	check("new form: back is bottom-left in the foot row and closes the form", Fake.act(back) == "sheet-cancel" and assert((Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node).c)[1].p.key == "back")
+	local also = Fake.path(form_tree(), "main.app.new.body.also") :: Fake.Node
+	local project_pill, temp_pill = Fake.by_key(also, "mk") :: Fake.Node, Fake.by_key(also, "tmp") :: Fake.Node
+	check("new form: new project and temp sit right above the search, each with a keyboard tap field and no click", project_pill ~= nil and temp_pill ~= nil and Fake.act(project_pill) == nil and Fake.act(temp_pill) == nil and Fake.by_key(Fake.by_key(project_pill, "tap"), "editor") ~= nil and Fake.by_key(Fake.by_key(temp_pill, "tap"), "editor") ~= nil and string.find(Fake.text(also), "new project", 1, true) ~= nil and string.find(Fake.text(also), "temp, no project", 1, true) ~= nil)
+	local cards = assert(rail.c)
+	check("new form: the first card shows the cursor until a message is typed", Fake.has_class(cards[1], "is-cursor"))
+	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "fix the flaky test")
+	check("new form: a message no project matches lists every project and a line says so", Fake.path(form_tree(), "main.app.new.body.carry") ~= nil and string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.carry") :: Fake.Node), "“fix the flaky test” is no project", 1, true) ~= nil and #assert((Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node).c) == #projects)
+	check("new form: and no card has the cursor until an arrow chose one", #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node, "is-cursor") == 0)
+	New.first_arrow(ctx.ui.sheet :: any, ctx)
+	check("new form: the first arrow puts the cursor on the newest", Fake.has_class(assert((Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node).c)[1], "is-cursor"))
+	;(ctx.ui.sheet :: any).nudge, (ctx.ui.sheet :: any).nudge_at = 1, ctx.now
+	;(ctx.ui.sheet :: any).moved = nil
+	check("new form: a refused ⏎ shakes the line, keyed by the count so each plays", Fake.has_class(Fake.path(form_tree(), "main.app.new.body.carry1") :: Fake.Node, "is-nudge"))
+	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "")
+	check("new form: with the search empty the line is gone", Fake.path(form_tree(), "main.app.new.body.carry") == nil and Fake.path(form_tree(), "main.app.new.body.carry1") == nil)
+	-- New project: the search becomes the name, over the folder it makes.
+	New.begin_name(ctx.ui.sheet :: any, ctx)
+	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "Demo App")
+	local naming = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
+	local next_button = Fake.by_key(naming, "next") :: Fake.Node
+	check("new form: naming shows the folder the name makes, under the root", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node), "~/@dev/demo-app", 1, true) ~= nil)
+	check("new form: the name field has its glass, its next arrow (a tap field) and a back to the list", Fake.has_class(naming, "is-naming") and Fake.path(form_tree(), path).p.placeholder == "name the new project" and Fake.act(next_button) == nil and Fake.by_key(Fake.by_key(next_button, "tap"), "editor") ~= nil and Fake.act(Fake.by_key(naming, "back") :: Fake.Node) == "new-name-off" and Fake.has_class(next_button, "is-on"))
+	check("new form: naming has no pills and no project list", Fake.path(form_tree(), "main.app.new.body.also") == nil and Fake.path(form_tree(), "main.app.new.body.cols.rail") == nil)
+	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "***")
+	check("new form: a name that makes no folder leaves the arrow off and the line empty", not Fake.has_class(Fake.by_key(Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node, "next") :: Fake.Node, "is-on") and #Fake.by_class(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node, "is-empty") == 1)
+	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "Demo App")
+	;(ctx.ui.sheet :: any).root = "/tmp/fixture-root"
+	check("new form: the root is the sheet's own (a sandbox's)", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node), "/tmp/fixture-root/demo-app", 1, true) ~= nil)
+	New.finish_name(ctx.ui.sheet :: any, "/tmp/fixture-root")
+	local head = Fake.path(form_tree(), "main.app.new.body.context.inner.proj") :: Fake.Node
+	check("new form: a new project's step two names the folder, tags it new and offers git init", string.find(Fake.text(head), "demo-app", 1, true) ~= nil and string.find(Fake.text(head), "new", 1, true) ~= nil and string.find(Fake.text(head), "/tmp/fixture-root/demo-app", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") ~= nil)
+	check("new form: a new project's bar has no worktree pill", Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.worktree") == nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.model") ~= nil)
+	check("new form: its details say what the start does", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.context") :: Fake.Node), "runs git init", 1, true) ~= nil)
+	;(ctx.ui.sheet :: any).form.fresh.git = false
+	check("new form: with git init off the details say so and the pill is off", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.context") :: Fake.Node), "runs git init", 1, true) == nil and not Fake.has_class(Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") :: Fake.Node, "is-on"))
+	New.back(ctx.ui.sheet :: any, ctx)
+	New.end_name(ctx.ui.sheet :: any)
+	New.begin_temp(ctx.ui.sheet :: any, ctx, "1109-142507")
+	local temp_head = Fake.path(form_tree(), "main.app.new.body.context.inner.proj") :: Fake.Node
+	check("new form: temp's bar has no worktree pill", Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.worktree") == nil)
+	check("new form: temp's step two is headed temp, tagged no project, with its folder and no git init", string.find(Fake.text(temp_head), "temp", 1, true) ~= nil and string.find(Fake.text(temp_head), "no project", 1, true) ~= nil and string.find(Fake.text(temp_head), "/tmp/omp-scratch/1109-142507", 1, true) ~= nil and Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") == nil)
+	New.back(ctx.ui.sheet :: any, ctx)
 	local new_sheet = New.create(ctx, "/work/ledger-app", true)
 	ctx.ui.sheet = new_sheet
 	local open = Fake.path(form_tree(), path)
-	check("new form: the prompt keeps the launcher's path", open ~= nil and open.k == "editor" and Sheets.field_path(new_sheet) == path and NewView.app_class(ctx) == " is-new-step2")
+	check("new form: the prompt keeps the search's path", open ~= nil and open.k == "editor" and Sheets.field_path(new_sheet) == path and NewView.app_class(ctx) == " is-new-step2")
 	check("new form: it stays out of the layer", Sheets.render(ctx) == nil)
 	check("new form: the old directory editor is absent", Fake.path(form_tree(), "main.app.new.body.path.editor") == nil)
-	local top = Fake.path(form_tree(), "main.app.new.body.head") :: Fake.Node
-	local back = Fake.by_key(top, "back") :: Fake.Node
-	check("new form: the back chip carries a tap field", Fake.act(back) == "new-back" and Fake.by_key(Fake.by_key(back, "tap"), "editor") ~= nil)
-	check("new form: the close button cancels", Fake.act(Fake.by_key(top, "cancel") :: Fake.Node) == "sheet-cancel")
+	-- Step two: no top row; the project heads its details; back and its tile lead the composer's bar.
+	check("new form: step two has no top row and no close button", Fake.path(form_tree(), "main.app.new.body.head") == nil and Fake.by_key(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "cancel") == nil)
+	local lead = Fake.path(form_tree(), "main.app.new.body.prompt.bar.back") :: Fake.Node
+	check("new form: back leads the composer's bar with the project's tile", Fake.act(lead) == "new-back" and assert((Fake.path(form_tree(), "main.app.new.body.prompt.bar") :: Fake.Node).c)[1].p.key == "back" and Fake.by_key(lead, "mark") ~= nil)
+	local proj = Fake.path(form_tree(), "main.app.new.body.context.inner.proj") :: Fake.Node
+	check("new form: the project heads its details, nothing there a control", string.find(Fake.text(proj), "ledger-app", 1, true) ~= nil and Fake.by_key(proj, "tap") == nil and #Fake.by_class(proj, "ar-naf-made") == 0)
 	check("new form: step two contains project details", Fake.path(form_tree(), "main.app.new.body.context") ~= nil)
+	check("new form: a project's step two has no git init pill", Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.git") == nil)
 	for _, option in { "worktree", "model", "thinking" } do
 		local control = Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts." .. option)
 		check("new form: " .. option .. " changes once through its keyboard tap field", control ~= nil and Fake.act(control) == nil and Fake.by_key(Fake.by_key(control, "tap"), "editor") ~= nil)
@@ -930,7 +982,7 @@ do
 	local leaving_prompt = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
 	check("new form: a closed form slides away with its text, no field active", Fake.has_class(panel, "is-leaving") and (Fake.path(form_tree(), path) :: Fake.Node).p.text == "tidy the notes" and not Fake.has_class(leaving_prompt, "is-active"))
 	ctx.ui.leaving = nil
-	check("new form: closing restores the same launcher", (Fake.path(form_tree(), path) :: Fake.Node).p.placeholder == "start an agent…" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
+	check("new form: closing restores the same launcher", Fake.act(Fake.path(form_tree(), "main.app.new.body.prompt.open") :: Fake.Node) == "sheet-new" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
 	ctx.ui.sheet = Route.sheet("settings")
 	Sheets.select_page(ctx, 2)
 	local settings = Sheets.render(ctx)

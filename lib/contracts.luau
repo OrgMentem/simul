@@ -767,7 +767,7 @@ export type Action = {
 	-- `Contracts.window_ack_key`. Nil: the roster's home window.
 	window: string?,
 	identity: Identity?, -- required for send, interrupt, close, answer
-	-- send: { text, draft, mode? (a working agent's delivery) }; start: { cwd, prompt }; resume: { cwd, file };
+	-- send: { text, draft, mode? (a working agent's delivery) }; start: { cwd, prompt, options, make? = { git } (the window makes the folder, and runs git init when asked, first) }; resume: { cwd, file };
 	-- settings: { name, value }; answer: { question, step } and one of pick,
 	-- picks, submit, text (with draft), show, back.
 	payload: { [string]: any }?,
@@ -780,6 +780,7 @@ export type Status =
 	"done"
 	| "refused" -- the identity or the state no longer allows it
 	| "failed"
+	| "making" -- a start waits for `git init` in the folder it made; its final ack follows
 	| "sending"
 	| "queued"
 	| "confirming"

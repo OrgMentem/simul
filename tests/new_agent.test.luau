@@ -1,6 +1,7 @@
 --!nonstrict
 local NewAgent = require("../lib/new_agent")
 local Route = require("../lib/route")
+local TextEdit = require("../lib/textedit")
 local sample = require("./samples/model")
 local failures = 0
 local function check(name, ok)
@@ -20,9 +21,9 @@ check("equal activity sorts by name", projects[2].name == "Alpha" and projects[3
 check("project keeps past context", projects[1].past == ctx.past["/work/beta"])
 check("name filter ignores case", #NewAgent.rows(ctx, "ALPHA") == 1 and NewAgent.rows(ctx, "ALPHA")[1].name == "Alpha")
 check("path filter ignores case", #NewAgent.rows(ctx, "/WORK/BETA") == 1 and not NewAgent.rows(ctx, "/WORK/BETA")[1].custom)
-check("filter uses literal text", #NewAgent.rows(ctx, "a.*") == 0)
+check("filter uses literal text", #NewAgent.rows(ctx, "a.*") == 3 and NewAgent.carrying(ctx, "a.*"))
 check("empty filter keeps every project", #NewAgent.rows(ctx, "") == 3)
-check("unmatched name has no custom row", #NewAgent.rows(ctx, "elsewhere") == 0)
+check("unmatched name has no custom row: it is a message, so every project lists", #NewAgent.rows(ctx, "elsewhere") == 3 and not NewAgent.rows(ctx, "elsewhere")[1].custom)
 for _, cwd in { "/new/place", "~/new-place" } do
 	local rows = NewAgent.rows(ctx, cwd)
 	check("unmatched path offers one custom row: " .. cwd, #rows == 1 and rows[1].custom and rows[1].cwd == cwd)
@@ -109,4 +110,125 @@ linked.cwd = "/home/me/.omp/wt/ledger-app/quiet-pine"
 linked.project = require("../radar").project(linked.cwd, function(dir) return dir == linked.cwd end)
 local linked_projects = NewAgent.projects({ now = sample.now, list = { agents = { linked } } })
 check("linked worktree groups by its folder name, not unknown", linked.project == "quiet-pine" and linked_projects[1].name == "quiet-pine")
+-- A message typed into the search (carry-over): text that names no project and
+-- is not a path is kept, lists every project and goes with the pick.
+check("a plain name that matches is a filter, not a message", not NewAgent.carrying(ctx, "alpha") and not NewAgent.carrying(ctx, "ALP"))
+check("a folder path never carries", not NewAgent.carrying(ctx, "/new/place") and not NewAgent.carrying(ctx, "~/new-place"))
+check("empty and blank text never carry", not NewAgent.carrying(ctx, "") and not NewAgent.carrying(ctx, "   "))
+check("a sentence that names no project carries", NewAgent.carrying(ctx, "fix the flaky test"))
+check("a path that names no project is one custom row, not every project", #NewAgent.rows(ctx, "/nowhere") == 1)
+do
+	local sheet = NewAgent.create(ctx)
+	local extra = Route.extra(sheet)
+	TextEdit.set(extra.filter, "  fix the flaky test ")
+	check("a carried message has no cursor until an arrow chose a project", not NewAgent.may_pick(sheet, ctx) and NewAgent.cursor(sheet, ctx, 3) == 0)
+	check("the first arrow only chooses the newest project", NewAgent.first_arrow(sheet, ctx) and sheet.sel == 1 and extra.moved == extra.filter.text)
+	check("then the cursor shows and the pick is allowed", NewAgent.may_pick(sheet, ctx) and NewAgent.cursor(sheet, ctx, 3) == 1)
+	check("a second arrow is the arrow's own", not NewAgent.first_arrow(sheet, ctx))
+	TextEdit.set(extra.filter, "fix the flaky test!")
+	check("a changed message needs a new arrow", not NewAgent.may_pick(sheet, ctx))
+	NewAgent.first_arrow(sheet, ctx)
+	NewAgent.select(sheet, ctx, "/work/beta")
+	check("the pick moves the text into the message", extra.step == 2 and extra.form.prompt.text == "fix the flaky test!" and extra.filter.text == "")
+	NewAgent.back(sheet, ctx)
+	TextEdit.set(extra.filter, "and add a test")
+	NewAgent.select(sheet, ctx, "/work/alpha")
+	check("a second message is added on a new line", extra.form.prompt.text == "fix the flaky test!\nand add a test")
+	local plain = NewAgent.create(ctx)
+	TextEdit.set(Route.extra(plain).filter, "alp")
+	check("a filter that matches needs no arrow", NewAgent.may_pick(plain, ctx) and NewAgent.cursor(plain, ctx, 1) == 1)
+	NewAgent.select(plain, ctx, "/work/alpha")
+	check("a filter is not carried into the message", Route.extra(plain).form.prompt.text == "")
+end
+
+-- New project: the search becomes the name; the pick is a folder the start makes.
+do
+	local sheet = NewAgent.create(ctx)
+	local extra = Route.extra(sheet)
+	TextEdit.set(extra.filter, "fix the flaky test")
+	NewAgent.begin_name(sheet, ctx)
+	check("new project: the carried text goes to the message and the search is the name", extra.naming == true and extra.searching == true and extra.filter.text == "" and extra.form.prompt.text == "fix the flaky test")
+	check("new project: an empty name goes nowhere", not NewAgent.finish_name(sheet, "~/@dev") and extra.step == 1 and extra.naming == true)
+	TextEdit.set(extra.filter, " Demo  App! ")
+	check("new project: the name makes step two in the slug under the root", NewAgent.finish_name(sheet, "~/@dev") and extra.step == 2 and extra.form.cwd == "~/@dev/demo-app" and extra.naming == nil)
+	local fresh = extra.form.fresh
+	check("new project: the form remembers what it is, the name as typed and git on", fresh ~= nil and fresh.kind == "project" and fresh.name == "Demo  App!" and fresh.git == true and fresh.cwd == "~/@dev/demo-app")
+	check("new project: the message is kept", extra.form.prompt.text == "fix the flaky test")
+	NewAgent.option(sheet, "git")
+	check("new project: the git pill turns git init off", extra.form.fresh.git == false)
+	NewAgent.option(sheet, "git")
+	check("new project: and on again", extra.form.fresh.git == true)
+	local outcome = Route.outcome(sheet, ctx.list)
+	check("new project: the start asks the window to make the folder with git", outcome ~= nil and outcome.payload.cwd == "~/@dev/demo-app" and outcome.payload.make ~= nil and outcome.payload.make.git == true)
+	NewAgent.back(sheet, ctx)
+	check("new project: back returns to the name as typed, git forgotten with the folder", extra.step == 1 and extra.naming == true and extra.searching == true and extra.filter.text == "Demo  App!" and extra.form.fresh == nil)
+	TextEdit.set(extra.filter, "~/work/Client Site/")
+	NewAgent.finish_name(sheet, "~/@dev")
+	check("new project: a path is that folder, whatever the root", extra.form.cwd == "~/work/Client Site" and extra.form.fresh.cwd == "~/work/Client Site")
+	NewAgent.back(sheet, ctx)
+	NewAgent.end_name(sheet)
+	check("new project: back from the name is the list, the message kept", extra.naming == nil and extra.step == 1 and extra.filter.text == "" and extra.form.prompt.text == "fix the flaky test" and extra.searching == false)
+	TextEdit.set(extra.filter, "x")
+	NewAgent.begin_name(sheet, ctx)
+	check("new project: the carry runs again from the list", extra.naming == true and extra.form.prompt.text == "fix the flaky test\nx")
+	local pending = NewAgent.create(ctx)
+	Route.extra(pending).pending = "id"
+	NewAgent.begin_name(pending, ctx)
+	check("new project: a pending start cannot begin one", Route.extra(pending).naming == nil)
+end
+
+-- Temp: straight to step two in a throwaway folder, no project and no git.
+do
+	local sheet = NewAgent.create(ctx)
+	local extra = Route.extra(sheet)
+	TextEdit.set(extra.filter, "sketch the importer")
+	NewAgent.begin_temp(sheet, ctx, "1109-142507")
+	local fresh = extra.form.fresh
+	check("temp: step two in /tmp/omp-scratch/<stamp>", extra.step == 2 and extra.form.cwd == "/tmp/omp-scratch/1109-142507" and fresh.kind == "temp" and fresh.git == false)
+	check("temp: the carried text is the message", extra.form.prompt.text == "sketch the importer" and extra.filter.text == "")
+	NewAgent.option(sheet, "git")
+	check("temp: the git pill does nothing", extra.form.fresh.git == false)
+	local outcome = Route.outcome(sheet, ctx.list)
+	check("temp: the start makes the folder without git", outcome ~= nil and outcome.payload.make ~= nil and outcome.payload.make.git == false)
+	local first_folder = extra.form.cwd
+	for _ = 1, 3 do
+		check("temp: a retry of the same start keeps the folder", Route.outcome(sheet, ctx.list).payload.cwd == first_folder)
+	end
+	NewAgent.back(sheet, ctx)
+	NewAgent.begin_temp(sheet, ctx, "1109-142507-0abc02")
+	check("temp: a new tap is a new folder", extra.form.cwd ~= first_folder and extra.form.cwd == "/tmp/omp-scratch/1109-142507-0abc02")
+	NewAgent.back(sheet, ctx)
+	check("temp: back is the list, the message kept", extra.step == 1 and extra.naming == nil and extra.form.fresh == nil and extra.form.prompt.text == "sketch the importer")
+	NewAgent.select(sheet, ctx, "/work/beta")
+	check("a project pick forgets the folder to make: the start makes nothing", extra.form.fresh == nil and Route.outcome(sheet, ctx.list).payload.make == nil)
+end
+-- A folder the start makes (a new project: a fresh `git init` repo has no commit; temp: no git)
+-- cannot hold an omp worktree, so such a start never asks for one.
+do
+	local picked = NewAgent.create(ctx, "/work/alpha", true)
+	NewAgent.option(picked, "worktree")
+	check("a project's start can ask for a worktree", NewAgent.options(picked).worktree == true)
+	for _, kind in { "project", "temp" } do
+		local sheet = NewAgent.create(ctx)
+		local extra = Route.extra(sheet)
+		NewAgent.option(sheet, "worktree") -- not on step two yet: nothing
+		extra.options.worktree = true -- chosen on a project's step two earlier in this form
+		extra.form.prompt.text = "go"
+		if kind == "project" then
+			NewAgent.begin_name(sheet, ctx)
+			TextEdit.set(extra.filter, "Demo")
+			NewAgent.finish_name(sheet, "~/@dev")
+		else
+			NewAgent.begin_temp(sheet, ctx, "1109-142507")
+		end
+		check("new " .. kind .. ": the start never requests a worktree, even if one was chosen before", NewAgent.options(sheet).worktree == false and Route.outcome(sheet, ctx.list).payload.options.worktree == false)
+		extra.options.worktree = false
+		NewAgent.option(sheet, "worktree")
+		check("new " .. kind .. ": the worktree toggle is a no-op", extra.options.worktree == false and NewAgent.options(sheet).worktree == false)
+		check("new " .. kind .. ": other options still change", (function()
+			NewAgent.option(sheet, "thinking")
+			return NewAgent.options(sheet).thinking == "off"
+		end)())
+	end
+end
 if failures > 0 then error(tostring(failures) .. " new-agent checks failed") end

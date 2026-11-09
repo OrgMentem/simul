@@ -2546,11 +2546,31 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct, brief)
+		-- Where a new project goes: AGENT_RADAR_ROOTS' first folder; a sandbox's
+		-- is its own folder under /tmp, so no fixture run makes a real folder.
+		Route.extra(sheet).root = require("./lib/new_folder").root(
+			tern.getenv("AGENT_RADAR_ROOTS"),
+			if fixture.enabled then (tern.getenv("AGENT_RADAR_FIXTURE_NEW_ROOT") or require("./lib/new_folder").FIXTURE_ROOT) else nil
+		)
 		ui.sheet = sheet
 		ui.leaving = nil
-		-- The tapped plus raises the keyboard; move to the shared field before
-		-- hiding the roster that held the plus.
-		queue_frame(roster, nil, Sheets.field_path(sheet))
+		if direct then
+			-- The tapped plus raises the keyboard; move to the shared field
+			-- before hiding the roster that held the plus.
+			queue_frame(roster, nil, Sheets.field_path(sheet))
+		else
+			-- The launcher is a button: the keyboard stays down until a tap on
+			-- the search. The newest project (the foot of the phone's list)
+			-- is brought into view once the panel's rise (260 ms) is over: a
+			-- reveal during it did not scroll the turned-round list.
+			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
+			tern.timer(320, function()
+				local open = roster.ui.sheet
+				if open == sheet and Route.extra(sheet).step == 1 and Route.extra(sheet).naming ~= true then
+					queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil, "end")
+				end
+			end)
+		end
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
 		-- list changes while the sheet is open. A card's older omp pill names
@@ -2708,11 +2728,21 @@ local function new_step(roster: Roster, cwd: string?)
 	local ctx = ctx_of(roster)
 	if cwd ~= nil then
 		New.select(sheet, ctx, cwd)
-	else
-		New.back(sheet, ctx)
-		queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
+		focus_field(roster, sheet, "prompt")
+		return
 	end
-	focus_field(roster, sheet, "prompt")
+	New.back(sheet, ctx)
+	local extra = Route.extra(sheet)
+	if extra.naming == true then
+		-- A new project's message goes back to its name.
+		focus_field(roster, sheet, "prompt")
+	else
+		-- A tap on a button drops the phone's keyboard, and the next tap on the
+		-- search raises it again; the project it came from is in sight.
+		extra.searching = false
+		extra.field = "prompt"
+		queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
+	end
 end
 
 -- ⏎ on a settings row or a past session.
@@ -2782,9 +2812,15 @@ local function field_key(roster: Roster, key: any)
 		if buf == nil then return end
 		local result, payload = (TextEdit.key :: any)(buf, key, not filtering)
 		if result == "cut" then copy_text(roster, payload) end
+		if filtering then
+			-- A key on the Mac reaches the search (or the name): its pill is active.
+			extra.searching = true
+		end
 		if filtering and (result == "changed" or result == "cut") then
 			sheet.sel = 1
-			queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
+			if extra.naming ~= true then
+				queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
+			end
 		end
 		local path = Sheets.field_path(sheet)
 		if path ~= nil then
@@ -3611,14 +3647,51 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "new-next" or act == "new-pick" then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
+			local ctx = ctx_of(roster)
 			local extra = Route.extra(sheet)
-			local rows = New.rows(ctx_of(roster), if extra.filter ~= nil then extra.filter.text else "")
-			local row = rows[New.clamp(sheet.sel, #rows)]
-			local cwd = value or (if row ~= nil then row.cwd else nil)
-			if cwd ~= nil then new_step(roster, cwd) end
+			if extra.naming == true and act == "new-next" then
+				-- ⏎, the keyboard's return or the arrow in the name field: the
+				-- message in the folder the name makes; a name that makes none
+				-- shakes its folder line.
+				if New.finish_name(sheet, extra.root or require("./lib/new_folder").DEFAULT_ROOT) then
+					focus_field(roster, sheet, "prompt")
+				else
+					extra.nudge, extra.nudge_at = (extra.nudge or 0) + 1, os.time()
+					require("./lib/fx").render_later(roster, 3200)
+				end
+			elseif value == nil and not New.may_pick(sheet, ctx) then
+				-- A message in the search and no arrow has chosen a project for
+				-- it: ⏎ does not guess, the line over the search shakes.
+				extra.nudge, extra.nudge_at = (extra.nudge or 0) + 1, os.time()
+				require("./lib/fx").render_later(roster, 3200)
+			else
+				local rows = New.rows(ctx, if extra.filter ~= nil then extra.filter.text else "")
+				local row = rows[New.clamp(sheet.sel, #rows)]
+				local cwd = value or (if row ~= nil then row.cwd else nil)
+				if cwd ~= nil then new_step(roster, cwd) end
+			end
 		end
 	elseif act == "new-back" then
 		new_step(roster, nil)
+	elseif act == "new-project" or act == "new-temp" then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" then
+			if act == "new-project" then
+				New.begin_name(sheet, ctx_of(roster))
+			else
+				-- The roster's own count of temp taps keeps two starts of one second apart.
+				local taps: any = roster
+				taps.temp_seq = (taps.temp_seq or 0) + 1
+				New.begin_temp(sheet, ctx_of(roster), require("./lib/new_folder").temp_stamp(os.date("%m%d-%H%M%S"), roster.pane, taps.temp_seq))
+			end
+			focus_field(roster, sheet, "prompt")
+		end
+	elseif act == "new-name-off" then
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" then
+			New.end_name(sheet)
+			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
+		end
 	elseif act == "new-backspace" then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
@@ -3641,7 +3714,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if act == "new-filter-clear" then
 				TextEdit.set(extra.filter, "")
 				sheet.sel = 1
-			else
+			elseif not New.first_arrow(sheet, ctx_of(roster)) then
 				sheet.sel = New.move(sheet.sel, n or 1, #New.rows(ctx_of(roster), extra.filter.text))
 			end
 			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
@@ -3950,10 +4023,6 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	local box = tonumber(string.match(id, "%.p(%d+)%.new%.editor$"))
-	if id == "main.app.new.body.prompt.editor" and ui.sheet == nil then
-		open_sheet(roster, "new", nil)
-		return
-	end
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local field, n, part = Sheets.parse_focus(id)
@@ -3963,8 +4032,15 @@ local function on_focus(roster: Roster, id: string)
 			if row ~= nil and extra.step == 1 then
 				local project = New.rows(ctx_of(roster), extra.filter.text)[row]
 				if project ~= nil then new_step(roster, project.cwd) end
-			elseif string.match(id, "%.head%.back%.tap%.editor$") ~= nil and extra.step == 2 then
-				new_step(roster, nil)
+			elseif extra.step == 1 and id == Sheets.field_path(sheet) then
+				-- The tap raised the keyboard into the search (or the name).
+				extra.searching = true
+			elseif extra.step == 1 and string.match(id, "%.also%.mk%.tap%.editor$") ~= nil then
+				perform(roster, "new-project", nil, nil, nil)
+			elseif extra.step == 1 and string.match(id, "%.also%.tmp%.tap%.editor$") ~= nil then
+				perform(roster, "new-temp", nil, nil, nil)
+			elseif extra.step == 1 and string.match(id, "%.prompt%.next%.tap%.editor$") ~= nil then
+				perform(roster, "new-next", nil, nil, nil)
 			elseif extra.step == 2 then
 				-- A detail row's field (lib/v_new.luau `work`): a running agent's
 				-- card, or a past session to resume. A drag that scrolls the
@@ -4397,6 +4473,13 @@ tern.block.define("roster", {
 				queue_frame(roster, { Search.REVEAL }, nil)
 			elseif ui.sheet ~= nil then
 				local path = Sheets.field_path(ui.sheet)
+				local extra = Route.extra(ui.sheet)
+				if ui.sheet.kind == "new" and extra.step == 1 and extra.naming ~= true then
+					-- The phone's list runs from the foot: the newest stays in
+					-- sight above the search, then the chosen project.
+					queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil, "end")
+					queue_frame(roster, { "main.app.new.body.cols.rail.row" .. ui.sheet.sel }, nil)
+				end
 				if path ~= nil then
 					queue_frame(roster, { path }, nil, "nearest")
 				end

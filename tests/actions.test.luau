@@ -171,6 +171,31 @@ local function make_verbs(world)
 			end
 			return world.start_pane, nil
 		end,
+		make_folder = function(_cx, cwd)
+			log("make", nil, { cwd = cwd })
+			if world.make_error ~= nil then
+				return false, world.make_error
+			end
+			return true, nil
+		end,
+		-- `git init` ends later: the test calls `world.init_done` when it should.
+		init_repo = function(_cx, cwd, done)
+			log("init", nil, { cwd = cwd })
+			if world.init_error ~= nil then
+				return false, world.init_error
+			end
+			world.init_done = done
+			return true, nil
+		end,
+		-- A sandbox's check of the real place, ended by the test (`world.guard_done`).
+		guard_folder = if world.guarded then function(_cx, cwd, done)
+			log("guard", nil, { cwd = cwd })
+			world.guard_done = done
+			return true, nil
+		end else nil,
+		current_session = function(_cx)
+			return world.session
+		end,
 		shell = function(_cx, cwd)
 			log("shell", nil, { cwd = cwd })
 			return world.start_pane, nil
@@ -1071,6 +1096,253 @@ do
 	}) }), acks, ctx)
 	opened = last_call(world, "open")
 	check("start: forwards defaults without inventing a model", opened.options.worktree == false and opened.options.thinking == "auto" and opened.options.model == nil)
+end
+
+-- Start in a new folder (a new project, a temp agent): the window makes the
+-- folder first, runs git init when asked, and only then opens omp; a failure
+-- at any step opens nothing and gives the message back.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	ctx.home = "/Users/e"
+	local toasts, woken = {}, 0
+	ctx.toast = function(_cx, text, detail)
+		table.insert(toasts, { text = text, detail = detail })
+	end
+	ctx.wake = function(_cx)
+		woken += 1
+	end
+	local function order(): string
+		local names = {}
+		for _, call in world.calls do
+			table.insert(names, call.verb)
+		end
+		return table.concat(names, ",")
+	end
+	local DIR = "/Users/e/@dev/demo-app"
+	-- No git: the folder is made and omp opens at once.
+	local acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = false } } }) }), nil, ctx)
+	check("make: with no git the start is done in one pass, the folder made first", ack_of(acks, "900.b1.1").status == "done" and order() == "make,open,ask", order() .. " " .. show(ack_of(acks, "900.b1.1")))
+	check("make: the folder is the expanded path", last_call(world, "make").cwd == DIR and last_call(world, "open").cwd == DIR)
+	-- With git: the ack waits for the process.
+	world.calls = {}
+	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: with git the ack is `making`, nothing opened yet", ack_of(acks, "900.b1.2").status == "making" and order() == "make,init", order())
+	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: another pass before git init ends changes nothing", ack_of(acks, "900.b1.2").status == "making" and order() == "make,init")
+	world.init_done(true, nil, "fresh cx")
+	check("make: the end of git init wakes the roster's actions", woken == 1)
+	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: git init first, then omp opens in the folder and gets the message", ack_of(acks, "900.b1.2").status == "done" and ack_of(acks, "900.b1.2").detail == "7001" and order() == "make,init,open,ask", order() .. " " .. show(ack_of(acks, "900.b1.2")))
+	check("make: git ran in the folder and omp opened in it with the options", last_call(world, "init").cwd == DIR and last_call(world, "open").cwd == DIR and last_call(world, "ask").text == "go")
+	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: the same record never makes or opens twice", count(world, "make") == 1 and count(world, "open") == 1)
+	check("make: no toast when it works", #toasts == 0)
+
+	-- git init fails: one toast, the reason, nothing opened.
+	world.calls = {}
+	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = DIR .. "3", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	world.init_done(false, "git init: fatal: bad", nil)
+	check("make: a failed git init does not wake a roster without a cx", woken == 1)
+	acks = cycle(box({ rec("900.b1.3", "start", { payload = { cwd = DIR .. "3", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: a failed git init fails the start with its reason and opens nothing", ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "git init: fatal: bad" and count(world, "open") == 0 and #toasts == 1 and toasts[1].detail == "git init: fatal: bad", show(ack_of(acks, "900.b1.3")))
+
+	-- The folder cannot be made (or exists with something in it): no git, no omp.
+	world.calls = {}
+	world.make_error = DIR .. "4 already exists and is not empty"
+	acks = cycle(box({ rec("900.b1.4", "start", { payload = { cwd = DIR .. "4", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: a folder that cannot be made fails the start before git and omp", ack_of(acks, "900.b1.4").status == "failed" and ack_of(acks, "900.b1.4").detail == world.make_error and order() == "make" and #toasts == 2, order())
+	world.make_error = nil
+
+	-- git init does not start.
+	world.calls = {}
+	world.init_error = "cannot run /bin/sh: no"
+	acks = cycle(box({ rec("900.b1.5", "start", { payload = { cwd = DIR .. "5", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: a git init that does not start fails the start", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "cannot run /bin/sh: no" and count(world, "open") == 0)
+	world.init_error = nil
+
+	-- omp does not open after the folder was made: the start fails and says why.
+	world.calls = {}
+	world.open_error = "Tern did not open the tab"
+	acks = cycle(box({ rec("900.b1.6", "start", { payload = { cwd = DIR .. "6", prompt = "go", make = { git = false } } }) }), acks, ctx)
+	check("make: a failing open fails the start after the folder", ack_of(acks, "900.b1.6").status == "failed" and ack_of(acks, "900.b1.6").detail == "Tern did not open the tab" and order() == "make,open", order())
+	world.open_error = nil
+
+	-- A reload while git init ran: the new half knows nothing of it.
+	world.calls = {}
+	acks = cycle(box({ rec("900.b1.7", "start", { payload = { cwd = DIR .. "7", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: waiting for git init", ack_of(acks, "900.b1.7").status == "making")
+	Actions.reset()
+	local reloaded = make_ctx(world, nil, "g2")
+	reloaded.home = "/Users/e"
+	local seen = {}
+	reloaded.toast = function(_cx, text, detail)
+		table.insert(seen, detail)
+	end
+	acks = cycle(box({ rec("900.b1.7", "start", { payload = { cwd = DIR .. "7", prompt = "go", make = { git = true } } }) }), acks, reloaded)
+	check("make: a start that waited through a reload fails, so the sheet gets its message back", ack_of(acks, "900.b1.7").status == "failed" and string.find(ack_of(acks, "900.b1.7").detail, "reloaded", 1, true) ~= nil and #seen == 1 and count(world, "open") == 0, show(ack_of(acks, "900.b1.7")))
+
+	-- A bad path never reaches the folder.
+	world.calls = {}
+	acks = cycle(box({ rec("900.b1.8", "start", { payload = { cwd = "relative/x", prompt = "go", make = { git = true } } }) }), acks, ctx)
+	check("make: a path that is not full makes nothing", ack_of(acks, "900.b1.8").status == "failed" and #world.calls == 0)
+	-- A plain start has no make.
+	world.calls = {}
+	acks = cycle(box({ rec("900.b1.9", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
+	check("make: a start with no `make` makes nothing", count(world, "make") == 0 and count(world, "init") == 0 and ack_of(acks, "900.b1.9").status == "done")
+end
+
+-- A start that waits for git init stays tied to its record, its ack and its session.
+do
+	local function new_ctx(world, gen)
+		local ctx = make_ctx(world, nil, gen)
+		ctx.home = "/Users/e"
+		ctx.toast = function() end
+		return ctx
+	end
+	local DIR = "/Users/e/@dev/wait-app"
+	local function start_record(id: string)
+		return rec(id, "start", { payload = { cwd = "~/@dev/wait-app", prompt = "go", make = { git = true } } })
+	end
+
+	-- A record the block dropped (a roster-only reload: the new block holds
+	-- reply records only) never opens omp, even when git init ends later.
+	Actions.reset()
+	local world = new_world()
+	local ctx = new_ctx(world)
+	local acks = cycle(box({ start_record("900.b1.1") }), nil, ctx)
+	check("wait: making", ack_of(acks, "900.b1.1").status == "making")
+	local empty = { schema = C.SCHEMA, block = 1, gen = "b2", records = {} }
+	world.init_done(true, nil, nil)
+	acks = cycle(empty, acks, ctx)
+	check("wait: a start whose record the block dropped fails and never opens omp", ack_of(acks, "900.b1.1").status == "failed" and string.find(ack_of(acks, "900.b1.1").detail, "dropped", 1, true) ~= nil and count(world, "open") == 0 and count(world, "ask") == 0, show(ack_of(acks, "900.b1.1")))
+	-- Another block generation's outbox has none of this generation's records.
+	Actions.reset()
+	world = new_world()
+	ctx = new_ctx(world)
+	acks = cycle(box({ start_record("900.b1.2") }), nil, ctx)
+	local other_gen = box({ rec("900.b2.1", "start", { payload = { cwd = CWD, prompt = "again" } }) })
+	other_gen.gen = "b2"
+	for _, record in other_gen.records do
+		record.gen = "b2"
+	end
+	world.init_done(true, nil, nil)
+	acks = cycle(other_gen, acks, ctx)
+	check("wait: the new block generation's own start does not carry the old one", ack_of(acks, "900.b1.2").status == "failed" and count(world, "open") == 1 and last_call(world, "open").cwd == CWD, show(ack_of(acks, "900.b1.2")))
+
+	-- A lost write: the ack the pass made never reached the key; the same
+	-- record's next pass replays it, it does not fail a start that runs.
+	Actions.reset()
+	world = new_world()
+	ctx = new_ctx(world)
+	local outbox = box({ start_record("900.b1.3") })
+	local before = cycle(outbox, nil, ctx)
+	world.init_done(true, nil, nil)
+	local after = cycle(outbox, before, ctx)
+	check("replay: the start opened omp once", ack_of(after, "900.b1.3").status == "done" and count(world, "open") == 1)
+	-- `after` is lost: the key still holds `before`.
+	local again = cycle(outbox, before, ctx)
+	check("replay: a lost write replays the done ack, not a reload failure, and opens nothing twice", ack_of(again, "900.b1.3").status == "done" and ack_of(again, "900.b1.3").detail == "7001" and count(world, "open") == 1 and count(world, "ask") == 1, show(ack_of(again, "900.b1.3")))
+	-- A failure replays too.
+	Actions.reset()
+	world = new_world()
+	ctx = new_ctx(world)
+	outbox = box({ start_record("900.b1.4") })
+	before = cycle(outbox, nil, ctx)
+	world.init_done(false, "git init: fatal", nil)
+	after = cycle(outbox, before, ctx)
+	again = cycle(outbox, before, ctx)
+	check("replay: a failed start replays its own reason", ack_of(after, "900.b1.4").status == "failed" and ack_of(again, "900.b1.4").detail == "git init: fatal", show(ack_of(again, "900.b1.4")))
+	-- Once the block consumed it (the record left the outbox) nothing is kept.
+	local consumed = cycle({ schema = C.SCHEMA, block = 1, gen = "b1", records = {} }, after, ctx)
+	check("replay: the ack goes with its record", ack_of(consumed, "900.b1.4") == nil)
+
+	-- Rosters: `making` holds the starts of every roster, `handle` sees one roster's records.
+	Actions.reset()
+	world = new_world()
+	ctx = new_ctx(world)
+	local a_box = box({ start_record("900.b1.20") })
+	local a_before = cycle(a_box, nil, ctx)
+	world.init_done(true, nil, nil)
+	local a_done = cycle(a_box, a_before, ctx)
+	local waiting_ctx = new_ctx(world)
+	local a_wait_box = box({ start_record("900.b1.21") })
+	local a_waiting = cycle(a_wait_box, nil, waiting_ctx)
+	local b_ctx = new_ctx(world)
+	b_ctx.roster_pane = 901
+	local b_box = { schema = C.SCHEMA, block = 1, gen = "b1", records = {} }
+	local b_acks = cycle(b_box, nil, b_ctx)
+	check("rosters: roster B's pass leaves roster A's waiting start alone", ack_of(a_waiting, "900.b1.21").status == "making" and ack_of(b_acks, "900.b1.21") == nil)
+	local a_again = cycle(a_wait_box, a_waiting, waiting_ctx)
+	check("rosters: and A's waiting start still waits (it is not called dropped)", ack_of(a_again, "900.b1.21").status == "making")
+	world.init_done(true, nil, nil)
+	local a_end = cycle(a_wait_box, a_again, waiting_ctx)
+	check("rosters: A's start opens omp when git ends, after B's passes", ack_of(a_end, "900.b1.21").status == "done" and count(world, "open") == 2, show(ack_of(a_end, "900.b1.21")))
+	cycle(b_box, nil, b_ctx)
+	local replay = cycle(a_wait_box, a_waiting, waiting_ctx)
+	check("rosters: and B's passes leave A's finished ack to replay after a lost write", ack_of(replay, "900.b1.21").status == "done" and count(world, "open") == 2, show(ack_of(replay, "900.b1.21")))
+	local own = cycle({ schema = C.SCHEMA, block = 1, gen = "b1", records = {} }, a_end, waiting_ctx)
+	check("rosters: A's own pass without the record forgets it", ack_of(own, "900.b1.21") == nil)
+
+	-- The session: a start from session 3 keeps its agent there when you switch to 5 while git runs.
+	Actions.reset()
+	world = new_world()
+	world.session = 3
+	ctx = new_ctx(world)
+	outbox = box({ start_record("900.b1.5") })
+	acks = cycle(outbox, nil, ctx)
+	world.session = 5
+	world.init_done(true, nil, nil)
+	acks = cycle(outbox, acks, ctx)
+	check("session: a new folder's agent goes back to the session the start came from", ack_of(acks, "900.b1.5").status == "done" and count(world, "move") == 1 and last_call(world, "move").session == 3, show(ack_of(acks, "900.b1.5")))
+	Actions.reset()
+	world = new_world()
+	world.session = 3
+	ctx = new_ctx(world)
+	outbox = box({ start_record("900.b1.6") })
+	acks = cycle(outbox, nil, ctx)
+	world.init_done(true, nil, nil)
+	acks = cycle(outbox, acks, ctx)
+	check("session: still in the session it came from: no move", ack_of(acks, "900.b1.6").status == "done" and count(world, "move") == 0)
+	Actions.reset()
+	world = new_world()
+	world.session = 3
+	ctx = new_ctx(world)
+	ctx.project_sessions = { [DIR] = 9 }
+	outbox = box({ start_record("900.b1.7") })
+	acks = cycle(outbox, nil, ctx)
+	world.session = 5
+	world.init_done(true, nil, nil)
+	acks = cycle(outbox, acks, ctx)
+	check("session: a project's own session wins", count(world, "move") == 1 and last_call(world, "move").session == 9)
+	-- A start with no git has nothing to wait for, so it opens where you are.
+	Actions.reset()
+	world = new_world()
+	world.session = 3
+	ctx = new_ctx(world)
+	acks = cycle(box({ rec("900.b1.8", "start", { payload = { cwd = DIR, prompt = "go", make = { git = false } } }) }), nil, ctx)
+	check("session: a start with no git moves nothing", ack_of(acks, "900.b1.8").status == "done" and count(world, "move") == 0)
+
+	-- A sandbox's guard runs before anything is made.
+	Actions.reset()
+	world = new_world()
+	world.guarded = true
+	ctx = new_ctx(world)
+	outbox = box({ start_record("900.b1.9") })
+	acks = cycle(outbox, nil, ctx)
+	check("guard: the check runs first and nothing is made yet", ack_of(acks, "900.b1.9").status == "making" and count(world, "guard") == 1 and count(world, "make") == 0 and count(world, "init") == 0)
+	world.guard_done(true, nil, nil)
+	acks = cycle(outbox, acks, ctx)
+	check("guard: once it passes the folder is made and git init starts", ack_of(acks, "900.b1.9").status == "making" and count(world, "make") == 1 and count(world, "init") == 1 and count(world, "open") == 0)
+	world.init_done(true, nil, nil)
+	acks = cycle(outbox, acks, ctx)
+	check("guard: then omp opens", ack_of(acks, "900.b1.9").status == "done" and count(world, "open") == 1)
+	world.calls = {}
+	acks = cycle(box({ start_record("900.b1.10") }), acks, ctx)
+	world.guard_done(false, "the fixture makes folders under its own roots only: x", nil)
+	acks = cycle(box({ start_record("900.b1.10") }), acks, ctx)
+	check("guard: a refusal makes nothing, runs no git, opens nothing", ack_of(acks, "900.b1.10").status == "failed" and count(world, "make") == 0 and count(world, "init") == 0 and count(world, "open") == 0, show(ack_of(acks, "900.b1.10")))
 end
 
 -- Resume (a project card's past session): omp on that session in a new tab of the

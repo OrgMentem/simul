@@ -64,6 +64,21 @@ export type Verbs = {
 	-- resumes that session (`omp --resume <file>`). Fails when `cwd` is not a
 	-- folder. Fresh starts pass their options; resumes leave them unset.
 	open: (cx: any, cwd: string, file: string?, options: StartOptions.Options?) -> (number?, string?),
+	-- A new project's or a temp agent's folder (`cwd`, a full path), made
+	-- before `open`: false and why when it exists and holds something, or
+	-- cannot be made.
+	make_folder: (cx: any, cwd: string) -> (boolean, string?),
+	-- Optional, a sandbox's: starts a check of `cwd` (its real place, links
+	-- followed, must be one the sandbox may make) and returns at once; `done`
+	-- gets the outcome as `init_repo`'s does. False and why when it did not start.
+	guard_folder: ((cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?))?,
+	-- Optional: the session you are in now, which a start from it keeps its
+	-- agent in while a process runs.
+	current_session: ((cx: any) -> number?)?,
+	-- Starts `git init` in `cwd` and returns at once; `done` gets its outcome
+	-- (and the callback's fresh `cx`) when it ends. False and why when it did
+	-- not start.
+	init_repo: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
 	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
 	-- it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
@@ -123,6 +138,8 @@ export type Ctx = {
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
 	toast: ((cx: any, text: string, sub: string?) -> ())?,
+	-- Handles this roster's records now (a `git init` ended): optional.
+	wake: ((cx: any) -> ())?,
 }
 
 type Message = { role: string, text: string }
@@ -154,10 +171,22 @@ local pending_text: { [string]: string } = {}
 -- The ack made for each record, so a record whose ack did not reach the key (a
 -- failed write) gets the same ack again, never a second effect.
 local memo: { [string]: C.Ack } = {}
+-- The starts that wait for `git init` (by record id): what to open once it
+-- ends, and how it ended.
+-- `stage`: the step whose process runs (a sandbox's `guard`, then `git`);
+-- `owner`: the roster pane whose record it is; `session`: the session the start came from, which a project-less folder's
+-- tab goes back to; `final`: the ack once the start ended, replayed until the
+-- block consumes it (a lost write must not turn a started agent into a
+-- failure). An entry whose record left the outbox is dropped (`handle`).
+type Making = {
+	owner: number, cwd: string, prompt: string, options: any, git: boolean, session: number?,
+	stage: string, result: { ok: boolean, why: string? }?, final: C.Ack?,
+}
+local making: { [string]: Making } = {}
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, memo = {}, {}, {}, {}
+	asked, dispatched, pending_text, memo, making = {}, {}, {}, {}, {}
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -568,6 +597,65 @@ local function start_failed(cx: any, ctx: Ctx, why: string): C.Ack
 	return make_ack(ctx, "failed", why)
 end
 
+-- omp opens in the folder, gets the first message through `ask`, and its tab
+-- moves to the project's session.
+local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, origin: number?): C.Ack
+	local pane, err = ctx.verbs.open(cx, cwd, nil, options)
+	if pane == nil then
+		return start_failed(cx, ctx, err or "could not start")
+	end
+	local ok, why = ctx.verbs.ask(cx, pane, prompt)
+	if not ok then
+		ctx.verbs.stop(cx, pane)
+		return start_failed(cx, ctx, why or "the first message did not go")
+	end
+	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
+	if session == nil and origin ~= nil and ctx.verbs.current_session ~= nil and ctx.verbs.current_session(cx) ~= origin then
+		-- A new folder has no project session: the tab opened in the session
+		-- you are in now, and goes back to the one the start came from.
+		session = origin
+	end
+	if session ~= nil then
+		ctx.verbs.move_to_new_tab(cx, pane, session)
+	end
+	return make_ack(ctx, "done", tostring(pane))
+end
+
+-- A start in a new folder, step by step; `wait.stage` is the step that just
+-- ended (`start`, a sandbox's `guard`, or `git`). A sandbox's `guard_folder`
+-- runs first; then the folder is made; then, for a new project with git,
+-- `git init`; omp opens when nothing is left to wait for. Returns the ack:
+-- `making` while a process runs, else the start's end.
+local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
+	local function process(start: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?), stage: string, fallback: string): C.Ack
+		wait.stage, wait.result = stage, nil
+		local started, err = start(cx, wait.cwd, function(ok: boolean, reason: string?, done_cx: any?)
+			wait.result = { ok = ok, why = reason }
+			if done_cx ~= nil and ctx.wake ~= nil then
+				ctx.wake(done_cx)
+			end
+		end)
+		if not started then
+			return start_failed(cx, ctx, err or fallback)
+		end
+		return make_ack(ctx, "making", nil)
+	end
+	local ended = wait.stage
+	if ended == "start" and ctx.verbs.guard_folder ~= nil then
+		return process(ctx.verbs.guard_folder :: any, "guard", "the folder check did not start")
+	end
+	if ended ~= "git" then
+		local made, why = ctx.verbs.make_folder(cx, wait.cwd)
+		if not made then
+			return start_failed(cx, ctx, why or "could not make the folder")
+		end
+		if wait.git then
+			return process(ctx.verbs.init_repo, "git", "git init did not start")
+		end
+	end
+	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
+end
+
 -- A new agent in a directory with its first message: the new-agent sheet, or
 -- a project card's line on the send (user, 2026-11-01: "it should only spawn
 -- the agent when the user sends the prompt", and "keep roster in view"). It
@@ -581,6 +669,11 @@ end
 -- agent, which is still a success. A refused message closes the new pane, so
 -- no agent runs without it. A failure is one error toast from here and an ack
 -- that gives the message back to the sheet or the line.
+-- `payload.make` (a new project, a temp agent): the folder is made first and
+-- the start refused when that fails (it exists and holds something, or cannot
+-- be made). With `make.git`, `git init` runs in it before omp opens, which
+-- takes a process: the ack is `making`, and `Actions.dispatch` ends the start
+-- when the process has ended.
 local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local typed = if payload ~= nil then payload.cwd else nil
@@ -592,20 +685,21 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if cwd == nil then
 		return start_failed(cx, ctx, "not a full path: " .. typed)
 	end
-	local pane, err = ctx.verbs.open(cx, cwd, nil, if payload ~= nil then payload.options else nil)
-	if pane == nil then
-		return start_failed(cx, ctx, err or "could not start")
+	local options = if payload ~= nil then payload.options else nil
+	local make = if payload ~= nil and type(payload.make) == "table" then payload.make else nil
+	if make ~= nil then
+		local wait: Making = {
+			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = (make :: any).git == true, stage = "start", result = nil,
+			session = if ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
+		}
+		making[record.id] = wait
+		local ack = proceed(cx, ctx, record.id, wait)
+		if ack.status ~= "making" then
+			making[record.id] = nil -- the pass's own ack is remembered (`memo`)
+		end
+		return ack
 	end
-	local ok, why = ctx.verbs.ask(cx, pane, prompt)
-	if not ok then
-		ctx.verbs.stop(cx, pane)
-		return start_failed(cx, ctx, why or "the first message did not go")
-	end
-	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
-	if session ~= nil then
-		ctx.verbs.move_to_new_tab(cx, pane, session)
-	end
-	return make_ack(ctx, "done", tostring(pane))
+	return launch(cx, ctx, cwd, prompt, options, nil)
 end
 
 -- A past session of a project card (its last line, or an older one): omp
@@ -1000,6 +1094,14 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			memo[id] = nil
 		end
 	end
+	-- A start that waited for a process is forgotten with its record: this
+	-- roster's only (`live` holds this roster's records; the other rosters'
+	-- starts, and their finished acks, are theirs to keep).
+	for id, wait in making do
+		if wait.owner == ctx.roster_pane and not live[id] then
+			making[id] = nil
+		end
+	end
 	prune(asked, live_drafts)
 	prune(dispatched, live_drafts)
 	prune(pending_text, live_drafts)
@@ -1080,6 +1182,51 @@ Actions.command = C.is_command
 function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local out = working(acks, ctx)
 	local changed = stale_header(acks, ctx)
+	-- The starts that wait for a process (git init, a sandbox's guard) go on
+	-- when it has ended: omp opens, or the start fails with the reason. A start
+	-- whose record the block no longer holds (the roster reloaded and dropped
+	-- it: `handle` forgets it) or that this half knows nothing of fails
+	-- without opening omp, so the sheet that came back cannot start a second
+	-- agent beside it. An ended start keeps its ack, replayed while the block
+	-- has not consumed it: a lost write is no failure.
+	local waiting: { string } = {}
+	for id, ack in out.acks do
+		if ack.status == "making" then
+			table.insert(waiting, id)
+		end
+	end
+	table.sort(waiting)
+	for _, id in waiting do
+		local wait = making[id]
+		local ack = out.acks[id]
+		local final: C.Ack? = nil
+		if wait ~= nil and wait.final ~= nil then
+			final = wait.final
+		elseif wait == nil or ack.gen ~= ctx.gen then
+			final = start_failed(cx, ctx, "the roster dropped this start (it reloaded) while it waited; nothing was opened")
+		elseif wait.result ~= nil then
+			local result = wait.result
+			wait.result = nil
+			if not result.ok then
+				final = start_failed(cx, ctx, result.why or "git init failed")
+			else
+				local next_ack = proceed(cx, ctx, id, wait)
+				if next_ack.status ~= "making" then
+					final = next_ack
+				end
+			end
+			if final ~= nil then
+				wait.final = final
+			end
+		end
+		if final ~= nil then
+			out.acks[id] = final
+			if memo[id] ~= nil then
+				memo[id] = final
+			end
+			changed = true
+		end
+	end
 	local ids: { string } = {}
 	for id, ack in out.acks do
 		local d = ack.dispatch

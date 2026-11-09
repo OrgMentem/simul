@@ -193,9 +193,14 @@
    edge"). A 10 px pip at the screen's edge is hard to hit with a thumb
    (user, 2026-11-09: "tapping a rail segment to skip to that card ...
    hitboxes may need care"), so each pip takes taps 12 px further in, over
-   the cards' right edge, with its bar still flush right: 22 px in all. The
-   open card's close button (36 px wide, flush with the card's edge) keeps
-   its left 24 px, its centre included. */
+   the cards' right edge: 22 px in all. The open card's close button (36 px
+   wide, flush with the card's edge) keeps its left 24 px, its centre
+   included. The bar stands 3 px in from the roster's edge, not flush: a tap
+   past the edge lands in Tern's 10 px round the roster, where the plugin
+   hears nothing and the phone raises its keyboard for the pane (user,
+   2026-11-09: "often the first tap pops the keyboard and the second tap
+   moves to the card"; sandbox: a tap at the roster's last pixel column
+   opened the card, one a pixel further raised the keyboard). */
 @media (max-width: 520px) {
 	.ar-rail {
 		width: 22px;
@@ -206,13 +211,15 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 		width: 22px;
 		justify-content: flex-end;
+		padding: 1.5px 3px 1.5px 0;
 	}
 }
 /* The phone on its side (max-height 500 px): one lane, without a panel, and
    the lanes keep 8 px at the sides (lanes.css), so the lane lets the rail out
    into that padding, against the roster's right edge, and the lane body's
    right padding matches its left (4 px): the open card's margins are equal.
-   The pips take taps 12 px further in, as on the phone. */
+   The pips take taps 12 px further in, and the bar stands 3 px in from the
+   roster's edge, as on the phone. */
 @media (max-height: 500px) {
 	.ar-lane.has-rail {
 		overflow: visible;
@@ -228,6 +235,7 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 		width: 22px;
 		justify-content: flex-end;
+		padding: 1.5px 3px 1.5px 0;
 	}
 }
 /* The phone with the keyboard up (520 px and below, short): as on the phone,

@@ -4353,7 +4353,6 @@ tern.block.define("roster", {
 	-- would come after the focus a tap on a field sends.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
-		tern.log.warn("TAPLOG resize", string.format("%.0f", tern.now()), tostring(cols) .. "x" .. tostring(rows))
 		roster.view_state.prompt_shown = nil
 		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
@@ -4407,15 +4406,6 @@ tern.block.define("roster", {
 	end,
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
-		-- TAPLOG (0.73.13, diagnostic, to be removed): what each tap reached,
-		-- to find the tap that raises the phone's keyboard (user, 2026-11-09:
-		-- "often the first tap pops the keyboard and the second tap moves to
-		-- the card").
-		local stepped = roster.carousel.last
-		tern.log.warn("TAPLOG event", string.format("%.0f", tern.now()), ev.ev,
-			string.gsub(tostring(ev.id), "^main%.app%.body%.lanes%.a%.", ""), tostring((ev :: any).act), tostring((ev :: any).value),
-			"open", tostring(roster.ui.open), "editing", tostring(roster.ui.editing), "size", tostring(cx.cols) .. "x" .. tostring(cx.rows),
-			"since_step", if stepped ~= nil then string.format("%.0f", tern.now() - stepped) else "-")
 		roster.cx = cx
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil

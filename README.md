@@ -947,7 +947,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   640 px keeps a 22 px gutter.
   On the phone and on its side a pip takes taps 22 px wide, 12 px of it over
   the cards' right edge (0.73.11); the open card's close button keeps its
-  left 24 px.
+  left 24 px. The bar stands 3 px in from the roster's edge (0.73.14): a tap
+  past the edge lands in Tern's margin round the roster, where the phone
+  raises its keyboard and the roster hears nothing.
   A card you have not seen since it began to wait (needs-you lane) is drawn at
   full strength, the others dimmed.
   A crew is one card (its root's pip, in the tone of the member its header
@@ -1805,6 +1807,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.14
+
+- **A tap on the rail no longer raises the keyboard** (user, 2026-11-09:
+  "often the first tap pops the keyboard and the second tap moves to the
+  card"). 0.73.13's tap log from the iPhone showed it: in 44 s, 32 taps on
+  the rail reached the roster, and 9 more raised the keyboard with no event
+  reaching it; the next tap opened the card. Tern keeps 10 px round the roster, and a
+  tap there goes to the pane: the plugin hears nothing, and the phone raises
+  its keyboard as for a terminal. The bars were flush against the roster's
+  edge, so a thumb aimed at them often landed past it. In the sandbox
+  (402 × 874 phone shell) a tap at the roster's last pixel column opened the
+  card, and a tap one pixel further raised the keyboard. On the phone and on
+  its side each bar now stands 3 px in from the edge (the open card's bar
+  1 px from the card), so a tap aimed at its centre lands 4 px inside; the
+  tap area stays 22 px wide. The tap log is gone. Not yet checked on the
+  iPhone.
 
 ## Changes in 0.73.13
 

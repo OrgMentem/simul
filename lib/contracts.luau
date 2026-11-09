@@ -1232,10 +1232,11 @@ export type LayersOn = { git: boolean, rumen: boolean, forge: boolean, repos: bo
 -- The carousel's part of a render (lib/carousel.luau `Carousel.decorate`);
 -- never saved. `seen` takes each line's signed distance from the open card
 -- as it is drawn (key `a<pane>`, a projects view's last line `p1`); `roll`
--- is the step that plays (where each line was, `prev`, and the alternating
--- tag); `lane` and `at` the agents view's lane with the open card and its
--- place there; `quiet` the `quiet` setting with a card open in that view.
-export type CarouselRoll = { at: number, tag: string, prev: { [string]: number } }
+-- is the step that plays (where each line was, `prev`, the alternating
+-- tag, its speed (0 the first, Carousel.SPEEDS) and how long its classes
+-- stay, `ms`); `lane` and `at` the agents view's lane with the open card and
+-- its place there; `quiet` the `quiet` setting with a card open in that view.
+export type CarouselRoll = { at: number, tag: string, prev: { [string]: number }, speed: number, ms: number }
 export type CarouselView = {
 	seen: { [string]: number },
 	roll: CarouselRoll?,

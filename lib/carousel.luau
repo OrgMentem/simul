@@ -15,8 +15,12 @@
 -- card) rolls the stack: for Carousel.MS every line whose level or side changed
 -- gets `cs-from-<a|b|o><level> cs-roll-<a|b>` (where it was: a above, b below,
 -- o the open card) and animates from there to its own place. The two roll
--- tags alternate, so two quick steps both play. A lane change (h/l), and a
--- card that moves lanes (lib/glide.luau), roll nothing.
+-- tags alternate, so two quick steps both play. Quick steps play faster: a
+-- step within Carousel.QUICK_GAP of the one before goes up one speed
+-- (`cs-q<1..>`, Carousel.SPEEDS), a slower one starts again at the first
+-- (user, 2026-11-09: "what if the animation speed ramps up on successive
+-- taps?"). A lane change (h/l), and a card that moves lanes
+-- (lib/glide.luau), roll nothing.
 --
 -- The projects view gives the lines of the project card that holds the open
 -- card the same classes (agent lines `a<pane>`, the last line `p1`).
@@ -28,9 +32,16 @@ local Model = require("./model")
 
 local Carousel = {}
 
--- The roll's classes stay this long (the animation runs 180 ms); the render
+-- The roll's animation (ms) by speed: carousel.css plays 220 ms, and
+-- `cs-q1`, `cs-q2` the quicker ones (tools/carousel-css.py SPEEDS).
+Carousel.SPEEDS = { 220, 150, 100 }
+-- A step this soon (ms) after the one before goes up one speed.
+Carousel.QUICK_GAP = 600
+-- The roll's classes stay this much longer than its animation; the render
 -- after it (roster.luau select_pane arms it) drops them.
-Carousel.MS = 260
+local LINGER = 40
+-- The longest a roll's classes stay (the first speed's).
+Carousel.MS = Carousel.SPEEDS[1] + LINGER
 
 export type Roll = C.CarouselRoll
 export type View = C.CarouselView
@@ -41,10 +52,13 @@ export type State = {
 	seen: { [string]: number },
 	roll: Roll?,
 	flip: boolean,
+	-- When the last roll started (tern.now() ms), and its speed.
+	last: number?,
+	speed: number,
 }
 
 function Carousel.new(): State
-	return { seen = {}, roll = nil, flip = false }
+	return { seen = {}, roll = nil, flip = false, last = nil, speed = 0 }
 end
 
 function Carousel.level(d: number): number
@@ -61,7 +75,7 @@ function Carousel.decorate(state: State, ctx: C.ViewCtx, now: number)
 	local seen: { [string]: number } = {}
 	state.seen = seen
 	local roll = state.roll
-	if roll ~= nil and (now < roll.at or now - roll.at >= Carousel.MS) then
+	if roll ~= nil and (now < roll.at or now - roll.at >= roll.ms) then
 		state.roll, roll = nil, nil
 	end
 	local view: View = { seen = seen, roll = roll, quiet = false }
@@ -98,12 +112,13 @@ function Carousel.classes(view: View?, key: string, d: number?, quiet: boolean?)
 	view.seen[key] = d
 	local roll = view.roll
 	local was = if roll ~= nil then roll.prev[key] else nil
+	local tag = if roll == nil then "" elseif roll.speed > 0 then roll.tag .. " cs-q" .. roll.speed else roll.tag
 	if roll ~= nil and was ~= nil and view.lane ~= nil and was ~= d then
 		-- The agents view's lane travels (carousel.css): every card that
 		-- moved starts where it was, by `slots` places from its own.
-		out ..= " cs-from-" .. side(was) .. Carousel.level(was) .. " cs-j" .. (Carousel.slots(was, d) + Carousel.MAX_SLOTS) .. " " .. roll.tag
+		out ..= " cs-from-" .. side(was) .. Carousel.level(was) .. " cs-j" .. (Carousel.slots(was, d) + Carousel.MAX_SLOTS) .. " " .. tag
 	elseif roll ~= nil and was ~= nil and (Carousel.level(was) ~= lv or side(was) ~= side(d)) then
-		out ..= " cs-from-" .. side(was) .. Carousel.level(was) .. " " .. roll.tag
+		out ..= " cs-from-" .. side(was) .. Carousel.level(was) .. " " .. tag
 	end
 	return out
 end
@@ -149,13 +164,24 @@ end
 
 -- Called before the open card changes from `from` to `to` (panes). Starts a
 -- roll when both were drawn in the open card's stack, `from` as its open card,
--- and returns whether it did (the caller renders again after Carousel.MS).
+-- and returns whether it did (the caller renders again after the roll's `ms`).
 function Carousel.step(state: State, from: number?, to: number, now: number): boolean
 	if from == nil or from == to or state.seen["a" .. from] ~= 0 or state.seen["a" .. to] == nil then
 		return false
 	end
+	local last = state.last
+	state.speed = if last ~= nil and now >= last and now - last <= Carousel.QUICK_GAP
+		then math.min(state.speed + 1, #Carousel.SPEEDS - 1)
+		else 0
+	state.last = now
 	state.flip = not state.flip
-	state.roll = { at = now, tag = if state.flip then "cs-roll-a" else "cs-roll-b", prev = table.clone(state.seen) }
+	state.roll = {
+		at = now,
+		tag = if state.flip then "cs-roll-a" else "cs-roll-b",
+		prev = table.clone(state.seen),
+		speed = state.speed,
+		ms = Carousel.SPEEDS[state.speed + 1] + LINGER,
+	}
 	return true
 end
 

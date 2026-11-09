@@ -705,7 +705,7 @@ local function select_pane(roster: Roster, pane: number, align: string?, tab: bo
 	if Carousel.step(roster.carousel, ui.open, pane, tern.now()) then
 		-- A render after the roll drops its classes, so the next step replays.
 		local roll = roster.carousel.roll
-		tern.timer(Carousel.MS + 20, function()
+		tern.timer((if roll ~= nil then roll.ms else Carousel.MS) + 20, function()
 			if roster.carousel.roll == roll then
 				pcall(function()
 					roster.cx:render()

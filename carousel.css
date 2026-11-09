@@ -7,8 +7,9 @@
    of its lane is its header alone, shrunk and faded by its distance from the
    open card (cs-n1..n3, cs-above / cs-below) and nudged toward it, so the
    lane reads as a wheel around the open card. A step to another card of the
-   lane rolls the wheel (cs-from-*, cs-roll-a|b, 220 ms): each card that moved
-   travels from where it was, as many places as it moved (cs-j<n>, below).
+   lane rolls the wheel (cs-from-*, cs-roll-a|b, 220 ms; quick steps 150 and
+   100 ms, cs-q1|2): each card that moved travels from where it was, as many
+   places as it moved (cs-j<n>, below).
    The neighbours are slim, 36 px (0.71.0, the rail: user, 2026-11-07: "i
    like rail"), so the open card gains 46 px. The layout holds
    wider than 1100 px and at 640 px or narrower (one lane; the phone); the two
@@ -423,6 +424,30 @@
 }
 @keyframes ar-cs-line-b-b3 {
 	from { opacity: 0.35; transform: translateY(-6px) scale(0.87); }
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q1.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q1.cs-roll-b {
+	animation-duration: 150ms;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q2.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q2.cs-roll-b {
+	animation-duration: 100ms;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q1.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q1.cs-roll-b {
+	animation-duration: 150ms;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q2.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.cs.cs-q2.cs-roll-b {
+	animation-duration: 100ms;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-q1.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-q1.cs-roll-b {
+	animation-duration: 150ms;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-q2.cs-roll-a,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-q2.cs-roll-b {
+	animation-duration: 100ms;
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-o0.cs-roll-a,

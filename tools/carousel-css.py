@@ -24,7 +24,10 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "carousel.css"
 R = ".sf-region[data-surface='plugin.agent-radar.roster']"
-EASE = "220ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
+# The roll's animation (ms) by speed: quick steps play faster (lib/carousel.luau
+# Carousel.SPEEDS, which must match; `cs-q<n>` for speed n).
+SPEEDS = [220, 150, 100]
+EASE = f"{SPEEDS[0]}ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
 SCALE = ["1", "0.955", "0.91", "0.87"]
 OPACITY = ["1", "0.72", "0.5", "0.35"]
 PLACES = ["o0", "a1", "a2", "a3", "b1", "b2", "b3"]
@@ -204,6 +207,11 @@ def rolls():
                 out.append(rule(sel, f"animation: {name} {EASE};"))
                 out.append(f"@keyframes {name} {{\n\tfrom {{ opacity: {o}; transform: {t};{move} }}\n}}")
                 reduced.append("\t" + sel)
+    # Quicker speeds: the same rolls, shorter (after them, at their specificity).
+    for _, prefix, _ in STACKS:
+        for q, ms in enumerate(SPEEDS[1:], 1):
+            sel = ",\n".join(f"{prefix}.cs.cs-q{q}.cs-roll-{tag}" for tag in "ab")
+            out.append(rule(sel, f"animation-duration: {ms}ms;"))
     out.append("@media (prefers-reduced-motion: reduce) {\n" + ",\n".join(reduced) + " {\n\t\tanimation: none;\n\t}\n}")
     return "\n".join(out)
 
@@ -231,8 +239,9 @@ HEAD = """/* The carousel (0.52.0; lib/carousel.luau). Written by tools/carousel
    of its lane is its header alone, shrunk and faded by its distance from the
    open card (cs-n1..n3, cs-above / cs-below) and nudged toward it, so the
    lane reads as a wheel around the open card. A step to another card of the
-   lane rolls the wheel (cs-from-*, cs-roll-a|b, 220 ms): each card that moved
-   travels from where it was, as many places as it moved (cs-j<n>, below).
+   lane rolls the wheel (cs-from-*, cs-roll-a|b, 220 ms; quick steps 150 and
+   100 ms, cs-q1|2): each card that moved travels from where it was, as many
+   places as it moved (cs-j<n>, below).
    The neighbours are slim, 36 px (0.71.0, the rail: user, 2026-11-07: "i
    like rail"), so the open card gains 46 px. The layout holds
    wider than 1100 px and at 640 px or narrower (one lane; the phone); the two

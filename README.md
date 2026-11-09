@@ -842,8 +842,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | --- | --- |
   | a card comes into the needs-you lane (from one list to the next) | it slides in, with an accent border and tint for 1.8 s |
   | the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
-  | the open card steps to another card of its lane (0.73.0, the rail) | the lane travels in 220 ms (`cubic-bezier(0.2, 0.8, 0.2, 1)`): each card that moved starts where it was, as many places away as it moved (a jump of several cards too), and the lane's `2 of 6` ticks in over 240 ms; no travel or tick under reduced motion |
-  | the open card steps to another line of its project card (0.52.0) | the lines roll in 220 ms: each line whose distance changed grows, shrinks and moves from where it was |
+  | the open card steps to another card of its lane (0.73.0, the rail) | the lane travels in 220 ms (`cubic-bezier(0.2, 0.8, 0.2, 1)`): each card that moved starts where it was, as many places away as it moved (a jump of several cards too), and the lane's `2 of 6` ticks in over 240 ms; a step within 600 ms of the one before travels faster, 150 ms, then 100 ms (0.73.8); no travel or tick under reduced motion |
+  | the open card steps to another line of its project card (0.52.0) | the lines roll in 220 ms, quick steps in 150 and 100 ms as in the lane: each line whose distance changed grows, shrinks and moves from where it was |
   | a lane's count goes up | the number pops in the accent colour |
   | a card is dismissed (mark as done, `d`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
   | omp takes a steer or follow-up | its pinned row drops in over the field |
@@ -1791,6 +1791,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.8
+
+- **Quick steps play faster** (user, 2026-11-09: "what if the animation
+  speed ramps up on successive taps?"). A step of the open card within 600 ms
+  of the step before goes up one speed: 220 ms, then 150 ms, then 100 ms
+  (`cs-q1`, `cs-q2`, lib/carousel.luau `Carousel.SPEEDS`); a slower step
+  plays at 220 ms again. Keys (`j`/`k`, the arrows) ramp the same way. In the
+  sandbox (390 × 844 phone shell, taps 0.5 s apart) the next card's header
+  moved for about 190 ms, then 120 ms, then 90 ms. 0.73.6 said a quick tap
+  could do nothing because the header was still moving under the finger;
+  that was wrong. In the sandbox, taps less than about 350 ms apart lose
+  about every second tap before the roster hears it, with the same count when
+  the next header does not move, when the animation is faster, and when no
+  reveal goes out at all. So the dropped taps come from Tern's input, not from
+  the carousel. Not yet checked on the iPhone.
 
 ## Changes in 0.73.7
 

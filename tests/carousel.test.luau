@@ -67,6 +67,25 @@ do
 	check("a step within the stack rolls it", Carousel.step(state, 2, 3, 1000) and state.roll ~= nil and state.roll.tag == "cs-roll-a" and state.roll.prev.a3 == 1)
 	local first = state.roll
 	check("a second quick step takes the other tag, so it replays", Carousel.step(state, 2, 1, 1100) and state.roll.tag == "cs-roll-b" and state.roll ~= first)
+	check("a quick second step plays one speed faster", state.roll.speed == 1 and state.roll.ms < first.ms and first.speed == 0)
+	Carousel.step(state, 2, 3, 1100 + Carousel.QUICK_GAP)
+	Carousel.step(state, 2, 1, 1200 + Carousel.QUICK_GAP)
+	check("quick steps stop at the last speed", state.roll.speed == #Carousel.SPEEDS - 1)
+	Carousel.step(state, 2, 3, 1201 + 2 * Carousel.QUICK_GAP)
+	check("a slower step plays at the first speed again", state.roll.speed == 0 and state.roll.ms == Carousel.MS)
+	local quick = Carousel.new()
+	quick.seen = { a1 = -1, a2 = 0, a3 = 1 }
+	Carousel.step(quick, 2, 3, 0)
+	Carousel.step(quick, 2, 3, 100)
+	local qctx = context(3)
+	Carousel.decorate(quick, qctx, 110)
+	qctx.carousel.lane = "needs"
+	check("a quicker roll's lines carry its speed class", Carousel.classes(qctx.carousel, "a3", 0) == " cs cs-n0 cs-from-b1 cs-j9 cs-roll-b cs-q1")
+	check("a quicker roll ends sooner", (function()
+		local later = context(3)
+		Carousel.decorate(quick, later, 100 + Carousel.SPEEDS[2] + 40)
+		return later.carousel.roll == nil
+	end)())
 
 	-- The next render: the lines whose level or side changed play from where they were.
 	local ctx = context(3)

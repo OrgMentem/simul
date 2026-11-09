@@ -1808,6 +1808,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.73.15
+
+- **A closed dialog card keeps its rows in place** (user, 2026-11-09: "fix
+  the bug"). A dialog card draws its question and options in one wrapper,
+  open or closed, so a field keeps its path when a tap opens the card; only
+  the open card makes that wrapper a scroller. Tern keeps a node's scroll
+  offset by its key, so after you scrolled the options of an open dialog
+  card and closed it, the closed card drew its rows that far up, over its
+  header and unclipped (busy6 at 390 × 844: the rows 195 px above their
+  box). A tap on the header then landed on an option and answered the
+  dialog: in the sandbox the card went to question 2 of 2 instead of
+  opening. A closed card's wrapper now clips (`overflow: hidden`,
+  cards.css), and Tern holds the offset at 0: the rows stay in their box and
+  the card opens from its top. Sandbox (Tern 0.9.12), the same steps at
+  390 × 844, the 402 × 874 phone shell, 1280 × 860 and 874 × 402: the rows
+  stayed in their box, and a tap on the header opened the card with the
+  dialog still at question 1. In the projects view a closed card goes back
+  to its line, so it never had such rows.
+
 ## Changes in 0.73.14
 
 - **A tap on the rail no longer raises the keyboard** (user, 2026-11-09:
@@ -3898,7 +3917,7 @@ every card itself, not with Tern's `agent` widget.
   rail's top and the last ones are cut off; `j` and `k` still reach those
   cards. The rail tells cards apart by colour and brightness only; a user who
   needs more than colour has the glyph on each card's pill. The styles total
-  235,869 bytes of Tern's 262,144.
+  236,976 bytes of Tern's 262,144.
 
 - Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
   A package probe file triggered `settings loaded`; `sync` triggered plugin

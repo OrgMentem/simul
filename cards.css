@@ -281,6 +281,17 @@
 	flex-direction: column;
 	min-width: 0;
 }
+/* Tern keeps a node's scroll offset by its key (Tern 0.9.12), and the wrapper
+   keeps its key when the card closes. Without a clip, the offset the open
+   card's scroller had moved the closed card's rows up over its header, and
+   drew them there unclipped: a tap meant to open the card landed on an
+   option and answered the dialog (busy6: options scrolled 157 px, the
+   closed rows drawn 195 px above their box). A clip with nothing to scroll
+   holds the offset at 0, so the rows stay in their box and the card opens
+   from its top. */
+.ar-card:not(.is-open) > .ar-card-scroll {
+	overflow: hidden;
+}
 .ar-card.is-open > .ar-card-scroll {
 	max-height: 440px;
 	overflow-y: auto;

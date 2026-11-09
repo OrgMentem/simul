@@ -931,7 +931,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   in the prototype's design C: each card has an equal slot (at most 56 px)
   with a slim bar in the card's palette tone, so the slots make a segmented
   line, centred; the open card's bar is wider and in the accent colour. A tap
-  on a pip opens that card. The rail is a map of the lane: a pip does not
+  on a pip opens that card, as many places away as it is (each pip is its
+  whole slot, so a tap between two bars lands on one). The rail is a map of
+  the lane: a pip does not
   line up with its card (the carousel shows only the headers next to the open
   card). When the pips do not fit, they start at the rail's top and the last
   ones are cut off. The lane's own scrollbar hides while the rail shows (a
@@ -940,6 +942,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   too, keep equal margins (0.73.3; Tern keeps 10 px round the roster, so 20 px
   from each screen edge); on its side the rail stands in the lanes' 8 px
   padding at the roster's edge; a window of 521 to 640 px keeps a 22 px gutter.
+  On the phone and on its side a pip takes taps 22 px wide, 12 px of it over
+  the cards' right edge (0.73.11); the open card's close button keeps its
+  left 24 px.
   A card you have not seen since it began to wait (needs-you lane) is drawn at
   full strength, the others dimmed.
   A crew is one card (its root's pip, in the tone of the member its header
@@ -1797,6 +1802,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.11
+
+- **A rail pip is easier to tap on the phone** (user, 2026-11-09: "what
+  about tapping a rail segment to skip to that card? hitboxes may need care,
+  but could be useful"). A tap on a pip already opened its card, but on the
+  phone a pip was 10 px wide at the screen's edge, with 3 px of dead space
+  between pips. On the phone and on its side a pip now takes taps 22 px wide:
+  the bar stays flush right and the extra 12 px lie over the cards' right
+  edge. The space between bars is now each pip's own padding, so the whole
+  rail takes taps. The open card's close button (36 px, flush with the card's
+  edge) loses its right 10 px to the rail and keeps its centre. Sandbox,
+  390 × 844 phone shell: a tap 2 px inside the pip's left edge opened the
+  seventh card from the first, a tap on the line between two pips opened one of
+  them, and a tap on the close button's centre still asked to close the agent.
+  On its side (874 × 402) a tap 3 px inside a pip opened its card; there the
+  pips are about 12 px tall with 16 cards. Not yet checked on the iPhone.
 
 ## Changes in 0.73.10
 

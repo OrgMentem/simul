@@ -110,7 +110,7 @@
 	width: 14px;
 	display: flex;
 	flex-direction: column;
-	gap: 3px;
+	gap: 0;
 	overflow: hidden;
 	z-index: 6;
 }
@@ -123,6 +123,8 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail > .ar-rail-pip:last-child {
 	margin-bottom: auto;
 }
+/* Each pip is its whole slot, so a tap between two bars still lands on one:
+   the 3 px between bars is the pip's own padding, not the rail's gap. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 	display: flex;
 	flex: 1 1 0;
@@ -130,7 +132,7 @@
 	width: 14px;
 	min-height: 6px;
 	max-height: 56px;
-	padding: 0;
+	padding: 1.5px 0;
 	margin: 0;
 	background: none;
 }
@@ -187,10 +189,15 @@
    The cards keep 10 px on both sides, the open card too: its 6 px outset
    (lanes.css) would run under the rail, so beside the rail its margins are
    equal (user, 2026-11-09: "can it be hard against the phone edge so the
-   agent card can expand (left right margins equidistant)"). */
+   agent card can expand (left right margins equidistant)"). A 10 px pip at
+   the screen's edge is hard to hit with a thumb (user, 2026-11-09: "tapping
+   a rail segment to skip to that card ... hitboxes may need care"), so each
+   pip takes taps 12 px further in, over the cards' right edge, with its bar
+   still flush right: 22 px in all. The open card's close button (36 px wide,
+   flush with the card's edge) keeps its left 24 px, its centre included. */
 @media (max-width: 520px) {
 	.ar-rail {
-		width: 10px;
+		width: 22px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
 		padding-right: 10px;
@@ -200,14 +207,15 @@
 		margin-right: 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
-		width: 10px;
+		width: 22px;
 		justify-content: flex-end;
 	}
 }
 /* The phone on its side (max-height 500 px): one lane, without a panel, and
    the lanes keep 8 px at the sides (lanes.css), so the lane lets the rail out
    into that padding, against the roster's right edge, and the lane body's
-   right padding matches its left (4 px): the open card's margins are equal. */
+   right padding matches its left (4 px): the open card's margins are equal.
+   The pips take taps 12 px further in, as on the phone. */
 @media (max-height: 500px) {
 	.ar-lane.has-rail {
 		overflow: visible;
@@ -215,13 +223,13 @@
 	.ar-rail {
 		top: 0;
 		right: -8px;
-		width: 10px;
+		width: 22px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
 		padding-right: 4px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
-		width: 10px;
+		width: 22px;
 		justify-content: flex-end;
 	}
 }

@@ -90,6 +90,16 @@ local function read_requests(v: any): { C.Request }?
 	return if #out > 0 then out else nil
 end
 
+-- An earlier turn's requests (C.Earlier): nil unless it has a sound request.
+local function read_earlier(v: any): C.Earlier?
+	local t = tbl(v)
+	local requests = if t ~= nil then read_requests(t.requests) else nil
+	if t == nil or requests == nil then
+		return nil
+	end
+	return { at = num(t.at), requests = requests }
+end
+
 local function read_reason(v: any): C.Reason?
 	local t = tbl(v)
 	if t == nil then
@@ -106,6 +116,7 @@ local function read_reason(v: any): C.Reason?
 		confidence = num(t.confidence),
 		open_todos = num(t.open_todos),
 		requests = read_requests(t.requests),
+		earlier = read_earlier(t.earlier),
 	}
 end
 
@@ -1035,6 +1046,23 @@ function Model.other_requests(agent: C.Agent): { { group: string, quote: string 
 	for _, request in reason.requests do
 		local group = Palette.group_of(request.kind)
 		if request ~= main and group ~= nil and request.quote ~= "" and #out < C.LIMIT.requests then
+			table.insert(out, { group = group, quote = request.quote })
+		end
+	end
+	return out
+end
+
+-- The requests an `asks` reminder points back to (C.Reason.earlier), each with
+-- its group word and quote, in the agent's order; empty for any other reason.
+function Model.earlier_requests(agent: C.Agent): { { group: string, quote: string } }
+	local reason = agent.reason
+	local out: { { group: string, quote: string } } = {}
+	if reason == nil or reason.kind ~= "asks" or reason.earlier == nil then
+		return out
+	end
+	for _, request in reason.earlier.requests do
+		local group = Palette.group_of(request.kind)
+		if group ~= nil and request.quote ~= "" and #out < C.LIMIT.requests then
 			table.insert(out, { group = group, quote = request.quote })
 		end
 	end

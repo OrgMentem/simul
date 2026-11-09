@@ -462,6 +462,10 @@ export type RequestKind = "decide" | "inform" | "check" | "sign_in" | "run" | "c
 export type RequestGroup = "decide" | "tell" | "sign_in" | "step" | "wait"
 -- One request of the user, as the classifier copied it from the agent's text.
 export type Request = { quote: string, kind: RequestKind }
+-- The requests of an earlier classified turn of the same agent, kept on a
+-- reason whose text points back to them (Reasons.refers_back): `at` is when
+-- that turn's message was written (unknown after some reloads).
+export type Earlier = { at: number?, requests: { Request } }
 
 -- Why a needs-you agent needs the user. `need` is a sentence copied from the
 -- message (never generated); `open_todos` shows next to any finished label.
@@ -474,6 +478,10 @@ export type Reason = {
 	-- The classifier's requests in the agent's order (at most LIMIT.requests);
 	-- `need` is the main request's quote (REQUEST_GROUPS order).
 	requests: { Request }?,
+	-- An `asks` whose text points back to an earlier message ("the decisions
+	-- in my last message still need your answer"): that turn's requests, so
+	-- the open card can show what it points to. Display only.
+	earlier: Earlier?,
 }
 
 -- An open omp question dialog. `question` and `options` come from the

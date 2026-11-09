@@ -352,4 +352,57 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	return { kind = "done", source = "rules" }
 end
 
+-- Reminders (user, 2026-11-09: "keep the rule": a reminder of earlier
+-- requests counts as a request, and its card leaves the queue as any other). An
+-- agent often ends a turn by pointing back: "The orbit-maps decisions in my last
+-- message still need your answer." The classifier reads one turn, so it
+-- copies that line as the request, and the card showed only the pointer. The
+-- card now shows what it points to: the requests of the agent's earlier
+-- classified turn. Nothing here changes a lane, the queue or the classifier.
+local BACK_PHRASES = {
+	"last message", "previous message", "earlier message", "last reply", "previous reply", "earlier reply",
+	"last turn", "previous turn", "last update", "previous update", "last report", "previous report",
+	"still need your", "still needs your", "still waiting for your", "still waiting on your", "still awaiting your",
+}
+
+-- Whether a classified `asks` points back to an earlier message: its need or a
+-- request's quote holds one of BACK_PHRASES.
+function Reasons.refers_back(reason: C.Reason): boolean
+	if reason.kind ~= "asks" or reason.source ~= "classifier" then
+		return false
+	end
+	if reason.need ~= nil and holds(string.lower(reason.need), BACK_PHRASES) then
+		return true
+	end
+	for _, request in reason.requests or {} do
+		if holds(string.lower(request.quote), BACK_PHRASES) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The earlier requests a new turn's reason keeps, from the reason of the
+-- pane's turn before it (`previous`, its message written at `at`); nil when
+-- the new reason does not point back or the turn before asked nothing with a
+-- quote. A reminder of a reminder keeps the first turn's requests.
+function Reasons.earlier(previous: C.Reason?, at: number?, reason: C.Reason): C.Earlier?
+	if previous == nil or not Reasons.refers_back(reason) then
+		return nil
+	end
+	if previous.earlier ~= nil and Reasons.refers_back(previous) then
+		return previous.earlier
+	end
+	if previous.kind ~= "asks" or previous.source ~= "classifier" then
+		return nil
+	end
+	local requests: { C.Request } = {}
+	for _, request in previous.requests or {} do
+		if request.quote ~= "" and #requests < C.LIMIT.requests then
+			table.insert(requests, request)
+		end
+	end
+	return if #requests > 0 then { at = at, requests = requests } else nil
+end
+
 return Reasons

@@ -549,8 +549,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   (`expects_reply`, or a judged wait), a reply within a conversation that the
   receiver started, or a sender still in the turn that sent the handoff. A
   one-way handoff whose sender has finished its turn forms no crew: the two
-  agents keep their own cards and lanes, and the receiver's prompt still names
-  its sender.
+  agents keep their own cards and lanes, the receiver's prompt still names
+  its sender, and its working card says `from <sender>`, a tap away from the
+  sender's card (0.74.0).
   A handoff alone does not make its sender wait. A finished turn must explicitly
   await the receiver, or reply within a conversation that the receiver started.
   Waiting requires visible work or a needs-you card. A silent finish becomes
@@ -979,8 +980,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   with a quiet `+N` when it has N more requests; the need sentence is the
   main request's copied quote and the open card lists the other requests under
   it (group word and quote). Reasons from the phrase rules keep their labels.
+  A reminder (an `asks` whose quote points back to an earlier message, such as
+  "the decisions in my last message still need your answer") stays a request,
+  and its open card lists what it points to after the message: `asked earlier
+  · 25m ago` and the requests of the agent's turn before (0.74.0).
   Fixture scenario `palette` has every tone in one roster; its MAILROOM card
-  has three requests of different groups. Fixture stills: the rail in
+  has three requests of different groups; scenario `reminder` has a reminder
+  card and the working card it forwarded a message to.
+  Fixture stills: the rail in
   [signal](docs/rail-signal-wide-dark.png) ([light](docs/rail-signal-wide-light.png),
   [phone](docs/rail-signal-phone-dark.png), [side](docs/rail-signal-side-dark.png),
   [narrow](docs/rail-signal-narrow-dark.png)),
@@ -1807,6 +1814,35 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.74.0
+
+- **A reminder card shows what it reminds you of** (user, 2026-11-09: "do
+  idea 1"; he kept the rule that a reminder counts as a request). FAULTS ended
+  a turn with "The orbit-maps decisions in my last message still need your
+  answer." The classifier reads one turn, so the card showed only that line,
+  and the four decisions were in a message the card no longer had. When a
+  classified `asks` quote points back to an earlier message (`last message`,
+  `previous reply`, `still need your`, … in `lib/reasons.luau`
+  `Reasons.refers_back`), the host keeps the requests of the pane's classified
+  turn before it on the reason (`reason.earlier`, with when that turn was
+  written; a reminder of a reminder keeps the first turn's requests). The
+  open card lists them after the message in its scroller, under `asked
+  earlier · 25m ago`. Nothing else changes: the lane, the queue, the pill and
+  the classifier read as before. The host keeps only the turn before in memory,
+  so a reminder written just after a host reload has no list.
+- **A working card names the agent that started its turn** (user, the same
+  day: "and 3 if it's small"). Since 0.73.10 a one-way handoff no longer
+  joins two cards in a crew, so a working card whose prompt came from another
+  agent says `from FAULTS` in its header; a tap opens the sender's card, in
+  its own lane. Not inside a crew card (the crew shows the link), not for a
+  sender gone from the list, and on the phone only on the open card (a closed
+  header is one line there).
+- Checked with `bash tests/run.sh` (new checks in reasons, model and
+  view_agents) and in a fixture sandbox (scenario `reminder`) at 1280 × 860
+  dark and light, 390 × 844 and 874 × 402 in the phone shell: the list after
+  the message, the chip on the working card, and a tap on the chip opened
+  FAULTS's card. Not checked on the iPhone, and not yet on a real reminder.
 
 ## Changes in 0.73.15
 

@@ -370,6 +370,31 @@ do
 	print("rules misses: " .. table.concat(misses, " "))
 end
 
+-- Reminders: an `asks` that points back to an earlier message keeps that
+-- turn's requests for the card (display only).
+do
+	local function asks(quote: string, kind: C.RequestKind?): C.Reason
+		return { kind = "asks", source = "classifier", need = quote, requests = { { quote = quote, kind = kind or "decide" } } }
+	end
+	local first = asks("Write the ADR?")
+	table.insert(first.requests :: { C.Request }, { quote = "", kind = "inform" })
+	table.insert(first.requests :: { C.Request }, { quote = "Push the branch?", kind = "change" })
+	local reminder = asks("The orbit-maps decisions in my last message still need your answer.")
+	check("a quote that points back to an earlier message refers back", Reasons.refers_back(reminder))
+	check("an ordinary request does not refer back", not Reasons.refers_back(first) and not Reasons.refers_back(asks("Two things are still open before it can ship. Which channel?")))
+	check("a rules or a done reason never refers back", not Reasons.refers_back({ kind = "asks", source = "rules", need = "See my last message?" })
+		and not Reasons.refers_back({ kind = "done", source = "classifier", need = "as in my last message" }))
+	local kept = Reasons.earlier(first, 100, reminder)
+	check("a reminder keeps the turn before's quoted requests and its time", kept ~= nil and kept.at == 100 and #kept.requests == 2
+		and kept.requests[1].quote == "Write the ADR?" and kept.requests[2].quote == "Push the branch?")
+	check("a new request keeps nothing", Reasons.earlier(first, 100, asks("Which channel?")) == nil)
+	check("a turn before that asked nothing gives nothing", Reasons.earlier({ kind = "done", source = "classifier" }, 100, reminder) == nil
+		and Reasons.earlier(nil, 100, reminder) == nil)
+	reminder.earlier = kept
+	local again = Reasons.earlier(reminder, 200, asks("Those decisions are still waiting for your answer."))
+	check("a reminder of a reminder keeps the first turn's requests", again == kept)
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

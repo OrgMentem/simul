@@ -228,6 +228,7 @@ local function reason_of(agent: radar.Agent, facts: C.TurnFacts?, need: string?,
 				confidence = classified.confidence,
 				open_todos = open,
 				requests = classified.requests,
+				earlier = classified.earlier,
 			}
 		end
 	end
@@ -552,6 +553,12 @@ function WModel.key(list: C.List): string
 			table.insert(parts, field(reason.open_todos))
 			for _, request in reason.requests or {} do
 				table.insert(parts, request.kind .. "\2" .. request.quote)
+			end
+			if reason.earlier ~= nil then
+				table.insert(parts, "\3" .. field(reason.earlier.at))
+				for _, request in reason.earlier.requests do
+					table.insert(parts, request.kind .. "\2" .. request.quote)
+				end
 			end
 		else
 			table.insert(parts, "\1")

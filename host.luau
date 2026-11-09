@@ -802,7 +802,9 @@ local turns_stamp = 0
 -- Reasons by pane: the finished turn each was set for. `attempted` is the
 -- newest turn the reasons were started for, so no turn is classified twice;
 -- `pending` holds the turns waiting for the classifier process.
-local settled: { [number]: { turn: string, reason: Contracts.Reason } } = {}
+-- `at` is when the turn's message was written (`turn_at`), for the requests a
+-- later reminder points back to (Reasons.earlier).
+local settled: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
 local attempted: { [number]: string } = {}
 local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
 -- The turn whose classifier input fell back to the feed's reply ends, by pane
@@ -813,7 +815,7 @@ local classify_busy = false
 -- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
 -- reason whose turn is still the pane's finished turn, so no turn is classified
 -- twice across reloads. Each is used on the pane's first fold or never.
-local stored: { [number]: { turn: string, reason: Contracts.Reason } } = {}
+local stored: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
 -- Retry each cold value independently. Acquisition must continue if a stored
 -- file is unavailable; each publisher waits for restoration or complete new data.
 local function restore_values()
@@ -832,7 +834,7 @@ local function restore_values()
 					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) and (link == nil or link.facts == nil) then
 						carried_turns[pane] = facts
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
-							stored[pane] = { turn = facts.turn, reason = facts.reason }
+							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
 						end
 					end
 				end
@@ -893,6 +895,7 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 	if level >= 5 and out.reason ~= nil then
 		local reason = table.clone(out.reason)
 		reason.need = nil
+		reason.earlier = nil
 		out.reason = reason
 	end
 	if level >= 6 then
@@ -1045,12 +1048,21 @@ local function open_todos(facts: Contracts.TurnFacts): number?
 	return math.max(progress.total - progress.done, 0)
 end
 
--- Keeps `reason` as the reason of `turn` and puts it on the pane's facts.
+-- Keeps `reason` as the reason of `turn` and puts it on the pane's facts. A
+-- reason that points back to an earlier message keeps the requests of the
+-- pane's turn before (Reasons.earlier); the same turn recorded again keeps
+-- what it had.
 local function record(pane: number, turn: string, reason: Contracts.Reason, facts: Contracts.TurnFacts)
 	if reason.open_todos == nil then
 		reason.open_todos = open_todos(facts)
 	end
-	settled[pane] = { turn = turn, reason = reason }
+	local before = settled[pane]
+	if before ~= nil and before.turn == turn then
+		reason.earlier = reason.earlier or before.reason.earlier
+	elseif before ~= nil then
+		reason.earlier = Reasons.earlier(before.reason, before.at, reason)
+	end
+	settled[pane] = { turn = turn, reason = reason, at = facts.turn_at }
 	local link = sources()[pane]
 	if link ~= nil and link.facts ~= nil and link.facts.turn == turn then
 		link.facts.reason = reason

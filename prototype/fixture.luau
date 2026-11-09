@@ -62,6 +62,7 @@ fixture.SCENARIOS = {
 	"quiet",
 	"busy6",
 	"palette",
+	"reminder",
 	"stale",
 	"undrawn",
 	"background",
@@ -779,6 +780,7 @@ type Spec = {
 	blocked: number?, -- the index of the blocked to-do task
 	tool: C.Tool?,
 	reason: C.Reason?,
+	earlier_ago: number?, -- an `asks` reminder: how long ago the requests in `reason.earlier` were asked
 	dialog: C.Dialog?, -- the transcript's dialog; one with `ask` gets its first question
 	ask: { AskQuestion }?, -- the dialog open in its pane (waiting_input only)
 	hands: { { to: number, ago: number } }?,
@@ -1208,6 +1210,42 @@ local function palette(): { Spec }
 	return specs
 end
 
+-- A reminder and a one-way handoff (0.74.0): FAULTS asked four things, then
+-- got a message meant for another agent, forwarded it to SANDBX and ended by
+-- pointing back to its four questions. SANDBX works on the forwarded message,
+-- in its own card (no crew: the handoff is one-way).
+local function reminder(): { Spec }
+	local base = by_pane(baseline())
+	local back = "The orbit-maps decisions in my last message still need your answer."
+	local specs: { Spec } = {
+		{
+			pane = 9251, state = "idle", title = "\u{f0453} FAULTS: Carry out the faults brief", project = "orbit-maps", age = 120,
+			model = "Opus 5.5", from = "working", alert = true, session = 6, result = "done", context = 0.44, version = LATEST,
+			cache = { age = 120, ttl = 3600 },
+			text = "I think you meant this message for the Agent Radar agent, so I sent it, unchanged, to SANDBX. " .. back,
+			reason = { kind = "asks", source = "classifier", need = back, confidence = 0.9, requests = { { quote = back, kind = "decide" } },
+				earlier = { requests = {
+					{ quote = "Do you want the partition design written as an ADR with a slice plan under `dev/plans/`?", kind = "decide" },
+					{ quote = "The redaction fix must come before more sample text goes to TypeSafe.", kind = "decide" },
+					{ quote = "Run the second spike after the redaction fix.", kind = "decide" },
+					{ quote = "Push the branch or open a PR.", kind = "change" },
+				} } },
+			earlier_ago = 1500,
+			hands = { { to = 9252, ago = 130 } },
+		},
+		{
+			pane = 9252, state = "working", title = "\u{eafe} SANDBX: Sharpen permission decision border", project = "tern-plugins", age = 128,
+			model = "Opus 5.5", session = 7, version = LATEST, context = 0.22, turn_age = 128, prompt_from = "FAULTS",
+			progress = { phase = "build", phase_i = 1, phase_n = 2, done = 1, total = 4, current = "Move the cards to the phone edge" },
+			tool = { name = "edit", target = "lanes.css" },
+		},
+	}
+	for _, pane in { 9003, 9004, 9005, 9006, 9007 } do
+		table.insert(specs, base[pane])
+	end
+	return specs
+end
+
 -- All clear: only the baseline agents that have no open need.
 local function calm(): { Spec }
 	local specs: { Spec } = {}
@@ -1311,6 +1349,8 @@ local function specs_of(name: string): { Spec }
 		built = busy6()
 	elseif name == "palette" then
 		built = palette()
+	elseif name == "reminder" then
+		built = reminder()
 	elseif name == "stale" then
 		built = stale()
 	elseif name == "undrawn" then
@@ -1597,6 +1637,11 @@ function fixture.turns(now: number): C.Turns
 		end
 		if same then
 			facts.reason = spec.reason
+			if spec.reason ~= nil and spec.reason.earlier ~= nil and spec.earlier_ago ~= nil then
+				local reason = table.clone(spec.reason)
+				reason.earlier = { at = t0 - spec.earlier_ago, requests = spec.reason.earlier.requests }
+				facts.reason = reason
+			end
 			local hands: { C.Hand } = {}
 			for _, hand in spec.hands or {} do table.insert(hands, { to = hand.to, at = t0 - hand.ago }) end
 			facts.handoffs = hands

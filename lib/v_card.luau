@@ -323,6 +323,32 @@ local function reason_pill(ctx: C.ViewCtx, agent: C.Agent, age: string): any?
 	return U.el("span", { class = "ar-hd-reason is-t-" .. mark.tone .. long, key = "reason", title = tip }, kids)
 end
 
+-- A working card whose turn another agent started (a handoff, its prompt
+-- names the sender) says `from FAULTS` in its header; a tap opens the
+-- sender's card (user, 2026-11-09: "do idea 1, and 3 if it's small", after a
+-- one-way handoff stopped making a crew in 0.73.10). A crew card already shows
+-- the link, and a sender no longer in the list has no card to open.
+local function sender_mark(ctx: C.ViewCtx, agent: C.Agent): any?
+	local from = agent.prompt_sender
+	if from == nil or from == agent.pane or agent.crew ~= nil or agent.lane ~= "working" or ctx.list == nil then
+		return nil
+	end
+	for _, other in ctx.list.agents do
+		if other.pane == from then
+			local name = string.match(other.title, "([%w_%-]+):") or other.title
+			local tip = "started by " .. other.title .. ": open its card"
+			return U.el("button", {
+				class = "ar-hd-from",
+				key = "from",
+				title = tip,
+				attrs = { ["aria-label"] = tip },
+				actions = { click = "head=" .. tostring(from) },
+			}, { U.text("ar-hd-from-l", "from " .. name, "l") })
+		end
+	end
+	return nil
+end
+
 function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	if ctx.ui.view == "projects" then
 		return nil
@@ -347,6 +373,10 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	-- (user, 2026-11-06: "remove the wait time from the header").
 	if agent.lane == "needs" then
 		return { lead = lead, trail = trail }
+	end
+	local sender = sender_mark(ctx, agent)
+	if sender ~= nil then
+		table.insert(trail, sender)
 	end
 	-- A working card in its first minute has no age: "now" only repeats that it
 	-- works (user, 2026-11-07: "the working card shows "now" in the header -
@@ -1208,17 +1238,20 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		end
 		-- A classified turn's other requests, under the main one: the open
 		-- card lists each with its group word.
+		local function request_rows(list: { { group: string, quote: string } }): { any }
+			local rows: { any } = {}
+			for i, other in list do
+				table.insert(rows, U.div("ar-req", {
+					U.text("ar-req-g", (C.GROUP_LABEL :: { [string]: string })[other.group], "g"),
+					U.text("ar-req-q", other.quote, "q"),
+				}, "r" .. i))
+			end
+			return rows
+		end
 		if open then
 			local others = Model.other_requests(agent)
 			if #others > 0 then
-				local rows: { any } = {}
-				for i, other in others do
-					table.insert(rows, U.div("ar-req", {
-						U.text("ar-req-g", (C.GROUP_LABEL :: { [string]: string })[other.group], "g"),
-						U.text("ar-req-q", other.quote, "q"),
-					}, "r" .. i))
-				end
-				table.insert(main_kids, U.div("ar-card-reqs", rows, "reqs"))
+				table.insert(main_kids, U.div("ar-card-reqs", request_rows(others), "reqs"))
 			end
 		end
 		-- A turn that ended with no text (one you stopped) still says where the
@@ -1237,6 +1270,20 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			end
 			if agent.state == "waiting_input" and agent.undrawn ~= true then
 				table.insert(body, U.text("ar-card-note", "answer in its pane", "answer"))
+			end
+			-- A reminder ("the decisions in my last message still need your
+			-- answer") lists what it points to after the message, in the
+			-- scroller: the requests of the agent's earlier turn, under a line
+			-- that says how long ago it asked. In the header they pushed the
+			-- reply field off a phone on its side.
+			local earlier = Model.earlier_requests(agent)
+			if #earlier > 0 then
+				local at = if agent.reason ~= nil and agent.reason.earlier ~= nil then agent.reason.earlier.at else nil
+				local age = if at ~= nil then Model.age(math.max(0, ctx.now - at)) else nil
+				local label = if age == nil then "asked earlier" elseif age == "now" then "asked earlier · just now" else "asked earlier · " .. age .. " ago"
+				local rows = request_rows(earlier)
+				table.insert(rows, 1, U.text("ar-req-h", label, "h"))
+				table.insert(body, U.div("ar-card-reqs is-earlier", rows, "earlier"))
 			end
 		elseif need == nil and said ~= nil then
 			table.insert(main_kids, U.text("ar-card-text", said, "text"))

@@ -91,6 +91,19 @@
 	min-width: 0;
 }
 
+/* What a reminder points back to: the earlier turn's requests, after the
+   message in the open card's scroller, under a quiet "asked earlier · 40m
+   ago" line and a rule. */
+.ar-card-reqs.is-earlier {
+	margin-top: 12px;
+	padding-top: 8px;
+	border-top: 1px solid var(--ar-line);
+}
+.ar-req-h {
+	font-size: 11.5px;
+	color: var(--ar-fg3);
+}
+
 /* The rail (the prototype's design C): a pip per card of the open card's
    lane, in the lane body's right gutter. Each card has an equal slot (at most
    56 px) with a slim bar in its tone, so the slots make a segmented line,

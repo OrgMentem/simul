@@ -741,6 +741,21 @@ do
 	local rules_card = card_of(app_of(rules_ctx), by_pane(rules_ctx.list, 101))
 	local rules_pill = pill_of(rules_card) :: Fake.Node
 	check("a reason from the rules keeps its label, glyph and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.by_key(rules_pill, "i").p.text == "?" and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
+	-- A reminder lists what it points back to (C.Reason.earlier): a heading
+	-- with how long ago, then the earlier requests; a closed card does not.
+	local reminder = "The decisions in my last message still need your answer."
+	local back_ctx, back = classified(101, { { quote = reminder, kind = "decide" } }, reminder)
+	back.reason.earlier = { at = back_ctx.now - 40 * 60, requests = { { quote = "Write the ADR?", kind = "decide" }, { quote = "Push the branch?", kind = "change" } } }
+	local back_card = card_of(app_of(back_ctx), back)
+	local earlier = Fake.by_key(back_card, "earlier")
+	local erows = if earlier ~= nil then earlier.c else {}
+	check("a reminder's open card lists the earlier requests under when they were asked", #erows == 3 and erows[1].p.text == "asked earlier · 40m ago"
+		and Fake.by_key(erows[2], "g").p.text == "decide" and Fake.by_key(erows[2], "q").p.text == "Write the ADR?" and Fake.by_key(erows[3], "g").p.text == "do"
+		and Fake.by_key(back_card, "need").p.text == reminder, text_of(back_card))
+	local shut_ctx = ctx_of({ open = 102 })
+	local shut = by_pane(shut_ctx.list, 101)
+	shut.reason = back.reason
+	check("a closed reminder card does not list them", Fake.by_key(card_of(app_of(shut_ctx), shut), "earlier") == nil)
 end
 
 -- The header parts in the agents view (0.53.0; the user: "A - mark. but no
@@ -769,6 +784,19 @@ do
 	by_pane(fresh.list, 105).since = fresh.now - 20
 	local fhead = Fake.by_key(Fake.by_key(card_of(app_of(fresh), by_pane(fresh.list, 105)), "main"), "head")
 	check("a working card in its first minute has no age (no \"now\")", Fake.by_key(fhead, "age") == nil and Fake.by_key(fhead, "title") ~= nil)
+	-- A working card whose turn another agent started names it; a tap opens
+	-- the sender's card. Not in a crew, and not for a sender gone from the list.
+	local function from_of(sender: number?, crew: number?): any
+		local sctx = ctx_of({ lane = "working", cursor = { working = 105 } })
+		local receiver = by_pane(sctx.list, 105)
+		receiver.prompt_sender, receiver.crew = sender, crew
+		return Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(sctx), receiver), "main"), "head"), "from"), by_pane(sctx.list, 101)
+	end
+	local from, sender = from_of(101, nil)
+	local tag = string.match(sender.title, "([%w_%-]+):") or sender.title
+	check("a working card started by another agent says from <tag>, and a tap opens the sender's card",
+		from ~= nil and text_of(from) == "from " .. tag and Fake.act(from) == "head=101", if from ~= nil then text_of(from) else "none")
+	check("no from mark inside a crew, for an unknown sender, or with no sender", from_of(101, 101) == nil and from_of(999, nil) == nil and from_of(nil, nil) == nil)
 	local unknown = ctx_of()
 	by_pane(unknown.list, 101).project = ""
 	check("the unknown project has no mark", Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(unknown), by_pane(unknown.list, 101)), "main"), "head"), "mark") == nil)

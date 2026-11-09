@@ -188,6 +188,41 @@
 	color: var(--ar-fg3);
 	white-space: nowrap;
 }
+/* `from FAULTS` on a working card whose turn another agent started: a quiet
+   chip that opens the sender's card. A button, so it carries the region
+   prefix past the button reset. It keeps its width (the title wraps first);
+   a long sender title without a tag is cut at 12em. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-from {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	min-width: 0;
+	max-width: 12em;
+	height: 20px;
+	padding: 0 7px;
+	box-sizing: border-box;
+	border: 1px solid var(--ar-line2);
+	border-radius: 10px;
+	font-size: 11.5px;
+	color: var(--ar-fg2);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-from:hover {
+	background: var(--ar-card2);
+	color: var(--ar-fg);
+}
+.ar-hd-from-l {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* On the phone a closed card's header is one line, and the chip would cut
+   the title to a few letters: there only the open card shows it. */
+@media (max-width: 640px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:not(.is-open) .ar-hd-from {
+		display: none;
+	}
+}
 /* The agent's words (the need sentence, the start of its last message, a
    dialog's question) are regular weight, so the session title above them,
    the card's one semibold line, reads apart from them (user, 2026-10-31: of

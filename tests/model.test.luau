@@ -841,6 +841,16 @@ do
 	local rules = clone(sample.list)
 	local plain = Model.read(rules)
 	check("a reason from the rules or a signal keeps today's label", plain ~= nil and Model.reason_label(plain.agents[1]) == "dialog" and Model.more_requests(plain.agents[1]) == 0)
+	local back: any = clone(sample.list)
+	back.agents[1].reason = { kind = "asks", source = "classifier", need = "See my last message.", requests = { { quote = "See my last message.", kind = "decide" } },
+		earlier = { at = 50, requests = { { quote = "Write the ADR?", kind = "decide" }, { quote = "x", kind = "magic" }, { quote = "Push it?", kind = "change" } } } }
+	local reminded = Model.read(back)
+	local earlier = if reminded ~= nil then Model.earlier_requests(reminded.agents[1]) else {}
+	check("read: a reminder keeps the earlier requests, unknown kinds dropped, each with its group", #earlier == 2 and earlier[1].group == "decide" and earlier[1].quote == "Write the ADR?" and earlier[2].group == "step"
+		and reminded ~= nil and reminded.agents[1].reason.earlier.at == 50)
+	back.agents[1].reason.earlier = { at = 50, requests = { { quote = "x", kind = "magic" } } }
+	local none = Model.read(back)
+	check("read: earlier requests of no use are dropped", none ~= nil and none.agents[1].reason.earlier == nil and #Model.earlier_requests(none.agents[1]) == 0)
 end
 
 -- The projects' logo paths in the settings (Contracts.read_logos).

@@ -1198,6 +1198,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     The composer is one box: the message, then its own bar with the start
     options at the left and the round start arrow at the right (user,
     2026-11-07: "the send button must be in the composer box, no new line").
+    The message grows with its text up to 55 % of the form (50 % when the
+    window is short) and then scrolls inside itself with the caret in view
+    (0.76.2; user, 2026-11-09: "all input boxes should autoscroll on new
+    lines (the composer doesnt)").
     **Worktree** toggles an omp-managed linked worktree through a config overlay
     containing `worktree.onStart: create`; omp chooses its base directory.
     **Model** cycles `default`, then configured `slow`, `plan`, and `smol` roles
@@ -1858,6 +1862,29 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.76.2
+
+- **Fields keep the caret in view** (user, 2026-11-09: "all input boxes
+  should autoscroll on new lines (the composer doesnt)"). The new-agent
+  message kept growing past its 55 % box and drew its caret below it (a 15-line
+  message: caret 40 px under the editor). It now sets `maxLines = 99` only to
+  switch on Tern's caret follow; `new-agent.css` takes Tern's line cap off
+  (`max-height: none !important` on `.sf-ed-scroll`) and the box stays bound
+  by the field's own 55 % / 50 %, so it still grows with its text. The quick
+  reply fields (settings, Replies tab) and the project page's logo path are
+  capped at four lines (`maxLines = 4`, `sheets.css`). Before, a 1,000
+  character quick reply ran out of the sheet and its caret sat 337 px below the
+  scroller, and a long logo path did the same on the page. On the phone the
+  quick reply fields were as wide as their text (a wrapping column
+  sized each line to its widest item: 20,000 px for 3,000 characters), so
+  the caret ran off sideways; `flex-wrap: nowrap` fixes that.
+  Proven in a Tern 0.9.12 sandbox on fixtures: typed lines, a pasted 400-word
+  line and ↑ kept the caret inside the scroller at 1280 x 860, 760 x 900,
+  874 x 402, 390 x 844 and with the keyboard (390 x 464); the card reply and
+  dialog answer (0.66.1) hold at 390 x 844 and 390 x 464. The iPhone itself
+  was not checked. A pasted multi-line text did not arrive in the sandbox
+  (`ctl key cmd+v` inserted single-line text only).
 
 ## Changes in 0.76.1
 

@@ -353,8 +353,10 @@ function V.form(ctx: C.ViewCtx): any
 		}))
 		table.insert(body, work(ctx, p, inert))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
+		-- `maxLines` is only the switch for Tern's caret follow: new-agent.css takes
+		-- the line cap off and bounds the box by the form's share instead (55 %).
 		local kids: { any } = {
-			U.node("editor", { key = "editor", text = form.prompt.text, cursor = TextEdit.cursor16(form.prompt), decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?" }),
+			U.node("editor", { key = "editor", text = form.prompt.text, cursor = TextEdit.cursor16(form.prompt), decor = Images.decor(form.prompt.text), placeholder = "what should the agent in " .. name .. " do?", maxLines = 99 }),
 		}
 		local images = Images.strip(ctx, form.prompt, "f")
 		if images ~= nil then

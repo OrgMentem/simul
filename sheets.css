@@ -522,6 +522,26 @@
 	font-size: 13px;
 	line-height: 1.5;
 }
+/* A long text scrolls inside the field with the caret in view (maxLines = 4
+   in v_sheets.luau and v_page.luau; user, 2026-11-09: "all input boxes
+   should autoscroll on new lines"). Without it a 1,000-character prompt
+   grew past the sheet's scroller and its caret was drawn below the sheet
+   (Tern 0.9.12 sandbox, 1280 x 860: caret 337px under the scroller's
+   edge). Tern sizes the cap at 16.5px a line, so the cap is set to four of
+   the field's 19.5px lines; the caret follow scrolls the caret's 16.5px
+   box, so a transparent border makes up the line. */
+[data-surface^='plugin.agent-radar.'] .ar-set-r .sf-editor.capped > .sf-ed-scroll,
+[data-surface^='plugin.agent-radar.'] .ar-pg-f .sf-editor.capped > .sf-ed-scroll {
+	max-height: 78px !important;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) transparent;
+}
+[data-surface^='plugin.agent-radar.'] .ar-set-r .sf-editor.capped .sf-caret,
+[data-surface^='plugin.agent-radar.'] .ar-pg-f .sf-editor.capped .sf-caret {
+	box-sizing: content-box;
+	border-bottom: 3px solid transparent;
+	background-clip: content-box;
+}
 .ar-field .sf-editor {
 	min-height: 34px;
 }
@@ -705,7 +725,10 @@
 		& .ar-sheet-layer .ar-btn { min-height: 34px; }
 		& .ar-pref-tabs { gap: 6px; }
 		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
-		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; }
+		/* A column that wraps sizes each line to its widest item, so a long quick
+		   reply made its fields as wide as its text (20,000px with 3,000
+		   characters) and the caret ran off to the right (Tern 0.9.12). */
+		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
 		& .ar-sheet-layer .ar-set-text { flex-direction: column; align-items: stretch; gap: 8px; }
 		& .ar-sheet-layer .ar-set-text .ar-set-r.is-fields { flex: none; width: 100%; }
 	}

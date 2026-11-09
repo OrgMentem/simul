@@ -217,7 +217,7 @@ local function quick_field(part: string, label: string, buf: any, active: boolea
 	return U.div("ar-field ar-pref-field" .. (if active then " is-active" else ""), {
 		U.text("ar-field-l", label),
 		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then placeholder else buf.text, "preview"),
-		U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = placeholder }),
+		U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = placeholder, maxLines = 4 }),
 	}, part)
 end
 

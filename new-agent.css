@@ -560,6 +560,32 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 }
+/* The message grows with its text up to the field's own cap (55 % of the
+   form, 50 % in a short window), which is a share of the form and not a count
+   of lines, so Tern's line cap cannot size it. `maxLines` (v_new.luau) only
+   makes Tern scroll `.sf-ed-scroll` and keep the caret in view; the line cap
+   it adds is taken off, and the box is bounded by flex instead: the editor
+   shrinks to the field's room (never under its 76px floor above), and its
+   scroller, stretched to the editor, scrolls (user,
+   2026-11-09: "all input boxes should autoscroll on new lines (the composer
+   doesnt)"; Tern 0.9.12 sandbox, 1280 x 860: 15 lines kept the caret at the
+   scroller's bottom edge, 0.76.0 had it 40px below the editor). Tern scrolls
+   the caret's 16.5px box, not the 22.5px line, so a transparent border
+   makes up the line and the line under the caret is never cut. */
+[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped {
+	align-items: stretch;
+	overflow: hidden;
+}
+[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll {
+	max-height: none !important;
+	scrollbar-width: thin;
+	scrollbar-color: var(--ar-scroll) transparent;
+}
+[data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped .sf-caret {
+	box-sizing: content-box;
+	border-bottom: 6px solid transparent;
+	background-clip: content-box;
+}
 .ar-app .ar-naf-images {
 	flex: none;
 	max-height: 80px;

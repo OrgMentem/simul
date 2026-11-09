@@ -355,7 +355,7 @@ local function look_card(ctx: C.ViewCtx, page: C.PageUi, project: Model.Project?
 	local field = U.div("ar-field ar-pref-field ar-pg-f" .. (if editing then " is-active" else ""), {
 		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then "none" else buf.text, "preview"),
 		U.node("editor", {
-			key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = "the path of a png file",
+			key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = "the path of a png file", maxLines = 4,
 		}),
 	}, "f")
 	local logo_right: { any } = { field }

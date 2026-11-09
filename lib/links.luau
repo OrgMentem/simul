@@ -231,10 +231,26 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 	return out
 end
 
+-- A crew is agents that depend on each other: a handoff joins two agents only
+-- while one waits on the other. That is an awaited handoff (`expects_reply`,
+-- a judged `awaits`), a reply within a conversation the receiver started
+-- (place_all's own wait test), or a sender still running the turn that sent
+-- it (a live driver). A one-way handoff whose sender's turn has ended joins
+-- nothing (user, 2026-11-09: "this was a one-way message, and shouldn't form
+-- a crew"): its edge stays open for the receiver's sender label and the
+-- sender's `not taken`.
+local function binds(e: SavedEdge, agents: Agents): boolean
+	if e.awaits or (e.id == nil and e.expects_reply == nil and e.conversation) then return true end
+	local sender = agents[e.from]
+	return busy(sender) and sender.turn_started ~= nil and e.at >= sender.turn_started
+end
+
 function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 	local adjacent: { [number]: { number } } = {}
+	local bound: { SavedEdge } = {}
 	for _, e in edges do
-		if not agents[e.from] or not agents[e.to] then continue end
+		if not agents[e.from] or not agents[e.to] or not binds(e, agents) then continue end
+		table.insert(bound, e)
 		adjacent[e.from] = adjacent[e.from] or {}; adjacent[e.to] = adjacent[e.to] or {}
 		table.insert(adjacent[e.from], e.to); table.insert(adjacent[e.to], e.from)
 	end
@@ -251,7 +267,7 @@ function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 		end
 		if #members < 2 then continue end
 		local own: { SavedEdge } = {}
-		for _, e in edges do if set[e.from] and set[e.to] then table.insert(own, e) end end
+		for _, e in bound do if set[e.from] and set[e.to] then table.insert(own, e) end end
 		local root = if own[1].root and set[own[1].root] then own[1].root :: number else own[1].from
 		table.sort(members, function(a, b) return if a == b then false elseif a == root then true elseif b == root then false else a < b end)
 		local lane: C.Lane = "idle"

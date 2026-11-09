@@ -544,7 +544,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
     A tap anywhere else on a repo's line opens it in Tern's git block.
     This takes the place of raycast-tabmux's project launcher.
 
-  **The crew rule.** Open handoffs join connected agents into one card.
+  **The crew rule.** Open handoffs join connected agents into one card, but
+  only while one agent waits on the other: an awaited handoff
+  (`expects_reply`, or a judged wait), a reply within a conversation that the
+  receiver started, or a sender still in the turn that sent the handoff. A
+  one-way handoff whose sender has finished its turn forms no crew: the two
+  agents keep their own cards and lanes, and the receiver's prompt still names
+  its sender.
   A handoff alone does not make its sender wait. A finished turn must explicitly
   await the receiver, or reply within a conversation that the receiver started.
   Waiting requires visible work or a needs-you card. A silent finish becomes
@@ -1791,6 +1797,25 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.10
+
+- **A one-way handoff no longer forms a crew** (user, 2026-11-09: "this was
+  a one-way message, and shouldn't form a crew"). FAULTS forwarded a message
+  with the handoff tool and `expects_reply: false`, then finished its turn
+  with its own request. The open edge joined FAULTS and the working receiver
+  into one crew, and the crew took FAULTS's lane (needs you), so the working
+  receiver showed only as a pointer row in the working lane. Placement already
+  ignored such an edge; only crew membership counted it. `L.crews`
+  (lib/links.luau) now joins two agents only while one waits on the other: an
+  awaited handoff, a reply within a conversation the receiver started, or a
+  sender still in the turn that sent it. The edge itself stays in `links_v1`,
+  so the receiver's prompt still names its sender and an untaken handoff still
+  shows `not taken` on the sender. The design session's own answer to one-way
+  handoffs (2026-11-07, "2 separate matters") had said this; the crew
+  prototype's one-way pipeline fixture went against it. `bash tests/run.sh`
+  passes, with three links checks changed to expect no crew for one-way
+  handoffs.
 
 ## Changes in 0.73.9
 

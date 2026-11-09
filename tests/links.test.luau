@@ -63,7 +63,7 @@ do
 	local agents = { agent(1, "idle", 10, "ROOT", { { to = 2, at = 20 } }, "done"), agent(2, "working", 21, "WORKER") }
 	local saved, placed, list = step(agents, nil, 30)
 	check("one-way sender stays in needs", placed[1].lane == "needs")
-	check("untagged receiving prompt joins the crew", #list.crews == 1 and agents[2].prompt_sender == 1)
+	check("a one-way handoff after its sender's turn forms no crew", #list.crews == 0 and agents[2].prompt_sender == 1)
 	agents[1].reason.kind = "awaits"
 	local _, waiting = step(agents, saved, 30)
 	check("explicit await waits on a working receiver", waiting[1].lane == "working" and waiting[1].under == 2)
@@ -181,7 +181,7 @@ do
 	local agents = { agent(1, "idle", 10, "SCOUT", { { to = 2, at = 20 } }, "done"),
 		agent(2, "idle", 21, "WRITER", { { to = 3, at = 30 } }, "done"), agent(3, "working", 31, "EDITOR") }
 	local saved, placed, list = step(agents, nil, 40)
-	check("pipeline closes upstream handoff", #L.read(saved) == 1 and list.crews[1].root == 2 and #list.crews[1].members == 2)
+	check("pipeline closes upstream handoff and keeps the one-way edge out of crews", #L.read(saved) == 1 and #list.crews == 0)
 	check("pipeline does not invent waits", placed[1].lane == "needs" and placed[2].lane == "needs")
 	local ring = { agent(1, "idle", 10, "ONE", { { to = 2, at = 20 } }, "awaits"),
 		agent(2, "idle", 10, "TWO", { { to = 3, at = 20 } }, "awaits"), agent(3, "idle", 10, "THREE", { { to = 1, at = 20 } }, "awaits") }
@@ -300,7 +300,7 @@ do
 	agents[2].prompt_from = "OLD"
 	agents[4].prompt_from, agents[4].prompt_env = "OLD", envelope("mixed", 3, false)
 	local saved, placed, list = step(agents, nil, 101)
-	check("old and new handoffs coexist in one ledger", #L.read(saved) == 2 and #list.crews == 2)
+	check("old and new handoffs coexist in one ledger; only the awaited one forms a crew", #L.read(saved) == 2 and #list.crews == 1 and list.crews[1].root == 1)
 	check("legacy matching remains intact beside exact matching", agents[2].prompt_sender == 1 and agents[4].prompt_sender == 3)
 	check("only the legacy sender inherits the judge's wait", placed[1].lane == "working" and placed[3].lane == "needs")
 end

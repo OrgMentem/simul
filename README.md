@@ -1806,6 +1806,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.73.13
+
+- **A diagnostic log of taps** (to be removed): each event the roster gets
+  and each resize writes a `TAPLOG` line to Tern's log (what the tap reached,
+  the open card, the field in use, the pane's size and the time since the
+  last step), to find the tap that raises the phone's keyboard (user,
+  2026-11-09: "often the first tap pops the keyboard and the second tap moves
+  to the card"). The sandbox did not show it.
+
 ## Changes in 0.73.12
 
 - **The cards run edge to edge on the phone** (user, 2026-11-09: "on the

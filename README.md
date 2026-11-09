@@ -440,7 +440,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     opening omp's own screen in a new full-width tab in the primary folder
     (`cx.agents:start` with the command as its prompt: Tern sends it once omp's
     composer can, and omp runs it as if typed). The tab opens on the Mac; a
-    tap on the iPhone opens it on the Mac too, as a jump does.
+    tap on the iPhone opens it on the Mac too, as a jump does: the iPhone
+    lists the new tab in its sidebar but stays on the roster (the user's iPhone,
+    0.76.0), so a phone-sized window shows a note above the four buttons
+    (0.76.1).
   Two columns on a wide window (capped at 1360 px), one at 900 px or less.
 
   A tap or click on a line grows it into that agent's full card **in place**,
@@ -1855,6 +1858,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.76.1
+
+- **A note above "in omp" on the phone** (user, 2026-11-09: "the new omp tab
+  is visible in the ios sidebar, but needs to be manually selected"): "Each
+  opens in a new omp tab. On the phone, pick it in the sidebar." It shows only
+  at 520 px or less. Tern cannot move the iPhone's view to the new tab (issue
+  24 in `tern-bug-notes.md`). Checked in the sandbox at 390×844 (shown,
+  `docs/page-phone-omp.png`) and 1280×860 (hidden).
 
 ## Changes in 0.76.0
 
@@ -4584,6 +4596,7 @@ appear until that script runs.
 | Replies, native overlay | ![Replies](docs/settings-replies-wide-dark.png) |
 | Project page, 1280×860 | ![Project page](docs/page-wide-dark.png) |
 | Project page, 390×844 | ![Project page, phone](docs/page-phone.png) |
+| Project page, 390×844, in omp | ![Project page, phone, in omp](docs/page-phone-omp.png) |
 | Settings, 1280×860 light | [General](docs/settings-general-wide-light.png) · [Replies](docs/settings-replies-wide-light.png) |
 | Settings, 760×900 | [General](docs/settings-general-narrow.png) · [Replies](docs/settings-replies-narrow.png) |
 | Settings, 390×844 | [General](docs/settings-general-phone.png) · [Replies](docs/settings-replies-phone.png) |

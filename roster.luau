@@ -129,7 +129,6 @@ type Roster = {
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
-	stream_tail: { pane: number, started: number?, count: number }?,
 	stream_second: number?,
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
@@ -4290,17 +4289,6 @@ tern.block.define("roster", {
 		local detail = ctx.detail
 		local agent = if detail ~= nil then find_agent(roster.list, detail.pane) else nil
 		roster.stream_clock = agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil
-		if ctx.ui.view == "agents" and agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil then
-			local stream = detail.stream
-			local count = stream.omitted + #stream.items
-			local last = roster.stream_tail
-			if last ~= nil and last.pane == agent.pane and last.started == stream.started and count > last.count then
-				queue_frame(roster, { C.path_card(agent.lane, agent.pane) .. ".body.inner.tail" }, nil, "nearest")
-			end
-			roster.stream_tail = { pane = agent.pane, started = stream.started, count = count }
-		else
-			roster.stream_tail = nil
-		end
 		ctx.btw = roster.btw
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)

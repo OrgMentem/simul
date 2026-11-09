@@ -338,7 +338,6 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, stream: C.Stream, kit:
 			end
 		end
 	end
-	table.insert(kids, U.el("span", { key = "tail", class = "ar-s-tail" }))
 	return kids
 end
 

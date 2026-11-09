@@ -1530,8 +1530,17 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
 			-- The turn's prompt first, one scroll up (lib/v_prompt.luau).
 			if open then Prompt.decorate(ctx, agent, child) end
+			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
 			wrapped.p.actions = child.p.actions
+			-- The working stream scrolls in Tern's own scroller, which keeps to
+			-- its end as the turn grows until the user scrolls up, then offers
+			-- `↓ N new` (user, 2026-11-09: "can the open working card also
+			-- auto scroll to follow new activity?"). The body stays the sized
+			-- box (cards.css); the scroller fills it.
+			if stream then
+				wrapped.c = { U.node("scroll", { key = "s", stick = "end", gap = "xs" }, wrapped.c) }
+			end
 			kids[i] = wrapped
 		elseif typing and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)

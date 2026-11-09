@@ -8,7 +8,9 @@
 -- it, then a zero-height anchor `p-after`. When a card opens, the roster
 -- reveals the anchor at the scroller's top ("start"): the response shows
 -- first, and the time line and the bubble's foot peek in at the top edge
--- (cards.css `.ar-has-prompt` scroll-padding-top).
+-- (cards.css `.ar-has-prompt` scroll-padding-top). The working stream is
+-- the exception: Tern's scroller holds it at its newest item (lib/v_card.luau),
+-- so it draws the bubble and anchor but asks for no reveal.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -61,7 +63,11 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	table.insert(kids, 2, U.el("span", { key = "p-after", class = "ar-prompt-after" }))
 	child.c = kids
 	child.p.class = (child.p.class or "") .. " ar-has-prompt"
-	where[agent.pane] = child.p.key
+	-- The working stream keeps to its end itself (lib/v_card.luau): no
+	-- anchor reveal takes it back to the turn's start.
+	if string.find(child.p.class, "ar-s-body", 1, true) == nil then
+		where[agent.pane] = child.p.key
+	end
 end
 
 -- After the roster's render: the dot path to reveal ("start") when a card

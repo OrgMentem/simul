@@ -606,14 +606,22 @@
 
 /* ---------------------------------------------------------- the stream */
 
+/* The body is the sized box (its height rules stay on .ar-card-body); Tern's
+   `scroll` node inside it scrolls and keeps to the end (lib/v_card.luau), so
+   the padding and the edge fades move onto it. */
 .ar-card-body.ar-s-body {
-	gap: 2px;
+	overflow: hidden;
+	padding: 0;
+	mask-image: none;
 	font-size: 13px;
 }
-.ar-s-tail {
-	display: block;
-	height: 1px;
-	flex: none;
+.ar-s-body > .sf-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+.ar-s-body > .sf-scroll > .sf-scroll-view {
+	padding: 12px;
 }
 
 /* A fold: Tern's quiet work line, a chevron at its end. */
@@ -891,7 +899,8 @@
 	border-radius: 3px;
 	background: var(--accent);
 }
-.ar-card-body.ar-s-body.has-pill {
+/* Room under the last item for the pill, inside the scroller. */
+.ar-card-body.ar-s-body.has-pill > .sf-scroll > .sf-scroll-view {
 	padding-bottom: 40px;
 }
 
@@ -1809,6 +1818,10 @@
 		padding-left: 10px;
 		padding-right: 10px;
 	}
+	.ar-s-body > .sf-scroll > .sf-scroll-view {
+		padding-left: 10px;
+		padding-right: 10px;
+	}
 }
 
 /* ----------------------------------------------- narrow (max-width 640px) */
@@ -1857,6 +1870,9 @@
 	.ar-card.is-open > .ar-card-scroll {
 		flex: 1 1 auto;
 		min-height: 64px;
+		overscroll-behavior: contain;
+	}
+	.ar-card.is-open > .ar-s-body > .sf-scroll > .sf-scroll-view {
 		overscroll-behavior: contain;
 	}
 	.ar-card.is-open > .ar-card-scroll {

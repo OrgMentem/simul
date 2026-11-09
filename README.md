@@ -268,7 +268,11 @@ The glimpse uses Tern's own chrome, including its translucent background.
     comes last, with a spinner only while the agent works and the feed
     reports a start without an end.
 
-    The body keeps its newest item in view as the turn grows.
+    The body follows the turn: it scrolls in Tern's own scroller
+    (`stick = "end"`), which keeps to the newest item as items arrive or
+    grow. A scroll up lets go, so new activity no longer moves what you
+    read; a round `↓` button at the foot of the text goes back to the end
+    and follows again, as does a scroll back down (0.73.7).
     A bounded stream says `earlier: N items` before its retained items. No stream yet keeps the
     existing muted fill.
 
@@ -276,9 +280,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     scroller (the working stream, a finished card's message, a dialog's
     message, question and options) starts that text with the turn's prompt,
     as a chat bubble on the right with `you · 7m ago` under it. The card
-    opens at the response or the work; the time line and the bubble's foot
-    peek in at the top edge, and a scroll up shows the whole prompt. Text
-    that fits shows the prompt at once. No prompt known, no bubble.
+    opens at the response or the work (the working stream at its newest
+    item); the time line and the bubble's foot peek in at the top edge, and
+    a scroll up shows the whole prompt. Text that fits shows the prompt at
+    once. No prompt known, no bubble.
 
     A pill at the bottom right opens a hovercard above it:
     - **plan N/M** appears only while a to-do remains open. Counts come from
@@ -1786,6 +1791,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.7
+
+- **The open working card follows new activity** (user, 2026-11-09: "can
+  the open working card also auto scroll to follow new activity?"). The
+  stream now scrolls in Tern's own `scroll` node with `stick = "end"`
+  inside the card's text box: it opens at the newest item and stays there
+  as items arrive or grow, until you scroll up; then new activity leaves
+  your place alone, and a round `↓` button at the foot of the text (or a
+  scroll back down) goes back to the end and follows again. Tern keeps it
+  on the device, so the phone follows without any reveal from the Mac. The
+  roster's own follow (a reveal of a tail node each time the item count
+  grew, which also pulled you back down while you read) and the stream's
+  prompt-anchor reveal are gone. Sandbox (1280 × 860 dark, 760 × 900
+  light, 390 × 844 phone shell, 874 × 402 on its side, a fixture that grew
+  a message every 3 s): the newest item stayed in view each time; after a
+  wheel scroll up the text stayed put as it grew and the `↓` button came;
+  a click on it went back to the end and following went on. With the reply
+  field active a touch drag over the text scrolls the lane, not the text,
+  as it did before (same probe on 0.73.6). Not yet checked on the iPhone.
 
 ## Changes in 0.73.6
 

@@ -1792,6 +1792,24 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.73.9
+
+- **A quick tap on the next card no longer opens the keyboard** (user,
+  2026-11-09: "the occasional tap opens the keyboard (not sure why), and
+  still lags sometimes"). The card that opens rises from one slot below, so
+  for the first 50 ms or so of the roll its reply field covered the top of the
+  next card's header (sandbox: the field at 703 to 741 px, the header from
+  728 px). A tap there went into the field: the phone raised its keyboard,
+  which no focus op lowers again. Within 450 ms of the step, the roster also
+  took that tap as the second tap of a double tap and jumped to the agent,
+  which on the phone shows it on the Mac, so the tap seemed lost. A tap on the
+  stop button there would have interrupted the agent. While the roll plays,
+  the open card's reply area now takes no taps (`pointer-events: none`,
+  carousel.css). Sandbox, 390 × 844 phone shell, 8 runs of 8 taps 360 ms
+  apart, 7 px into the header: 0 taps reached the field (before: 1 to 4 taps
+  in half the runs). After the roll a tap on the field opens it as before.
+  The taps Tern drops (0.73.8) still happen. Not yet checked on the iPhone.
+
 ## Changes in 0.73.8
 
 - **Quick steps play faster** (user, 2026-11-09: "what if the animation

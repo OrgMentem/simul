@@ -212,6 +212,15 @@ def rolls():
         for q, ms in enumerate(SPEEDS[1:], 1):
             sel = ",\n".join(f"{prefix}.cs.cs-q{q}.cs-roll-{tag}" for tag in "ab")
             out.append(rule(sel, f"animation-duration: {ms}ms;"))
+    # While the lane travels, the open card rises from one slot below, so its
+    # reply area passes over the top of the next card's header: a quick tap on
+    # that header landed in the field and raised the phone's keyboard, which
+    # no focus op lowers again, or on the stop button (user, 2026-11-09:
+    # "the occasional tap opens the keyboard"). The reply area takes no taps
+    # until the roll's classes go.
+    reply = [f"{R} .ar-lane .ar-card.cs-n0.cs-roll-{tag} .ar-reply{sub}"
+             for tag in "ab" for sub in ("", " .sf-editor", " button", " .sf-act")]
+    out.append(rule(",\n".join(reply), "pointer-events: none;"))
     out.append("@media (prefers-reduced-motion: reduce) {\n" + ",\n".join(reduced) + " {\n\t\tanimation: none;\n\t}\n}")
     return "\n".join(out)
 

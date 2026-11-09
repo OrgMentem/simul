@@ -449,6 +449,16 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-q2.cs-roll-b {
 	animation-duration: 100ms;
 }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-a .ar-reply,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-a .ar-reply .sf-editor,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-a .ar-reply button,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-a .ar-reply .sf-act,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-b .ar-reply,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-b .ar-reply .sf-editor,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-b .ar-reply button,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n0.cs-roll-b .ar-reply .sf-act {
+	pointer-events: none;
+}
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-o0.cs-roll-a,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a1.cs-roll-a,

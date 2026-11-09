@@ -183,28 +183,25 @@
 	}
 }
 /* The phone (520 px and below): the lane spans the roster (lanes.css: the
-   lanes have no side padding), so the rail runs down the roster's right edge,
-   the nearest a block can draw to the screen's (Tern keeps 10 px round the
-   region), in the lane body's own 10 px right padding, the bar flush right.
-   The cards keep 10 px on both sides, the open card too: its 6 px outset
-   (lanes.css) would run under the rail, so beside the rail its margins are
-   equal (user, 2026-11-09: "can it be hard against the phone edge so the
-   agent card can expand (left right margins equidistant)"). A 10 px pip at
-   the screen's edge is hard to hit with a thumb (user, 2026-11-09: "tapping
-   a rail segment to skip to that card ... hitboxes may need care"), so each
-   pip takes taps 12 px further in, over the cards' right edge, with its bar
-   still flush right: 22 px in all. The open card's close button (36 px wide,
-   flush with the card's edge) keeps its left 24 px, its centre included. */
+   lanes and the lane body have no side padding), so the rail runs down the
+   roster's right edge, the nearest a block can draw to the screen's (Tern
+   keeps 10 px round the region; user, 2026-11-09: "can it be hard against
+   the phone edge"), in a 10 px right padding of the lane body, the bar flush
+   right. The cards run from the roster's left edge to the rail, so their
+   margins are not equal: width first (user, 2026-11-09: "on the narrowest
+   screens we should sacrifice equidistance for width and use edge to
+   edge"). A 10 px pip at the screen's edge is hard to hit with a thumb
+   (user, 2026-11-09: "tapping a rail segment to skip to that card ...
+   hitboxes may need care"), so each pip takes taps 12 px further in, over
+   the cards' right edge, with its bar still flush right: 22 px in all. The
+   open card's close button (36 px wide, flush with the card's edge) keeps
+   its left 24 px, its centre included. */
 @media (max-width: 520px) {
 	.ar-rail {
 		width: 22px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
 		padding-right: 10px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
-		margin-left: 0;
-		margin-right: 0;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 		width: 22px;
@@ -231,6 +228,17 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
 		width: 22px;
 		justify-content: flex-end;
+	}
+}
+/* The phone with the keyboard up (520 px and below, short): as on the phone,
+   the rail against the roster's right edge and the cards from its left edge
+   to the rail (lanes.css drops the short layout's side padding there). */
+@media (max-width: 520px) and (max-height: 500px) {
+	.ar-rail {
+		right: 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+		padding-right: 10px;
 	}
 }
 

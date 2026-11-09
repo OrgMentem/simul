@@ -938,10 +938,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   card). When the pips do not fit, they start at the rail's top and the last
   ones are cut off. The lane's own scrollbar hides while the rail shows (a
   wheel still scrolls). On the phone the rail runs down the roster's right
-  edge, in the lane's own 10 px margin, and the cards beside it, the open one
-  too, keep equal margins (0.73.3; Tern keeps 10 px round the roster, so 20 px
-  from each screen edge); on its side the rail stands in the lanes' 8 px
-  padding at the roster's edge; a window of 521 to 640 px keeps a 22 px gutter.
+  edge, in a 10 px margin of the lane, and the cards run edge to edge, the
+  open one too: from the roster's left edge to the rail, or across the
+  roster in a lane without a rail (0.73.12: width comes before equal margins
+  there; Tern keeps 10 px round the roster). The keyboard does not move
+  those edges. On its side the rail stands in the lanes' 8 px padding at the
+  roster's edge, and the open card's margins are equal; a window of 521 to
+  640 px keeps a 22 px gutter.
   On the phone and on its side a pip takes taps 22 px wide, 12 px of it over
   the cards' right edge (0.73.11); the open card's close button keeps its
   left 24 px.
@@ -1802,6 +1805,37 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.73.12
+
+- **The cards run edge to edge on the phone** (user, 2026-11-09: "on the
+  narrowest screens we should sacrifice equidistance for width and use edge
+  to edge"). At 520 px wide or less the lane body has no side padding, so a
+  card, the open one too, spans the roster: beside the rail from the
+  roster's left edge to the rail, in a lane without a rail from edge to
+  edge. At 402 × 874 the open card is 10 to 382 px beside the rail (it was
+  20 to 382: 10 px wider) and 10 to 392 without it (it was 14 to 388: 8 px
+  wider). The open card's 6 px outset is gone, as the card already touches
+  the roster's sides; it keeps its whole border and round corners. A lane
+  header (when it shows a fact) lines up with the cards. The card's right
+  edge beside the rail does not move, so the pips' 22 px tap area (0.73.11)
+  still leaves the close button its left 24 px.
+- **With the keyboard up** (520 px wide or less, 500 px tall or less) the
+  cards keep those edges: the short layout's side padding (8 px at the
+  lanes, 4 and 12 px in the lane body) goes there, and the rail stands at
+  the roster's edge. At 402 × 480 the open card was 22 to 380 px; it is 10
+  to 382, as with the keyboard down.
+- The phone on its side (874 × 402: the open card 28 to 846 px, equal
+  margins) and a window of 521 to 640 px (a 22 px gutter) do not change.
+- **The phone stills are new.** `tools/shots.sh` had stopped at its first
+  phone tap since 0.67.0: the baseline's first card became a crew, whose
+  header is not `.ar-card-head`, so every still after that tap stayed from
+  0.65.0. The tap, the one before `reply-guess` and the glide's now open the
+  first card that is not a crew (an open crew has no reply field), and the
+  phone carousel starts the list again first, because the dialog's options
+  were scrolled before it. The run still ends at the loop pair: the baseline
+  has had no loop pair since crews, so `carousel-pair`, `projects-carousel`
+  and the glide stills are still from 0.65.0.
 
 ## Changes in 0.73.11
 
@@ -3821,10 +3855,13 @@ every card itself, not with Tern's `agent` widget.
   capture of a step was taken), reduced motion, the tones in the user's own theme
   (his `--warn` is teal, the sandbox's orange), and a list update while a step
   plays. A bar pip is 6 px high at least and, on the phone and on its side,
-  10 px wide: a small target for a thumb. 0.73.3 was checked at 402 × 874 (the
-  open card 20 to 382 px, the rail 382 to 392, the bars at 389 to 392; a tap
-  at x 390 opened that pip's card) and at 874 × 402 (the card 28 to 846, the
-  rail 848 to 858; a tap at x 856 opened its card, no sheet). 0.73.2
+  takes taps 22 px wide (0.73.11), 12 px of it over the cards' right edge.
+  0.73.12 was checked at 402 × 874 (the open card 10 to 382 px beside the
+  rail and 10 to 392 in a lane without one, the rail's tap area 370 to 392,
+  the bars at 389 to 392; taps at x 372, 383 and 390 opened that pip's card,
+  no sheet), at 402 × 480, as with the keyboard up (the card 10 to 382, the
+  rail 370 to 392), and at 874 × 402 (the card 28 to 846, the rail 836 to
+  858; the side layout did not change). 0.73.2
   (bars in every palette, the open bar in the accent colour) was checked in a
   sandbox at 402 × 874 with the last of the 16 cards open (16 slots of 37 px),
   on a lane of three cards (56 px slots, centred) and on a phone on its side
@@ -3833,7 +3870,7 @@ every card itself, not with Tern's `agent` widget.
   rail's top and the last ones are cut off; `j` and `k` still reach those
   cards. The rail tells cards apart by colour and brightness only; a user who
   needs more than colour has the glyph on each card's pill. The styles total
-  231,391 bytes of Tern's 262,144.
+  235,869 bytes of Tern's 262,144.
 
 - Reload checks for 0.70.2 use fixtures in a copy-mode Tern 0.9.12 sandbox.
   A package probe file triggered `settings loaded`; `sync` triggered plugin
@@ -4384,11 +4421,11 @@ appear until that script runs.
 | Phone with keyboard, options and composer, 390 × 464 | ![Phone keyboard, what](docs/phone-new-agent-keyboard.png) |
 | Phone, a dialog card: the message it asked with, then the question and its options, in one scroller | ![Phone, dialog](docs/phone-dialog.png) |
 | Phone, the same dialog card scrolled to its options (the lane stays put) | ![Phone, dialog options](docs/phone-dialog-options.png) |
-| Phone, a tapped card (the lane's first: it starts at the lane's top edge) | ![Phone, open card](docs/phone-open.png) |
+| Phone, a tapped card (the lane's first after the crew card, whose header shows alone above it); the cards run edge to edge and end at the rail | ![Phone, open card](docs/phone-open.png) |
 | Phone, the carousel: the fourth card open between the third card's header and the fifth's | ![Phone, carousel](docs/phone-carousel.png) |
 | Phone, an agent Tern no longer draws, open in the carousel | ![Phone, not drawn](docs/phone-undrawn.png) |
 | Phone, the fleet lane with two agents in the background | ![Phone, background](docs/phone-background.png) |
-| Phone, the second card open: the first shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
+| Phone, the next card open: the card before it shows its header alone above it | ![Phone, second card](docs/phone-second.png) |
 | Phone, the reply field tapped: the card takes the lane but the next card's header, and the start-an-agent field goes | ![Phone, reply](docs/phone-reply.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |

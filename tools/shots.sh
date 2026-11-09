@@ -712,10 +712,11 @@ shot phone-new-agent-keyboard
 t size 390 844
 t key escape
 t key escape # The form can restore an open card; close it before the tap below.
-# A tap opens the head card in the carousel's place: the lane's first card
-# starts at the lane's top edge and takes the room no card before it needs.
+# A tap opens the lane's first card that is not a crew in the carousel's place
+# (the baseline's first card is a crew since 0.67.0: an open crew has no reply
+# field for the next step, and its header is not `.ar-card-head`).
 sleep 0.3
-t click '.ar-lane.is-needs .ar-card:first-child .ar-card-head'
+t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
 shot phone-open
 # A tap on the reply field: the card takes the lane but the next card's
 # header, and the start-an-agent field goes while the field has the keys.
@@ -732,7 +733,7 @@ t key cmd+a
 t key backspace
 t key escape
 t size 390 844
-# A tap on the second card: the first shows its header alone above it.
+# A tap on the dialog card: the card before it shows its header alone above it.
 t click '.ar-card.is-needs.is-dialog .ar-card-main'
 shot phone-second
 # busy6's dialog card: the message it asked with, its first question and the
@@ -748,7 +749,11 @@ t ctl wheel 0 600
 t ctl move 380 830
 shot phone-dialog-options
 # The carousel: busy6's fourth card open, the header of the third at the
-# lane's top edge and the header of the fifth right above the fade.
+# lane's top edge and the header of the fifth right above the fade. The dialog
+# card's options were scrolled above, so the tap would land on an option (or
+# its own answer): a scenario switch starts the list again first.
+scenario baseline
+scenario busy6
 t key escape
 t click '.ar-lane.is-needs .ar-card:nth-child(4) .ar-card-main'
 shot phone-carousel
@@ -804,12 +809,14 @@ scenario baseline
 # --- A reply draft (last: the draft stays in the block) -------------------------
 t size 1728 1050
 t key 1
-# The phone step left the cursor in the working lane; the editor is on a needs card.
+# The phone step left the cursor in the working lane. The needs lane's first
+# card that is not a crew (the crew, the queue head, holds a dialog) is opened
+# by a tap; its field holds omp's guess at the reply (its prediction).
 t key h
 t key h
 t key h
+t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
 t key tab
-# The queue head's field holds omp's guess at the reply (its prediction).
 shot reply-guess
 # The × empties it; the typed draft is then plain text.
 t click '.ar-card.is-open .ar-reply-clear'
@@ -929,7 +936,7 @@ t key escape
 t ctl move 100 220
 t ctl wheel 0 -2000
 sleep 0.3
-t click '.ar-lane.is-needs .ar-card:first-child .ar-card-head'
+t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
 shot glide-before
 t click '.ar-card.is-open .ar-quick[title="sends: yes"]'
 shot glide-after

@@ -446,24 +446,21 @@
 	.ar-lanes {
 		padding: 6px 0 0;
 	}
-	/* The cards sit centred on the screen: no scrollbar gutter (the phone's
-	   scrollbar is an overlay, and the lane shows no bar of its own), the
-	   same inset on both sides, and the open card runs the full width of the
-	   screen (user, 2026-11-06: "remove the outer scroller on the lanes so
-	   the agent cards are centered on screen, with the active card full
-	   screen width"). The bottom padding stays as tall as the fade. The room
-	   a reveal keeps above the card it brings to the top is the carousel's
-	   (carousel.css). */
+	/* The cards run edge to edge (user, 2026-11-09: "on the narrowest
+	   screens we should sacrifice equidistance for width and use edge to
+	   edge"): the lane body has no side padding, so a card, the open one too,
+	   spans the roster, the nearest a block can draw to the screen's edges
+	   (Tern keeps 10 px round the region); beside the rail it ends at the rail
+	   (rail.css). A card keeps its whole edge and round corners: flush,
+	   without side borders, it read as cut off (user, 2026-11-06: "These
+	   sides of the card are cut off"). No scrollbar gutter: the phone's
+	   scrollbar is an overlay, and the lane shows no bar of its own (user,
+	   2026-11-06: "remove the outer scroller on the lanes"). The bottom
+	   padding stays as tall as the fade. The room a reveal keeps above the
+	   card it brings to the top is the carousel's (carousel.css). */
 	.ar-lane-body {
-		padding: 0 10px 24px;
+		padding: 0 0 24px;
 		scrollbar-width: none;
-	}
-	/* The open card keeps its whole edge and round corners, 4 px in from the
-	   roster's sides: flush, without side borders, it read as cut off (user,
-	   2026-11-06: "These sides of the card are cut off"). */
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
-		margin-left: -6px;
-		margin-right: -6px;
 	}
 	/* While a reply is typed the card's own header is the lane's top: the
 	   card before it goes out of sight (cards.css `is-replying`). The lane
@@ -480,7 +477,7 @@
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
-		margin: 0 10px;
+		margin: 0;
 	}
 }
 
@@ -585,6 +582,17 @@
    under the card's text while the keyboard is up. */
 
 @media (max-width: 520px) and (max-height: 500px) {
+	/* Edge to edge, as on the phone (the short layout keeps 8 px at the lanes'
+	   sides, and 4 and 12 px in the lane body), so a card keeps its width
+	   when the keyboard comes up. */
+	.ar-lanes {
+		padding-left: 0;
+		padding-right: 0;
+	}
+	.ar-lane-body {
+		padding-left: 0;
+		padding-right: 0;
+	}
 	.ar-lane.is-needs .ar-lane-body,
 	.ar-lane.is-idle .ar-lane-body,
 	.ar-lane.is-fleet .ar-lane-body {

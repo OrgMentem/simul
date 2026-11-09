@@ -365,7 +365,7 @@ local function facts_of(box: Box): Menus.ProjectFacts
 			needs += 1
 		end
 	end
-	return { name = box.project.name, cwd = box.project.cwd, needs = needs }
+	return { name = box.project.name, cwd = box.project.cwd, needs = needs, key = tostring(box.index) }
 end
 
 -- What a folded card hides, after its name: how many agents and, in the
@@ -496,6 +496,9 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 		class ..= " is-cursor"
 	end
 	class ..= Carousel.classes(ctx.carousel, "a" .. tostring(agent.pane), d)
+	if ctx.started ~= nil and ctx.started[agent.pane] then
+		class ..= " is-started"
+	end
 	-- The spinner of a working agent, the rings of a parked or exited one, a
 	-- plain dot for the rest.
 	local lamp = if agent.lane == "working" or agent.lane == "fleet" then U.lamp(agent.state) else U.lamp("idle")
@@ -505,6 +508,10 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 		table.insert(kids, window)
 	end
 	table.insert(kids, state_node(agent, ctx.now, ctx.settings.palette))
+	-- A copy from this line's menu: a check pops on it (C11).
+	if ctx.copied ~= nil and ctx.copied["a" .. tostring(agent.pane)] ~= nil then
+		table.insert(kids, U.copied_mark(ctx.copied["a" .. tostring(agent.pane)]))
+	end
 	local node = U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,
@@ -568,6 +575,9 @@ local function session_line(session: C.PastSession, ctx: C.ViewCtx, button: any?
 	if button ~= nil then
 		table.insert(kids, button)
 	end
+	if ctx.copied ~= nil and facts.key ~= nil and ctx.copied["s" .. facts.key] ~= nil then
+		table.insert(kids, U.copied_mark(ctx.copied["s" .. facts.key]))
+	end
 	local node = U.el("button", {
 		key = "past",
 		class = class,
@@ -592,6 +602,9 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local facts = facts_of(box)
 	local menu = Menus.project(facts)
 	local children: { any } = { header(box, ctx, menu) }
+	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
+		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))
+	end
 	-- Resumed sessions stay below the header. The persistent plus editor
 	-- follows them, with no layout height.
 	if not folded(project, ctx) then

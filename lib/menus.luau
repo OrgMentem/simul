@@ -114,7 +114,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 		end
 	end
 	if agent.cwd ~= "" then
-		table.insert(out, item("copy-path=" .. agent.cwd, "copy the path"))
+		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "copy the path"))
 		table.insert(out, item("terminal=" .. agent.cwd, "open a terminal here"))
 	end
 	if agent.text ~= nil and agent.text ~= "" then
@@ -143,7 +143,7 @@ end
 function Menus.background(row: C.Background): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(row.title, "agent") } }
 	if row.cwd ~= "" then
-		table.insert(out, item("copy-path=" .. row.cwd, "copy the path"))
+		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "copy the path"))
 		table.insert(out, item("terminal=" .. row.cwd, "open a terminal here"))
 	end
 	return if #out > 1 then out else nil
@@ -152,9 +152,18 @@ end
 export type ProjectFacts = {
 	name: string,
 	cwd: string?,
+	-- The project card's number in the view: the copy entries name the row
+	-- they came from, so a check pops on that one row (lib/fx.luau).
+	key: string?,
 	-- How many of its agents are in the needs lane.
 	needs: number,
 }
+
+-- The row a copy entry came from, `<kind><key>|`: `p` the project card, `s`
+-- its past session line. No key (a plain value) names no row.
+local function origin(kind: string, facts: ProjectFacts): string
+	return if facts.key ~= nil then kind .. facts.key .. "|" else ""
+end
 
 -- A project card, on its header and its free space: copy the path, a shell tab
 -- and Tern's git block for its folder (the git facts open it too, but only
@@ -165,7 +174,7 @@ function Menus.project(facts: ProjectFacts): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(facts.name, "unknown project") } }
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("copy-path=" .. cwd, "copy the path"))
+		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "copy the path"))
 		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
 		table.insert(out, item("git=" .. cwd, "open in the git block"))
 	end
@@ -180,13 +189,13 @@ end
 -- in the project's folder and the command that resumes the session.
 function Menus.past(session: C.PastSession, facts: ProjectFacts): { Entry }
 	local out: { Entry } = { { header = Menus.clip(session.title, "past session") } }
-	table.insert(out, item("copy-path=" .. session.file, "copy the session file's path"))
+	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "copy the session file's path"))
 	local cwd = facts.cwd
 	if cwd ~= nil then
-		table.insert(out, item("copy-path=" .. cwd, "copy the path"))
+		table.insert(out, item("copy-path=" .. origin("s", facts) .. cwd, "copy the path"))
 	end
 	table.insert(out, "-")
-	table.insert(out, item("copy-resume=" .. session.file, "copy the resume command"))
+	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "copy the resume command"))
 	if cwd ~= nil then
 		table.insert(out, item("terminal=" .. cwd, "open a terminal here"))
 	end

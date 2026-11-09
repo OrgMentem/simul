@@ -124,6 +124,9 @@ type Roster = {
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	attached_at: { [string]: number },
+	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
+	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
+	starting: { [number]: number }, -- pane -> started, not listed yet
 	glide: Glide.State,
 	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
@@ -1090,6 +1093,7 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 		return out
 	end
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
+	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
 	-- A card being dismissed stays collapsed until the list moves it on; once
 	-- it has left the needs-you lane (or the dismiss was refused, after
@@ -1122,6 +1126,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		notice(roster, note)
 	end
 	note_arrivals(roster, roster.list, list)
+	require("./lib/fx").listed(roster, list)
 	local moving = Glide.note(roster.glide, roster.list, list, prev, ui, roster.leaving_at, tern.now())
 	roster.list = list
 	derive_search(roster)
@@ -1329,6 +1334,11 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if Reply.owns(draft, id) then
 			Reply.on_ack(draft, ack)
 			touched, changed = true, true
+			-- A failure's glyph shakes once; one render after the shake drops it.
+			local failed = ack.status
+			if failed == "not_sent" or failed == "not_delivered" or failed == "refused" or failed == "failed" then
+				require("./lib/fx").render_later(roster, 3200)
+			end
 		end
 	end
 	if touched then
@@ -1436,19 +1446,21 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				if status == "done" then
 					leave_new(roster)
 				else
-					extra.pending, extra.error = nil, detail or status
+					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()
+					require("./lib/fx").render_later(roster, 3200)
 				end
 			end
-			if status == "done" then
-				notice(roster, "agent started")
+			-- The new agent's card drops in where it lands: the feedback of a
+			-- start (user, 2026-11-09, C11), so no notice says so.
+			if status == "done" and tonumber(detail) ~= nil then
+				require("./lib/fx").started(roster, tonumber(detail) :: number)
 			end
 			if status == "refused" then
 				notice(roster, "not started: " .. (detail or status))
 			end
 		elseif record.act == "terminal" then
-			if status == "done" then
-				notice(roster, "terminal opened")
-			else
+			-- The new tab is the feedback of a shell that opened.
+			if status ~= "done" then
 				notice(roster, "no terminal: " .. (detail or status))
 			end
 		elseif record.act == "git" then
@@ -3663,10 +3675,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "copy-path" then
-		-- A right-click entry (lib/menus.luau): a folder or a session file's path.
+		-- A right-click entry (lib/menus.luau): a folder or a session file's
+		-- path. A check pops on the row it came from (lib/fx.luau), no notice.
 		if value ~= nil and value ~= "" then
-			copy_text(roster, value)
-			notice(roster, "path copied")
+			local Fx = require("./lib/fx")
+			local origin, path = Fx.origin(value)
+			copy_text(roster, path)
+			if origin ~= nil then
+				Fx.copied(roster, origin)
+			end
 		end
 	elseif act == "copy-text" then
 		-- A right-click entry: the agent's last message, whole when the roster
@@ -3691,16 +3708,25 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 			if text ~= nil and text ~= "" then
 				copy_text(roster, text)
-				notice(roster, if shortened then "message copied (shortened)" else "message copied")
+				-- A cut message changes what a paste gives: that stays a notice.
+				if shortened then
+					notice(roster, "message copied (shortened)")
+				else
+					require("./lib/fx").copied(roster, "a" .. tostring(agent.pane))
+				end
 			end
 		end
 	elseif act == "copy-resume" then
 		-- A right-click entry on a past session's line: the shell command that
 		-- resumes it (`value` is its file), as the resume tab runs it.
-		local session, cwd = past_session(value or "")
+		local Fx = require("./lib/fx")
+		local origin, file = Fx.origin(value or "")
+		local session, cwd = past_session(file)
 		if session ~= nil and cwd ~= nil then
 			copy_text(roster, "cd -- " .. radar.shell_quote(cwd) .. " && omp --resume " .. radar.shell_quote(session.file))
-			notice(roster, "resume command copied")
+			if origin ~= nil then
+				Fx.copied(roster, origin)
+			end
 		end
 	elseif act == "terminal" then
 		-- A right-click entry: a shell tab in the folder (the window opens it).
@@ -4207,6 +4233,9 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		bumped_at = {},
 		leaving_at = {},
 		attached_at = {},
+		copied_at = {},
+		started_at = {},
+		starting = {},
 		glide = Glide.new(),
 		carousel = Carousel.new(),
 		pastes = 0,

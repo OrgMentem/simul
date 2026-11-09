@@ -426,8 +426,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   the tap opens the phone keyboard. Focus then moves to the shared form field
   as the form hides the roster. `n` in projects opens the same
   step for the cursor's project and focuses the form's message field.
-  No agent runs until you send the message. The form shows `starting…` while
-  the request runs; a failure keeps the project and message and shows why.
+  No agent runs until you send the message. The form's arrow breathes while
+  the request runs (no word); a failure keeps the project and message and shows why.
   The project card has no separate input or pending-start line.
 
   **Past sessions** (0.22.0; the user: "the last line of each card show the last
@@ -761,7 +761,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | --- | --- | --- |
     | **steer** | `⌃1`, or `⌘⏎` again | omp's own `⏎` while it works: the text joins its Steering queue and goes in at the next step, after the running tool (`interruptMode: wait`; with `immediate`, omp sends a running command to the background and takes it at once) |
     | **after the turn** | `⌃2` | omp's follow-up (`⌃Q`): the text waits under After yield and goes in when the turn ends |
-    | **interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the card says `stopping its turn, then sending…`, and the × cancels |
+    | **interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send arrow turns into a breathing `stop` (title `stopping its turn, then sending`) and then the arrow, and the × cancels |
     | back | `esc` | the send button again; the text stays |
 
     Steer and follow-up go through omp's composer as one call: the text goes
@@ -809,7 +809,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     the open card's agent's history every second (a finished answer once)
     and shows the newest question over the reply field: a `btw` tag, the
     question, omp's answer as Markdown, growing while omp writes it
-    (`answering…`), and a × that closes it for good (kept in the block's
+    (Tern's spinner, no word; `cancelled`, `stopped` and `failed` keep theirs, `failed` with a x-circle that shakes once), and a × that closes it for good (kept in the block's
     save). A question asked in the pane shows too; one unchanged for an hour
     goes. On the phone the answer takes the height it needs and the message gives
     way to a few lines (0.46.2), each scrolling on its own under a finger;
@@ -854,7 +854,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | a lane's count goes up | the number pops in the accent colour |
   | a card is dismissed (mark as done, `d`, a project's dismiss-all) | it slides right and fades, then folds; the dismiss goes once it takes no room (270 ms), so the cards below move up once |
   | omp takes a steer or follow-up | its pinned row drops in over the field |
-  | a side question is asked | its box grows in, and `answering…` breathes |
+  | a side question is asked | its box grows in, and Tern's spinner stands where `answering…` was |
   | an image is pasted | its tile scales in |
 
   Tern's engine animates only transform and opacity smoothly (probed
@@ -1179,16 +1179,16 @@ The glimpse uses Tern's own chrome, including its translucent background.
     carry invisible fields so a tap keeps the phone keyboard open.
     Closing returns focus to the roster, so the next tap opens it again.
     The form keeps its slide-out (`C.TIME.leave_ms`), including after a start.
-    While pending it says `starting…`; failure keeps the project and message
-    and says `could not start: <why>`.
+    While pending the arrow breathes; failure keeps the project and message
+    and says `could not start: <why>` after an x-circle that shakes once.
     The start keeps the roster in view
     (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
     tab of the session you are in, without moving your focus, and gets the
     prompt at once through `cx.agents:ask` (Tern holds it until omp can take
     it); then the window moves the tab into the project's session (the one with
     most agents in that directory) without switching your view, and with none
-    it stays in the current session. The form closes, and the dock says `agent
-    started`. (Tern's `cx.agents:start` also takes a prompt, but Tern shows its
+    it stays in the current session. The form closes and the new card drops in
+    where it lands (no notice). (Tern's `cx.agents:start` also takes a prompt, but Tern shows its
     new tab.) A typed path may start with `~/` (your home folder); it must be a
     full path to a folder that exists, else nothing starts, and the form and
     one error toast say why (`not a full path: …`, `no such directory: …`):
@@ -1501,8 +1501,7 @@ folder; the unknown project with fewer than two agents that need you).
 
 - **open a terminal here** opens a shell tab in the agent's, project's or
   session's folder (`cx.layout:new_tab({ cwd })`, by the window half as the
-  `terminal` action). The focus moves to the new tab, and the dock says
-  `terminal opened`. A folder that is gone gives an error toast.
+  `terminal` action). The focus moves to the new tab; no notice says so. A folder that is gone gives an error toast.
 - **open in the git block** shows the project's folder in Tern's git block,
   as a tap on the card's git facts does; the menu entry also works while the
   git chip is off or the repo is clean, when the header has no facts.
@@ -1512,7 +1511,7 @@ folder; the unknown project with fewer than two agents that need you).
 - **copy the last message** copies the whole message when the roster can read
   it (an idle agent's transcript, or the full text an open card asked for),
   else the list's own copy, which is cut at 600 characters, and the dock says
-  `message copied (shortened)`.
+  `message copied (shortened)` (the one copy notice left: a cut message changes what a paste gives).
 - **copy the resume command** copies `cd -- <folder> && omp --resume <file>`,
   quoted for a POSIX shell (the command the resume tab runs). A live agent has
   no entry: the roster does not hold its session file.
@@ -1522,8 +1521,8 @@ name appears only in the menu's dim header (the first line, 40 characters at
 most), which Tern draws as plain text. No entry shows a key cap: the letter
 verbs of the keys have none to show, since Tern draws a menu outside the
 plugin's stylesheet and writes a letter in capitals. The copy entries put text
-on the clipboard and say so in the dock (`path copied`, `message copied`,
-`resume command copied`). On a touch screen a **touch and hold** opens the same
+on the clipboard and pop one check over the row the menu came from (no
+notice; the menu entry carries the row as `<row>|<text>`, `lib/fx.luau`). On a touch screen a **touch and hold** opens the same
 menu, and the hold does not also tap what is under it (Tern 0.9.9; proven in a
 sandbox with Tern's simulated touch, on a card and on a project card's header,
 not yet checked on the iPhone). The iPhone now runs Tern 0.9.12.
@@ -1814,6 +1813,40 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.75.0
+
+- **Feedback is motion on an icon, not words** (user, 2026-11-09, rule C11).
+  Gone as drawn text: `sending…` on the dialog's button (the label stays, an
+  arrow at its end breathes), `starting…` in the new-agent form (its arrow
+  breathes), `queued`, `queued for its next step/end of its turn` and
+  `confirming…` (a `clock` breathes in the send arrow, in a chip, or leads each
+  held row; the mode stays as `next step` / `end of turn`, no glyph pair told
+  them apart), `stopping its turn, then sending…` (a breathing `stop` in the
+  arrow, then the arrow), `taking back…` (the row's pencil breathes), a side
+  question's `answering…` (Tern's spinner), and the dock notices `path copied`,
+  `message copied`, `resume command copied` (one check pops over the card,
+  project card, past line or background row the copy came from), `agent
+  started` (the new card drops in, in any lane or project line) and `terminal
+  opened` (the new tab is the feedback). Kept as text: every failure, `delivery
+  not confirmed` and the duplicate warnings, `ran in omp: …`, `message copied
+  (shortened)`, and the jump, restart and agent-state toasts. A failed send,
+  queued send, start or side question leads its cause with an `x-circle` that
+  shakes once while the failure is new; `delivery not confirmed` has none (not
+  a known failure). Each one-shot plays from a stamp (`failed_at`, the
+  roster's `copied_at`/`started_at`, `lib/fx.luau`) and one render drops it, so
+  a reload plays nothing. Reduced motion: loops stop at opacity .45, the rest
+  have no animation.
+- Checked with `bash tests/run.sh` and a fixture sandbox at 1280 × 860 dark
+  and light, 760 × 900, 390 × 844 and 874 × 402: frames taken at about 14 a
+  second showed the dialog button's arrow, the typed send's arrow while it was
+  confirming, the stop glyph, the held clock rows, the pencil while a send was
+  taken back, the x-circle's shake and the copy check on a card, a project
+  card and a past line, and a started agent's card fading in. Not shown: the
+  new-agent arrow in flight (the fixture answers in about two frames; only its
+  class is tested), the side question box (the fixture has no BTW history; the
+  spinner is tested as a node and is the one the dialog options already
+  use), and the motion itself on a real device.
 
 ## Changes in 0.74.0
 

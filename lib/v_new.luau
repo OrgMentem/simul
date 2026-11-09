@@ -362,7 +362,7 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		table.insert(kids, U.div("ar-naf-bar", {
 			options(ctx, extra, inert),
-			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting…" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if ready then "is-on" else "is-off")),
+			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting the agent" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
 		field = U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt")
 	else
@@ -371,11 +371,14 @@ function V.form(ctx: C.ViewCtx): any
 		}, "prompt")
 	end
 	table.insert(body, field)
-	if step == 2 and extra.pending ~= nil then
-		table.insert(body, U.text("ar-naf-state", "starting…", "state"))
-	end
+	-- While the agent starts the form's arrow breathes (cards.css), and the
+	-- agent's card drops in where it lands (user, 2026-11-09, C11); the
+	-- cause of a failed start stays as a line, led by the failed glyph.
 	if step == 2 and extra.error ~= nil then
-		table.insert(body, U.text("ar-naf-error", "could not start: " .. extra.error, "error"))
+		table.insert(body, U.el("div", { key = "error", class = "ar-naf-error" }, {
+			U.fail_glyph(U.fresh(ctx.now, extra.error_at), extra.error_at),
+			U.text("ar-naf-error-t", "could not start: " .. extra.error, "t"),
+		}))
 	end
 	local class = if inert then " is-open is-leaving" elseif open then " is-open" else " is-closed"
 	if step > 0 then

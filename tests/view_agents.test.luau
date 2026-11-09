@@ -380,6 +380,11 @@ do
 	card = card_of(app_of(ctx), agent)
 	check("the review shows its line and each answer", string.find(text_of(card), "All answered · Submit sends them", 1, true) ~= nil and string.find(text_of(card), "Not yet", 1, true) ~= nil and string.find(text_of(card), "after the merge", 1, true) ~= nil)
 	check("the review's button submits", Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "submit", 1, true) ~= nil)
+	-- The button keeps its label while its own answer is on its way: an arrow in it breathes.
+	local review = { step = "review", multi = false, picked = {}, other = false, submit = "Submit", notice = "All answered", answers = { { k = "push", v = "Not yet" } } }
+	ctx, agent = live_ctx(review, { question = "push", options = {}, answers = { ["102"] = { id = "900.g1.6", question = "push", step = "review", pick = nil, done = false, at = NOW } } })
+	local go = Fake.by_key(card_of(app_of(ctx), agent), "go")
+	check("the review's button keeps its label and breathes an arrow while its answer goes", go ~= nil and string.find(text_of(go), "submit", 1, true) ~= nil and string.find(text_of(go), "sending", 1, true) == nil and #Fake.by_class(go, "ar-wait") == 1 and Fake.act(go) == nil)
 	ctx, agent = live_ctx({ step = "hidden", multi = false, picked = {}, other = false }, { options = {} })
 	card = card_of(app_of(ctx), agent)
 	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "hidden in its pane", 1, true) ~= nil and Fake.act(Fake.by_key(card, "go")) == "answer-go=102" and string.find(text_of(Fake.by_key(card, "go")), "show", 1, true) ~= nil)
@@ -503,7 +508,6 @@ do
 	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)
 
 	local flows = {
-		{ "queued", nil, "queued" },
 		{ "not_sent", "not sent: the agent changed", "not sent: the agent changed" },
 		{ "not_delivered", "not delivered: no pane", "not delivered: no pane" },
 		{ "unconfirmed", "delivery not confirmed", "delivery not confirmed" },
@@ -514,7 +518,7 @@ do
 		fill(d2, "continue")
 		d2.state, d2.detail = flow[1], flow[2]
 		local state = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
-		check("the draft state " .. flow[1] .. " shows " .. flow[3], state ~= nil and state.p.text == flow[3], state and state.p.text)
+		check("the draft state " .. flow[1] .. " shows " .. flow[3], state ~= nil and Fake.text(state) == flow[3], state and Fake.text(state))
 	end
 	-- A plain send shows on the field's arrow, with no line: it pulses on its
 	-- way and flies off once sent; a mode or a detail keeps its line.
@@ -526,14 +530,33 @@ do
 		local reply = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply")
 		return Fake.by_key(reply, "send"), Fake.by_key(reply, "state")
 	end
+	local function glyph_of(node: any): string?
+		local icon = Fake.find(node, function(n) return n.k == "icon" end)
+		return if icon ~= nil then icon.p.name else nil
+	end
 	for _, state in { "sending", "confirming" } do
 		local arrow, line = arrow_of(state, "continue")
-		check("a plain " .. state .. " send pulses the arrow with no line", line == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil)
+		check("a plain " .. state .. " send pulses the arrow with no line", line == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil and glyph_of(arrow) == "arrow-up")
+	end
+	-- A send omp holds shows a clock at the send control, breathing, no word;
+	-- a send to a working agent (a mode) breathes the arrow while it is sent.
+	local clock_arrow, clock_line = arrow_of("queued", "continue")
+	check("a send omp holds breathes a clock in the field's arrow, with no line", clock_line == nil and clock_arrow ~= nil and Fake.has_class(clock_arrow, "is-flying") and glyph_of(clock_arrow) == "clock" and Fake.act(clock_arrow) == nil)
+	local mode_arrow, mode_line = arrow_of("sending", "continue", "steer")
+	check("a send to a working agent breathes the arrow with no `sending…` line", mode_line == nil and mode_arrow ~= nil and Fake.has_class(mode_arrow, "is-flying") and glyph_of(mode_arrow) == "arrow-up")
+	do
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		fill(d2, "continue")
+		d2.stopping = true
+		local reply = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply")
+		local stop = Fake.by_key(reply, "send")
+		check("the turn stopping first breathes a stop in the field's arrow, with no line", Fake.by_key(reply, "state") == nil and stop ~= nil and Fake.has_class(stop, "is-flying") and glyph_of(stop) == "stop" and Fake.act(stop) == nil)
 	end
 	local gone, sent_line = arrow_of("sent", "")
 	check("a sent reply's arrow flies off the emptied field, with no line and no act", sent_line == nil and gone ~= nil and Fake.has_class(gone, "is-sent") and Fake.act(gone) == nil)
 	local _, held = arrow_of("confirming", "continue", "steer")
-	check("a send omp holds for a mode keeps its line", held ~= nil and held.p.text == "queued for its next step")
+	check("a send omp holds for a mode shows a clock and the short word, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "next step")
 	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
 	check("a sent slash command keeps its line, and no arrow", detail_line ~= nil and said == nil)
 	-- A quick reply shows on its chip: it pulses on its way and flashes once
@@ -551,7 +574,7 @@ do
 	chip, line, arrow = quick_of("sent")
 	check("a sent quick reply flashes its chip, and no arrow flies off the empty field", chip ~= nil and Fake.has_class(chip, "is-sent") and line == nil and arrow == nil)
 	chip, line = quick_of("confirming", 101)
-	check("a quick reply sent from the field with the keys keeps its line", chip == nil and line ~= nil and line.p.text == "confirming…")
+	check("a quick reply sent from the field with the keys breathes the arrow in a line", chip == nil and line ~= nil and glyph_of(line) == "arrow-up" and Fake.text(line) == "")
 	local typed_arrow, typed_line = arrow_of("sent", "next")
 	check("text typed after a send brings the plain arrow back", typed_line == nil and typed_arrow ~= nil and not Fake.has_class(typed_arrow, "is-sent") and Fake.act(typed_arrow) == "send=101")
 	do
@@ -1628,6 +1651,68 @@ do
 	check("an older question is just there", box ~= nil and not Fake.has_class(box, "is-new"))
 end
 
+-- C11: feedback is motion on a glyph, and it plays once. A failure's x-circle
+-- shakes only while the failure is new, a started agent's card drops in only
+-- while the roster marks it, a copy's check shows only on the row it came
+-- from, and a side question writes with Tern's spinner, not a word.
+do
+	local function icon_named(root: any, name: string): any
+		return Fake.find(root, function(n) return n.k == "icon" and n.p.name == name end)
+	end
+	local function failed_card(at: number?): any
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		d2.state, d2.detail, d2.failed_at = "not_sent", "not sent: the agent changed", at
+		return Fake.by_key(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "reply"), "state")
+	end
+	check("a new failure on the same line is a new glyph node (its shake restarts)", Fake.by_class(failed_card(NOW - 1), "ar-fail")[1].p.key ~= Fake.by_class(failed_card(NOW - 2), "ar-fail")[1].p.key)
+	local fresh_fail = failed_card(NOW - 1)
+	check("a new failure shakes its x-circle once", icon_named(fresh_fail, "x-circle") ~= nil and #Fake.by_class(fresh_fail, "is-shake") == 1)
+	check("an old failure (a reload, a later render) plays nothing", icon_named(failed_card(NOW - 60), "x-circle") ~= nil and #Fake.by_class(failed_card(NOW - 60), "is-shake") == 0 and #Fake.by_class(failed_card(nil), "is-shake") == 0)
+	local c3 = ctx_of({ open = 101 })
+	local d3 = Reply.draft(c3.ui, by_pane(c3.list, 101), NOW)
+	d3.state, d3.detail, d3.failed_at = "unconfirmed", "delivery not confirmed", NOW
+	local unsure = Fake.by_key(Fake.by_key(card_of(app_of(c3), by_pane(c3.list, 101)), "reply"), "state")
+	check("an unconfirmed delivery keeps its words and draws no failed glyph", unsure ~= nil and Fake.text(unsure) == "delivery not confirmed" and icon_named(unsure, "x-circle") == nil)
+
+	-- The queue: a clock leads a held send; a failed one leads with the x-circle.
+	local c4 = ctx_of({ open = 101 })
+	local d4 = Reply.draft(c4.ui, by_pane(c4.list, 101), NOW)
+	d4.flights = {
+		{ id = "f1", text = "one", mode = "steer", state = "queued", at = 1, pinned = NOW - 30 },
+		{ id = "f2", text = "two", mode = "follow_up", state = "not_delivered", detail = "not delivered: no pane", at = 2, failed_at = NOW },
+	}
+	local queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
+	local held_row = Fake.find(queue, function(n) return n.p.key == "qf1" end)
+	local lost_row = Fake.find(queue, function(n) return n.p.key == "qf2" end)
+	check("a held send is led by a breathing clock and the short word for its mode", held_row ~= nil and icon_named(held_row, "clock") ~= nil and #Fake.by_class(held_row, "ar-wait") == 1 and Fake.text(held_row) == "one next step")
+	check("a send that did not go through is led by a shaking x-circle and keeps its cause", lost_row ~= nil and icon_named(lost_row, "x-circle") ~= nil and #Fake.by_class(lost_row, "is-shake") == 1 and string.find(Fake.text(lost_row), "not delivered: no pane", 1, true) ~= nil)
+	d4.recalling = "f1"
+	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
+	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "taking it back" end)
+	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one next step two not delivered: no pane")
+
+	-- Started and copied marks come from the roster's stamps only.
+	local c5 = ctx_of()
+	check("a card nobody started or copied has no mark", not Fake.has_class(card_of(app_of(c5), by_pane(c5.list, 101)), "is-started") and #Fake.by_class(card_of(app_of(c5), by_pane(c5.list, 101)), "ar-copied") == 0)
+	c5.started, c5.copied = { [101] = true }, { a101 = 1700000000000 }
+	local marked = card_of(app_of(c5), by_pane(c5.list, 101))
+	check("a started agent's card drops in", Fake.has_class(marked, "is-started") and not Fake.has_class(card_of(app_of(c5), by_pane(c5.list, 102)), "is-started"))
+	check("a copy pops one check on the card it came from only", #Fake.by_class(marked, "ar-copied") == 1 and #Fake.by_class(card_of(app_of(c5), by_pane(c5.list, 102)), "ar-copied") == 0)
+
+	-- A side question: the spinner while it writes, words for its outcomes.
+	local c6 = ctx_of({ open = 101 })
+	c6.btw = { pane = 101, record = { id = "a", question = "who?", answer = "", status = "running", created = NOW - 2, updated = NOW - 2 } }
+	local running = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
+	check("a side question writing shows Tern's spinner and no word", running ~= nil and Fake.text(running) == "" and Fake.find(running, function(n) return n.k == "spinner" end) ~= nil)
+	c6.btw.record.status, c6.btw.record.updated = "error", NOW - 1
+	local broke = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
+	check("a failed side question keeps its word and shakes its x-circle once", broke ~= nil and Fake.text(broke) == "failed" and #Fake.by_class(broke, "is-shake") == 1)
+	c6.btw.record.status = "cancelled"
+	local stopped = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
+	check("a cancelled side question keeps its word and no glyph", stopped ~= nil and Fake.text(stopped) == "cancelled" and icon_named(stopped, "x-circle") == nil)
+end
+
 -- Loading and no agents.
 do
 	local loading = Lanes.render(ctx_of({ list = false }))
@@ -1857,12 +1942,12 @@ do
 	working = card_of(app_of(sent), by_pane(sent.list, 105))
 	check("a sent detail shows on that card", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "ran in omp: what it opens is in its pane" and Fake.has_class(Fake.by_key(working, "state"), "is-ok"))
 	draft.state, draft.detail = "not_sent", "not sent: the agent changed"
-	check("a failed send shows its reason on that card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state").p.text == "not sent: the agent changed")
+	check("a failed send shows its reason on that card", Fake.text(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state")) == "not sent: the agent changed")
 	draft.state, draft.detail = "confirming", nil
-	check("a send in flight shows on the card", Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state").p.text == "confirming…")
+	check("a send in flight shows on the card as its arrow", Fake.find(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state"), function(n) return n.k == "icon" and n.p.name == "arrow-up" end) ~= nil)
 	local closed = ctx_of()
 	Reply.draft(closed.ui, by_pane(closed.list, 101), NOW).state = "sending"
-	check("a send on its way shows as a line on a closed needs card (it has no arrow)", Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state").p.text == "sending…")
+	check("a send on its way shows as a breathing arrow on a closed needs card (it has no field)", Fake.find(Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state"), function(n) return n.k == "icon" and n.p.name == "arrow-up" end) ~= nil and Fake.text(Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state")) == "")
 	local open = ctx_of({ open = 101 })
 	local open_draft = Reply.draft(open.ui, by_pane(open.list, 101), NOW)
 	open_draft.state, open_draft.detail = "not_sent", "not sent: the agent changed"
@@ -1944,6 +2029,19 @@ do
 	ctx.ui.open = nil
 	local closed = app_of(ctx)
 	check("closed crew previews ask and more", string.find(Fake.text(Fake.by_class(closed, "ar-crew-preview")[1]), "+1 more", 1, true) ~= nil)
+	-- A copy from the crew card's menu (the picked member owns it): one check, closed or open.
+	local owner = "a" .. tostring(Crew.picked(ctx.ui, crew))
+	ctx.copied = { [owner] = 1700000000000 }
+	check("a copy from a closed crew card's menu pops its one check", #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-copied") == 1)
+	ctx.ui.open = 106
+	check("an open crew card shows the one check too, not two", #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-copied") == 1)
+	ctx.ui.open = nil
+	-- A second copy is a new node (keyed by its stamp), so the pop restarts.
+	local first_key = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-copied")[1].p.key
+	ctx.copied = { [owner] = 1700000001600 }
+	local second_key = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-copied")[1].p.key
+	check("a second copy on the same row gets a new mark key", first_key ~= second_key)
+	ctx.copied = nil
 end
 
 if failures > 0 then

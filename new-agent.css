@@ -654,16 +654,32 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off .sf-icon {
 	color: var(--ar-fg3);
 }
-.ar-app .ar-naf-state,
+/* The form's arrow breathes while the agent starts (lib/v_new.luau), the
+   agent's card drops in where it lands (cards.css `is-started`); the cause
+   of a failed start stays a line, led by the x-circle that shakes once. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
+	pointer-events: none;
+	animation: ar-send-wait 900ms ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
+		animation: none;
+		opacity: 0.45;
+	}
+}
 .ar-app .ar-naf-error {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
 	flex: none;
 	max-height: 48px;
 	overflow-y: auto;
 	padding: 0 6px;
 	font: 12px/1.4 var(--sans);
+	color: var(--ar-bad-t);
 }
-.ar-app .ar-naf-state { color: var(--ar-fg2); }
-.ar-app .ar-naf-error { color: var(--ar-bad-t); }
+.ar-app .ar-naf-error .ar-fail { margin-top: 3px; }
+.ar-naf-error-t { min-width: 0; overflow-wrap: anywhere; }
 
 @keyframes ar-naf-up {
 	from { transform: translateY(24px); opacity: 0; }

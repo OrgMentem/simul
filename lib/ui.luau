@@ -129,6 +129,32 @@ function U.ibutton(key: string, icon: string, label: string, act: string?, class
 	}, { U.icon(icon) })
 end
 
+-- Feedback glyphs (user, 2026-11-09, C11: motion and icons, not words). The
+-- words go to the title and accessible name; cards.css animates the classes.
+-- A glyph that breathes while its act is on its way.
+function U.wait_glyph(name: string, label: string, key: string?): any
+	return U.el("span", { key = key or "g", class = "ar-wait", title = label, attrs = { ["aria-label"] = label } }, { U.icon(name) })
+end
+
+-- The failed glyph beside a failure line; `shake` while the failure is new.
+function U.fail_glyph(shake: boolean, stamp: number?): any
+	-- Keyed by the failure's stamp: a new failure is a new node, so its shake plays.
+	return U.el("span", { key = "fail" .. (if stamp ~= nil then tostring(math.floor(stamp)) else ""), class = if shake then "ar-fail is-shake" else "ar-fail" }, { U.icon("x-circle") })
+end
+
+-- Whether something happened a moment ago (epoch s): the one-shot classes
+-- play only for what changed within this window, so a reload plays nothing.
+function U.fresh(now: number, at: number?): boolean
+	return at ~= nil and now - at >= 0 and now - at <= 3
+end
+
+-- A check that pops on the row a copy came from, then fades by itself
+-- (cards.css `ar-copied`); the roster drops the node a moment later.
+function U.copied_mark(stamp: number): any
+	-- Keyed by the copy's stamp: a second copy is a new node, so the pop plays again.
+	return U.el("span", { key = "copied" .. tostring(math.floor(stamp)), class = "ar-copied", title = "copied", attrs = { ["aria-label"] = "copied" } }, { U.icon("check") })
+end
+
 -- A field owns a keep-typing tap. The focus handler dispatches its action;
 -- there is deliberately no click action, which would also fire on the Mac.
 -- Escape punctuation in values so each action stays one keyed path segment.

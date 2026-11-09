@@ -559,13 +559,21 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 end
 
 -- The dialog's button (Next, Submit, Show): it sends the checks, the review,
--- or shows a hidden question. While its own answer is on its way it says so.
+-- or shows a hidden question. While its own answer is on its way it keeps its
+-- label and an arrow in it breathes (user, 2026-11-09, C11).
 local function go_button(agent: C.Agent, label: string, answer: C.Answering?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
-	return U.button("go", if mine then "sending…" else string.lower(label), if answer ~= nil then nil else "answer-go=" .. agent.pane, {
-		class = if answer ~= nil then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
+	local node = U.button("go", string.lower(label), if answer ~= nil then nil else "answer-go=" .. agent.pane, {
+		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
 		caps = Card.key("answer-go", "cards"),
+		title = if mine then "sending your answer" else nil,
 	})
+	if mine then
+		node.p.attrs = { ["aria-label"] = "sending your answer" }
+		-- At the end, so the label and the key caps keep their places.
+		table.insert(node.c, U.wait_glyph("arrow-up", "sending your answer", "wait"))
+	end
+	return node
 end
 
 -- The checks of a multi-select question as the card shows them: the ones being
@@ -831,55 +839,91 @@ local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summ
 -- Reply: quick replies, the editor, the draft state --------------------------------
 
 local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
-local STATE_LABEL: { [string]: string } = {
-	sending = "sending…",
-	queued = "queued",
-	confirming = "confirming…",
-	sent = "sent",
-	unconfirmed = "delivery not confirmed",
-}
--- A send to a working agent says where omp holds it until it shows up.
-local MODE_WAIT: { [string]: string } = {
-	steer = "queued for its next step",
-	follow_up = "queued for the end of its turn",
+-- How omp holds a send to a working agent (C.Mode), as the short word beside
+-- the clock: omp takes a steer at its next step and a follow-up when the turn
+-- ends. No glyph pair tells them apart, so the two words stay.
+local QUEUE_WAIT: { [string]: string } = { steer = "next step", follow_up = "end of turn" }
+local QUEUE_TITLE: { [string]: string } = {
+	steer = "queued: omp takes it at its next step",
+	follow_up = "queued: omp takes it when this turn ends",
 }
 
 -- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
--- a quick sending animation or something other than 'sent' text"): it pulses
--- while the send is on its way and flies off once the agent has it (cards.css
--- `is-flying`, `is-sent`). A send that says more (omp holds it for a mode, a
--- slash command's detail) keeps its line.
+-- a quick sending animation or something other than 'sent' text"): the arrow
+-- breathes while the send is on its way (a `clock` while omp holds it, a
+-- `stop` while the turn stops first) and flies off once the agent has it
+-- (cards.css `is-flying`, `is-sent`). A send that says more (a slash
+-- command's detail) keeps its line, and so does a steer or follow-up omp
+-- holds, which names how.
 local function quiet_send(draft: C.Draft): boolean
 	if draft.stopping or draft.detail ~= nil then
 		return false
 	end
 	local state = draft.state
-	return state == "sent" or ((state == "sending" or state == "confirming") and draft.mode == nil)
+	if state == "sent" or state == "sending" then
+		return true
+	end
+	return (state == "queued" or state == "confirming") and (draft.mode == nil or draft.mode == "interrupt")
 end
 
--- One line for a draft that is not a plain draft: green for a sent detail,
--- muted while the send is in flight (or waits for the turn it stopped), red
--- when it did not go through. `shown`: what carries a plain send is on screen
--- (the field's arrow for typed text, the tapped chip for a quick reply), so
--- it shows there; a plain `sent` never has a line.
-local function state_node(draft: C.Draft, shown: boolean): any?
-	local state = draft.state
+-- The glyph a send on its way breathes as, nil when it is not on its way.
+local function pending_glyph(draft: C.Draft): string?
 	if draft.stopping then
-		return U.text("ar-draft-state is-pending", "stopping its turn, then sending…", "state")
+		return "stop"
+	elseif draft.state == "queued" or (draft.state == "confirming" and (draft.mode == "steer" or draft.mode == "follow_up")) then
+		-- omp holds it (a steer or follow-up waits for its turn).
+		return "clock"
+	elseif draft.state == "sending" or draft.state == "confirming" then
+		return "arrow-up"
 	end
-	if state == "draft" or (quiet_send(draft) and (shown or state == "sent")) then
+	return nil
+end
+
+-- What the glyph of a send on its way says (its title and accessible name).
+local function pending_label(draft: C.Draft): string
+	if draft.stopping then
+		return "stopping its turn, then sending"
+	elseif pending_glyph(draft) == "clock" then
+		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "queued: omp has it and has not taken it yet"
+	elseif draft.state == "confirming" then
+		return "sent: waiting for omp to confirm"
+	end
+	return "sending"
+end
+
+-- One line for a draft that is not a plain draft. In flight: the glyph that
+-- breathes (with how omp holds a steer or follow-up). Failed: a red line with
+-- the cause, led by the failed glyph that shakes once as the line appears
+-- (none for `delivery not confirmed`, which is not a known failure).
+-- `shown`: what carries a plain send is on screen (the field's arrow for typed
+-- text, the tapped chip for a quick reply), so the line stays out. A plain
+-- `sent` never has a line; a slash command's detail does.
+local function state_node(draft: C.Draft, shown: boolean, now: number): any?
+	local state = draft.state
+	local glyph = pending_glyph(draft)
+	if glyph ~= nil then
+		if shown and (draft.stopping or quiet_send(draft)) then
+			return nil
+		end
+		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
+		if draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") then
+			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
+		end
+		return U.el("div", { class = "ar-draft-state is-pending", key = "state" }, kids)
+	end
+	if state == "draft" or (state == "sent" and quiet_send(draft)) then
 		return nil
 	end
-	local tone = if state == "sent" then "is-ok" elseif IN_FLIGHT[state] then "is-pending" else "is-bad"
-	local label = STATE_LABEL[state]
-	local mode = draft.mode
-	if mode ~= nil and state ~= "sending" and IN_FLIGHT[state] then
-		label = MODE_WAIT[mode]
+	if state == "sent" then
+		return U.text("ar-draft-state is-ok", draft.detail or "", "state")
 	end
-	if draft.detail ~= nil and (tone == "is-bad" or state == "sent") then
-		label = draft.detail
+	if state == "unconfirmed" then
+		return U.text("ar-draft-state is-bad", draft.detail or "delivery not confirmed", "state")
 	end
-	return U.text("ar-draft-state " .. tone, label or "not sent", "state")
+	return U.el("div", { class = "ar-draft-state is-bad", key = "state" }, {
+		U.fail_glyph(U.fresh(now, draft.failed_at), draft.failed_at),
+		U.text("ar-draft-text", draft.detail or "not sent", "t"),
+	})
 end
 
 -- The quick reply buttons: one per used slot, its label shown, its prompt
@@ -900,6 +944,10 @@ local function quick_row(agent: C.Agent, quick: { C.Quick }, draft: C.Draft?, st
 		local n = if steers then C.LIMIT.quick + k else k
 		if C.quick_used(slot) then
 			local kids: { any } = {}
+			if sending == n and (draft :: C.Draft).state == "queued" then
+				-- omp holds it: a clock in the chip while the chip breathes.
+				table.insert(kids, U.el("span", { key = "clock", class = "ar-quick-clock" }, { U.icon("clock") }))
+			end
 			if not steers then
 				local row: Keys.Key = { scope = "agents", keys = { "⌃", tostring(n) }, label = "quick reply " .. n }
 				table.insert(kids, U.keycap(row))
@@ -952,8 +1000,6 @@ end
 -- omp's Edit gives back (its last steer, else its last follow-up); the
 -- others come back in turn. One that did not go through says why, with
 -- its pencil (the text back in the field) and a × that drops it.
-local QUEUE_WAIT: { [string]: string } = { steer = "next step", follow_up = "end of turn" }
-
 local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): any?
 	local flights = draft.flights
 	if flights == nil or #flights == 0 then
@@ -964,20 +1010,33 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): any?
 	for i, flight in Reply.queue_order(draft) do
 		local held = Reply.held(flight)
 		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
-		local kids: { any } = {
-			U.icon("corner-down-right"),
-			U.text("ar-qtext", line, "text"),
-		}
 		local value = tostring(agent.pane) .. ":" .. flight.id
+		-- A clock leads a held send and breathes while omp holds it (C11); a
+		-- send that did not go through leads with the failed glyph, which
+		-- shakes once as the row appears. `delivery not confirmed` is not a
+		-- known failure, so it keeps the plain corner arrow.
+		local lead: any
 		if held then
-			local wait = if flight.mode ~= nil then QUEUE_WAIT[flight.mode] else nil
-			table.insert(kids, U.text("ar-qwait", if draft.recalling == flight.id then "taking back…" else wait or "queued", "wait"))
+			local title = if flight.mode ~= nil and QUEUE_TITLE[flight.mode] ~= nil then QUEUE_TITLE[flight.mode] else "queued: omp holds it"
+			lead = U.wait_glyph("clock", title, "g")
+		elseif flight.state == "unconfirmed" then
+			lead = U.icon("corner-down-right")
+		else
+			lead = U.fail_glyph(U.fresh(now, flight.failed_at), flight.failed_at)
+		end
+		local kids: { any } = { lead, U.text("ar-qtext", line, "text") }
+		local taking = draft.recalling == flight.id
+		local pencil_class = if taking then "ar-qbtn is-flying" else "ar-qbtn"
+		if held then
+			if flight.mode ~= nil and QUEUE_WAIT[flight.mode] ~= nil then
+				table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[flight.mode], "wait"))
+			end
 			if newest ~= nil and newest.id == flight.id then
-				table.insert(kids, U.ibutton("edit", "pencil", "take it back to edit", "recall=" .. value, "ar-qbtn"))
+				table.insert(kids, U.ibutton("edit", "pencil", if taking then "taking it back" else "take it back to edit", "recall=" .. value, pencil_class))
 			end
 		else
 			table.insert(kids, U.text("ar-qwait is-bad", flight.detail or "not sent", "wait"))
-			table.insert(kids, U.ibutton("edit", "pencil", "back to the field", "recall=" .. value, "ar-qbtn"))
+			table.insert(kids, U.ibutton("edit", "pencil", if taking then "taking it back" else "back to the field", "recall=" .. value, pencil_class))
 			table.insert(kids, U.ibutton("drop", "x", "drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
 		-- Keyed by its send, so a row omp just took is the node that drops in,
@@ -1048,7 +1107,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		}))
 	end
 	local typed_send = draft.quick == nil
-	local state = state_node(draft, if typed_send then true else chips)
+	-- The field's arrow carries a plain typed send (and the stop before it).
+	local carried = if draft.stopping then filled else (typed_send or chips)
+	local state = state_node(draft, carried, ctx.now)
 	if state ~= nil then
 		table.insert(kids, state)
 	end
@@ -1061,10 +1122,12 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
-		if flying and typed_send and quiet_send(draft) then
+		local glyph, label = "arrow-up", Route.editor_hint(ctx)
+		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
 			send_class ..= " is-flying"
+			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
 		end
-		table.insert(kids, U.ibutton("send", "arrow-up", Route.editor_hint(ctx), send_act, "ar-reply-send " .. send_class))
+		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class))
 	else
 		-- The empty field's slot holds stop while the agent works. It comes
 		-- before a sent arrow, so the arrow flies off over it.
@@ -1114,7 +1177,6 @@ end
 -- that closes it for good (user, 2026-11-04: "I'd like to show the btw
 -- answer on the card (dismissible)").
 local BTW_STATE: { [string]: string } = {
-	running = "answering…",
 	cancelled = "cancelled",
 	error = "failed",
 	interrupted = "stopped",
@@ -1130,9 +1192,22 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		U.text("ar-btw-tag", "btw", "tag"),
 		U.text("ar-btw-q", record.question, "q"),
 	}
-	local state = BTW_STATE[record.status]
-	if state ~= nil then
-		table.insert(head, U.text("ar-btw-state" .. (if record.status == "running" then " is-running" else " is-bad"), state, "state"))
+	-- Tern's spinner while omp writes (the word goes to the title); the
+	-- outcomes keep their words, and `failed` its glyph, which shakes once.
+	if record.status == "running" then
+		table.insert(head, U.el("span", {
+			key = "state",
+			class = "ar-btw-state is-running",
+			title = "answering",
+			attrs = { ["aria-label"] = "answering" },
+		}, { U.node("spinner", { style = "braille", tone = "accent" }) }))
+	elseif BTW_STATE[record.status] ~= nil then
+		local kids: { any } = {}
+		if record.status == "error" then
+			table.insert(kids, U.fail_glyph(U.fresh(ctx.now, record.updated), record.updated))
+		end
+		table.insert(kids, U.text("ar-btw-word", BTW_STATE[record.status], "t"))
+		table.insert(head, U.el("span", { key = "state", class = "ar-btw-state is-bad" }, kids))
 	end
 	table.insert(head, U.ibutton("close", "x", "close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
 	local kids: { any } = { U.div("ar-btw-head", head, "head") }
@@ -1599,7 +1674,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	local replying = open and Model.takes_text(ctx.ui, agent) and agent.lane ~= "fleet"
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if not replying and draft ~= nil and Model.live(agent) == nil then
-		local state = state_node(draft, false)
+		local state = state_node(draft, false, ctx.now)
 		if state ~= nil then
 			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
@@ -1628,6 +1703,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if ctx.arrived ~= nil and ctx.arrived[agent.pane] then
 		class ..= " is-arrived"
 	end
+	if ctx.started ~= nil and ctx.started[agent.pane] then
+		class ..= " is-started"
+	end
 	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
 		class ..= " is-leaving"
 	end
@@ -1651,10 +1729,15 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	end
 	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
 	-- menu, except over its text fields, which keep their own (Paste).
+	local children = U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now))
+	-- A copy from this card's menu: a check pops on it (C11).
+	if ctx.copied ~= nil and ctx.copied["a" .. agent.pane] ~= nil then
+		table.insert(children, U.copied_mark(ctx.copied["a" .. agent.pane]))
+	end
 	local node = U.el("div", {
 		class = class,
 		key = "a" .. agent.pane,
-	}, U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now)))
+	}, children)
 	if open and ctx.glide_capture ~= nil then
 		ctx.glide_capture.pane, ctx.glide_capture.node = agent.pane, node
 	end
@@ -1686,13 +1769,17 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	end
 	table.insert(kids, U.ibutton("bring", "log-in", "bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
 	table.insert(kids, U.ibutton("close", "x", "close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
+	local children: { any } = {
+		U.el("button", { key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, kids),
+	}
+	if ctx.copied ~= nil and ctx.copied["g" .. pane] ~= nil then
+		table.insert(children, U.copied_mark(ctx.copied["g" .. pane]))
+	end
 	return U.el("div", {
 		class = "ar-card is-fleet is-background",
 		key = "g" .. pane,
 		actions = { menu = Menus.background(row) },
-	}, {
-		U.el("button", { key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, kids),
-	})
+	}, children)
 end
 
 return Card

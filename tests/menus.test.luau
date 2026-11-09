@@ -121,7 +121,7 @@ local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "cl
 local menu = agent_menu(needs, "agents")
 check(
 	"needs-you card: new agent, copy path, terminal, copy message, mark as done (its x closes it; no jump or reply: a click reaches them)",
-	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=/work/ledger terminal=/work/ledger copy-text=7 dismiss=7",
+	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=a7|/work/ledger terminal=/work/ledger copy-text=7 dismiss=7",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
@@ -189,6 +189,16 @@ check("the project header names it; ids are acts; separators tidy", pmenu[1].hea
 local many = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {}
 check("two or more agents that need you: dismiss all of them", table.concat(ids(many), " ") == "copy-path=/work/ledger terminal=/work/ledger git=/work/ledger dismiss-all=p:ledger", table.concat(ids(many), " "))
 check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
+-- A copy entry names the row it came from, so one check pops on that row only.
+local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
+check("a project card's copy entry names the card", has(Menus.project(keyed) or {}, "copy-path=p3|/work/ledger"))
+do
+	local Fx = require("../lib/fx")
+	local origin, text = Fx.origin("p3|/work/ledger")
+	check("the roster splits a copy entry into its row and its text", origin == "p3" and text == "/work/ledger")
+	origin, text = Fx.origin("/work/a|b/c")
+	check("a plain path, even with a bar in it, names no row", origin == nil and text == "/work/a|b/c")
+end
 local bare = Menus.project({ name = "", cwd = nil, needs = 0 })
 check("the unknown project with nothing to offer has no menu (not a header alone)", bare == nil)
 local bare_many = Menus.project({ name = "", cwd = nil, needs = 3 }) or {}
@@ -199,6 +209,10 @@ check(
 	"past line: copy its file's path, the folder's, the resume command and a terminal (no resume or card entries)",
 	table.concat(ids(past_menu), " ") == "copy-path=/s/b.jsonl copy-path=/work/ledger copy-resume=/s/b.jsonl terminal=/work/ledger",
 	table.concat(ids(past_menu), " ")
+)
+check(
+	"a past line's copy entries name the line",
+	has(Menus.past(past, keyed), "copy-path=s3|/s/b.jsonl") and has(Menus.past(past, keyed), "copy-path=s3|/work/ledger") and has(Menus.past(past, keyed), "copy-resume=s3|/s/b.jsonl")
 )
 check("the past line's menu is well formed and tidy", wellformed(past_menu) and tidy(past_menu) and past_menu[1].header == "an older chat")
 
@@ -285,7 +299,14 @@ local pasts = Fake.by_class(root, "ar-ppast")
 check("every past session's line carries a menu that copies that session's resume command", with_menu(pasts) and (function(): boolean
 	for _, line in pasts do
 		local file = string.match(line.p.actions.click, "^resume=(.+)$")
-		if file == nil or not has(line.p.actions.menu, "copy-resume=" .. file) or has(line.p.actions.menu, "resume=" .. file) then
+		-- The entry names the line it came from (`s<box>|<file>`, lib/fx.luau).
+		local named = false
+		for _, entry in line.p.actions.menu do
+			if type(entry) == "table" and entry.id ~= nil and string.match(entry.id, "^copy%-resume=s%d+|" .. string.gsub(file or "", "%p", "%%%0") .. "$") ~= nil then
+				named = true
+			end
+		end
+		if file == nil or not named or has(line.p.actions.menu, "resume=" .. file) then
 			return false
 		end
 	end

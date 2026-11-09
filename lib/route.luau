@@ -63,6 +63,7 @@ export type Extra = {
 	logo: string?, -- the project whose logo path the settings sheet edits
 	pending: string?,
 	error: string?,
+	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
 	background: C.Background?,
 	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
 	detail: boolean?, -- the session explorer shows the selected summary in place of the list (the phone)

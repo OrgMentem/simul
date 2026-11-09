@@ -859,13 +859,14 @@ export type Draft = {
 	-- empty").
 	flights: { Flight }?,
 	recalling: string?, -- the queued send a recall is on its way for (not saved)
+	failed_at: number?, -- epoch s the send last failed, for the failure glyph's one shake (not saved)
 	quick: number?, -- the quick reply slot of the send in flight or just sent, nil for typed text (not saved)
 }
 -- One queued send (Draft.flights): its action id, the field text it had
 -- (image tokens, with their files), how the agent takes it, and its state:
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
-export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number? } -- pinned: epoch s it left the field (not saved)
+export type Flight = { id: string, text: string, images: { string }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number? } -- pinned: epoch s it left the field; failed_at: epoch s it failed (neither saved)
 -- How a reply reaches a working omp: `steer` (omp's Enter) at its next step,
 -- after the running tool; `follow_up` (omp's ⌃Q) once the turn ends;
 -- `interrupt` stops the turn first (Ctrl-C), then sends it as the next prompt.
@@ -1285,6 +1286,11 @@ export type ViewCtx = {
 	arrived: { [number]: boolean }?,
 	bumped: { [string]: boolean }?,
 	leaving: { [number]: boolean }?,
+	-- Rows a copy came from a moment ago (a check pops on each) and the agents
+	-- the new-agent form started a moment ago (their card drops in), by node
+	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.
+	copied: { [string]: number }?, -- row key stem -> the copy's stamp (ms)
+	started: { [number]: boolean }?,
 	layers: Layers?,
 	-- The open card's side question (lib/btw.luau), read by the roster.
 	btw: { pane: number, record: any }?,

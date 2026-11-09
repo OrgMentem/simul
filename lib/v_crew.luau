@@ -110,6 +110,19 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		end
 	end
 	shell.c = U.menu_around_fields(kids, Menus.agent(picked or root, ctx.ui.view, ctx.now))
+	-- A copy from the menu of the member that owns it: one check, also while
+	-- the crew is closed and renders no member body (the open member's own mark
+	-- is among the kids already).
+	local owner = (picked or root).pane
+	local stamp = if ctx.copied ~= nil then ctx.copied["a" .. owner] else nil
+	if stamp ~= nil then
+		local mark = U.copied_mark(stamp)
+		local found = false
+		for _, child in shell.c do
+			if child.p ~= nil and child.p.key == mark.p.key then found = true end
+		end
+		if not found then table.insert(shell.c, mark) end
+	end
 	shell.p.class = string.gsub(shell.p.class, " is%-dialog", "") .. " ar-crew"
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
 		shell.p.class ..= " is-dialog"

@@ -2209,7 +2209,8 @@
 	to { opacity: 1; transform: none; }
 }
 
-/* A side question's answer grows in; `answering…` breathes while omp writes. */
+/* A side question's answer grows in; while omp writes it, Tern's spinner
+   stands where the state word was (lib/v_card.luau `btw_box`). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw.is-new {
 	animation: ar-grow-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -2218,11 +2219,8 @@
 	to { opacity: 1; transform: none; }
 }
 .ar-btw-state.is-running {
-	animation: ar-breathe 1200ms ease-in-out infinite;
-}
-@keyframes ar-breathe {
-	0%, 100% { opacity: 1; }
-	50% { opacity: 0.35; }
+	display: inline-flex;
+	align-items: center;
 }
 
 /* A pasted image's tile scales in under the field. */
@@ -2240,13 +2238,137 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-arrived,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qitem.is-new,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btw.is-new,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach.is-new,
-	.ar-btw-state.is-running {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-attach.is-new {
 		animation: none;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-leaving {
 		animation: none;
 		display: none;
+	}
+}
+
+/* ------------------------------------------- feedback glyphs (C11, 0.75.0) */
+
+/* User, 2026-11-09: feedback is motion on an icon, not words. A glyph that
+   breathes while its act is on its way (`U.wait_glyph`: the dialog button's
+   arrow, the clock of a held send, the stop of a turn that stops first); the
+   words are its title. The send arrow, the quick chip and the new-agent
+   arrow breathe themselves (is-flying). A failed send keeps its cause as a
+   line, led by the x-circle (`U.fail_glyph`) that shakes once as it appears. */
+.ar-wait,
+.ar-fail {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+}
+.ar-wait { color: var(--ar-fg3); }
+.ar-fail { color: var(--ar-bad-t); }
+.ar-wait .sf-icon,
+.ar-fail .sf-icon {
+	width: 13px;
+	height: 13px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wait {
+	animation: ar-send-wait 900ms ease-in-out infinite;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fail.is-shake {
+	animation: ar-shake 80ms ease-in-out 3;
+}
+@keyframes ar-shake {
+	0%, 100% { transform: none; }
+	25% { transform: translateX(-3px); }
+	75% { transform: translateX(3px); }
+}
+.ar-draft-state.is-pending,
+.ar-draft-state.is-bad {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.ar-draft-state.is-bad > .ar-fail { align-self: flex-start; margin-top: 2px; }
+.ar-draft-text { min-width: 0; overflow-wrap: anywhere; }
+/* The dialog's button keeps its label while its answer is on its way: its
+   arrow breathes and it takes no click. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn.is-waiting {
+	pointer-events: none;
+}
+.ar-btn .ar-wait { color: inherit; }
+.ar-btn .ar-wait .sf-icon { width: 14px; height: 14px; }
+/* A held quick reply: its chip breathes with a clock in it. */
+.ar-quick-clock {
+	display: inline-flex;
+	flex: none;
+}
+.ar-quick-clock .sf-icon {
+	width: 13px;
+	height: 13px;
+}
+/* The sends omp holds: a clock leads each row; the pencil of a send being
+   taken back breathes and takes no tap. */
+.ar-qitem > .ar-wait,
+.ar-qitem > .ar-fail { margin-right: -2px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn.is-flying {
+	pointer-events: none;
+	animation: ar-send-wait 900ms ease-in-out infinite;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
+	pointer-events: none;
+}
+/* A failed side question's word follows its x-circle. */
+.ar-btw-state.is-bad {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+/* A started agent's card drops in where it lands, in any lane or project
+   line (roster.luau starts it from the form's ack; lib/fx.luau). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-started,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-started {
+	animation: ar-drop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* A copy from a card, line or project card: one check pops over the row's
+   right end (where its × or its age is), holds a moment and fades by itself
+   (the roster drops the node soon after). */
+.ar-card,
+.ar-prow { position: relative; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-copied {
+	position: absolute;
+	top: 6px;
+	right: 8px;
+	z-index: 4;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 10px;
+	background: var(--ar-ok);
+	color: #fff;
+	pointer-events: none;
+	animation: ar-pop 1500ms ease-out both;
+}
+.ar-copied .sf-icon {
+	width: 13px;
+	height: 13px;
+}
+@keyframes ar-pop {
+	0% { opacity: 0; transform: scale(0.6); animation-timing-function: cubic-bezier(0.3, 1.4, 0.5, 1); }
+	14% { opacity: 1; transform: none; }
+	80% { opacity: 1; transform: none; }
+	100% { opacity: 0; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wait,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qbtn.is-flying {
+		animation: none;
+		opacity: 0.45;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-fail.is-shake,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-started,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-started,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-copied {
+		animation: none;
 	}
 }
 

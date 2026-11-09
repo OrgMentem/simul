@@ -66,6 +66,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?): an
 			choices.sheet.error = "the roster reloaded; check the result before trying again"
 		end
 		choices.sheet.backspace_at = nil
+		-- An animation stamp (the failed start glyph's one shake) never survives a reload.
+		choices.sheet.error_at = nil
 		if sheet.kind == "sessions" then
 			local selected = if shown ~= nil then shown[sheet.sel] else nil
 			if selected ~= nil then choices.sheet.restore_file = selected.file end

@@ -75,6 +75,9 @@ do
 	source.sheet = { kind = "new", sel = 1, filter = { text = "", cursor = 0 }, form = { cwd = "/a", prompt = { text = "draft", cursor = 5 } }, pending = "start1" }
 	local _, target = restored(source)
 	check("an in-flight action never replays or leaves its form disabled", target.sheet.pending == nil and target.sheet.error ~= nil and target.sheet.form.prompt.text == "draft")
+	source.sheet = { kind = "new", sel = 1, filter = { text = "", cursor = 0 }, form = { cwd = "/a", prompt = { text = "draft", cursor = 5 } }, error = "no such folder", error_at = 1700000000 }
+	local _, again = restored(source)
+	check("a failed start keeps its cause across a reload but not its shake stamp", again.sheet.error == "no such folder" and again.sheet.error_at == nil)
 	local saved = V.dump(ui())
 	saved.schema = 0
 	local state = V.restore(saved, ui())

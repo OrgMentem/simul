@@ -268,11 +268,14 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 		table.remove(draft.flights :: { C.Flight }, index)
 		draft.last_sent = flight.text
 	elseif status == "not_delivered" then
-		flight.state = status
+		flight.state, flight.failed_at = status, os.time()
 		flight.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
 	elseif KEPT[status] then
 		flight.state = status
 		flight.detail = if status == "failed" and ack.detail then ack.detail else KEPT[status]
+		if status ~= "unconfirmed" then
+			flight.failed_at = os.time()
+		end
 	end
 	if draft.flights ~= nil and #draft.flights == 0 then
 		draft.flights = nil
@@ -307,11 +310,14 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		-- A slash command's `ran in omp` says where its answer is.
 		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
 	elseif status == "not_delivered" then
-		draft.state = status
+		draft.state, draft.failed_at = status, os.time()
 		draft.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
 	elseif KEPT[status] then
 		draft.state = status
 		draft.detail = if status == "failed" and ack.detail then ack.detail else KEPT[status]
+		if status ~= "unconfirmed" then
+			draft.failed_at = os.time()
+		end
 	end
 end
 

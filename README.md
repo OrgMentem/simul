@@ -1003,7 +1003,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   **The rail and the palette** (0.73.0; user, of the carousel prototype's
   design C: "i like rail"). The neighbours of the open card are slim, 36 px
-  headers (59 px before), so the open card gains 46 px. The lane with the
+  headers (59 px before), so the open card gains 46 px; on the phone they are
+  50 px, an easier tap (0.85.0, see [Phone](#phone)). The lane with the
   open card has a **rail** in its gutter: one pip per card, in lane order, as
   in the prototype's design C: each card has an equal slot (at most 56 px)
   with a slim bar in the card's palette tone, so the slots make a segmented
@@ -1202,10 +1203,12 @@ The glimpse uses Tern's own chrome, including its translucent background.
     only: the window cannot read such a pane).
   - *new agent* (0.62.0, redrawn in 0.64.0, thumb-first in 0.77.0): the
     **start an agent…** button (on a narrow screen, **＋** in the one row) and
-    `n` in agents open **1 where**. Both are buttons, not fields, so on the
-    phone opening the form leaves the keyboard down; a tap on the search raises it (user,
-    2026-11-09: "first screen has a full width search box that i keep typing
-    the prompt into (forgetting to select the project first)"). Both steps
+    `n` in agents open **1 where**. The launcher is a button, so on a wide
+    screen opening the form leaves the keyboard down; a tap on the search
+    raises it (user, 2026-11-09: "first screen has a full width search box
+    that i keep typing the prompt into (forgetting to select the project
+    first)"). On a narrow screen the search is the one row's field and ＋
+    lies over it, so ＋ raises the keyboard into it (0.85.0). Both steps
     fill the block and hide its header and roster. The form is one column
     (860 px wide, 1100 px in step 1, 680 px high at most, centred; the whole
     block on the phone) with no top row and no close button ("the close
@@ -1995,6 +1998,58 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.85.0
+
+- **＋ raises the keyboard, and the row becomes the search** (user,
+  2026-11-11: "for new agent we should pop the keyboard to filter on first
+  press. and the input row should replace the menu row, as it does on the
+  find"). On a narrow screen the new-agent form's project search is the one
+  row's field, laid transparent over ＋ as find's field is over its pill: the
+  tap lands on the field, so the keyboard comes up, and the row turns into
+  `←` and that field while the projects show above it. A new project's name
+  takes the same field, with `⟶` to the message. Step 2 keeps the form's own
+  composer. The row holding a field (this search, or find's) shows at any
+  window width: it follows the pane, and the CSS reads the window, so a
+  narrow split in a wide window would have hidden the field.
+- **The agents you left moved to the lane toggle's hold.** A hold on a field
+  focuses it too (Tern 0.9.14 phone client in the sandbox): ＋'s hold opened
+  the form behind its sheet. The lane toggle's hold now lists the lanes no tap
+  reaches, then the agents you opened last.
+- **find/filter** is the find pill's hint (the user: "the hint text on the find
+  menu item should be find/filter"), in place of its magnifier, which left
+  the hint no room beside the working lane's toggle at 402 px.
+- **Taller headers on the phone** (the user: "increase the height of the card
+  headers by about 30-50% ... to increase their tap area and hide the next +1
+  card header showing above the menu bar"). At 640 px or less a header next
+  to the open card is 50 px (36 before, +39 %), and the lane has no bottom
+  padding or fade: it ends inside the next card's header, under its drawing
+  and above the card after it, so nothing of that card shows over the row.
+  The open card is 1 px shorter at 402 × 874. While a reply is
+  typed, with or without the keyboard, the lane ends the same way. Idle rows
+  keep 36 px, and so does a snoozed card in the idle lane (it keeps its
+  needs-you class). tools/carousel-css.py writes the phone's slots (PHONE).
+- **The reply's text clears × and the arrow again, and the rail has its
+  column again** (the user: "the text goes behind the x and send button, and a
+  rail regression - its now inside the cards and lost its own column"). In
+  0.83.8 the reply's `has-clear`, `has-send` and `has-stop` classes, the
+  lane's `has-rail`, the cache line's `has-wake` and the project header's
+  `has-git` gave way to `:has()`. The sandbox drew those rules, but the iPhone
+  did not. The classes are back.
+- **No dark band in the card's text on the phone.** Tern's phone CSS styles
+  `.fb` (its file browser: a dark panel over everything), and Tern's own
+  scroll bar takes the class `fb` after a scroll, so in the phone client the
+  bar became a 12 px dark band down the left of the open card's text. The
+  card's scroll bar takes its place back.
+
+Checked in a Tern 0.9.14 sandbox with the `busy6` fixture at 402 × 874 and
+402 × 464 (phone client, simulated touch), 760 × 900 and 1280 × 860, dark and
+light: ＋ to the form with the keyboard up, filtering, a pick, a new
+project's name, back and close; the lane toggle's hold; the left thumb; the
+headers in the needs and idle lanes (a snoozed card too), with and without a
+reply. All test files pass; the styles total 253,624 of 262,144 bytes. A
+physical iPhone was not
+checked.
 
 ## Changes in 0.84.0
 
@@ -5171,9 +5226,9 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you: the one row at the foot (view switch, find, ＋, lane toggle) | ![Phone, needs you](docs/phone-needs.png) |
-| Phone, the lane toggle held: what no tap reaches (Tern 0.9.14 hold sheet) | ![Phone, lane toggle hold](docs/phone-hold-lanes.png) |
+| Phone, the lane toggle held: the lanes no tap reaches, then the agents you opened last (Tern 0.9.14 hold sheet) | ![Phone, lane toggle hold](docs/phone-hold-lanes.png) |
 | Phone, the view switch held: settings and the other thumb | ![Phone, view switch hold](docs/phone-hold-views.png) |
-| Phone, one project list with the newest at the foot, keyboard down, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
+| Phone, ＋ tapped: the projects, newest at the foot, over the one row's search, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
 | Phone, details and options, 390 × 844 | ![Phone, what](docs/phone-new-agent-message.png) |
 | Phone with keyboard, options and composer, 390 × 464 | ![Phone keyboard, what](docs/phone-new-agent-keyboard.png) |
 | Phone, naming a new project, 390 × 844 | ![Phone, name](docs/phone-new-agent-name.png) |
@@ -5189,7 +5244,6 @@ appear until that script runs.
 | Phone, the reply field tapped: the card takes the lane but the next card's header, and the one row goes | ![Phone, reply](docs/phone-reply.png) |
 | Phone, typing a reply with the keyboard up (390 × 464) | ![Phone, keyboard](docs/phone-keyboard.png) |
 | Phone, working | ![Phone, working](docs/phone-working.png) |
-| Phone, ＋ held: the agents you opened last, less the open card | ![Phone, plus hold](docs/phone-hold-new.png) |
 | Phone, the left thumb: the row and the rail mirrored | ![Phone, left thumb](docs/phone-left-thumb.png) |
 | Phone, projects | ![Phone, projects](docs/phone-projects.png) |
 | Phone, projects, all four layers on (rows of the view switch's hold) | ![Phone, projects, layers](docs/phone-projects-layers.png) |
@@ -5215,9 +5269,9 @@ the options need to be"). From the left, for a right thumb:
 | Control | A tap | A touch and hold |
 | --- | --- | --- |
 | View switch: its icon is the view it goes to, with a dot while another window has an agent that needs you | agents ⇄ projects | other windows whose agents need you, settings, the other thumb, and in the projects view the git, rumen, forge and repos layers |
-| Find: the search field, with the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
-| ＋ | the new-agent form | the agents you opened last (up to five, newest first, each with its lane), less the open card and the cards above and below it |
-| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count | needs you ⇄ working; from idle or the fleet, needs you | idle (or its warm and cold tiers, each at its first card) and the fleet |
+| Find: the search field, its hint `find/filter`, with the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
+| ＋: the new-agent form's search field, over the button | raises the keyboard; the row becomes `←` and the project search (a new project's name, with `⟶` to the message), as find's does | none: a hold on a field focuses it too |
+| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count | needs you ⇄ working; from idle or the fleet, needs you | idle (or its warm and cold tiers, each at its first card), the fleet, then the agents you opened last (up to five, newest first, each with its lane), less the open card and the cards above and below it |
 
 A hold offers only what no tap reaches as fast: the hold and a tap on its row
 are two actions, as two taps are (user, 2026-11-10: "there is little point
@@ -5234,11 +5288,13 @@ the block).
 
 The closed find pill has its field transparent over it, so a tap lands on the
 field itself and raises the keyboard (Rumen's iPhone keyboard pattern); ‹
-closes the keyboard and keeps the filter. The row goes the moment a card's
-reply field or answer takes the keys (Tern 0.9.14 `:has()`, on the phone
-before the Mac hears of it) and while the new-agent form is open, and it
-comes back when you leave the field. An open search moves to the field the
-window shows when the window gets narrow or wide.
+closes the keyboard and keeps the filter. ＋ works the same way: its field is
+the new-agent form's search at step 1, so the tap raises the keyboard and
+the row becomes the search. The row goes the moment a card's reply field or
+answer takes the keys (Tern 0.9.14 `:has()`, on the phone before the Mac
+hears of it) and at the new-agent form's step 2, and it comes back when you
+leave the field. An open search moves to the field the window shows when the
+window gets narrow or wide, and so does the form's.
 
 Checked in a Tern 0.9.14 sandbox with the `busy6` fixture at 402 × 874 and
 402 × 464 (phone client, simulated touch), 874 × 402, 760 × 900 and
@@ -5254,9 +5310,10 @@ iPhone.
   its side, so at 520 px wide or less the phone layout stays (one column).
   The send button is a round arrow inside the
   field's right border and the × inside its left border, both centred on the
-  field's height (0.40.1, 0.40.2). Quick replies are 32 px pills (0.40.2). The field and its send button stay in view as the
-  keyboard opens and as the text grows a line at a time, clear of the lane's
-  bottom fade. While the field (or a dialog's own answer) has the keys, the
+  field's height (0.40.1, 0.40.2), and the text keeps clear of both (0.85.0:
+  from 0.83.8 the iPhone drew it under them). Quick replies are 32 px pills
+  (0.40.2). The field and its send button stay in view as the keyboard opens
+  and as the text grows a line at a time. While the field (or a dialog's own answer) has the keys, the
   open card is taller (0.37.0; user, 2026-11-04: "when I tap the response
   field the card should be taller (no need to show details of the subsequent
   agent, just its title, and no new agent input field"): its own header is
@@ -5270,9 +5327,10 @@ iPhone.
   on a very short lane the card's own top scrolls out of it. An image
   pasted on the phone is read from the Mac's clipboard (see **Pasted
   images**), so it needs Universal Clipboard to carry it there.
-- **Starting an agent:** tap **＋** in the one row. The form opens with the
-  keyboard down and takes the row's place. Tap a
-  project card or the directory field, then the arrow in the prompt. The project plus
+- **Starting an agent:** tap **＋** in the one row. The keyboard comes up in
+  the form's project search, which takes the row's place; the projects show
+  above it. Tap a project card (or type, then ⏎ for the first match), then
+  the arrow in the prompt. The project plus
   also opens the keyboard in the same tap through its transparent editor.
   A tap on the grab bar at the top of the form (or its ×) slides it away; a
   downward swipe does nothing yet (Tern does not pass swipes to blocks).
@@ -5310,8 +5368,10 @@ iPhone.
   at every size but the two stacks, see **Motion**): it always has the same
   place and height in its lane, whatever it holds, with the header of the
   card before it at the lane's top edge and the header of the card after it
-  right above the lane's fade. Every other card of the lane shows its header
-  alone (its cache line and the title on one line, 59 px high), shrunk and
+  at its bottom edge: the phone's lane has no fade, and nothing of the card
+  after that shows over the one row (0.85.0). Every other card of the lane
+  shows its header alone (its cache line and the title on one line, 50 px
+  high on the phone), shrunk and
   faded by its distance, and the lane's tab says the open card's place
   (`needs you 4/6`). A tap on the top
   header opens the previous card and a tap on the bottom one the next, and the

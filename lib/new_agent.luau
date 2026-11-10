@@ -9,6 +9,10 @@ local NewFolder = require("./new_folder")
 
 local NewAgent = {}
 
+-- Step 1's search on a narrow screen: the one row's field (lib/v_row.luau),
+-- the field ＋ lays over its button, so the tap on ＋ raises the keyboard.
+NewAgent.ROW = "main.app.row.new.field.editor"
+
 export type Project = {
 	name: string, cwd: string, color: number, agents: { C.Agent },
 	needs: number, working: number, idle: number, last: number,

@@ -602,10 +602,8 @@
 
 /* The layout. */
 /* The lane keeps a header and its gap above the card a reveal brings to
-   the top (43 px, a px under the header and its gap, 44: with exactly 44 the
-   reveal and the lane's snap ended up to eight cards off, sandbox 2026-11-08; 38
-   px in the idle lane, a row and its gap): the header of the card before the
-   open one. */
+   the top (a px under the slot; 38 px in the idle lane, a row and its gap):
+   the header of the card before the open one. */
 .ar-lane-body {
 	scroll-padding-top: 43px;
 }
@@ -674,9 +672,9 @@
 	max-height: none;
 }
 /* The other cards of the open card's lane, and under the `quiet` setting
-   every card of the other lanes: the header alone, 36 px (a header and its
-   gap make the 44 px above), on the header's band. The header takes the
-   band and centres its row; the rest of the
+   every card of the other lanes: the header alone (36 px, 50 on the
+   phone; with its gap, the slot above), on the header's band. The header
+   takes the band and centres its row; the rest of the
    card comes after it, past the card's edge, where the card (overflow
    hidden) clips it: no `display` changes, so the two stacks can undo it.
    A one-line idle or fleet row is a header already. */
@@ -874,31 +872,32 @@
 	}
 }
 
-/* One lane at a time, and the phone: the layout again. */
+/* One lane at a time, and the phone: taller headers, no bottom fade; a
+   snoozed card (a needs-you class) keeps an idle row's slot. */
 @media (max-width: 640px) {
 	.ar-lane-body {
-		scroll-padding-top: 43px;
+		scroll-padding-top: 57px;
 	}
 	.ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
 		scroll-padding-top: 38px;
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-fleet) {
-		height: calc(100% - 88px);
+		height: calc(100% - 113px);
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
-		height: calc(100% - 76px);
+		height: calc(100% - 74px);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
-		height: calc(100% - 44px);
+		height: calc(100% - 56px);
 	}
 	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		margin-top: 0;
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
-		height: calc(100% - 38px);
+		height: calc(100% - 36px);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
-		height: calc(100% - 44px);
+		height: calc(100% - 57px);
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last {
 		height: calc(100% - 38px);
@@ -934,7 +933,7 @@
 	.ar-card.is-working.cs-above,
 	.ar-card.is-working.cs-below,
 	.ar-card.is-working.cs-quiet {
-		height: 36px;
+		height: 50px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above > .ar-card-main:not(.is-row),
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main:not(.is-row),
@@ -948,11 +947,11 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-head,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-head {
 		flex: none;
-		height: 34px;
+		height: 48px;
 		box-sizing: border-box;
 		margin-top: 0;
-		padding-top: 6px;
-		padding-bottom: 6px;
+		padding-top: 13px;
+		padding-bottom: 13px;
 		background: none;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
@@ -994,6 +993,23 @@
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs {
 		--j: var(--jj, 0);
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card {
+		--h: 58px;
+	}
+	.ar-lane-body {
+		padding-bottom: 0;
+		scroll-padding-bottom: 0;
+		-webkit-mask-image: none;
+		mask-image: none;
+	}
+	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
+		height: 36px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head {
+		height: 34px;
+		padding-top: 6px;
+		padding-bottom: 6px;
 	}
 }
 

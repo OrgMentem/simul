@@ -109,10 +109,10 @@
    56 px) with a slim bar in its tone, so the slots make a segmented line,
    centred; the open card's bar is wider and in the accent colour. A pip does
    not line up with its card (lib/rail.luau). */
-.ar-lane:has(.ar-rail) {
+.ar-lane.has-rail {
 	position: relative;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
 	scrollbar-width: none;
 }
 .ar-rail {
@@ -188,7 +188,7 @@
 		top: 0;
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 28px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
@@ -218,7 +218,7 @@
 	.ar-rail {
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 10px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
@@ -234,7 +234,7 @@
    The pips take taps 12 px further in, and the bar stands 3 px in from the
    roster's edge, as on the phone. */
 @media (max-height: 500px) {
-	.ar-lane:has(.ar-rail) {
+	.ar-lane.has-rail {
 		overflow: visible;
 	}
 	.ar-rail {
@@ -242,7 +242,7 @@
 		right: -8px;
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 4px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
@@ -258,7 +258,7 @@
 	.ar-rail {
 		right: 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
 		padding-right: 10px;
 	}
 }
@@ -270,25 +270,25 @@
    stands 10 px in from the roster's edge. */
 @media (max-width: 640px) {
 	.ar-app.is-thumb-left .ar-rail { right: auto; left: 0; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 28px; padding-right: 8px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 28px; padding-right: 8px; }
 }
 @media (max-width: 520px) {
 	.ar-app.is-thumb-left .ar-rail { left: 10px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] {
-		& .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 20px; padding-right: 0; }
+		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 20px; padding-right: 0; }
 		& .ar-app.is-thumb-left .ar-rail-pip { justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
 	}
 }
 @media (max-height: 500px) {
 	.ar-app.is-thumb-left .ar-rail { right: auto; left: 2px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] {
-		& .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 14px; padding-right: 4px; }
+		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 14px; padding-right: 4px; }
 		& .ar-app.is-thumb-left .ar-rail-pip { justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
 	}
 }
 @media (max-width: 520px) and (max-height: 500px) {
 	.ar-app.is-thumb-left .ar-rail { left: 10px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 20px; padding-right: 0; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 20px; padding-right: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

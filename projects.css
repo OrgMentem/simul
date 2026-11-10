@@ -512,7 +512,7 @@
 }
 
 /* Layer facts keep counts whole; only the branch gives way first. */
-:is(.ar-phead,.ar-prepo):has(.ar-pfacts) .ar-pname {
+:is(.ar-phead,.ar-prepo).has-git .ar-pname {
 	flex: none;
 	max-width: 60%;
 }

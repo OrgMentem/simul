@@ -122,7 +122,10 @@ end
 function Sheets.field_path(sheet: C.Sheet): string?
 	local extra = Route.extra(sheet)
 	if sheet.kind == "new" then
-		return "main.app.new.body.prompt.editor"
+		-- One path for the search, the name and the message keeps the
+		-- keyboard up between the steps; on a narrow screen step 1's field is
+		-- the one row's instead (`row`).
+		return if extra.row == true and (extra.step or 1) == 1 then New.ROW else "main.app.new.body.prompt.editor"
 	end
 	local field = extra.field
 	if field == "quick" then

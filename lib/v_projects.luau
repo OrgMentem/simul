@@ -412,7 +412,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		)
 	end
 	local node = U.el("div", {
-		class = "ar-phead",
+		-- `has-git`: the facts keep their counts whole (projects.css).
+		class = "ar-phead" .. (if git ~= nil then " has-git" else ""),
 		key = "head",
 		title = if fold then "expand the card" else "collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
@@ -653,7 +654,7 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
 		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
 		local wrap: { any } = { U.el("div", {
-			class = "ar-prow ar-prepo",
+			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
 			key = "row",
 			title = "open " .. repo.n .. " in the git block",
 			actions = { click = "git=" .. repo.c },

@@ -1143,6 +1143,17 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	if predicted then
 		class ..= " is-predicted"
 	end
+	-- The text keeps clear of the slot's buttons (cards.css). A class, not
+	-- `:has()`: from 0.83.8 the phone drew the text under × and the arrow
+	-- (user, 2026-11-11: "the text goes behind the x and send button").
+	if filled and not choosing then
+		class ..= " has-send"
+	elseif not filled and Model.steers(agent) then
+		class ..= " has-stop"
+	end
+	if filled and not flying then
+		class ..= " has-clear"
+	end
 	return U.div(class, kids, "reply")
 end
 

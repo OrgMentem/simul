@@ -13,11 +13,15 @@
 --           keyboard and typing filters the lanes; ‹ or ⏎ keeps the filter
 --           and opens the first match. No hold: it is a field, and a hold in
 --           a field opened the pane's menu on the iPhone (Stencil item 21)
---   new     ＋, the new-agent form; a hold lists the agents you left
+--   new     ＋, the new-agent form; its search's field lies over it, so the
+--           tap raises the keyboard, and the row becomes ‹ and that field as
+--           find's does (user, 2026-11-11: "pop the keyboard to filter on
+--           first press ... the input row should replace the menu row, as it
+--           does on the find"). No hold: it is a field
 --   lane    the lane toggle: the lane shown (lit, its word and place) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
 --           idle or the fleet back to needs; a hold lists idle (or its warm
---           and cold tiers) and the fleet
+--           and cold tiers), the fleet and the agents you left
 --
 -- A hold (Tern 0.9.14 `actions.hold`) opens a sheet whose rows still take a
 -- tap, and a lift over a row does not choose it: a hold row is there only
@@ -29,6 +33,8 @@
 local C = require("./contracts")
 local Carousel = require("./carousel")
 local Model = require("./model")
+local NewFolder = require("./new_folder")
+local Route = require("./route")
 local Search = require("./search")
 local Snooze = require("./snooze")
 local TextEdit = require("./textedit")
@@ -123,8 +129,10 @@ function Row.on_screen(ctx: C.ViewCtx): { [number]: boolean }
 	return out
 end
 
--- ＋'s hold: the agents you left, newest first, each with its lane, without
--- the ones one tap reaches. A row opens the agent in its lane.
+-- The agents you left, newest first, each with its lane, without the ones
+-- one tap reaches; in the lane toggle's hold. A row opens the agent in its
+-- lane. (0.84.0 held them on ＋, which is now a field: a hold on a field
+-- focuses it too, so the form opened behind the sheet.)
 function Row.left(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	local skip = Row.on_screen(ctx)
@@ -190,11 +198,23 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		}, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"
+	-- Its hold: the lanes no tap reaches, then the agents you left (an agent
+	-- a tier's row already opens is left out).
 	local hold = Row.lane_rows(ctx, counts, cur)
+	local held: { [string]: boolean } = {}
+	for _, row in hold do
+		held[row.id] = true
+	end
+	local left = Row.left(ctx)
+	for _, row in left do
+		if not held[row.id] then
+			table.insert(hold, row)
+		end
+	end
 	return U.el("button", {
 		key = "lane",
 		class = "ar-row-lane" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
-		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for idle and the fleet" else ""),
+		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the other lanes and the agents you left" else "idle and the fleet") else ""),
 		attrs = { ["aria-label"] = if agents then "lanes: show " .. Top.LABEL[next_lane] else "agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
 	}, kids)
@@ -239,9 +259,18 @@ end
 
 -- Find ---------------------------------------------------------------------------------
 
--- The pill: closed, its field lies over it, so the tap lands on the field and
--- raises the keyboard (phone.md); a filter shows as its text with its ×.
--- Open: the field alone, its × keeps the keyboard up.
+-- A field of the row: closed, it lies over its control, so the tap lands on
+-- the field and raises the keyboard (phone.md); open, it is the field.
+local function field(text: string, cursor: number, placeholder: string, closed: boolean): any
+	return U.div("ar-row-field" .. (if closed then " is-closed" else ""), {
+		U.node("input", { key = "editor", text = text, cursor = cursor, placeholder = placeholder }),
+	}, "field")
+end
+
+-- The pill: its hint names both jobs (user, 2026-11-11: "the hint text on
+-- the find menu item should be find/filter"), in place of a glyph, so it fits
+-- beside the widest lane toggle at 402 px; a filter shows as its text with
+-- its ×. Open: the field alone, its × keeps the keyboard up.
 local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local ui = ctx.ui
 	local buf = Search.buffer(ui)
@@ -249,13 +278,10 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local kids: { any } = {}
 	if not open then
 		table.insert(kids, U.div("ar-row-look", {
-			U.icon("search"),
-			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "find…", "t"),
+			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "find/filter", "t"),
 		}, "look"))
 	end
-	table.insert(kids, U.div("ar-row-field" .. (if open then "" else " is-closed"), {
-		U.node("input", { key = "editor", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = if open then "find an agent" else "" }),
-	}, "field"))
+	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "find/filter" else "", not open))
 	if open and buf.text ~= "" then
 		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "clear the text", "row-clear", "ar-row-x"), "row-clear"))
 	elseif not open and active then
@@ -264,12 +290,65 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else ""), kids, "find")
 end
 
+-- New ----------------------------------------------------------------------------------
+
+-- ＋, closed: the form's search field over the button (NewAgent.ROW; its
+-- focus opens the form, roster.luau `on_focus`), and no click of its own (a
+-- mouse click would fire both).
+local function plus(): any
+	return U.el("button", {
+		key = "new",
+		class = "ar-row-btn ar-row-new",
+		title = "start an agent (n)",
+		attrs = { ["aria-label"] = "start an agent" },
+	}, { U.icon("plus"), field("", 0, "", true) })
+end
+
+-- The form at step 1 on a narrow screen (`row`): ‹, then the same field, the
+-- project search or a new project's name, which ⟶ takes on to the message.
+-- The × and ⟶ carry fields, so their taps keep the keyboard up.
+local function new_row(sheet: C.Sheet): { any }
+	local extra = Route.extra(sheet)
+	local naming = extra.naming == true
+	local buf = extra.filter
+	local kids: { any } = {
+		U.el("button", {
+			key = "back",
+			class = "ar-row-btn",
+			title = if naming then "back to the projects (esc)" else "close (esc)",
+			attrs = { ["aria-label"] = if naming then "back to the projects" else "close" },
+			actions = { click = if naming then "new-name-off" else "sheet-cancel" },
+		}, { U.icon("arrow-left") }),
+	}
+	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then "name the new project" else "find a project", false) }
+	if not naming and buf.text ~= "" then
+		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
+	end
+	table.insert(kids, U.div("ar-row-find is-open" .. (if buf.text ~= "" then " is-active" else ""), inner, "new"))
+	if naming then
+		local named = NewFolder.resolve(buf.text, extra.root or NewFolder.DEFAULT_ROOT) ~= nil
+		table.insert(kids, U.keep_tap(U.el("button", {
+			key = "next",
+			class = "ar-row-btn" .. (if named then " is-on" else ""),
+			title = "next: the message (⏎)",
+			attrs = { ["aria-label"] = "next" },
+			actions = { click = "new-next" },
+		}, { U.icon("arrow-right") }), "new-next"))
+	end
+	return kids
+end
+
 -- The row ----------------------------------------------------------------------------
 
 -- `main.app.row`, after the new-agent form. The search open in the row makes
--- it ‹ and the field; the header's search leaves it as it is.
+-- it ‹ and the field (the header's search leaves it as it is), and so does
+-- the form at step 1 (`row`).
 function Row.render(ctx: C.ViewCtx): any
 	local ui = ctx.ui
+	local sheet = ui.sheet
+	if sheet ~= nil and sheet.kind == "new" and Route.extra(sheet).row == true and (Route.extra(sheet).step or 1) == 1 then
+		return U.div("ar-row is-open", new_row(sheet), "row")
+	end
 	local open = ui.search_open == true and ui.search_row == true
 	local kids: { any } = {}
 	if open then
@@ -285,14 +364,7 @@ function Row.render(ctx: C.ViewCtx): any
 	end
 	table.insert(kids, find_pill(ctx, open))
 	if not open then
-		local left = Row.left(ctx)
-		table.insert(kids, U.el("button", {
-			key = "new",
-			class = "ar-row-btn ar-row-new",
-			title = "start an agent (n)" .. (if #left > 0 then " · touch and hold for the agents you left" else ""),
-			attrs = { ["aria-label"] = "start an agent" },
-			actions = { click = "sheet-new", hold = if #left > 0 then left else nil },
-		}, { U.icon("plus") }))
+		table.insert(kids, plus())
 		table.insert(kids, lane_toggle(ctx))
 	end
 	return U.div("ar-row" .. (if open then " is-open" else ""), kids, "row")

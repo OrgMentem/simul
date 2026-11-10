@@ -381,8 +381,10 @@ function V.form(ctx: C.ViewCtx): any
 	local active = open and not inert
 	local root: string = extra.root or NewFolder.DEFAULT_ROOT
 	-- The content fills the room above the foot row, from the top (the
-	-- phone's list runs the other way, newest at the foot).
+	-- phone's list runs the other way, newest at the foot). On a narrow
+	-- screen step 1's foot row is the one row (`row`, lib/v_row.luau).
 	local body: { any } = {}
+	local in_row = extra.row == true
 	if step == 1 and extra.naming == true then
 		table.insert(body, U.div("ar-naf-scroll", { making(ctx, extra, root) }, "cols"))
 		if form.prompt.text ~= "" then
@@ -391,7 +393,9 @@ function V.form(ctx: C.ViewCtx): any
 				U.text("ar-naf-carry-t", "your message goes with it", "t"),
 			}, "carry"))
 		end
-		table.insert(body, search_row(extra, active, inert, true, root))
+		if not in_row then
+			table.insert(body, search_row(extra, active, inert, true, root))
+		end
 	elseif step == 1 then
 		local rows = New.rows(ctx, extra.filter.text)
 		local cursor = if New.may_pick(sheet, ctx) then New.clamp(sheet.sel, #rows) else 0
@@ -411,7 +415,9 @@ function V.form(ctx: C.ViewCtx): any
 		table.insert(body, also(inert, Route.state(ctx), root))
 		-- The pill looks idle until a tap (or a key on the Mac) searches:
 		-- the keyboard is down until then.
-		table.insert(body, search_row(extra, active and extra.searching == true, inert, false, root))
+		if not in_row then
+			table.insert(body, search_row(extra, active and extra.searching == true, inert, false, root))
+		end
 	elseif step == 2 then
 		local fresh = form.fresh
 		local p = if fresh ~= nil then nil else New.project(ctx, form.cwd)

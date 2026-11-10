@@ -802,8 +802,9 @@
 		padding: 12px 14px 14px;
 	}
 }
-/* Phone: one list turned round, the newest right above the pills and the
-   search; the bar's worktree and git init pills show icons only. */
+/* Phone: one list turned round, the newest right above the pills (the
+   search is the one row's field, lib/v_row.luau); the bar's worktree and git
+   init pills show icons only. */
 @media (max-width: 520px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		max-height: none;
@@ -826,9 +827,6 @@
 		font-size: 12px;
 	}
 	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
-	.ar-app .ar-naf-enter { display: none; }
-	.ar-app .ar-naf-field.is-filter .sf-input { padding-right: 14px; }
-	.ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
 	.ar-app .ar-naf-opt-d { display: none; }
 	.ar-app .ar-naf-section { flex-basis: 100%; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-line { min-height: 40px; }

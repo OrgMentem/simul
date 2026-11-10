@@ -1491,6 +1491,13 @@ function Contracts.root_class(ui: Ui, list: List?): string
 	if ui.editing ~= nil then
 		table.insert(parts, "is-replying")
 	end
+	-- A field in the one row (find's, or the new-agent form's search) keeps
+	-- the row shown at any window width: lib/v_row.luau `Row.narrow` reads the
+	-- pane, the CSS reads the window (a narrow split in a wide window).
+	local sheet: any = ui.sheet
+	if (ui.search_open == true and ui.search_row == true) or (sheet ~= nil and sheet.kind == "new" and sheet.row == true and (sheet.step or 1) == 1) then
+		table.insert(parts, "has-row-field")
+	end
 	return table.concat(parts, " ")
 end
 

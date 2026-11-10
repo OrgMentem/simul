@@ -5,7 +5,9 @@
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Model = require("../lib/model")
+local New = require("../lib/new_agent")
 local Row = require("../lib/v_row")
+local Sheets = require("../lib/v_sheets")
 local U = require("../lib/ui")
 local sample = require("./samples/model")
 
@@ -160,8 +162,8 @@ do
 	check("an unknown size is not", not Row.narrow(nil, nil))
 end
 
--- The row itself: the view switch goes to the other view; ＋ holds the
--- agents you left; the search open in the row is ‹ and the field.
+-- The row itself: the view switch goes to the other view; ＋ is the field of
+-- the new-agent form's search; the search open in the row is ‹ and the field.
 do
 	local ctx = ctx_of({ recent = { 105 } })
 	local row = Row.render(ctx)
@@ -169,8 +171,11 @@ do
 	check("the view switch goes to the projects", Fake.act(Fake.by_key(row, "views")) == "view-projects")
 	check("in the projects view it goes back", Fake.act(Fake.by_key(Row.render(ctx_of({ view = "projects" })), "views")) == "view-agents")
 	local new = Fake.by_key(row, "new")
-	check("＋ starts an agent and holds the agents you left", Fake.act(new) == "sheet-new" and new.p.actions.hold ~= nil and new.p.actions.hold[1].id == "row-open=105")
-	check("＋ has no hold with no agent you left", Fake.by_key(Row.render(ctx_of()), "new").p.actions.hold == nil)
+	-- Its tap must land on the field to raise the phone's keyboard; a click of
+	-- its own would fire as well, and a hold would focus the field too.
+	check("＋ is the form's search field over the button: no click, no hold", new.p.actions == nil and Fake.path(U.div("", { row }, "main"), "main.row.new.field.editor") ~= nil and New.ROW == "main.app.row.new.field.editor")
+	local hold = Fake.by_key(row, "lane").p.actions.hold
+	check("the lane toggle's hold ends with the agents you left", hold ~= nil and hold[#hold].id == "row-open=105", if hold ~= nil then ids(hold) else "no hold")
 	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)
 	local open = ctx_of()
 	open.ui.search_open, open.ui.search_row = true, true
@@ -179,6 +184,38 @@ do
 	local head = ctx_of()
 	head.ui.search_open, head.ui.search_row = true, false
 	check("the header's search leaves the row closed", Fake.by_key(Row.render(head), "back") == nil)
+end
+
+-- The new-agent form at step 1 on a narrow screen: its search (or a new
+-- project's name) is the row's field, the one ＋ laid over its button.
+do
+	local function form(over)
+		local ctx = ctx_of()
+		ctx.ui.sheet = { kind = "new", sel = 1, step = over.step or 1, row = over.row, naming = over.naming, root = "/tmp/projects", filter = { text = over.text or "", cursor = 0 } }
+		return ctx, ctx.ui.sheet
+	end
+	local ctx, sheet = form({ row = true, text = "led" })
+	local row = Row.render(ctx)
+	check("the form in the row: back and the same field, nothing else", Fake.act(Fake.by_key(row, "back")) == "sheet-cancel" and Fake.by_key(row, "views") == nil and Fake.by_key(row, "lane") == nil and Fake.path(U.div("", { row }, "main"), "main.row.new.field.editor") ~= nil and Sheets.field_path(sheet) == New.ROW)
+	check("its × clears the text and keeps the keyboard up", Fake.find(row, function(n)
+		return n.p ~= nil and n.p.key == "keep-new-filter-clear"
+	end) ~= nil)
+	local naming = Row.render((form({ row = true, naming = true, text = "zen" })))
+	local next = Fake.by_key(naming, "next")
+	check("naming: back to the projects, and ⟶ lit by a name, keeping the keyboard up", Fake.act(Fake.by_key(naming, "back")) == "new-name-off" and next ~= nil and Fake.has_class(next, "is-on") and Fake.has_class(next, "ar-keep-control"))
+	local _, wide = form({ row = false })
+	check("on a wide screen the form keeps its own field", Sheets.field_path(wide) == "main.app.new.body.prompt.editor")
+	local message, step2 = form({ row = true, step = 2 })
+	check("at step 2 the message is the form's field, and the row is the row again", Sheets.field_path(step2) == "main.app.new.body.prompt.editor" and Fake.by_key(Row.render(message), "views") ~= nil)
+	-- Row.narrow reads the pane and the CSS the window: a narrow split in a
+	-- wide window still shows the row that holds the field.
+	local function shown(ui): boolean
+		return string.find(" " .. C.root_class(ui, nil) .. " ", " has-row-field ", 1, true) ~= nil
+	end
+	local search = ctx_of().ui
+	search.search_open, search.search_row = true, true
+	local wide_ctx = form({ row = false })
+	check("a field in the row keeps the row shown at any width", shown(ctx.ui) and shown(search) and not shown(message.ui) and not shown(wide_ctx.ui) and not shown(ctx_of().ui))
 end
 
 if failures > 0 then

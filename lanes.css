@@ -424,25 +424,17 @@
 	   without side borders, it read as cut off (user, 2026-11-06: "These
 	   sides of the card are cut off"). No scrollbar gutter: the phone's
 	   scrollbar is an overlay, and the lane shows no bar of its own (user,
-	   2026-11-06: "remove the outer scroller on the lanes"). The bottom
-	   padding stays as tall as the fade. The room a reveal keeps above the
-	   card it brings to the top is the carousel's (carousel.css). */
+	   2026-11-06: "remove the outer scroller on the lanes"), and no bottom
+	   padding or fade (carousel.css). */
 	.ar-lane-body {
-		padding: 0 0 24px;
+		padding: 0;
 		scrollbar-width: none;
 	}
 	/* While a reply is typed the card's own header is the lane's top: the
-	   card before it goes out of sight (cards.css `is-replying`). The lane
-	   ends at the next card's header: no faded band below it shows the card
-	   after that (user, 2026-11-04: "still a little too much of the
-	   subsequent card above the keyboard"). */
+	   card before it goes out of sight (cards.css `is-replying`). */
 	.ar-app.is-replying .ar-lane-body,
 	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body {
-		padding-bottom: 0;
 		scroll-padding-top: 0;
-		scroll-padding-bottom: 0;
-		-webkit-mask-image: none;
-		mask-image: none;
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
@@ -598,7 +590,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip { position: relative; display: flex; align-items: center; justify-content: center; min-width: 30px; height: 28px; padding: 0 9px; box-sizing: border-box; border: 0; border-radius: 14px; background: transparent; color: var(--ar-fg2); font: 12px var(--sans); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip.is-on { color: var(--ar-primary-fg); background: var(--ar-primary); font-weight: 600; }
 .ar-wake-chip.is-default::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 2px; background: currentColor; opacity: 0.7; }
-.ar-card-cache:has(.ar-wake-tick){position:relative}
+.ar-card-cache.has-wake { position: relative; }
 .ar-wake-tick { position: absolute; left: 0; bottom: -3px; z-index: 2; height: 10px; min-width: 3px; background: none; border-right: 2px solid var(--ar-fg); box-sizing: border-box; pointer-events: none; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-fleet.is-open { background: var(--ar-card); border-color: var(--ar-accent); }
 .ar-fl-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 12px; font-size: 12.5px; color: var(--ar-fg2); }

@@ -42,6 +42,8 @@ export type Form = { cwd: string, prompt: any, fresh: Fresh? }
 --   naming    step 1's search is the name of a new project
 --   searching step 1's search has the typing (the phone's keyboard is up
 --             for it, or a key reached it): its pill looks active
+--   row       step 1's search (or the name) is in the one row, on a narrow
+--             screen (lib/v_row.luau, NewAgent.ROW), not in the form
 --   moved     the search text an arrow chose a project for (a message typed
 --             into the search goes with the pick only then)
 --   nudge     how many times ⏎ was refused for a message no project was
@@ -65,6 +67,7 @@ export type Extra = {
 	root: string?,
 	naming: boolean?,
 	searching: boolean?,
+	row: boolean?,
 	moved: string?,
 	nudge: number?,
 	nudge_at: number?,

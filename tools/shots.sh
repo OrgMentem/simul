@@ -291,8 +291,9 @@ if [ "${1:-}" = new-agent ]; then
 		if [ "$label" = phone ] || [ "$label" = typing ] || [ "$label" = side ]; then t ctl phone on; fi
 		t size "$width" "$height"
 		t theme dark
-		# The launcher is a button (on a narrow screen the one row's ＋): the
-		# form opens with the keyboard down.
+		# The launcher is a button: on a wide screen the form opens with the
+		# keyboard down. On a narrow one ＋ is the search's own field in the one
+		# row (0.85.0): its tap raises the keyboard there.
 		if [ "$label" = wide ]; then t click '.ar-naf-launch'; else t click '.ar-row-new'; fi
 		case "$label" in
 			wide) shot new-agent-sheet ;;
@@ -331,7 +332,7 @@ if [ "${1:-}" = new-agent ]; then
 			phone) shot phone-new-agent-project ;;
 		esac
 		t click '.ar-naf-lead'
-		t click '.ar-naf-back'
+		if [ "$label" = wide ]; then t click '.ar-naf-back'; else t click '.ar-row.is-open > .ar-row-btn'; fi
 		t click '.ar-naf-pill:nth-child(2)'
 		case "$label" in
 			wide) shot new-agent-temp ;;
@@ -892,8 +893,6 @@ shot phone-background
 scenario baseline
 lane working
 shot phone-working
-# ＋'s hold: the agents opened last (the needs cards above), less the open card.
-hold_shot '.ar-row-new' phone-hold-new
 t key 2
 shot phone-projects
 click_edge '.ar-pbox.ar-ord-2 .ar-phead'

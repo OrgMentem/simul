@@ -259,6 +259,8 @@ local function wake_tick(ctx: C.ViewCtx, agent: C.Agent, node: any): boolean
 	if node.p.key == "cache" and string.find(node.p.class or "", "ar-card-cache", 1, true) ~= nil then
 		local ttl = if agent.cache ~= nil then agent.cache.ttl else nil
 		if ttl ~= nil and ttl > 0 then
+			-- The tick sits on the cache line (lanes.css `has-wake`).
+			node.p.class ..= " has-wake"
 			node.c = node.c or {}
 			table.insert(node.c, U.div("ar-wake-tick " .. Model.width_class(Snooze.alert_s(ctx, agent) / ttl), nil, "tick"))
 		end

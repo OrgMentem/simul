@@ -2556,6 +2556,10 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 			tern.getenv("AGENT_RADAR_ROOTS"),
 			if fixture.enabled then (tern.getenv("AGENT_RADAR_FIXTURE_NEW_ROOT") or require("./lib/new_folder").FIXTURE_ROOT) else nil
 		)
+		-- On a narrow screen step 1's search is the one row's field
+		-- (lib/v_row.luau `row`); resize moves it.
+		local extra = Route.extra(sheet)
+		extra.row = require("./lib/v_row").narrow(ui.settings_cols, ui.settings_rows)
 		ui.sheet = sheet
 		ui.leaving = nil
 		if direct then
@@ -2564,10 +2568,15 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 			queue_frame(roster, nil, Sheets.field_path(sheet))
 		else
 			-- The launcher is a button: the keyboard stays down until a tap on
-			-- the search. The newest project (the foot of the phone's list)
-			-- is brought into view once the panel's rise (260 ms) is over: a
-			-- reveal during it did not scroll the turned-round list.
-			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
+			-- the search. In the row, ＋ is the search's own field, so its tap
+			-- raised the keyboard there (and `n` reaches it too): the search
+			-- has the typing. The newest project (the foot of the phone's
+			-- list) is brought into view once the panel's rise (260 ms) is
+			-- over: a reveal during it did not scroll the turned-round list.
+			if extra.row then
+				extra.searching = true
+			end
+			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, if extra.row then Sheets.field_path(sheet) else "main.app")
 			tern.timer(320, function()
 				local open = roster.ui.sheet
 				if open == sheet and Route.extra(sheet).step == 1 and Route.extra(sheet).naming ~= true then
@@ -4142,6 +4151,12 @@ local function on_focus(roster: Roster, id: string)
 		-- must then retain the caret, even when its handler needs no focus op.
 		queue_frame(roster, nil, id)
 	end
+	if id == New.ROW and ui.sheet == nil then
+		-- ＋'s field (lib/v_row.luau): the tap raised the keyboard, and the
+		-- form opens with its search in the row.
+		open_sheet(roster, "new", nil)
+		return
+	end
 	if id == require("./lib/v_page").PATH and ui.sheet == nil then
 		-- A tap on the open page's logo field edits the path.
 		if ui.page ~= nil and ui.page.edit == nil then
@@ -4422,9 +4437,13 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	}
 	restore(saved, ui)
 	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui)
-	-- A search saved open goes to the field this pane shows (lib/v_row.luau).
+	-- A search saved open goes to the field this pane shows (lib/v_row.luau),
+	-- and so does a new-agent form's.
 	if ui.search_open then
 		ui.search_row = require("./lib/v_row").narrow(cx.cols, cx.rows)
+	end
+	if ui.sheet ~= nil and ui.sheet.kind == "new" then
+		Route.extra(ui.sheet).row = require("./lib/v_row").narrow(cx.cols, cx.rows)
 	end
 	local settings = read_settings(nil)
 	return {
@@ -4649,13 +4668,17 @@ tern.block.define("roster", {
 		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
 		-- An open search follows the field the pane shows: the one row's on a
-		-- narrow pane, else the header's (lib/v_row.luau).
-		if roster.ui.search_open then
-			local narrow = require("./lib/v_row").narrow(cols, rows)
-			if narrow ~= (roster.ui.search_row == true) then
-				roster.ui.search_row = narrow
-				queue_frame(roster, { Search.reveal(roster.ui) }, Search.path(roster.ui))
-			end
+		-- narrow pane, else the header's (lib/v_row.luau). So does the
+		-- new-agent form's search.
+		local narrow = require("./lib/v_row").narrow(cols, rows)
+		if roster.ui.search_open and narrow ~= (roster.ui.search_row == true) then
+			roster.ui.search_row = narrow
+			queue_frame(roster, { Search.reveal(roster.ui) }, Search.path(roster.ui))
+		end
+		local new_sheet = roster.ui.sheet
+		if new_sheet ~= nil and new_sheet.kind == "new" and narrow ~= (Route.extra(new_sheet).row == true) then
+			Route.extra(new_sheet).row = narrow
+			queue_frame(roster, nil, Sheets.field_path(new_sheet))
 		end
 		local function place()
 			local ui = roster.ui

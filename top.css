@@ -203,8 +203,9 @@
    2026-11-10: "a single row in which all the options need to be"). It gives
    way to a card's field the moment the phone focuses it (`:has()`, on the
    client, before the Mac hears of it), to a reply and to the new-agent
-   form. The `thumb` setting at `left` mirrors it. Tern's media queries take
-   no comma lists, so the switch is written twice. */
+   form's step 2; at step 1 the form's search is its field, as find's is.
+   The `thumb` setting at `left` mirrors it. Tern's media queries take no
+   comma lists, so the switch is written twice. */
 .ar-row { display: none; flex: none; align-items: center; gap: 8px; padding: 6px 6px 8px; }
 @media (max-width: 640px) {
 	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
@@ -214,20 +215,22 @@
 	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
 	.ar-app > .ar-row { display: flex; }
 }
+.ar-app.has-row-field > .ar-row { display: flex; }
 .ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
 .ar-app.is-replying > .ar-row,
-.ar-app.has-new-form > .ar-row { display: none; }
+.ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row { flex-direction: row-reverse; }
 .sf-region[data-surface='plugin.agent-radar.roster'] {
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); color: var(--ar-fg); }
 	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--ar-warn); }
+	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-primary); color: var(--ar-primary-fg); }
 	/* Find: a pill; closed, its field lies over it, so the finger lands on
 	   the field and iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); }
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--ar-cursor) 60%, var(--ar-line2)); }
-	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 9px; min-width: 0; padding: 0 14px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
-	& .ar-row-find.is-active:not(.is-open) .ar-row-look { gap: 7px; padding: 0 2px 0 12px; }
+	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; min-width: 0; padding: 0 12px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
+	& .ar-row-find.is-active:not(.is-open) .ar-row-look { padding: 0 2px 0 12px; }
 	& .ar-row-ph { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	& .ar-row-ph.is-q { color: var(--ar-fg); }
 	& .ar-row-field { display: flex; flex: 1 1 0; min-width: 0; height: 100%; }

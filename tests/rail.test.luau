@@ -185,12 +185,11 @@ do
 	local lane = Fake.by_key(root, "needs") or Fake.find(root, function(n)
 		return Fake.has_class(n, "ar-lane") and Fake.has_class(n, "is-needs")
 	end)
-	local last = if lane ~= nil and lane.c ~= nil then lane.c[#lane.c] else nil
-	check("the lane with the open card ends with its rail, a direct child (rail.css `:has(> .ar-rail)`)", last ~= nil and Fake.has_class(last, "ar-rail") and #Fake.by_class(lane, "ar-rail") == 1)
+	check("the lane with the open card has the rail and `has-rail`, which gives the rail its column (rail.css)", lane ~= nil and Fake.has_class(lane, "has-rail") and #Fake.by_class(lane, "ar-rail") == 1)
 	local other = Fake.find(root, function(n)
 		return Fake.has_class(n, "ar-lane") and Fake.has_class(n, "is-working")
 	end)
-	check("another lane has none", other ~= nil and #Fake.by_class(other, "ar-rail") == 0)
+	check("another lane has none", other ~= nil and not Fake.has_class(other, "has-rail") and #Fake.by_class(other, "ar-rail") == 0)
 	local closed = Lanes.render(context(clone(sample.list), nil))
 	check("no open card: only the idle lane's rail, which always shows (0.79.0)", #Fake.by_class(closed, "ar-rail") == 1 and #Fake.by_class(closed, "is-idle") >= 1)
 end

@@ -288,6 +288,10 @@
 .ar-card-body > [data-role=ar-card-text] { margin-right:-12px; }
 .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:12px; }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--ar-scroll); }
+/* Tern's phone CSS styles `.fb` (its file browser), a class its scroll bar
+   takes after a scroll. */
+[data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
+[data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
 [data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { position:relative; z-index:1; }
 /* Keep a field behind the viewport while a reply or search is active. */
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:0 0 auto; }
@@ -1357,10 +1361,11 @@
 	width: auto;
 	min-width: 0;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-clear) .sf-editor {
+/* Clear of × and the arrow (classes: the phone missed `:has()` here). */
+[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
 	padding-left: 36px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-send:not(.is-sent),>.ar-reply-stop) .sf-editor {
+[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
 	padding-right: 36px;
 }
 /* The agent's side question (`/btw`, lib/btw.luau) over its reply area: a
@@ -1874,12 +1879,12 @@
 	   start-an-agent field goes (sheets.css). User, 2026-11-04: "when I tap
 	   the response field the card should be taller (no need to show details
 	   of the subsequent agent, just its title, and no new agent input
-	   field". */
+	   field". The lane ends inside the next header (carousel.css). */
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-fleet) {
-		height: calc(100% - 67px);
+		height: calc(100% - 56px);
 	}
 	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
-		height: calc(100% - 38px);
+		height: calc(100% - 36px);
 	}
 	/* An open card here, in a lane or in the projects view, gives its text
 	   box (a dialog's scroller) what the rest leaves. */
@@ -1978,10 +1983,10 @@
 		border-radius: 17px;
 		margin: 0 3px 0 -37px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-clear) .sf-editor {
+	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
 		padding-left: 42px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-send:not(.is-sent),>.ar-reply-stop) .sf-editor {
+	[data-surface^='plugin.agent-radar.'] .ar-reply:is(.has-send,.has-stop) .sf-editor {
 		padding-right: 42px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {
@@ -2073,20 +2078,21 @@
    lane but the next card's header here too (user, 2026-11-04, see
    `is-replying` in the phone block), and the text box gives way, not the
    header: it takes what the header, the answer area and the context line
-   leave, down to nothing on a very short lane. The last card keeps the band
-   below it, so its header can still reach the lane's top edge. */
+   leave, down to nothing on a very short lane (its 6 px top padding scrolls
+   away). The last card keeps the band below it, so its header can still
+   reach the lane's top edge. */
 @media (max-width: 520px) and (max-height: 500px) {
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-fleet) {
-		height: calc(100% - 67px);
+		height: calc(100% - 50px);
 	}
 	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
-		height: calc(100% - 38px);
+		height: calc(100% - 30px);
 	}
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open.is-last:not(.is-fleet) {
-		margin-bottom: 67px;
+		margin-bottom: 50px;
 	}
 	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.is-open.is-last {
-		margin-bottom: 38px;
+		margin-bottom: 30px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-card.is-open > .ar-card-main {
 		flex: none;

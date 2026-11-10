@@ -10,7 +10,9 @@
 -- first, and the time line and the bubble's foot peek in at the top edge
 -- (cards.css `.ar-has-prompt` scroll-padding-top). The working stream is
 -- the exception: Tern's scroller holds it at its newest item (lib/v_card.luau),
--- so it draws the bubble and anchor but asks for no reveal.
+-- so it draws the bubble and anchor but asks for no reveal. Once the user
+-- answered an omp `ask` dialog in the turn, the bubble shows their newest
+-- answer instead: that is the last thing they said.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -36,15 +38,18 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		return
 	end
 	local stream = detail.stream
-	local prompt = stream.prompt
-	if prompt == nil or string.find(prompt, "%S") == nil then
+	local answered = stream.answer ~= nil and string.find(stream.answer, "%S") ~= nil
+	local said = if answered then stream.answer else stream.prompt
+	if said == nil or string.find(said, "%S") == nil then
 		return
 	end
-	local when = if stream.started ~= nil then Model.age(math.max(0, ctx.now - stream.started)) else nil
+	local prompt: string = said
+	local at = if answered then stream.answer_at else stream.started
+	local when = if at ~= nil then Model.age(math.max(0, ctx.now - at)) else nil
 	local ago = if when == nil then "" elseif when == "now" then " · just now" else " · " .. when .. " ago"
 	-- Agent prompts name their sender and omit the transport metadata.
-	local envelope = Transcript.envelope(prompt)
-	local from = Transcript.prefix(prompt)
+	local envelope = if answered then nil else Transcript.envelope(prompt)
+	local from = if answered then nil else Transcript.prefix(prompt)
 	if envelope ~= nil then
 		from = if string.find(envelope.from_title, "%S") then envelope.from_title else "pane " .. envelope.from_pane
 		prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
@@ -58,7 +63,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local kids = child.c or {}
 	table.insert(kids, 1, U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 		U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
-		U.text("ar-prompt-meta", (from or "you") .. ago, "meta"),
+		U.text("ar-prompt-meta", (from or (if answered then "you answered" else "you")) .. ago, "meta"),
 	}, "p-prompt"))
 	table.insert(kids, 2, U.el("span", { key = "p-after", class = "ar-prompt-after" }))
 	child.c = kids
@@ -81,7 +86,7 @@ function Prompt.reveal(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of:
 	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
 		return nil, nil
 	end
-	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), ctx.ui.view }, ":")
+	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answer_at or 0), ctx.ui.view }, ":")
 	if key == shown then
 		return nil, shown
 	end

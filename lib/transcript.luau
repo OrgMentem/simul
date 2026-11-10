@@ -532,6 +532,32 @@ local function dialog_of(args: any): C.Dialog?
 	return { question = Progress.clip(first.question, C.LIMIT.question), options = options }
 end
 
+-- The user's answer to an `ask` call, from its result details
+-- (`{ selectedOptions, customInput }`, or `results` of those for several
+-- questions), one line per question; nil when nothing was answered.
+-- tern-radar-feed.ts answerOf is the same.
+local function answer_of(details: any): string?
+	if type(details) ~= "table" then
+		return nil
+	end
+	local parts = if type(details.results) == "table" then details.results else { details }
+	local lines: { string } = {}
+	for _, part in parts do
+		if type(part) ~= "table" then continue end
+		local picked: { string } = {}
+		if type(part.selectedOptions) == "table" then
+			for _, option in part.selectedOptions do
+				if type(option) == "string" then table.insert(picked, option) end
+			end
+		end
+		if type(part.customInput) == "string" and string.find(part.customInput, "%S") then
+			table.insert(picked, part.customInput)
+		end
+		if #picked > 0 then table.insert(lines, table.concat(picked, ", ")) end
+	end
+	return if #lines > 0 then Progress.clip(table.concat(lines, "\n"), C.LIMIT.prompt) else nil
+end
+
 -- State kept in memory per pane for the open card and the judge --------------
 
 type Memo = {
@@ -747,7 +773,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.prompt = turn.prompt
 	if turn.items ~= nil then
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at }
+			prompt = turn.prompt, started = turn.started_at, answer = turn.answer, answer_at = turn.answer_at }
 		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
 		Transcript.release(pane)
 	elseif detail ~= nil then
@@ -1526,7 +1552,15 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					full.tasks = nil
 					facts.progress = full
 				end
-			elseif message.toolName == "ask" and memo.ask ~= nil then
+			elseif message.toolName == "ask" then
+				if message.isError ~= true then
+					local answer = answer_of(message.details)
+					if answer ~= nil then
+						local stream = stream_of(memo)
+						stream.answer, stream.answer_at = answer, at
+					end
+				end
+				if memo.ask == nil then continue end
 				if type(message.toolCallId) ~= "string" or message.toolCallId == memo.ask or memo.ask == "" then
 					facts.dialog = nil
 					memo.ask = nil

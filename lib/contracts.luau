@@ -589,8 +589,9 @@ export type StreamItem = {
 -- The current turn as a stream: its last LIMIT.stream_items items, oldest
 -- first; `omitted` items before them were left out (or not read: `whole`
 -- false); the prompt that began it (LIMIT.prompt; nil when not read) and
--- when (epoch s).
-export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number? }
+-- when (epoch s); the user's newest `ask` answer of the turn and when (the
+-- open card's bubble shows it in place of the prompt).
+export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?, answer: string?, answer_at: number? }
 
 -- One of omp's background jobs (its async job manager, through the feed):
 -- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,

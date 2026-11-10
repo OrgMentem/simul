@@ -187,6 +187,7 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
 		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.work, work) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
+		or (turn.answer ~= nil and not bounded(turn.answer, C.LIMIT.prompt)) or not optional(turn.answer_at, number)
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end

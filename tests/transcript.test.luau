@@ -1249,6 +1249,14 @@ do
 	facts = Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
 	stream = Transcript.stream(pane) :: C.Stream
 	check("stream: prompt resets items and omitted count", #stream.items == 0 and stream.omitted == 0 and stream.prompt == "Next prompt" and stream.whole)
+	Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "q1", toolName = "ask",
+		details = { results = { { selectedOptions = { "A", "B" } }, { selectedOptions = {}, customInput = "my words" } } } }) }, facts, 102)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: an ask answer becomes the turn's answer, one line per question", stream.answer == "A, B\nmy words" and stream.prompt == "Next prompt")
+	Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "q2", toolName = "ask", isError = true, details = {} }) }, facts, 102)
+	check("stream: a cancelled ask keeps the last answer", (Transcript.stream(pane) :: C.Stream).answer == "A, B\nmy words")
+	Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
+	check("stream: a new prompt clears the answer", (Transcript.stream(pane) :: C.Stream).answer == nil)
 	Transcript.parse(pane, { { gap = "line" } }, facts, 103)
 	check("stream: cut line makes whole false", not (Transcript.stream(pane) :: C.Stream).whole)
 	Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "Tail" } }) }, nil, 104)

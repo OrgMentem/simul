@@ -385,6 +385,24 @@ function dialogOf(value: unknown): Dialog | null {
 	return { question: clip(first.question, LIMIT.question), options };
 }
 
+// transcript.luau answer_of: the user's answer to an `ask` call, from its
+// result details (`{ selectedOptions, customInput }`, or `results` of those
+// for several questions), one line per question; null when nothing answered.
+function answerOf(value: unknown): string | null {
+	const details = obj(value);
+	if (!details) return null;
+	const parts = Array.isArray(details.results) ? details.results : [details];
+	const lines: string[] = [];
+	for (const part of parts) {
+		const one = obj(part);
+		if (!one) continue;
+		const picked = Array.isArray(one.selectedOptions) ? one.selectedOptions.filter((o): o is string => typeof o === "string") : [];
+		if (typeof one.customInput === "string" && one.customInput.trim() !== "") picked.push(one.customInput);
+		if (picked.length > 0) lines.push(picked.join(", "));
+	}
+	return lines.length > 0 ? clip(lines.join("\n"), LIMIT.prompt) : null;
+}
+
 // transcript.luau subagents_of: the `task` call's subagent names, each with
 // the first line of what it was asked (no heading mark, not "Target").
 function taskLinesOf(value: unknown): Array<{ name: string; task: string | null }> {
@@ -734,6 +752,9 @@ class Feed {
 	// Facts folded from messages (Transcript.parse, cache.observe).
 	turnStarted: number | null = null;
 	prompt: string | undefined;
+	// The user's newest `ask` answer of this turn and when (the card's bubble).
+	answer: string | undefined;
+	answerAt: number | undefined;
 	items: StreamItem[] = [];
 	itemsOmitted = 0;
 	itemsWhole = false;
@@ -819,6 +840,8 @@ class Feed {
 	#clearFacts(): void {
 		this.turnStarted = null;
 		this.prompt = undefined;
+		this.answer = undefined;
+		this.answerAt = undefined;
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = false;
@@ -907,6 +930,8 @@ class Feed {
 		this.#newReplies();
 		this.turnStarted = at;
 		this.prompt = clip(textOf(message.content), LIMIT.prompt);
+		this.answer = undefined;
+		this.answerAt = undefined;
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = true;
@@ -1170,12 +1195,21 @@ class Feed {
 		if (message.toolName === "handoff" && message.isError !== true) this.recordHand(message.details, at);
 		if (message.toolName === "todo") {
 			this.setTodo(message.details, at);
-		} else if (message.toolName === "ask" && this.askId !== null) {
+		} else if (message.toolName === "ask") {
+			if (message.isError !== true) this.recordAnswer(message.details, at);
+			if (this.askId === null) return;
 			if (typeof message.toolCallId !== "string" || message.toolCallId === this.askId || this.askId === "") {
 				this.dialog = null;
 				this.askId = null;
 			}
 		}
+	}
+
+	recordAnswer(details: unknown, at: number): void {
+		const answer = answerOf(details);
+		if (answer === null) return;
+		this.answer = answer;
+		this.answerAt = at;
 	}
 
 	recordHand(value: unknown, at: number): void {
@@ -1569,6 +1603,8 @@ class Feed {
 				prompt_from: this.promptFrom,
 				prompt_env: this.promptEnv,
 				prompt: this.prompt,
+				answer: this.answer,
+				answer_at: this.answerAt !== undefined ? round3(this.answerAt) : undefined,
 				items: this.items,
 				items_omitted: this.itemsOmitted,
 				items_whole: this.itemsWhole,
@@ -2086,6 +2122,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			// covers an omp that emits no `message_end` for tool results.
 			f.setTodo(obj(event.result)?.details, at);
 		} else if (event.toolName === "ask") {
+			if (event.isError !== true) f.recordAnswer(obj(event.result)?.details, at);
 			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
 			f.dialog = null;
 			f.askId = null;

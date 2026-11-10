@@ -284,7 +284,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     opens at the response or the work (the working stream at its newest
     item); the time line and the bubble's foot peek in at the top edge, and
     a scroll up shows the whole prompt. Text that fits shows the prompt at
-    once. No prompt known, no bubble.
+    once. No prompt known, no bubble. Once you answered one of the agent's
+    `ask` dialogs in the turn, the bubble shows your newest answer instead
+    (picked options and typed text, one line per question) with
+    `you answered · 1m ago` (0.80.0).
 
     A pill at the bottom right opens a hovercard above it:
     - **plan N/M** appears only while a to-do remains open. Counts come from
@@ -1953,6 +1956,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.80.0
+
+- **Your ask answer is the peek** (user, 2026-11-10: "can we make the ask
+  the peek target when one occurred?"). The bubble above an open card's
+  text showed the turn's prompt even after you answered an omp `ask`
+  dialog. It now shows your newest answer (picked options and typed text,
+  one line per question) with `you answered · 1m ago`; a cancelled dialog
+  keeps the earlier answer, a new prompt clears it. The feed writer sends
+  it as `turn.answer` and `turn.answer_at` (`omp/FEED.md`); the transcript
+  reader takes it from the `ask` result's `details`. Checked in a sandbox
+  on the fixture (SHIP). Only an omp started after this release sends the
+  answer through its feed: an omp already running shows the prompt until
+  it restarts.
 
 ## Changes in 0.79.1
 

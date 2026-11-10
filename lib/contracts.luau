@@ -508,7 +508,10 @@ export type Dialog = { question: string, options: { string }, live: Live? }
 -- set when a tap does not send by itself (a multi-select question, the
 -- review); `notice` and `answers`: the review's line and its question names
 -- and answers; `text`: what omp's own field holds; `more`: options the list
--- left out (LIMIT.options).
+-- left out (LIMIT.options). `form`: an omp 18.18 HTML form (lib/ask.luau),
+-- whose question step shows `fields` (the shown tab's, at most
+-- LIMIT.options) in place of `options`; its taps change the form in the
+-- pane, and `submit` (Next or Submit) moves on.
 export type AskStep = "question" | "custom" | "note" | "review" | "hidden"
 export type Live = {
 	step: AskStep,
@@ -527,6 +530,23 @@ export type Live = {
 	answers: { { k: string, v: string } }?,
 	text: string?,
 	more: number?,
+	form: boolean?,
+	fields: { FormField }?,
+}
+
+-- One field of a form's shown tab: its label; `kind` "one" (radios or a
+-- select), "many" (checkboxes) or "text"; a choice's `options` and `picked`,
+-- `other` when it takes typed text (`own`: that text); a text field's
+-- `value`; `open`: omp's live editor is on it (a text field's, or Other's).
+export type FormField = {
+	label: string,
+	kind: "one" | "many" | "text",
+	options: { string },
+	picked: { boolean },
+	other: boolean,
+	own: string?,
+	value: string?,
+	open: boolean,
 }
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.
@@ -919,8 +939,9 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- submit, a show, a back and an answer of your own). While its ack is not
 -- final the card shows it on its way and takes no other answer; after `done`
 -- it waits (`done`) until the list shows another question or step, or
--- TIME.answer_wait_s passed.
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number }
+-- TIME.answer_wait_s passed. A form's tap (`form`; `pick` "f<field>:<n>")
+-- goes once done: the list shows its effect on the same question.
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean? }
 -- A project's open page: its project, the logo path being edited (a text
 -- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
 -- passing checks show, and when the page last asked for a probe.

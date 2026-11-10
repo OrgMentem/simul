@@ -52,9 +52,36 @@
 -- only after the select of `other` (or the keys of a note) arrived, so an
 -- answer of your own or a note takes two answers from the card (`pick =
 -- "other"` or `note = n`, then `text`).
+--
+-- omp 18.18 asks with an HTML form instead (the `ask` tool's `html`; read and
+-- answered from a probe plugin in a Tern 0.9.12 sandbox with a real omp,
+-- 2026-11-10; tests/samples/forms.luau). The same root role, but:
+--   tabs role omp.ask.questions          one tab per top-level fieldset (the
+--       fields outside them share one), items t0..tn-1 and `review`; only a
+--       form of two or more questions has them
+--   list role omp.ask.options > col role omp.ask.form   the shown tab
+--     text role omp.ask.text|heading     context before the first question
+--     section role omp.ask.section, `head` spans: a fieldset's legend
+--     col role omp.ask.field            one field each:
+--       text role omp.ask.label          its label (a fieldset's field has none)
+--       list role omp.ask.options        a choice: items <list>/o<i> and
+--           <list>/other, role omp.ask.option (one answer) or omp.ask.check;
+--           tone accent marks a pick; Other's label is "Other: <typed>"
+--       text role omp.ask.well[.multi]   a text field, its value in `spans`,
+--           `actions.click` "edit:<field>" focuses it
+--       editor (a textarea) or input     the focused text field, or Other's
+--           typed answer: omp draws its live editor only for the focus
+--   row role omp.actions > buttons hide, cancel, next (a question tab before
+--       the last) and submit; Review has kv role omp.ask.answers
+-- Events: select { id = list, item } picks (a check toggles; other focuses
+-- its input), select { id = tabs, item } shows a tab, action { act =
+-- "edit:<i>" } on a well focuses it, edit on the live editor sets the text,
+-- action next / submit. Nothing is sent before Submit: the card mirrors the
+-- form and each tap changes it in the pane.
 
 local C = require("./contracts")
 local radar = require("../radar")
+local Progress = require("./progress")
 
 local Ask = {}
 
@@ -75,10 +102,27 @@ export type Item = {
 	note: string?, -- the question's note, on this row
 }
 
+-- One field of an omp 18.18 form (see the header): a choice (`list`,
+-- `items`, `multi`) or a text field (`well`, `act`); `editor` and `text` while
+-- omp's live editor is on it (a text field's, or Other's typed answer).
+export type Field = {
+	label: string,
+	kind: "choice" | "text",
+	list: string?,
+	items: { Item },
+	multi: boolean,
+	well: string?,
+	act: string?,
+	value: string?,
+	editor: string?,
+	text: string?,
+}
+
 -- One read of the dialog, with the node ids an answer needs. `question` is the
 -- whole text (the review: the questions' names joined with " · ");
 -- `buttons` and `labels` are by act (the dialog's, or omp's own field's);
--- `note_for`: the label of the option whose note omp's field takes.
+-- `note_for`: the label of the option whose note omp's field takes. `form`:
+-- an omp 18.18 form, its shown tab's `fields`.
 export type Read = {
 	step: C.AskStep,
 	question: string,
@@ -94,6 +138,8 @@ export type Read = {
 	field: string?,
 	text: string?,
 	note_for: string?,
+	form: boolean?,
+	fields: { Field }?,
 }
 
 export type Event = { [string]: any }
@@ -308,6 +354,143 @@ local function read_ask(root: any, budget: { n: number }): Read?
 	return read
 end
 
+-- A form row's 1-based option number from its key o<i>, or "other".
+local function form_item(node: any): Item?
+	if type(node) ~= "table" or node.k ~= "item" or type(node.id) ~= "string" or type(node.p) ~= "table" then
+		return nil
+	end
+	local p = node.p
+	local key = string.match(node.id, "/([^/]+)$") or node.id
+	local n = tonumber(string.match(key, "^o(%d+)$"))
+	if key ~= "other" and n == nil then
+		return nil
+	end
+	-- Other's label is "Other…", or the muted "Other: " and the typed answer.
+	local typed = if key == "other" and type(p.label) == "table" and type(p.label[1]) == "table" and p.label[1].s == "muted"
+		then trim(spans_text(p.label, "muted")) else ""
+	return {
+		id = node.id,
+		kind = (if key == "other" then "other" else "option") :: "option" | "other",
+		n = if n ~= nil then n + 1 else nil,
+		label = trim(spans_text(p.label)),
+		picked = p.tone == "accent" or p.icon == "check",
+		recommended = false,
+		detail = if typed ~= "" then typed else nil,
+	}
+end
+
+-- omp 18.18's form (the header): the shown tab's fields, or its Review.
+-- nil when the dialog is not a form.
+local function read_form(root: any, budget: { n: number }): Read?
+	local read = new_read("question")
+	local fields: { Field } = {}
+	local intro: { string } = {}
+	local is_form, review = false, false
+	local function walk(node: any, head: string?, field: Field?)
+		if type(node) ~= "table" or budget.n <= 0 then
+			return
+		end
+		budget.n -= 1
+		local p = if type(node.p) == "table" then node.p else {}
+		local role = str(p.role) or ""
+		local kind = node.k
+		if kind == "tabs" and role == "omp.ask.questions" then
+			for _, item in (if type(p.items) == "table" then p.items else {}) :: { any } do
+				if type(item) == "table" and item.id ~= "review" then
+					table.insert(read.tabs, trim(spans_text(item.label, "success")))
+				end
+			end
+			if p.active == "review" then
+				review, is_form = true, true
+			else
+				local active = tonumber(string.match(str(p.active) or "", "^t(%d+)$"))
+				read.active = if active ~= nil then active + 1 else nil
+			end
+		elseif role == "omp.ask.form" then
+			is_form = true
+		elseif kind == "section" and role == "omp.ask.section" then
+			head = trim(spans_text(p.head))
+		elseif role == "omp.ask.field" then
+			local made: Field = { label = head or "", kind = "text", items = {}, multi = false }
+			table.insert(fields, made)
+			for _, kid in children(node) do
+				walk(kid, head, made)
+			end
+			return
+		elseif field == nil and (role == "omp.ask.text" or role == "omp.ask.heading") then
+			local line = trim(spans_text(p.spans))
+			if line ~= "" then
+				table.insert(intro, line)
+			end
+		elseif field ~= nil and role == "omp.ask.label" then
+			field.label = trim(spans_text(p.spans))
+		elseif field ~= nil and kind == "list" and role == "omp.ask.options" then
+			field.kind, field.list = "choice", str(node.id)
+			for _, kid in children(node) do
+				local item = form_item(kid)
+				if item ~= nil then
+					table.insert(field.items, item)
+					field.multi = field.multi or kid.p.role == "omp.ask.check"
+				end
+			end
+			return
+		elseif field ~= nil and (role == "omp.ask.well" or role == "omp.ask.well.multi") then
+			local actions = p.actions
+			field.well = str(node.id)
+			field.act = if type(actions) == "table" then str(actions.click) else nil
+			field.value = spans_text(p.spans, "dim")
+		elseif field ~= nil and (kind == "editor" or kind == "input") then
+			field.editor, field.text = str(node.id), str(p.text) or ""
+			if field.kind == "text" then
+				field.value = field.text
+			end
+		elseif role == "omp.ask.notice" then
+			read.notice = trim(spans_text(p.spans))
+		elseif kind == "kv" and role == "omp.ask.answers" then
+			for _, item in (if type(p.items) == "table" then p.items else {}) :: { any } do
+				if type(item) == "table" then
+					table.insert(read.answers, { k = trim(spans_text(item.k)), v = trim(spans_text(item.v)) })
+				end
+			end
+		elseif kind == "button" then
+			button(read, node)
+		end
+		for _, kid in children(node) do
+			walk(kid, head, field)
+		end
+	end
+	walk(root, nil, nil)
+	if not is_form then
+		return nil
+	end
+	read.form = true
+	if review then
+		read.step = "review"
+		read.question = table.concat(read.tabs, " · ")
+		return if read.buttons.submit ~= nil then read else nil
+	end
+	-- A field is complete only with a way to answer it.
+	local kept: { Field } = {}
+	for _, field in fields do
+		if (field.kind == "choice" and field.list ~= nil and #field.items > 0) or (field.kind == "text" and (field.editor ~= nil or (field.well ~= nil and field.act ~= nil))) then
+			table.insert(kept, field)
+		end
+	end
+	if #kept == 0 or (read.buttons.next == nil and read.buttons.submit == nil) then
+		return nil
+	end
+	read.fields = kept
+	-- The tab's name, else the first field's legend or label; the context
+	-- before it leads.
+	local title = if read.active ~= nil then read.tabs[read.active] else nil
+	if title == nil or title == "" then
+		title = kept[1].label
+	end
+	table.insert(intro, title)
+	read.question = table.concat(intro, "\n")
+	return read
+end
+
 local function read_hidden(root: any, budget: { n: number }): Read?
 	local read = new_read("hidden")
 	each(root, budget, function(node: any): boolean?
@@ -379,7 +562,7 @@ function Ask.read(tree: any): Read?
 	elseif step == "custom" then
 		return read_custom(root, budget)
 	end
-	return read_ask(root, budget)
+	return read_form(root, { n = Ask.MAX_NODES }) or read_ask(root, budget)
 end
 
 -- What the list publishes: the question and options clipped as every card
@@ -426,6 +609,42 @@ function Ask.dialog(read: Read): C.Dialog
 		end
 		if read.multi then
 			live.submit = read.labels.submit
+		end
+		if read.form then
+			live.form = true
+			live.submit = read.labels.next or read.labels.submit
+			local fields: { C.FormField } = {}
+			for i, field in read.fields or {} do
+				if i > LIMIT.options then
+					live.more = (live.more or 0) + 1
+					continue
+				end
+				local shown: C.FormField = {
+					label = radar.clip(field.label, LIMIT.question),
+					kind = if field.kind == "text" then "text" elseif field.multi then "many" else "one",
+					options = {},
+					picked = {},
+					other = false,
+					open = field.editor ~= nil,
+				}
+				if field.kind == "text" then
+					-- A textarea's lines stay: the card's field shows them.
+					shown.value = Progress.clip(field.value or "", LIMIT.question)
+				end
+				for _, item in field.items do
+					if item.kind == "other" then
+						shown.other = true
+						-- While its input is open, what is typed there.
+						local typed = if field.editor ~= nil then field.text else item.detail
+						shown.own = if typed ~= nil and typed ~= "" then Progress.clip(typed, LIMIT.question) else nil
+					elseif #shown.options < LIMIT.options then
+						table.insert(shown.options, radar.clip(item.label, LIMIT.option))
+						table.insert(shown.picked, item.picked)
+					end
+				end
+				table.insert(fields, shown)
+			end
+			live.fields = fields
 		end
 	elseif read.step == "review" then
 		live.submit = read.labels.submit
@@ -533,6 +752,64 @@ local function note_keys(read: Read, item: Item): Event?
 	return { ev = "keys", text = string.rep(UP, #read.items) .. string.rep(DOWN, at - 1) .. NOTE }
 end
 
+-- The events for an omp 18.18 form's question step (the header), with
+-- `field` (1-based, in the shown tab):
+--   pick = n       picks option n of that field (a check toggles)
+--   focus = true   puts omp's live editor on that text field, or on its
+--                  choice's Other input
+--   text           replaces what the open editor holds
+--   go = true      Next, or Submit on the last question
+local function plan_form(read: Read, payload: any): ({ Event }?, string?)
+	if payload.go == true then
+		local go = action(read, "next") or action(read, "submit")
+		if go == nil then
+			return nil, "the form has no button"
+		end
+		return { go }, nil
+	end
+	local fields = read.fields or {}
+	local field = if type(payload.field) == "number" then fields[payload.field] else nil
+	if field == nil then
+		return nil, "the form changed"
+	end
+	if type(payload.text) == "string" then
+		if field.editor == nil then
+			return nil, "its field is not open in the pane"
+		end
+		local len = Ask.utf16_len(field.text or "")
+		return { { ev = "edit", id = field.editor, from = 0, to = len, text = payload.text, cursor = Ask.utf16_len(payload.text), len = len } }, nil
+	end
+	if payload.focus == true then
+		if field.editor ~= nil then
+			return nil, "its field is open already"
+		end
+		if field.kind == "text" then
+			if field.well == nil or field.act == nil then
+				return nil, "the form changed"
+			end
+			return { { ev = "action", id = field.well, act = field.act } }, nil
+		end
+		for _, item in field.items do
+			if item.kind == "other" then
+				return { { ev = "select", id = field.list, item = item.id } }, nil
+			end
+		end
+		return nil, "the question takes no answer of your own"
+	end
+	if type(payload.pick) == "number" and field.kind == "choice" then
+		for _, item in field.items do
+			if item.kind == "option" and item.n == payload.pick then
+				if radar.clip(item.label, LIMIT.option) ~= payload.label then
+					return nil, "the options changed"
+				end
+				return { { ev = "select", id = field.list, item = item.id } }, nil
+			end
+		end
+		return nil, "the options changed"
+	end
+	return nil, "nothing to answer"
+end
+
 -- The events that answer the dialog of `read` as the card asked, or nil and
 -- why not. The payload names the question and step the card showed, and one
 -- of:
@@ -548,6 +825,7 @@ end
 --   show = true    a hidden dialog back into view
 --   back = true    omp's own field closed, back to the options
 -- `label` names the option a pick or a note saw; a different label refuses.
+-- A form's question step takes the payloads of plan_form instead.
 function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
@@ -573,6 +851,9 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 			return nil, "omp's own field is not open"
 		end
 		return { back }, nil
+	end
+	if read.form and step == "question" then
+		return plan_form(read, payload)
 	end
 	if type(payload.text) == "string" then
 		if not field_open or read.field == nil then

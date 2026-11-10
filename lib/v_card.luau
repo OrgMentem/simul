@@ -540,6 +540,44 @@ local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live:
 	return live.picked
 end
 
+-- A form's tab (live.fields): each field under its label; a choice's options
+-- (a ring for one answer, a box for checks) and its own answer, a text
+-- field's text. Taps change the form in the pane; Next or Submit moves on.
+local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, answer: C.Answering?): { any }
+	local rows: { any } = {}
+	local fields = live.fields or {}
+	local editing = ctx.ui.editing == agent.pane and Model.answer_field(ctx.ui, agent)
+	local open_key = if editing then Model.answer_input_key(ctx.ui, agent) else nil
+	for fi, field in fields do
+		local group: { any } = {}
+		if field.label ~= "" and (#fields > 1 or not string.find(dialog.question, field.label, 1, true)) then
+			table.insert(group, U.text("ar-ask-of", field.label, "label"))
+		end
+		local one = { multi = field.kind == "many" } :: any
+		for n, label in field.options do
+			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
+			local row = option_row(agent, n, label, one, field.picked[n] == true, answer)
+			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) } else nil
+			row.c[1] = mark(field.picked[n] == true, answer, chosen)
+			-- ⌃n answers a dialog's options, not a form's.
+			table.remove(row.c)
+			table.insert(group, row)
+		end
+		local key = "f" .. fi
+		if field.kind == "text" then
+			table.insert(group, dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "your answer") .. "…", open_key == key, field.value))
+		elseif field.other then
+			table.insert(group, dialog_field(ctx, agent, key, "your own answer…", open_key == key, field.own))
+		end
+		table.insert(rows, U.div(if field.kind == "many" then "ar-ask is-multi" else "ar-ask", group, "g" .. fi))
+	end
+	if live.more ~= nil and live.more > 0 then
+		table.insert(rows, U.text("ar-card-note", string.format("%d more field%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
+	end
+	table.insert(rows, go_button(agent, live.submit or "next", answer))
+	return rows
+end
+
 -- Dialog fields keep their keys through the asynchronous switch to omp's
 -- custom-answer or note step. Other fields disappear, not the tapped editor.
 local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): ({ any }, any)
@@ -571,7 +609,11 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			table.insert(head, U.text("ar-ask-of", place, "of"))
 		end
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
-		if field_step then
+		if live.form and step == "question" then
+			for _, row in form_nodes(ctx, agent, dialog, live, answer) do
+				table.insert(rows, row)
+			end
+		elseif field_step then
 			local note = step == "note"
 			local option = Model.note_for(ctx.ui, agent)
 			local what = if note then "a note on " .. (if option ~= nil and option ~= "" then option else "the answer") else "your own answer"

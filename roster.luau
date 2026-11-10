@@ -1428,7 +1428,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local key = tostring(record.pane)
 			local answer = if answers ~= nil then answers[key] else nil
 			if answers ~= nil and answer ~= nil and answer.id == id then
-				if status == "done" then
+				if status == "done" and not answer.form then
 					answer.done, answer.at = true, os.time()
 				else
 					answers[key] = nil
@@ -2910,9 +2910,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	local dialog, live = Model.live(agent)
-	local answer: { question: string, step: string }? = nil
+	local answer: { question: string, step: string, field: number? }? = nil
 	if prompt == nil and dialog ~= nil and live ~= nil and Model.answer_field(ui, agent) then
-		answer = { question = dialog.question, step = live.step :: string }
+		-- A form's field: the one the card opened (Model.answer_input_key f<n>).
+		local field = if live.form then tonumber(string.match(Model.answer_input_key(ui, agent), "^f(%d+)$")) else nil
+		answer = { question = dialog.question, step = live.step :: string, field = field }
 	elseif not Model.can_send(agent) then
 		notice(roster, "cannot take a reply now")
 		return
@@ -3045,8 +3047,11 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	end
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
-	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, note = note, done = false, at = os.time() }
-	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show then
+	local tap = live.form == true and live.step == "question"
+	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, note = note, done = false, at = os.time(), form = if tap then true else nil }
+	-- A form's tap only changes the form; its Next or Submit answers.
+	local answered = if tap then payload.go == true else payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show
+	if answered then
 		Route.Crew.clear(roster.ui, roster.list, agent.pane)
 	end
 end
@@ -3086,14 +3091,16 @@ local function answer_option(roster: Roster, value: string?, n: number?)
 end
 
 -- The dialog's button (`answer-go=<pane>`, ⌥⏎): a multi-select question's
--- checks with its Next or Submit, the review's Submit, a hidden question's
--- Show.
+-- checks with its Next or Submit, a form's Next or Submit, the review's
+-- Submit, a hidden question's Show.
 local function answer_go(roster: Roster, value: string?)
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil then
 		return
 	end
-	if live.step == "question" and live.multi then
+	if live.step == "question" and live.form then
+		send_answer(roster, agent, dialog, live, { go = true }, nil)
+	elseif live.step == "question" and live.multi then
 		local picked = checks_for(roster, agent, dialog, live)
 		local picks: { number } = {}
 		for n = 1, #dialog.options do
@@ -3117,6 +3124,55 @@ local function open_field(roster: Roster, agent: C.Agent)
 	ui.editing = agent.pane
 	local editor = card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
 	queue_frame(roster, { editor }, editor)
+end
+
+-- A form's option (`answer-field=<pane>:<field>:<n>`): picks it in the pane
+-- (a check toggles); the form stays open until Next or Submit.
+local function answer_form_option(roster: Roster, value: string?)
+	local agent, dialog, live = dialog_target(roster, value)
+	if agent == nil or dialog == nil or live == nil or live.step ~= "question" or not live.form then
+		return
+	end
+	local fi, n = string.match(value or "", "^%d+:(%d+):(%d+)$")
+	local field = if fi ~= nil and live.fields ~= nil then live.fields[tonumber(fi) :: number] else nil
+	local label = if field ~= nil and n ~= nil then field.options[tonumber(n) :: number] else nil
+	if label == nil then
+		return
+	end
+	send_answer(roster, agent, dialog, live, { field = tonumber(fi), pick = tonumber(n), label = label }, "f" .. fi .. ":" .. n)
+end
+
+-- A tap on a form's text field, or its choice's own answer (field key
+-- f<n>): omp puts its live editor there, and the card's field opens with what
+-- the pane's holds; its send replaces that text (Ask.plan).
+local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil or live.step ~= "question" or not live.form then
+		return
+	end
+	local field = if live.fields ~= nil then live.fields[fi] else nil
+	if field == nil or (field.kind ~= "text" and not field.other) then
+		return
+	end
+	if not field.open then
+		local target, d, l = dialog_target(roster, tostring(agent.pane))
+		if target == nil or d == nil or l == nil then
+			return
+		end
+		send_answer(roster, target, d, l, { field = fi, focus = true }, "f" .. fi .. ":focus")
+		if Model.answering(roster.ui, agent) == nil then
+			return
+		end
+	end
+	-- The card's field starts from what this field holds in the pane (also
+	-- when it was on another field).
+	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi }
+	local draft = Reply.draft(roster.ui, agent, os.time())
+	if moved or draft.buf.text == "" then
+		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
+	end
+	open_field(roster, agent)
 end
 
 -- Other… (`answer-other=<pane>`, ⇥): omp opens its own field (a pick of
@@ -3981,6 +4037,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_back(roster, value)
 	elseif act == "answer-note" then
 		answer_note(roster, value)
+	elseif act == "answer-field" then
+		answer_form_option(roster, value)
 	end
 	ensure_full(roster)
 end
@@ -4102,10 +4160,13 @@ local function on_focus(roster: Roster, id: string)
 		return
 	end
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
-	-- `ask`; Model.editor_suffix).
+	-- `ask`, a form's under its field's group; Model.editor_suffix).
 	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(%w+)%.editor$")
 	if dialog_pane == nil then
 		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(note%d+)%.target%.editor$")
+	end
+	if dialog_pane == nil then
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g%d+%.(f%d+)%.editor$")
 	end
 	if dialog_pane ~= nil then
 		local pane = tonumber(dialog_pane) :: number
@@ -4114,10 +4175,19 @@ local function on_focus(roster: Roster, id: string)
 			if crew ~= nil then pane = Route.Crew.picked(ui, crew); dialog_pane = tostring(pane) end
 		end
 		local agent = find_agent(roster.list, pane)
-		if agent == nil or ui.editing == pane then
+		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
+		if agent == nil then
 			return
 		end
-		if Model.answer_field(ui, agent) then
+		if form_field ~= nil then
+			-- A form's field: another one moves omp's editor there.
+			if ui.editing == pane and Model.answer_input_key(ui, agent) == field_key then
+				return
+			end
+			answer_form_field(roster, agent, form_field)
+		elseif ui.editing == pane then
+			return
+		elseif Model.answer_field(ui, agent) then
 			open_field(roster, agent)
 		elseif field_key == "other" then
 			answer_other(roster, dialog_pane)

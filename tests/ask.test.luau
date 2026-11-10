@@ -247,6 +247,83 @@ do
 	check("show on a dialog in view is refused", why == "the question is not hidden", why)
 end
 
+-- omp 18.18's HTML form (tests/samples/forms.luau): the shown tab's fields,
+-- taps that change the form in the pane, and Next or Submit.
+do
+	local forms = require("./samples/forms")
+	local function form(name: string): Ask.Read
+		local found = Ask.read(json.decode((forms :: any)[name]))
+		assert(found ~= nil, "no form in " .. name)
+		return found
+	end
+	local choice = form("choice")
+	local dialog = Ask.dialog(choice)
+	local live = dialog.live :: C.Live
+	local fields = live.fields or {}
+	check("a form's tab is a question step with its fields", choice.form == true and choice.step == "question" and live.form == true and #fields == 1)
+	check("its question is the context, then the tab's name", dialog.question == "Testing the radar card. Store", dialog.question)
+	check("its place and button", live.at == 1 and live.of == 3 and live.tab == "Store" and live.submit == "Next", tostring(live.submit))
+	check("a radio group: its options, the checked one (Redis, picked before the capture), and Other",
+		fields[1].kind == "one" and table.concat(fields[1].options, "|") == "SQLite|Redis" and fields[1].picked[1] == false
+			and fields[1].picked[2] == true and fields[1].other and fields[1].label == "Store")
+	local base = { question = dialog.question, step = "question" }
+	local function with(extra: { [string]: any }): { [string]: any }
+		local out = table.clone(base)
+		for k, v in extra do
+			out[k] = v
+		end
+		return out
+	end
+	local events, why = plan(choice, with({ field = 1, pick = 2, label = "Redis" }))
+	check("a pick selects that option and does not move on", events == "select v.body0/0/s1/0/f0 v.body0/0/s1/0/f0/o1", events)
+	_, why = plan(choice, with({ field = 1, pick = 2, label = "SQLite" }))
+	check("a pick whose label moved is refused", why == "the options changed", why)
+	_, why = plan(choice, with({ field = 2, pick = 1, label = "SQLite" }))
+	check("a field the tab lacks is refused", why == "the form changed", why)
+	events = plan(choice, with({ field = 1, focus = true }))
+	check("your own answer focuses Other's input", events == "select v.body0/0/s1/0/f0 v.body0/0/s1/0/f0/other", events)
+	events = plan(choice, with({ go = true }))
+	check("go is Next", events == "action v.actions/next next", events)
+	_, why = plan(choice, with({ pick = 1, label = "SQLite" }))
+	check("a dialog's payload without a field is refused", why == "the form changed", why)
+
+	local other = form("other")
+	local of = (Ask.dialog(other).live :: C.Live).fields or {}
+	check("a check group with both checked and Other's input open",
+		of[1].kind == "many" and of[1].picked[1] and of[1].picked[2] and of[1].open and of[1].label == "Targets")
+	local q = Ask.dialog(other).question
+	events = plan(other, { question = q, step = "question", field = 1, text = "Docker" })
+	check("text goes into the open input", events == "edit x 0-0/0 6 Docker", events)
+
+	local text = form("text")
+	local td = Ask.dialog(text)
+	local tf = (td.live :: C.Live).fields or {}
+	check("a tab of two text fields: the open textarea and a well with its value",
+		#tf == 2 and tf[1].kind == "text" and tf[1].label == "Notes" and tf[1].open and tf[2].label == "Days" and tf[2].value == "30" and not tf[2].open)
+	events = plan(text, { question = td.question, step = "question", field = 2, focus = true })
+	check("a closed text field opens with its well's click", events == "action v.body2/0/s3/1/1 edit:3", events)
+	_, why = plan(text, { question = td.question, step = "question", field = 2, text = "14" })
+	check("text for a closed field is refused", why == "its field is not open in the pane", why)
+	events = plan(text, { question = td.question, step = "question", field = 1, text = "ship it" })
+	check("text replaces the open textarea", events == "edit w.input 0-0/0 7 ship it", events)
+	local days = form("text_days")
+	local dd = Ask.dialog(days)
+	local df = (dd.live :: C.Live).fields or {}
+	check("the written textarea shows its value; Days is open with 14", df[1].value == "ship it\nfriday" and df[2].open and df[2].value == "14")
+	events = plan(days, { question = dd.question, step = "question", field = 2, text = "7" })
+	check("text replaces the input's whole value", events == "edit y 0-2/2 1 7", events)
+
+	local review = form("review")
+	local rd = Ask.dialog(review)
+	local rl = rd.live :: C.Live
+	check("Review lists every answer and its Submit", review.step == "review" and rl.submit == "Submit"
+		and #(rl.answers or {}) == 4 and (rl.answers :: any)[2].v == "npm, GitHub, Other: Docker")
+	events = plan(review, { question = rd.question, step = "review", submit = true })
+	check("Review's Submit sends", events == "action v.actions/submit submit", events)
+	local hidden = form("hidden")
+	check("a hidden form shows its summary", hidden.step == "hidden" and hidden.question == "Store (+3 more)", hidden.question)
+end
+
 -- No dialog, and where to look.
 do
 	check("an idle omp's dock has no dialog", read("idle") == nil)

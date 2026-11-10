@@ -188,11 +188,12 @@ end
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
 -- advances); nil for an empty text or a draft already sending. `text` sends a
 -- quick reply's prompt instead of the typed text, which stays in the editor.
--- With `answer` (the dialog's question and step as the card shows them), the
--- typed text is an answer of your own to the agent's dialog (act `answer`).
+-- With `answer` (the dialog's question and step as the card shows them, and
+-- on a form the field it is for), the typed text is an answer of your own to
+-- the agent's dialog (act `answer`).
 -- `mode` is how a working agent takes it (C.Mode). A prediction sent from
 -- the field does not fill it again.
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string }?, mode: C.Mode?): C.Action?
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?): C.Action?
 	-- `sent_text` is the field's own text (its image tokens), which `sent`
 	-- clears; the payload names the images as omp's mentions (Images.expand).
 	local sent = text or draft.buf.text
@@ -207,7 +208,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	end
 	local payload: { [string]: any } = { text = wire, draft = id, mode = mode }
 	if answer ~= nil then
-		payload.question, payload.step = answer.question, answer.step
+		payload.question, payload.step, payload.field = answer.question, answer.step, answer.field
 	end
 	return {
 		id = id,

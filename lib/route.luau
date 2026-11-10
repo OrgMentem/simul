@@ -353,8 +353,9 @@ function Route.state(ctx: C.ViewCtx): State
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping,
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
-		dialog = step == "question",
-		dialog_go = (step == "question" and live ~= nil and live.multi) or step == "review",
+		-- ⌃n answers a dialog's options; a form's are taps (lib/v_card.luau).
+		dialog = step == "question" and live ~= nil and not live.form,
+		dialog_go = (step == "question" and live ~= nil and (live.multi or live.form == true)) or step == "review",
 		dialog_hidden = step == "hidden",
 		dialog_other = (step == "question" and live ~= nil and live.other) or step == "custom",
 		dialog_note = step == "note",

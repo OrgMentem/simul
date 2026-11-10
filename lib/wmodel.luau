@@ -578,10 +578,19 @@ function WModel.key(list: C.List): string
 					table.insert(answers, row.k .. "\2" .. row.v)
 				end
 				local note = live.note
+				local fields: { string } = {}
+				for _, f in live.fields or {} do
+					local marks: { string } = {}
+					for i, on in f.picked do
+						marks[i] = if on then "1" else "0"
+					end
+					table.insert(fields, table.concat({ f.label, f.kind, table.concat(f.options, "\4"), table.concat(marks), field(f.other), field(f.own), field(f.value), field(f.open) }, "\2"))
+				end
 				table.insert(parts, table.concat({
 					live.step, field(live.multi), table.concat(picked), field(live.recommended), field(live.other), field(live.own),
 					field(live.at), field(live.of), field(live.tab), field(live.submit), field(live.notice), table.concat(answers, "\3"),
 					field(live.text), field(live.more), if note ~= nil then note.n .. "\2" .. note.text else "", field(live.note_for),
+					field(live.form), table.concat(fields, "\3"),
 				}, "\1"))
 			else
 				table.insert(parts, "")

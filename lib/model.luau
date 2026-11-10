@@ -157,6 +157,36 @@ local function read_live(v: any): C.Live?
 	if held ~= nil and num(held.n) ~= nil and str(held.text) ~= nil then
 		note = { n = num(held.n) :: number, text = str(held.text) :: string }
 	end
+	local fields: { C.FormField }? = nil
+	local raw = tbl(t.fields)
+	if raw ~= nil then
+		local out: { C.FormField } = {}
+		for i = 1, #raw do
+			local f = tbl(raw[i])
+			local kind = if f ~= nil then str(f.kind) else nil
+			if f == nil or str(f.label) == nil or (kind ~= "one" and kind ~= "many" and kind ~= "text") then
+				return nil
+			end
+			local options: { string } = {}
+			local picks: { boolean } = {}
+			local opts, marks = tbl(f.options), tbl(f.picked)
+			for j = 1, if opts ~= nil then #opts else 0 do
+				table.insert(options, str((opts :: any)[j]) or "")
+				table.insert(picks, marks ~= nil and marks[j] == true)
+			end
+			table.insert(out, {
+				label = str(f.label) :: string,
+				kind = kind :: "one" | "many" | "text",
+				options = options,
+				picked = picks,
+				other = f.other == true,
+				own = str(f.own),
+				value = str(f.value),
+				open = f.open == true,
+			})
+		end
+		fields = out
+	end
 	return {
 		step = step :: C.AskStep,
 		multi = t.multi,
@@ -174,6 +204,8 @@ local function read_live(v: any): C.Live?
 		answers = answers,
 		text = str(t.text),
 		more = num(t.more),
+		form = if t.form == true then true else nil,
+		fields = fields,
 	}
 end
 
@@ -1149,11 +1181,17 @@ end
 
 -- Whether the card's field takes an answer of your own or a note for the
 -- agent's dialog: omp's own field is open, or Other… or a note was just chosen
--- and the list has not shown the field open yet.
+-- and the list has not shown the field open yet. On a form, a text field (or
+-- Other's) the card opened (`ui.answer_input` key f<n>).
 function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
-	local _, live = Model.live(agent)
-	if live == nil then
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
 		return false
+	end
+	if live.form then
+		local held = ui.answer_input
+		return live.step == "question" and held ~= nil and held.pane == agent.pane and held.question == dialog.question
+			and string.match(held.key, "^f%d+$") ~= nil
 	end
 	if live.step == "custom" or live.step == "note" then
 		return true
@@ -1173,12 +1211,18 @@ end
 
 -- The path under a card of the wrapper that holds its field's `editor` (and
 -- `send`): the reply's, or a dialog's field in the card's scroller (v_card.luau,
--- `scroll` > `ask` > the field's key, a note's under its `target`).
+-- `scroll` > `ask` > the field's key, a note's under its `target`, a form's
+-- under its field's group).
 function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	if not Model.answer_field(ui, agent) then
 		return ".reply"
 	end
 	local key = Model.answer_input_key(ui, agent)
+	-- A form's field sits in its field's group (v_card.luau `form_nodes`).
+	local group = string.match(key, "^f(%d+)$")
+	if group ~= nil then
+		return ".scroll.inner.ask.g" .. group .. "." .. key
+	end
 	return ".scroll.inner.ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end
 

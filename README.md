@@ -1961,6 +1961,21 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.82.0
+
+- **A card answers omp's form again** (user, 2026-11-10: "i can't answer an
+  ask in a radar card (used to be able to)?"). omp 18.18's `ask` draws an
+  HTML form (tabs per fieldset, fields with labels, text fields, a Review),
+  which `lib/ask.luau` did not read, so a card showed no dialog. The card
+  now shows the shown tab's fields: a radio group's rings and a check
+  group's boxes (a tap picks or toggles it in the pane), `your own answer…`
+  for a choice's Other, a text field per textarea or input (a tap puts
+  omp's editor there, the card's field starts from its text, and its send
+  replaces it), then Next or Submit (⌥⏎); Review lists the answers with
+  its Submit. Nothing is answered before Submit, as in omp. The dialog of
+  an omp before 18.18 still works as before. Checked in a sandbox with a
+  real omp: every answer reached omp's result.
+
 ## Changes in 0.81.2
 
 - **A feed with answers no longer stops the host.** 0.81.0 copied
@@ -4700,6 +4715,17 @@ every card itself, not with Tern's `agent` widget.
   agents, a phone tap on a real dialog, a parked agent's dialog, and a note
   while you type in omp's composer (the card then refuses: `the question
   takes no note now`).
+  omp 18.18 asks with an HTML form instead (0.82.0): the card reads the
+  form's roles (`omp.ask.form`, `omp.ask.field`, `omp.ask.well`, …), shows
+  the shown tab's fields, and each tap changes the form in the pane (a pick,
+  a check, the live editor on a text field or Other) until its Next or
+  Submit. Proven from the roster in a sandbox with a real haiku omp
+  (18.18.6): a radio pick, two checks and Other typed in the card, a
+  textarea and a number field on one tab, Next to Review and its Submit
+  (omp's result held every answer), and a one-question form's Submit. Hide
+  was read only from a probe capture. Not tried: your own agents, a phone
+  tap on a real form, a `<select>` field, and a form with more than 8 fields
+  on one tab (the card says how many it left out).
 - **Reasons are labels, not filters.** A finished turn stays in "needs you"
   whatever its reason; the label changes, and the order changes only where the
   cache does not decide (see **The queue**).

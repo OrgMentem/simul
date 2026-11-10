@@ -370,7 +370,7 @@ local function title_of(list: C.List?, sheet: C.Sheet): string
 	return if agent ~= nil then agent.title else (Route.extra(sheet).title or "this agent")
 end
 
--- Why the agent a card's older omp pill (or its restart, for an agent Tern no
+-- Why the agent a card's menu (or its restart, for an agent Tern no
 -- longer draws) named is not in its restart review (the review keeps the
 -- targets of the moment it opened).
 local function not_now(agent: C.Agent?): string
@@ -406,9 +406,8 @@ local function stops_with(target: Route.Target): string?
 end
 
 -- The restart review: every idle agent on an older omp (`r`, the fleet lane's
--- older omp card), the one agent whose older omp pill was tapped, the one Tern
--- no longer draws (its card's restart), or a project card's agents with a
--- cold cache (its header pill, `extra.project`).
+-- older omp card), the one agent a card's menu named, or the one Tern no
+-- longer draws (its card's restart).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local targets = extra.targets or {}
@@ -424,8 +423,6 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			}, "agent"))
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
-	elseif #targets == 0 and extra.project ~= nil then
-		table.insert(body, U.text("ar-sheet-p", "none of its agents is idle with a cold cache right now", "none"))
 	elseif #targets == 0 then
 		table.insert(body, U.text("ar-sheet-p", "no idle agents run an older omp right now", "none"))
 	end
@@ -443,12 +440,10 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))
 		end
 	end
-	local project = extra.project
-	local where = if project == nil then "" elseif project == "" then " in unknown project" else " in " .. project
 	local title = if one
 		then (if #targets > 0 then "restart this agent?" else "restart this agent")
-		elseif #targets == 0 then (if project ~= nil then "restart agents" .. where else "restart idle agents")
-		else string.format("restart %d idle agent%s%s?", #targets, if #targets == 1 then "" else "s", where)
+		elseif #targets == 0 then "restart idle agents"
+		else string.format("restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
 	local note = if one and undrawn
 		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
 		elseif one then "it resumes its session in its pane, on the newest omp"

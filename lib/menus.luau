@@ -90,8 +90,8 @@ end
 
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
--- is on the project header), the restart review while the card shows no
--- older omp pill (the pill shows only on a cold cache), the restart of an
+-- is on the project header), the restart review of an idle agent on an
+-- older omp (no card shows a pill for it), the restart of an
 -- agent Tern no longer draws once its card has left the queue (a dismissed
 -- one: the queue's card has the button), copy the path, a shell tab in its
 -- folder, copy its last message, and close the agent where the card has no x
@@ -108,10 +108,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
 		table.insert(out, item("sheet-restart=" .. pane, "restart it (Tern stopped drawing it)"))
 	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
-		local _, tone = Model.clock(agent.cache, now)
-		if tone ~= "cold" then
-			table.insert(out, item("sheet-restart=" .. pane, "review the restart"))
-		end
+		table.insert(out, item("sheet-restart=" .. pane, "review the restart"))
 	end
 	if agent.cwd ~= "" then
 		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "copy the path"))

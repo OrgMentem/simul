@@ -374,29 +374,6 @@ do
 	end) ~= nil)
 	local idle = row_at(sample_root, i_of("homebase"), 108)
 	check("row: an idle agent has the plain idle lamp", idle ~= nil and #Fake.by_class(idle, "is-idle") == 1)
-	-- One older omp pill per card, in its header, for the agents whose cache is
-	-- cold (user, 2026-11-01: "I only want version pills on cold cache
-	-- agents", then one pill per card); no line has one.
-	local OLD = { version = "0.69.0", latest = "0.70.0", outdated = true }
-	local OLDER = { version = "0.68.2", latest = "0.70.0", outdated = true }
-	local COLD = { tone = "cold", left_s = 0, deadline = NOW - 600, ttl = 300, seen = true }
-	local WARM = { tone = "warm", left_s = 200, deadline = NOW + 200, ttl = 300, seen = true }
-	local pills = tree(ctx_of(list_of({
-		agent(201, "idle", "homebase", { omp = OLD, cache = COLD }),
-		agent(202, "idle", "homebase", { omp = OLD, cache = WARM }),
-		agent(203, "idle", "homebase", { omp = OLD }),
-	})))
-	local one = Fake.path(pills, box_path(pills, 1) .. ".head.omp")
-	check("header pill: the cold agent's version alone; a tap reviews the project's cold agents", one ~= nil and one.p.text == "0.69.0" and Fake.act(one :: Fake.Node) == "sheet-restart=p:homebase", one and tostring(one.p.text))
-	check("header pill: no line has a pill", Fake.by_key(row_at(pills, 1, 201) :: Fake.Node, "omp") == nil and Fake.by_key(row_at(pills, 1, 202) :: Fake.Node, "omp") == nil)
-	local mixed = tree(ctx_of(list_of({
-		agent(201, "idle", "homebase", { omp = OLD, cache = COLD }),
-		agent(204, "fleet", "homebase", { omp = OLDER, cache = COLD }),
-	})))
-	local two = Fake.path(mixed, box_path(mixed, 1) .. ".head.omp")
-	check("header pill: the oldest version and how many", two ~= nil and two.p.text == "0.68.2 · 2", two and tostring(two.p.text))
-	local warm_only = tree(ctx_of(list_of({ agent(202, "idle", "homebase", { omp = OLD, cache = WARM }), agent(203, "idle", "homebase", { omp = OLD }) })))
-	check("header pill: none while no agent on an older omp has a cold cache", Fake.path(warm_only, box_path(warm_only, 1) .. ".head.omp") == nil)
 
 	-- The mark: the logo's image when the roster made a blob for it, else the
 	-- first letter or digit of the name as written; none for the unknown

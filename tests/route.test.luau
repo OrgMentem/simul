@@ -776,20 +776,7 @@ do
 	check("a target carries the identity the sheet showed", outcome.payload.targets[1].identity.state == "idle" and outcome.payload.targets[1].identity.since ~= nil)
 	check("a target carries nothing but its pane and identity", outcome.payload.targets[1].title == nil)
 	check("the targets are the idle agents on an older omp", #Route.targets(sample.list) == 1 and Route.targets(sample.list)[1].pane == 108)
-	check("a pane (a card's older omp pill) keeps that agent alone, and a pane that cannot restart gives none", #Route.targets(sample.list, 108) == 1 and Route.targets(sample.list, 108)[1].pane == 108 and #Route.targets(sample.list, 105) == 0)
-	check("a project (a project card's pill) keeps its idle agents on an older omp whose cache is cold", (function()
-		local list = table.clone(sample.list)
-		list.agents = {}
-		for _, agent in sample.list.agents do
-			local copy = table.clone(agent)
-			if copy.pane == 108 then
-				copy.cache = { tone = "cold", left_s = 0, deadline = sample.now - 600, ttl = 300, seen = true }
-			end
-			table.insert(list.agents, copy)
-		end
-		local cold = Route.targets(list, nil, "homebase", sample.now)
-		return #cold == 1 and cold[1].pane == 108 and #Route.targets(list, nil, "papyrus", sample.now) == 0 and #Route.targets(sample.list, nil, "homebase", sample.now) == 0
-	end)())
+	check("a pane (a card menu's restart) keeps that agent alone, and a pane that cannot restart gives none", #Route.targets(sample.list, 108) == 1 and Route.targets(sample.list, 108)[1].pane == 108 and #Route.targets(sample.list, 105) == 0)
 	check("an awaiting idle agent counts as idle for a restart", (function()
 		local list = table.clone(sample.list)
 		list.agents = { { pane = 107, lane = "working", state = "idle", since = 1, omp = { outdated = true } } }

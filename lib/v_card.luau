@@ -36,8 +36,6 @@
 --   idle    one line: the project dot, the title, the age. Open: close, where
 --           it runs, its last message, the context line, the reply area.
 --   fleet   parked (the bring back icon) and exited (close).
--- A card whose agent runs an older omp shows that version as a pill after its
--- title; a tap on the pill opens the restart review for that agent.
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
 local C = require("./contracts")
@@ -130,39 +128,14 @@ local function title_node(agent: C.Agent): any
 	return U.text("ar-card-title", agent.title, "title")
 end
 
--- The older omp pill (user, 2026-10-31: no restart button on the card, a pill
--- in its header that shows the version it runs). A tap on it opens the restart
--- review for this agent alone (`sheet-restart=<pane>`); hover names the newest
--- too. The fleet lane's older omp card and `r` review every idle one. It shows
--- only while the agent's prompt cache is cold (user, 2026-11-01: "I only want
--- version pills on cold cache agents, else no pill"): then a restart loses no
--- warm cache. A warm, expiring or unknown cache gives no pill.
-local function omp_pill(agent: C.Agent, now: number): any?
-	local omp = agent.omp
-	if omp == nil or not omp.outdated then
-		return nil
-	end
-	local _, tone = Model.clock(agent.cache, now)
-	if tone ~= "cold" then
-		return nil
-	end
-	local title = if omp.version ~= nil and omp.latest ~= nil
-		then string.format("omp %s, the newest is %s: restart it", omp.version, omp.latest)
-		else "an older omp: restart it"
-	return U.el("button", {
-		class = "ar-chip ar-card-omp",
-		key = "omp",
-		text = omp.version or "older omp",
-		title = title,
-		actions = { click = "sheet-restart=" .. agent.pane },
-	})
-end
+-- No older omp pill on a card (user, 2026-11-10: it took too much of the
+-- header). The fleet lane's older omp card and `r` manage restarts.
 
 -- The header row: an optional lead (lamp or spinner), the agents view's lead
 -- parts (the project's mark), the title, the window tag of another window's
--- agent, the older omp pill (by the cache at `now`), the draft mark, the
--- agents view's trail parts (reason pill, age) and the icons of its top right
--- corner. With parts the row is `ar-hd`: the title takes at most two lines.
+-- agent, the draft mark, the agents view's trail parts (reason pill, age) and
+-- the icons of its top right corner. With parts the row is `ar-hd`: the title
+-- takes at most two lines.
 local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, corner: { any }?, parts: HeadParts?): any
 	local kids: { any } = {}
 	if lead ~= nil then
@@ -175,10 +148,6 @@ local function head_row(now: number, lead: any?, agent: C.Agent, mark: any?, cor
 	local window = U.window_tag(agent.window)
 	if window ~= nil then
 		table.insert(kids, window)
-	end
-	local pill = omp_pill(agent, now)
-	if pill ~= nil then
-		table.insert(kids, pill)
 	end
 	if mark ~= nil then
 		table.insert(kids, mark)
@@ -1538,10 +1507,6 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	if window ~= nil then
 		table.insert(row, window)
 	end
-	local pill = omp_pill(agent, ctx.now)
-	if pill ~= nil then
-		table.insert(row, pill)
-	end
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then
 		table.insert(row, mark)
@@ -1581,10 +1546,6 @@ local function fleet_card(agent: C.Agent, now: number): { any }
 	local window = U.window_tag(agent.window)
 	if window ~= nil then
 		table.insert(row, window)
-	end
-	local pill = omp_pill(agent, now)
-	if pill ~= nil then
-		table.insert(row, pill)
 	end
 	if agent.state == "parked" then
 		local project = project_node(agent)

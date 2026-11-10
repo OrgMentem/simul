@@ -7,8 +7,8 @@
 -- One card per project (0.20.0; the user: "the cards should be projects, with a
 -- line for each agent in that project, and a plus icon on top right of each
 -- project card"). A card is a header (the project's mark, its name, the
--- earliest cache deadline while it is warm, one older omp pill for the card,
--- and the plus, `ar-ibtn is-plus`, which opens the new-agent form in the
+-- earliest cache deadline while it is warm, and the plus, `ar-ibtn is-plus`,
+-- which opens the new-agent form in the
 -- project's directory) over one line per agent: the lamp or spinner, the
 -- title, and the state, progress or why it needs you. No state counts, no care
 -- notes and no `+ new` button: each line says its own state. The unknown
@@ -327,59 +327,6 @@ local function deadline_label(deadline: number, now: number): string?
 	return "cold in " .. Model.age(math.max(left, 60))
 end
 
--- Whether version `a` is older than `b` ("18.13.3" before "18.14.0"):
--- numeric parts compared in turn.
-local function older(a: string, b: string): boolean
-	local pa, pb = string.split(a, "."), string.split(b, ".")
-	for i = 1, math.max(#pa, #pb) do
-		local x, y = tonumber(pa[i]) or 0, tonumber(pb[i]) or 0
-		if x ~= y then
-			return x < y
-		end
-	end
-	return false
-end
-
--- One older omp pill per card, in its header (user, 2026-11-01: the same
--- version stood on 16 of 19 lines): the oldest version among the agents whose
--- cache is cold (the card pill's rule, Card's omp_pill) and, from two on, how
--- many. A tap opens the restart review for those agents alone
--- (`sheet-restart=p:<project>`, Route.targets).
--- How many agents of a card run an older omp with a cold cache, and the
--- oldest version among them (nil when none names one).
-local function outdated_of(box: Box, ctx: C.ViewCtx): (number, string?)
-	local count = 0
-	local oldest: string? = nil
-	for _, agent in box.rows do
-		local omp = agent.omp
-		if omp ~= nil and omp.outdated then
-			local _, tone = Model.clock(agent.cache, ctx.now)
-			if tone == "cold" then
-				count += 1
-				local version = omp.version
-				if version ~= nil and (oldest == nil or older(version, oldest)) then
-					oldest = version
-				end
-			end
-		end
-	end
-	return count, oldest
-end
-
-local function project_pill(box: Box, ctx: C.ViewCtx): any?
-	local count, oldest = outdated_of(box, ctx)
-	if count == 0 then
-		return nil
-	end
-	return U.el("button", {
-		class = "ar-chip ar-card-omp",
-		key = "omp",
-		text = (oldest or "older omp") .. (if count > 1 then " · " .. tostring(count) else ""),
-		title = string.format("%d agent%s on an older omp with a cold cache: review the restart", count, if count == 1 then "" else "s"),
-		actions = { click = "sheet-restart=p:" .. box.project.name },
-	})
-end
-
 -- What the project's right-click menus (menus.luau) offer.
 local function facts_of(box: Box): Menus.ProjectFacts
 	local needs = 0
@@ -415,7 +362,7 @@ function Projects.summary(agents: { C.Agent }): any?
 end
 
 -- The header folds the card to itself and unfolds it again: a tap anywhere
--- on it but its buttons (the pill and the plus keep their own acts). It
+-- on it but its buttons (the plus keeps its own act). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
 -- never meets the fold alone.
 local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
@@ -450,10 +397,6 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 	local left = if project.deadline ~= nil then deadline_label(project.deadline, ctx.now) else nil
 	if left ~= nil then
 		table.insert(children, U.text("ar-pdl", left, "deadline"))
-	end
-	local pill = project_pill(box, ctx)
-	if pill ~= nil then
-		table.insert(children, pill)
 	end
 	-- The page's icon (user, 2026-11-09: "you haven't put the settings icon
 	-- on the project UI"), then the plus, which opens the form in the primary

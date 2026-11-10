@@ -2573,15 +2573,11 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		end
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
-		-- list changes while the sheet is open. A card's older omp pill names
-		-- its pane: the review is then for that agent alone. A project card's
-		-- pill names its project (`p:<name>`): its agents with a cold cache.
-		local project = if value ~= nil and string.sub(value, 1, 2) == "p:" then string.sub(value, 3) else nil
-		local pane = if project == nil then tonumber(value) else nil
+		-- list changes while the sheet is open. A pane (a card menu's restart)
+		-- makes the review for that agent alone.
+		local pane = tonumber(value)
 		local sheet = Route.sheet("restart", pane)
-		local extra = Route.extra(sheet)
-		extra.project = project
-		extra.targets = Route.targets(roster.list, pane, project, os.time())
+		Route.extra(sheet).targets = Route.targets(roster.list, pane)
 		ui.sheet = sheet
 	else
 		ui.sheet = Route.sheet(kind)

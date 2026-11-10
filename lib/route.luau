@@ -77,7 +77,6 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
-	project: string?, -- the restart review of one project card's pill
 	pending: string?,
 	error: string?,
 	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
@@ -250,13 +249,11 @@ local function target_of(agent: C.Agent): Target
 end
 
 -- The restart review's targets, frozen when the sheet opens: the sheet shows
--- exactly these and a confirm sends exactly these. A pane (a card's older omp
--- pill, or the restart of a card Tern no longer draws) keeps that agent alone.
--- A project (a project card's pill) keeps its agents whose cache is cold at
--- `now`, the ones its pill counts: a restart then loses no warm cache.
-function Route.targets(list: C.List?, pane: number?, project: string?, now: number?): { Target }
+-- exactly these and a confirm sends exactly these. A pane (a card menu's
+-- restart, or the restart of a card Tern no longer draws) keeps that agent alone.
+function Route.targets(list: C.List?, pane: number?): { Target }
 	local out: { Target } = {}
-	if pane ~= nil and project == nil and list ~= nil then
+	if pane ~= nil and list ~= nil then
 		for _, agent in list.agents do
 			if agent.pane == pane and undrawn_restart(agent) then
 				table.insert(out, target_of(agent))
@@ -265,10 +262,7 @@ function Route.targets(list: C.List?, pane: number?, project: string?, now: numb
 		end
 	end
 	for _, agent in Route.restartable(list) do
-		local keep = if project ~= nil
-			then agent.project == project and select(2, Model.clock(agent.cache, now or os.time())) == "cold"
-			else pane == nil or agent.pane == pane
-		if keep then
+		if pane == nil or agent.pane == pane then
 			table.insert(out, target_of(agent))
 		end
 	end

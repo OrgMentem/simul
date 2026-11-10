@@ -118,8 +118,8 @@
 .ar-ord-39 { order: 39; }
 .ar-ord-40 { order: 40; }
 
-/* Header: the project's mark, its name, the deadline while warm, the card's
-   older omp pill, and the plus at the top right, on the plain band. A tap on
+/* Header: the project's mark, its name, the deadline while warm, and the
+   plus at the top right, on the plain band. A tap on
    it (not on its buttons) folds the card to it and unfolds it again (user,
    2026-11-02), so it takes a pointer's hover as a card's header does. */
 /* The header sticks to the top of the view while its card scrolls under it,
@@ -208,9 +208,6 @@
 	height: 20px;
 	border-radius: 6px;
 	box-shadow: none;
-}
-.ar-phead .ar-card-omp {
-	flex: none;
 }
 .ar-pname {
 	flex: 1 1 0;

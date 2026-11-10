@@ -150,7 +150,7 @@ local function cache(tone: C.Tone): C.Cache
 end
 check("an idle agent on an older omp with a warm cache: the restart review (no pill shows)", has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("warm") }), "agents"), "sheet-restart=10"))
 check("an unknown cache: the restart review too", has(agent_menu(agent(10, "idle", "idle", { omp = omp }), "agents"), "sheet-restart=10"))
-check("a cold cache: no restart review entry (the card's pill does it)", not has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("cold") }), "agents"), "sheet-restart=10"))
+check("a cold cache: the restart review too (no card has a pill)", has(agent_menu(agent(10, "idle", "idle", { omp = omp, cache = cache("cold") }), "agents"), "sheet-restart=10"))
 check("a working agent on an older omp has no restart review (the review lists idle ones)", not has(agent_menu(agent(11, "working", "working", { omp = omp }), "agents"), "sheet-restart=11"))
 -- An agent Tern no longer draws: its queue card has the restart button, so the
 -- menu offers it only once the card left the queue (dismissed).

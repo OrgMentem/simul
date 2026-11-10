@@ -1148,8 +1148,8 @@ do
 	check("an idle row is one line of mark, title and age", #Fake.by_class(row, "ar-card-text") == 0)
 
 	local open = ctx_of({ open = 108, cursor = { idle = 108 }, detail = { pane = 108, text = "Backups verified on both servers.", cut = false, unavailable = false, pending = false } })
-	-- The older omp pill shows only on a cold cache (user, 2026-11-01: "I only
-	-- want version pills on cold cache agents, else no pill").
+	-- A cold cache on an older omp: the card still has no omp pill (user,
+	-- 2026-11-10: the fleet card manages it).
 	by_pane(open.list, 108).cache = { tone = "cold", left_s = 0, deadline = NOW - 600, ttl = 300, seen = true }
 	local open_card = card_of(app_of(open), by_pane(open.list, 108))
 	local open_body = Fake.by_key(open_card, "body")
@@ -1172,21 +1172,10 @@ do
 	local open_main = Fake.by_key(open_card, "main")
 	check("an open idle card closes from the × at the end of its row", Fake.act(open_main.c[#open_main.c]) == "sheet-close=108" and not has_act(open_card, "jump=108"))
 	check("a closed idle row has no close", Fake.by_key(row, "close") == nil)
-	local pill = Fake.by_key(open_main, "omp")
-	check("a card on an older omp shows its omp version as a pill in its header, the newest on hover", pill ~= nil and pill.p.text == "0.69.0" and string.find(pill.p.title or "", "0.70.0", 1, true) ~= nil)
-	check("a tap on the older omp pill opens the restart review for that agent", Fake.act(pill) == "sheet-restart=108")
-	local fine = ctx_of({ open = 109 })
-	check("a card on the newest omp shows no pill", Fake.by_key(card_of(app_of(fine), by_pane(fine.list, 109)), "omp") == nil)
-	local warm = ctx_of({ open = 108 })
-	by_pane(warm.list, 108).cache = { tone = "warm", left_s = 200, deadline = NOW + 200, ttl = 300, seen = true }
-	local unknown = ctx_of({ open = 108 })
-	check("an older omp on a warm or unknown cache shows no pill", Fake.by_key(card_of(app_of(warm), by_pane(warm.list, 108)), "omp") == nil and Fake.by_key(card_of(app_of(unknown), by_pane(unknown.list, 108)), "omp") == nil)
+	check("an open card on an older omp with a cold cache shows no omp pill", Fake.by_key(open_card, "omp") == nil)
 	local heads = ctx_of()
-	local old = { version = "0.69.0", latest = "0.70.0", outdated = true }
-	by_pane(heads.list, 103).omp = old -- cold cache
-	by_pane(heads.list, 101).omp = old -- warm cache
-	local heads_root = app_of(heads)
-	check("a needs-you card's header shows the pill on a cold cache and none on a warm one", Fake.by_key(card_of(heads_root, by_pane(heads.list, 103)), "omp") ~= nil and Fake.by_key(card_of(heads_root, by_pane(heads.list, 101)), "omp") == nil)
+	by_pane(heads.list, 103).omp = { version = "0.69.0", latest = "0.70.0", outdated = true } -- cold cache
+	check("a needs-you card on an older omp with a cold cache shows no omp pill", Fake.by_key(card_of(app_of(heads), by_pane(heads.list, 103)), "omp") == nil)
 
 	local parked = card_of(root, by_pane(ctx.list, 110))
 	local parked_row = Fake.by_key(parked, "main")
@@ -1743,7 +1732,7 @@ do
 		elseif PANE[name] and not (name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil) then
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
 		elseif name == "sheet-restart" then
-			-- The fleet's review has no value; a card's older omp pill names its pane.
+			-- The fleet's review has no value; a card's menu names its pane.
 			ok = value == nil or string.match(value, "^%d+$") ~= nil
 		elseif name == "lane" then
 			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"

@@ -91,18 +91,6 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-close:hover {
 	color: var(--ar-bad-t);
 }
-/* The older omp pill is a button (a tap opens the restart review for that
-   agent): the region's button reset would strip its chip look. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp {
-	padding: 0 7px;
-	border: 1px solid var(--ar-line2);
-	font-size: 11.5px;
-	color: var(--ar-fg2);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp:hover {
-	background: var(--ar-card2);
-	color: var(--ar-fg);
-}
 /* The window tag of an agent in another Tern window (`all_windows`): a quiet
    chip after the title, never in the way of the corner icons. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-win {
@@ -1932,10 +1920,6 @@
 		height: 34px;
 		margin: -9px -9px -9px 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp {
-		height: 30px;
-		padding: 0 10px;
-	}
 	.ar-card .kbds,
 	.ar-care .kbds,
 	.ar-quick .kbds {
@@ -2064,10 +2048,6 @@
 		width: 36px;
 		height: 34px;
 		margin: -9px -9px -9px 0;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-omp {
-		height: 30px;
-		padding: 0 10px;
 	}
 	.ar-card .kbds,
 	.ar-care .kbds,

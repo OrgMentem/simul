@@ -389,11 +389,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   with agent status"): a dot on the roster is always an agent's lamp. The
   header sits on the plain band of a card header and shows the name, the
   earliest cache deadline while it is warm (`cold in 4m`; once it has passed,
-  nothing, since cold is the normal state), one older omp pill for the card
-  and, at the top right, the **sliders** icon (the project's page, below) and
-  an icon-only **plus**. The pill names the oldest omp
-  among the card's agents whose cache is cold, and how many (`18.13.3 · 4`); a
-  tap opens the restart review for those agents alone. Under the header comes
+  nothing, since cold is the normal state) and, at the top right, the
+  **sliders** icon (the project's page, below) and an icon-only **plus**. It
+  shows no older omp pill (user, 2026-11-10: the fleet card manages
+  restarts). Under the header comes
   one line per agent: the lamp or spinner, the title, and what the agent says
   about itself (why it needs you, with the reason glyph; its progress; how long
   it has been idle, parked or exited). The cards have no count chips and no
@@ -1151,7 +1150,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
-  - *restart* (`r`, the older omp care card, or a card's `older omp` pill): see
+  - *restart* (`r`, the older omp care card, or a card's menu): see
     **omp versions and restart**. The confirm button starts selected.
   - *close* (`X`, or the × of an open card): ends the agent's program (`cx.agents:stop`, with no question
     from Tern; a parked agent through `tern close`, see **Closing a parked
@@ -1369,15 +1368,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   so a long session falls behind each update. While any agent runs an older
   omp than the newest installed, the fleet lane shows an older omp card with
   the number of agents and the **review restart** button (`r`), which review
-  every idle one. A card has no restart button: a card whose agent runs an
-  older omp shows its omp version as a pill after its title (`0.69.0`), but
-  only while its prompt cache is cold (0.20.1; the user: "I only want version pills
-  on cold cache agents, else no pill"), because a restart then loses no warm
-  cache; a warm, expiring or unknown cache shows no pill. Hover names the
-  newest, and a tap on the pill opens the review for that agent alone (one that
-  is not idle shows why it cannot restart yet). In the projects view the pill
-  is the card's, in its header (0.21.0), and its review holds that project's
-  idle agents with a cold cache. The review
+  every idle one. No agent card and no project card shows an omp version
+  pill or a restart button (user, 2026-11-10: the pill took too much of the
+  header; the fleet card manages restarts). A card's right-click menu reviews
+  the restart of that idle agent alone. The review
   sheet lists the idle agents and their current and target omp versions. Cancel
   starts selected. Escape or a click outside closes the sheet; Enter activates
   the chosen button. Tab or the arrow keys select a button. The confirmation
@@ -1632,7 +1626,7 @@ replies opened the agent's menu.
 
 | Where | Entries |
 | --- | --- |
-| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp whose cache is not cold: a cold one has the pill on its card), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
+| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
 | A project card (its header and the space between its lines) | copy the path, open a terminal here, open in the git block, dismiss all that need you (two or more agents in its needs-you lane) |
 | A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
 
@@ -1953,6 +1947,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.78.0
+
+- **No omp version pills on cards** (user, 2026-11-10: "the pill on an agent
+  header for outdated omp version takes too much space. remove it for now",
+  then "remove the project card pill"). Agent cards and project cards no
+  longer show an older omp's version. The fleet lane's older omp card and `r`
+  review restarts; a card's right-click menu reviews that idle agent's restart
+  alone, whatever its cache. The restart review for one project's agents went
+  with the project card's pill. An info panel on agent cards may come later.
 
 ## Changes in 0.77.0
 

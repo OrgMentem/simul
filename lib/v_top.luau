@@ -20,14 +20,16 @@ Top.LANES = { "needs", "working", "idle", "fleet" } :: { C.Lane }
 Top.LABEL = { needs = "needs you", working = "working", idle = "idle", fleet = "fleet" } :: { [string]: string }
 
 -- Agents per lane, from the agents themselves (the lane counts of the facts add
--- up to the same numbers); the fleet lane counts its background rows too.
+-- up to the same numbers). The idle lane counts the fleet too, and its
+-- background rows (0.79.0: there is no fleet lane).
 function Top.counts(list: C.List?): { [string]: number }
 	local out: { [string]: number } = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	if list ~= nil then
 		for _, agent in list.agents do
-			out[agent.own_lane or agent.lane] += 1
+			local lane = agent.own_lane or agent.lane
+			out[if lane == "fleet" then "idle" else lane] += 1
 		end
-		out.fleet += #(list.background or {})
+		out.idle += #(list.background or {})
 	end
 	return out
 end
@@ -162,8 +164,11 @@ function Top.tabs(ctx: C.ViewCtx): any
 		}, "search"),
 	}
 	for _, lane in Top.LANES do
+		if lane == "fleet" then
+			continue -- 0.79.0: the fleet is in the idle lane
+		end
 		local n = counts[lane]
-		local class = "ar-tab is-" .. lane
+		local class = "ar-tab is-" .. lane .. require("./snooze").lane_class(ctx, lane)
 		if ctx.ui.view == "agents" and ctx.ui.lane == lane then
 			class ..= " is-on"
 		end

@@ -1,9 +1,10 @@
 --!strict
--- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): four
--- exclusive lanes in two stacks, `a` (needs you above working) and `b` (idle
--- above fleet). CSS decides the layout: four columns above 1100 px (three
--- with the `stack` setting: idle above fleet in one), two stacks to 641 px,
--- one lane at a time at 640 px or less (root class is-lane-<lane>).
+-- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): three
+-- lanes in two stacks, `a` (needs you above working) and `b` (idle). Since
+-- 0.79.0 the fleet lane is always gone: its agents, care cards and
+-- background rows are the idle lane's last tiers (lib/snooze.luau). CSS
+-- decides the layout: columns above 1100 px, two stacks to 641 px, one lane
+-- at a time at 640 px or less (root class is-lane-<lane>).
 --
 -- Node keys: `lanes` > `a` | `b` > `<lane>` > `head` | `body` > `a<pane>`
 -- (Contracts.path_card). Each lane body scrolls on its own. Agents come in
@@ -23,6 +24,7 @@ local Card = require("./v_card")
 local Top = require("./v_top")
 local Crew = require("./v_crew")
 local Rail = require("./rail")
+local Snooze = require("./snooze")
 
 local Lanes = {}
 
@@ -44,6 +46,7 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	if fact ~= nil then
 		class ..= " has-fact"
 	end
+	class ..= Snooze.lane_class(ctx, lane)
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
@@ -199,13 +202,14 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		table.insert(kids, node)
 	end
 	for _, node in pointers do table.insert(kids, node) end
-	if lane == "fleet" then
-		for _, node in background_nodes(ctx, list) do
-			table.insert(kids, node)
-		end
-	end
 	if held and ghost ~= nil then
 		table.insert(kids, math.clamp(lead + ghost.index, 1, #kids + 1), ghost.node)
+	end
+	-- The idle lane in tiers, with the fleet's care cards and background rows
+	-- at its foot (0.79.0, lib/snooze.luau).
+	if lane == "idle" then
+		local filtered = ctx.matched_projects ~= nil
+		kids = Snooze.idle_lane(ctx, list, kids, if filtered then {} else care_nodes(list), background_nodes(ctx, list))
 	end
 	return U.keep_scroll("ar-lane-body", kids, "body", ctx.ui.search_open == true or ctx.ui.editing ~= nil)
 end
@@ -215,11 +219,18 @@ end
 -- has no card. Needs you never goes: with no card it holds the all-clear panel.
 local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, boolean, boolean)
 	local agents = Model.lane(list, lane)
-	local care = if lane == "fleet" and ctx.matched_projects == nil then care_nodes(list) else {}
-	-- The fleet lane counts its background rows as Top.counts does.
+	local care: { any } = {}
+	-- The idle lane counts the fleet and its background rows (Top.counts).
 	local count = Top.counts(list)[lane]
 	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
+	-- 0.79.0: no fleet lane; its agents, care cards and background rows are in
+	-- the idle lane.
+	if lane == "fleet" then
+		gone = true
+	elseif lane == "idle" and gone and #care_nodes(list) > 0 then
+		gone = false
+	end
 	local class = "ar-lane is-" .. lane
 	if count == 0 and lane ~= "fleet" and not held then
 		class ..= " is-empty"
@@ -228,8 +239,9 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 		class ..= " is-gone"
 	end
 	local kids = { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }
-	-- The rail of the lane that holds the open card (lib/rail.luau).
-	local rail = Rail.node(ctx, list, lane)
+	-- The rail of the lane that holds the open card (lib/rail.luau); the idle
+	-- lane's is always shown (lib/snooze.luau).
+	local rail = (if lane == "idle" then Snooze.idle_rail(ctx, list) else nil) or Rail.node(ctx, list, lane)
 	if rail ~= nil then
 		table.insert(kids, rail)
 		class ..= " has-rail"

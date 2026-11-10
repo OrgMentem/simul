@@ -113,6 +113,12 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	if agent.cwd ~= "" then
 		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "copy the path"))
 		table.insert(out, item("terminal=" .. agent.cwd, "open a terminal here"))
+		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
+		-- to lighten the header; `g` stays). Outside a repository the window
+		-- refuses before the view moves and the roster says so.
+		if string.sub(agent.cwd, 1, 1) == "/" then
+			table.insert(out, item("git-agent=" .. pane, "open its folder in the git block", "git-agent"))
+		end
 	end
 	if agent.text ~= nil and agent.text ~= "" then
 		table.insert(out, item("copy-text=" .. pane, "copy the last message"))
@@ -122,7 +128,13 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	-- header - it will kill the session. if the user wants to mark as done
 	-- (move to idle) they could long press and select from menu").
 	if agent.lane == "needs" then
+		-- Snooze (0.79.0): on a phone the header has no room for its icon.
+		if agent.crew == nil then
+			table.insert(out, item("snooze=" .. pane, "snooze (blocked on it)", "snooze"))
+		end
 		table.insert(out, item("dismiss=" .. pane, "mark as done", "dismiss"))
+	elseif agent.snoozed then
+		table.insert(out, item("wake=" .. pane, "wake: back to needs you", "wake"))
 	end
 	-- The x is on a working card, an open idle card, a needs-you card and an
 	-- exited row.

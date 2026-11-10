@@ -185,24 +185,6 @@ local function unpark_icon(agent: C.Agent): any
 	return U.ibutton("unpark", "log-in", "bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
 end
 
--- An open card's branch icon (as `g` does): the agent's folder in Tern's git
--- block, beside its pane, to review what it changed.
-local function git_icon(agent: C.Agent): any?
-	if string.sub(agent.cwd, 1, 1) ~= "/" then
-		return nil
-	end
-	return U.ibutton("git", "branch", "its folder in the git block (g)", "git-agent=" .. agent.pane, "ar-card-x is-git")
-end
-
--- The corner of an open card starts with its branch icon.
-local function with_git(corner: { any }, agent: C.Agent, open: boolean): { any }
-	local icon = if open then git_icon(agent) else nil
-	if icon ~= nil then
-		table.insert(corner, 1, icon)
-	end
-	return corner
-end
-
 -- The muted check at the end of a dismissed agent's idle row, before its age:
 -- the agent the check took out of the queue, until its state changes. An
 -- automatic dismissal (the experimental `auto_dismiss` setting) reads `auto`
@@ -333,14 +315,16 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 		}, { tile }))
 	end
 	local age = Model.age(math.max(0, ctx.now - agent.since))
-	local said = if agent.lane == "needs" then age else in_state(ctx, agent)
-	local pill = if agent.lane == "needs" then reason_pill(ctx, agent, said) else nil
+	-- A snoozed card keeps its needs-you header (0.79.0).
+	local needs = agent.lane == "needs" or agent.snoozed == true
+	local said = if needs then age else in_state(ctx, agent)
+	local pill = if needs then reason_pill(ctx, agent, said) else nil
 	if pill ~= nil then
 		table.insert(trail, pill)
 	end
 	-- A needs-you card's header has no wait time: its cache bar says how long
 	-- (user, 2026-11-06: "remove the wait time from the header").
-	if agent.lane == "needs" then
+	if needs then
 		return { lead = lead, trail = trail }
 	end
 	local sender = sender_mark(ctx, agent)
@@ -1235,7 +1219,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- In the agents view the header row says what the meta line said (Card.head_parts).
 	local parts = Card.head_parts(ctx, agent)
 	local main_kids: { any } = {
-		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), with_git({ close_icon(agent) }, agent, open), parts),
+		-- A needs-you card's corner: snooze, then ×; a snoozed card's: wake,
+		-- then × (lib/snooze.luau). The git block moved to the card's menu
+		-- (0.79.0), to lighten the header.
+		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), require("./snooze").corner(agent, { close_icon(agent) }), parts),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined(
@@ -1345,9 +1332,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	local out: { any } = {}
 	-- The cache line sits directly under the title row, above the need line
 	-- (user, 2026-11-06: "move it directly under the title row, above the
-	-- need line").
+	-- need line"); the `cache_line` setting at `top` makes it the card's top
+	-- edge, with no time (0.79.0, cards.css).
 	local cache = U.cache_line(agent.cache, ctx.now, "head=" .. agent.pane)
-	if cache ~= nil then
+	if cache ~= nil and ctx.settings.cache_line == "top" then
+		table.insert(out, cache)
+	elseif cache ~= nil then
 		table.insert(main_kids, 2, cache)
 	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
@@ -1439,7 +1429,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	table.insert(corner, close_icon(agent))
 	local parts = Card.head_parts(ctx, agent)
 	local main_kids: { any } = {
-		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), with_git(corner, agent, open), parts),
+		head_row(ctx.now, lamp, agent, draft_mark(ctx, agent), corner, parts),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
@@ -1515,12 +1505,14 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	if dismissed ~= nil then
 		table.insert(row, dismissed)
 	end
-	table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+	-- In the agents view an idle-lane row carries no time (0.79.0; user,
+	-- 2026-11-10: "The idle time in the header I am thinking is too much"):
+	-- the tiers, the order and the cache line say enough, and an open card
+	-- dates its prompt. The projects view, which mixes states, keeps it.
+	if parts == nil then
+		table.insert(row, U.text("ar-card-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+	end
 	if open then
-		local icon = git_icon(agent)
-		if icon ~= nil then
-			table.insert(row, icon)
-		end
 		table.insert(row, close_icon(agent))
 	end
 	local out: { any } = { main_area(agent, "is-row", row) }
@@ -1591,12 +1583,15 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if ctx.ui.view == "projects" then
 		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
 	else
-		remembered = ctx.ui.cursor[agent.lane] == agent.pane
-		cursor = remembered and ctx.ui.lane == agent.lane
+		-- The fleet's rows sit in the idle lane (0.79.0).
+		local in_lane = if agent.lane == "fleet" then "idle" else agent.lane
+		remembered = ctx.ui.cursor[in_lane] == agent.pane
+		cursor = remembered and ctx.ui.lane == in_lane
 	end
 	local kids: { any }
 	local cached = false
-	if agent.lane == "needs" then
+	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
+	if agent.lane == "needs" or agent.snoozed then
 		kids, cached = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
 		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
@@ -1640,7 +1635,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			table.insert(kids, if cached then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
-	local class = "ar-card is-" .. agent.lane
+	local class = "ar-card is-" .. (if agent.snoozed then "needs is-snoozed" else agent.lane)
 	if agent.lane == "fleet" then
 		class ..= " is-" .. agent.state
 	end
@@ -1685,7 +1680,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 		class ..= " is-dialog"
 	end
 	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, quiet)
-	if agent.lane == "idle" and (agent.dismissed or agent.seen) then
+	if agent.lane == "idle" and not agent.snoozed and (agent.dismissed or agent.seen) then
 		class ..= " is-faded"
 	end
 	-- A right-click (or a touch and hold) on the card (menus.luau) opens its

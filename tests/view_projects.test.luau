@@ -705,7 +705,7 @@ do
 	local radar = Fake.path(root, box_path(root, i_radar)) :: Fake.Node
 	check("place: the card has the line's key and its place; the other line stays a line", Fake.has_class(row_at(root, i_radar, 104) :: Fake.Node, "ar-prow") and #Fake.by_class(radar, "ar-prow") == 1)
 	check("place: only that card is open, the view is the projects view", #Fake.by_class(root, "is-open") == 1 and root.p.key == "main")
-	check("place: the open working card has its git and close icons, its stop in the reply field", #Fake.by_class(card, "ar-card-x") == 2 and #Fake.by_class(Fake.by_key(card, "reply") :: Fake.Node, "ar-reply-stop") == 1)
+	check("place: the open working card has its close icon (the git block is in its menu, 0.79.0), its stop in the reply field", #Fake.by_class(card, "ar-card-x") == 1 and #Fake.by_class(Fake.by_key(card, "reply") :: Fake.Node, "ar-reply-stop") == 1)
 	check("place: its header closes it back to its line (Route.tap)", Fake.act(Fake.by_key(card, "main") :: Fake.Node) == "head=105" and Route.tap(open_ctx(105, true).ui, 105, nil, true) == "close")
 
 	-- A needs-you agent: cache line, header, text box, context line, quick replies, reply field.

@@ -1847,6 +1847,7 @@ local function poll(cx: WindowCx)
 		end
 		agent.dismissed = entry.dismissed
 		agent.auto_dismissed = entry.auto
+		agent.snoozed = entry.snoozed
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -1900,6 +1901,7 @@ local function poll(cx: WindowCx)
 			if entry ~= nil then
 				agent.dismissed = entry.dismissed
 				agent.auto_dismissed = entry.auto
+				agent.snoozed = entry.snoozed
 				agent.result = entry.result
 			end
 		end
@@ -2523,15 +2525,27 @@ end
 -- Takes an agent out of the queue until its state changes: the shared times
 -- keep the mark, and the agent leaves the queue and the bar's markers at once,
 -- and Tern's inbox (`Alert.clear`).
-local function dismiss_pane(cx: WindowCx, agent: Agent)
-	if fixture.enabled then
-		fixture.dismiss(agent.pane)
-		fixture.verbs.seen(agent.pane)
+-- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
+-- or a snooze back, so the agent is in the queue again (radar.wake).
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?)
+	if mode == "wake" then
+		if fixture.enabled then
+			fixture.wake(agent.pane)
+		else
+			require("./lib/kv").shared(tern, SINCE_KEY, radar.wake(load_since(), agent.pane))
+		end
+		agent.dismissed, agent.auto_dismissed, agent.snoozed = nil, nil, nil
 	else
-		require("./lib/kv").shared(tern, SINCE_KEY, radar.dismiss(load_since(), agent.pane))
-		Alert.clear(cx, agent.pane)
+		if fixture.enabled then
+			fixture.dismiss(agent.pane, nil, mode == "snooze")
+			fixture.verbs.seen(agent.pane)
+		else
+			require("./lib/kv").shared(tern, SINCE_KEY, radar.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze"))
+			Alert.clear(cx, agent.pane)
+		end
+		agent.dismissed = true
+		agent.snoozed = if mode == "snooze" then true else nil
 	end
-	agent.dismissed = true
 	radar.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(os.time(), cx.session:focused())
 end
@@ -3450,11 +3464,26 @@ local real_verbs = {
 	-- in the current tab); else the agent's pane `beside`, when given, comes
 	-- forward and the block opens beside it, or the block opens as a new tab.
 	git = function(cx: any, cwd: string, beside: number?): (boolean, string?)
+		-- The repository that holds `cwd`, found before the view moves: Tern's
+		-- git block refuses a folder outside one ("is not inside a git
+		-- repository"), which used to arrive as a late toast after the view had
+		-- jumped to the agent (user, 2026-11-10: "it didn't work"; most plugin
+		-- agents run in ~/@dev/tern-plugins, which is no repository).
+		local repo: string? = cwd
+		while repo ~= nil and not has_git(repo) do
+			local up = string.match(repo, "^(.*)/[^/]+$")
+			repo = if up ~= nil and up ~= "" then up else nil
+		end
+		if repo == nil then
+			return false, "no git repository in " .. cwd
+		end
 		local infos = pane_infos(cx)
 		local ok, err = pcall(function()
 			for id, info in infos do
 				local root = info.path
-				if info.kind == "git" and type(root) == "string" and root ~= "" and (cwd == root or string.sub(cwd, 1, #root + 1) == root .. "/") then
+				-- Tern may record /tmp as /private/tmp.
+				local plain = if type(root) == "string" then (string.gsub(root, "^/private/", "/")) else nil
+				if info.kind == "git" and plain ~= nil and plain ~= "" and (repo == plain or string.sub(cwd, 1, #plain + 1) == plain .. "/") then
 					Jump.switch_to(cx, id, nil)
 					cx.layout:focus(id)
 					return
@@ -3759,12 +3788,18 @@ tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
 
-local function dismiss_agent(cx: WindowCx, pane: number)
+-- `mode`: nil (dismiss), "snooze", or "wake" (an agent that is dismissed or
+-- snoozed goes back into the queue).
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?)
 	local agent = find(pane)
-	if agent == nil or not radar.needs_you(agent) then
+	if mode == "wake" then
+		if agent == nil or agent.dismissed ~= true then
+			error("this agent is not snoozed", 0)
+		end
+	elseif agent == nil or not radar.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent)
+	dismiss_pane(cx, agent, mode)
 	dirty = true
 end
 
@@ -3928,6 +3963,9 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		return_key = settings.return_key,
 		classify_model = settings.classify_model,
 		palette = settings.palette,
+		cache_line = settings.cache_line,
+		snooze_alert = settings.snooze_alert,
+		snooze_return = settings.snooze_return,
 		quick = quick,
 		steers = steers,
 		logos = logos,

@@ -170,6 +170,8 @@ type Mut = {
 	dismissed: { [string]: boolean },
 	-- Of those, the ones the experimental `auto_dismiss` setting dismissed.
 	auto: { [string]: boolean },
+	-- Of those, the ones snoozed (0.79.0).
+	snoozed: { [string]: boolean },
 	-- Agents whose alert the roster cleared (`verbs.seen`), until their state changes.
 	seen: { [string]: boolean },
 	sessions: { [string]: number },
@@ -181,7 +183,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, seen = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, seen = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -190,7 +192,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "seen", "sessions", "started", "asks", "gone" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "seen", "sessions", "started", "asks", "gone" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -1425,6 +1427,7 @@ type View = {
 	version: string?,
 	dismissed: boolean,
 	auto_dismissed: boolean,
+	snoozed: boolean,
 	seen: boolean,
 	session: number?,
 	started: boolean,
@@ -1451,6 +1454,7 @@ local function views(now: number): { View }
 			version = spec.version,
 			dismissed = spec.dismissed == true or m.dismissed[key] == true,
 			auto_dismissed = spec.dismissed ~= true and m.dismissed[key] == true and m.auto[key] == true,
+			snoozed = spec.dismissed ~= true and m.dismissed[key] == true and m.snoozed[key] == true,
 			seen = m.seen[key] == true,
 			session = m.sessions[key] or spec.session,
 			started = false,
@@ -1568,6 +1572,7 @@ local function agent_of(view: View, t0: number): radar.Agent
 		from_at = if view.from == "working" then view.since - 300 else nil,
 		dismissed = view.dismissed,
 		auto_dismissed = if view.auto_dismissed then true else nil,
+		snoozed = if view.snoozed then true else nil,
 		restarted = if view.restarted then true else nil,
 		turn = if view.restarted then view.turn else nil,
 		last_message = if spec.pane == 9001 and fixture.scenario() == "huge" then string.sub(huge_message(), 1, 4000) else spec.text,
@@ -2100,14 +2105,28 @@ function fixture.delivery_error(pane: number): string?
 end
 
 -- Dismisses an agent for the rest of the scenario, as the window's dismiss does;
--- `auto` when the experimental `auto_dismiss` setting did it.
-function fixture.dismiss(pane: number, auto: boolean?)
+-- `auto` when the experimental `auto_dismiss` setting did it, `snooze` for a
+-- snooze.
+function fixture.dismiss(pane: number, auto: boolean?, snooze: boolean?)
 	if not enabled then
 		return
 	end
 	local m = mutations()
 	m.dismissed[tostring(pane)] = true
 	m.auto[tostring(pane)] = if auto == true then true else nil
+	m.snoozed[tostring(pane)] = if snooze == true then true else nil
+	put(K.mut, m)
+end
+
+-- Takes a dismissal or a snooze back, as the window's wake does.
+function fixture.wake(pane: number)
+	if not enabled then
+		return
+	end
+	local m = mutations()
+	m.dismissed[tostring(pane)] = nil
+	m.auto[tostring(pane)] = nil
+	m.snoozed[tostring(pane)] = nil
 	put(K.mut, m)
 end
 

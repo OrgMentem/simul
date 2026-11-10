@@ -43,6 +43,9 @@ local ACTS: { [string]: boolean } = {
 	terminal = true,
 	git = true,
 	["dismiss-all"] = true,
+	snooze = true,
+	wake = true,
+	["git-agent"] = true,
 }
 
 local function agent(pane: number, lane: C.Lane, state: string, extra: { [string]: any }?): C.Agent
@@ -120,8 +123,8 @@ end
 local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?" })
 local menu = agent_menu(needs, "agents")
 check(
-	"needs-you card: new agent, copy path, terminal, copy message, mark as done (its x closes it; no jump or reply: a click reaches them)",
-	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=a7|/work/ledger terminal=/work/ledger copy-text=7 dismiss=7",
+	"needs-you card: new agent, copy path, terminal, git block, copy message, snooze, mark as done (its x closes it; no jump or reply: a click reaches them)",
+	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=a7|/work/ledger terminal=/work/ledger git-agent=7 copy-text=7 snooze=7 dismiss=7",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))
@@ -159,7 +162,8 @@ check("a dismissed undrawn agent's menu restarts it", has(agent_menu(agent(17, "
 check("an undrawn agent in the queue has no restart entry (its card's button does it)", not has(agent_menu(agent(18, "needs", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=18"))
 check("an undrawn agent whose omp the window has not found has no restart entry", not has(agent_menu(agent(19, "working", "working", { undrawn = true }), "agents"), "sheet-restart=19"))
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
-check("no folder but a needs-you card: only copy message and mark as done", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 dismiss=12")
+check("no folder but a needs-you card: only copy message, snooze and mark as done", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 snooze=12 dismiss=12")
+check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
 local hostile = agent(13, "needs", "idle", { title = "rm -rf ~; open this\nsecond line " .. string.rep("x", 100) })

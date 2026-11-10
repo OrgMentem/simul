@@ -131,7 +131,7 @@ export type Ctx = {
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	dismiss: (cx: any, pane: number) -> (),
+	dismiss: (cx: any, pane: number, mode: string?) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
@@ -1042,8 +1042,10 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	elseif pane == nil then
 		return make_ack(ctx, "failed", "no pane named")
 	elseif kind == "dismiss" then
+		-- payload.mode: nil (dismiss), "snooze" or "wake" (0.79.0).
+		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake") then payload.mode else nil
 		return call(ctx, function()
-			ctx.dismiss(cx, pane :: number)
+			ctx.dismiss(cx, pane :: number, mode)
 		end)
 	elseif kind == "unpark" then
 		return call(ctx, function()

@@ -88,6 +88,8 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "close the agent", act = "sheet-close", when = "needs" },
 	{ scope = "cards", keys = { "d" }, label = "mark as done", act = "dismiss", when = "needs" },
+	{ scope = "cards", keys = { "s" }, label = "snooze (you are blocked on it)", act = "snooze", when = "needs" },
+	{ scope = "cards", keys = { "S" }, label = "wake: back to needs you", act = "wake", when = "snoozed", upper = true },
 	{ scope = "cards", keys = { "b" }, label = "bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "i" }, label = "interrupt", act = "sheet-interrupt", when = "working" },
 	{ scope = "cards", keys = { "X" }, label = "close the agent", act = "sheet-close", when = "card", upper = true },

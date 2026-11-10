@@ -316,6 +316,9 @@ local function read_settings(raw: any): C.Settings
 		return_key = base.return_key,
 		classify_model = base.classify_model,
 		palette = base.palette,
+		cache_line = base.cache_line,
+		snooze_alert = base.snooze_alert,
+		snooze_return = base.snooze_return,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -348,7 +351,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss),
 		tostring(s.return_key),
 		tostring(s.classify_model),
-		tostring(s.palette),
+		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return),
 		quick_sig(s.quick), quick_sig(s.steers), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
 end
@@ -3422,14 +3425,17 @@ end
 -- only once it takes no room, so the cards below do not jump. A card outside
 -- the needs-you lane is dismissed at once.
 local LEAVE_MS = 270
-local function dismiss_soon(roster: Roster, pane: number)
+local function dismiss_soon(roster: Roster, pane: number, mode: string?)
+	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed.
+	local payload = if mode ~= nil then { mode = mode } else nil
 	local agent = find_agent(roster.list, pane)
 	if agent ~= nil and agent.crew ~= nil then
+		if mode ~= nil then return end -- a crew card is not snoozed
 		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then Route.Crew.clear(roster.ui, roster.list, pane) end
 		return
 	end
 	if agent == nil or agent.lane ~= "needs" then
-		make_action(roster, "dismiss", pane, nil, nil)
+		make_action(roster, "dismiss", pane, nil, payload)
 		return
 	end
 	if roster.leaving_at[pane] ~= nil then
@@ -3437,7 +3443,7 @@ local function dismiss_soon(roster: Roster, pane: number)
 	end
 	roster.leaving_at[pane] = tern.now() :: number
 	tern.timer(LEAVE_MS, function()
-		if make_action(roster, "dismiss", pane, nil, nil) == nil then
+		if make_action(roster, "dismiss", pane, nil, payload) == nil then
 			roster.leaving_at[pane] = nil
 		end
 		pcall(function()
@@ -3835,11 +3841,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil then
 			jump_to(roster, pane)
 		end
-	elseif act == "dismiss" or act == "unpark" then
+	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			if act == "dismiss" then
-				dismiss_soon(roster, pane)
+			if act == "dismiss" or act == "snooze" then
+				dismiss_soon(roster, pane, if act == "snooze" then "snooze" else nil)
+			elseif act == "wake" then
+				-- A snoozed card back into the queue, lit as it arrives (0.79.0).
+				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+					roster.arrived_at[pane] = tern.now()
+				end
 			else
 				make_action(roster, act :: C.ActKind, pane, nil, nil)
 			end
@@ -4339,7 +4350,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx)
+	-- 0.79.0: there is no fleet lane (a saved choice of it shows idle), and the
+	-- `cache_line` setting at `top` moves every card's cache line (lanes.css).
+	if ui.lane == "fleet" then ui.lane = "idle" end
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "")
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end
@@ -4392,6 +4406,17 @@ tern.block.define("roster", {
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
 		recent(roster, ctx)
+		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
+		-- whose cache reached the alert time wakes into the queue, once a spell.
+		if roster.started and not roster.excess then
+			local extra = roster :: any
+			extra.woken = extra.woken or {}
+			for _, pane in require("./lib/snooze").to_wake(ctx, extra.woken) do
+				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+					roster.arrived_at[pane] = tern.now()
+				end
+			end
+		end
 		ctx.detail = build_detail(roster)
 		local detail = ctx.detail
 		local agent = if detail ~= nil then find_agent(roster.list, detail.pane) else nil

@@ -119,6 +119,22 @@ do
 	check("a new spell in the same second is still another spell", radar.dismiss(same_second, 1, true, { state = "idle", at = 100, from_at = 40 }) == same_second)
 end
 
+-- Snooze (0.79.0): a dismissal marked snoozed; it holds with the spell, goes
+-- with it when the state changes, and wake takes it back.
+do
+	local since: radar.Since = { ["1"] = { state = "waiting_input", at = 100, seen = 100, from = "working" } }
+	local snoozed = radar.dismiss(since, 1, nil, nil, true)
+	check("a snooze is a dismissal marked snoozed", snoozed["1"].dismissed == true and snoozed["1"].snoozed == true and since["1"].snoozed == nil)
+	local renewed = radar.track(snoozed, { { pane = 1, state = "waiting_input" } }, 100 + 61)
+	check("the snooze holds while the spell does", renewed["1"].snoozed == true and renewed["1"].dismissed == true)
+	check("a new state ends the snooze", radar.track(renewed, { { pane = 1, state = "working" } }, 170)["1"].snoozed == nil)
+	local woken = radar.wake(renewed, 1)
+	check("wake takes the snooze and the dismissal back, the spell stays", woken["1"].dismissed == nil and woken["1"].snoozed == nil and woken["1"].at == 100)
+	check("wake leaves an agent that is not dismissed as it is", radar.wake(since, 1) == since)
+	local read = radar.since({ ["1"] = { state = "idle", at = 1, snoozed = true }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true } })
+	check("a stored snooze counts only with its dismissal", read["1"].snoozed == nil and read["2"].snoozed == true)
+end
+
 -- track records when the state before this one began (`from_at`), keeps it
 -- while the state holds, and reads it back only as a number.
 do

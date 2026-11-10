@@ -344,6 +344,7 @@ local function read_agent(v: any): C.Agent?
 		seen = bool(t.seen) == true,
 		dismissed = bool(t.dismissed) == true,
 		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
+		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,
@@ -648,8 +649,25 @@ local function fleet_rank(agent: C.Agent): number
 	return 2
 end
 
--- Card order: queue order, longest working, newest idle, parked before exited.
+-- The idle lane's tier (0.79.0; lib/snooze.luau): 0 warm cache (and every
+-- snoozed card), 1 idle, 2 parked, 3 exited (the fleet lives in the idle
+-- lane; there is no fleet lane).
+function Model.idle_tier(agent: C.Agent, now: number): number
+	if agent.lane == "fleet" then
+		return if fleet_rank(agent) == 0 then 2 else 3
+	end
+	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
+end
+
+-- Card order: queue order, longest working; the idle lane in tiers: warm
+-- first, the soonest to go cold first (a cold snoozed card last of them),
+-- then idle, newest first, then parked and exited, newest first. The fleet
+-- lane is empty: its agents sort into the idle lane.
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
+	if lane == "fleet" then
+		return {}
+	end
 	local members = in_lane(list, lane)
 	if lane == "needs" then
 		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
@@ -657,13 +675,22 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end)
 	elseif lane == "working" then
 		return sort_stable(members, since_asc)
-	elseif lane == "idle" then
-		return sort_stable(members, since_desc)
+	end
+	for _, agent in in_lane(list, "fleet") do
+		table.insert(members, agent)
+	end
+	local now = os.time()
+	local function left(agent: C.Agent): number
+		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
+		return if deadline ~= nil and deadline > now then deadline - now else math.huge
 	end
 	return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
-		local ra, rb = fleet_rank(a), fleet_rank(b)
-		if ra ~= rb then
-			return ra < rb
+		local ta, tb = Model.idle_tier(a, now), Model.idle_tier(b, now)
+		if ta ~= tb then
+			return ta < tb
+		end
+		if ta == 0 then
+			return left(a) < left(b)
 		end
 		return a.since > b.since
 	end)

@@ -33,6 +33,11 @@ export type Agent = {
 	-- The dismissal was automatic (the experimental `auto_dismiss` setting):
 	-- the classifier read the finished turn as a report.
 	auto_dismissed: boolean?,
+	-- The user snoozed it (0.79.0): out of the queue as a dismissal is, but it
+	-- shows as its needs-you card at the top of the idle lane, and wakes back
+	-- into the queue by hand, when its state changes, or (the `snooze_return`
+	-- setting) when its cache nears cold.
+	snoozed: boolean?,
 	-- This idle spell began when Agent Radar restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
@@ -140,6 +145,7 @@ export type Since = {
 		looked: boolean?,
 		dismissed: boolean?,
 		auto: boolean?,
+		snoozed: boolean?,
 		restarted: boolean?,
 		turn: boolean?,
 		result: string?,
@@ -217,6 +223,7 @@ function radar.since(raw: any): Since
 				looked = if entry.looked == true then true else nil,
 				dismissed = if entry.dismissed == true then true else nil,
 				auto = if entry.dismissed == true and entry.auto == true then true else nil,
+				snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 				restarted = if entry.restarted == true then true else nil,
 				turn = if entry.turn == true then true else nil,
 				result = if type(entry.result) == "string" then entry.result else nil,
@@ -261,6 +268,7 @@ function radar.track(
 					looked = if looked then true else nil,
 					dismissed = entry.dismissed,
 					auto = entry.auto,
+					snoozed = entry.snoozed,
 					restarted = entry.restarted,
 					turn = entry.turn,
 					result = entry.result,
@@ -310,7 +318,7 @@ end
 -- changes. A spell is its state, its start and the start of the state before
 -- it, so two spells that begin in the same second still differ. Unchanged
 -- when the pane has no entry.
-function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?): Since
+function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { state: string, at: number, from_at: number? }?, snooze: boolean?): Since
 	local key = tostring(pane)
 	local entry = since[key]
 	if entry == nil or (spell ~= nil and (entry.state ~= spell.state or entry.at ~= spell.at or entry.from_at ~= spell.from_at)) then
@@ -320,6 +328,22 @@ function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	local marked = table.clone(entry)
 	marked.dismissed = true
 	marked.auto = if auto == true then true else nil
+	marked.snoozed = if snooze == true then true else nil
+	out[key] = marked
+	return out
+end
+
+-- `since` with the pane's dismissal (or snooze) taken back: it is in the
+-- queue again for this spell. Unchanged when the pane has no entry.
+function radar.wake(since: Since, pane: number): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil or entry.dismissed ~= true then
+		return since
+	end
+	local out = table.clone(since)
+	local marked = table.clone(entry)
+	marked.dismissed, marked.auto, marked.snoozed = nil, nil, nil
 	out[key] = marked
 	return out
 end
@@ -985,17 +1009,25 @@ export type Settings = {
 	-- The colour scheme of the rail, the reason pill and the projects glyph
 	-- (0.73.0; Contracts.CHOICES.palette): signal, multicolour or mono.
 	palette: string?,
+	-- 0.79.0 (Contracts.CHOICES): the cache line's place, and snooze's alert
+	-- time and what happens then.
+	cache_line: string?,
+	snooze_alert: string?,
+	snooze_return: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal" }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", cache_line = "header", snooze_alert = "5", snooze_return = "stay" }
 	if type(raw) ~= "table" then
 		return out
 	end
 	out.return_key = require("./lib/return_key").read(raw.return_key)
 	out.palette = Contracts.read_choice("palette", raw.palette)
+	out.cache_line = Contracts.read_choice("cache_line", raw.cache_line)
+	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
+	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	if type(raw.toast_waiting) == "boolean" then
 		out.toast_waiting = raw.toast_waiting
 	end

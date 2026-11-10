@@ -190,8 +190,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and progress. Members of a crew elsewhere have a compact pointer row. | none |
-  | idle | One-line rows: the idle lamp, title, age. A check before the age marks an agent you dismissed. | none |
-  | fleet | Care cards that do not count (older omp, with its restart review; context at 85% or more), then parked and exited agents, then the agents in the background (the sessions of closed windows, see **Agents in the background**). The common field below both views starts an agent (`n`). | `2 parked · 1 exited · 2 in the background`, only with two or more |
+  | idle | Since 0.79.0 the idle lane holds the fleet too, in tiers under small captions: **warm cache** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first; the caption sets the snooze alert), **idle** (one-line rows: mark and title, newest first; a check marks an agent you dismissed), **parked**, **exited**, then the care cards that do not count (older omp, with its restart review; context at 85% or more) and the agents in the background (the sessions of closed windows, see **Agents in the background**). Its rail always shows: a warm card's pip is orange, past the alert time red, and the lane's count turns red. | none |
+
+  There is no fleet lane and no fleet tab (0.79.0; user, 2026-11-10: "fleet doesnt deserve a lane").
 
   With nothing in needs you, the lane shrinks to a small `all clear` panel,
   with `nothing waits on you` below it, and the other lanes take its width. A working, idle or
@@ -647,7 +648,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   it, so the window size is the only sign, and a Mac window that small
   behaves the same. The right-click entry and `g` stay: Tern draws the menu
   itself and a key carries no device, so a touch and hold there still opens
-  the block in the Mac's window. A failure is an error toast. Radar reads its
+  the block in the Mac's window. Outside a git repository (most plugin agents
+  run in `~/@dev/tern-plugins`, which is none) the window refuses before the
+  view moves, and the roster says `no git block: no git repository in …`
+  (0.79.0); another failure is an error toast. Radar reads its
   git facts with `tools/layers.sh`, not the git block: the block's API runs
   only in a desktop window half, one call per repo, and the host half reads
   all the cards in one process.
@@ -1535,6 +1539,8 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
 | open card, both views | `x` | close the agent (a needs-you card) |
 | open card, both views | `d` | mark as done (a needs-you card) |
+| open card, both views | `s` | snooze (a needs-you card) |
+| open card, both views | `S` | wake a snoozed card back into needs you |
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
 | open card, both views | `X` | close the agent |
@@ -1947,6 +1953,36 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.79.0
+
+- **Snooze** (user, 2026-11-10, after the `sideline` prototype: "sideline
+  cards theyre blocked on", then "snooze it is"). The moon icon before a
+  needs-you card's × (`s`; on a phone, where the header has no room, the
+  card's touch-and-hold menu) takes the agent out of the queue, as mark as
+  done does (the bar, the hotkeys and `attention.json` follow), but its full
+  needs-you card stays at the top of the idle lane. A tap opens it like any
+  card; its arrow (`S`, or its menu) wakes it back to its queue place. It
+  wakes by itself when its state changes. Stored with the spell, as a
+  dismissal is (`since` entries carry `snoozed`), so every window agrees.
+- **The idle lane in tiers, and no fleet lane**: warm cache (snoozed and warm
+  cards, the soonest to go cold first), idle, parked, exited, then the care
+  cards and the background rows. Its rail always shows (warm pips orange,
+  past the alert time red, no pulse) and its count turns red past the alert
+  time. The warm caption's chips set the alert (2, 5, 10 or 15 min of cache
+  left; settings `snooze_alert`) and what then happens (stay, or back to
+  needs you: `snooze_return`), for snoozed and done cards.
+- **Cache line setting** (`cache_line`): under the title with its time (as
+  before), or the card's top edge with no time.
+- **Lighter headers**: the branch icon left the card header; "open its folder
+  in the git block" is in the card menu and `g` stays. Idle-lane rows show no
+  time. A snoozed card keeps its needs-you header.
+- **The git block outside a repository** (user, 2026-11-10: "it didn't
+  work"): the window looked for no repository and moved the view to the
+  agent first, then Tern refused (`… is not inside a git repository`) with a
+  late, cut-off toast. Now the window finds the repository first and refuses
+  before the view moves; the roster says why. An open git block for a `/tmp`
+  folder that Tern records as `/private/tmp` is found again.
 
 ## Changes in 0.78.0
 

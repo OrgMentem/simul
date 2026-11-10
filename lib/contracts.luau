@@ -647,6 +647,9 @@ export type Agent = {
 	-- The dismissal was automatic: the experimental `auto_dismiss` setting took
 	-- a finished turn the classifier read as a report out of the queue. Nil otherwise.
 	auto_dismissed: boolean?,
+	-- Snoozed (0.79.0): a dismissal that keeps its needs-you card at the top
+	-- of the idle lane and wakes back into the queue (radar.wake).
+	snoozed: boolean?,
 	alert: boolean,
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.
@@ -1002,6 +1005,15 @@ export type Settings = {
 	-- The colour scheme of the rail's pips, the card's reason pill and the
 	-- projects view's reason glyph (Contracts.CHOICES, lib/palette.luau).
 	palette: string?,
+	-- Where a card's cache line sits (0.79.0): under the title row with its
+	-- time (`header`, default) or as the card's top edge with no time (`top`).
+	cache_line: string?,
+	-- Snooze (0.79.0): the alert time in minutes of cache left ("5" default),
+	-- and what then happens to a snoozed or done card: `stay` (default; the
+	-- idle lane's rail pip and count turn red) or `back` (it wakes into the
+	-- queue).
+	snooze_alert: string?,
+	snooze_return: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -1029,6 +1041,9 @@ Contracts.CHOICES = {
 	-- `@smol` is omp's role of that name; `off` runs the phrase rules only.
 	classify_model = {},
 	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
+	cache_line = { { "header", "Under the title" }, { "top", "Top edge" } },
+	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
+	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
 } :: { [string]: { { string } } }
 -- The classifier's buttons: the default (Contracts.CLASSIFY.model) first, then
 -- the other recommended models, omp's role and `off`; the default is not
@@ -1386,7 +1401,9 @@ export type ViewCtx = {
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
-	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[lane], lane, pane)
+	-- 0.79.0: a fleet agent's card is in the idle lane.
+	local shown: Lane = if lane == "fleet" then "idle" else lane
+	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[shown], shown, pane)
 end
 
 function Contracts.path_editor(lane: Lane, pane: number): string

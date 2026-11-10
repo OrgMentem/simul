@@ -438,7 +438,7 @@ do
 end
 
 do
-	check("lane: idle agents go most recent first", panes(Model.lane(sample.list, "idle")) == "108,109")
+	check("lane: the idle lane holds its idle agents, most recent first, then the fleet's", panes(Model.lane(sample.list, "idle")) == "108,109,110,111", panes(Model.lane(sample.list, "idle")))
 	local list = list_of({
 		agent(1, "idle", "idle", NOW - 500, {}),
 		agent(2, "idle", "idle", NOW - 100, {}),
@@ -449,7 +449,7 @@ do
 end
 
 do
-	check("lane: parked comes before exited", panes(Model.lane(sample.list, "fleet")) == "110,111")
+	check("lane: the fleet lane is empty (its agents are idle's last tiers)", #Model.lane(sample.list, "fleet") == 0)
 	local list = list_of({
 		agent(1, "fleet", "exited", NOW - 10, {}),
 		agent(2, "fleet", "parked", NOW - 900, {}),
@@ -457,7 +457,23 @@ do
 		agent(4, "fleet", "parked", NOW - 100, {}),
 		agent(5, "fleet", "parked", NOW - 100, {}),
 	})
-	check("lane: fleet is parked then exited, each most recent first", panes(Model.lane(list, "fleet")) == "4,5,2,1,3", panes(Model.lane(list, "fleet")))
+	check("lane: in idle, parked then exited, each most recent first", panes(Model.lane(list, "idle")) == "4,5,2,1,3", panes(Model.lane(list, "idle")))
+end
+
+-- The warm tier (0.79.0): warm and snoozed cards first, the soonest to go cold
+-- first, a cold snoozed card last of them; then idle; then the fleet.
+do
+	local now = os.time()
+	local list = list_of({
+		agent(1, "idle", "idle", NOW - 10, {}),
+		agent(2, "idle", "idle", NOW - 900, { cache = { deadline = now + 1800, ttl = 3600 } }),
+		agent(3, "fleet", "parked", NOW - 5, {}),
+		agent(4, "idle", "idle", NOW - 900, { snoozed = true, dismissed = true }),
+		agent(5, "idle", "idle", NOW - 900, { cache = { deadline = now + 120, ttl = 3600 } }),
+		agent(6, "idle", "idle", NOW - 900, { cache = { deadline = now - 60, ttl = 3600 } }),
+	})
+	check("lane: warm first by time left, a cold snoozed card last of them, then idle, then the fleet", panes(Model.lane(list, "idle")) == "5,2,4,1,6,3", panes(Model.lane(list, "idle")))
+	check("idle_tier: warm or snoozed 0, idle 1, parked 2", Model.idle_tier(list.agents[2], now) == 0 and Model.idle_tier(list.agents[4], now) == 0 and Model.idle_tier(list.agents[6], now) == 1 and Model.idle_tier(list.agents[3], now) == 2)
 end
 
 -- dismissed_note: where a dismissed card went.

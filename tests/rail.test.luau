@@ -191,7 +191,7 @@ do
 	end)
 	check("another lane has none", other ~= nil and not Fake.has_class(other, "has-rail") and #Fake.by_class(other, "ar-rail") == 0)
 	local closed = Lanes.render(context(clone(sample.list), nil))
-	check("no open card: no rail anywhere", #Fake.by_class(closed, "ar-rail") == 0)
+	check("no open card: only the idle lane's rail, which always shows (0.79.0)", #Fake.by_class(closed, "ar-rail") == 1 and #Fake.by_class(closed, "is-idle") >= 1)
 end
 
 -- A crew --------------------------------------------------------------------------------------------

@@ -1838,10 +1838,20 @@ local PROTO_PROMPTS: { [number]: string } = {
 	[9006] = "[LEAD session] Check the package and reply with the result.",
 	[9007] = "[LEAD session] Run the release tests and reply with the result.",
 }
--- The user's answer to the agent's `ask` dialog in that turn (the bubble
--- shows it in place of the prompt), and how long ago.
-local PROTO_ANSWERS: { [number]: { text: string, ago: number } } = {
-	[9002] = { text = "yes, but wait for the CI run on main first", ago = 90 },
+-- The user's answers to the agent's newest `ask` form in that turn (the
+-- bubble shows them in place of the prompt), how long ago, and whether
+-- omp's timeout submitted them: a single choice, a multi-select, typed
+-- "Other" text, a notes textarea and a field left empty.
+local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out: boolean? } } = {
+	[9001] = { ago = 300, timed_out = true, answers = {
+		{ question = "Which reader should the exports use?", answer = "Keep both readers for a week" },
+	} },
+	[9002] = { ago = 90, answers = {
+		{ question = "Push tag v2.4.0 to origin?", answer = "Other: yes, but wait for the CI run on main first" },
+		{ question = "Publish to", answer = "npm, GitHub release" },
+		{ question = "Release notes", answer = "Lead with the CSV export fix.\nSkip the internal refactors." },
+		{ question = "Announce in", answer = "" },
+	} },
 }
 
 function fixture.stream(pane: number): C.Stream?
@@ -1849,11 +1859,12 @@ function fixture.stream(pane: number): C.Stream?
 	if view == nil then
 		local spec = spec_of(pane)
 		if not enabled or spec == nil or spec.state == "parked" or spec.state == "exited" then return nil end
-		local answer = PROTO_ANSWERS[pane]
+		local answered = PROTO_ANSWERS[pane]
 		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
 			prompt = PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
-			answer = if answer ~= nil then answer.text else nil,
-			answer_at = if answer ~= nil then epoch(os.time()) - answer.ago else nil }
+			answers = if answered ~= nil then answered.answers else nil,
+			answers_at = if answered ~= nil then epoch(os.time()) - answered.ago else nil,
+			answers_timed_out = if answered ~= nil then answered.timed_out else nil }
 	end
 	local script = if pane == 9003 then RELEASE elseif pane == 9005 then REDESIGN else {
 		stream_say("I will read the project notes and check the current change."),

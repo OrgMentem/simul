@@ -158,8 +158,9 @@ part of the work, not a kind.
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
 | `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points. | `Transcript.stream(pane).prompt` |
-| `turn.answer` | S? | The user's newest answer to an `ask` dialog in this turn: picked options and typed input joined with `, `, one line per question, clipped to 2 000 code points. Absent until one is answered. | `Stream.answer` |
-| `turn.answer_at` | T? | When `turn.answer` arrived. | `Stream.answer_at` |
+| `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). Sent only when this turn showed the `ask` call (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. Absent until one is answered. | `Stream.answers` |
+| `turn.answers_at` | T? | When `turn.answers` arrived. | `Stream.answers_at` |
+| `turn.answers_timed_out` | B? | True when omp's timeout submitted the form's preselected values, not the user. | `Stream.answers_timed_out` |
 | `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
 | `turn.items_omitted` | N? | Nonnegative integer: oldest items removed by the 60-item cap or size guard. Defaults to zero for older writers. | `Stream.omitted` |
 | `turn.items_whole` | B? | True only after the writer sees this turn's prompt. False when replay begins mid-turn; unknown defaults to false. The omitted count separately describes the bounded tail. | `Stream.whole` |

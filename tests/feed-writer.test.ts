@@ -70,7 +70,8 @@ const document = (raw: string) => {
 		work = { kinds, calls: tally.calls as number, failed: tally.failed as number, thoughts: tally.thoughts as number };
 	}
 	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
-		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answer: turn.answer as string | undefined, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
+		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
+			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
 const flush = () => {
@@ -220,10 +221,15 @@ try {
 	assert.deepEqual(value.turn.items.map(item => item.k), ["text", "think", "call", "think", "think"]);
 	assert.equal(value.turn.prompt, "Show the stream");
 	assert.equal(value.turn.whole, true);
-	emit("tool_execution_end", { toolCallId: "q", toolName: "ask", result: { details: { selectedOptions: ["Yes"], customInput: "and hurry" } } });
-	assert.equal(flush().turn.answer, "Yes, and hurry");
+	message("assistant", [{ type: "toolCall", id: "q", name: "ask", arguments: { html: '<form><input type="checkbox" name="to"><input type="password" name="key"></form>' } }], { stopReason: "toolUse" });
+	emit("tool_execution_end", { toolCallId: "q", toolName: "ask", result: { details: { timedOut: true, answers: [
+		{ name: "to", question: "Publish to", answer: "npm, GitHub" }, { name: "key", question: "Key", answer: "secret" }] } } });
+	const asked = flush().turn;
+	assert.deepEqual(asked.answers, [{ question: "Publish to", answer: "npm, GitHub" }, { question: "Key", answer: "••••••" }]);
+	assert.equal(asked.answersTimedOut, true);
 	message("toolResult", [], { toolCallId: "q2", toolName: "ask", isError: true, details: {} });
-	assert.equal(flush().turn.answer, "Yes, and hurry");
+	emit("tool_execution_end", { toolCallId: "unseen", toolName: "ask", result: { details: { answers: [{ name: "to", question: "Q", answer: "A" }] } } });
+	assert.equal(flush().turn.answers?.length, 2);
 	assert.equal(value.turn.items[1].title, "Find the caller");
 	assert.equal(value.turn.items[3].title, "First words without a heading");
 	assert.equal(value.turn.items[4].text, undefined);

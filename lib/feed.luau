@@ -97,6 +97,10 @@ local function bounded(value: any, maximum: number): boolean
 	return length ~= nil and length <= maximum
 end
 
+local function answer(value: any): boolean
+	return type(value) == "table" and bounded(value.question, C.LIMIT.question) and bounded(value.answer, C.LIMIT.answer_text)
+end
+
 local function stream_item(value: any): boolean
 	if type(value) ~= "table" then return false end
 	if value.k ~= "text" and value.k ~= "think" and value.k ~= "call" then return false end
@@ -187,7 +191,8 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
 		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.work, work) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
-		or (turn.answer ~= nil and not bounded(turn.answer, C.LIMIT.prompt)) or not optional(turn.answer_at, number)
+		or (turn.answers ~= nil and not array(turn.answers, C.LIMIT.answered, answer))
+		or not optional(turn.answers_at, number) or not optional(turn.answers_timed_out, boolean)
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end

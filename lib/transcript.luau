@@ -532,30 +532,63 @@ local function dialog_of(args: any): C.Dialog?
 	return { question = Progress.clip(first.question, C.LIMIT.question), options = options }
 end
 
--- The user's answer to an `ask` call, from its result details
--- (`{ selectedOptions, customInput }`, or `results` of those for several
--- questions), one line per question; nil when nothing was answered.
--- tern-radar-feed.ts answerOf is the same.
-local function answer_of(details: any): string?
+-- The names of an `ask` form's password fields (its call's `html`), whose
+-- answers the card masks as omp's own result does. tern-radar-feed.ts
+-- passwordNames is the same.
+local function password_names(args: any): { [string]: boolean }
+	local names: { [string]: boolean } = {}
+	local html = if type(args) == "table" then args.html else nil
+	if type(html) ~= "string" then return names end
+	for tag in string.gmatch(html, "<[Ii][Nn][Pp][Uu][Tt][^>]*>") do
+		local lower = string.lower(tag)
+		if string.find(lower, "type%s*=%s*[\"']?password") then
+			local name = string.match(tag, "[Nn][Aa][Mm][Ee]%s*=%s*\"([^\"]*)\"")
+				or string.match(tag, "[Nn][Aa][Mm][Ee]%s*=%s*'([^']*)'")
+				or string.match(tag, "[Nn][Aa][Mm][Ee]%s*=%s*([^%s\"'>]+)")
+			if name ~= nil then names[name] = true end
+		end
+	end
+	return names
+end
+
+-- The user's answers to an `ask` call, from its result details, as omp shows
+-- them: each named field's question and answer text (omp's HTML forms:
+-- `answers` of `{ name, question, answer }`), or from an omp before HTML
+-- forms (`{ question, selectedOptions, customInput }`, or `results` of
+-- those). Password answers are masked; nil when nothing is shaped like an
+-- answer. tern-radar-feed.ts answersOf is the same.
+local function answers_of(details: any, passwords: { [string]: boolean }): { C.Answer }?
 	if type(details) ~= "table" then
 		return nil
 	end
-	local parts = if type(details.results) == "table" then details.results else { details }
-	local lines: { string } = {}
-	for _, part in parts do
-		if type(part) ~= "table" then continue end
-		local picked: { string } = {}
-		if type(part.selectedOptions) == "table" then
-			for _, option in part.selectedOptions do
-				if type(option) == "string" then table.insert(picked, option) end
-			end
+	local out: { C.Answer } = {}
+	local function add(question: string, answer: string)
+		if #out < C.LIMIT.answered then
+			table.insert(out, { question = Progress.clip(question, C.LIMIT.question), answer = Progress.clip(answer, C.LIMIT.answer_text) })
 		end
-		if type(part.customInput) == "string" and string.find(part.customInput, "%S") then
-			table.insert(picked, part.customInput)
-		end
-		if #picked > 0 then table.insert(lines, table.concat(picked, ", ")) end
 	end
-	return if #lines > 0 then Progress.clip(table.concat(lines, "\n"), C.LIMIT.prompt) else nil
+	if type(details.answers) == "table" then
+		for _, one in details.answers do
+			if type(one) ~= "table" or type(one.question) ~= "string" or type(one.answer) ~= "string" then continue end
+			local masked = type(one.name) == "string" and passwords[one.name] == true
+			add(one.question, if masked then string.rep("•", math.min(utf8.len(one.answer) or #one.answer, 12)) else one.answer)
+		end
+	else
+		for _, one in if type(details.results) == "table" then details.results else { details } do
+			if type(one) ~= "table" or type(one.question) ~= "string" then continue end
+			local picked: { string } = {}
+			if type(one.selectedOptions) == "table" then
+				for _, option in one.selectedOptions do
+					if type(option) == "string" then table.insert(picked, option) end
+				end
+			end
+			if type(one.customInput) == "string" and string.find(one.customInput, "%S") then
+				table.insert(picked, "Other: " .. one.customInput)
+			end
+			add(one.question, table.concat(picked, ", "))
+		end
+	end
+	return if #out > 0 then out else nil
 end
 
 -- State kept in memory per pane for the open card and the judge --------------
@@ -566,6 +599,7 @@ type Memo = {
 	final: string?,
 	stop: string?,
 	ask: string?, -- the id of the open `ask` tool call
+	ask_passwords: { [string]: { [string]: boolean } }?, -- this turn's `ask` calls by id: their password field names
 	working: boolean, -- a prompt or a tool call came after the last finished turn, or none finished yet
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
 	work: C.Work?,
@@ -773,7 +807,8 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.prompt = turn.prompt
 	if turn.items ~= nil then
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at, answer = turn.answer, answer_at = turn.answer_at }
+			prompt = turn.prompt, started = turn.started_at, answers = if turn.answers ~= nil then table.clone(turn.answers) else nil,
+			answers_at = turn.answers_at, answers_timed_out = turn.answers_timed_out }
 		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
 		Transcript.release(pane)
 	elseif detail ~= nil then
@@ -1295,6 +1330,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.turn_started = at
 		facts.dialog = nil
 		memo.ask = nil
+		memo.ask_passwords = nil
 		memo.working = true
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
@@ -1444,6 +1480,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						elseif name == "task" then
 							subagents_of(memo.subs, part.arguments)
 						elseif name == "ask" then
+							if type(part.id) == "string" then
+								memo.ask_passwords = memo.ask_passwords or {}
+								memo.ask_passwords[part.id] = password_names(part.arguments)
+							end
 							local dialog = dialog_of(part.arguments)
 							if dialog ~= nil then
 								facts.dialog = dialog
@@ -1553,12 +1593,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					facts.progress = full
 				end
 			elseif message.toolName == "ask" then
-				if message.isError ~= true then
-					local answer = answer_of(message.details)
-					if answer ~= nil then
-						local stream = stream_of(memo)
-						stream.answer, stream.answer_at = answer, at
-					end
+				-- Only a call this turn showed: its form says which answers to mask.
+				local passwords = if type(message.toolCallId) == "string" and memo.ask_passwords ~= nil
+					then memo.ask_passwords[message.toolCallId] else nil
+				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
+				if answers ~= nil then
+					local stream = stream_of(memo)
+					stream.answers, stream.answers_at = answers, at
+					stream.answers_timed_out = if message.details.timedOut == true then true else nil
 				end
 				if memo.ask == nil then continue end
 				if type(message.toolCallId) ~= "string" or message.toolCallId == memo.ask or memo.ask == "" then

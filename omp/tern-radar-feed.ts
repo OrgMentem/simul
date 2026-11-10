@@ -49,6 +49,8 @@ const LIMIT = {
 	stream_title: 120,
 	call_out: 600,
 	prompt: 2000,
+	answered: 8, // turn.answers: one `ask` call's fields (LIMIT.answered)
+	answer_text: 600, // one field's answer (LIMIT.answer_text); its question takes LIMIT.question
 	jobs: 12,
 	question: 600,
 	options: 8,
@@ -385,22 +387,53 @@ function dialogOf(value: unknown): Dialog | null {
 	return { question: clip(first.question, LIMIT.question), options };
 }
 
-// transcript.luau answer_of: the user's answer to an `ask` call, from its
-// result details (`{ selectedOptions, customInput }`, or `results` of those
-// for several questions), one line per question; null when nothing answered.
-function answerOf(value: unknown): string | null {
+type Answer = { question: string; answer: string };
+
+// transcript.luau password_names: the names of an `ask` form's password
+// fields, whose answers the card masks as omp's own result does.
+function passwordNames(args: Obj | undefined): Set<string> {
+	const names = new Set<string>();
+	const html = args?.html;
+	if (typeof html !== "string") return names;
+	for (const tag of html.match(/<input\b[^>]*>/gi) ?? []) {
+		if (!/\btype\s*=\s*["']?password\b/i.test(tag)) continue;
+		const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+		if (name) names.add(name[1] ?? name[2] ?? name[3] ?? "");
+	}
+	return names;
+}
+
+// transcript.luau answers_of: the user's answers to an `ask` call, from its
+// result details, as omp shows them: each named field's question and answer
+// text (omp's HTML forms: `answers` of `{ name, question, answer }`; a
+// multi-select's labels joined with ", ", free text as `Other: …`, "" when
+// left empty), or from an omp before HTML forms (`{ question,
+// selectedOptions, customInput }`, or `results` of those). Password answers
+// are masked; null when nothing is shaped like an answer.
+function answersOf(value: unknown, passwords: Set<string>): Answer[] | null {
 	const details = obj(value);
 	if (!details) return null;
-	const parts = Array.isArray(details.results) ? details.results : [details];
-	const lines: string[] = [];
-	for (const part of parts) {
-		const one = obj(part);
-		if (!one) continue;
-		const picked = Array.isArray(one.selectedOptions) ? one.selectedOptions.filter((o): o is string => typeof o === "string") : [];
-		if (typeof one.customInput === "string" && one.customInput.trim() !== "") picked.push(one.customInput);
-		if (picked.length > 0) lines.push(picked.join(", "));
+	const out: Answer[] = [];
+	const add = (question: string, answer: string) => {
+		if (out.length < LIMIT.answered) out.push({ question: clip(question, LIMIT.question), answer: clip(answer, LIMIT.answer_text) });
+	};
+	if (Array.isArray(details.answers)) {
+		for (const entry of details.answers) {
+			const one = obj(entry);
+			if (!one || typeof one.question !== "string" || typeof one.answer !== "string") continue;
+			const masked = typeof one.name === "string" && passwords.has(one.name);
+			add(one.question, masked ? "•".repeat(Math.min(one.answer.length, 12)) : one.answer);
+		}
+	} else {
+		for (const part of Array.isArray(details.results) ? details.results : [details]) {
+			const one = obj(part);
+			if (!one || typeof one.question !== "string") continue;
+			const picked = Array.isArray(one.selectedOptions) ? one.selectedOptions.filter((o): o is string => typeof o === "string") : [];
+			if (typeof one.customInput === "string" && one.customInput.trim() !== "") picked.push(`Other: ${one.customInput}`);
+			add(one.question, picked.join(", "));
+		}
 	}
-	return lines.length > 0 ? clip(lines.join("\n"), LIMIT.prompt) : null;
+	return out.length > 0 ? out : null;
 }
 
 // transcript.luau subagents_of: the `task` call's subagent names, each with
@@ -752,9 +785,13 @@ class Feed {
 	// Facts folded from messages (Transcript.parse, cache.observe).
 	turnStarted: number | null = null;
 	prompt: string | undefined;
-	// The user's newest `ask` answer of this turn and when (the card's bubble).
-	answer: string | undefined;
-	answerAt: number | undefined;
+	// The user's newest `ask` answers of this turn, when, and whether omp's
+	// timeout submitted them (the card's bubble); the password field names
+	// of this turn's `ask` calls, by call id.
+	answers: Answer[] | undefined;
+	answersAt: number | undefined;
+	answersTimedOut = false;
+	askPasswords = new Map<string, Set<string>>();
 	items: StreamItem[] = [];
 	itemsOmitted = 0;
 	itemsWhole = false;
@@ -840,8 +877,10 @@ class Feed {
 	#clearFacts(): void {
 		this.turnStarted = null;
 		this.prompt = undefined;
-		this.answer = undefined;
-		this.answerAt = undefined;
+		this.answers = undefined;
+		this.answersAt = undefined;
+		this.answersTimedOut = false;
+		this.askPasswords.clear();
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = false;
@@ -930,8 +969,10 @@ class Feed {
 		this.#newReplies();
 		this.turnStarted = at;
 		this.prompt = clip(textOf(message.content), LIMIT.prompt);
-		this.answer = undefined;
-		this.answerAt = undefined;
+		this.answers = undefined;
+		this.answersAt = undefined;
+		this.answersTimedOut = false;
+		this.askPasswords.clear();
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = true;
@@ -1082,6 +1123,7 @@ class Feed {
 				} else if (part.name === "task") {
 					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
 				} else if (part.name === "ask") {
+					if (typeof part.id === "string") this.askPasswords.set(part.id, passwordNames(args));
 					const dialog = dialogOf(args);
 					if (dialog !== null) {
 						this.dialog = dialog;
@@ -1196,7 +1238,7 @@ class Feed {
 		if (message.toolName === "todo") {
 			this.setTodo(message.details, at);
 		} else if (message.toolName === "ask") {
-			if (message.isError !== true) this.recordAnswer(message.details, at);
+			if (message.isError !== true) this.recordAnswers(message.toolCallId, message.details, at);
 			if (this.askId === null) return;
 			if (typeof message.toolCallId !== "string" || message.toolCallId === this.askId || this.askId === "") {
 				this.dialog = null;
@@ -1205,11 +1247,15 @@ class Feed {
 		}
 	}
 
-	recordAnswer(details: unknown, at: number): void {
-		const answer = answerOf(details);
-		if (answer === null) return;
-		this.answer = answer;
-		this.answerAt = at;
+	// Only a call this turn showed: its form says which answers to mask.
+	recordAnswers(callId: unknown, details: unknown, at: number): void {
+		const passwords = typeof callId === "string" ? this.askPasswords.get(callId) : undefined;
+		if (passwords === undefined) return;
+		const answers = answersOf(details, passwords);
+		if (answers === null) return;
+		this.answers = answers;
+		this.answersAt = at;
+		this.answersTimedOut = obj(details)?.timedOut === true;
 	}
 
 	recordHand(value: unknown, at: number): void {
@@ -1603,8 +1649,9 @@ class Feed {
 				prompt_from: this.promptFrom,
 				prompt_env: this.promptEnv,
 				prompt: this.prompt,
-				answer: this.answer,
-				answer_at: this.answerAt !== undefined ? round3(this.answerAt) : undefined,
+				answers: this.answers,
+				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
+				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
 				items: this.items,
 				items_omitted: this.itemsOmitted,
 				items_whole: this.itemsWhole,
@@ -2122,7 +2169,7 @@ export default function ternRadarFeed(pi: FeedApi) {
 			// covers an omp that emits no `message_end` for tool results.
 			f.setTodo(obj(event.result)?.details, at);
 		} else if (event.toolName === "ask") {
-			if (event.isError !== true) f.recordAnswer(obj(event.result)?.details, at);
+			if (event.isError !== true) f.recordAnswers(event.toolCallId, obj(event.result)?.details, at);
 			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
 			f.dialog = null;
 			f.askId = null;

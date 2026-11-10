@@ -285,9 +285,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
     item); the time line and the bubble's foot peek in at the top edge, and
     a scroll up shows the whole prompt. Text that fits shows the prompt at
     once. No prompt known, no bubble. Once you answered one of the agent's
-    `ask` dialogs in the turn, the bubble shows your newest answer instead
-    (picked options and typed text, one line per question) with
-    `you answered · 1m ago` (0.80.0).
+    `ask` forms in the turn, the bubble shows your newest answers instead,
+    laid out as omp's own result: each question over its answer with a
+    check (a multi-select's picks joined with `, `, typed text as
+    `Other: …`, a notes field's lines as written, a password masked),
+    `(no answer)` for a field left empty, and `you answered · 1m ago`
+    under it; when omp's timeout submitted the form, its note and
+    `timed out · 1m ago` (0.81.0).
 
     A pill at the bottom right opens a hovercard above it:
     - **plan N/M** appears only while a to-do remains open. Counts come from
@@ -1956,6 +1960,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.81.0
+
+- **Your ask answers look like omp's** (user, 2026-11-10: "that doesnt
+  look like the ask tool. how does it display multiselect and notes
+  etc?"). 0.80.0 read only the result shape of an omp before HTML forms
+  (`selectedOptions`, `customInput`), so a current omp's answers never
+  reached the bubble, and it flattened every answer into one line. The
+  bubble now takes omp's `details.answers` (`{ name, question, answer }`
+  per form field) and lays them out as omp's own result does: the
+  question, then the answer after a check; a multi-select's picks joined
+  with `, `; typed text as `Other: …`; a notes field's lines kept;
+  `(no answer)` for a field left empty; omp's "auto-selected after
+  timeout — not a user choice" note when its timeout submitted the form.
+  A password field's answer is masked, so only a result whose `ask` call
+  was read this turn shows (the call's form names its password fields).
+  The feed sends `turn.answers`, `turn.answers_at` and
+  `turn.answers_timed_out` in place of `turn.answer` and
+  `turn.answer_at`. Checked in a sandbox on the fixture (SHIP: four
+  fields; LEDGER: timed out), wide dark and phone light.
 
 ## Changes in 0.80.0
 

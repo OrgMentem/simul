@@ -11,8 +11,9 @@
 -- (cards.css `.ar-has-prompt` scroll-padding-top). The working stream is
 -- the exception: Tern's scroller holds it at its newest item (lib/v_card.luau),
 -- so it draws the bubble and anchor but asks for no reveal. Once the user
--- answered an omp `ask` dialog in the turn, the bubble shows their newest
--- answer instead: that is the last thing they said.
+-- answered an omp `ask` form in the turn, the bubble shows their newest
+-- answers instead, laid out as omp's own result: that is the last thing
+-- they said.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -31,6 +32,36 @@ function Prompt.begin()
 	where = {}
 end
 
+local function ago(ctx: C.ViewCtx, at: number?): string
+	local when = if at ~= nil then Model.age(math.max(0, ctx.now - at)) else nil
+	return if when == nil then "" elseif when == "now" then " · just now" else " · " .. when .. " ago"
+end
+
+-- The answers to the turn's newest `ask`, laid out as omp's own result
+-- shows them: each question over its answer with a check (a multi-select's
+-- labels joined with ", ", typed text as `Other: …`, a textarea's lines as
+-- written), `(no answer)` for a field left empty, and omp's note when its
+-- timeout submitted the form's preselected values instead of the user.
+local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?, timed_out: boolean): any
+	local rows: { any } = {}
+	for i, one in answers do
+		local given = string.find(one.answer, "%S") ~= nil
+		table.insert(rows, U.div("ar-ans", {
+			U.text("ar-ans-q", string.gsub(one.question, "%s+", " "), "q"),
+			if given
+				then U.div("ar-ans-a", { U.icon("check"), U.text("ar-ans-t", one.answer, "t") }, "a")
+				else U.text("ar-ans-a is-none", "(no answer)", "a"),
+		}, "a" .. i))
+	end
+	if timed_out then
+		table.insert(rows, U.text("ar-ans-note", "auto-selected after timeout — not a user choice", "note"))
+	end
+	return U.div("ar-prompt is-answers" .. (if timed_out then " is-timed-out" else ""), {
+		U.div("ar-prompt-b", rows, "b"),
+		U.text("ar-prompt-meta", (if timed_out then "timed out" else "you answered") .. ago(ctx, at), "meta"),
+	}, "p-prompt")
+end
+
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
 function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local detail = ctx.detail
@@ -38,33 +69,33 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		return
 	end
 	local stream = detail.stream
-	local answered = stream.answer ~= nil and string.find(stream.answer, "%S") ~= nil
-	local said = if answered then stream.answer else stream.prompt
-	if said == nil or string.find(said, "%S") == nil then
-		return
-	end
-	local prompt: string = said
-	local at = if answered then stream.answer_at else stream.started
-	local when = if at ~= nil then Model.age(math.max(0, ctx.now - at)) else nil
-	local ago = if when == nil then "" elseif when == "now" then " · just now" else " · " .. when .. " ago"
-	-- Agent prompts name their sender and omit the transport metadata.
-	local envelope = if answered then nil else Transcript.envelope(prompt)
-	local from = if answered then nil else Transcript.prefix(prompt)
-	if envelope ~= nil then
-		from = if string.find(envelope.from_title, "%S") then envelope.from_title else "pane " .. envelope.from_pane
-		prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
-		local first = string.match(prompt, "^([^\n]*)") or ""
-		if string.match(first, "^Answer with handoff%([^\r\n]*%)%.\r?$") then
-			prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
-		end
-	elseif from ~= nil then
-		prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
-	end
+	local answers = stream.answers
 	local kids = child.c or {}
-	table.insert(kids, 1, U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
-		U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
-		U.text("ar-prompt-meta", (from or (if answered then "you answered" else "you")) .. ago, "meta"),
-	}, "p-prompt"))
+	if answers ~= nil and #answers > 0 then
+		table.insert(kids, 1, answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true))
+	else
+		local prompt = stream.prompt
+		if prompt == nil or string.find(prompt, "%S") == nil then
+			return
+		end
+		-- Agent prompts name their sender and omit the transport metadata.
+		local envelope = Transcript.envelope(prompt)
+		local from = Transcript.prefix(prompt)
+		if envelope ~= nil then
+			from = if string.find(envelope.from_title, "%S") then envelope.from_title else "pane " .. envelope.from_pane
+			prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
+			local first = string.match(prompt, "^([^\n]*)") or ""
+			if string.match(first, "^Answer with handoff%([^\r\n]*%)%.\r?$") then
+				prompt = string.match(prompt, "^[^\n]*\n(.*)$") or ""
+			end
+		elseif from ~= nil then
+			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
+		end
+		table.insert(kids, 1, U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
+			U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
+			U.text("ar-prompt-meta", (from or "you") .. ago(ctx, stream.started), "meta"),
+		}, "p-prompt"))
+	end
 	table.insert(kids, 2, U.el("span", { key = "p-after", class = "ar-prompt-after" }))
 	child.c = kids
 	child.p.class = (child.p.class or "") .. " ar-has-prompt"
@@ -86,7 +117,7 @@ function Prompt.reveal(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of:
 	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
 		return nil, nil
 	end
-	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answer_at or 0), ctx.ui.view }, ":")
+	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answers_at or 0), ctx.ui.view }, ":")
 	if key == shown then
 		return nil, shown
 	end

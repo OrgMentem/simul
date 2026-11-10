@@ -200,6 +200,8 @@ Contracts.LIMIT = {
 	stream_title = 120,
 	call_out = 600,
 	prompt = 2000,
+	answered = 8, -- the fields of the user's newest `ask` answer (the prompt bubble; Stream.answers)
+	answer_text = 600, -- one such field's answer; its question takes LIMIT.question
 	jobs = 12,
 	question = 600, -- a dialog's question; also an answer of your own (the card's field, omp's field)
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
@@ -589,9 +591,16 @@ export type StreamItem = {
 -- The current turn as a stream: its last LIMIT.stream_items items, oldest
 -- first; `omitted` items before them were left out (or not read: `whole`
 -- false); the prompt that began it (LIMIT.prompt; nil when not read) and
--- when (epoch s); the user's newest `ask` answer of the turn and when (the
--- open card's bubble shows it in place of the prompt).
-export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?, answer: string?, answer_at: number? }
+-- when (epoch s); the user's newest `ask` answers of the turn, when, and
+-- whether omp's timeout submitted them (the open card's bubble shows them
+-- in place of the prompt).
+export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?,
+	answers: { Answer }?, answers_at: number?, answers_timed_out: boolean? }
+
+-- One field of an omp `ask` form as omp's result shows it: the question and
+-- the answer text (a multi-select's labels joined with ", ", free text as
+-- `Other: …`, "" when left empty, a password masked).
+export type Answer = { question: string, answer: string }
 
 -- One of omp's background jobs (its async job manager, through the feed):
 -- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,

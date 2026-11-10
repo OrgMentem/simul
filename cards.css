@@ -2419,6 +2419,17 @@
 	padding: 3px 0 0 4px;
 }
 
+/* Ask answers as omp lays them out. */
+.ar-prompt.is-answers .ar-prompt-b { display: block; width: 86%; box-sizing: border-box; }
+.ar-ans, .ar-ans-q, .ar-ans-note { display: block; }
+.ar-ans + .ar-ans, .ar-ans-note { margin-top: 8px; }
+.ar-ans-q { margin-bottom: 2px; font-size: 11.5px; line-height: 1.35; color: var(--t2); }
+.ar-ans-a { display: flex; align-items: flex-start; gap: 6px; }
+.ar-ans-a > .sf-icon { flex: none; width: 12px; height: 12px; margin-top: 3px; color: var(--ar-ok); }
+.ar-ans-t { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ar-ans-a.is-none { color: var(--t3); }
+.ar-ans-note { font-size: 11px; color: var(--ar-warn-t); }
+
 /* A4: one crew card, native member tabs, one member's normal body. */
 .ar-crew-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ar-crew-heading .ar-card-title { flex: 1; min-width: 0; }

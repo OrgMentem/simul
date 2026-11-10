@@ -1249,14 +1249,30 @@ do
 	facts = Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
 	stream = Transcript.stream(pane) :: C.Stream
 	check("stream: prompt resets items and omitted count", #stream.items == 0 and stream.omitted == 0 and stream.prompt == "Next prompt" and stream.whole)
-	Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "q1", toolName = "ask",
-		details = { results = { { selectedOptions = { "A", "B" } }, { selectedOptions = {}, customInput = "my words" } } } }) }, facts, 102)
+	local form = '<form><select name="push"></select><input type="checkbox" name="to"><textarea name="notes"></textarea><input type=password name=token></form>'
+	local function ask(id: string): any
+		return msg("assistant", { { type = "toolCall", id = id, name = "ask", arguments = { html = form } } }, { stopReason = "toolUse" })
+	end
+	local answers = { { name = "push", question = "Push?", answer = "Other: after CI" }, { name = "to", question = "Publish to", answer = "npm, GitHub" },
+		{ name = "notes", question = "Notes", answer = "line one\nline two" }, { name = "skip", question = "Announce", answer = "" },
+		{ name = "token", question = "Token", answer = "hunter2" } }
+	Transcript.parse(pane, { ask("q1"), msg("toolResult", nil, { toolCallId = "q1", toolName = "ask", details = { answers = answers } }) }, facts, 102)
 	stream = Transcript.stream(pane) :: C.Stream
-	check("stream: an ask answer becomes the turn's answer, one line per question", stream.answer == "A, B\nmy words" and stream.prompt == "Next prompt")
-	Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "q2", toolName = "ask", isError = true, details = {} }) }, facts, 102)
-	check("stream: a cancelled ask keeps the last answer", (Transcript.stream(pane) :: C.Stream).answer == "A, B\nmy words")
+	local got = stream.answers or {}
+	check("stream: an ask's answers keep each question and answer as omp shows them", #got == 5 and got[1].question == "Push?"
+		and got[1].answer == "Other: after CI" and got[2].answer == "npm, GitHub" and got[3].answer == "line one\nline two"
+		and got[4].answer == "" and stream.prompt == "Next prompt")
+	check("stream: a password field's answer is masked", got[5].answer == "•••••••")
+	Transcript.parse(pane, { ask("q2"), msg("toolResult", nil, { toolCallId = "q2", toolName = "ask", isError = true, details = {} }) }, facts, 102)
+	check("stream: a cancelled ask keeps the last answers", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 5)
+	Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "unseen", toolName = "ask", details = { answers = { answers[1] } } }) }, facts, 102)
+	check("stream: a result whose call was not read shows nothing (its passwords are unknown)", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 5)
+	Transcript.parse(pane, { ask("q3"), msg("toolResult", nil, { toolCallId = "q3", toolName = "ask",
+		details = { question = "Old omp?", selectedOptions = { "A" }, customInput = "mine" } }) }, facts, 102)
+	got = (Transcript.stream(pane) :: C.Stream).answers or {}
+	check("stream: an omp before HTML forms gives the same rows", #got == 1 and got[1].question == "Old omp?" and got[1].answer == "A, Other: mine")
 	Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
-	check("stream: a new prompt clears the answer", (Transcript.stream(pane) :: C.Stream).answer == nil)
+	check("stream: a new prompt clears the answers", (Transcript.stream(pane) :: C.Stream).answers == nil)
 	Transcript.parse(pane, { { gap = "line" } }, facts, 103)
 	check("stream: cut line makes whole false", not (Transcript.stream(pane) :: C.Stream).whole)
 	Transcript.parse(pane, { { gap = "read" }, msg("assistant", { { type = "text", text = "Tail" } }) }, nil, 104)

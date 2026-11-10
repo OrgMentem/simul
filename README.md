@@ -250,6 +250,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     agent. An unknown or a cold cache has no line, and the card keeps its top
     border: there is no clock to read, or nothing is left to save. It follows
     the same rule as the bar markers (see [The prompt cache](#the-prompt-cache)).
+    Carousel neighbors keep the bar, but hide the time to keep their centered
+    title rows clear. The open card shows the time.
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
     to-do count (`6/9`) with a bar, and the current step (the in-progress
     task, else the last tool call as a short line). `progress unavailable`

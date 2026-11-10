@@ -703,12 +703,11 @@
 	height: 34px;
 	box-sizing: border-box;
 	margin-top: 0;
-	padding-top: 0;
-	padding-bottom: 12px;
+	padding-top: 6px;
+	padding-bottom: 6px;
 	background: none;
 }
-/* The header's row is 22 px at the top of the 34 (12 px under it), the reason pill 16 (20 on a full card), so the
-   cache time under the row, above the bar, never touches the pill. */
+/* The compact reason pill fits the centered title row. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
@@ -735,6 +734,11 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 	margin-bottom: 0;
+}
+/* The compact row is centered; its cache time remains available on the
+   open card and in the meter tooltip, rather than overlapping the title. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
+	display: none;
 }
 .ar-card.is-needs.cs-above .ar-card-title,
 .ar-card.is-needs.cs-below .ar-card-title,
@@ -851,6 +855,9 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 		margin-bottom: -9px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
+		display: block;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,
@@ -971,12 +978,11 @@
 		height: 34px;
 		box-sizing: border-box;
 		margin-top: 0;
-		padding-top: 0;
-		padding-bottom: 12px;
+		padding-top: 6px;
+		padding-bottom: 6px;
 		background: none;
 	}
-	/* The header's row is 22 px at the top of the 34 (12 px under it), the reason pill 16 (20 on a full card), so the
-	   cache time under the row, above the bar, never touches the pill. */
+	/* The compact reason pill fits the centered title row. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-above .ar-hd-reason,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below .ar-hd-reason,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet .ar-hd-reason {
@@ -1003,6 +1009,11 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-below > .ar-card-main > .ar-card-cache:last-child,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet > .ar-card-main > .ar-card-cache:last-child {
 		margin-bottom: 0;
+	}
+	/* The compact row is centered; its cache time remains available on the
+	   open card and in the meter tooltip, rather than overlapping the title. */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl {
+		display: none;
 	}
 	.ar-card.is-needs.cs-above .ar-card-title,
 	.ar-card.is-needs.cs-below .ar-card-title,

@@ -117,11 +117,10 @@ RULES = [
      "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
      "flex: 0 1 auto;\npadding-top: 9px;\npadding-bottom: 9px;\nbackground: none;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-head"),
-     "flex: none;\nheight: 34px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: 0;\npadding-bottom: 12px;\nbackground: none;",
+     "flex: none;\nheight: 34px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: 6px;\npadding-bottom: 6px;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
-    ("The header's row is 22 px at the top of the 34 (12 px under it), the reason pill 16 (20 on a full card), so the\n"
-     "cache time under the row, above the bar, never touches the pill.",
+    ("The compact reason pill fits the centered title row.",
      sides(R + " .ar-card.{s} .ar-hd-reason"), "height: 16px;", "height: 20px;", None),
     ("A needs-you card's cache bar stays on: its bottom edge, with its time\n"
      "(user, 2026-11-06: \"can you also show the line in the bottom edge of\n"
@@ -132,6 +131,10 @@ RULES = [
      "position: static;\nmargin-left: -10px;\nmargin-right: -10px;\nmargin-top: -4px;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-cache:last-child"),
      "margin-bottom: 0;", "margin-bottom: -9px;", None),
+    ("The compact row is centered; its cache time remains available on the\n"
+     "open card and in the meter tooltip, rather than overlapping the title.",
+     R + " .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl",
+     "display: none;", "display: block;", None),
     (None, heads(".ar-card.{k}.{s} .ar-card-title"),
      "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
      "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),

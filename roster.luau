@@ -4500,12 +4500,14 @@ tern.block.define("roster", {
 		recent(roster, ctx)
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
 		-- whose cache reached the alert time wakes into the queue, once a spell.
-		if roster.started and not roster.excess then
+		if roster.started and not roster.excess and not stale_now(roster) then
 			local extra = roster :: any
 			extra.woken = extra.woken or {}
 			for _, pane in require("./lib/snooze").to_wake(ctx, extra.woken) do
 				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
 					roster.arrived_at[pane] = tern.now()
+					local woke = find_agent(roster.list, pane)
+					extra.woken[pane] = if woke ~= nil then woke.since else nil
 				end
 			end
 		end

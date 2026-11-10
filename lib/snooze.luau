@@ -31,8 +31,10 @@ local U = require("./ui")
 
 local Snooze = {}
 
--- The tiers' tags, lower case as the lane names are.
-Snooze.TAG = { [0] = "warm", [1] = "idle", [2] = "parked", [3] = "exited" }
+-- The tiers' tags, lower case as the lane names are. Tier 1 is "cold" (0.83.3;
+-- user, 2026-11-10: "is it correct to say "cold" rather than idle?"): the
+-- lane already says idle, and what sets it apart from warm is its cache.
+Snooze.TAG = { [0] = "warm", [1] = "cold", [2] = "parked", [3] = "exited" }
 
 -- The wake times on offer, in minutes (the `snooze_alert` choices).
 local ALERTS = { "2", "5", "10", "15" }
@@ -189,11 +191,24 @@ function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean): n
 	return if target ~= nil then target.pane else nil
 end
 
--- The tag before the title of a card's header row (the first `title` node).
+-- The tag at the right of a card's header row (the row with the first `title`
+-- node), before its corner icons and its dismissed check, as a snoozed card's
+-- `warm` tag sits (0.83.3; user, 2026-11-10: "change the "idle" pills to the
+-- right like warm pills").
 local function insert_tag(node: any, n: number): boolean
-	for i, child in node.c or {} do
+	local kids = node.c or {}
+	for i, child in kids do
 		if type(child) == "table" and child.p ~= nil and child.p.key == "title" then
-			table.insert(node.c, i, U.text("ar-tier-tag is-t" .. n, Snooze.TAG[n], "tier"))
+			local at = #kids + 1
+			for j = i + 1, #kids do
+				local after = kids[j]
+				local class = if type(after) == "table" and after.p ~= nil then after.p.class or "" else ""
+				if string.find(class, "ar-card-x", 1, true) ~= nil or (type(after) == "table" and after.p ~= nil and after.p.key == "dismissed") then
+					at = j
+					break
+				end
+			end
+			table.insert(kids, at, U.text("ar-tier-tag is-corner is-t" .. n, Snooze.TAG[n], "tier"))
 			return true
 		end
 	end
@@ -373,7 +388,9 @@ end
 -- roster that was not running at the time: user, 2026-11-10, of a snoozed
 -- card with no cache line and a grey pip, "can we always keep the cache line
 -- with the warm row?"), always; a card marked done, with `snooze_return` at
--- `back` (once per spell: `woken` holds pane -> the spell's `since`).
+-- `back`. Once per spell: `woken` holds pane -> the spell's `since`, which the
+-- caller records once the wake went out (a wake refused while the list is
+-- stale is tried again; 0.83.3).
 function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }): { number }
 	local out: { number } = {}
 	local list = ctx.list
@@ -384,7 +401,6 @@ function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }): { number }
 	for _, agent in list.agents do
 		local due = Snooze.due(ctx, agent) or (agent.snoozed == true and cold(agent, ctx.now))
 		if agent.dismissed and agent.lane == "idle" and (agent.snoozed or back) and woken[agent.pane] ~= agent.since and due then
-			woken[agent.pane] = agent.since
 			table.insert(out, agent.pane)
 		end
 	end

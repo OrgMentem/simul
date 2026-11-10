@@ -1206,7 +1206,21 @@ do
 		local t = if node ~= nil then Fake.by_key(node, "tier") else nil
 		return if t ~= nil then t.p.text else nil
 	end
-	check("each tier's first card leads its header with the tier's tag; the others have none", tag(Fake.by_key(body, "a108")) == "idle" and tag(Fake.by_key(body, "a109")) == nil and tag(Fake.by_key(body, "a110")) == "parked" and tag(Fake.by_key(body, "a111")) == "exited")
+	local function tag_after_title(card: Fake.Node?): boolean
+		local row = if card ~= nil then Fake.find(card, function(n)
+			for _, c in n.c or {} do
+				if c.p ~= nil and c.p.key == "title" then return true end
+			end
+			return false
+		end) else nil
+		local at_title, at_tag = nil, nil
+		for i, c in (if row ~= nil then row.c else {}) do
+			if c.p.key == "title" then at_title = i elseif c.p.key == "tier" then at_tag = i end
+		end
+		return at_title ~= nil and at_tag ~= nil and at_tag > at_title
+	end
+	check("the tier tag sits at the right of the header, after the title", tag_after_title(Fake.by_key(body, "a108")) and tag_after_title(Fake.by_key(body, "a110")))
+	check("each tier's first card carries the tier's tag (warm, cold, parked, exited); the others have none", tag(Fake.by_key(body, "a108")) == "cold" and tag(Fake.by_key(body, "a109")) == nil and tag(Fake.by_key(body, "a110")) == "parked" and tag(Fake.by_key(body, "a111")) == "exited")
 	check("a tier's first card after another starts a tier", Fake.has_class(Fake.by_key(body, "a110") :: Fake.Node, "is-tier-start") and not Fake.has_class(Fake.by_key(body, "a108") :: Fake.Node, "is-tier-start"))
 	check("there is no fleet lane", Fake.path(root, "main.app.body.lanes.b.fleet.body") == nil or Fake.has_class(Fake.path(root, "main.app.body.lanes.b.fleet") :: Fake.Node, "is-gone"))
 	local omp = Fake.by_key(body, "care-omp")

@@ -190,7 +190,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and progress. Members of a crew elsewhere have a compact pointer row. | none |
-  | idle | The idle lane holds the fleet too (0.79.0), in tiers with no caption rows (0.82.0): **warm** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first), **idle** (one-line rows: mark and title, newest first; a check marks an agent you dismissed), **parked**, **exited**, then the care cards that do not count (older omp, with its restart review; context at 85% or more) and the agents in the background (the sessions of closed windows, see **Agents in the background**). The first card of each tier and the open card lead their header with the tier's tag (`warm`, `idle`, `parked`, `exited`), so `j`/`k` and a tap above or below the open card step through every card as in the other lanes; `J`/`K` jump between tiers. A parked or exited agent opens as a card with bring back and close. Its rail always shows, with a gap between tiers: a warm card's pip is orange, past its wake time red, and the lane's count turns red. The Mac header says the open card's tier: `2 of 6 · idle`. | none |
+  | idle | The idle lane holds the fleet too (0.79.0), in tiers with no caption rows (0.82.0): **warm** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first), **idle** (one-line rows: mark and title, newest first; a check marks an agent you dismissed), **parked**, **exited**, then the care cards that do not count (older omp, with its restart review; context at 85% or more) and the agents in the background (the sessions of closed windows, see **Agents in the background**). The first card of each tier and the open card carry the tier's tag at the right of their header (`warm`, `cold`, `parked`, `exited`), so `j`/`k` and a tap above or below the open card step through every card as in the other lanes; `J`/`K` jump between tiers. A parked or exited agent opens as a card with bring back and close. Its rail always shows, with a gap between tiers: a warm card's pip is orange, past its wake time red, and the lane's count turns red. The Mac header says the open card's tier: `2 of 6 · idle`. | none |
 
   There is no fleet lane and no fleet tab (0.79.0; user, 2026-11-10: "fleet doesnt deserve a lane").
 
@@ -1961,6 +1961,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.83.3
+
+- **Tier tags on the right, and "cold" for idle agents** (user, 2026-11-10:
+  "can you change the "idle" pills to the right like warm pills? and is it
+  correct to say "cold" rather than idle?"). Every tier tag sits at the right
+  of the header, before the × or the check, as a snoozed card's `warm` tag
+  does; the tier of idle agents whose cache is not warm is tagged `cold`
+  (the lane already says idle).
+- **A cold snoozed card wakes after a reload too** ("but the cold session
+  still shows as warm?"). The roster marked a card as woken before its wake
+  went out, so a wake that could not go out (a list not yet fresh after a
+  reload) was never tried again. It is marked once the wake is sent, and no
+  wake is tried while the list is stale.
 
 ## Changes in 0.83.2
 

@@ -1961,6 +1961,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.81.1
+
+- **Answers show for an omp that was already running** (user,
+  2026-11-10: "it's not showing?"). omp loads the feed writer when it
+  starts, so an omp started before 0.81.0 sends no `turn.answers`, and its
+  card kept the prompt. The writer now always sends `turn.answers` (`[]`
+  when none); a feed without the field asks for transcript detail, and the
+  card takes the answers the transcript read after the turn began.
+
 ## Changes in 0.81.0
 
 - **Your ask answers look like omp's** (user, 2026-11-10: "that doesnt

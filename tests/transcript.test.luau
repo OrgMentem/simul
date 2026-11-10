@@ -971,7 +971,7 @@ do
 	local value: any = {
 		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
 		turn = {
-			started_at = 90, working = false, hands = {},
+			started_at = 90, working = false, hands = {}, answers = {},
 			last = { id = "feed-end", at = 99, stop = "stop", final_chars = 4, final_tail = "Done" },
 		},
 		todo = {
@@ -996,6 +996,10 @@ do
 	local oldWriter = table.clone(value)
 	oldWriter.turn = oldTurn
 	check("feed: absent hands requests transcript fallback", Transcript.feed_needs_detail(oldWriter))
+	local noAnswers = table.clone(value)
+	noAnswers.turn = table.clone(value.turn)
+	noAnswers.turn.answers = nil
+	check("feed: a writer before answers (no turn.answers) requests transcript fallback", Transcript.feed_needs_detail(noAnswers))
 	check("feed: freshness uses writer time and expires at 90 seconds", Transcript.feed(pane, 189) == value and Transcript.feed(pane, 190) == nil)
 
 	local running = table.clone(value)
@@ -1081,7 +1085,7 @@ do
 	local value: any = {
 		pid = 11, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60,
 		turn = {
-			started_at = 90, working = false, hands = {},
+			started_at = 90, working = false, hands = {}, answers = {},
 			replies = { { tail = reply, chars = utf8.len(reply) } },
 			last = { id = "fix", at = 99, stop = "stop", final_chars = 4, final_tail = "Fine", after = { "ttsr-injection" } },
 		},
@@ -1271,6 +1275,19 @@ do
 		details = { question = "Old omp?", selectedOptions = { "A" }, customInput = "mine" } }) }, facts, 102)
 	got = (Transcript.stream(pane) :: C.Stream).answers or {}
 	check("stream: an omp before HTML forms gives the same rows", #got == 1 and got[1].question == "Old omp?" and got[1].answer == "A, Other: mine")
+	local function old_feed(started: number, answers: any?): any
+		return { pid = 2, bound_at = 2, rev = started, turn = { working = false, started_at = started, prompt = "Next prompt",
+			items = {}, answers = answers }, tools = {}, subagents = {} }
+	end
+	Transcript.adopt_feed(pane, old_feed(100), true)
+	got = (Transcript.stream(pane) :: C.Stream).answers or {}
+	check("stream: a feed from a writer before answers takes the transcript's answers of its turn", #got == 1 and got[1].answer == "A, Other: mine")
+	Transcript.adopt_feed(pane, old_feed(101), false)
+	check("stream: and keeps them over a changed revision", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 1)
+	Transcript.adopt_feed(pane, old_feed(103), false)
+	check("stream: answers from before the feed's turn began are not its own", (Transcript.stream(pane) :: C.Stream).answers == nil)
+	Transcript.adopt_feed(pane, old_feed(100, {}), false)
+	check("stream: a writer that sends answers is trusted when it has none", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 0)
 	Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
 	check("stream: a new prompt clears the answers", (Transcript.stream(pane) :: C.Stream).answers == nil)
 	Transcript.parse(pane, { { gap = "line" } }, facts, 103)

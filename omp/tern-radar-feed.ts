@@ -1649,7 +1649,8 @@ class Feed {
 				prompt_from: this.promptFrom,
 				prompt_env: this.promptEnv,
 				prompt: this.prompt,
-				answers: this.answers,
+				// Always an array: an absent one tells the reader this writer predates answers.
+				answers: this.answers ?? [],
 				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
 				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
 				items: this.items,

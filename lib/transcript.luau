@@ -599,7 +599,6 @@ type Memo = {
 	final: string?,
 	stop: string?,
 	ask: string?, -- the id of the open `ask` tool call
-	ask_passwords: { [string]: { [string]: boolean } }?, -- this turn's `ask` calls by id: their password field names
 	working: boolean, -- a prompt or a tool call came after the last finished turn, or none finished yet
 	tools: { C.Tool }, -- the last LIMIT.tools tool calls of the current turn
 	work: C.Work?,
@@ -660,6 +659,14 @@ type Fold = {
 }
 
 local folds: { [number]: Fold } = {}
+
+-- What the transcript read of the current turn's `ask` forms, kept apart
+-- from the memo for the same reason as the fold: the password field names
+-- of each call this turn showed (by call id), and the newest answers. An
+-- omp started before Agent Radar 0.81.0 runs a feed writer that sends no
+-- `turn.answers`; its feed's stream then takes them from here.
+type Asked = { passwords: { [string]: { [string]: boolean } }, answers: { C.Answer }?, at: number?, timed_out: boolean? }
+local asked: { [number]: Asked } = {}
 
 local memos: { [number]: Memo } = {}
 
@@ -806,9 +813,16 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.say = turn.say
 	memo.prompt = turn.prompt
 	if turn.items ~= nil then
+		-- A writer before 0.81.0 sends no `answers`: the transcript's, when
+		-- they came in this turn (after its prompt).
+		local seen = asked[pane]
+		local own = turn.answers == nil and seen ~= nil and seen.answers ~= nil and seen.at ~= nil
+			and turn.started_at ~= nil and seen.at >= turn.started_at
+		local answers = if own then (seen :: Asked).answers elseif turn.answers ~= nil then turn.answers else nil
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at, answers = if turn.answers ~= nil then table.clone(turn.answers) else nil,
-			answers_at = turn.answers_at, answers_timed_out = turn.answers_timed_out }
+			prompt = turn.prompt, started = turn.started_at, answers = if answers ~= nil then table.clone(answers) else nil,
+			answers_at = if own then (seen :: Asked).at else turn.answers_at,
+			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out }
 		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
 		Transcript.release(pane)
 	elseif detail ~= nil then
@@ -917,9 +931,11 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 end
 
 -- Size guards have no explicit marker for tools: a missing full argument or
--- an empty trail with a last tool is conservatively unknown.
+-- an empty trail with a last tool is conservatively unknown. A writer before
+-- 0.81.0 (an omp started before it) sends no `turn.answers`: the transcript
+-- gives the turn's `ask` answers.
 function Transcript.feed_needs_detail(value: any): boolean
-	if value.turn.hands == nil then return true end
+	if value.turn.hands == nil or value.turn.answers == nil then return true end
 	if value.turn.working and value.turn.items == nil then return true end
 	local last = value.turn.last
 	if last ~= nil and (last.final_chars > 6000 or (last.final_chars > 0 and last.final_tail == nil)) then
@@ -1276,6 +1292,7 @@ end
 function Transcript.forget(pane: number)
 	memos[pane] = nil
 	folds[pane] = nil
+	asked[pane] = nil
 	adopted[pane] = nil
 	Transcript.release(pane)
 end
@@ -1330,7 +1347,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.turn_started = at
 		facts.dialog = nil
 		memo.ask = nil
-		memo.ask_passwords = nil
+		asked[pane] = nil
 		memo.working = true
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
@@ -1481,8 +1498,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							subagents_of(memo.subs, part.arguments)
 						elseif name == "ask" then
 							if type(part.id) == "string" then
-								memo.ask_passwords = memo.ask_passwords or {}
-								memo.ask_passwords[part.id] = password_names(part.arguments)
+								asked[pane] = asked[pane] or { passwords = {} }
+								asked[pane].passwords[part.id] = password_names(part.arguments)
 							end
 							local dialog = dialog_of(part.arguments)
 							if dialog ~= nil then
@@ -1594,13 +1611,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			elseif message.toolName == "ask" then
 				-- Only a call this turn showed: its form says which answers to mask.
-				local passwords = if type(message.toolCallId) == "string" and memo.ask_passwords ~= nil
-					then memo.ask_passwords[message.toolCallId] else nil
+				local seen = asked[pane]
+				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil
 				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
-				if answers ~= nil then
+				if answers ~= nil and seen ~= nil then
 					local stream = stream_of(memo)
-					stream.answers, stream.answers_at = answers, at
-					stream.answers_timed_out = if message.details.timedOut == true then true else nil
+					seen.answers, seen.at = answers, at
+					seen.timed_out = if message.details.timedOut == true then true else nil
+					stream.answers, stream.answers_at, stream.answers_timed_out = answers, at, seen.timed_out
 				end
 				if memo.ask == nil then continue end
 				if type(message.toolCallId) ~= "string" or message.toolCallId == memo.ask or memo.ask == "" then

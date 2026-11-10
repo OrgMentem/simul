@@ -1962,6 +1962,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.83.6
+
+- **A cold snoozed card wakes after a release or a restart** (user,
+  2026-11-10: "but the cold session still shows as warm?"). The roster sent
+  the wake at once, while the window half that had just reloaded with it had
+  no agents yet, so the window refused it ("not snoozed"), and the roster did
+  not try again. A wake is now tried again every 30 s while the card stays
+  snoozed. (0.83.4 and 0.83.5 were diagnostic builds that logged this.)
+
 ## Changes in 0.83.3
 
 - **Tier tags on the right, and "cold" for idle agents** (user, 2026-11-10:

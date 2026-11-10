@@ -4503,11 +4503,21 @@ tern.block.define("roster", {
 		if roster.started and not roster.excess and not stale_now(roster) then
 			local extra = roster :: any
 			extra.woken = extra.woken or {}
+			extra.woken_at = extra.woken_at or {}
+			-- A wake the window refused (0.83.6: a window half that just
+			-- reloaded has no agents until its first poll, so it answers "not
+			-- snoozed") is tried again 30 s later while the card stays.
+			for pane, at in extra.woken_at do
+				if ctx.now - at > 30 then
+					extra.woken[pane], extra.woken_at[pane] = nil, nil
+				end
+			end
 			for _, pane in require("./lib/snooze").to_wake(ctx, extra.woken) do
 				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
 					roster.arrived_at[pane] = tern.now()
 					local woke = find_agent(roster.list, pane)
 					extra.woken[pane] = if woke ~= nil then woke.since else nil
+					extra.woken_at[pane] = ctx.now
 				end
 			end
 		end

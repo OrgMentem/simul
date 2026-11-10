@@ -364,6 +364,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   unavailable · open the pane`. Code blocks in agent text have no **Run**
   button: agent text must not run commands with one click.
 
+  With the card active and no text field focused, `⌥↑` / `⌥↓` scroll one
+  page inside it. `⌃y` / `⌃e` scroll one line, `⌃u` / `⌃d` scroll six
+  lines, and `⌃b` / `⌃f` scroll one page. The six-line step approximates
+  Vim's half-page; Tern exposes line and page steps, not half-page steps.
+  A short card stays in place. On the Mac, a wheel over the card still
+  continues into the lane at the end.
+
   While replying, scrolling the card's text or its lane keeps the phone
   keyboard up. The working composer's **back** control and an image's × return
   focus to the reply field. Sending still ends typing. In settings, scrolling
@@ -1511,9 +1518,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
 Press `?` (the header has no keys icon; click `? keys` in the dock) for the
 sheet built from `KEYS` in `lib/keys.luau`; the dock and this table come from the same list. Input goes
-first to the open sheet, then to the focused editor, then to the digit chords
-(the quick replies `⌃1` to `⌃4`, a dialog's `⌃1` to `⌃8`) and `⌥⏎`, then to
-the current view; a modifier chord nobody owns goes back to Tern. The cursor
+first to the open sheet, then to the focused editor, then to card scrolling,
+the digit chords (the quick replies `⌃1` to `⌃4`, a dialog's `⌃1` to `⌃8`)
+and `⌥⏎`, then to the current view; a modifier chord nobody owns goes back to Tern. The cursor
 follows the same agent across updates; Enter jumps to that agent, as a click
 on the open card's text does (on a past session's line it resumes that
 session). An
@@ -1549,6 +1556,10 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | projects | `⏎` | resume the session (on a past session's line) |
 | projects | `n` | new agent in this project (the plus of the cursor's project card) |
 | projects | `o` | explore the past sessions of this project (the card's `N older ›` button) |
+| open card, both views | `⌥↑` / `⌥↓` | scroll the card one page |
+| open card, both views | `⌃y` / `⌃e` | scroll the card one line |
+| open card, both views | `⌃u` / `⌃d` | scroll the card six lines |
+| open card, both views | `⌃b` / `⌃f` | scroll the card one page |
 | open card, both views | `⇥` | reply |
 | open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
 | open card, both views | `x` | close the agent (a needs-you card) |
@@ -1975,6 +1986,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.83.9
+
+- **Scroll inside the open card with the keyboard** (option A of the card
+  scroll prototype). Option-arrows and Vim-style Control chords move its
+  text, dialog or working stream without moving the card. A focused editor,
+  search or sheet keeps its own keys. Six lines approximate a Vim half-page.
+  A one-pixel invisible marker keeps short scrollers distinct from their
+  lane, including content-sized cards in the projects view. The Mac's wheel
+  can still continue from the card into the lane. Checked in a Tern 0.9.14
+  Mac sandbox, including a crew, the projects view and the two-stack layout.
+  The phone shell is simulated; a physical iPhone was not checked.
 
 ## Changes in 0.83.8
 

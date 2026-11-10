@@ -135,6 +135,7 @@ type Roster = {
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_second: number?,
+	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
@@ -4420,6 +4421,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		carousel = Carousel.new(),
 		pastes = 0,
 		full_since = nil,
+		scroll_box = nil,
 		past_rev = -1,
 		layers_rev = -1,
 		view_state = view_state,
@@ -4494,6 +4496,9 @@ tern.block.define("roster", {
 			}
 		end
 		local ctx = ctx_of(roster)
+		local scroll_box: { pane: number?, suffix: string? } = {}
+		local extra: any = ctx
+		extra.card_scroll_box = scroll_box
 		local restore_ready = roster.started
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
@@ -4533,6 +4538,8 @@ tern.block.define("roster", {
 		-- scroll up (lib/v_prompt.luau): this render's anchors only.
 		require("./lib/v_prompt").begin()
 		local main = render_main(roster, ctx)
+		roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
+			then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
 		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), roster.view_state.prompt_shown, function(a: C.Agent): string
 			return card_path(roster, a)
 		end)
@@ -4643,6 +4650,17 @@ tern.block.define("roster", {
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.
 			return false
+		end
+		if command.act == "scroll-card" then
+			local box = roster.scroll_box
+			local agent = if box ~= nil and box.pane == C.open_pane(roster.ui) then find_agent(roster.list, box.pane) else nil
+			if box ~= nil and agent ~= nil and command.value ~= nil then
+				local path = card_path(roster, agent) .. box.suffix
+				local ops: { any } = {}
+				for _ = 1, command.n or 1 do table.insert(ops, { "scroll", path, command.value }) end
+				cx:frame(ops)
+			end
+			return true
 		end
 		perform(roster, command.act, command.value, command.n, command.key)
 		return true

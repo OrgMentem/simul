@@ -84,6 +84,7 @@ local KEYS: { Key } = {
 	{ scope = "page", keys = { "esc" }, label = "stop editing", act = "page-edit-cancel", when = "page-edit" },
 
 	-- The open card, in either view.
+	{ scope = "cards", keys = { "⌥", "↑", "↓" }, label = "scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page)", when = "open" },
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "close the agent", act = "sheet-close", when = "needs" },

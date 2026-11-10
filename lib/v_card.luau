@@ -1632,6 +1632,12 @@ end
 -- (lib/carousel.luau).
 function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
 	local open = ctx.ui.open == agent.pane and ctx.glide_hold ~= agent.pane
+	-- Share the rendered scroller with the roster, including a crew member
+	-- drawn through a cloned context. A card with no text has no target.
+	local scroll_box = (ctx :: any).card_scroll_box
+	if open and scroll_box ~= nil then
+		scroll_box.pane, scroll_box.suffix = agent.pane, nil
+	end
 	local remembered: boolean, cursor: boolean
 	if ctx.ui.view == "projects" then
 		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
@@ -1662,6 +1668,9 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			-- The turn's prompt first, one scroll up (lib/v_prompt.luau).
 			if open then Prompt.decorate(ctx, agent, child) end
 			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
+			if open and scroll_box ~= nil then
+				scroll_box.suffix = if stream then ".body.s" else "." .. child.p.key .. ".inner"
+			end
 			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
 			wrapped.p.actions = child.p.actions
 			-- The working stream scrolls in Tern's own scroller, which keeps to

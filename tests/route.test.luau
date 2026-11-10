@@ -140,6 +140,41 @@ do
 	check("j still moves with no card selected", act_of(route(nothing, { name = "j", text = "j" })) == "step-card")
 end
 
+-- Card scrolling does not take editor, search or sheet keys.
+do
+	local ctx = make({ open = 101 })
+	local cases = {
+		{ { name = "up", alt = true }, "page-up", 1 },
+		{ { name = "down", alt = true }, "page-down", 1 },
+		{ { name = "y", ctrl = true }, "line-up", 1 },
+		{ { name = "e", ctrl = true }, "line-down", 1 },
+		{ { name = "u", ctrl = true }, "line-up", 6 },
+		{ { name = "d", ctrl = true }, "line-down", 6 },
+		{ { name = "b", ctrl = true }, "page-up", 1 },
+		{ { name = "f", ctrl = true }, "page-down", 1 },
+	}
+	for _, case in cases do
+		local command = route(ctx, case[1])
+		check("card scroll " .. case[1].name, command ~= nil and command.act == "scroll-card"
+			and command.value == case[2] and (command.n or 1) == case[3])
+	end
+	check("a closed card does not scroll", route(make(), { name = "down", alt = true }) == nil)
+	local editing = make({ open = 101, editing = 101, drafts = { ["101"] = draft(101, "draft") } })
+	check("the reply field keeps its control keys", act_of(route(editing, { name = "d", ctrl = true })) == "edit")
+	check("the reply field keeps its option arrows", act_of(route(editing, { name = "down", alt = true })) == "edit")
+	local sheet = make({ open = 101, sheet = { kind = "keys", sel = 1 } })
+	check("a sheet keeps priority over card scrolling", act_of(route(sheet, { name = "down", alt = true })) ~= "scroll-card")
+	local searching = make({ open = 101 })
+	searching.ui.search_open = true
+	check("search keeps priority over card scrolling", act_of(route(searching, { name = "down", alt = true })) ~= "scroll-card")
+	check("modified chords do not scroll", route(ctx, { name = "down", alt = true, shift = true }) == nil
+		and route(ctx, { name = "d", ctrl = true, meta = true }) == nil)
+	local projects = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
+	check("a card open in projects scrolls", act_of(route(projects, { name = "down", alt = true })) == "scroll-card")
+	projects.ui.open_in_projects = nil
+	check("a card open only in agents does not scroll in projects", route(projects, { name = "down", alt = true }) == nil)
+end
+
 -- ⇥ replies only when the selected agent can take a reply -----------------------------
 do
 	check("⇥ replies to an idle agent", act_of(route(make({ cursor = { needs = 101 } }), { name = "tab" })) == "reply")

@@ -292,6 +292,11 @@
 	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
 	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
+/* Keep short scrolls in the card. */
+.ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > .ar-keep-inner::after,
+.ar-card.is-open > .ar-s-body .sf-scroll-view > .ar-keep-inner::after {
+	content:""; position:absolute; top:100%; height:1px; width:1px; pointer-events:none;
+}
 /* An open dialog card has one scroller (lib/v_card.luau `scroll`; user,
    2026-11-03: "can this be a single section/scroller", there was "too
    little vertical space for the ask"): the message the agent asked with,
@@ -1891,10 +1896,7 @@
 		height: calc(100% - 38px);
 	}
 	/* An open card here, in a lane or in the projects view, gives its text
-	   box (a dialog's scroller) what the rest leaves; a finger that scrolls
-	   that text past its end does not move the lane on
-	   (`overscroll-behavior: contain`, proven in a sandbox), so the card
-	   keeps its place between the two headers. */
+	   box (a dialog's scroller) what the rest leaves. */
 	.ar-card.is-open > * {
 		flex: none;
 	}

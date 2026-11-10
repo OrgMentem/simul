@@ -865,6 +865,20 @@ function Route.key(state: State, key: any): Command?
 	if state.editing then
 		return editor_key(state, key)
 	end
+	-- Scroll only the open card, never a focused text field or a sheet.
+	if state.open and state.card and not key.shift and not key.meta then
+		if key.alt and not key.ctrl then
+			if key.name == "up" then return { act = "scroll-card", value = "page-up" } end
+			if key.name == "down" then return { act = "scroll-card", value = "page-down" } end
+		elseif key.ctrl and not key.alt then
+			if key.name == "y" then return { act = "scroll-card", value = "line-up" } end
+			if key.name == "e" then return { act = "scroll-card", value = "line-down" } end
+			if key.name == "u" then return { act = "scroll-card", value = "line-up", n = 6 } end
+			if key.name == "d" then return { act = "scroll-card", value = "line-down", n = 6 } end
+			if key.name == "b" then return { act = "scroll-card", value = "page-up" } end
+			if key.name == "f" then return { act = "scroll-card", value = "page-down" } end
+		end
+	end
 	-- ⌃1..⌃4 send a quick reply to an agent that takes one; ⌃1..⌃8 answer the
 	-- dialog of one that asks (a check on a multi-select question).
 	local n = option_number(key, C.LIMIT.options)

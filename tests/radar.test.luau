@@ -133,6 +133,14 @@ do
 	check("wake leaves an agent that is not dismissed as it is", radar.wake(since, 1) == since)
 	local read = radar.since({ ["1"] = { state = "idle", at = 1, snoozed = true }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true } })
 	check("a stored snooze counts only with its dismissal", read["1"].snoozed == nil and read["2"].snoozed == true)
+	-- A snoozed card's own wake time (0.82.0): only on a snooze, kept with the
+	-- spell, gone with a wake or a new snooze.
+	local own = radar.snooze_alert(renewed, 1, "10")
+	check("a snoozed pane takes its own wake time", own["1"].snooze_alert == "10" and renewed["1"].snooze_alert == nil)
+	check("a pane that is not snoozed takes none", radar.snooze_alert(since, 1, "10") == since)
+	check("the wake time holds with the spell", radar.track(own, { { pane = 1, state = "waiting_input" } }, 200)["1"].snooze_alert == "10")
+	check("wake and a new snooze drop it", radar.wake(own, 1)["1"].snooze_alert == nil and radar.dismiss(own, 1, nil, nil, true)["1"].snooze_alert == nil)
+	check("a stored wake time counts only with its snooze", radar.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true, snooze_alert = "2" } })["2"].snooze_alert == "2" and radar.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" } })["1"].snooze_alert == nil)
 end
 
 -- track records when the state before this one began (`from_at`), keeps it

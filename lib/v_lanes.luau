@@ -50,7 +50,9 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	local text: { any } = { U.text("ar-lhead-name", Top.LABEL[lane], "name") }
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
-		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(at) .. " of " .. tostring(#Model.lane(list, lane)), "pos"))
+		-- The idle lane adds the open card's tier: `2 of 6 · idle` (0.83.0).
+		local tag = if lane == "idle" then Snooze.open_tag(ctx, list) else nil
+		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(at) .. " of " .. tostring(#Model.lane(list, lane)) .. (if tag ~= nil then " · " .. tag else ""), "pos"))
 	end
 	if fact ~= nil then
 		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))

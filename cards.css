@@ -521,7 +521,7 @@
 	max-width: 100%;
 }
 
-/* One-line rows: idle agents and the fleet. */
+/* One-line rows: idle, parked and exited agents. */
 .ar-card.is-idle,
 .ar-card.is-fleet {
 	background: none;
@@ -588,8 +588,7 @@
 	font-size: 11.5px;
 	color: var(--ar-fg3);
 }
-/* A background agent's row (the fleet lane's background part) stays one
-   line in a narrow lane: its title gives way. */
+/* A background row stays one line: its title gives way. */
 .ar-card.is-background .ar-card-title {
 	flex: 1 1 auto;
 	min-width: 0;

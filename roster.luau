@@ -3482,8 +3482,13 @@ end
 -- the needs-you lane is dismissed at once.
 local LEAVE_MS = 270
 local function dismiss_soon(roster: Roster, pane: number, mode: string?)
-	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed.
-	local payload = if mode ~= nil then { mode = mode } else nil
+	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
+	-- a shorter wake time when the cache has less than the setting's left.
+	local payload: any = if mode ~= nil then { mode = mode } else nil
+	if mode == "snooze" then
+		local snoozing = find_agent(roster.list, pane)
+		payload.alert = if snoozing ~= nil then require("./lib/snooze").start_alert(ctx_of(roster), snoozing) else nil
+	end
 	local agent = find_agent(roster.list, pane)
 	if agent ~= nil and agent.crew ~= nil then
 		if mode ~= nil then return end -- a crew card is not snoozed
@@ -3900,7 +3905,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			if act == "dismiss" or act == "snooze" then
+			local agent = find_agent(roster.list, pane)
+			if act == "snooze" and (agent == nil or not require("./lib/snooze").can(agent, os.time())) then
+				-- A cold card is not snoozed (0.83.0): `s` does nothing.
+				return
+			elseif act == "dismiss" or act == "snooze" then
 				dismiss_soon(roster, pane, if act == "snooze" then "snooze" else nil)
 			elseif act == "wake" then
 				-- A snoozed card back into the queue, lit as it arrives (0.79.0).
@@ -3910,6 +3919,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			else
 				make_action(roster, act :: C.ActKind, pane, nil, nil)
 			end
+		end
+	elseif act == "snooze-alert" then
+		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0).
+		local pane, minutes = string.match(value or "", "^(%d+):(%d+)$")
+		if pane ~= nil then
+			make_action(roster, "dismiss", tonumber(pane), nil, { mode = "alert", alert = minutes })
+		end
+	elseif act == "tier-next" or act == "tier-prev" then
+		-- J / K in the idle lane (0.83.0, lib/snooze.luau).
+		local list = roster.filtered and roster.filtered.list or roster.list
+		local target = if list ~= nil then require("./lib/snooze").jump(list, os.time(), ui.open or ui.cursor.idle, act == "tier-next") else nil
+		if target ~= nil then
+			select_pane(roster, target, "start")
 		end
 	elseif act == "reply" then
 		local pane = target_pane(roster, value)

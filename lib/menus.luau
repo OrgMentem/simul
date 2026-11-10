@@ -128,9 +128,10 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	-- header - it will kill the session. if the user wants to mark as done
 	-- (move to idle) they could long press and select from menu").
 	if agent.lane == "needs" then
-		-- Snooze (0.79.0): on a phone the header has no room for its icon.
-		if agent.crew == nil then
-			table.insert(out, item("snooze=" .. pane, "snooze (blocked on it)", "snooze"))
+		-- Snooze (0.79.0): on a phone the header has no room for its icon; not
+		-- for a cold card (0.83.0).
+		if require("./snooze").can(agent, now) then
+			table.insert(out, item("snooze=" .. pane, "snooze", "snooze"))
 		end
 		table.insert(out, item("dismiss=" .. pane, "mark as done", "dismiss"))
 	elseif agent.snoozed then

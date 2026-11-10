@@ -474,6 +474,18 @@ do
 	})
 	check("lane: warm first by time left, a cold snoozed card last of them, then idle, then the fleet", panes(Model.lane(list, "idle")) == "5,2,4,1,6,3", panes(Model.lane(list, "idle")))
 	check("idle_tier: warm or snoozed 0, idle 1, parked 2", Model.idle_tier(list.agents[2], now) == 0 and Model.idle_tier(list.agents[4], now) == 0 and Model.idle_tier(list.agents[6], now) == 1 and Model.idle_tier(list.agents[3], now) == 2)
+	-- J / K (0.82.0, lib/snooze.luau): the next tier's first card; this tier's
+	-- first card, or on it, the tier before's.
+	local Snooze = require("../lib/snooze")
+	local idle = Model.lane(list, "idle")
+	local tiers = Snooze.tiers(list, now)
+	if #tiers >= 2 then
+		local second = tiers[2].agents[1].pane
+		check("J from a tier's card goes to the next tier's first", Snooze.jump(list, now, tiers[1].agents[#tiers[1].agents].pane, true) == second)
+		check("K on a tier's first card goes to the tier before's first", Snooze.jump(list, now, second, false) == tiers[1].agents[1].pane)
+		check("J on the last tier stays", Snooze.jump(list, now, tiers[#tiers].agents[1].pane, true) == nil)
+	end
+	check("the tiers hold the idle lane in its order", #idle > 0 and tiers[1].agents[1] == idle[1])
 end
 
 -- dismissed_note: where a dismissed card went.

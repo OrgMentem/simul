@@ -38,6 +38,9 @@ export type Agent = {
 	-- into the queue by hand, when its state changes, or (the `snooze_return`
 	-- setting) when its cache nears cold.
 	snoozed: boolean?,
+	-- The snoozed card's own wake time (0.83.0): minutes of cache left when it
+	-- wakes, "2", "5", "10" or "15"; nil takes the `snooze_alert` setting.
+	snooze_alert: string?,
 	-- This idle spell began when Agent Radar restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
@@ -146,6 +149,7 @@ export type Since = {
 		dismissed: boolean?,
 		auto: boolean?,
 		snoozed: boolean?,
+		snooze_alert: string?,
 		restarted: boolean?,
 		turn: boolean?,
 		result: string?,
@@ -224,6 +228,7 @@ function radar.since(raw: any): Since
 				dismissed = if entry.dismissed == true then true else nil,
 				auto = if entry.dismissed == true and entry.auto == true then true else nil,
 				snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
+				snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
 				restarted = if entry.restarted == true then true else nil,
 				turn = if entry.turn == true then true else nil,
 				result = if type(entry.result) == "string" then entry.result else nil,
@@ -269,6 +274,7 @@ function radar.track(
 					dismissed = entry.dismissed,
 					auto = entry.auto,
 					snoozed = entry.snoozed,
+					snooze_alert = entry.snooze_alert,
 					restarted = entry.restarted,
 					turn = entry.turn,
 					result = entry.result,
@@ -329,6 +335,22 @@ function radar.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	marked.dismissed = true
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil
+	marked.snooze_alert = nil
+	out[key] = marked
+	return out
+end
+
+-- `since` with a snoozed pane's own wake time (minutes of cache left, or nil
+-- for the setting's). Unchanged when the pane is not snoozed.
+function radar.snooze_alert(since: Since, pane: number, alert: string?): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil or entry.snoozed ~= true then
+		return since
+	end
+	local out = table.clone(since)
+	local marked = table.clone(entry)
+	marked.snooze_alert = alert
 	out[key] = marked
 	return out
 end
@@ -343,7 +365,7 @@ function radar.wake(since: Since, pane: number): Since
 	end
 	local out = table.clone(since)
 	local marked = table.clone(entry)
-	marked.dismissed, marked.auto, marked.snoozed = nil, nil, nil
+	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert = nil, nil, nil, nil
 	out[key] = marked
 	return out
 end

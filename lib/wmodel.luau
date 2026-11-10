@@ -425,6 +425,7 @@ function WModel.build(input: Input): C.List
 			dismissed = agent.dismissed == true,
 			auto_dismissed = if agent.dismissed == true and agent.auto_dismissed == true then true else nil,
 			snoozed = if agent.dismissed == true and agent.snoozed == true then true else nil,
+			snooze_alert = if agent.dismissed == true and agent.snoozed == true then agent.snooze_alert else nil,
 			alert = agent.alert,
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
@@ -541,7 +542,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.alert), field(agent.undrawn),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window),
 		}

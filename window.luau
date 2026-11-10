@@ -1848,6 +1848,7 @@ local function poll(cx: WindowCx)
 		agent.dismissed = entry.dismissed
 		agent.auto_dismissed = entry.auto
 		agent.snoozed = entry.snoozed
+		agent.snooze_alert = entry.snooze_alert
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -1902,6 +1903,7 @@ local function poll(cx: WindowCx)
 				agent.dismissed = entry.dismissed
 				agent.auto_dismissed = entry.auto
 				agent.snoozed = entry.snoozed
+				agent.snooze_alert = entry.snooze_alert
 				agent.result = entry.result
 			end
 		end
@@ -2526,25 +2528,41 @@ end
 -- keep the mark, and the agent leaves the queue and the bar's markers at once,
 -- and Tern's inbox (`Alert.clear`).
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
--- or a snooze back, so the agent is in the queue again (radar.wake).
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?)
-	if mode == "wake" then
+-- or a snooze back, so the agent is in the queue again (radar.wake); "alert"
+-- sets a snoozed agent's own wake time to `alert` (0.83.0).
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?)
+	if mode == "alert" then
+		if fixture.enabled then
+			fixture.snooze_alert(agent.pane, alert)
+		else
+			require("./lib/kv").shared(tern, SINCE_KEY, radar.snooze_alert(load_since(), agent.pane, alert))
+		end
+		agent.snooze_alert = alert
+	elseif mode == "wake" then
 		if fixture.enabled then
 			fixture.wake(agent.pane)
 		else
 			require("./lib/kv").shared(tern, SINCE_KEY, radar.wake(load_since(), agent.pane))
 		end
-		agent.dismissed, agent.auto_dismissed, agent.snoozed = nil, nil, nil
+		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert = nil, nil, nil, nil
 	else
 		if fixture.enabled then
 			fixture.dismiss(agent.pane, nil, mode == "snooze")
+			if mode == "snooze" and alert ~= nil then
+				fixture.snooze_alert(agent.pane, alert)
+			end
 			fixture.verbs.seen(agent.pane)
 		else
-			require("./lib/kv").shared(tern, SINCE_KEY, radar.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze"))
+			local since = radar.dismiss(load_since(), agent.pane, nil, nil, mode == "snooze")
+			if mode == "snooze" and alert ~= nil then
+				since = radar.snooze_alert(since, agent.pane, alert)
+			end
+			require("./lib/kv").shared(tern, SINCE_KEY, since)
 			Alert.clear(cx, agent.pane)
 		end
 		agent.dismissed = true
 		agent.snoozed = if mode == "snooze" then true else nil
+		agent.snooze_alert = if mode == "snooze" then alert else nil
 	end
 	radar.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(os.time(), cx.session:focused())
@@ -3788,18 +3806,23 @@ tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
 
--- `mode`: nil (dismiss), "snooze", or "wake" (an agent that is dismissed or
--- snoozed goes back into the queue).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?)
+-- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
+-- snoozed goes back into the queue), or "alert" (a snoozed agent's own wake
+-- time, `alert`).
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?)
 	local agent = find(pane)
-	if mode == "wake" then
+	if mode == "alert" then
+		if agent == nil or agent.snoozed ~= true then
+			error("this agent is not snoozed", 0)
+		end
+	elseif mode == "wake" then
 		if agent == nil or agent.dismissed ~= true then
 			error("this agent is not snoozed", 0)
 		end
 	elseif agent == nil or not radar.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent, mode)
+	dismiss_pane(cx, agent, mode, alert)
 	dirty = true
 end
 

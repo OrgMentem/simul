@@ -87,9 +87,11 @@ function Carousel.decorate(state: State, ctx: C.ViewCtx, now: number)
 	end
 	for _, agent in list.agents do
 		if agent.pane == ui.open then
-			for i, card in Model.lane(list, agent.lane) do
+			-- A parked or exited agent's card is in the idle lane (0.83.0).
+			local lane: C.Lane = if agent.lane == "fleet" then "idle" else agent.lane
+			for i, card in Model.lane(list, lane) do
 				if card.pane == agent.pane then
-					view.lane, view.at = agent.lane, i
+					view.lane, view.at = lane, i
 				end
 			end
 		end

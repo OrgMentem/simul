@@ -10,13 +10,6 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-up { animation-name: ar-glide-in-up; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-wide-down { animation-name: ar-glide-out-down; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-down { animation-name: ar-glide-in-down; }
-/* Four lanes at medium width stack idle above fleet, even with stack off. */
-@media (max-width: 1279px) {
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-ghost.glide-to-fleet:where(.glide-from-idle) { animation-name: ar-glide-out-down; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-came.glide-to-fleet:where(.glide-from-idle) { animation-name: ar-glide-in-down; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-ghost.glide-to-idle:where(.glide-from-fleet) { animation-name: ar-glide-out-up; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-4) .ar-card.is-glide-came.glide-to-idle:where(.glide-from-fleet) { animation-name: ar-glide-in-up; }
-}
 @media (max-width: 1100px) {
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-left { animation-name: ar-glide-out-left; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-left { animation-name: ar-glide-in-left; }

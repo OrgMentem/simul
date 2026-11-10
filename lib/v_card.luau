@@ -1261,10 +1261,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- In the agents view the header row says what the meta line said (Card.head_parts).
 	local parts = Card.head_parts(ctx, agent)
 	local main_kids: { any } = {
-		-- A needs-you card's corner: snooze, then ×; a snoozed card's: wake,
-		-- then × (lib/snooze.luau). The git block moved to the card's menu
+		-- A needs-you card's corner: snooze (a warm cache only), then ×; a
+		-- snoozed card's: its `warm` tag, then × (lib/snooze.luau). The git block moved to the card's menu
 		-- (0.79.0), to lighten the header.
-		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), require("./snooze").corner(agent, { close_icon(agent) }), parts),
+		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), require("./snooze").corner(agent, { close_icon(agent) }, ctx.now), parts),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined(
@@ -1575,7 +1575,26 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	return out
 end
 
-local function fleet_card(agent: C.Agent, now: number): { any }
+-- Open (0.83.0: the fleet is in the idle lane, where `j`/`k` reach it), a
+-- parked or exited agent's row is followed by what it is, its folder and its
+-- two actions.
+local function fleet_open(agent: C.Agent, now: number): any
+	local lines: { any } = {
+		U.text("ar-fl-what", if agent.state == "parked" then "parked: in no tab, still running" else "exited " .. Model.age(math.max(0, now - agent.since)) .. " ago", "what"),
+	}
+	if agent.project ~= "" or agent.cwd ~= "" then
+		table.insert(lines, U.text("ar-fl-where", agent.project .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
+	end
+	local buttons: { any } = {}
+	if agent.state == "parked" then
+		table.insert(buttons, U.button("bring", "bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }))
+	end
+	table.insert(buttons, U.button("close", "close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }))
+	table.insert(lines, U.div("ar-fl-acts", buttons, "acts"))
+	return U.div("ar-fl-body", lines, "fleet")
+end
+
+local function fleet_card(agent: C.Agent, now: number, open: boolean?): { any }
 	local row: { any } = { U.lamp(agent.state), title_node(agent) }
 	local window = U.window_tag(agent.window)
 	if window ~= nil then
@@ -1587,11 +1606,11 @@ local function fleet_card(agent: C.Agent, now: number): { any }
 			table.insert(row, project)
 		end
 		table.insert(row, unpark_icon(agent))
-		return { row_area(agent, row) }
+		return if open then { row_area(agent, row), fleet_open(agent, now) } else { row_area(agent, row) }
 	end
 	table.insert(row, U.text("ar-card-time", "exited", "time"))
 	table.insert(row, close_icon(agent))
-	return { row_area(agent, row) }
+	return if open then { row_area(agent, row), fleet_open(agent, now) } else { row_area(agent, row) }
 end
 
 -- Stream folds and its segment picker refine the text beside a reply.
@@ -1640,7 +1659,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	elseif agent.lane == "idle" then
 		kids = idle_card(ctx, agent, open)
 	else
-		kids = fleet_card(agent, ctx.now)
+		kids = fleet_card(agent, ctx.now, open)
 	end
 	-- Keep scroll drags on a field while a reply or search owns the keyboard.
 	-- The wrappers are permanent, so editor paths do not change on focus.

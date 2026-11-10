@@ -680,6 +680,9 @@ export type Agent = {
 	-- Snoozed (0.79.0): a dismissal that keeps its needs-you card at the top
 	-- of the idle lane and wakes back into the queue (radar.wake).
 	snoozed: boolean?,
+	-- A snoozed card's own wake time (0.83.0): minutes of cache left, one of
+	-- the `snooze_alert` choices; nil takes the setting.
+	snooze_alert: string?,
 	alert: boolean,
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.
@@ -1039,10 +1042,10 @@ export type Settings = {
 	-- Where a card's cache line sits (0.79.0): under the title row with its
 	-- time (`header`, default) or as the card's top edge with no time (`top`).
 	cache_line: string?,
-	-- Snooze (0.79.0): the alert time in minutes of cache left ("5" default),
-	-- and what then happens to a snoozed or done card: `stay` (default; the
-	-- idle lane's rail pip and count turn red) or `back` (it wakes into the
-	-- queue).
+	-- Snooze (0.79.0): the alert time in minutes of cache left ("5" default;
+	-- a snoozed card wakes then, and since 0.83.0 sets its own), and what then
+	-- happens to a card marked done: `stay` (default; the idle lane's rail pip
+	-- and count turn red) or `back` (it wakes into the queue).
 	snooze_alert: string?,
 	snooze_return: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK

@@ -120,7 +120,7 @@ local function agent_menu(a: C.Agent, view: string): { any }
 	return Menus.agent(a, view, NOW) or {}
 end
 
-local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?" })
+local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600, seen = false } })
 local menu = agent_menu(needs, "agents")
 check(
 	"needs-you card: new agent, copy path, terminal, git block, copy message, snooze, mark as done (its x closes it; no jump or reply: a click reaches them)",
@@ -162,7 +162,7 @@ check("a dismissed undrawn agent's menu restarts it", has(agent_menu(agent(17, "
 check("an undrawn agent in the queue has no restart entry (its card's button does it)", not has(agent_menu(agent(18, "needs", "working", { omp = current, undrawn = true }), "agents"), "sheet-restart=18"))
 check("an undrawn agent whose omp the window has not found has no restart entry", not has(agent_menu(agent(19, "working", "working", { undrawn = true }), "agents"), "sheet-restart=19"))
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
-check("no folder but a needs-you card: only copy message, snooze and mark as done", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 snooze=12 dismiss=12")
+check("no folder but a needs-you card with a cold cache: only copy message and mark as done (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 dismiss=12")
 check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.

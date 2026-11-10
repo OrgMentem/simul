@@ -113,6 +113,7 @@ export type State = {
 	crew: boolean?,
 	needs: boolean,
 	snoozed: boolean, -- the selected card is snoozed (0.79.0)
+	idle_lane: boolean, -- the agents view is on the idle lane (J / K, 0.83.0)
 	can_send: boolean,
 	working: boolean,
 	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
@@ -344,6 +345,7 @@ function Route.state(ctx: C.ViewCtx): State
 		crew = ui.view == "agents" and Crew.find(ctx.list, ui.open) ~= nil,
 		needs = verbs ~= nil and verbs.lane == "needs",
 		snoozed = verbs ~= nil and verbs.snoozed == true,
+		idle_lane = ui.view == "agents" and ui.lane == "idle",
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
@@ -388,6 +390,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.needs
 	elseif when == "snoozed" then
 		return state.snoozed
+	elseif when == "idle-lane" then
+		return state.idle_lane
 	elseif when == "can-send" then
 		return state.can_send
 	elseif when == "can-quick" then
@@ -824,6 +828,10 @@ local function view_key(state: State, key: any): Command?
 		act = "snooze"
 	elseif k == "S" then
 		act = "wake"
+	elseif k == "J" and state.idle_lane then
+		act = "tier-next"
+	elseif k == "K" and state.idle_lane then
+		act = "tier-prev"
 	elseif k == "b" then
 		act = "unpark"
 	elseif k == "i" then

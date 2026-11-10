@@ -1,16 +1,13 @@
-/* Agent Radar 0.14: view 1, "agents" (lib/v_lanes.luau): four lanes in two stacks.
+/* Agent Radar 0.14: view 1, "agents" (lib/v_lanes.luau): three lanes in two
+   stacks (the fleet lane is always gone since 0.79.0: its agents are idle's).
    Owner: the Agents view slice (wave 2). Tokens and shared parts come from
    base.css; rules here use only its `--ar-` tokens and `ar-` classes. The page
    never scrolls: each lane body is the only vertical scroller of its lane. */
 
 /* ------------------------------------------------------------------ wide */
-/* 1280 px and up: the lanes are the columns (the stacks add no box), and needs
-   you is 1.5 times wider (3 : 2 : 2 : 2), except when all clear. With the
-   `stack` setting (`is-stacked`, on by default) idle sits above fleet in one
-   column as wide as working. A lane with nothing in it (`is-gone`,
-   lib/v_lanes.luau) takes no column, so the others share its width; a stack
-   whose lanes are both gone goes too. The one-lane layouts below show a gone
-   lane again when its tab is chosen. */
+/* 1280 px and up: the lanes are the columns, needs you 1.5 times wider
+   except when all clear. A gone lane (`is-gone`) takes no column; the
+   one-lane layouts below show it again when its tab is chosen. */
 
 .ar-lanes {
 	display: flex;
@@ -215,9 +212,7 @@
 	flex: none;
 	color: var(--ar-bad-t);
 }
-/* The fleet lane's background part (lib/v_lanes.luau): a head per closed
-   window, its name and what Tern does with it, then that window's agents as
-   one-line rows. */
+/* The background rows (idle lane's foot): a head per closed window. */
 .ar-bg-head {
 	display: flex;
 	flex: none;
@@ -259,13 +254,9 @@
 }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
-/* 641 to 1100 px: two independent stacks, needs you above working | idle
-   above fleet. Each lane body has its own height and scroll. A gone lane
-   leaves its stack to the other lane; a gone stack leaves the window to the
-   other stack; a stack that holds only the all-clear panel stays as narrow
-   as that panel is wide. With two lanes shown (`n-2`) each is a column of
-   equal width, so needs you and working never share one column while the
-   other half of the window is empty. */
+/* 641 to 1100 px: two stacks, needs you above working | idle, each lane body
+   with its own scroll. With two lanes shown (`n-2`) each is a column of equal
+   width. */
 
 @media (max-width: 1100px) {
 	.ar-stack {
@@ -430,11 +421,8 @@
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* One lane at a time, as on the phone, chosen with the lane tabs in the header
-   row; the lane takes the whole height and its header goes (the tab names
-   and counts it). Needs-you, idle and fleet items sit in two columns; the open
-   card spans both, and the working lane keeps one column (a loop pair is two
-   stacked cards). Starting an agent follows the phone. */
+/* One lane at a time, as on the phone, chosen with the lane tabs; needs-you
+   and idle items sit in two columns (the open card spans both). */
 
 @media (max-height: 500px) {
 	.ar-lanes {
@@ -511,7 +499,6 @@
 	}
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
-	.ar-tier,
 	[data-role='ar.native-empty'],
 	.ar-bg-head {
 		flex: 1 1 100%;
@@ -555,16 +542,25 @@
 	.ar-lane-body > .ar-keep-inner { min-width: 0; width: 100%; flex: 1 1 0; }
 }
 
-/* Snooze and the idle lane's tiers (0.79.0, lib/snooze.luau): a caption over
-   each tier, the alert chips in the warm tier's, the idle count red past the
-   alert time, the rail's warm and red pips, the cache line's `top` setting. */
-.ar-tier { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 4px 2px; }
-.ar-tier-t { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ar-fg3); }
-.ar-tier.is-warm .ar-tier-t { color: var(--ar-warn-t); }
-.ar-tier-alert { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; font-size: 11px; color: var(--ar-fg3); }
-.ar-tier-seg { display: flex; padding: 2px; gap: 2px; border-radius: 16px; background: color-mix(in srgb, var(--ar-fg) 6%, transparent); }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tier-chip { display: flex; align-items: center; justify-content: center; min-width: 34px; height: 28px; padding: 0 10px; box-sizing: border-box; border-radius: 14px; font-size: 12px; color: var(--ar-fg2); }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tier-chip.is-on { color: var(--ar-primary-fg); background: var(--ar-primary); font-weight: 600; }
+/* The idle lane's tiers and snooze (lib/snooze.luau). */
+.ar-tier-tag { flex: none; padding: 1px 6px; border-radius: 6px; font-size: 11px; font-weight: 500; color: var(--ar-fg3); background: color-mix(in srgb, var(--ar-fg) 8%, transparent); }
+.ar-tier-tag.is-t0 { color: var(--ar-warn-t); background: color-mix(in srgb, var(--ar-warn) 14%, transparent); }
+.ar-tier-tag.is-corner { align-self: center; margin-right: 2px; }
+.ar-card.is-tier-start { border-top-color: var(--ar-line2); }
+.ar-rail-pip.is-tier-start { margin-top: 6px; }
+.ar-wake { display: flex; flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px; padding: 6px 12px; border: 0; border-radius: 0; border-bottom: 1px solid var(--ar-line); background: none; font-size: 12px; color: var(--ar-fg3); }
+.ar-wake-i { display: flex; flex: none; color: var(--ar-fg3); }
+.ar-wake-l { flex: none; white-space: nowrap; }
+.ar-wake-seg { display: flex; flex: none; padding: 2px; gap: 2px; border-radius: 16px; background: color-mix(in srgb, var(--ar-fg) 6%, transparent); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip { position: relative; display: flex; align-items: center; justify-content: center; min-width: 30px; height: 28px; padding: 0 9px; box-sizing: border-box; border: 0; border-radius: 14px; background: transparent; color: var(--ar-fg2); font: 12px var(--sans); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip.is-on { color: var(--ar-primary-fg); background: var(--ar-primary); font-weight: 600; }
+.ar-wake-chip.is-default::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 2px; background: currentColor; opacity: 0.7; }
+.ar-card-cache.has-wake { position: relative; }
+.ar-wake-tick { position: absolute; left: 0; bottom: -3px; z-index: 2; height: 10px; min-width: 3px; background: none; border-right: 2px solid var(--ar-fg); box-sizing: border-box; pointer-events: none; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-fleet.is-open { background: var(--ar-card); border-color: var(--ar-accent); }
+.ar-fl-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 12px; font-size: 12.5px; color: var(--ar-fg2); }
+.ar-fl-where { color: var(--ar-fg3); overflow-wrap: anywhere; }
+.ar-fl-acts { display: flex; gap: 8px; margin-top: 6px; }
 .ar-lhead.is-due .ar-lhead-n, .ar-tab.is-due .ar-tab-n { color: var(--ar-bad-t); }
 .is-t-warm { --pt: var(--ar-warn); }
 .is-t-due { --pt: var(--ar-bad); }
@@ -576,6 +572,5 @@
 /* A phone's header has no room for snooze: the card's touch-and-hold menu has it. */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-snooze { display: none; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tier-chip { height: 34px; min-width: 40px; }
-	.ar-tier-alert { justify-content: flex-start; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip { height: 34px; min-width: 36px; padding: 0 7px; }
 }

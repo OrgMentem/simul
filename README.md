@@ -190,7 +190,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | --- | --- | --- |
   | needs you | The queue, in queue order: agents that wait for input and finished turns not yet answered or dismissed. The head is selected and open when the view opens. | none: each card has its cache line |
   | working | Working agents, with the current step and progress. Members of a crew elsewhere have a compact pointer row. | none |
-  | idle | Since 0.79.0 the idle lane holds the fleet too, in tiers under small captions: **warm cache** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first; the caption sets the snooze alert), **idle** (one-line rows: mark and title, newest first; a check marks an agent you dismissed), **parked**, **exited**, then the care cards that do not count (older omp, with its restart review; context at 85% or more) and the agents in the background (the sessions of closed windows, see **Agents in the background**). Its rail always shows: a warm card's pip is orange, past the alert time red, and the lane's count turns red. | none |
+  | idle | The idle lane holds the fleet too (0.79.0), in tiers with no caption rows (0.82.0): **warm** (snoozed cards, as their full needs-you cards, and idle cards whose prompt cache is warm, which get the cache line; the soonest to go cold first), **idle** (one-line rows: mark and title, newest first; a check marks an agent you dismissed), **parked**, **exited**, then the care cards that do not count (older omp, with its restart review; context at 85% or more) and the agents in the background (the sessions of closed windows, see **Agents in the background**). The first card of each tier and the open card lead their header with the tier's tag (`warm`, `idle`, `parked`, `exited`), so `j`/`k` and a tap above or below the open card step through every card as in the other lanes; `J`/`K` jump between tiers. A parked or exited agent opens as a card with bring back and close. Its rail always shows, with a gap between tiers: a warm card's pip is orange, past its wake time red, and the lane's count turns red. The Mac header says the open card's tier: `2 of 6 · idle`. | none |
 
   There is no fleet lane and no fleet tab (0.79.0; user, 2026-11-10: "fleet doesnt deserve a lane").
 
@@ -1546,8 +1546,9 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
 | open card, both views | `x` | close the agent (a needs-you card) |
 | open card, both views | `d` | mark as done (a needs-you card) |
-| open card, both views | `s` | snooze (a needs-you card) |
+| open card, both views | `s` | snooze (a needs-you card with more than 2 min of cache) |
 | open card, both views | `S` | wake a snoozed card back into needs you |
+| agents view, idle lane | `J` / `K` | the next tier's first card / this tier's first card, or the tier before's |
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
 | open card, both views | `X` | close the agent |
@@ -1960,6 +1961,37 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.83.0
+
+- **The idle lane steps like the other lanes** (user, 2026-11-10: "the
+  header is above the scrollable area in the idle lane, and the user cant
+  up/down smoothly between all cards in that lane like before"; from the
+  tier-nav prototype, design B: "release B with snooze changes"). The tier
+  captions are gone: the first card of each tier, and the open card, lead
+  their header with a tag (`warm`, `idle`, `parked`, `exited`), so the room
+  above and below the open card always holds a card's header. `J` / `K`
+  jump between tiers. A parked or exited agent opens as a card with bring
+  back and close, and the tab says `idle 4/4` on it. The rail leaves a gap
+  between tiers; the Mac lane header adds the tier (`2 of 6 · idle`).
+- **Snooze always wakes, at a time each card sets** ("only need wakes
+  otherwise it's not really a snooze", "5m = not in 5m, but 5m before
+  cold", "no 15m if there's only 10m remaining"). An open snoozed card has a
+  row under its header: `wake [2 5 10 15] min before cold`, only the times
+  still ahead of its cache, a dot on the setting's. Its cache line has a tick
+  where that time begins. The time is stored with the snooze. A snooze with
+  less than the setting's time left takes the longest time still ahead.
+- **Snooze, plainly** ("remove "you are blocked on it" ... just "snooze"";
+  "no point snoozing cold cards"; "remove the up arrow from the header ...
+  put the warm pill in its place"): the menu, the keys list and the moon
+  say "snooze"; a card with 2 min of cache or less has no moon, no menu entry,
+  and `s` does nothing; a snoozed card's header has its `warm` tag where the
+  wake arrow was, and wakes from its menu or `S`.
+- **Settings:** "Snooze alert" is the default wake time of a new snooze;
+  "Done cards at the alert" (was "At the alert") applies to cards marked
+  done only.
+- Styles: dead four-lane glide rules and stale fleet-lane comments removed
+  to keep 8 KiB under Tern's style limit.
 
 ## Changes in 0.82.0
 

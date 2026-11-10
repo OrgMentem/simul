@@ -377,6 +377,7 @@ local function read_agent(v: any): C.Agent?
 		dismissed = bool(t.dismissed) == true,
 		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
 		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
+		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,

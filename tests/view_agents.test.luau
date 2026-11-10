@@ -1201,7 +1201,13 @@ do
 	for _, child in body.c do
 		if child.p.key ~= "keep-stay" then table.insert(order, child.p.key) end
 	end
-	check("idle lists its tiers (idle, parked, exited, each under its caption), then the care cards", table.concat(order, ",") == "tier1,a108,a109,tier2,a110,tier3,a111,care-omp,care-context", table.concat(order, ","))
+	check("idle lists its tiers (idle, parked, exited) with no caption rows, then the care cards", table.concat(order, ",") == "a108,a109,a110,a111,care-omp,care-context", table.concat(order, ","))
+	local function tag(node: Fake.Node?): string?
+		local t = if node ~= nil then Fake.by_key(node, "tier") else nil
+		return if t ~= nil then t.p.text else nil
+	end
+	check("each tier's first card leads its header with the tier's tag; the others have none", tag(Fake.by_key(body, "a108")) == "idle" and tag(Fake.by_key(body, "a109")) == nil and tag(Fake.by_key(body, "a110")) == "parked" and tag(Fake.by_key(body, "a111")) == "exited")
+	check("a tier's first card after another starts a tier", Fake.has_class(Fake.by_key(body, "a110") :: Fake.Node, "is-tier-start") and not Fake.has_class(Fake.by_key(body, "a108") :: Fake.Node, "is-tier-start"))
 	check("there is no fleet lane", Fake.path(root, "main.app.body.lanes.b.fleet.body") == nil or Fake.has_class(Fake.path(root, "main.app.body.lanes.b.fleet") :: Fake.Node, "is-gone"))
 	local omp = Fake.by_key(body, "care-omp")
 	check("the older omp card names the agents and what can restart", string.find(text_of(omp), "1 agent on 0.69.0 · 1 idle can restart now", 1, true) ~= nil)
@@ -1237,11 +1243,22 @@ do
 	agent.snoozed, agent.dismissed, agent.reason = true, true, { kind = "asks", source = "classifier" }
 	local s_root = app_of(snoozed)
 	local s_body = Fake.path(s_root, "main.app.body.lanes.b.idle.body.inner") :: Fake.Node
-	check("a snoozed card heads the warm tier", s_body.c[1].p.key == "tier0" and s_body.c[2].p.key == "a109")
-	local s_card = s_body.c[2]
-	check("a snoozed card is its needs-you card, with wake and no snooze", Fake.has_class(s_card, "is-needs") and Fake.has_class(s_card, "is-snoozed") and Fake.act(Fake.by_key(s_card, "wake")) == "wake=109" and Fake.by_key(s_card, "snooze") == nil)
-	local warm = Fake.by_key(s_body, "tier0") :: Fake.Node
-	check("the warm tier's heading sets the alert time and what then happens", Fake.act(Fake.by_key(warm, "n10")) == "choice=snooze_alert:10" and Fake.act(Fake.by_key(warm, "back")) == "choice=snooze_return:back")
+	check("a snoozed card heads the warm tier", s_body.c[1].p.key == "a109")
+	local s_card = s_body.c[1]
+	check("a snoozed card is its needs-you card: its warm tag in the corner, no wake and no snooze icon (wake is in its menu)", Fake.has_class(s_card, "is-needs") and Fake.has_class(s_card, "is-snoozed") and tag(s_card) == "warm" and Fake.has_class(Fake.by_key(s_card, "tier") :: Fake.Node, "is-corner") and Fake.by_key(s_card, "wake") == nil and Fake.by_key(s_card, "snooze") == nil)
+	check("a closed snoozed card has no wake row", Fake.by_key(s_card, "wake") == nil)
+	-- Open, with 8 minutes of cache: its wake row offers only the times ahead.
+	local open = ctx_of({ open = 109, cursor = { idle = 109 } })
+	local o_agent = by_pane(open.list, 109)
+	o_agent.snoozed, o_agent.dismissed, o_agent.reason = true, true, { kind = "asks", source = "classifier" }
+	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
+	local o_card = Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node
+	local row = Fake.by_key(o_card, "wake") :: Fake.Node
+	check("an open snoozed card's wake row offers the times still ahead, its own on", row ~= nil and Fake.by_key(row, "n2") ~= nil and Fake.has_class(Fake.by_key(row, "n5") :: Fake.Node, "is-on") and Fake.by_key(row, "n10") == nil and Fake.by_key(row, "n15") == nil)
+	check("a wake time is a tap that sets the card's own", Fake.act(Fake.by_key(row, "n2")) == "snooze-alert=109:2")
+	o_agent.snooze_alert = "2"
+	local own = Fake.by_key(Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node, "wake") :: Fake.Node
+	check("a card's own wake time is on, the setting's keeps its dot", Fake.has_class(Fake.by_key(own, "n2") :: Fake.Node, "is-on") and Fake.has_class(Fake.by_key(own, "n5") :: Fake.Node, "is-default"))
 end
 
 -- The card (the projects view draws the open one in place of a line).

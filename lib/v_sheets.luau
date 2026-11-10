@@ -43,8 +43,8 @@ Sheets.SETTINGS = {
 	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends on the Mac, adds a line on the phone", default = "auto" },
 	{ name = "palette", label = "Palette", hint = "the colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal" },
 	{ name = "cache_line", label = "Cache line", hint = "where a card shows how long its prompt cache stays warm: under the title row with the time left, or along the card's top edge with no time", default = "header" },
-	{ name = "snooze_alert", label = "Snooze alert", hint = "how much cache a snoozed or done card has left when its rail pip and the idle count turn red (also set from the idle lane's warm cache heading)", default = "5" },
-	{ name = "snooze_return", label = "At the alert", hint = "stay: the card stays in the idle lane; back to needs you: it wakes into the queue", default = "stay" },
+	{ name = "snooze_alert", label = "Snooze alert", hint = "how long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a done card's rail pip and the idle count turn red", default = "5" },
+	{ name = "snooze_return", label = "Done cards at the alert", hint = "a card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {

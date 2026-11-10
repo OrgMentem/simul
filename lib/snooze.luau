@@ -2,20 +2,28 @@
 -- Snooze and the idle lane's tiers (0.79.0; user, 2026-11-10, after six
 -- prototype rounds on branch prototype/sideline: "smart sorting on the idle
 -- queue", "We don't want a new primitive, so we'll use the red rails and the
--- cache indicator line", "snooze it is").
+-- cache indicator line", "snooze it is"). 0.83.0, from the tier-nav
+-- prototype (design B; user, 2026-11-10: "the header is above the scrollable
+-- area in the idle lane, and the user cant up/down smoothly between all cards
+-- in that lane like before", then "release B with snooze changes").
 --
 -- Snooze is a dismissal that keeps its needs-you card: the agent leaves the
 -- queue (the bar, the hotkeys and attention.json follow, as for a dismissal),
 -- and its full needs-you card sits at the top of the idle lane until you wake
--- it (its arrow, `S`), its state changes, or, with the `snooze_return`
--- setting at `back`, its cache reaches the alert time (`snooze_alert`).
+-- it (its menu, `S`), its state changes, or its cache reaches its wake time:
+-- a snooze always wakes. Each snoozed card sets its own wake time, in minutes
+-- before its cache goes cold, in a row under its header (Snooze.row; stored
+-- with the spell, radar.snooze_alert); the `snooze_alert` setting is the
+-- default. A card whose cache is cold or unknown cannot be snoozed.
 --
--- The idle lane holds the fleet too (there is no fleet lane): warm cache
--- first (snoozed cards and warm idle cards, the soonest to go cold first),
--- then idle, parked, exited (Model.lane), then the care cards and the
--- background rows. The marks are ones the roster already draws: the idle
--- lane's rail, always shown (warm pips orange, past the alert time red, no
--- pulse), the cache line on a warm idle card, and the idle count in red.
+-- The idle lane holds the fleet too (there is no fleet lane), in tiers: warm
+-- cache first (snoozed cards and warm idle cards, the soonest to go cold
+-- first), then idle, parked, exited (Model.lane), then the care cards and the
+-- background rows. There are no caption rows, so the carousel's room above
+-- and below the open card always holds a card's header: a tier tag (`warm`,
+-- `idle`, `parked`, `exited`) leads the header of each tier's first card and
+-- of the open card, and the rail leaves a gap before each tier's first pip.
+-- `J` / `K` step to the next tier's first card or back to a tier's first card.
 
 local C = require("./contracts")
 local Model = require("./model")
@@ -23,9 +31,25 @@ local U = require("./ui")
 
 local Snooze = {}
 
--- The alert time in seconds (the `snooze_alert` setting, in minutes).
+-- The tiers' tags, lower case as the lane names are.
+Snooze.TAG = { [0] = "warm", [1] = "idle", [2] = "parked", [3] = "exited" }
+
+-- The wake times on offer, in minutes (the `snooze_alert` choices).
+local ALERTS = { "2", "5", "10", "15" }
+
+-- The default wake time in seconds (the `snooze_alert` setting, in minutes).
 function Snooze.near(settings: C.Settings): number
 	return (tonumber(settings.snooze_alert or "5") or 5) * 60
+end
+
+local function alert_min(ctx: C.ViewCtx, agent: C.Agent): string
+	return (if agent.snoozed then agent.snooze_alert else nil) or ctx.settings.snooze_alert or "5"
+end
+
+-- A card's wake (or alert) time in seconds of cache left: a snoozed card's
+-- own, else the setting's.
+function Snooze.alert_s(ctx: C.ViewCtx, agent: C.Agent): number
+	return (tonumber(alert_min(ctx, agent)) or 5) * 60
 end
 
 -- Seconds of cache left, or nil when unknown or cold.
@@ -39,26 +63,52 @@ end
 
 function Snooze.due(ctx: C.ViewCtx, agent: C.Agent): boolean
 	local left = Snooze.left(agent, ctx.now)
-	return left ~= nil and left <= Snooze.near(ctx.settings)
+	return left ~= nil and left <= Snooze.alert_s(ctx, agent)
+end
+
+-- Whether a needs-you agent can be snoozed: not a crew card, and its cache
+-- has more than the shortest wake time left (user, 2026-11-10: "there's no
+-- point snoozing cold cards").
+function Snooze.can(agent: C.Agent, now: number): boolean
+	local left = Snooze.left(agent, now)
+	return agent.lane == "needs" and agent.crew == nil and left ~= nil and left > (tonumber(ALERTS[1]) :: number) * 60
+end
+
+-- The wake time a new snooze takes: the setting's, or, when the cache has no
+-- more than that left, the longest time still ahead (so it does not wake at
+-- once). Nil: the setting's.
+function Snooze.start_alert(ctx: C.ViewCtx, agent: C.Agent): string?
+	local left = Snooze.left(agent, ctx.now)
+	if left == nil or left > Snooze.near(ctx.settings) then
+		return nil
+	end
+	local best: string? = nil
+	for _, n in ALERTS do
+		if (tonumber(n) :: number) * 60 < left then
+			best = n
+		end
+	end
+	return best
 end
 
 -- A needs-you card's corner: the snooze icon before its × (hidden on a phone,
--- where the card's touch-and-hold menu has it: sideline.css); a snoozed
--- card's corner: wake, the only way back by hand (a tap on the card opens it,
--- as on any card).
-function Snooze.corner(agent: C.Agent, corner: { any }): { any }
+-- where the card's touch-and-hold menu has it: lanes.css), while its cache is
+-- warm. A snoozed card's corner: its `warm` tag before the × (wake is in its
+-- menu and on `S`; the user: "remove the up arrow from the header? it can be in
+-- the hold menu only. and put the warm pill in its place").
+function Snooze.corner(agent: C.Agent, corner: { any }, now: number): { any }
 	if agent.crew ~= nil then
 		return corner
 	end
 	if agent.snoozed then
-		table.insert(corner, 1, U.ibutton("wake", "arrow-up", "wake: back to needs you (S)", "wake=" .. agent.pane, "ar-card-x is-wake"))
-	elseif agent.lane == "needs" then
-		table.insert(corner, 1, U.ibutton("snooze", "moon", "snooze: you are blocked on it (s)", "snooze=" .. agent.pane, "ar-card-x is-snooze"))
+		table.insert(corner, 1, U.text("ar-tier-tag is-corner is-t0", Snooze.TAG[0], "tier"))
+	elseif Snooze.can(agent, now) then
+		table.insert(corner, 1, U.ibutton("snooze", "moon", "snooze (s)", "snooze=" .. agent.pane, "ar-card-x is-snooze"))
 	end
 	return corner
 end
 
--- Whether the idle lane holds a card past the alert time.
+-- Whether the idle lane holds a card past its alert time.
 local function any_due(ctx: C.ViewCtx, list: C.List): boolean
 	for _, agent in Model.lane(list, "idle") do
 		if agent.lane ~= "fleet" and Snooze.due(ctx, agent) then
@@ -69,7 +119,7 @@ local function any_due(ctx: C.ViewCtx, list: C.List): boolean
 end
 
 -- The idle lane's header and its phone tab: the count turns red while a card
--- is past the alert time (no motion).
+-- is past its alert time (no motion).
 function Snooze.lane_class(ctx: C.ViewCtx, lane: string): string
 	local list = ctx.visible or ctx.list
 	if lane ~= "idle" or list == nil then
@@ -78,62 +128,167 @@ function Snooze.lane_class(ctx: C.ViewCtx, lane: string): string
 	return if any_due(ctx, list) then " is-due" else ""
 end
 
--- The warm tier's heading: its name, then the alert settings as tap-sized
--- chips (the same settings as the settings sheet's rows).
-local function chip(key: string, label: string, act: string, on: boolean): any
-	return U.el("button", { key = key, class = "ar-tier-chip" .. (if on then " is-on" else ""), actions = { click = act } }, {
-		U.text("ar-tier-chip-t", label, "t"),
-	})
-end
+-- Tiers ------------------------------------------------------------------------
 
-local function warm_heading(ctx: C.ViewCtx): any
-	local near = ctx.settings.snooze_alert or "5"
-	local when: { any } = {}
-	for _, n in { "2", "5", "10", "15" } do
-		table.insert(when, chip("n" .. n, n .. "m", "choice=snooze_alert:" .. n, n == near))
+export type Tier = { n: number, agents: { C.Agent } }
+
+-- The idle lane's agents by tier, in lane order (Model.lane sorts by tier).
+function Snooze.tiers(list: C.List, now: number): { Tier }
+	local out: { Tier } = {}
+	for _, agent in Model.lane(list, "idle") do
+		local n = Model.idle_tier(agent, now)
+		local last = out[#out]
+		if last == nil or last.n ~= n then
+			last = { n = n, agents = {} }
+			table.insert(out, last)
+		end
+		table.insert(last.agents, agent)
 	end
-	local back = ctx.settings.snooze_return == "back"
-	return U.div("ar-tier is-warm", {
-		U.text("ar-tier-t", "warm cache", "t"),
-		U.div("ar-tier-alert", {
-			U.text("ar-tier-alert-l", "alert at", "l"),
-			U.div("ar-tier-seg", when, "when"),
-			U.div("ar-tier-seg", {
-				chip("stay", "stay", "choice=snooze_return:stay", not back),
-				chip("back", "to needs you", "choice=snooze_return:back", back),
-			}, "then"),
-		}, "alert"),
-	}, "tier0")
+	return out
 end
 
-local TIER_NAME = { [1] = "idle", [2] = "parked", [3] = "exited" }
-
-local function heading(ctx: C.ViewCtx, n: number): any
-	if n == 0 then
-		return warm_heading(ctx)
+-- The tier that holds `pane` (its index in `tiers`) and its place there.
+local function find(tiers: { Tier }, pane: number?): (number?, number?)
+	if pane == nil then
+		return nil, nil
 	end
-	return U.div("ar-tier is-t" .. n, { U.text("ar-tier-t", TIER_NAME[n], "t") }, "tier" .. n)
+	for ti, tier in tiers do
+		for i, agent in tier.agents do
+			if agent.pane == pane then
+				return ti, i
+			end
+		end
+	end
+	return nil, nil
 end
 
--- The idle lane's nodes in tiers: a heading before each tier's first card,
--- the cache line on each warm idle card (where the `cache_line` setting puts
--- every card's), then the fleet's care cards and background rows.
+-- The tag of the open card's tier, for the lane header's `2 of 6 · idle`.
+function Snooze.open_tag(ctx: C.ViewCtx, list: C.List): string?
+	local tiers = Snooze.tiers(list, ctx.now)
+	local ti = find(tiers, ctx.ui.open)
+	return if ti ~= nil then Snooze.TAG[tiers[ti].n] else nil
+end
+
+-- `J`: the next tier's first card; `K`: the first card of this tier, or, on
+-- it, of the tier before. From `pane` (the open card, else the cursor); nil
+-- at the end.
+function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean): number?
+	local tiers = Snooze.tiers(list, now)
+	local ti, i = find(tiers, pane)
+	if ti == nil or i == nil then
+		return if #tiers > 0 then tiers[1].agents[1].pane else nil
+	end
+	local target: C.Agent? = nil
+	if down then
+		target = if tiers[ti + 1] ~= nil then tiers[ti + 1].agents[1] else nil
+	elseif i > 1 then
+		target = tiers[ti].agents[1]
+	elseif tiers[ti - 1] ~= nil then
+		target = tiers[ti - 1].agents[1]
+	end
+	return if target ~= nil then target.pane else nil
+end
+
+-- The tag before the title of a card's header row (the first `title` node).
+local function insert_tag(node: any, n: number): boolean
+	for i, child in node.c or {} do
+		if type(child) == "table" and child.p ~= nil and child.p.key == "title" then
+			table.insert(node.c, i, U.text("ar-tier-tag is-t" .. n, Snooze.TAG[n], "tier"))
+			return true
+		end
+	end
+	for _, child in node.c or {} do
+		if type(child) == "table" and insert_tag(child, n) then
+			return true
+		end
+	end
+	return false
+end
+
+-- A snoozed card's wake row (under its header, the card open): "wake [2 5 10
+-- 15] min before cold", only the times still ahead of its cache (and its
+-- own), a dot on the setting's (the user: "need some way to clarify that "5m" =
+-- not in 5m, but 5m before cold"; "no 15m if there's only 10m remaining").
+function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
+	local m = alert_min(ctx, agent)
+	local default = ctx.settings.snooze_alert or "5"
+	local left = Snooze.left(agent, ctx.now)
+	local chips: { any } = {}
+	for _, n in ALERTS do
+		if n == m or left == nil or (tonumber(n) :: number) * 60 < left then
+			table.insert(chips, U.el("button", {
+				key = "n" .. n,
+				class = "ar-wake-chip" .. (if n == m then " is-on" else "") .. (if n == default then " is-default" else ""),
+				title = "wake " .. n .. " min before the cache goes cold" .. (if n == default then " (the default, in settings)" else ""),
+				actions = { click = "snooze-alert=" .. agent.pane .. ":" .. n },
+			}, { U.text("ar-wake-chip-t", n, "t") }))
+		end
+	end
+	local when = if left ~= nil
+		then "wakes in " .. Model.age(math.max(0, left - (tonumber(m) or 5) * 60)) .. ", " .. m .. " min before its cache goes cold"
+		else "its cache is cold: it wakes when its state changes"
+	return U.div("ar-wake", {
+		U.el("span", { key = "moon", class = "ar-wake-i", title = when }, { U.icon("moon") }),
+		U.text("ar-wake-l", "wake", "l"),
+		U.div("ar-wake-seg", chips, "when"),
+		U.text("ar-wake-l", "min before cold", "l2"),
+	}, "wake")
+end
+
+-- The wake point on a snoozed card's cache line: a tick where its last N
+-- minutes begin (the line drains to the left; 5 % steps, Model.width_class).
+local function wake_tick(ctx: C.ViewCtx, agent: C.Agent, node: any): boolean
+	if type(node) ~= "table" or node.p == nil then
+		return false
+	end
+	if node.p.key == "cache" and string.find(node.p.class or "", "ar-card-cache", 1, true) ~= nil then
+		local ttl = if agent.cache ~= nil then agent.cache.ttl else nil
+		if ttl ~= nil and ttl > 0 then
+			node.p.class ..= " has-wake"
+			node.c = node.c or {}
+			table.insert(node.c, U.div("ar-wake-tick " .. Model.width_class(Snooze.alert_s(ctx, agent) / ttl), nil, "tick"))
+		end
+		return true
+	end
+	for _, child in node.c or {} do
+		if wake_tick(ctx, agent, child) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The idle lane's nodes: each tier's first card and the open card lead their
+-- header with the tier's tag (a tier's first card after another tier also
+-- draws a firmer top edge); a warm idle card gets the cache line (where the
+-- `cache_line` setting puts every card's); a snoozed card its wake tick, and
+-- open, its wake row; then the fleet's care cards and background rows.
 function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }, care: { any }, background: { any }): { any }
 	local now = ctx.now
-	local by_key: { [string]: C.Agent } = {}
-	for _, agent in Model.lane(list, "idle") do
-		by_key["a" .. agent.pane] = agent
+	local tier_of: { [string]: number } = {}
+	local agent_of: { [string]: C.Agent } = {}
+	local first_of: { [string]: number } = {}
+	for ti, tier in Snooze.tiers(list, now) do
+		for i, agent in tier.agents do
+			local key = "a" .. agent.pane
+			tier_of[key], agent_of[key] = tier.n, agent
+			if i == 1 then
+				first_of[key] = ti
+			end
+		end
 	end
 	local out: { any } = {}
-	local shown: { [number]: boolean } = {}
 	for _, node in kids do
 		local key = if type(node) == "table" and node.p ~= nil then node.p.key else nil
-		local agent = if key ~= nil then by_key[key] else nil
-		if agent ~= nil then
-			local tier = Model.idle_tier(agent, now)
-			if not shown[tier] then
-				shown[tier] = true
-				table.insert(out, heading(ctx, tier))
+		local agent = if key ~= nil then agent_of[key] else nil
+		if agent ~= nil and key ~= nil then
+			local tier = tier_of[key]
+			local open = agent.pane == ctx.ui.open
+			if not agent.snoozed and (first_of[key] ~= nil or open) then
+				insert_tag(node, tier)
+			end
+			if first_of[key] ~= nil and (first_of[key] :: number) > 1 then
+				node.p.class = (node.p.class or "") .. " is-tier-start"
 			end
 			local left = Snooze.left(agent, now)
 			-- A snoozed card is a needs-you card and draws its own line.
@@ -143,6 +298,13 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }, care: { a
 					node.c = node.c or {}
 					table.insert(node.c, if ctx.settings.cache_line == "top" then 1 else math.min(2, #node.c + 1), line)
 					node.p.class = (node.p.class or "") .. " is-warm has-cache"
+				end
+			end
+			if agent.snoozed then
+				wake_tick(ctx, agent, node)
+				if open and agent.crew == nil then
+					node.c = node.c or {}
+					table.insert(node.c, math.min(2, #node.c + 1), Snooze.row(ctx, agent))
 				end
 			end
 		end
@@ -158,43 +320,47 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }, care: { a
 end
 
 -- The idle lane's rail, always shown in the agents view: a pip per card in
--- lane order; warm pips orange, past the alert time red (no pulse); parked
--- and exited dim; the open card's pip the accent as on every rail.
+-- lane order, a gap before each tier's first; warm pips orange, past the
+-- alert time red (no pulse); parked and exited dim; the open card's pip the
+-- accent as on every rail.
 function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	if ctx.ui.view ~= "agents" then
 		return nil
 	end
-	local agents = Model.lane(list, "idle")
-	if #agents == 0 then
+	local tiers = Snooze.tiers(list, ctx.now)
+	if #tiers == 0 then
 		return nil
 	end
-	local near = Snooze.near(ctx.settings)
 	local kids: { any } = {}
-	for _, agent in agents do
-		local left = Snooze.left(agent, ctx.now)
-		local tone = if agent.lane == "fleet" then "fleet" elseif left == nil then "mute" elseif left <= near then "due" else "warm"
-		local open = agent.pane == ctx.ui.open
-		table.insert(kids, U.el("button", {
-			key = "s" .. agent.pane,
-			class = "ar-rail-pip is-t-" .. tone .. (if open then " is-open" else ""),
-			title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
-			actions = if open then nil else { click = "head=" .. agent.pane },
-		}, { U.div("ar-rail-bar", nil, "bar") }))
+	for ti, tier in tiers do
+		for i, agent in tier.agents do
+			local near = Snooze.alert_s(ctx, agent)
+			local left = Snooze.left(agent, ctx.now)
+			local tone = if agent.lane == "fleet" then "fleet" elseif left == nil then "mute" elseif left <= near then "due" else "warm"
+			local open = agent.pane == ctx.ui.open
+			table.insert(kids, U.el("button", {
+				key = "s" .. agent.pane,
+				class = "ar-rail-pip is-t-" .. tone .. (if open then " is-open" else "") .. (if i == 1 and ti > 1 then " is-tier-start" else ""),
+				title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
+				actions = if open then nil else { click = "head=" .. agent.pane },
+			}, { U.div("ar-rail-bar", nil, "bar") }))
+		end
 	end
 	return U.div("ar-rail is-idle", kids, "rail")
 end
 
--- With `snooze_return` at `back`: the snoozed and done cards whose cache
--- reached the alert time, to wake (once per spell: `woken` holds pane -> the
--- spell's `since`).
+-- The cards to wake into the queue: a snoozed card whose cache reached its
+-- wake time, always; a card marked done, with `snooze_return` at `back`
+-- (once per spell: `woken` holds pane -> the spell's `since`).
 function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }): { number }
 	local out: { number } = {}
 	local list = ctx.list
-	if ctx.settings.snooze_return ~= "back" or list == nil then
+	if list == nil then
 		return out
 	end
+	local back = ctx.settings.snooze_return == "back"
 	for _, agent in list.agents do
-		if agent.dismissed and agent.lane == "idle" and woken[agent.pane] ~= agent.since and Snooze.due(ctx, agent) then
+		if agent.dismissed and agent.lane == "idle" and (agent.snoozed or back) and woken[agent.pane] ~= agent.since and Snooze.due(ctx, agent) then
 			woken[agent.pane] = agent.since
 			table.insert(out, agent.pane)
 		end

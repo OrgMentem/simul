@@ -664,7 +664,7 @@ do
 				for _, undrawn in { true, false } do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
-						needs = true, snoozed = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
+						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, past = true, older = true, crew = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
 						search = kind == "keys", page = true, page_edit = false,

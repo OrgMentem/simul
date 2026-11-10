@@ -266,72 +266,53 @@
 	overflow: hidden;
 }
 
-/* The open card's text, after the header and before the context line, the
-   answer area and the buttons, with a rule above; the context line under it
-   is its bottom rule. Its height is clamped and it scrolls on its own (user,
-   2026-10-29 and 2026-10-31: "cards need clamped height with internal
-   scroll"), so the quick replies, the reply field and the buttons stay in
-   reach and a long report never pushes the other cards away. On the phone
-   the open card's height is capped by its lane instead and the box takes what
-   is left; the short block sizes the box to the window.
-   Tern shows the scrollbar only while the pointer is in the box, so text that
-   goes on below fades out at its bottom (the bottom padding keeps the last
-   line clear of the fade at the end), and text scrolled past its top fades
-   the same way at its top (user, 2026-11-06: "symetrical to the blur at the
-   bottom of the card content"), and the thumb and its track are drawn
-   in colours that read on a card (the user: "low contrast"). */
+/* The open card's text is bounded, so the reply area stays in reach. The
+   phone sizes the box from its lane. Tern's scroller fades at both edges. */
 .ar-card-body {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	min-width: 0;
 	max-height: 260px;
-	overflow-y: auto;
-	overscroll-behavior: contain;
+	overflow: hidden;
 	padding: 12px 12px;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
 	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
-/* Keep short scrolls in the card. */
-.ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > .ar-keep-inner::after,
+/* Give short card scrollers a 1px range so keys cannot reach the lane. */
+.ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view::after,
 .ar-card.is-open > .ar-s-body .sf-scroll-view > .ar-keep-inner::after {
 	content:""; position:absolute; top:100%; height:1px; width:1px; pointer-events:none;
 }
-/* An open dialog card has one scroller (lib/v_card.luau `scroll`; user,
-   2026-11-03: "can this be a single section/scroller", there was "too
-   little vertical space for the ask"): the message the agent asked with,
-   then the question and its rows, so a long message never squeezes the
-   options into a second box. The text box inside it is plain text, and the
-   scroller takes the box's clamp, fade and scrollbar. A closed card's rows
-   sit in the same wrapper (the fields keep their paths) with no clamp. */
+.ar-card > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] { flex:1 1 auto; min-height:0; gap:inherit; }
+[data-role=ar-card-text] > .sf-scroll-view { position:relative; gap:inherit; overscroll-behavior:contain; }
+.ar-card-body > [data-role=ar-card-text] { margin-right:-12px; }
+.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:12px; }
+[data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--ar-scroll); }
+[data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { position:relative; z-index:1; }
+/* Keep a field behind the viewport while a reply or search is active. */
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:0 0 auto; }
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back > .sf-editor { position:absolute; bottom:0; height:100vh; }
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { pointer-events:none; }
+.ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view :is(button,.sf-editor,.sf-input,a,.sf-act) { pointer-events:auto; }
+/* A dialog keeps its message, question and options in one scroller. Its
+   wrapper stays keyed when closed so fields keep their paths. */
 .ar-card-scroll {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
 }
-/* Tern keeps a node's scroll offset by its key (Tern 0.9.12), and the wrapper
-   keeps its key when the card closes. Without a clip, the offset the open
-   card's scroller had moved the closed card's rows up over its header, and
-   drew them there unclipped: a tap meant to open the card landed on an
-   option and answered the dialog (busy6: options scrolled 157 px, the
-   closed rows drawn 195 px above their box). A clip with nothing to scroll
-   holds the offset at 0, so the rows stay in their box and the card opens
-   from its top. */
+/* A closed dialog clips its rows and resets the open scroller's offset. */
 .ar-card:not(.is-open) > .ar-card-scroll {
 	overflow: hidden;
 }
 .ar-card.is-open > .ar-card-scroll {
 	max-height: 440px;
-	overflow-y: auto;
-	overscroll-behavior: contain;
+	overflow: hidden;
 	padding-top: 2px;
 	padding-bottom: 2px;
-	scrollbar-width: thin;
-	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
 	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
-.ar-card.is-dialog > .ar-card-scroll > .ar-keep-inner > .ar-card-body {
+.ar-card.is-dialog > .ar-card-scroll > [data-role=ar-card-text] > .sf-scroll-view > .ar-card-body {
 	flex: none;
 	max-height: none;
 	overflow: visible;
@@ -1858,6 +1839,8 @@
 		padding-left: 10px;
 		padding-right: 10px;
 	}
+	.ar-card-body > [data-role=ar-card-text] { margin-right:-10px; }
+	.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:10px; }
 	.ar-s-body > .sf-scroll > .sf-scroll-view {
 		padding-left: 10px;
 		padding-right: 10px;
@@ -2353,10 +2336,11 @@
 /* ------------------------------------- the turn's prompt, one scroll up */
 /* lib/v_prompt.luau: a chat bubble at the top of the open card's text; the
    card opens at the response, with the time line and the bubble's foot
-   peeking in at the top edge (34px: past the text's 12px top fade). */
-.ar-has-prompt {
-	scroll-padding-top: 34px;
+   peeking in at the top edge. The scroller starts inside the box's padding. */
+.ar-has-prompt > [data-role=ar-card-text] > .sf-scroll-view {
+	scroll-padding-top: 22px;
 }
+.ar-card-scroll.ar-has-prompt > [data-role=ar-card-text] > .sf-scroll-view { scroll-padding-top:32px; }
 .ar-prompt {
 	display: flex;
 	flex-direction: column;
@@ -2370,7 +2354,7 @@
 	padding: 2px 0 6px;
 }
 /* A dialog's scroller pads its message, not itself. */
-.ar-card-scroll > .ar-keep-inner > .ar-prompt {
+.ar-card-scroll > [data-role=ar-card-text] > .sf-scroll-view > .ar-prompt {
 	margin: 12px 12px 0;
 	min-width: calc(100% - 24px);
 }

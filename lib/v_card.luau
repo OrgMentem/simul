@@ -1662,6 +1662,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	-- Keep scroll drags on a field while a reply or search owns the keyboard.
 	-- The wrappers are permanent, so editor paths do not change on focus.
 	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
+	local flash = (ctx :: any).card_scroll_flash
+	local bar = if open and flash ~= nil and flash.pane == agent.pane then "always" else nil
 	for i, child in kids do
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
@@ -1669,7 +1671,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			if open then Prompt.decorate(ctx, agent, child) end
 			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 			if open and scroll_box ~= nil then
-				scroll_box.suffix = if stream then ".body.s" else "." .. child.p.key .. ".inner"
+				scroll_box.suffix = if stream then ".body.s" else "." .. child.p.key .. ".inner.keep-stay"
 			end
 			local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
 			wrapped.p.actions = child.p.actions
@@ -1679,7 +1681,11 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			-- auto scroll to follow new activity?"). The body stays the sized
 			-- box (cards.css); the scroller fills it.
 			if stream then
-				wrapped.c = { U.node("scroll", { key = "s", stick = "end", gap = "xs" }, wrapped.c) }
+				wrapped.c = { U.node("scroll", { key = "s", stick = "end", gap = "xs", bar = bar }, wrapped.c) }
+			else
+				-- Keep `inner` and its children's paths stable while Tern owns the scrollbar.
+				local inner = wrapped.c[1]
+				wrapped.c[1] = U.node("scroll", { key = "inner", role = "ar-card-text", bar = bar }, inner.c)
 			end
 			kids[i] = wrapped
 		elseif typing and child.p ~= nil and child.p.key == "main" then

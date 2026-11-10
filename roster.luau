@@ -136,6 +136,7 @@ type Roster = {
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
+	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
 	stream_clock: boolean?,
 	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
 	pastes: number, -- images pasted in this run, for their file names
@@ -2239,6 +2240,11 @@ local function tick()
 				elseif subs_due == true then
 					asked = true
 				end
+			end
+			local flash = roster.scroll_flash
+			if flash ~= nil and tern.now() >= flash.until_ms then
+				roster.scroll_flash = nil
+				asked = true
 			end
 			if not ok then
 				warn_once("look", "cannot read the roster", tostring(due))
@@ -4422,6 +4428,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		pastes = 0,
 		full_since = nil,
 		scroll_box = nil,
+		scroll_flash = nil,
 		past_rev = -1,
 		layers_rev = -1,
 		view_state = view_state,
@@ -4499,6 +4506,7 @@ tern.block.define("roster", {
 		local scroll_box: { pane: number?, suffix: string? } = {}
 		local extra: any = ctx
 		extra.card_scroll_box = scroll_box
+		extra.card_scroll_flash = roster.scroll_flash
 		local restore_ready = roster.started
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
@@ -4656,6 +4664,13 @@ tern.block.define("roster", {
 			local agent = if box ~= nil and box.pane == C.open_pane(roster.ui) then find_agent(roster.list, box.pane) else nil
 			if box ~= nil and agent ~= nil and command.value ~= nil then
 				local path = card_path(roster, agent) .. box.suffix
+				local flash = roster.scroll_flash
+				if flash == nil or flash.pane ~= agent.pane then
+					flash = { pane = agent.pane, until_ms = 0 }
+					roster.scroll_flash = flash
+					cx:render()
+				end
+				flash.until_ms = tern.now() + 1200
 				local ops: { any } = {}
 				for _ = 1, command.n or 1 do table.insert(ops, { "scroll", path, command.value }) end
 				cx:frame(ops)

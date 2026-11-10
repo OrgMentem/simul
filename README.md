@@ -368,6 +368,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   page inside it. `⌃y` / `⌃e` scroll one line, `⌃u` / `⌃d` scroll six
   lines, and `⌃b` / `⌃f` scroll one page. The six-line step approximates
   Vim's half-page; Tern exposes line and page steps, not half-page steps.
+  The card's scrollbar appears briefly on a shortcut, even at either end.
   A short card stays in place. A trackpad or wheel over the card's text
   stops at the text's edge; scroll outside the text to move the lane.
 
@@ -1986,6 +1987,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.83.11
+
+- **Show the card's scrollbar on keyboard scroll** and hide it again after a
+  pause, including when the card is already at an end. Tern's own scroll
+  node supplies the thumb and its position. The message and dialog keep
+  their existing field paths; working streams keep their follow behaviour.
+  Checked long and short cards, dialogs, working streams, projects and the
+  phone shell in a Tern 0.9.14 Mac sandbox. A physical iPhone was not checked.
 
 ## Changes in 0.83.10
 

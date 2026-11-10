@@ -23,7 +23,8 @@ local function agent(pane: number, state: string, since: number, extra: { [strin
 	return a
 end
 
--- newly_waiting: only known, unfocused agents that changed to waiting.
+-- newly_waiting: only known, unfocused agents that changed to waiting, and
+-- none Tern already alerted.
 do
 	local prev = { [1] = "working", [2] = "working", [3] = "waiting_input", [4] = "idle", [5] = "working", [7] = "working", [8] = "working", [9] = "idle" }
 	local now = {
@@ -35,14 +36,25 @@ do
 		agent(6, "waiting_input", 0), -- new pane: no toast
 		agent(7, "waiting_input", 0, { focused = true }), -- the user is looking at it
 		agent(8, "working", 0), -- unchanged
-		agent(9, "waiting_input", 0, { alert = true }), -- idle to waiting: waits even with an alert
+		agent(9, "waiting_input", 0, { alert = true }), -- idle to waiting: Tern announced it, so no toast
 	}
 	local got = {}
 	for _, a in radar.newly_waiting(prev, now) do
 		table.insert(got, a.pane)
 	end
 	local text = table.concat(got, ",")
-	check("only a known, unfocused pane that began waiting counts", text == "2,9", text)
+	check("only a known, unfocused pane that began waiting counts", text == "2", text)
+
+	-- Several in one poll: only the waits Tern did not announce are counted.
+	local prev3 = { [11] = "working", [12] = "working", [13] = "working" }
+	local now3 = {
+		agent(11, "waiting_input", 0),
+		agent(12, "waiting_input", 0, { alert = true }),
+		agent(13, "waiting_input", 0, { alert = true }),
+	}
+	local kept = radar.newly_waiting(prev3, now3)
+	local toast, detail = radar.notice("waiting", kept)
+	check("a poll leaves Tern's alerted waits out of the aggregate toast", #kept == 1 and toast == "a11 is waiting for input" and detail == nil, toast)
 end
 
 -- finish_kind: done and failed notify unless the pane is focused or Tern alerted.

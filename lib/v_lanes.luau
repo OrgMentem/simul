@@ -242,11 +242,11 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	end
 	local kids = { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }
 	-- The rail of the lane that holds the open card (lib/rail.luau); the idle
-	-- lane's is always shown (lib/snooze.luau).
+	-- lane's is always shown (lib/snooze.luau). rail.css finds the lane with
+	-- `:has(> .ar-rail)`.
 	local rail = (if lane == "idle" then Snooze.idle_rail(ctx, list) else nil) or Rail.node(ctx, list, lane)
 	if rail ~= nil then
 		table.insert(kids, rail)
-		class ..= " has-rail"
 	end
 	return U.div(class, kids, lane), gone, count == 0 and not held
 end

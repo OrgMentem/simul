@@ -109,10 +109,10 @@
    56 px) with a slim bar in its tone, so the slots make a segmented line,
    centred; the open card's bar is wider and in the accent colour. A pip does
    not line up with its card (lib/rail.luau). */
-.ar-lane.has-rail {
+.ar-lane:has(.ar-rail) {
 	position: relative;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
 	scrollbar-width: none;
 }
 .ar-rail {
@@ -188,7 +188,7 @@
 		top: 0;
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
 		padding-right: 28px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
@@ -218,7 +218,7 @@
 	.ar-rail {
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
 		padding-right: 10px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
@@ -234,7 +234,7 @@
    The pips take taps 12 px further in, and the bar stands 3 px in from the
    roster's edge, as on the phone. */
 @media (max-height: 500px) {
-	.ar-lane.has-rail {
+	.ar-lane:has(.ar-rail) {
 		overflow: visible;
 	}
 	.ar-rail {
@@ -242,7 +242,7 @@
 		right: -8px;
 		width: 22px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
 		padding-right: 4px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
@@ -258,7 +258,7 @@
 	.ar-rail {
 		right: 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail > .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:has(.ar-rail) .ar-lane-body {
 		padding-right: 10px;
 	}
 }

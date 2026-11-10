@@ -256,19 +256,6 @@ function Layers.wanted(): (C.LayersOn, { string })
 	return on, dirs
 end
 
--- "5m", "3h", "2d", "4mo": how long ago an epoch second was.
-function Layers.ago(t: number, now: number): string
-	local s = math.max(now - t, 0)
-	if s < 3600 then
-		return tostring(math.max(math.floor(s / 60), 1)) .. "m"
-	elseif s < 86400 then
-		return tostring(math.floor(s / 3600)) .. "h"
-	elseif s < 86400 * 60 then
-		return tostring(math.floor(s / 86400)) .. "d"
-	end
-	return tostring(math.floor(s / (86400 * 30))) .. "mo"
-end
-
 -- Forgets the store, the revision and the wants (tests).
 function Layers.reset()
 	store = empty()

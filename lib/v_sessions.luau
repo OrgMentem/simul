@@ -123,7 +123,7 @@ end
 
 -- The facts line of a summary: `1d ago · ran 25 min · 4 turns · claude-opus-5-5`.
 function Sessions.facts(session: C.PastSession, summary: C.PastSummary, now: number): string
-	local parts = { Model.age(math.max(now - session.at, 0)) .. " ago" }
+	local parts = { Model.age(math.max(now - session.at, 0), true) }
 	local started, ended = summary.started, summary.ended
 	if started ~= nil and ended ~= nil and ended >= started then
 		table.insert(parts, "ran " .. Sessions.ran(ended - started))
@@ -186,10 +186,10 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 	}
 	local summary = summary_of(ctx, session)
 	if summary == nil then
-		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0)) .. " ago", "facts"))
+		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0), true), "facts"))
 		table.insert(kids, U.text("ar-ses-none", "reading the session…", "none"))
 	elseif summary == false then
-		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0)) .. " ago", "facts"))
+		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0), true), "facts"))
 		table.insert(kids, U.text("ar-ses-none", "no summary", "none"))
 	else
 		table.insert(kids, U.text("ar-ses-facts", Sessions.facts(session, summary, ctx.now), "facts"))

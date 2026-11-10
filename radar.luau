@@ -538,12 +538,14 @@ end
 -- The agents that began waiting for input since the last poll: known panes
 -- (`prev` maps a pane to its state) whose state changed to waiting. A pane not
 -- in `prev` (new, or the first poll) never counts, nor does the focused pane:
--- the user is looking at it.
+-- the user is looking at it. An agent Tern raised its own alert for does not
+-- count either: Tern's banner and Needs-you entry already say it waits (Tern
+-- 0.9.14), as they do for a finished turn (`radar.finish_kind`).
 function radar.newly_waiting(prev: { [number]: string }, agents: { Agent }): { Agent }
 	local out: { Agent } = {}
 	for _, agent in agents do
 		local before = prev[agent.pane]
-		if before ~= nil and before ~= agent.state and agent.state == "waiting_input" and not agent.focused then
+		if before ~= nil and before ~= agent.state and agent.state == "waiting_input" and not agent.focused and not agent.alert then
 			table.insert(out, agent)
 		end
 	end

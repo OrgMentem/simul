@@ -162,10 +162,7 @@ local function signed(n: number): string
 end
 
 local function probed(now: number, at: number): string
-	if now - at < 60 then
-		return "probed just now"
-	end
-	return "probed " .. Model.age(now - at) .. " ago"
+	return "probed " .. Model.age(now - at, true)
 end
 
 local FIX_ICONS: { [string]: string } = {

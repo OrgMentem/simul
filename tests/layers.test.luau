@@ -1,7 +1,7 @@
 --!strict
 -- Run with: luau tests/layers.test.luau
 -- The shared layer store: validated facts, partial polls, revisions, the
--- newest repos under the cap, roster wants and the ages the view displays.
+-- newest repos under the cap and roster wants.
 local C = require("../lib/contracts")
 local Layers = require("../lib/layers")
 
@@ -208,31 +208,6 @@ do
 	Layers.want(1, GIT, dirs)
 	local _, wanted = Layers.wanted()
 	check("wanted: sorted before the directory cap", #wanted == Layers.MAX_DIRS and wanted[1] == "/work/001" and wanted[#wanted] == string.format("/work/%03d", Layers.MAX_DIRS))
-end
-
--- Displayed ages round down, with a one-minute minimum. -------------------------
-do
-	Layers.reset()
-	local now = 20000000
-	local cases = {
-		{ age = -60, text = "1m" },
-		{ age = 0, text = "1m" },
-		{ age = 59, text = "1m" },
-		{ age = 60, text = "1m" },
-		{ age = 120, text = "2m" },
-		{ age = 3599, text = "59m" },
-		{ age = 3600, text = "1h" },
-		{ age = 86399, text = "23h" },
-		{ age = 86400, text = "1d" },
-		{ age = 30 * 86400, text = "30d" },
-		{ age = 60 * 86400 - 1, text = "59d" },
-		{ age = 60 * 86400, text = "2mo" },
-		{ age = 120 * 86400, text = "4mo" },
-	}
-	for _, case in cases do
-		local actual = Layers.ago(now - case.age, now)
-		check("ago: " .. case.age .. " seconds", actual == case.text, actual)
-	end
 end
 
 Layers.reset()

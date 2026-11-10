@@ -776,16 +776,30 @@ end
 
 -- Facts and ages ---------------------------------------------------------------
 
--- "now", "3m", "2h", "2d": never seconds.
-function Model.age(seconds: number): string
-	if seconds < 60 then
+-- "now", "3m", "2h", "3d", "2w", "5mo", "1y": Tern 0.9.14's own age rule
+-- (floor division, no plurals, and a time that has not come yet reads "now").
+-- `long` says " ago" after it ("12mo ago"); under a minute it stays plain
+-- "now", as the roster writes it, not Tern's "now ago".
+function Model.age(seconds: number, long: boolean?): string
+	local s = math.max(seconds, 0)
+	if s < 60 then
 		return "now"
-	elseif seconds < 3600 then
-		return string.format("%dm", math.floor(seconds / 60))
-	elseif seconds < 86400 then
-		return string.format("%dh", math.floor(seconds / 3600))
 	end
-	return string.format("%dd", math.floor(seconds / 86400))
+	local text: string
+	if s < 3600 then
+		text = string.format("%dm", s // 60)
+	elseif s < 86400 then
+		text = string.format("%dh", s // 3600)
+	elseif s < 604800 then
+		text = string.format("%dd", s // 86400)
+	elseif s < 2592000 then
+		text = string.format("%dw", s // 604800)
+	elseif s < 31536000 then
+		text = string.format("%dmo", s // 2592000)
+	else
+		text = string.format("%dy", s // 31536000)
+	end
+	return if long then text .. " ago" else text
 end
 
 -- A time left: whole minutes rounded up, as the bar shows them, so a cache

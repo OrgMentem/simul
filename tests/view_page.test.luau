@@ -113,6 +113,8 @@ do
 	check("start: the parts bar has a segment per part", #Fake.by_class(root, "ar-pg-seg") == 5)
 	check("start: the largest items", string.find(text, "largest: eval 9.1k", 1, true) ~= nil)
 	check("start: how long ago it was probed", string.find(text, "probed 4m ago", 1, true) ~= nil, text)
+	local fresh_text = Fake.text(tree(ctx_of("radar-kit", nil, { [CWD] = probe(CWD, { at = NOW - 30 }) })))
+	check("start: a probe under a minute reads now", string.find(fresh_text, "probed now", 1, true) ~= nil, fresh_text)
 	check("start: what changed, with signed deltas", string.find(text, "+420", 1, true) ~= nil and string.find(text, "−540", 1, true) ~= nil)
 	local fails = Fake.by_class(root, "ar-pg-fix")
 	check("checks: a failing check shows with its fixes beside it", #fails >= 1 and #Fake.by_class(fails[1], "ar-btn") >= 1)

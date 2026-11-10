@@ -524,12 +524,17 @@ end
 do
 	local cases: { { number | string } } = {
 		{ -5, "now" }, { 0, "now" }, { 59, "now" }, { 60, "1m" }, { 119, "1m" }, { 120, "2m" }, { 3599, "59m" },
-		{ 3600, "1h" }, { 7199, "1h" }, { 86399, "23h" }, { 86400, "1d" }, { 172800, "2d" }, { 950400, "11d" },
+		{ 3600, "1h" }, { 7199, "1h" }, { 86399, "23h" }, { 86400, "1d" }, { 172800, "2d" }, { 604799, "6d" },
+		{ 604800, "1w" }, { 1209600, "2w" }, { 2591999, "4w" }, { 2592000, "1mo" }, { 31535999, "12mo" },
+		{ 31536000, "1y" }, { 63072000, "2y" },
 	}
 	for _, case in cases do
 		local got = Model.age(case[1] :: number)
 		check("age: " .. tostring(case[1]) .. " s is " .. tostring(case[2]), got == case[2], got)
 	end
+	check("age: the long form says ago, and under a minute stays plain now",
+		Model.age(60, true) == "1m ago" and Model.age(31536000, true) == "1y ago"
+			and Model.age(59, true) == "now" and Model.age(-5, true) == "now")
 end
 
 do

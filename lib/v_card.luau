@@ -1143,14 +1143,6 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	if predicted then
 		class ..= " is-predicted"
 	end
-	if filled and not choosing then
-		class ..= " has-send"
-	elseif not filled and Model.steers(agent) then
-		class ..= " has-stop"
-	end
-	if filled and not flying then
-		class ..= " has-clear"
-	end
 	return U.div(class, kids, "reply")
 end
 
@@ -1352,8 +1344,8 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			local earlier = Model.earlier_requests(agent)
 			if #earlier > 0 then
 				local at = if agent.reason ~= nil and agent.reason.earlier ~= nil then agent.reason.earlier.at else nil
-				local age = if at ~= nil then Model.age(math.max(0, ctx.now - at)) else nil
-				local label = if age == nil then "asked earlier" elseif age == "now" then "asked earlier · just now" else "asked earlier · " .. age .. " ago"
+				local age = if at ~= nil then Model.age(math.max(0, ctx.now - at), true) else nil
+				local label = if age == nil then "asked earlier" else "asked earlier · " .. age
 				local rows = request_rows(earlier)
 				table.insert(rows, 1, U.text("ar-req-h", label, "h"))
 				table.insert(body, U.div("ar-card-reqs is-earlier", rows, "earlier"))
@@ -1580,7 +1572,7 @@ end
 -- two actions.
 local function fleet_open(agent: C.Agent, now: number): any
 	local lines: { any } = {
-		U.text("ar-fl-what", if agent.state == "parked" then "parked: in no tab, still running" else "exited " .. Model.age(math.max(0, now - agent.since)) .. " ago", "what"),
+		U.text("ar-fl-what", if agent.state == "parked" then "parked: in no tab, still running" else "exited " .. Model.age(math.max(0, now - agent.since), true), "what"),
 	}
 	if agent.project ~= "" or agent.cwd ~= "" then
 		table.insert(lines, U.text("ar-fl-where", agent.project .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))

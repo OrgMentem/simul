@@ -1368,11 +1368,10 @@
 	width: auto;
 	min-width: 0;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-clear) .sf-editor {
 	padding-left: 36px;
 }
-[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor,
-[data-surface^='plugin.agent-radar.'] .ar-reply.has-stop .sf-editor {
+[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-send:not(.is-sent),>.ar-reply-stop) .sf-editor {
 	padding-right: 36px;
 }
 /* The agent's side question (`/btw`, lib/btw.luau) over its reply area: a
@@ -1995,11 +1994,10 @@
 		border-radius: 17px;
 		margin: 0 3px 0 -37px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-clear .sf-editor {
+	[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-clear) .sf-editor {
 		padding-left: 42px;
 	}
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-send .sf-editor,
-	[data-surface^='plugin.agent-radar.'] .ar-reply.has-stop .sf-editor {
+	[data-surface^='plugin.agent-radar.'] .ar-reply:has(>.ar-reply-send:not(.is-sent),>.ar-reply-stop) .sf-editor {
 		padding-right: 42px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-btn {

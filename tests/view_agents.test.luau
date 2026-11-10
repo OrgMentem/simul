@@ -782,6 +782,9 @@ do
 	local shut = by_pane(shut_ctx.list, 101)
 	shut.reason = back.reason
 	check("a closed reminder card does not list them", Fake.by_key(card_of(app_of(shut_ctx), shut), "earlier") == nil)
+	back.reason.earlier.at = back_ctx.now - 20
+	local fresh = Fake.by_key(card_of(app_of(back_ctx), back), "earlier")
+	check("a reminder asked under a minute ago reads now, not just now", fresh ~= nil and fresh.c[1].p.text == "asked earlier · now", if fresh ~= nil then text_of(fresh) else "no list")
 end
 
 -- The header parts in the agents view (0.53.0; the user: "A - mark. but no
@@ -1093,11 +1096,11 @@ do
 	end) ~= nil and not has_act(open_card, "jump=105"))
 	local open_reply = Fake.by_key(open_card, "reply")
 	local stop = Fake.by_key(open_reply, "interrupt")
-	check("its empty reply field holds stop in the send slot", stop ~= nil and Fake.act(stop) == "sheet-interrupt=105" and Fake.has_class(stop, "ar-reply-stop") and Fake.has_class(open_reply, "has-stop") and Fake.by_key(open_reply, "send") == nil)
+	check("its empty reply field holds stop in the send slot", stop ~= nil and Fake.act(stop) == "sheet-interrupt=105" and Fake.has_class(stop, "ar-reply-stop") and Fake.by_key(open_reply, "send") == nil)
 	local typed_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
 	fill(Reply.draft(typed_ctx.ui, by_pane(typed_ctx.list, 105), NOW), "check the export too")
 	local typed_reply = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "reply")
-	check("text in the field puts send in the slot in place of stop", Fake.by_key(typed_reply, "interrupt") == nil and Fake.act(Fake.by_key(typed_reply, "send")) == "send=105" and not Fake.has_class(typed_reply, "has-stop"))
+	check("text in the field puts send in the slot in place of stop", Fake.by_key(typed_reply, "interrupt") == nil and Fake.act(Fake.by_key(typed_reply, "send")) == "send=105")
 	local steer_chips = Fake.by_key(open_card, "quick")
 	check("an open working card has an editor and steer chips, no quick replies", #Fake.all(open_card, function(n)
 		return n.k == "editor" and n.p.class ~= nil

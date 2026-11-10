@@ -26,14 +26,6 @@ local NewFolder = require("./new_folder")
 
 local V = {}
 
-local function ago(now: number, at: number): string
-	local seconds = math.max(0, now - at)
-	if seconds < 60 then return "now" end
-	if seconds < 3600 then return string.format("%dm", seconds // 60) end
-	if seconds < 86400 then return string.format("%dh", seconds // 3600) end
-	return string.format("%dd", seconds // 86400)
-end
-
 local function tap_field(): any
 	return U.div("ar-naf-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap")
 end
@@ -98,7 +90,7 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 		table.insert(top, U.text("ar-naf-card-needs", p.needs .. " needs you", "needs"))
 	end
 	table.insert(top, U.div("ar-naf-fill", nil, "fill"))
-	table.insert(top, U.text("ar-naf-age", if p.last > 0 then ago(ctx.now, p.last) else "", "age"))
+	table.insert(top, U.text("ar-naf-age", if p.last > 0 then Model.age(ctx.now - p.last) else "", "age"))
 	local text: { any } = { U.div("ar-naf-card-top", top, "top") }
 	local last = if p.custom then "a folder with no agents yet" else latest(p)
 	if last == nil and #p.agents == 0 then
@@ -162,7 +154,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 				U.lamp(a.state),
 				U.text("ar-naf-line-title", a.title, "title"),
 				U.text("ar-naf-line-state", agent_state(a), "state"),
-				U.text("ar-naf-age", ago(ctx.now, a.since), "age"),
+				U.text("ar-naf-age", Model.age(ctx.now - a.since), "age"),
 			}
 			if not inert then
 				table.insert(kids, tap_field())
@@ -191,7 +183,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 				U.icon("history"),
 				U.text("ar-naf-line-title", past.title, "title"),
 				U.text("ar-naf-line-state", "resume", "state"),
-				U.text("ar-naf-age", ago(ctx.now, past.at), "age"),
+				U.text("ar-naf-age", Model.age(ctx.now - past.at), "age"),
 			}
 			if not inert then
 				table.insert(kids, tap_field())

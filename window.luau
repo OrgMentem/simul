@@ -1951,7 +1951,8 @@ local function poll(cx: WindowCx)
 	part()
 
 	if prev ~= nil then
-		-- A finished turn is not here: its event announces it.
+		-- A finished turn is not here: its event announces it. The waits Tern
+		-- already alerted are left out too: its banner and bell say them.
 		local waiting = radar.newly_waiting(prev, list)
 		if #waiting > 0 then
 			announce(cx, "waiting", waiting, settings.toast_waiting)

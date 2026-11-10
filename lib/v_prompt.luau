@@ -33,8 +33,7 @@ function Prompt.begin()
 end
 
 local function ago(ctx: C.ViewCtx, at: number?): string
-	local when = if at ~= nil then Model.age(math.max(0, ctx.now - at)) else nil
-	return if when == nil then "" elseif when == "now" then " · just now" else " · " .. when .. " ago"
+	return if at == nil then "" else " · " .. Model.age(math.max(0, ctx.now - at), true)
 end
 
 -- The answers to the turn's newest `ask`, laid out as omp's own result

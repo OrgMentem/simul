@@ -105,7 +105,7 @@ local function header_facts(cwd: string?, working: number, ctx: C.ViewCtx): any?
 	if g.a > 0 then table.insert(kids, bit("is-push", "↑" .. tostring(g.a), "a")) end
 	if #kids == 0 then return nil end
 	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
-	if g.t > 0 then title ..= " · last commit " .. Layers.ago(g.t, ctx.now) .. " ago" end
+	if g.t > 0 then title ..= " · last commit " .. Model.age(ctx.now - g.t, true) end
 	-- A tap on the facts (not the free space after them, which folds the
 	-- card) opens the folder in Tern's git block.
 	return U.el("span", { class = "ar-pfacts", key = "git", title = title }, {
@@ -412,7 +412,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?): any
 		)
 	end
 	local node = U.el("div", {
-		class = "ar-phead" .. (if git ~= nil then " has-git" else ""),
+		class = "ar-phead",
 		key = "head",
 		title = if fold then "expand the card" else "collapse the card",
 		attrs = { ["aria-expanded"] = if fold then "false" else "true" },
@@ -649,11 +649,11 @@ local function repos_card(extra: RepoCard, ctx: C.ViewCtx): any
 		}
 		local git = header_facts(repo.c, 0, ctx)
 		if git ~= nil then table.insert(kids, git) end
-		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Layers.ago(repo.t, ctx.now) else "", "age"))
+		table.insert(kids, U.text("ar-pstate", if repo.t > 0 then Model.age(ctx.now - repo.t) else "", "age"))
 		table.insert(kids, U.ibutton("plus", "plus", "new agent in " .. repo.n, "new-here=" .. repo.c, "is-plus"))
 		-- A tap on the line opens the repo in Tern's git block; its plus keeps its own act.
 		local wrap: { any } = { U.el("div", {
-			class = "ar-prow ar-prepo" .. (if git ~= nil then " has-git" else ""),
+			class = "ar-prow ar-prepo",
 			key = "row",
 			title = "open " .. repo.n .. " in the git block",
 			actions = { click = "git=" .. repo.c },

@@ -47,9 +47,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
 - **Toasts:** "*name* is waiting for input" when an agent starts waiting, with
   its project as the detail. Several in the same second become one toast
   ("2 agents are waiting for input", names in the detail), because Tern shows
-  one toast at a time. There is no toast for the pane you have focused. Agent
-  Radar shows no other notice: there is no reminder toast, and nothing in the
-  macOS menu bar.
+  one toast at a time; an agent Tern alerted is not counted. There is no toast
+  for the pane you have focused, nor for an agent Tern has alerted: for a pane
+  you are not looking at, Tern 0.9.14 shows its own banner with the question
+  and lists the agent in its Needs-you bell, so Agent Radar stays quiet then.
+  Agent Radar shows no other notice: there is no reminder toast, and nothing
+  in the macOS menu bar.
+- **Ages:** they follow Tern 0.9.14's own format (`now`, `3m`, `2h`, `3d`,
+  `2w`, `5mo`, `1y`), with `3m ago` where a line says how long ago.
 - **Names:** an agent is called by its pane title (for omp, its session title).
   Without a title it is called by the program in its command (`claude`,
   `codex`), and without a command by its project. A title that only repeats the
@@ -1911,6 +1916,13 @@ Version 0.49 targets the generated Tern 0.9.12 API, including bounded file
 reads. The runtime probes below used 0.9.12. Older releases have not been
 retested with the file store and feed reader.
 
+The stylesheets since 0.83.8 use `:has()` (Tern 0.9.14) for a project name
+beside its git facts, the lane rail's place and gutter, the wake tick and the
+reply field's send, stop and clear padding. An older Tern drops a rule it
+cannot parse, so there the rail loses its anchor and a reply's text can run
+under its send or clear button. The 0.9.14 sandbox proved `:has()` in a plugin
+sheet; these selectors and a physical iPhone were not checked.
+
 On Tern 0.9.9 or later, use 0.18.6 or later. Tern 0.9.9 draws every plugin
 button as one of its own chips (centred, 28px high, no wrap, with a ring and
 rounded corners), and an older version's card headers and lane headers then
@@ -1963,6 +1975,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.83.8
+
+- **The stylesheets find their own state with `:has()`** (Tern 0.9.14): a
+  project name beside its git facts, the lane rail's place and gutter, the
+  wake tick and the reply field's send, stop and clear padding were marked by
+  classes the Luau put on the parent; each rule now asks for the child the
+  tree already holds, at the same specificity or higher. Tern 0.9.14's engine
+  supports `:has()` (a sandbox proved it in a plugin sheet, 2026-11-10); these
+  exact selectors were not run in one, and a physical iPhone was not checked.
+- **A waiting agent Tern already announced gets no second notice** (Tern
+  0.9.14): when an agent starts waiting for input in a pane you are not
+  looking at, Tern shows its own banner with the question, marks the tab and
+  lists the agent in its Needs-you bell; the waiting toast now skips an agent
+  whose row has Tern's `alert`, as the finished toast already did. A poll
+  counts only the waits without an alert in its one toast, and stays quiet
+  when none remain (`radar.newly_waiting`). Settings, sound, roster, status
+  count and export are unchanged. A 0.9.14 sandbox with a real omp proved the
+  alert and the banner (2026-11-10), and showed the phone client's sheet; a
+  physical iPhone was not checked.
 
 ## Changes in 0.83.6
 
@@ -4047,8 +4079,11 @@ tab, title, cwd and command events coalesce to at most one poll per second.
 it (the pane's `alert`: its entry in Tern's inbox and the mark on its tab) and
 keeps the mark through later turns until the pane gets the focus. A send, an
 answer or an interrupt that reaches the agent, and a dismissal, clear it
-(`lib/alert.luau`, 0.48.3). Tern has no call that clears an alert, so in the
-same callback the focus goes to the agent's pane and back: the agent's tab gets
+(`lib/alert.luau`, 0.48.3). Agent Radar takes the mark as Tern's own notice: a
+finished turn (`radar.finish_kind`) and a start of waiting (`radar.newly_waiting`)
+whose pane has it get no toast, because Tern's banner and Needs-you entry
+already say it. Tern has no call that clears an alert, so in the same callback
+the focus goes to the agent's pane and back: the agent's tab gets
 back the pane it had focused, the agent's session the tab it showed, and you
 stay on the pane you were on. Tern draws no change, and the roster keeps the
 keyboard (a 0.9.12 sandbox with real omps, 2026-11-05: an agent in the current
@@ -4071,7 +4106,8 @@ and the bar (the user's `since` on 2026-11-03: 14 of 16 agents began a new spell
 with no `from` in the second the relaunched window opened).
 The first poll after a window opens or the plugin
 reloads compares with the states `since` holds, so a wait that began during the
-reload toasts once, and one that was already toasted does not. The jump history
+reload toasts once (unless Tern alerted it), and one that was already toasted
+does not. The jump history
 (**Jump back** and **Previous agent**) is kept in `tern.kv` (`history`) too, so a
 reload keeps it; with several windows, the one that stored it last wins.
 
@@ -4590,7 +4626,8 @@ every card itself, not with Tern's `agent` widget.
 - Tern's alert stands until you look at the pane or act on the agent from the
   roster, and Tern raises no second alert while it stands. Agent Radar follows
   the same rule, so a pane that finished twice without you looking at it is
-  announced once.
+  announced once, and an agent that begins waiting while the alert stands gets
+  no waiting toast either: Tern's banner and Needs-you entry already cover it.
 - A clear of Tern's alert puts back the tab that the agent's session showed
   only when this window half saw you in that session since it loaded (it keeps
   the pane a session showed from the focus events). Otherwise, that session

@@ -1256,6 +1256,15 @@ do
 	local row = Fake.by_key(o_card, "wake") :: Fake.Node
 	check("an open snoozed card's wake row offers the times still ahead, its own on", row ~= nil and Fake.by_key(row, "n2") ~= nil and Fake.has_class(Fake.by_key(row, "n5") :: Fake.Node, "is-on") and Fake.by_key(row, "n10") == nil and Fake.by_key(row, "n15") == nil)
 	check("a wake time is a tap that sets the card's own", Fake.act(Fake.by_key(row, "n2")) == "snooze-alert=109:2")
+	local Snooze = require("../lib/snooze")
+	check("a snoozed card with its wake time ahead does not wake", #Snooze.to_wake(open, {}) == 0)
+	o_agent.cache = { tone = "cold", deadline = open.now - 60, ttl = 3600, seen = true }
+	local woke = Snooze.to_wake(open, {})
+	check("a snoozed card whose cache went cold wakes (a snooze shows only warm cards)", #woke == 1 and woke[1] == 109)
+	o_agent.snoozed = nil
+	check("a cold card marked done stays (the setting at stay)", #Snooze.to_wake(open, {}) == 0)
+	o_agent.snoozed = true
+	o_agent.cache = { tone = "warm", deadline = open.now + 8 * 60, ttl = 3600, seen = false }
 	local function after_main(card: Fake.Node): boolean
 		for i, child in card.c do
 			if child.p.key == "main" then

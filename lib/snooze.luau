@@ -358,9 +358,22 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	return U.div("ar-rail is-idle", kids, "rail")
 end
 
+-- Whether a card's cache is known to be cold (its deadline passed, or the
+-- cache says so).
+local function cold(agent: C.Agent, now: number): boolean
+	local cache = agent.cache
+	if cache == nil then
+		return false
+	end
+	return (cache.deadline ~= nil and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold")
+end
+
 -- The cards to wake into the queue: a snoozed card whose cache reached its
--- wake time, always; a card marked done, with `snooze_return` at `back`
--- (once per spell: `woken` holds pane -> the spell's `since`).
+-- wake time, or went cold before it could (a snooze from before 0.83.0, or a
+-- roster that was not running at the time: user, 2026-11-10, of a snoozed
+-- card with no cache line and a grey pip, "can we always keep the cache line
+-- with the warm row?"), always; a card marked done, with `snooze_return` at
+-- `back` (once per spell: `woken` holds pane -> the spell's `since`).
 function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }): { number }
 	local out: { number } = {}
 	local list = ctx.list
@@ -369,7 +382,8 @@ function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }): { number }
 	end
 	local back = ctx.settings.snooze_return == "back"
 	for _, agent in list.agents do
-		if agent.dismissed and agent.lane == "idle" and (agent.snoozed or back) and woken[agent.pane] ~= agent.since and Snooze.due(ctx, agent) then
+		local due = Snooze.due(ctx, agent) or (agent.snoozed == true and cold(agent, ctx.now))
+		if agent.dismissed and agent.lane == "idle" and (agent.snoozed or back) and woken[agent.pane] ~= agent.since and due then
 			woken[agent.pane] = agent.since
 			table.insert(out, agent.pane)
 		end

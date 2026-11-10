@@ -1962,6 +1962,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.83.2
+
+- **A snoozed card is always warm** (user, 2026-11-10: "theres no cache
+  line even though its warm, and the rail is not coloured. can we always
+  keep the cache line with the warm row?"). A card snoozed before 0.83.0
+  with a cold cache, or one whose wake time passed while no roster ran,
+  stayed snoozed with a `warm` tag, no cache line and a grey pip. A snoozed
+  card whose cache is cold now wakes back into needs you, so every snoozed
+  card in the idle lane has its cache line and a coloured pip.
+
 ## Changes in 0.83.1
 
 - **The wake row sits under the header on every snoozed card** (user,

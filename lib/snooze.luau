@@ -303,8 +303,17 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }, care: { a
 			if agent.snoozed then
 				wake_tick(ctx, agent, node)
 				if open and agent.crew == nil then
+					-- Right under the header (`main`), whatever comes before it
+					-- (the cache line at the `top` setting, a menu wrapper).
 					node.c = node.c or {}
-					table.insert(node.c, math.min(2, #node.c + 1), Snooze.row(ctx, agent))
+					local at = #node.c + 1
+					for i, child in node.c do
+						if type(child) == "table" and child.p ~= nil and child.p.key == "main" then
+							at = i + 1
+							break
+						end
+					end
+					table.insert(node.c, at, Snooze.row(ctx, agent))
 				end
 			end
 		end

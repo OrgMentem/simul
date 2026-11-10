@@ -1256,6 +1256,19 @@ do
 	local row = Fake.by_key(o_card, "wake") :: Fake.Node
 	check("an open snoozed card's wake row offers the times still ahead, its own on", row ~= nil and Fake.by_key(row, "n2") ~= nil and Fake.has_class(Fake.by_key(row, "n5") :: Fake.Node, "is-on") and Fake.by_key(row, "n10") == nil and Fake.by_key(row, "n15") == nil)
 	check("a wake time is a tap that sets the card's own", Fake.act(Fake.by_key(row, "n2")) == "snooze-alert=109:2")
+	local function after_main(card: Fake.Node): boolean
+		for i, child in card.c do
+			if child.p.key == "main" then
+				return card.c[i + 1] ~= nil and card.c[i + 1].p.key == "wake"
+			end
+		end
+		return false
+	end
+	check("the wake row sits right under the header", after_main(o_card))
+	open.settings.cache_line = "top"
+	local top_card = Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node
+	check("with the cache line at the top edge, the wake row still sits under the header", after_main(top_card) and top_card.c[1].p.key ~= "wake")
+	open.settings.cache_line = nil
 	o_agent.snooze_alert = "2"
 	local own = Fake.by_key(Fake.path(app_of(open), "main.app.body.lanes.b.idle.body.inner.a109") :: Fake.Node, "wake") :: Fake.Node
 	check("a card's own wake time is on, the setting's keeps its dot", Fake.has_class(Fake.by_key(own, "n2") :: Fake.Node, "is-on") and Fake.has_class(Fake.by_key(own, "n5") :: Fake.Node, "is-default"))

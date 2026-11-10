@@ -1962,6 +1962,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.83.1
+
+- **The wake row sits under the header on every snoozed card** (user,
+  2026-11-10: "on the top card the wake row is above the header, but on the
+  second card its below?"). With the cache line on the card's top edge (the
+  `cache_line` setting at `top`), a snoozed card with a warm cache drew its
+  wake row between that line and its header. It now always follows the
+  header.
+
 ## Changes in 0.83.0
 
 - **The idle lane steps like the other lanes** (user, 2026-11-10: "the

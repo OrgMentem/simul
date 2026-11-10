@@ -1,0 +1,187 @@
+--!nonstrict
+-- Run with: luau tests/row.test.luau
+-- The one row (lib/v_row.luau, 0.84.0): which holds offer what. A hold costs
+-- a hold and a tap, so a row is only offered where no tap gets there as fast.
+local C = require("../lib/contracts")
+local Fake = require("./helpers/fake_ui")
+local Model = require("../lib/model")
+local Row = require("../lib/v_row")
+local U = require("../lib/ui")
+local sample = require("./samples/model")
+
+U.use(Fake.ui)
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function clone(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for key, item in value do
+		out[key] = clone(item)
+	end
+	return out
+end
+
+local function ctx_of(over)
+	over = over or {}
+	local list = clone(sample.list)
+	return {
+		list = list,
+		ui = { view = over.view or "agents", lane = over.lane or "needs", cursor = {}, open = over.open, recent = over.recent, drafts = {}, layers = over.layers },
+		settings = { thumb = over.thumb or "right" },
+		now = os.time(),
+		layers = over.have,
+	}
+end
+
+local function ids(rows): string
+	local out = {}
+	for _, row in rows do
+		table.insert(out, row.id)
+	end
+	return table.concat(out, ",")
+end
+
+local function by_pane(list, pane)
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	return nil
+end
+
+-- The agents you left: the newest first, each once, at most Row.KEEP.
+do
+	local recent = Row.note_open(nil, 101)
+	recent = Row.note_open(recent, 105)
+	recent = Row.note_open(recent, 101)
+	check("an opened agent goes first, once", table.concat(recent, ",") == "101,105", table.concat(recent, ","))
+	check("the same open card changes nothing", Row.note_open(recent, 101) == recent)
+	check("no open card changes nothing", Row.note_open(recent, nil) == recent)
+	for pane = 1, 20 do
+		recent = Row.note_open(recent, pane)
+	end
+	check("the list keeps the newest Row.KEEP", #recent == Row.KEEP and recent[1] == 20, table.concat(recent, ","))
+end
+
+-- ＋'s hold leaves out what one tap reaches: the open card and its neighbours
+-- in its lane (their headers show); it lists the rest with their lane.
+do
+	local base = ctx_of()
+	local needs = Model.lane(base.list, "needs")
+	local open = needs[2].pane
+	local ctx = ctx_of({ open = open, recent = { open, needs[1].pane, needs[3].pane, needs[4].pane, 105, 108, 110 } })
+	local rows = Row.left(ctx)
+	local want = "row-open=" .. needs[4].pane .. ",row-open=105,row-open=108,row-open=110"
+	check("＋'s hold skips the open card and the cards above and below it", ids(rows) == want, ids(rows))
+	check("a row says its agent's lane", rows[2].detail == "working" and rows[3].detail == "idle" and rows[4].detail == "fleet")
+	local gone = ctx_of({ open = open, recent = { 9999, 105 } })
+	check("an agent no longer listed is left out", ids(Row.left(gone)) == "row-open=105", ids(Row.left(gone)))
+	local many = ctx_of({ recent = { 101, 102, 103, 104, 105, 106, 107, 108 } })
+	check("＋'s hold lists at most Row.SHOWN", #Row.left(many) == Row.SHOWN)
+	local projects = ctx_of({ view = "projects", open = 105, recent = { 105, 106, 101 } })
+	check("in the projects view only the open card is left out", ids(Row.left(projects)) == "row-open=106,row-open=101", ids(Row.left(projects)))
+	check("no recent agents, no rows", #Row.left(ctx_of()) == 0)
+end
+
+-- The lane toggle's hold: idle (or its two tiers) and the fleet, the lanes a
+-- tap cannot reach; not the lane shown, not an empty lane.
+do
+	local ctx = ctx_of()
+	local counts = { needs = 4, working = 3, idle = 2, fleet = 2 }
+	check("from needs: idle and the fleet", ids(Row.lane_rows(ctx, counts, "needs")) == "lane=idle,lane=fleet", ids(Row.lane_rows(ctx, counts, "needs")))
+	check("from the fleet: idle only", ids(Row.lane_rows(ctx, counts, "fleet")) == "lane=idle")
+	check("from idle in one tier: the fleet only", ids(Row.lane_rows(ctx, counts, "idle")) == "lane=fleet")
+	-- With no care card an empty fleet is left out; a care card alone (the
+	-- sample has an older omp and a hot context) keeps it, unless a filter
+	-- hides the care cards.
+	local calm = ctx_of()
+	calm.list.facts.outdated = 0
+	for _, agent in calm.list.agents do
+		agent.context = nil
+	end
+	local empty = { needs = 4, working = 3, idle = 2, fleet = 0 }
+	check("an empty lane is left out", ids(Row.lane_rows(calm, empty, "needs")) == "lane=idle", ids(Row.lane_rows(calm, empty, "needs")))
+	check("a fleet with only a care card is offered", ids(Row.lane_rows(ctx, empty, "needs")) == "lane=idle,lane=fleet", ids(Row.lane_rows(ctx, empty, "needs")))
+	local filtered = ctx_of()
+	filtered.matched_projects = {}
+	check("a filter hides the care cards and the empty fleet", ids(Row.lane_rows(filtered, empty, "needs")) == "lane=idle", ids(Row.lane_rows(filtered, empty, "needs")))
+	check("from the projects view: idle and the fleet", ids(Row.lane_rows(ctx, counts, nil)) == "lane=idle,lane=fleet")
+	-- Two tiers: a warm card makes idle two tiers, each opening at its first.
+	local warm = ctx_of()
+	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
+	local rows = Row.lane_rows(warm, counts, "needs")
+	check("idle in two tiers is the two tiers, each at its first card, then the fleet", ids(rows) == "row-open=109,row-open=108,lane=fleet", ids(rows))
+	check("the tier rows say their tier", rows[1].label == "idle: warm" and rows[2].label == "idle: cold")
+	check("from idle the tiers stay (they jump within it)", ids(Row.lane_rows(warm, counts, "idle")) == "row-open=109,row-open=108,lane=fleet", ids(Row.lane_rows(warm, counts, "idle")))
+end
+
+-- The view switch's hold: other windows that need you, settings, the other
+-- thumb, and the layers in the projects view.
+do
+	local ctx = ctx_of()
+	check("the agents view: another window's need, settings, the left thumb", ids(Row.view_rows(ctx)) == "row-note,sheet-settings,row-thumb=left", ids(Row.view_rows(ctx)))
+	check("the other window's row names it", Row.view_rows(ctx)[1].label == "window 2: 1 needs you")
+	local left = ctx_of({ thumb = "left" })
+	check("with the left thumb it offers the right", string.find(ids(Row.view_rows(left)), "row-thumb=right", 1, true) ~= nil)
+	local calm = ctx_of()
+	calm.list.facts.others = { { window = "2", needs = 0, working = 1, idle = 0, bar = false } }
+	check("a window with nothing that needs you has no row", ids(Row.view_rows(calm)) == "sheet-settings,row-thumb=left")
+	local projects = ctx_of({ view = "projects", layers = { git = true }, have = { have = { rumen = true } } })
+	local rows = Row.view_rows(projects)
+	check("the projects view adds the layers this machine has, each on or off", string.find(ids(rows), "layer=git,layer=rumen,layer=repos", 1, true) ~= nil and rows[#rows - 2].detail == "on" and rows[#rows - 1].detail == "off", ids(rows))
+end
+
+-- A sheet's font may lack omp's title icon (a private-use glyph); other text
+-- keeps its first character.
+do
+	check("the title icon goes", Row.title("\u{eafe} LEDGER: Pick a path") == "LEDGER: Pick a path")
+	check("a plane-15 icon goes too", Row.title("\u{f0453} SHIP: Choose") == "SHIP: Choose")
+	check("a title in another script keeps its first character", Row.title("修复导出") == "修复导出")
+	check("a plain title stays", Row.title("Draft the post") == "Draft the post")
+end
+
+-- The row shows on the CSS's narrow (640 px) and short (500 px) layouts.
+do
+	check("a phone's pane is narrow", Row.narrow(47, 44))
+	check("a phone on its side is short", Row.narrow(105, 20))
+	check("a Mac pane is not", not Row.narrow(150, 45))
+	check("an unknown size is not", not Row.narrow(nil, nil))
+end
+
+-- The row itself: the view switch goes to the other view; ＋ holds the
+-- agents you left; the search open in the row is ‹ and the field.
+do
+	local ctx = ctx_of({ recent = { 105 } })
+	local row = Row.render(ctx)
+	check("the row is keyed row", row.p.key == "row")
+	check("the view switch goes to the projects", Fake.act(Fake.by_key(row, "views")) == "view-projects")
+	check("in the projects view it goes back", Fake.act(Fake.by_key(Row.render(ctx_of({ view = "projects" })), "views")) == "view-agents")
+	local new = Fake.by_key(row, "new")
+	check("＋ starts an agent and holds the agents you left", Fake.act(new) == "sheet-new" and new.p.actions.hold ~= nil and new.p.actions.hold[1].id == "row-open=105")
+	check("＋ has no hold with no agent you left", Fake.by_key(Row.render(ctx_of()), "new").p.actions.hold == nil)
+	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)
+	local open = ctx_of()
+	open.ui.search_open, open.ui.search_row = true, true
+	local typing = Row.render(open)
+	check("open in the row: back and the field, nothing else", Fake.by_key(typing, "back") ~= nil and Fake.by_key(typing, "new") == nil and Fake.by_key(typing, "lane") == nil and Fake.path(U.div("", { typing }, "app"), "app.row.find.field.editor") ~= nil)
+	local head = ctx_of()
+	head.ui.search_open, head.ui.search_row = true, false
+	check("the header's search leaves the row closed", Fake.by_key(Row.render(head), "back") == nil)
+end
+
+if failures > 0 then
+	error(string.format("%d check(s) failed", failures))
+end
+print("all checks passed")

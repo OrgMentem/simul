@@ -50,7 +50,7 @@ function Native.path(roster: any, hooks: Hooks): string?
 	elseif ui.page ~= nil and ui.page.edit ~= nil then
 		return Page.PATH
 	elseif ui.search_open then
-		return Search.PATH
+		return Search.path(ui)
 	elseif ui.editing ~= nil then
 		local agent = hooks.find_agent(roster.list, ui.editing)
 		if agent ~= nil then
@@ -139,7 +139,7 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		if result == "changed" then
 			hooks.refilter(roster)
 		end
-		hooks.queue_frame(roster, { Search.REVEAL }, nil)
+		hooks.queue_frame(roster, { Search.reveal(ui) }, nil)
 		return true
 	end
 	local agent = hooks.find_agent(roster.list, ui.editing)

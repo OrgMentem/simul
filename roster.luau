@@ -321,6 +321,7 @@ local function read_settings(raw: any): C.Settings
 		cache_line = base.cache_line,
 		snooze_alert = base.snooze_alert,
 		snooze_return = base.snooze_return,
+		thumb = base.thumb,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -353,7 +354,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss),
 		tostring(s.return_key),
 		tostring(s.classify_model),
-		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return),
+		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb),
 		quick_sig(s.quick), quick_sig(s.steers), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
 end
@@ -605,7 +606,6 @@ local function reveal_paths(roster: Roster): { string }
 		end
 		return paths
 	end
-	table.insert(paths, C.path_tab(ui.lane))
 	local pane = ui.cursor[ui.lane]
 	local agent = find_agent(roster.list, pane)
 	if pane ~= nil and agent ~= nil then
@@ -631,7 +631,7 @@ local function blur_search(roster: Roster)
 	pcall(function()
 		roster.cx:frame({ { "focus", "main.app" } })
 	end)
-	queue_frame(roster, { Search.REVEAL }, nil)
+	queue_frame(roster, { Search.reveal(roster.ui) }, nil)
 end
 
 local function leave_editor(roster: Roster, keep_search: boolean?)
@@ -707,9 +707,8 @@ end
 -- line before the card to the top, and keys keep "nearest". In the agents
 -- view the card always goes to the carousel's place, under the header of the
 -- card before it ("start", carousel.css). A step to another card of the open
--- card's stack rolls it (lib/carousel.luau). `tab` (the lane changed) also
--- brings the phone's lane tab into sight in its own row, before the card.
-local function select_pane(roster: Roster, pane: number, align: string?, tab: boolean?)
+-- card's stack rolls it (lib/carousel.luau).
+local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
 	if ui.view == "agents" then
 		local agent = find_agent(roster.list, pane)
@@ -778,9 +777,6 @@ local function select_pane(roster: Roster, pane: number, align: string?, tab: bo
 		end
 		ui.lane = agent.lane
 		ui.cursor[agent.lane] = pane
-		if tab then
-			queue_frame(roster, { C.path_tab(ui.lane) }, nil, nil)
-		end
 		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, "start")
 	end
 	ui.open, ui.open_in_projects = pane, nil
@@ -954,7 +950,7 @@ local function focus_search(roster: Roster)
 	leave_editor(roster, true)
 	roster.ui.search_open = true
 	Search.buffer(roster.ui)
-	queue_frame(roster, { Search.REVEAL }, Search.PATH)
+	queue_frame(roster, { Search.reveal(roster.ui) }, Search.path(roster.ui))
 end
 
 local function close_search(roster: Roster, clear: boolean)
@@ -2310,7 +2306,7 @@ local function step_lane(roster: Roster, step: number)
 				pane = panes[1]
 			end
 			ui.lane = lane
-			select_pane(roster, pane, nil, true)
+			select_pane(roster, pane, nil)
 			return
 		end
 		to += step
@@ -2332,9 +2328,7 @@ local function set_lane(roster: Roster, lane: string)
 		set_cursor(ui, lane, pane)
 	end
 	if pane ~= nil then
-		select_pane(roster, pane, "start", true)
-	else
-		queue_frame(roster, { C.path_tab(ui.lane) }, nil)
+		select_pane(roster, pane, "start")
 	end
 end
 
@@ -3593,8 +3587,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "search" then
+		-- A key opens the field the pane shows: the one row's on a narrow pane.
+		if not ui.search_open then ui.search_row = require("./lib/v_row").narrow(ui.settings_cols, ui.settings_rows) end
 		focus_search(roster)
 	elseif act == "search-toggle" then
+		if not ui.search_open then ui.search_row = require("./lib/v_row").narrow(ui.settings_cols, ui.settings_rows) end
 		if Search.toggle(ui) then focus_search(roster) else close_search(roster, false) end
 	elseif act == "search-clear" then
 		close_search(roster, true)
@@ -3604,10 +3601,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local first = Projects.order(ctx_of(roster))[1]
 			ui.cursor_file = if first ~= nil then first.file else nil
 			set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
+			-- In the one row its first agent opens in place (lib/v_row.luau).
+			if ui.search_row and first ~= nil and first.pane ~= nil then
+				select_pane(roster, first.pane, "start")
+			end
 		else
 			for _, lane in LANES do
 				if #roster.order[lane] > 0 then
 					ui.lane, ui.cursor[lane] = lane, roster.order[lane][1]
+					-- In the one row the first match opens: the phone's lane
+					-- shows the open card (lib/v_row.luau).
+					if ui.search_row then select_pane(roster, roster.order[lane][1], "start") end
 					break
 				end
 			end
@@ -3617,7 +3621,34 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local result, cut = TextEdit.key(Search.buffer(ui), key, false)
 		if result == "cut" then copy_text(roster, cut) end
 		if result == "changed" or result == "cut" then refilter(roster) end
-		queue_frame(roster, { Search.REVEAL }, nil)
+		queue_frame(roster, { Search.reveal(ui) }, nil)
+	elseif act == "row-open" then
+		-- An agent from a hold of the one row (lib/v_row.luau): its card opens
+		-- in its lane in the agents view; a filter that hides it goes.
+		local pane = tonumber(value)
+		if pane ~= nil and find_agent(roster.list, pane) ~= nil then
+			local hidden = roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil
+			if ui.search_open or hidden then close_search(roster, hidden) end
+			set_view(roster, "agents")
+			select_pane(roster, pane, "start")
+		end
+	elseif act == "row-clear" then
+		-- The × in the one row's open field: the text goes, the keyboard stays.
+		TextEdit.set(Search.buffer(ui), "")
+		refilter(roster)
+		queue_frame(roster, nil, Search.path(ui))
+	elseif act == "row-back" then
+		-- ‹ in the one row: as ⏎, the keyboard goes, the filter stays and its
+		-- first match opens; with nothing typed, only the keyboard goes.
+		if Search.active(ui) then
+			perform(roster, "search-keep", nil, nil, nil)
+		else
+			close_search(roster, true)
+		end
+	elseif act == "row-thumb" then
+		toggle_setting(roster, "thumb", value)
+	elseif act == "row-note" then
+		-- Another window's line in the view switch's hold: news only.
 	elseif act == "edit" then
 		edit_key(roster, key)
 	elseif act == "step-card" then
@@ -4079,7 +4110,7 @@ local function on_focus(roster: Roster, id: string)
 	if keep ~= nil then
 		keep = string.gsub(keep, "%%(%x%x)", function(byte) return string.char(tonumber(byte, 16) :: number) end)
 		local resume = if keep == "unchoose" then ui.choosing else nil
-		local searching = ui.search_open == true and (keep == "stay" or string.match(keep, "^view%-") ~= nil
+		local searching = ui.search_open == true and (keep == "stay" or keep == "row-clear" or string.match(keep, "^view%-") ~= nil
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil)
 		if keep ~= "stay" then
@@ -4100,7 +4131,9 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
-	if id == Search.PATH then
+	if id == Search.HEAD or id == Search.ROW then
+		-- The field the finger touched holds the search (lib/search.luau).
+		ui.search_row = id == Search.ROW
 		if ui.sheet == nil then focus_search(roster) end
 		return
 	elseif ui.search_open then
@@ -4149,7 +4182,7 @@ local function on_focus(roster: Roster, id: string)
 					return
 				elseif pane ~= nil then
 					close_sheet(roster)
-					select_pane(roster, pane, "start", true)
+					select_pane(roster, pane, "start")
 					return
 				elseif session ~= nil then
 					close_sheet(roster)
@@ -4389,6 +4422,10 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	}
 	restore(saved, ui)
 	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui)
+	-- A search saved open goes to the field this pane shows (lib/v_row.luau).
+	if ui.search_open then
+		ui.search_row = require("./lib/v_row").narrow(cx.cols, cx.rows)
+	end
 	local settings = read_settings(nil)
 	return {
 		cx = cx,
@@ -4447,14 +4484,18 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	table.insert(children, U.div("ar-body", { page or (if ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx)) }, "body"))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
+		-- The one row a narrow screen shows in place of the header (lib/v_row.luau).
+		local Row = require("./lib/v_row")
+		ui.recent = Row.note_open(ui.recent, ui.open)
+		table.insert(children, Row.render(ctx))
 	end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
-	-- 0.79.0: there is no fleet lane (a saved choice of it shows idle), and the
-	-- `cache_line` setting at `top` moves every card's cache line (lanes.css).
-	if ui.lane == "fleet" then ui.lane = "idle" end
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "")
+	-- The `cache_line` setting at `top` moves every card's cache line
+	-- (lanes.css); the `thumb` setting at `left` mirrors the one row and the
+	-- rail (top.css, rail.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "")
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end
@@ -4574,7 +4615,7 @@ tern.block.define("roster", {
 		local view = { main = main, dock = Dock.render(ctx), layer = Sheets.render(ctx) }
 		if roster.view_state.pending then
 			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
-				elseif ui.search_open then Search.PATH
+				elseif ui.search_open then Search.path(ui)
 				elseif ui.editing ~= nil and agent ~= nil then card_path(roster, agent) .. Model.editor_suffix(ui, agent) .. ".editor"
 				else nil
 			ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
@@ -4607,10 +4648,19 @@ tern.block.define("roster", {
 		roster.view_state.prompt_shown = nil
 		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
+		-- An open search follows the field the pane shows: the one row's on a
+		-- narrow pane, else the header's (lib/v_row.luau).
+		if roster.ui.search_open then
+			local narrow = require("./lib/v_row").narrow(cols, rows)
+			if narrow ~= (roster.ui.search_row == true) then
+				roster.ui.search_row = narrow
+				queue_frame(roster, { Search.reveal(roster.ui) }, Search.path(roster.ui))
+			end
+		end
 		local function place()
 			local ui = roster.ui
 			if ui.search_open then
-				queue_frame(roster, { Search.REVEAL }, nil)
+				queue_frame(roster, { Search.reveal(ui) }, nil)
 			elseif ui.sheet ~= nil then
 				local path = Sheets.field_path(ui.sheet)
 				local extra = Route.extra(ui.sheet)

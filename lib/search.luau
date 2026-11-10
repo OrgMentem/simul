@@ -6,8 +6,22 @@ local Model = require("./model")
 local TextEdit = require("./textedit")
 
 local Search = {}
-Search.PATH = "main.app.top.tabs.search.field.editor"
-Search.REVEAL = "main.app.top.tabs.search"
+-- The search has two fields over one text (`ui.search`): the header's on a
+-- wide window, and the one row's on a narrow screen (lib/v_row.luau, 0.84.0).
+-- The roster and the phone share one view, so both are drawn and CSS shows
+-- one; `ui.search_row` says which one the search is in (the field that took
+-- the focus last; for a key, the one a narrow pane shows).
+Search.HEAD = "main.app.top.tabs.search.field.editor"
+Search.ROW = "main.app.row.find.field.editor"
+
+function Search.path(ui: C.Ui): string
+	return if ui.search_row == true then Search.ROW else Search.HEAD
+end
+
+-- The node a reveal brings into sight with the field.
+function Search.reveal(ui: C.Ui): string
+	return if ui.search_row == true then "main.app.row" else "main.app.top.tabs.search"
+end
 export type Result = { list: C.List, projects: { [string]: { C.Agent } }, past: { [string]: { C.PastSession } } }
 
 function Search.buffer(ui: C.Ui): any

@@ -2,18 +2,12 @@
    the left and the settings icon at the far right (lib/v_top.luau). No brand,
    no count pills, no sync status, no banner and no keys icon: a failed
    refresh is a toast from the window half, and `?` opens the keys sheet (the
-   dock lists it). The lane tabs are the bar's last group (`.ar-tabs`): the
-   phone's second row (640 px or less, the chip row), and in a short window
-   (500 px high or less) a part of the one row, after the view tabs.
-   0.32: the search (user, 2026-11-03: "a search button just left of the
-   filter pills, and it should operate like that on other plugins") is the
-   first child of `.ar-tabs` in every layout, so its field keeps one path:
-   before the view tabs on a wide window, where the pills are hidden; before
-   the pills in the phone's second row; after the view tabs in a short
-   window. Projects has no pills, so an open search takes a row of its own
-   there. Also the other-window note under the bar. Tokens and shared parts
-   come from base.css; rules here use only its `--ar-` tokens and `ar-`
-   classes. */
+   dock lists it). 0.32: the search (user, 2026-11-03) is the first child of
+   `.ar-tabs`, so its field keeps one path. Also the other-window note under
+   the bar. 0.84.0: on a narrow screen (640 px wide or less, or 500 px high or
+   less) the one row at the roster's foot takes the header's place (below).
+   Tokens and shared parts come from base.css; rules here use only its `--ar-`
+   tokens and `ar-` classes. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -99,61 +93,14 @@
 	color: var(--ar-fg3);
 }
 
-/* The lane tabs: chips, in the bar. They show only at 640 px or less (the
-   phone's second row) and in a short window (the bar's one row). */
+/* The search group, before the view tabs. One stable field overlays the icon
+   while closed. */
 .ar-tabs {
 	display: flex;
 	order: -1;
 	flex: none;
-	flex-wrap: nowrap;
 	align-items: center;
-	gap: 6px;
-	overflow-x: auto;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
-	display: none;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-	min-height: 34px;
-	padding: 0 14px;
-	box-sizing: border-box;
-	border-radius: 8px;
-	border: 0;
-	background: var(--chip-bg);
-	color: var(--ar-fg);
-	white-space: nowrap;
-}
-.ar-tab-n {
-	color: var(--ar-fg2);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-on {
-	background: var(--ar-sel);
-	font-weight: 600;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab.is-zero,
-/* A lane's count that went up pops once (keyed by the count, so it is a new
-   node; lib/v_top.luau). */
-.ar-tab-n.is-up {
-	animation: ar-count-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
-}
-@keyframes ar-count-up {
-	0% { transform: scale(1); color: var(--ar-accent); }
-	35% { transform: scale(1.45); color: var(--ar-accent); }
-	100% { transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-tab-n.is-up {
-		animation: none;
-	}
-}
-.ar-tab.is-zero .ar-tab-n {
-	color: var(--ar-fg3);
-}
-
-
-/* One stable field overlays the icon while closed. The finger itself focuses
-   the input, so iOS can raise its keyboard before the host expands it. */
 .ar-search {
 	position: relative;
 	display: flex;
@@ -212,159 +159,9 @@
 	width: 28px;
 	height: 32px;
 }
-/* ----------------------------------------------- narrow (max-width 640px) */
-/* One lane at a time: the lane tabs are the bar's second row, a chip row
-   (nowrap, sideways scroll, 34 px chips). The bar wraps; `order` puts the
-   tabs after the settings group. */
 
-@media (max-width: 640px) {
-	.ar-top {
-		flex-wrap: wrap;
-		row-gap: 6px;
-	}
-	.ar-tabs {
-		display: flex;
-		order: 3;
-		flex: 0 0 100%;
-		min-width: 0;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
-		display: inline-flex;
-	}
-	.ar-sfield { width: 260px; }
-	/* Projects has no pills. Closed: before the views. Open: its own row. */
-	.ar-app.is-view-projects .ar-tab { display: none; }
-	.ar-app.is-view-projects .ar-tabs {
-		order: -1;
-		flex: none;
-	}
-	.ar-app.is-view-projects .is-searching .ar-tabs {
-		order: 3;
-		flex: 0 0 100%;
-	}
-	.ar-app.is-view-projects .is-searching .ar-search { flex: 1 1 0; }
-	.ar-app.is-view-projects .is-searching .ar-sfield { flex: 1 1 0; width: auto; }
-}
-
-/* ------------------------------------------------ phone (max-width 520px) */
-
-@media (max-width: 520px) {
-	/* Tern's own tab title names the plugin; the keys sheet needs a keyboard. */
-	.ar-top {
-		gap: 8px;
-		padding: 6px 10px;
-	}
-	.ar-fill,
-	.ar-vtab .kbds {
-		display: none;
-	}
-	/* The view tabs share the group's width, like a segmented control. */
-	.ar-views {
-		flex: 1 1 auto;
-		min-width: 0;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
-		flex: 1 1 0;
-		justify-content: center;
-		min-height: 36px;
-		padding: 0 12px;
-	}
-	.ar-tr {
-		gap: 6px;
-	}
-	.ar-note {
-		padding-left: 10px;
-		padding-right: 10px;
-	}
-}
-
-/* ------------------------------------------------ short (max-height 500px) */
-/* A phone on its side (874 x 402) or any short window: one row on top. The
-   lane tabs sit in it after the view tabs (smaller chips, nowrap, sideways
-   scroll when they do not fit) and the key caps go. Tern's media queries know
-   max-width and max-height (alone or joined with `and`) but not min-width,
-   orientation or comma lists (checked 2026-10-31), so this block repeats what
-   it takes from the narrow and phone blocks. */
-
-@media (max-height: 500px) {
-	.ar-top {
-		flex-wrap: nowrap;
-		gap: 6px;
-		padding: 4px 8px;
-	}
-	.ar-vtab .kbds {
-		display: none;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
-		min-height: 32px;
-		padding: 0 10px;
-	}
-	.ar-tabs,
-	.ar-app.is-view-projects .ar-tabs {
-		display: flex;
-		order: 0;
-		flex: 0 1 auto;
-		min-width: 0;
-		gap: 6px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-tab {
-		align-items: center;
-		display: inline-flex;
-		min-height: 32px;
-		padding: 0 12px;
-		border-radius: 8px;
-	}
-	.ar-tab.is-on .ar-tab-l {
-		color: var(--ar-fg);
-	}
-	.ar-tr {
-		gap: 4px;
-	}
-	.ar-sfield { width: 220px; }
-	.ar-app.is-view-projects .is-searching .ar-tabs { order: 0; flex: 0 1 auto; }
-	.ar-app.is-view-projects .is-searching .ar-search { flex: none; }
-	.ar-app.is-view-projects .is-searching .ar-sfield { flex: none; width: 220px; }
-}
-
-/* ------------------- phone with the keyboard up (max-width 520px, short) */
-/* The iOS keyboard leaves a portrait phone under 500 px high, so the short
-   block applies at phone width too, where its one row does not fit (the
-   view tabs and the lane tabs overlap). The phone keeps its own second row of
-   lane tabs; the short block's smaller sizes stay. */
-
-@media (max-width: 520px) and (max-height: 500px) {
-	.ar-top {
-		flex-wrap: wrap;
-	}
-	.ar-tabs {
-		order: 3;
-		flex: 0 0 100%;
-	}
-	.ar-sfield { width: 260px; }
-	.ar-app.is-view-projects .ar-tabs { order: -1; flex: none; }
-	.ar-app.is-view-projects .ar-tab { display: none; }
-	.ar-app.is-view-projects .is-searching .ar-tabs { order: 3; flex: 0 0 100%; }
-	.ar-app.is-view-projects .is-searching .ar-search { flex: 1 1 0; }
-	.ar-app.is-view-projects .is-searching .ar-sfield { flex: 1 1 0; width: auto; }
-	/* The keyboard is up (a portrait phone, under 500 px high): in the agents
-	   view the view tabs, settings, lane pills, the other-window note and
-	   the lane's facts go at once, as the phone itself sees its window get
-	   short, before the roster on the Mac hears that a field took the keys
-	   and sets `is-replying` (user, 2026-11-04: "the hide occurs a little
-	   slowly though. esp when remote"). The search icon and field stay, as
-	   the field may be the one typing, and the pills come back while a
-	   search is open. */
-	.ar-app.is-view-agents > .ar-top > .ar-views,
-	.ar-app.is-view-agents > .ar-top > .ar-fill,
-	.ar-app.is-view-agents > .ar-top > .ar-tr,
-	.ar-app.is-view-agents > .ar-top:not(.is-searching) .ar-tab,
-	.ar-app.is-view-agents > .ar-note,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead {
-		display: none;
-	}
-}
-
-/* Project layers sit after the view tabs, with their own row on a phone. */
+/* Project layers sit after the view tabs (the one row's view switch lists
+   them in its hold). */
 .ar-layers {
 	display: flex;
 	flex: 0 1 auto;
@@ -398,14 +195,82 @@
 	color: var(--ar-fg);
 }
 .ar-lchip .sf-icon { width: 13px; height: 13px; }
+
+/* ------------------------------------------- the one row (lib/v_row.luau) */
+/* On a narrow screen the header, the note and the start-an-agent launcher
+   go, and the one row at the roster's foot holds the view switch, the find
+   pill, ＋ and the lane toggle, in a thumb's reach (0.84.0; user,
+   2026-11-10: "a single row in which all the options need to be"). It gives
+   way to a card's field the moment the phone focuses it (`:has()`, on the
+   client, before the Mac hears of it), to a reply and to the new-agent
+   form. The `thumb` setting at `left` mirrors it. Tern's media queries take
+   no comma lists, so the switch is written twice. */
+.ar-row { display: none; flex: none; align-items: center; gap: 8px; padding: 6px 6px 8px; }
 @media (max-width: 640px) {
-	.ar-layers { order: 3; flex: 0 0 100%; min-height: 32px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip { height: 34px; }
+	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
+	.ar-app > .ar-row { display: flex; }
 }
 @media (max-height: 500px) {
-	.ar-layers { order: 0; flex: 0 1 auto; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lchip { height: 32px; }
+	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
+	.ar-app > .ar-row { display: flex; }
 }
+.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
+.ar-app.is-replying > .ar-row,
+.ar-app.has-new-form > .ar-row { display: none; }
+.ar-app.is-thumb-left .ar-row { flex-direction: row-reverse; }
+.sf-region[data-surface='plugin.agent-radar.roster'] {
+	& .ar-row .sf-icon { width: 17px; height: 17px; }
+	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); color: var(--ar-fg); }
+	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--ar-warn); }
+	/* Find: a pill; closed, its field lies over it, so the finger lands on
+	   the field and iOS raises the keyboard (phone.md). */
+	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); }
+	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--ar-cursor) 60%, var(--ar-line2)); }
+	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 9px; min-width: 0; padding: 0 14px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
+	& .ar-row-find.is-active:not(.is-open) .ar-row-look { gap: 7px; padding: 0 2px 0 12px; }
+	& .ar-row-ph { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+	& .ar-row-ph.is-q { color: var(--ar-fg); }
+	& .ar-row-field { display: flex; flex: 1 1 0; min-width: 0; height: 100%; }
+	& .ar-row-field .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 11px 16px; border: 0; border-radius: 22px; background: none; color: var(--ar-fg); font: 14.5px/1.4 var(--sans); outline: none; box-shadow: none; }
+	& .ar-row-field.is-closed { position: absolute; inset: 0; opacity: 0; z-index: 1; }
+	& .ar-row-field.is-closed .sf-input { padding: 0; }
+	& .ar-row-x { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 40px; color: var(--ar-fg3); }
+	& .ar-row-find.is-active:not(.is-open) .ar-row-x { width: 30px; margin-right: 3px; }
+	/* The lane toggle: the lane shown, lit, and the one a tap goes to. */
+	& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); }
+	& .ar-row-half { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; padding: 0 10px; border-radius: 18px; color: var(--ar-fg2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+	& .ar-row-half.is-on { background: var(--ar-sel); color: var(--ar-fg); font-weight: 600; }
+	& .ar-row-half .sf-icon { width: 15px; height: 15px; }
+	& .ar-row-n { color: var(--ar-fg2); font-weight: 600; font-variant-numeric: tabular-nums; }
+	& .is-needs.is-hot .ar-row-n { color: var(--ar-warn-t); }
+	& .is-working:not(.is-zero) .ar-row-n { color: var(--ar-info-t); }
+	& .is-idle.is-due .ar-row-n { color: var(--ar-bad-t); }
+	& .is-zero .ar-row-n { color: var(--ar-fg3); }
+	/* A lane's count that went up pops once (keyed by the count). */
+	& .ar-row-n.is-up { animation: ar-count-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+}
+@keyframes ar-count-up {
+	0% { transform: scale(1); color: var(--ar-accent); }
+	35% { transform: scale(1.45); color: var(--ar-accent); }
+	100% { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-n.is-up { animation: none; }
+}
+/* The keyboard is up (a portrait phone, under 500 px high): the lane's facts
+   go at once, as the phone sees its window get short, before the Mac hears
+   that a field took the keys (user, 2026-11-04: "the hide occurs a little
+   slowly though. esp when remote"). */
 @media (max-width: 520px) and (max-height: 500px) {
-	.ar-layers { order: 3; flex: 0 0 100%; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead { display: none; }
 }
+
+/* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer, whose
+   button reset takes its rows' padding and whose face may be mono: the rows
+   get both back. Its lifted copy of the held control is the control's bare
+   text (`3/7`, or nothing for an icon), so it goes and the menu alone stays.
+   With the left thumb the menu opens on the left (the layer is its own
+   region, so `:has()` reads the side off the roster's root class). */
+.sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-row { padding: 0 16px; font: 400 15px/1 var(--sans); }
+.sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-lift { display: none; }
+:root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }

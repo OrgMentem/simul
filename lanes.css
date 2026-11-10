@@ -1,13 +1,14 @@
-/* Agent Radar 0.14: view 1, "agents" (lib/v_lanes.luau): three lanes in two
-   stacks (the fleet lane is always gone since 0.79.0: its agents are idle's).
-   Owner: the Agents view slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes. The page
-   never scrolls: each lane body is the only vertical scroller of its lane. */
+/* Agent Radar 0.14: view 1, "agents" (lib/v_lanes.luau): four lanes in two
+   stacks, needs you above working and idle above fleet (0.84.0: the fleet is
+   a lane again; from 0.79.0 to 0.83 its agents were idle's). Tokens and
+   shared parts come from base.css; rules here use only its `--ar-` tokens and
+   `ar-` classes. The page never scrolls: each lane body is the only vertical
+   scroller of its lane. */
 
 /* ------------------------------------------------------------------ wide */
 /* 1280 px and up: the lanes are the columns, needs you 1.5 times wider
    except when all clear. A gone lane (`is-gone`) takes no column; the
-   one-lane layouts below show it again when its tab is chosen. */
+   one-lane layouts below show it again when the lane toggle chooses it. */
 
 .ar-lanes {
 	display: flex;
@@ -49,8 +50,20 @@
 	flex: 3 1 0;
 }
 .ar-lane.is-working,
-.ar-lane.is-idle {
+.ar-lane.is-idle,
+.ar-lane.is-fleet {
 	flex: 2 1 0;
+}
+/* Idle above fleet in one column (the `stack` setting, and the two stacks
+   to 641 px): the fleet takes the height its content needs, at most half the
+   column, and idle the rest (user, 2026-11-04). The `:where()`s keep these
+   as weak as the rules the narrower layouts override them with. */
+:where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-idle {
+	flex: 1 1 0;
+}
+:where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-fleet {
+	flex: 0 1 auto;
+	max-height: 50%;
 }
 
 /* All clear: needs you shrinks to a small panel and the others take its width. */
@@ -140,8 +153,14 @@
 	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	scroll-padding-bottom: 24px;
 }
-.ar-lane.is-idle .ar-lane-body {
+.ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
 	gap: 2px;
+}
+/* The fleet body's basis is its content, so a fleet lane sized to its
+   content is as tall as its rows; in a lane of fixed height it still fills
+   the lane and scrolls. */
+.ar-lane.is-fleet .ar-lane-body {
+	flex: 1 1 auto;
 }
 /* Members in another lane's crew remain reachable from their own lane. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-crew-pointer {
@@ -282,6 +301,17 @@
 	.ar-lane.is-idle {
 		flex: 3 1 0;
 	}
+	.ar-lane.is-fleet {
+		flex: 2 1 0;
+	}
+	/* Idle above fleet: fleet as tall as its content, as in the wide stack. */
+	:where(.ar-stack.is-both) .ar-lane.is-idle {
+		flex: 1 1 0;
+	}
+	:where(.ar-stack.is-both) .ar-lane.is-fleet {
+		flex: 0 1 auto;
+		max-height: 50%;
+	}
 	.ar-lane.is-empty,
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
@@ -303,8 +333,8 @@
 }
 
 /* ----------------------------------------------- narrow (max-width 640px) */
-/* One lane at a time under the sticky tabs (top.css); the root class
-   is-lane-<lane> chooses it. The phone shares the block state. */
+/* One lane at a time (the one row's lane toggle chooses it, top.css); the
+   root class is-lane-<lane> says which. The phone shares the block state. */
 
 @media (max-width: 640px) {
 	.ar-lanes {
@@ -317,7 +347,7 @@
 		gap: 0;
 	}
 	/* One lane fills the roster, the chosen one even when it is gone (the
-	   tab counts it), and a stack keeps no column width of its own. */
+	   toggle counts it), and a stack keeps no column width of its own. */
 	.ar-stack.is-a,
 	.ar-stack.is-b,
 	.ar-stack.is-clear {
@@ -361,8 +391,8 @@
 		background: none;
 		border-radius: 0;
 	}
-	/* The tabs name the lane and count it; the header keeps only its facts, at
-	   the right over the cards, and a lane with none has no header. */
+	/* The lane toggle names the lane and counts it; the header keeps only its
+	   facts, at the right over the cards, and a lane with none has no header. */
 	.ar-lhead-n,
 	.ar-lhead-name {
 		display: none;
@@ -421,8 +451,8 @@
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* One lane at a time, as on the phone, chosen with the lane tabs; needs-you
-   and idle items sit in two columns (the open card spans both). */
+/* One lane at a time, as on the phone, chosen with the lane toggle; needs-you,
+   idle and fleet items sit in two columns (the open card spans both). */
 
 @media (max-height: 500px) {
 	.ar-lanes {
@@ -486,16 +516,23 @@
 		padding: 6px 12px 24px 4px;
 	}
 	.ar-lane.is-needs .ar-lane-body,
-	.ar-lane.is-idle .ar-lane-body {
+	.ar-lane.is-idle .ar-lane-body,
+	.ar-lane.is-fleet .ar-lane-body {
 		flex-direction: row;
 		flex-wrap: wrap;
 		align-content: flex-start;
 	}
 	.ar-lane.is-needs .ar-card,
 	.ar-lane.is-idle .ar-card,
-	.ar-lane.is-idle .ar-care {
+	.ar-lane.is-fleet .ar-card,
+	.ar-lane.is-fleet .ar-care {
 		flex: 1 1 45%;
 		min-width: 0;
+	}
+	/* A fleet row is one line: it keeps its own height beside a taller care
+	   card instead of stretching to it. */
+	.ar-lane.is-fleet .ar-card {
+		align-self: flex-start;
 	}
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
@@ -523,18 +560,24 @@
 		padding-right: 0;
 	}
 	.ar-lane.is-needs .ar-lane-body,
-	.ar-lane.is-idle .ar-lane-body {
+	.ar-lane.is-idle .ar-lane-body,
+	.ar-lane.is-fleet .ar-lane-body {
 		flex-direction: column;
 		flex-wrap: nowrap;
 	}
 	.ar-lane.is-needs .ar-card,
 	.ar-lane.is-idle .ar-card,
-	.ar-lane.is-idle .ar-care,
+	.ar-lane.is-fleet .ar-card,
+	.ar-lane.is-fleet .ar-care,
 	.ar-lane.is-needs .ar-card.is-open,
 	.ar-lane.is-idle .ar-card.is-open,
 	[data-role='ar.native-empty'],
 	.ar-bg-head {
 		flex: none;
+	}
+	/* One column: a fleet row takes the full width again. */
+	.ar-lane.is-fleet .ar-card {
+		align-self: stretch;
 	}
 }
 
@@ -561,12 +604,10 @@
 .ar-fl-body { display: flex; flex-direction: column; gap: 6px; padding: 4px 12px 12px; font-size: 12.5px; color: var(--ar-fg2); }
 .ar-fl-where { color: var(--ar-fg3); overflow-wrap: anywhere; }
 .ar-fl-acts { display: flex; gap: 8px; margin-top: 6px; }
-.ar-lhead.is-due .ar-lhead-n, .ar-tab.is-due .ar-tab-n { color: var(--ar-bad-t); }
+.ar-lhead.is-due .ar-lhead-n { color: var(--ar-bad-t); }
 .is-t-warm { --pt: var(--ar-warn); }
 .is-t-due { --pt: var(--ar-bad); }
-.is-t-fleet { --pt: var(--ar-fg3); }
 .ar-rail-pip.is-t-warm .ar-rail-bar, .ar-rail-pip.is-t-due .ar-rail-bar { opacity: 1; }
-.ar-rail-pip.is-t-fleet .ar-rail-bar { opacity: 0.3; }
 .ar-card.is-warm > .ar-card-cache, .ar-app.is-cache-top .ar-card > .ar-card-cache { background: none; }
 .ar-app.is-cache-top .ar-card > .ar-card-cache .sf-mt-lbl, .ar-app.is-cache-top .ar-card > .ar-card-cache .sf-mt-total { display: none; }
 /* A phone's header has no room for snooze: the card's touch-and-hold menu has it. */

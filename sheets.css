@@ -816,18 +816,11 @@
 		display: flex;
 		padding: 8px 12px;
 	}
-	/* While a reply is typed the start-an-agent field goes: the open card
-	   takes its room (cards.css `is-replying`). */
-	.ar-app.is-replying > .ar-new-panel.is-closed {
-		display: none;
-	}
-	/* The header rows (view tabs, search, lane pills), the other-window note
-	   and the lane's facts go too, so the card being answered takes the whole
-	   height (user, 2026-11-04: "when input is active, can you also hide the
-	   chips etc above so the user can see more of the card as they
-	   respond?"). They come back when you leave the field. */
-	.ar-app.is-replying > .ar-top,
-	.ar-app.is-replying > .ar-note,
+	/* While a reply is typed the lane's facts go too, so the card being
+	   answered takes the whole height (user, 2026-11-04: "when input is
+	   active, can you also hide the chips etc above so the user can see more
+	   of the card as they respond?"; the one row goes as well, top.css). They
+	   come back when you leave the field. */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-lhead {
 		display: none;
 	}

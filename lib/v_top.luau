@@ -1,12 +1,13 @@
 --!strict
--- The header (key `top`) with the lane tabs inside it, and the note under it (CSS in
--- top.css). Both views show them.
+-- The header (key `top`) and the note under it (CSS in top.css). A wide
+-- window shows them in both views; a narrow screen (640 px wide or less, or
+-- 500 px high or less) hides them for the one row at the roster's foot
+-- (lib/v_row.luau, 0.84.0).
 --
--- Node keys under `main.app`: `top` > `views`, `tabs` > `search` >
--- `field` > `editor`, `t-<lane>` (Contracts.path_tab), and `tr`; then `note`.
+-- Node keys under `main.app`: `top` > `views`, `tabs` > `search` > `field` >
+-- `editor` (Search.HEAD), and `tr`; then `note`.
 
 local C = require("./contracts")
-local Carousel = require("./carousel")
 local U = require("./ui")
 local Card = require("./v_card")
 local Search = require("./search")
@@ -16,20 +17,18 @@ local Top = {}
 
 Top.LANES = { "needs", "working", "idle", "fleet" } :: { C.Lane }
 
--- Lane names as the bar, the tabs and the lane headers show them.
+-- Lane names as the bar, the lane toggle and the lane headers show them.
 Top.LABEL = { needs = "needs you", working = "working", idle = "idle", fleet = "fleet" } :: { [string]: string }
 
 -- Agents per lane, from the agents themselves (the lane counts of the facts add
--- up to the same numbers). The idle lane counts the fleet too, and its
--- background rows (0.79.0: there is no fleet lane).
+-- up to the same numbers); the fleet lane counts its background rows too.
 function Top.counts(list: C.List?): { [string]: number }
 	local out: { [string]: number } = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	if list ~= nil then
 		for _, agent in list.agents do
-			local lane = agent.own_lane or agent.lane
-			out[if lane == "fleet" then "idle" else lane] += 1
+			out[agent.own_lane or agent.lane] += 1
 		end
-		out.idle += #(list.background or {})
+		out.fleet += #(list.background or {})
 	end
 	return out
 end
@@ -67,24 +66,34 @@ local LAYERS = {
 	{ "repos", "folder", "repositories without a project card" },
 }
 
+export type Layer = { name: string, icon: string, title: string, on: boolean }
+
 -- Layers add project facts only; each roster remembers its own choices. A
--- chip whose source this machine lacks (no rumen; no gh, Forgejo token or
--- rumen for forge) is not shown.
-function Top.layers(ctx: C.ViewCtx): any
+-- layer whose source this machine lacks (no rumen; no gh, Forgejo token or
+-- rumen for forge) is not offered. The header shows them as chips, the one
+-- row's view switch in its hold (lib/v_row.luau).
+function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	local have: any = if ctx.layers ~= nil then ctx.layers.have else nil
-	local chips: { any } = {}
+	local out: { Layer } = {}
 	for _, spec in LAYERS do
 		if (spec[1] == "rumen" or spec[1] == "forge") and (have == nil or have[spec[1]] ~= true) then
 			continue
 		end
-		local on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true
+		table.insert(out, { name = spec[1], icon = spec[2], title = spec[3], on = ctx.ui.layers ~= nil and ctx.ui.layers[spec[1]] == true })
+	end
+	return out
+end
+
+function Top.layers(ctx: C.ViewCtx): any
+	local chips: { any } = {}
+	for _, layer in Top.layer_list(ctx) do
 		local node = U.el("button", {
-			key = spec[1],
-			class = "ar-lchip" .. (if on then " is-on" else ""),
-			title = spec[3],
-			actions = { click = "layer=" .. spec[1] },
-		}, { U.icon(spec[2]), U.text("ar-lchip-t", spec[1]) })
-		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, "layer=" .. spec[1]) else node)
+			key = layer.name,
+			class = "ar-lchip" .. (if layer.on then " is-on" else ""),
+			title = layer.title,
+			actions = { click = "layer=" .. layer.name },
+		}, { U.icon(layer.icon), U.text("ar-lchip-t", layer.name) })
+		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, "layer=" .. layer.name) else node)
 	end
 	return U.div("ar-layers", chips, "layers")
 end
@@ -144,11 +153,9 @@ function Top.note(ctx: C.ViewCtx): any?
 	return U.div("ar-note", lines, "note")
 end
 
--- Search is always the first child of `tabs`. CSS hides only the lane pills
--- on wide windows and in the phone's projects view. It never moves the field
--- to another parent. The lane is marked in the agents view only.
+-- The search group (key `tabs`, a name kept so the field's path stays the
+-- same): the icon, and the field that overlays it while closed.
 function Top.tabs(ctx: C.ViewCtx): any
-	local counts = Top.counts(ctx.visible or ctx.list)
 	local open = ctx.ui.search_open == true
 	local buf = Search.buffer(ctx.ui)
 	local field: { any } = {
@@ -157,44 +164,12 @@ function Top.tabs(ctx: C.ViewCtx): any
 	if open then
 		table.insert(field, U.ibutton("close", "x", "clear search (esc)", "search-clear", "ar-sx"))
 	end
-	local tabs: { any } = {
+	return U.div("ar-tabs", {
 		U.div("ar-search", {
 			U.ibutton("icon", "search", "search (/)", "search-toggle", "ar-sico" .. (if Search.active(ctx.ui) then " is-on" else "")),
 			U.div("ar-sfield" .. (if open then "" else " is-closed"), field, "field"),
 		}, "search"),
-	}
-	for _, lane in Top.LANES do
-		if lane == "fleet" then
-			continue -- 0.79.0: the fleet is in the idle lane
-		end
-		local n = counts[lane]
-		local class = "ar-tab is-" .. lane .. require("./snooze").lane_class(ctx, lane)
-		if ctx.ui.view == "agents" and ctx.ui.lane == lane then
-			class ..= " is-on"
-		end
-		if n == 0 then
-			class ..= " is-zero"
-		end
-		if ctx.glide_caught == lane then
-			class ..= " is-glide-caught"
-		end
-		local kids: { any } = { U.text("ar-tab-l", Top.LABEL[lane], "l") }
-		if ctx.list ~= nil then
-			-- Keyed by the count, so a count that went up is a new node that pops.
-			-- The lane with the open card puts its place first, `2/6` (the
-			-- carousel, lib/carousel.luau).
-			local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
-			local at = if #(ctx.list.crews or {}) == 0 then Carousel.place(ctx, lane) else nil
-			table.insert(kids, U.text("ar-tab-n" .. (if up then " is-up" else "") .. Carousel.tick(ctx, lane), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")))
-		end
-		local node = U.el("button", {
-			key = "t-" .. lane,
-			class = class,
-			actions = { click = "lane=" .. lane },
-		}, kids)
-		table.insert(tabs, if open then U.keep_tap(node, "lane=" .. lane) else node)
-	end
-	return U.div("ar-tabs", tabs, "tabs")
+	}, "tabs")
 end
 
 return Top

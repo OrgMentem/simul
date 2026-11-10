@@ -3990,6 +3990,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		cache_line = settings.cache_line,
 		snooze_alert = settings.snooze_alert,
 		snooze_return = settings.snooze_return,
+		thumb = settings.thumb,
 		quick = quick,
 		steers = steers,
 		logos = logos,

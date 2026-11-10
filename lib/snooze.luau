@@ -16,14 +16,14 @@
 -- with the spell, radar.snooze_alert); the `snooze_alert` setting is the
 -- default. A card whose cache is cold or unknown cannot be snoozed.
 --
--- The idle lane holds the fleet too (there is no fleet lane), in tiers: warm
--- cache first (snoozed cards and warm idle cards, the soonest to go cold
--- first), then idle, parked, exited (Model.lane), then the care cards and the
--- background rows. There are no caption rows, so the carousel's room above
--- and below the open card always holds a card's header: a tier tag (`warm`,
--- `idle`, `parked`, `exited`) leads the header of each tier's first card and
--- of the open card, and the rail leaves a gap before each tier's first pip.
--- `J` / `K` step to the next tier's first card or back to a tier's first card.
+-- The idle lane is in tiers: warm cache first (snoozed cards and warm idle
+-- cards, the soonest to go cold first), then cold (Model.lane). Parked and
+-- exited agents, the care cards and the background rows are the fleet
+-- lane's again (0.84.0). There are no caption rows, so the carousel's room
+-- above and below the open card always holds a card's header: a tier tag
+-- (`warm`, `cold`) leads the header of each tier's first card and of the
+-- open card, and the rail leaves a gap before each tier's first pip. `J` /
+-- `K` step to the next tier's first card or back to a tier's first card.
 
 local C = require("./contracts")
 local Model = require("./model")
@@ -34,7 +34,7 @@ local Snooze = {}
 -- The tiers' tags, lower case as the lane names are. Tier 1 is "cold" (0.83.3;
 -- user, 2026-11-10: "is it correct to say "cold" rather than idle?"): the
 -- lane already says idle, and what sets it apart from warm is its cache.
-Snooze.TAG = { [0] = "warm", [1] = "cold", [2] = "parked", [3] = "exited" }
+Snooze.TAG = { [0] = "warm", [1] = "cold" }
 
 -- The wake times on offer, in minutes (the `snooze_alert` choices).
 local ALERTS = { "2", "5", "10", "15" }
@@ -113,15 +113,15 @@ end
 -- Whether the idle lane holds a card past its alert time.
 local function any_due(ctx: C.ViewCtx, list: C.List): boolean
 	for _, agent in Model.lane(list, "idle") do
-		if agent.lane ~= "fleet" and Snooze.due(ctx, agent) then
+		if Snooze.due(ctx, agent) then
 			return true
 		end
 	end
 	return false
 end
 
--- The idle lane's header and its phone tab: the count turns red while a card
--- is past its alert time (no motion).
+-- The idle lane's header and its half of the lane toggle: the count turns red
+-- while a card is past its alert time (no motion).
 function Snooze.lane_class(ctx: C.ViewCtx, lane: string): string
 	local list = ctx.visible or ctx.list
 	if lane ~= "idle" or list == nil then
@@ -276,8 +276,8 @@ end
 -- header with the tier's tag (a tier's first card after another tier also
 -- draws a firmer top edge); a warm idle card gets the cache line (where the
 -- `cache_line` setting puts every card's); a snoozed card its wake tick, and
--- open, its wake row; then the fleet's care cards and background rows.
-function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }, care: { any }, background: { any }): { any }
+-- open, its wake row.
+function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 	local now = ctx.now
 	local tier_of: { [string]: number } = {}
 	local agent_of: { [string]: C.Agent } = {}
@@ -333,19 +333,12 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }, care: { a
 		end
 		table.insert(out, node)
 	end
-	for _, node in care do
-		table.insert(out, node)
-	end
-	for _, node in background do
-		table.insert(out, node)
-	end
 	return out
 end
 
 -- The idle lane's rail, always shown in the agents view: a pip per card in
 -- lane order, a gap before each tier's first; warm pips orange, past the
--- alert time red (no pulse); parked and exited dim; the open card's pip the
--- accent as on every rail.
+-- alert time red (no pulse); the open card's pip the accent as on every rail.
 function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	if ctx.ui.view ~= "agents" then
 		return nil
@@ -359,7 +352,7 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 		for i, agent in tier.agents do
 			local near = Snooze.alert_s(ctx, agent)
 			local left = Snooze.left(agent, ctx.now)
-			local tone = if agent.lane == "fleet" then "fleet" elseif left == nil then "mute" elseif left <= near then "due" else "warm"
+			local tone = if left == nil then "mute" elseif left <= near then "due" else "warm"
 			local open = agent.pane == ctx.ui.open
 			table.insert(kids, U.el("button", {
 				key = "s" .. agent.pane,

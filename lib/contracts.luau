@@ -956,6 +956,10 @@ export type Ui = {
 	view: View,
 	search: any?, -- UTF-8 text buffer; shared by both views, saved
 	search_open: boolean?, -- the search editor owns the keys
+	-- The search is in the one row's field, not the header's (lib/search.luau).
+	search_row: boolean?,
+	-- The agents opened last, newest first (lib/v_row.luau, ＋'s hold). Saved.
+	recent: { number }?,
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
 	cursor: { [string]: number }, -- lane -> selected pane
 	-- The projects view's cursor on a past session's line (its file): then
@@ -1048,6 +1052,10 @@ export type Settings = {
 	-- and count turn red) or `back` (it wakes into the queue).
 	snooze_alert: string?,
 	snooze_return: string?,
+	-- On a narrow screen, the side of the one row's lane toggle and of the
+	-- lane rail (0.84.0): `right` (default) or `left`, for the thumb that
+	-- holds the phone (lib/v_row.luau).
+	thumb: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -1078,6 +1086,7 @@ Contracts.CHOICES = {
 	cache_line = { { "header", "Under the title" }, { "top", "Top edge" } },
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
+	thumb = { { "right", "Right" }, { "left", "Left" } },
 } :: { [string]: { { string } } }
 -- The classifier's buttons: the default (Contracts.CLASSIFY.model) first, then
 -- the other recommended models, omp's role and `off`; the default is not
@@ -1435,9 +1444,7 @@ export type ViewCtx = {
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b", fleet = "b" }
 
 function Contracts.path_card(lane: Lane, pane: number): string
-	-- 0.79.0: a fleet agent's card is in the idle lane.
-	local shown: Lane = if lane == "fleet" then "idle" else lane
-	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[shown], shown, pane)
+	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[lane], lane, pane)
 end
 
 function Contracts.path_editor(lane: Lane, pane: number): string
@@ -1467,10 +1474,6 @@ function Contracts.open_pane(ui: Ui): number?
 	end
 	if ui.view == "agents" and ui.open ~= nil and ui.crew_active ~= nil then return ui.crew_active end
 	return ui.open
-end
-
-function Contracts.path_tab(lane: Lane): string
-	return "main.app.top.tabs.t-" .. lane
 end
 
 function Contracts.path_sheet_row(n: number, kind: SheetKind): string

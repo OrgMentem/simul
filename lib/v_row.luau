@@ -1,0 +1,301 @@
+--!strict
+-- The one row (key `row`; CSS in top.css): on a narrow screen (640 px wide or
+-- less, or 500 px high or less) it sits at the roster's foot in place of the
+-- header, so one thumb reaches everything (0.84.0; user, 2026-11-10: "a Zen
+-- type mode or a one-handed phone mode ... It would have the carousel and
+-- under that a single row in which all the options need to be"; design V of
+-- the zen prototype, then "build V").
+--
+--   views   a tap goes agents ⇄ projects (its icon is the view it goes to);
+--           a hold lists other windows whose agents need you (news only),
+--           settings, the other thumb and, in the projects view, the layers
+--   find    the search's field in the row (Search.ROW): a tap raises the
+--           keyboard and typing filters the lanes; ‹ or ⏎ keeps the filter
+--           and opens the first match. No hold: it is a field, and a hold in
+--           a field opened the pane's menu on the iPhone (Stencil item 21)
+--   new     ＋, the new-agent form; a hold lists the agents you left
+--   lane    the lane toggle: the lane shown (lit, its word and place) and the
+--           one a tap goes to (its glyph and count): needs ⇄ working, from
+--           idle or the fleet back to needs; a hold lists idle (or its warm
+--           and cold tiers) and the fleet
+--
+-- A hold (Tern 0.9.14 `actions.hold`) opens a sheet whose rows still take a
+-- tap, and a lift over a row does not choose it: a hold row is there only
+-- when no tap path is as short (the user: "there is little point in having a
+-- hold menu if the same action can occur in the same number of taps without
+-- holding"). The `thumb` setting mirrors the row and the lane rail (root
+-- class is-thumb-left, CSS).
+
+local C = require("./contracts")
+local Carousel = require("./carousel")
+local Model = require("./model")
+local Search = require("./search")
+local Snooze = require("./snooze")
+local TextEdit = require("./textedit")
+local Top = require("./v_top")
+local U = require("./ui")
+
+local Row = {}
+
+-- How many agents you left are kept (saved in `ui.recent`), and shown.
+Row.KEEP = 8
+Row.SHOWN = 5
+
+local ICON: { [string]: string } = { needs = "bell", working = "refresh", idle = "pause", fleet = "layers" }
+local SHORT: { [string]: string } = { needs = "needs", working = "working", idle = "idle", fleet = "fleet" }
+local TIER_ICON: { [number]: string } = { [0] = "timer", [1] = "clock" }
+
+-- Whether a pane of this size draws the one row: the narrow (640 px) and short
+-- (500 px) layouts of the CSS, in cells (about 8.3 px a column and 19 px a row
+-- in Tern's phone client).
+function Row.narrow(cols: number?, rows: number?): boolean
+	return (cols or 999) <= 77 or (rows or 999) <= 26
+end
+
+local function find(list: C.List?, pane: number): C.Agent?
+	if list ~= nil then
+		for _, agent in list.agents do
+			if agent.pane == pane then
+				return agent
+			end
+		end
+	end
+	return nil
+end
+
+-- An agent's title without the icon omp puts first (a private-use glyph,
+-- which a sheet's font may not have).
+function Row.title(title: string): string
+	local ok, code = pcall(function(): number
+		return utf8.codepoint(title, 1)
+	end)
+	if ok and type(code) == "number" and ((code >= 0xE000 and code <= 0xF8FF) or code >= 0xF0000) then
+		local rest = string.sub(title, (utf8.offset(title, 2) or (#title + 1)) :: number)
+		return string.match(rest, "^%s*(.-)$") or rest
+	end
+	return title
+end
+
+local function need_words(n: number): string
+	return if n == 1 then "1 needs you" else tostring(n) .. " need you"
+end
+
+-- The agents you left ---------------------------------------------------------------
+
+-- `recent` with `open` first (the cards opened last, newest first).
+function Row.note_open(recent: { number }?, open: number?): { number }
+	local list = recent or {}
+	if open == nil or list[1] == open then
+		return list
+	end
+	local out = { open }
+	for _, pane in list do
+		if pane ~= open and #out < Row.KEEP then
+			table.insert(out, pane)
+		end
+	end
+	return out
+end
+
+-- What one tap reaches in the agents view: the open card, and the cards above
+-- and below it in its lane, whose headers the carousel shows.
+function Row.on_screen(ctx: C.ViewCtx): { [number]: boolean }
+	local out: { [number]: boolean } = {}
+	local ui = ctx.ui
+	local open = ui.open
+	if open == nil then
+		return out
+	end
+	out[open] = true
+	local list = ctx.visible or ctx.list
+	if ui.view ~= "agents" or list == nil then
+		return out
+	end
+	local lane = Model.lane(list, ui.lane)
+	for i, agent in lane do
+		if agent.pane == open then
+			for _, near in { lane[i - 1], lane[i + 1] } do
+				out[near.pane] = true
+			end
+			break
+		end
+	end
+	return out
+end
+
+-- ＋'s hold: the agents you left, newest first, each with its lane, without
+-- the ones one tap reaches. A row opens the agent in its lane.
+function Row.left(ctx: C.ViewCtx): { any }
+	local rows: { any } = {}
+	local skip = Row.on_screen(ctx)
+	for _, pane in ctx.ui.recent or {} do
+		local agent = if not skip[pane] then find(ctx.list, pane) else nil
+		if agent ~= nil then
+			table.insert(rows, { id = "row-open=" .. tostring(pane), label = Row.title(agent.title), icon = ICON[agent.lane] or "user", detail = SHORT[agent.lane] or agent.lane })
+			if #rows >= Row.SHOWN then
+				break
+			end
+		end
+	end
+	return rows
+end
+
+-- The lane toggle ------------------------------------------------------------------
+
+-- Its hold: what no tap reaches. Needs and working are a tap away (from idle
+-- or the fleet working is two taps, as the hold is two actions); the lane
+-- shown and an empty lane are left out. Idle in two tiers is the two tiers,
+-- each at its first card, also from the idle lane.
+function Row.lane_rows(ctx: C.ViewCtx, counts: { [string]: number }, cur: string?): { any }
+	local out: { any } = {}
+	local list = ctx.visible or ctx.list
+	local tiers = if list ~= nil then Snooze.tiers(list, ctx.now) else {}
+	if #tiers > 1 then
+		for _, tier in tiers do
+			table.insert(out, { id = "row-open=" .. tostring(tier.agents[1].pane), label = "idle: " .. Snooze.TAG[tier.n], icon = TIER_ICON[tier.n] or "pause", detail = tostring(#tier.agents) })
+		end
+	elseif cur ~= "idle" and counts.idle > 0 then
+		table.insert(out, { id = "lane=idle", label = Top.LABEL.idle, icon = ICON.idle, detail = tostring(counts.idle) })
+	end
+	-- A care card alone keeps the fleet, unless a filter hides the care cards
+	-- (lib/v_lanes.luau).
+	local care = list ~= nil and ctx.matched_projects == nil and Model.has_care(list)
+	if cur ~= "fleet" and (counts.fleet > 0 or care) then
+		table.insert(out, { id = "lane=fleet", label = Top.LABEL.fleet, icon = ICON.fleet, detail = if counts.fleet > 0 then tostring(counts.fleet) else nil })
+	end
+	return out
+end
+
+-- Two halves: the lane shown, lit, with its word and the open card's place
+-- (`2/6`, ticking as the carousel rolls), and the lane a tap goes to, its
+-- glyph and count. A count that went up pops (keyed by the count); a card
+-- that glides to another lane lands on the toggle (glide.css).
+local function lane_toggle(ctx: C.ViewCtx): any
+	local list = ctx.visible or ctx.list
+	local counts = Top.counts(list)
+	local ui = ctx.ui
+	local agents = ui.view ~= "projects"
+	local cur: string? = if agents then ui.lane else nil
+	local pair = if cur == "idle" or cur == "fleet" then { cur :: string, "needs" } else { "needs", "working" }
+	local kids: { any } = {}
+	for _, lane in pair do
+		local on = cur == lane
+		local n = counts[lane]
+		local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
+		local at = if on and list ~= nil and #(list.crews or {}) == 0 then Carousel.place(ctx, lane :: C.Lane) else nil
+		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
+		table.insert(kids, U.div(class, {
+			if on then U.text("ar-row-l", SHORT[lane], "l") else U.icon(ICON[lane]),
+			U.text("ar-row-n" .. (if up then " is-up" else "") .. (if on then Carousel.tick(ctx, lane) else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")),
+		}, lane))
+	end
+	local next_lane = if cur == "needs" then "working" else "needs"
+	local hold = Row.lane_rows(ctx, counts, cur)
+	return U.el("button", {
+		key = "lane",
+		class = "ar-row-lane" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
+		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for idle and the fleet" else ""),
+		attrs = { ["aria-label"] = if agents then "lanes: show " .. Top.LABEL[next_lane] else "agents" },
+		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
+	}, kids)
+end
+
+-- The view switch --------------------------------------------------------------------
+
+-- Its hold: what the header and its settings icon offer and the row has no
+-- room for.
+function Row.view_rows(ctx: C.ViewCtx): { any }
+	local rows: { any } = {}
+	local list = ctx.list
+	if list ~= nil then
+		for _, other in list.facts.others do
+			if other.needs > 0 then
+				table.insert(rows, { id = "row-note", label = "window " .. tostring(other.window) .. ": " .. need_words(other.needs), icon = "bell" })
+			end
+		end
+	end
+	table.insert(rows, { id = "sheet-settings", label = "settings", icon = "sliders" })
+	local other = if ctx.settings.thumb == "left" then "right" else "left"
+	table.insert(rows, { id = "row-thumb=" .. other, label = other .. " thumb", icon = "arrow-" .. other })
+	if ctx.ui.view == "projects" then
+		for _, layer in Top.layer_list(ctx) do
+			table.insert(rows, { id = "layer=" .. layer.name, label = layer.name, icon = layer.icon, detail = if layer.on then "on" else "off" })
+		end
+	end
+	return rows
+end
+
+local function view_switch(ctx: C.ViewCtx): any
+	local projects = ctx.ui.view == "projects"
+	local others = Top.note(ctx) ~= nil
+	return U.el("button", {
+		key = "views",
+		class = "ar-row-btn ar-row-views" .. (if others then " has-dot" else ""),
+		title = (if projects then "agents (1)" else "projects (2)") .. " · touch and hold for settings and the thumb side",
+		attrs = { ["aria-label"] = if projects then "agents" else "projects" },
+		actions = { click = if projects then "view-agents" else "view-projects", hold = Row.view_rows(ctx) },
+	}, { U.icon(if projects then "users" else "columns") })
+end
+
+-- Find ---------------------------------------------------------------------------------
+
+-- The pill: closed, its field lies over it, so the tap lands on the field and
+-- raises the keyboard (phone.md); a filter shows as its text with its ×.
+-- Open: the field alone, its × keeps the keyboard up.
+local function find_pill(ctx: C.ViewCtx, open: boolean): any
+	local ui = ctx.ui
+	local buf = Search.buffer(ui)
+	local active = Search.active(ui)
+	local kids: { any } = {}
+	if not open then
+		table.insert(kids, U.div("ar-row-look", {
+			U.icon("search"),
+			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "find…", "t"),
+		}, "look"))
+	end
+	table.insert(kids, U.div("ar-row-field" .. (if open then "" else " is-closed"), {
+		U.node("input", { key = "editor", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = if open then "find an agent" else "" }),
+	}, "field"))
+	if open and buf.text ~= "" then
+		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "clear the text", "row-clear", "ar-row-x"), "row-clear"))
+	elseif not open and active then
+		table.insert(kids, U.ibutton("x", "x", "clear the search (esc)", "search-clear", "ar-row-x"))
+	end
+	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else ""), kids, "find")
+end
+
+-- The row ----------------------------------------------------------------------------
+
+-- `main.app.row`, after the new-agent form. The search open in the row makes
+-- it ‹ and the field; the header's search leaves it as it is.
+function Row.render(ctx: C.ViewCtx): any
+	local ui = ctx.ui
+	local open = ui.search_open == true and ui.search_row == true
+	local kids: { any } = {}
+	if open then
+		table.insert(kids, U.el("button", {
+			key = "back",
+			class = "ar-row-btn",
+			title = "done: close the keyboard, keep the search (⏎)",
+			attrs = { ["aria-label"] = "done" },
+			actions = { click = "row-back" },
+		}, { U.icon("arrow-left") }))
+	else
+		table.insert(kids, view_switch(ctx))
+	end
+	table.insert(kids, find_pill(ctx, open))
+	if not open then
+		local left = Row.left(ctx)
+		table.insert(kids, U.el("button", {
+			key = "new",
+			class = "ar-row-btn ar-row-new",
+			title = "start an agent (n)" .. (if #left > 0 then " · touch and hold for the agents you left" else ""),
+			attrs = { ["aria-label"] = "start an agent" },
+			actions = { click = "sheet-new", hold = if #left > 0 then left else nil },
+		}, { U.icon("plus") }))
+		table.insert(kids, lane_toggle(ctx))
+	end
+	return U.div("ar-row" .. (if open then " is-open" else ""), kids, "row")
+end
+
+return Row

@@ -139,14 +139,20 @@ do
 	r.ui.search_open = true
 	TextEdit.set(Search.buffer(r.ui), "ledger")
 	local h = hooks(log)
-	check("the search path is the field", Native.path(r, h) == Search.PATH)
+	check("the search path is the header's field", Native.path(r, h) == Search.HEAD)
 	check("an edit of another node is ignored", not Native.event(r, edit("main.app.other", 0, 0, "", 0, 6), h))
-	check("a caret move goes in", Native.event(r, edit(Search.PATH, 3, 3, "", 3, 6), h) and Search.buffer(r.ui).cursor == 3)
+	check("a caret move goes in", Native.event(r, edit(Search.HEAD, 3, 3, "", 3, 6), h) and Search.buffer(r.ui).cursor == 3)
 	check("a caret move filters nothing", table.find(log, "refilter") == nil)
-	Native.event(r, edit(Search.PATH, 3, 3, "X\nY", 6, 6), h)
+	Native.event(r, edit(Search.HEAD, 3, 3, "X\nY", 6, 6), h)
 	check("an edit goes in as one line", Search.buffer(r.ui).text == "ledX Yger" and Search.buffer(r.ui).cursor == 6, Search.buffer(r.ui).text)
 	check("a changed text filters again", table.find(log, "refilter") ~= nil)
-	check("a stale edit is ignored by the field", not Native.event(r, edit(Search.PATH, 0, 0, "Q", 1, 3), h) and Search.buffer(r.ui).text == "ledX Yger")
+	check("a stale edit is ignored by the field", not Native.event(r, edit(Search.HEAD, 0, 0, "Q", 1, 3), h) and Search.buffer(r.ui).text == "ledX Yger")
+	-- The one row's field (0.84.0): the search in it takes its edits, and the
+	-- header's field, which the phone does not show, no longer does.
+	r.ui.search_row = true
+	check("in the one row the search path is the row's field", Native.path(r, h) == Search.ROW)
+	check("an edit of the header's field is ignored then", not Native.event(r, edit(Search.HEAD, 9, 9, "Z", 10, 9), h) and Search.buffer(r.ui).text == "ledX Yger")
+	check("an edit of the row's field goes in", Native.event(r, edit(Search.ROW, 9, 9, "Z", 10, 9), h) and Search.buffer(r.ui).text == "ledX YgerZ", Search.buffer(r.ui).text)
 end
 
 -- The reply of the editing card.

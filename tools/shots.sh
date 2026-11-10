@@ -12,10 +12,10 @@
 # on its card (the fixture's dock, answered by its stub): busy6's two
 # questions (the second multi-select, then the review), the baseline's
 # Other… with an answer typed in the card, and a note added to one of its
-# options (dialog-note). The header is one row (view tabs
-# and the settings icon); the phone's lane tabs are its second row, and in the
-# 874 x 402 shots they sit in the one row. The names are the ones README.md
-# references under docs/.
+# options (dialog-note). The wide header is one row (view tabs, the search and
+# the settings icon); at 640 px wide or less, or 500 px high or less, the one
+# row at the roster's foot takes its place (lib/v_row.luau). The names are the
+# ones README.md references under docs/.
 # Scenarios come from prototype/fixture.luau (see `prototype/run`); a scenario
 # is the palette command plugin.agent-radar.fixture-<name>.
 #
@@ -62,12 +62,18 @@ t() {
 shot() { sleep 3; t ctl tree >/dev/null; t shot "$OUT/$1.png"; sleep 0.3; t shot "$OUT/$1.png"; }
 check_shot() { (OUT="${TMPDIR:-/tmp}/radar-checks"; mkdir -p "$OUT"; shot "$1"); }
 scenario() { t ctl plugins run "plugin.agent-radar.fixture-$1"; sleep 1.5; }
-# The rail's pip number N (1 is the lane's first card) is a tap away from its
-# card: tap it and let the carousel settle (the step, the scroll, the second
-# placing of the open card).
+# The needs lane's pip number N (1 is the lane's first card) is a tap away
+# from its card: tap it and let the carousel settle (the step, the scroll, the
+# second placing of the open card). With no card open the needs lane has no
+# rail: `j` opens one (only its pips count: the idle lane's rail always
+# shows, 0.79.0).
 open_pip() {
 	local rect x y
-	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-rail-pip\"))] | .[$(($1 - 1))].rect")
+	if [ "$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq '.count')" = 0 ]; then
+		t key j
+		sleep 2
+	fi
+	rect=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -c ".nodes[$(($1 - 1))].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	t ctl click "$x" "$y" >/dev/null
@@ -79,29 +85,84 @@ open_title() {
 	local rect x y
 	# A card already open has no tap: open the lane's first first (a closed
 	# sheet leaves the open card's scroll off, and a tap places it again). With
-	# no card open there is no rail yet: `j` opens one.
-	if [ "$(t ctl tree | jq '[.. | objects | select((.class? // "") | test("ar-rail-pip"))] | length')" = 0 ]; then
+	# no card open the needs lane has no rail yet: `j` opens one. Only its pips
+	# count: the idle lane's rail always shows (0.79.0).
+	if [ "$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq '.count')" = 0 ]; then
 		t key j
 		sleep 2
 	fi
-	rect=$(t ctl tree | jq -c '[.. | objects | select((.class? // "") | test("ar-rail-pip"))] | .[0].rect')
+	rect=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -c '.nodes[0].rect')
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	t ctl click "$x" "$y" >/dev/null
 	sleep 2
-	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-rail-pip\")) | select((.title // \"\") | test(\"$1\"))] | .[0].rect")
+	rect=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -c "[.nodes[] | select((.title // \"\") | test(\"$1\"))][0].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	t ctl click "$x" "$y" >/dev/null
 	sleep 2.2
 }
-# The Palette setting (the last choice row of the settings sheet) set from the
-# sheet at wide: signal, multicolour or mono. A tap in the phone shell can leave
-# the reply field focused, where `,` would be typed: Esc first. Esc closes the
-# sheet and the open card with it.
+# The one row's lane toggle (lib/v_row.luau) to needs or working: a tap goes
+# needs ⇄ working, and from idle or the fleet to needs.
+lane() {
+	local i
+	for i in 1 2 3; do
+		if t ctl tree '.ar-app' | jq -e ".nodes[0].class | test(\"is-lane-$1\")" >/dev/null; then
+			return 0
+		fi
+		t click '.ar-row-lane'
+		sleep 0.8
+	done
+}
+# A touch and hold on SELECTOR in the phone client (Tern 0.9.14
+# `actions.hold`: only the phone client opens a hold sheet), so the shell goes
+# on; `tap_at X Y` is a tap there.
+hold_at() {
+	local rect x y
+	t ctl phone on
+	sleep 1.5
+	rect=$(t ctl tree "$1" | jq -c '.nodes[0].rect')
+	x=$(jq -n "$rect | .[0] + .[2] / 2 | floor")
+	y=$(jq -n "$rect | .[1] + .[3] / 2 | floor")
+	t ctl touch down 1 "$x" "$y" >/dev/null
+	sleep 1
+	t ctl touch up 1 "$x" "$y" >/dev/null
+	sleep 0.8
+}
+tap_at() {
+	t ctl touch down 1 "$1" "$2" >/dev/null
+	sleep 0.08
+	t ctl touch up 1 "$1" "$2" >/dev/null
+	sleep 1
+}
+# `hold_row SELECTOR LABEL` taps the row LABEL of SELECTOR's hold sheet, then
+# the shell goes off again.
+hold_row() {
+	local rect x y
+	hold_at "$1"
+	rect=$(t ctl tree '.sf-hold-row' | jq -c "[.nodes[] | select(.text | startswith(\"$2\"))][0].rect")
+	x=$(jq -n "$rect | .[0] + .[2] / 2 | floor")
+	y=$(jq -n "$rect | .[1] + .[3] / 2 | floor")
+	tap_at "$x" "$y"
+	t ctl phone off
+	sleep 1.5
+}
+# `hold_shot SELECTOR NAME` shoots SELECTOR's hold sheet (in the phone shell),
+# then a tap on its scrim closes it and the shell goes off again.
+hold_shot() {
+	hold_at "$1"
+	shot "$2"
+	tap_at 200 120
+	t ctl phone off
+	sleep 1.5
+}
+# The Palette setting (its Signal, Multicolour or Mono button in the settings
+# sheet) set from the sheet at wide: signal, multicolour or mono. A tap in the
+# phone shell can leave the reply field focused, where `,` would be typed: Esc
+# first. Esc closes the sheet and the open card with it.
 set_palette() {
-	local index rect x y
-	case "$1" in signal) index=0 ;; multicolour) index=1 ;; *) index=2 ;; esac
+	local label rect x y
+	case "$1" in signal) label=Signal ;; multicolour) label=Multicolour ;; *) label=Mono ;; esac
 	t key escape
 	sleep 0.5
 	t key ,
@@ -109,13 +170,27 @@ set_palette() {
 	t ctl move 1100 500 >/dev/null
 	t ctl wheel 0 1200 >/dev/null
 	sleep 0.8
-	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-choice-segments\"))] | last | [.. | objects | select((.class? // \"\") | test(\"ar-btn ar-choice\"))] | .[$index].rect")
+	rect=$(t ctl tree '.ar-choice' | jq -c "[.nodes[] | select(.text == \"$label\")][0].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	t ctl click "$x" "$y" >/dev/null
 	sleep 1.5
 	t key escape
 	sleep 1
+}
+# A click 4 px in from SELECTOR's left edge: its own padding, clear of any
+# child with an act of its own (a project header's mark and name open the
+# project's page; the rest of the header folds the card). Tried again for up
+# to 3 s, as `t click` is: after a view switch the target is drawn a tick later.
+click_edge() {
+	local rect tries=0
+	rect=$(t ctl tree "$1" | jq -c '.nodes[0].rect')
+	while [ "$rect" = null ] && [ "$tries" -lt 10 ]; do
+		sleep 0.3
+		tries=$((tries + 1))
+		rect=$(t ctl tree "$1" | jq -c '.nodes[0].rect')
+	done
+	t ctl click "$(jq -n "$rect | .[0] + 4")" "$(jq -n "$rect | .[1] + .[3] / 2")" >/dev/null
 }
 # Frames of what the next tap does: `travel NAME PIP` taps pip number PIP and
 # takes frames for about 0.7 s (the tool's own `shot` is too slow for this).
@@ -125,7 +200,7 @@ travel() {
 	local tc=(env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin
 		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" ctl --control "$base/control.sock")
 	t ctl tree >/dev/null # keep the window awake
-	rect=$(t ctl tree | jq -c "[.. | objects | select((.class? // \"\") | test(\"ar-rail-pip\"))] | .[$(($2 - 1))].rect")
+	rect=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -c ".nodes[$(($2 - 1))].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	mkdir -p "$OUT/.frames"
@@ -216,8 +291,9 @@ if [ "${1:-}" = new-agent ]; then
 		if [ "$label" = phone ] || [ "$label" = typing ] || [ "$label" = side ]; then t ctl phone on; fi
 		t size "$width" "$height"
 		t theme dark
-		# The launcher is a button: the form opens with the keyboard down.
-		t click '.ar-naf-launch'
+		# The launcher is a button (on a narrow screen the one row's ＋): the
+		# form opens with the keyboard down.
+		if [ "$label" = wide ]; then t click '.ar-naf-launch'; else t click '.ar-row-new'; fi
 		case "$label" in
 			wide) shot new-agent-sheet ;;
 			phone) shot phone-new-agent ;;
@@ -376,11 +452,13 @@ if [[ "${1:-}" = return-key* ]]; then
 			t key escape
 			scenario baseline
 			t key 1
-			if [ "$label" != wide ]; then t click '.ar-tab.is-needs'; fi
+			if [ "$label" != wide ]; then lane needs; fi
 			t key escape
 			case "$field" in
 				reply)
-					t click '.ar-lane.is-needs .ar-card:first-child .ar-card-head'
+					# The baseline's first card is a crew (0.67.0), with no
+					# `.ar-card-head` and no reply field: the first other card.
+					t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
 					sleep 0.6
 					t click '.ar-card.is-open .ar-reply .sf-editor'
 					t key cmd+a
@@ -435,7 +513,7 @@ if [ "${1:-}" = stream ]; then
 			wide-dark) t size 1280 860; t theme dark ;;
 			wide-light) t size 1280 860; t theme light ;;
 			narrow) t size 760 900; t theme dark ;;
-			phone) t ctl phone on; t size 390 844; t click '.ar-tab.is-working' ;;
+			phone) t ctl phone on; t size 390 844 ;;
 			side) t size 874 402 ;;
 		esac
 		shot "stream-$layout"
@@ -517,7 +595,7 @@ t size 1728 1050
 for chip in branch 'open beads' 'open pull' repositories; do t click "[title^='$chip']"; done
 t key 1
 
-# --- Search: the kept filter, phone field, and projects without lane pills ----
+# --- Search: the kept filter, the one row's field on the phone, projects ----
 t size 1280 860
 t key /
 t type ledger
@@ -550,9 +628,9 @@ t key 1
 # to the header, which counts what it hides; a second click unfolds it. Not
 # the first card: the cursor is on its first line, and a fold would move it.
 t key 2
-t click '.ar-pbox.ar-ord-2 .ar-pname'
+click_edge '.ar-pbox.ar-ord-2 .ar-phead'
 shot projects-folded
-t click '.ar-pbox.ar-ord-2 .ar-pname'
+click_edge '.ar-pbox.ar-ord-2 .ar-phead'
 t key 1
 
 # --- Sheets (baseline, dark) ----------------------------------------------------
@@ -721,7 +799,7 @@ scenario quiet
 shot quiet-1000
 scenario baseline
 
-# --- 760 x 900: one lane with tabs ----------------------------------------------
+# --- 760 x 900: two stacks, idle above fleet --------------------------------------
 t size 760 900
 t key 1
 shot agents-760
@@ -733,6 +811,10 @@ t size 390 844
 t key 1
 t key escape
 shot phone-needs
+# The one row's holds: the lanes no tap reaches, and the view switch's rare
+# items (other windows, settings, the other thumb).
+hold_shot '.ar-row-lane' phone-hold-lanes
+hold_shot '.ar-row-views' phone-hold-views
 # The same field becomes the filter, then the message.
 t key n
 shot phone-new-agent
@@ -789,6 +871,10 @@ scenario busy6
 t key escape
 t click '.ar-lane.is-needs .ar-card:nth-child(4) .ar-card-main'
 shot phone-carousel
+# The left thumb: the row and the rail mirrored, from the view switch's hold.
+hold_row '.ar-row-views' 'left thumb'
+shot phone-left-thumb
+hold_row '.ar-row-views' 'right thumb'
 # TOUCH, which Tern no longer draws, open in the carousel: its restart. The
 # new scenario's list lands a moment after the switch, so the tap waits.
 scenario undrawn
@@ -797,19 +883,22 @@ t key escape
 sleep 1
 t click '.ar-lane.is-needs .ar-card:nth-child(3) .ar-card-main'
 shot phone-undrawn
-# The fleet lane with two agents in the background.
+# The fleet lane with two agents in the background: only the lane toggle's
+# hold reaches a fleet with no card (`h` / `l` step over it).
 scenario background
 sleep 1.5
-t click '.ar-tab.is-fleet'
+hold_row '.ar-row-lane' fleet
 shot phone-background
 scenario baseline
-t click '.ar-tab.is-working'
+lane working
 shot phone-working
+# ＋'s hold: the agents opened last (the needs cards above), less the open card.
+hold_shot '.ar-row-new' phone-hold-new
 t key 2
 shot phone-projects
-t click '.ar-pbox.ar-ord-2 .ar-pname'
+click_edge '.ar-pbox.ar-ord-2 .ar-phead'
 shot phone-projects-folded
-t click '.ar-pbox.ar-ord-2 .ar-pname'
+click_edge '.ar-pbox.ar-ord-2 .ar-phead'
 t key 1
 t key ,
 shot phone-settings
@@ -823,7 +912,7 @@ scenario baseline
 t size 874 402
 scenario busy6
 t key 1
-t click '.ar-tab.is-needs'
+lane needs
 # The click must land before esc closes the card it opens; a click on an open
 # card's header would close it.
 sleep 1
@@ -831,7 +920,7 @@ t key escape
 shot phone-side-needs
 t click '.ar-lane.is-needs .ar-card-main'
 shot phone-side-open
-t click '.ar-tab.is-fleet'
+for _ in 1 2 3; do t key l; done
 shot phone-side-fleet
 t key ,
 shot phone-side-settings
@@ -880,8 +969,9 @@ t key 2
 t click '.ar-prow'
 shot projects-open
 t key escape
-# The plus opens step 2 of the shared form, before any agent starts.
-t click '.ar-ibtn.is-plus'
+# The plus opens step 2 of the shared form, before any agent starts. Its title
+# names it: the project page's icon before it is an `is-plus` button too.
+t click ".ar-ibtn[title^='new agent in']"
 t type 'start with the export'
 shot projects-new-agent
 t key cmd+enter
@@ -900,7 +990,7 @@ t key 2
 t click '.ar-prow'
 shot phone-projects-open
 t key escape
-t click '.ar-ibtn.is-plus'
+t click ".ar-ibtn[title^='new agent in']"
 t type 'start with the export'
 shot phone-projects-new
 t key cmd+enter
@@ -933,8 +1023,9 @@ shot phone-windows
 
 # --- The carousel (0.52.0): busy6's third card open between the headers of
 # the cards around it, then the quiet setting (the eighth switch) on, then a
-# loop pair's open tail with what its holder is on, then a line of a project
-# card open in place, the card's other lines faded by distance.
+# line of a project card open in place, the card's other lines faded by
+# distance. (The loop pair's open tail went with the loop pairs: crews hold
+# them since 0.67.0.)
 t size 1728 1050
 scenario busy6
 t key escape
@@ -950,9 +1041,6 @@ for _ in 1 2 3 4 5 6 7; do t key down; done
 t key enter
 t key escape
 scenario baseline
-t key escape
-t click '.ar-lane.is-working .ar-card.is-pair-tail .ar-card-main'
-shot carousel-pair
 t key escape
 t key 2
 t click '.ar-pbox .ar-prow'

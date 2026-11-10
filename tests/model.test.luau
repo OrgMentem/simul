@@ -438,7 +438,8 @@ do
 end
 
 do
-	check("lane: the idle lane holds its idle agents, most recent first, then the fleet's", panes(Model.lane(sample.list, "idle")) == "108,109,110,111", panes(Model.lane(sample.list, "idle")))
+	check("lane: the idle lane holds its idle agents, most recent first", panes(Model.lane(sample.list, "idle")) == "108,109", panes(Model.lane(sample.list, "idle")))
+	check("lane: the fleet lane holds the parked and exited agents (0.84.0)", panes(Model.lane(sample.list, "fleet")) == "110,111", panes(Model.lane(sample.list, "fleet")))
 	local list = list_of({
 		agent(1, "idle", "idle", NOW - 500, {}),
 		agent(2, "idle", "idle", NOW - 100, {}),
@@ -449,7 +450,6 @@ do
 end
 
 do
-	check("lane: the fleet lane is empty (its agents are idle's last tiers)", #Model.lane(sample.list, "fleet") == 0)
 	local list = list_of({
 		agent(1, "fleet", "exited", NOW - 10, {}),
 		agent(2, "fleet", "parked", NOW - 900, {}),
@@ -457,11 +457,13 @@ do
 		agent(4, "fleet", "parked", NOW - 100, {}),
 		agent(5, "fleet", "parked", NOW - 100, {}),
 	})
-	check("lane: in idle, parked then exited, each most recent first", panes(Model.lane(list, "idle")) == "4,5,2,1,3", panes(Model.lane(list, "idle")))
+	check("lane: in the fleet, parked then exited, each most recent first", panes(Model.lane(list, "fleet")) == "4,5,2,1,3", panes(Model.lane(list, "fleet")))
+	check("lane: the idle lane holds none of the fleet", #Model.lane(list, "idle") == 0)
 end
 
 -- The warm tier (0.79.0): warm and snoozed cards first, the soonest to go cold
--- first, a cold snoozed card last of them; then idle; then the fleet.
+-- first, a cold snoozed card last of them; then cold. The fleet is its own
+-- lane (0.84.0).
 do
 	local now = os.time()
 	local list = list_of({
@@ -472,8 +474,8 @@ do
 		agent(5, "idle", "idle", NOW - 900, { cache = { deadline = now + 120, ttl = 3600 } }),
 		agent(6, "idle", "idle", NOW - 900, { cache = { deadline = now - 60, ttl = 3600 } }),
 	})
-	check("lane: warm first by time left, a cold snoozed card last of them, then idle, then the fleet", panes(Model.lane(list, "idle")) == "5,2,4,1,6,3", panes(Model.lane(list, "idle")))
-	check("idle_tier: warm or snoozed 0, idle 1, parked 2", Model.idle_tier(list.agents[2], now) == 0 and Model.idle_tier(list.agents[4], now) == 0 and Model.idle_tier(list.agents[6], now) == 1 and Model.idle_tier(list.agents[3], now) == 2)
+	check("lane: warm first by time left, a cold snoozed card last of them, then cold; no fleet", panes(Model.lane(list, "idle")) == "5,2,4,1,6", panes(Model.lane(list, "idle")))
+	check("idle_tier: warm or snoozed 0, cold 1", Model.idle_tier(list.agents[2], now) == 0 and Model.idle_tier(list.agents[4], now) == 0 and Model.idle_tier(list.agents[6], now) == 1)
 	-- J / K (0.82.0, lib/snooze.luau): the next tier's first card; this tier's
 	-- first card, or on it, the tier before's.
 	local Snooze = require("../lib/snooze")

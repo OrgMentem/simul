@@ -1,10 +1,12 @@
 --!strict
--- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): three
--- lanes in two stacks, `a` (needs you above working) and `b` (idle). Since
--- 0.79.0 the fleet lane is always gone: its agents, care cards and
--- background rows are the idle lane's last tiers (lib/snooze.luau). CSS
--- decides the layout: columns above 1100 px, two stacks to 641 px, one lane
--- at a time at 640 px or less (root class is-lane-<lane>).
+-- View 1, "agents" (wave 2, Agents view slice; CSS in lanes.css): four
+-- lanes in two stacks, `a` (needs you above working) and `b` (idle above
+-- fleet). The idle lane is in tiers (lib/snooze.luau); the fleet lane holds
+-- the parked and exited agents, the care cards and the background rows
+-- (0.84.0; from 0.79.0 to 0.83 they were the idle lane's last tiers). CSS
+-- decides the layout: columns above 1100 px (idle above fleet in one with
+-- the `stack` setting), two stacks to 641 px, one lane at a time at 640 px
+-- or less (root class is-lane-<lane>).
 --
 -- Node keys: `lanes` > `a` | `b` > `<lane>` > `head` | `body` > `a<pane>`
 -- (Contracts.path_card). Each lane body scrolls on its own. Agents come in
@@ -14,7 +16,7 @@
 -- lane with nothing in it is `is-gone` (user, 2026-11-04: "a column should
 -- probably hidden if it's empty, especially fleet, to allow the others to
 -- expand"): the column layouts hide it, and a stack with no lane left too;
--- the one-lane layouts still show it when its tab is chosen.
+-- the one-lane layouts still show it when the lane toggle chooses it.
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -102,14 +104,7 @@ local function care_nodes(list: C.List): { any }
 			U.button("restart", "review restart", "sheet-restart", { caps = Card.key("sheet-restart", "cards") }),
 		}, "care-omp"))
 	end
-	local hot: { C.Agent } = {}
-	for _, lane in Top.LANES do
-		for _, agent in Model.lane(list, lane) do
-			if agent.context ~= nil and agent.context >= C.THRESHOLD.context_bad then
-				table.insert(hot, agent)
-			end
-		end
-	end
+	local hot = Model.hot(list)
 	if #hot > 0 then
 		local percent = math.floor(C.THRESHOLD.context_bad * 100 + 0.5)
 		local kids: { any } = {
@@ -132,6 +127,7 @@ end
 local EMPTY_TEXT: { [string]: string } = {
 	working = "no agent is working",
 	idle = "no idle agents",
+	fleet = "nothing parked or exited",
 }
 
 -- The window a background part's head names. The sheets say what Tern does
@@ -166,7 +162,8 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	local ghost = ctx.glide_ghost
 	local held = ghost ~= nil and ghost.lane == lane
 	local pointers = Crew.rows(ctx, list, lane)
-	if #agents == 0 and #pointers == 0 and not held then
+	local background = if lane == "fleet" then background_nodes(ctx, list) else {}
+	if #agents == 0 and #pointers == 0 and not held and #care == 0 and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		table.insert(kids, U.node("empty", {
 			key = "empty", role = "ar.native-empty",
@@ -207,11 +204,11 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	if held and ghost ~= nil then
 		table.insert(kids, math.clamp(lead + ghost.index, 1, #kids + 1), ghost.node)
 	end
-	-- The idle lane in tiers, with the fleet's care cards and background rows
-	-- at its foot (0.79.0, lib/snooze.luau).
 	if lane == "idle" then
-		local filtered = ctx.matched_projects ~= nil
-		kids = Snooze.idle_lane(ctx, list, kids, if filtered then {} else care_nodes(list), background_nodes(ctx, list))
+		kids = Snooze.idle_lane(ctx, list, kids)
+	end
+	for _, node in background do
+		table.insert(kids, node)
 	end
 	return U.keep_scroll("ar-lane-body", kids, "body", ctx.ui.search_open == true or ctx.ui.editing ~= nil)
 end
@@ -221,20 +218,14 @@ end
 -- has no card. Needs you never goes: with no card it holds the all-clear panel.
 local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, boolean, boolean)
 	local agents = Model.lane(list, lane)
-	local care: { any } = {}
-	-- The idle lane counts the fleet and its background rows (Top.counts).
+	-- Care cards sit at the top of the fleet lane; a filter hides them.
+	local care: { any } = if lane == "fleet" and ctx.matched_projects == nil then care_nodes(list) else {}
+	-- The fleet lane counts its background rows (Top.counts).
 	local count = Top.counts(list)[lane]
 	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
-	-- 0.79.0: no fleet lane; its agents, care cards and background rows are in
-	-- the idle lane.
-	if lane == "fleet" then
-		gone = true
-	elseif lane == "idle" and gone and #care_nodes(list) > 0 then
-		gone = false
-	end
 	local class = "ar-lane is-" .. lane
-	if count == 0 and lane ~= "fleet" and not held then
+	if count == 0 and not held then
 		class ..= " is-empty"
 	end
 	if gone then

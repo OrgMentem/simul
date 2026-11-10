@@ -683,24 +683,19 @@ local function fleet_rank(agent: C.Agent): number
 end
 
 -- The idle lane's tier (0.79.0; lib/snooze.luau): 0 warm cache (and every
--- snoozed card), 1 idle, 2 parked, 3 exited (the fleet lives in the idle
--- lane; there is no fleet lane).
+-- snoozed card), 1 cold. Parked and exited agents are the fleet lane's
+-- (0.84.0).
 function Model.idle_tier(agent: C.Agent, now: number): number
-	if agent.lane == "fleet" then
-		return if fleet_rank(agent) == 0 then 2 else 3
-	end
 	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
 end
 
 -- Card order: queue order, longest working; the idle lane in tiers: warm
 -- first, the soonest to go cold first (a cold snoozed card last of them),
--- then idle, newest first, then parked and exited, newest first. The fleet
--- lane is empty: its agents sort into the idle lane.
+-- then cold, newest first; the fleet lane parked, then exited, newest first
+-- (0.84.0: the fleet is a lane again; user, 2026-11-10: "it was only ever
+-- meant to be visually belong that lane on mac, not a subset of it").
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
-	if lane == "fleet" then
-		return {}
-	end
 	local members = in_lane(list, lane)
 	if lane == "needs" then
 		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
@@ -708,9 +703,14 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end)
 	elseif lane == "working" then
 		return sort_stable(members, since_asc)
-	end
-	for _, agent in in_lane(list, "fleet") do
-		table.insert(members, agent)
+	elseif lane == "fleet" then
+		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
+			local ra, rb = fleet_rank(a), fleet_rank(b)
+			if ra ~= rb then
+				return ra < rb
+			end
+			return a.since > b.since
+		end)
 	end
 	local now = os.time()
 	local function left(agent: C.Agent): number
@@ -727,6 +727,27 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end
 		return a.since > b.since
 	end)
+end
+
+-- Agents at or over the context threshold, in lane order: the fleet lane's
+-- context card lists them (lib/v_lanes.luau).
+function Model.hot(list: C.List): { C.Agent }
+	local lanes: { C.Lane } = { "needs", "working", "idle", "fleet" }
+	local out: { C.Agent } = {}
+	for _, lane in lanes do
+		for _, agent in Model.lane(list, lane) do
+			if agent.context ~= nil and agent.context >= C.THRESHOLD.context_bad then
+				table.insert(out, agent)
+			end
+		end
+	end
+	return out
+end
+
+-- Whether the fleet lane holds a care card (agents on an older omp, or over
+-- the context threshold): one keeps the lane when it has no agent.
+function Model.has_care(list: C.List): boolean
+	return list.facts.outdated > 0 or #Model.hot(list) > 0
 end
 
 -- The note for agents dismissed out of the needs-you lane between two lists

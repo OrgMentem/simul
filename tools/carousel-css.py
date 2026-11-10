@@ -40,7 +40,9 @@ MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # 2 + 5 + 1.44). A project card's lines are 1/3/6.
 STACKS = [
     ("card", f"{R} .ar-lane .ar-card", [0, 4, 10, 18]),
-    ("idle", f"{R} .ar-lane.is-idle .ar-card", [0, 2, 5, 9]),
+    # Idle and fleet rows (one line each, 2 px apart; 0.84.0: the fleet is a
+    # lane again).
+    ("idle", f"{R} .ar-lane:is(.is-idle, .is-fleet) .ar-card", [0, 2, 5, 9]),
     ("line", f"{R} .ar-pbox ", [0, 1, 3, 6]),
 ]
 SIDES = ["cs-above", "cs-below", "cs-quiet"]
@@ -68,7 +70,7 @@ RULES = [
      "px in the idle lane, a row and its gap): the header of the card before the\n"
      "open one.",
      ".ar-lane-body", "scroll-padding-top: 43px;", "scroll-padding-top: 0;", None),
-    (None, ".ar-lane.is-idle .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
+    (None, ".ar-lane:is(.is-idle, .is-fleet) .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
      "whatever it holds (plain lengths). The lane's first card starts at the\n"
@@ -156,13 +158,15 @@ def comment(text, indent=""):
     return "\n".join(out)
 
 
-def layout(column, indent):
+def layout(column, indent, notes=True):
     out = []
     for note, sel, *decls in RULES:
         d = decls[column]
         if d is None:
             continue
-        if note is not None and column == 0:
+        # Each note once, at the top-level layout: its copy at 640 px or less
+        # repeats the same rules (the bytes count against Tern's style limit).
+        if notes and note is not None and column == 0:
             out.append(comment(note, indent))
         out.append(rule(sel, d, indent))
     return "\n".join(out)
@@ -233,7 +237,7 @@ def travel():
     times `--h` (the stack's slot), in the layout widths only; z order, so the
     open card is drawn over the cards that pass behind it."""
     out = [rule(f"{R} .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
-           rule(f"{R} .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
+           rule(f"{R} .ar-lane:is(.is-idle, .is-fleet) .ar-card", f"--h: {SLOT['idle']}px;"),
            rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
     for lv, z in ((0, 4), (1, 3), (2, 2), (3, 1)):
         out.append(rule(f"{R} .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
@@ -263,7 +267,7 @@ HEAD = """/* The carousel (0.52.0; lib/carousel.luau). Written by tools/carousel
    smoothly. */"""
 
 STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's name. The
-   phone's lane header shows only its facts: its tab says `2/6`. */
+   phone's lane header shows only its facts: its lane toggle says `2/6`. */
 .ar-lhead-t > .ar-lhead-pos {{
 	flex: none;
 	font-size: 11.5px;
@@ -340,7 +344,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 """
 
 
-TICK = """/* The lane's `2 of 6` (the phone tab's `2/6`) ticks in from the side the open
+TICK = """/* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the side the open
    card came from (lib/carousel.luau Carousel.tick). */
 @keyframes ar-tk-n {
 	from { opacity: 0; transform: translateY(80%); }
@@ -380,7 +384,7 @@ def build():
               "   contents and only the zoom and the roll play (no travel).",
               layout(1, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
         media("max-width: 640px", "One lane at a time, and the phone: the layout again.",
-              layout(0, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")),
+              layout(0, "\t", notes=False) + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")),
         media("max-height: 500px", "A short window (the phone's keyboard is up, or the phone is on its\n"
               "   side): the open card keeps its own height and the text box is sized to\n"
               "   the window (cards.css); while a reply is typed on the phone the card\n"

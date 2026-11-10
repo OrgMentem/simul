@@ -1567,9 +1567,8 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	return out
 end
 
--- Open (0.83.0: the fleet is in the idle lane, where `j`/`k` reach it), a
--- parked or exited agent's row is followed by what it is, its folder and its
--- two actions.
+-- Open (0.83.0), a parked or exited agent's row is followed by what it is,
+-- its folder and its two actions.
 local function fleet_open(agent: C.Agent, now: number): any
 	local lines: { any } = {
 		U.text("ar-fl-what", if agent.state == "parked" then "parked: in no tab, still running" else "exited " .. Model.age(math.max(0, now - agent.since), true), "what"),
@@ -1642,10 +1641,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if ctx.ui.view == "projects" then
 		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
 	else
-		-- The fleet's rows sit in the idle lane (0.79.0).
-		local in_lane = if agent.lane == "fleet" then "idle" else agent.lane
-		remembered = ctx.ui.cursor[in_lane] == agent.pane
-		cursor = remembered and ctx.ui.lane == in_lane
+		remembered = ctx.ui.cursor[agent.lane] == agent.pane
+		cursor = remembered and ctx.ui.lane == agent.lane
 	end
 	local kids: { any }
 	local cached = false

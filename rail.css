@@ -263,6 +263,34 @@
 	}
 }
 
+/* The left thumb (the `thumb` setting, 0.84.0): the rail on the left edge,
+   each layout mirroring its right-hand rule. Tern 0.9.14's phone shell keeps
+   the screen's left 20 px for its back swipe (sandbox phone client: a tap at
+   x 12 to 18 never reached the block, x 20 did), so on the phone the rail
+   stands 10 px in from the roster's edge. */
+@media (max-width: 640px) {
+	.ar-app.is-thumb-left .ar-rail { right: auto; left: 0; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 28px; padding-right: 8px; }
+}
+@media (max-width: 520px) {
+	.ar-app.is-thumb-left .ar-rail { left: 10px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] {
+		& .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 20px; padding-right: 0; }
+		& .ar-app.is-thumb-left .ar-rail-pip { justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
+	}
+}
+@media (max-height: 500px) {
+	.ar-app.is-thumb-left .ar-rail { right: auto; left: 2px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] {
+		& .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 14px; padding-right: 4px; }
+		& .ar-app.is-thumb-left .ar-rail-pip { justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
+	}
+}
+@media (max-width: 520px) and (max-height: 500px) {
+	.ar-app.is-thumb-left .ar-rail { left: 10px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane:has(.ar-rail) .ar-lane-body { padding-left: 20px; padding-right: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.ar-rail-pip.is-open .ar-rail-bar {
 		animation: none;

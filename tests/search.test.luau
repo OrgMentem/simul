@@ -64,7 +64,7 @@ do
 	check("a background agent matches by title", #found.list.background == 1 and found.list.background[1].pane == 4294967298)
 	TextEdit.set(Search.buffer(ui), "ledger-app")
 	found = Search.derive(list, {}, ui, sample.now)
-	check("a background agent matches by project, and the idle count (which holds the fleet) follows", #found.list.background == 1 and found.list.background[1].pane == 4294967302 and Top.counts(found.list).fleet == 0 and Top.counts(found.list).idle >= 1)
+	check("a background agent matches by project, and the fleet count follows", #found.list.background == 1 and found.list.background[1].pane == 4294967302 and Top.counts(found.list).fleet >= 1)
 end
 for _, view in { "agents", "projects" } do
 	ui.view = view
@@ -96,8 +96,7 @@ local closed = Top.render(ctx)
 ui.search_open = true
 local opened = Top.render(ctx)
 check("field path survives opening", Fake.path(closed, "top.tabs.search.field.editor") ~= nil and Fake.path(opened, "top.tabs.search.field.editor") ~= nil)
-check("no fleet tab (0.79.0: the fleet is in the idle lane)", Fake.by_key(opened, "t-fleet") == nil)
-for _, id in { "v-agents", "v-projects", "t-needs", "t-working", "t-idle" } do
+for _, id in { "v-agents", "v-projects" } do
 	local control = Fake.by_key(opened, id)
 	check("search control has one focus action: " .. id, control ~= nil and Fake.act(control) == nil and #Fake.by_class(control, "ar-keep-tap") == 1)
 end

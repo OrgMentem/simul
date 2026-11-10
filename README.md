@@ -1954,6 +1954,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.79.1
+
+- **A project logo is no picture to open** (user, 2026-11-10: "sometimes
+  when i tap the back item on screen 2 of new agent, it opens the project
+  logo image instead"). Tern's image node zooms on a tap, so a tap on the
+  logo in step 2's back opened Tern's image viewer. Logos in project tiles
+  now take no taps (`projects.css`); the tap goes to the control around them.
+
 ## Changes in 0.79.0
 
 - **Snooze** (user, 2026-11-10, after the `sideline` prototype: "sideline

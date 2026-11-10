@@ -202,12 +202,15 @@
 .ar-pbox.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
 .ar-pbox.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
 .ar-pbox.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
+/* A logo is a mark, never a picture to open: the tap goes to the control
+   that holds it (step 2's back, a header's page link), not Tern's zoom. */
 .ar-ptile .sf-image,
 .ar-ptile .sf-img-frame {
 	width: 20px;
 	height: 20px;
 	border-radius: 6px;
 	box-shadow: none;
+	pointer-events: none;
 }
 .ar-pname {
 	flex: 1 1 0;

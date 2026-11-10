@@ -1288,6 +1288,11 @@ do
 	check("stream: answers from before the feed's turn began are not its own", (Transcript.stream(pane) :: C.Stream).answers == nil)
 	Transcript.adopt_feed(pane, old_feed(100, {}), false)
 	check("stream: a writer that sends answers is trusted when it has none", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 0)
+	-- The host's JSON arrays carry a protected metatable (tern.json).
+	local sealed = setmetatable({ { question = "Q", answer = "A" } }, { __metatable = "array" })
+	local adopted = pcall(Transcript.adopt_feed, pane, old_feed(100, sealed), false)
+	check("stream: a feed's answers array with a protected metatable is copied", adopted
+		and ((Transcript.stream(pane) :: C.Stream).answers or {})[1].answer == "A")
 	Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)
 	check("stream: a new prompt clears the answers", (Transcript.stream(pane) :: C.Stream).answers == nil)
 	Transcript.parse(pane, { { gap = "line" } }, facts, 103)

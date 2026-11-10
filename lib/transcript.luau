@@ -819,8 +819,15 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		local own = turn.answers == nil and seen ~= nil and seen.answers ~= nil and seen.at ~= nil
 			and turn.started_at ~= nil and seen.at >= turn.started_at
 		local answers = if own then (seen :: Asked).answers elseif turn.answers ~= nil then turn.answers else nil
+		-- Row by row: the host's JSON arrays carry a protected metatable that
+		-- table.clone refuses.
+		local rows: { C.Answer }? = nil
+		if answers ~= nil then
+			rows = {}
+			for _, row in answers do table.insert(rows :: { C.Answer }, { question = row.question, answer = row.answer }) end
+		end
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at, answers = if answers ~= nil then table.clone(answers) else nil,
+			prompt = turn.prompt, started = turn.started_at, answers = rows,
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
 			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out }
 		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end

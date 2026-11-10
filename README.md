@@ -1961,6 +1961,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.81.2
+
+- **A feed with answers no longer stops the host.** 0.81.0 copied
+  `turn.answers` with `table.clone`, which refuses the protected metatable
+  of the host's JSON arrays (`tick failed … table has a protected
+  metatable`, seen in a sandbox with an omp started after 0.81.1, whose
+  writer always sends the array). It is copied row by row now.
+
 ## Changes in 0.81.1
 
 - **Answers show for an omp that was already running** (user,

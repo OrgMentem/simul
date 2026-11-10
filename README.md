@@ -368,8 +368,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   page inside it. `⌃y` / `⌃e` scroll one line, `⌃u` / `⌃d` scroll six
   lines, and `⌃b` / `⌃f` scroll one page. The six-line step approximates
   Vim's half-page; Tern exposes line and page steps, not half-page steps.
-  A short card stays in place. On the Mac, a wheel over the card still
-  continues into the lane at the end.
+  A short card stays in place. A trackpad or wheel over the card's text
+  stops at the text's edge; scroll outside the text to move the lane.
 
   While replying, scrolling the card's text or its lane keeps the phone
   keyboard up. The working composer's **back** control and an image's × return
@@ -1987,6 +1987,13 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.83.10
+
+- **Keep trackpad and wheel scrolling in the card's text** on the Mac, as
+  in the card scroll prototype. The lane still scrolls outside the text.
+  Checked short cards, dialogs, working streams and the projects view in
+  a Tern 0.9.14 Mac sandbox.
+
 ## Changes in 0.83.9
 
 - **Scroll inside the open card with the keyboard** (option A of the card
@@ -1994,8 +2001,8 @@ it.
   text, dialog or working stream without moving the card. A focused editor,
   search or sheet keeps its own keys. Six lines approximate a Vim half-page.
   A one-pixel invisible marker keeps short scrollers distinct from their
-  lane, including content-sized cards in the projects view. The Mac's wheel
-  can still continue from the card into the lane. Checked in a Tern 0.9.14
+  lane, including content-sized cards in the projects view. In 0.83.9, the
+  Mac's wheel could continue into the lane. Checked in a Tern 0.9.14
   Mac sandbox, including a crew, the projects view and the two-stack layout.
   The phone shell is simulated; a physical iPhone was not checked.
 

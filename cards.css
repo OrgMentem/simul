@@ -287,6 +287,7 @@
 	min-width: 0;
 	max-height: 260px;
 	overflow-y: auto;
+	overscroll-behavior: contain;
 	padding: 12px 12px;
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) var(--ar-scroll-track);
@@ -323,6 +324,7 @@
 .ar-card.is-open > .ar-card-scroll {
 	max-height: 440px;
 	overflow-y: auto;
+	overscroll-behavior: contain;
 	padding-top: 2px;
 	padding-bottom: 2px;
 	scrollbar-width: thin;
@@ -660,6 +662,7 @@
 }
 .ar-s-body > .sf-scroll > .sf-scroll-view {
 	padding: 12px;
+	overscroll-behavior: contain;
 }
 
 /* A fold: Tern's quiet work line, a chevron at its end. */
@@ -1904,10 +1907,6 @@
 	.ar-card.is-open > .ar-card-scroll {
 		flex: 1 1 auto;
 		min-height: 64px;
-		overscroll-behavior: contain;
-	}
-	.ar-card.is-open > .ar-s-body > .sf-scroll > .sf-scroll-view {
-		overscroll-behavior: contain;
 	}
 	.ar-card.is-open > .ar-card-scroll {
 		max-height: none;

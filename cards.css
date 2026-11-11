@@ -49,6 +49,10 @@
    card drops its top border (a second line). The active card keeps its ring
    over the bar (0.86.0), so the bar stays apart from the ring. */
 .ar-app.is-cache-top .ar-card.is-needs.has-cache:not(.is-cursor), .ar-app.is-cache-top.is-spot .ar-card.is-needs.has-cache { border-top-width: 0; }
+/* The ring covers the bar's top 2 px: the bar moves under it and the header
+   moves back up behind it, so the whole 4 px bar shows and nothing shifts. */
+.ar-app.is-cache-top:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache { margin-top: 2px; background: var(--ar-surface); }
+.ar-app.is-cache-top:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache + * { margin-top: -2px; }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
 	display: flex;

@@ -2084,6 +2084,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.89.6
+
+- **The active card's cache bar is full height again** (user, 2026-11-11:
+  "the indicator line is now too thin"). 0.89.5's 2 px ring covered the top
+  2 px of the 4 px bar. With the cache line on top, the active card's bar now
+  sits under the ring, and its header moves back up behind the bar, so the
+  header does not shift. The bar is 4 px on every card. Checked in a fixture
+  sandbox, dark and light, at 1728 × 1050; not on the iPhone.
+
 ## Changes in 0.89.5
 
 - **The active card's ring is one line** (user, 2026-11-11: "the prior

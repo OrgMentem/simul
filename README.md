@@ -270,11 +270,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Carousel neighbors keep the bar, but hide the time to keep their centered
     title rows clear. The open card shows the time.
   - *Progress* on a working card: the phase (`phase 2 of 2 · build`), the
-    to-do count (`6/9`) with a bar, and the current step (the in-progress
-    task, else the last tool call as a short line). `progress unavailable`
-    when a cap stopped the reader. With every to-do closed while the turn
-    goes on, the bar goes and the line says `all 18 to-dos done · wrapping
-    up` (0.48.0).
+    to-do count (`6/9`) with a bar, and the current step: the in-progress
+    task, else a recent thought heading or short message, else the last
+    tool call in plain words (0.87.0). `progress unavailable` when a cap
+    stopped the reader. With every to-do closed while the turn goes on, the
+    bar goes and the line says what is done (`all 7 to-dos done · 2 files
+    changed · tests pass`), else `all 18 to-dos done · wrapping up`
+    (0.48.0). A stuck step (3 failed runs) or one running for 5 minutes adds
+    a line under the step (0.87.0).
   - *An open working card's body* (0.62.0) shows the current turn as one
     stream, in Tern's transcript shape. Messages show in full within the
     reader's limits. A quiet line folds each stretch of work between

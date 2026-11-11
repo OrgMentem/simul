@@ -84,7 +84,14 @@ local function read_requests(v: any): { C.Request }?
 				local stop = utf8.offset(quote, C.LIMIT.need + 1)
 				quote = if stop ~= nil then string.sub(quote, 1, stop - 1) else quote
 			end
-			table.insert(out, { quote = quote, kind = kind :: C.RequestKind })
+			local need = if item ~= nil then str(item.need) else nil
+			table.insert(out, {
+				quote = quote,
+				kind = kind :: C.RequestKind,
+				need = if need ~= nil and (utf8.len(need) or #need) <= C.LIMIT.need then need else nil,
+				required = if item ~= nil and type(item.required) == "boolean" then item.required else nil,
+				only_user = if item ~= nil and type(item.only_user) == "boolean" then item.only_user else nil,
+			})
 		end
 	end
 	return if #out > 0 then out else nil

@@ -4125,6 +4125,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		all_windows = settings.all_windows,
 		quiet = settings.quiet,
 		auto_dismiss = settings.auto_dismiss,
+		ask_marks = settings.ask_marks,
 		return_key = settings.return_key,
 		classify_model = settings.classify_model,
 		palette = settings.palette,

@@ -1026,6 +1026,9 @@ export type Settings = {
 	-- report (it found no request) leaves the queue by itself
 	-- (WModel.auto_dismissals); off by default.
 	auto_dismiss: boolean,
+	-- The open card marks what its reply asks (lib/asks.luau); on by default,
+	-- and only while the classifier is on.
+	ask_marks: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
@@ -1048,7 +1051,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", cache_line = "header", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", cache_line = "header", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1086,6 +1089,9 @@ function radar.settings(raw: any): Settings
 	if type(raw.auto_dismiss) == "boolean" then
 		out.auto_dismiss = raw.auto_dismiss
 	end
+	if type(raw.ask_marks) == "boolean" then
+		out.ask_marks = raw.ask_marks
+	end
 	out.classify_model = Contracts.read_choice("classify_model", raw.classify_model)
 	return out
 end
@@ -1111,6 +1117,8 @@ function radar.toggle(settings: Settings, name: string): Settings
 		out.quiet = not settings.quiet
 	elseif name == "auto_dismiss" then
 		out.auto_dismiss = not settings.auto_dismiss
+	elseif name == "ask_marks" then
+		out.ask_marks = not settings.ask_marks
 	end
 	return out
 end

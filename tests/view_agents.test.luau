@@ -707,8 +707,10 @@ end
 do
 	local function classified(pane, requests, need, palette)
 		local ctx = ctx_of({ open = pane })
+		-- The requests at the card's top: the marks (lib/v_asks.luau) off.
+		ctx.settings = table.clone(ctx.settings)
+		ctx.settings.ask_marks = false
 		if palette ~= nil then
-			ctx.settings = table.clone(ctx.settings)
 			ctx.settings.palette = palette
 		end
 		local agent = by_pane(ctx.list, pane)

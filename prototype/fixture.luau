@@ -1273,7 +1273,7 @@ local function palette(): { Spec }
 		model = "Opus 5.5", from = "working", alert = true, session = 6, result = "done", context = 0.31, version = LATEST,
 		cache = { age = 600, ttl = 3600 },
 		text = "The docs build passes and 14 pages are unused. " .. decide,
-		reason = request_reason(decide, { { quote = decide, kind = "decide" } }),
+		reason = request_reason(decide, { { quote = decide, kind = "decide", need = "choose when the old pages go", required = true, only_user = true } }),
 	})
 	local tell = "Which region does the ledger run in?"
 	table.insert(specs, {
@@ -1281,7 +1281,7 @@ local function palette(): { Spec }
 		model = "Sonnet 5.5", from = "working", looked = true, session = 3, result = "done", context = 0.42, version = LATEST,
 		cache = { age = 900, ttl = 3600 },
 		text = "The import runs in 40 seconds. " .. tell,
-		reason = request_reason(tell, { { quote = tell, kind = "inform" } }),
+		reason = request_reason(tell, { { quote = tell, kind = "inform", need = "say which region the ledger runs in", required = true, only_user = true } }),
 	})
 	local sign = "Sign in to the registry so I can publish."
 	table.insert(specs, {
@@ -1297,7 +1297,7 @@ local function palette(): { Spec }
 		model = "Sonnet 5.5", from = "working", looked = true, session = 2, result = "done", context = 0.2, version = LATEST,
 		cache = { age = 1800, ttl = 3600 },
 		text = "The build is ready. " .. step,
-		reason = request_reason(step, { { quote = step, kind = "run" } }),
+		reason = request_reason(step, { { quote = step, kind = "run", need = "run make deploy on staging", required = true, only_user = false } }),
 	})
 	local wait = "Wait for the nightly job to finish before you merge."
 	table.insert(specs, {
@@ -1316,8 +1316,13 @@ local function palette(): { Spec }
 		pane = 9246, state = "idle", title = "\u{eafe} MAILROOM: Move the inbox rules", project = "mailroom", age = 700,
 		model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done", context = 0.47, version = LATEST,
 		cache = { age = 300, ttl = 3600 },
-		text = "The rules are written. " .. first .. " " .. second .. " " .. third,
-		reason = request_reason(third, { { quote = first, kind = "use" }, { quote = second, kind = "inform" }, { quote = third, kind = "decide" } }),
+		text = "The rules are written and tested on a copy of the inbox.\n\n" .. first .. " " .. second .. " " .. third .. "\n\n- The old rules stay in `rules.bak`.\n- I can also archive last year's rules if you want.",
+		reason = request_reason(third, {
+			{ quote = first, kind = "use", need = "restart the mail daemon on the Mac", required = true, only_user = true },
+			{ quote = second, kind = "inform", need = "give the account name for the rules", required = true, only_user = true },
+			{ quote = third, kind = "decide", need = "choose: replace the old rules or keep both", required = true, only_user = true },
+			{ quote = "I can also archive last year's rules if you want.", kind = "change", need = "say if it should archive last year's rules", required = false, only_user = false },
+		}),
 	})
 	for _, spec in { b6[9204], b6[9206], b6[9207], b3[9213], b3[9212] } do
 		table.insert(specs, spec)

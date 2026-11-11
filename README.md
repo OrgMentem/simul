@@ -957,6 +957,60 @@ The glimpse uses Tern's own chrome, including its translucent background.
     on the Mac the answer scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
     `/model`'s picker was open joined omp's queue. A word omp does not know as
     a command is sent like any text by omp itself.
+
+    **What a reply asks, marked on it** (0.90.0; user, 2026-11-11: "draw
+    the questions onto the actual model response … a little affordance
+    indicator is placed on highlighted text in the model response. The user
+    can tap it and that opens a little pop-out to answer"; "build it. gated
+    in settings, default on (if classifier is on)"): the classifier copies
+    out each request of a finished turn with the agent's exact words, what
+    you must do in plain words, whether the agent can go on without it and
+    whether only you can do it. The open card marks each request where its
+    reply says it, with a numbered badge (a decision in the warning colour,
+    a question in the accent, an optional one only underlined), and a tap
+    on a mark opens a small card under it (Tern's `overlay` anchored to the
+    mark) with that request's answers: a decision takes yes, no, your call
+    or write; a question answer, your call or later; a step done or later
+    (and you do it, when the agent could do it itself); a wait ok. ← n of N →
+    steps through the marks; × or ⎋ closes it. A pick never sends: it
+    writes one line into the card's reply field, and the field goes when
+    you send it, so you read and can change every word first:
+
+    ```
+    1. Restart the mail daemon on the Mac: done
+    2. Give the account name for the rules: user@example.com
+    3. “Should the new rules replace the old ones or sit beside them?”: yes
+    ```
+
+    A decision quotes the agent's question, so a yes answers it; the rest
+    use the classifier's words. Lines are numbered when the turn asks more
+    than one thing; write and answer put the caret at the end of the line
+    and the field takes the keys (on the phone they are field taps, so the
+    keyboard comes up), and a line with no words yet does not count as an
+    answer. The field is the answers' only copy: the
+    card reads them back from its lines, so an edit there is an edit of
+    the answer, a reload loses nothing, and lines of your own stay after
+    the answers. After a pick the small card goes on to the next request
+    with no answer. An answered mark turns green and its badge says the
+    answer (`✓ yes`). The requests leave the top of the open card (the
+    need sentence and its list), and a tray over the bar holds the index:
+    "it asks 4 things · 1 answered", next › (the first marked request with
+    no answer), your call on all, and any request whose words the reply
+    does not have word for word (a quote over a line break or with
+    Markdown inside it, or in a code block), each with its answers. Only
+    the blocks that hold a mark draw as plain lines (with bold, code and
+    link text); the rest of the reply stays Markdown. While a reply has
+    marks, its text box takes no tap of its own (the marks take them), so
+    a double tap on that text does not jump. The setting **mark what a
+    reply asks** turns it off; it needs the classifier, and a turn the
+    phrase rules read (the classifier off or failed) has no marks, since
+    their question may be the wrong one. The quick replies are unchanged.
+    Checked in a fixture sandbox with the classifier's answers for four
+    requests (palette scenario's MAILROOM): Mac dark and light, and the
+    phone client (a touch on answer raised the keyboard and the typed text
+    landed on its line); not on the iPhone. [Mac](docs/ask-marks.png),
+    [phone](docs/ask-marks-phone.png).
+
   Before each send the window checks the agent's identity (see
   [How it works](#how-it-works)). The receipt states:
 
@@ -1263,6 +1317,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
+    | mark what a reply asks (needs the classifier; see **What a reply asks, marked on it**) | on |
     | classifier model: GLM 5.3, GLM 5.3 Flash, `@smol` or off (see **Why an agent needs you**) | GLM 5.3 (`mistral/zai-glm-5-3`) |
     | Return key | Auto |
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
@@ -2083,6 +2138,32 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.90.0
+
+- **What a reply asks, marked on it** (user, 2026-11-11: "draw the
+  questions onto the actual model response … The user can tap it and that
+  opens a little pop-out to answer"; "build it. gated in settings, default
+  on (if classifier is on)"). The open card marks each request the
+  classifier found where the reply says it, with a numbered badge; a tap
+  opens its answers in a small card under the mark, and a pick writes a
+  numbered line into the reply field, which goes only when you send it.
+  The requests leave the card's top for a tray over the bar (how many,
+  how many answered, next ›, your call on all, and those the reply does
+  not hold word for word). New setting **mark what a reply asks**, on by
+  default, and only while the classifier is on. The window now keeps the
+  classifier's `need`, `required` and `only_user` for each request (it
+  dropped them). See **What a reply asks, marked on it**. Built from the
+  quick-actions prototype (branch `prototype/quick`, rounds 7 and 8).
+  Checked in a fixture sandbox, Mac dark and light and the phone size;
+  not on the iPhone.
+- An open settings sheet saved before a reload comes back only when the
+  settings have the same rows: the new row moves every row after it, and a
+  quick reply's edit restored by its old row number would have saved into
+  another slot. A sheet saved by an earlier version closes once.
+- The styles total 258,896 bytes: under Tern's limit of 262,144, but
+  `tests/styles.test.sh` keeps failing on its 8 KiB margin, as it did on
+  0.89.6 (254,807 bytes).
 
 ## Changes in 0.89.6
 

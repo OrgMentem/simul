@@ -50,6 +50,7 @@ local Route = require("./route")
 local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
+local VAsks = require("./v_asks")
 local Steps = require("./steps")
 local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
@@ -377,7 +378,11 @@ end
 -- own. A div, so a drag selects its text and a touch drag scrolls it; a mouse
 -- double click there selects a word and sends one click (a touch double tap
 -- sends two).
-local function body_area(agent: C.Agent, kids: { any }): any
+-- `plain`: the reply has marks (lib/v_asks.luau), which take the taps.
+local function body_area(agent: C.Agent, kids: { any }, plain: boolean?): any
+	if plain then
+		return U.el("div", { key = "body", class = "ar-card-body" }, kids)
+	end
 	return tap_area("div", "card", agent, "body", "ar-card-body", kids)
 end
 
@@ -668,7 +673,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local blank = agent.undrawn == true
 	if detail == nil or detail.pane ~= agent.pane then
 		if agent.text ~= nil and agent.text ~= "" then
-			return { U.text("ar-card-text", agent.text, "text") }
+			return { VAsks.reply(ctx, agent, "text") or U.text("ar-card-text", agent.text, "text") }
 		end
 		return {}
 	end
@@ -683,7 +688,8 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		if detail.after ~= nil then
 			table.insert(out, after_line(detail.after, "after"))
 		end
-		table.insert(out, U.md(detail.text, "text"))
+		-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
+		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text"))
 		if detail.cut then
 			table.insert(out, U.text("ar-card-note", if blank then "the rest shows in its pane after a restart" else "the rest is in the pane", "cut"))
 		end
@@ -1240,6 +1246,11 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- The quick replies go while the field has the keys (user, 2026-11-04:
 	-- "when the input field is active, hide the quick response buttons");
 	-- ⌃1–⌃4 still send them.
+	-- What the turn asks, over the bar and the field (lib/v_asks.luau).
+	local tray = VAsks.tray(ctx, agent)
+	if tray ~= nil then
+		table.insert(out, tray)
+	end
 	local chips = false
 	if ctx.ui.editing ~= agent.pane then
 		local steers = Model.steers(agent)
@@ -1307,7 +1318,10 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		-- An empty string counts as none, so the checks below narrow the types.
 		local need = if reason ~= nil and reason.need ~= "" then reason.need else nil
 		local said = if agent.text ~= "" then agent.text else nil
-		if need ~= nil then
+		-- With the marks on, the open card's requests go to the reply and the
+		-- tray at its foot, not over the text (lib/v_asks.luau).
+		local in_tray = open and VAsks.active(ctx, agent)
+		if need ~= nil and not in_tray then
 			table.insert(main_kids, U.text("ar-card-need", need, "need"))
 		end
 		-- A classified turn's other requests, under the main one: the open
@@ -1322,7 +1336,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			end
 			return rows
 		end
-		if open then
+		if open and not in_tray then
 			local others = Model.other_requests(agent)
 			if #others > 0 then
 				table.insert(main_kids, U.div("ar-card-reqs", request_rows(others), "reqs"))
@@ -1399,7 +1413,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
 		end
 	elseif #body > 0 then
-		table.insert(out, body_area(agent, body))
+		table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 	end
 	if open then
 		table.insert(out, U.context_line(agent.context, agent.context_total))
@@ -1579,7 +1593,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 			table.insert(body, node)
 		end
 		if #body > 0 then
-			table.insert(out, body_area(agent, body))
+			table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 		end
 		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)

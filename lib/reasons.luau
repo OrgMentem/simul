@@ -259,6 +259,10 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 			table.insert(requests, {
 				quote = if copied(quote) then head(quote, C.LIMIT.need) else "",
 				kind = C.REQUEST_KINDS[item.category].id :: C.RequestKind,
+				-- The classifier's own words and flags (lib/asks.luau).
+				need = if type(item.need) == "string" and string.match(item.need, "%S") ~= nil then head(trim(item.need), C.LIMIT.need) else nil,
+				required = if type(item.required) == "boolean" then item.required else nil,
+				only_user = if type(item.only_user) == "boolean" then item.only_user else nil,
 			})
 		end
 	end

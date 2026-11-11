@@ -8,9 +8,10 @@ end
 local function ui()
 	return { view = "agents", lane = "needs", cursor = { needs = 7 }, drafts = {} }
 end
-local function restored(value)
+-- `saved_rows`, `rows`: the settings sheet's row count when saved and now.
+local function restored(value, saved_rows: number?, rows: number?)
 	local target = ui()
-	return V.restore(V.dump(value or target), target), target
+	return V.restore(V.dump(value or target, nil, nil, nil, saved_rows or 20), target, rows or 20), target
 end
 
 do
@@ -71,6 +72,14 @@ do
 		local _, target = restored(source)
 		check(kind .. " sheet retains its row, page, fields and choices", target.sheet.kind == kind and target.sheet.sel == 3 and target.sheet.page == 2 and target.sheet.form.prompt.text == "unsent" and target.sheet.options.worktree)
 	end
+	local moved = ui()
+	moved.sheet = { kind = "settings", sel = 19, page = 2, field = "quick", edit = { label = { text = "draft", cursor = 3 } } }
+	local _, after_row = restored(moved, 20, 21)
+	local raw = V.dump(moved, nil, nil, nil, 20)
+	raw.choices.sheet.rows = nil
+	local old_save = ui()
+	V.restore(raw, old_save, 20)
+	check("a settings sheet saved with other rows, or before rows were kept, is not restored (its row would name another setting or slot)", after_row.sheet == nil and old_save.sheet == nil)
 	local source = ui()
 	source.sheet = { kind = "new", sel = 1, filter = { text = "", cursor = 0 }, form = { cwd = "/a", prompt = { text = "draft", cursor = 5 } }, pending = "start1" }
 	local _, target = restored(source)

@@ -317,6 +317,7 @@ local function read_settings(raw: any): C.Settings
 		all_windows = base.all_windows,
 		quiet = base.quiet,
 		auto_dismiss = base.auto_dismiss,
+		ask_marks = base.ask_marks,
 		return_key = base.return_key,
 		classify_model = base.classify_model,
 		palette = base.palette,
@@ -354,7 +355,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss),
+		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
@@ -3683,6 +3684,29 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	if act == "none" then
 		return
+	elseif string.sub(act, 1, 4) == "ask-" then
+		-- What a reply asks, marked on it (lib/asks.luau): a pick writes its
+		-- line into the field; "write" gives the field the keys.
+		local pane = tonumber(string.match(value or "", "^(%d+)") or "")
+		-- As the card draws it: a crew root with its own reason.
+		local agent = if pane ~= nil then Route.Crew.agent(roster.list, pane) else nil
+		if agent ~= nil then
+			local Asks = require("./lib/asks")
+			local draft = Reply.draft(ui, agent, os.time())
+			local effect = Asks.act(ui, agent, act, value, Reply.text(draft), Asks.text(build_detail(roster), agent))
+			if effect.text ~= nil then
+				Reply.replace(draft, effect.text)
+				if effect.cursor ~= nil then
+					draft.buf.cursor = effect.cursor
+				end
+				save_now(roster)
+			end
+			if effect.focus then
+				open_field(roster, agent)
+			elseif effect.reveal ~= nil then
+				queue_frame(roster, { card_path(roster, agent) .. ".body.inner.text" .. effect.reveal }, nil)
+			end
+		end
 	elseif act == "crew-pick" or act == "crew-step" then
 		local root, pane = string.match(value or "", "^(%d+):(%d+)$")
 		local crew = Route.Crew.find(roster.list, tonumber(root) or ui.open)
@@ -4494,7 +4518,7 @@ local function dump(roster: Roster): any
 		folded = folded,
 		layers = layers,
 		btw_dismissed = dismissed,
-		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown),
+		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, #Sheets.SETTINGS),
 	}
 end
 
@@ -4557,7 +4581,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		counter = 1,
 	}
 	restore(saved, ui)
-	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui)
+	local view_state = ViewState.restore(if type(saved) == "table" then saved.view_state else nil, ui, #Sheets.SETTINGS)
 	-- A search saved open goes to the field this pane shows (lib/v_row.luau),
 	-- and so does a new-agent form's.
 	if ui.search_open then
@@ -4772,7 +4796,18 @@ tern.block.define("roster", {
 				end
 			end
 		end
-		local view = { main = main, dock = Dock.render(ctx), layer = Sheets.render(ctx) }
+		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
+		-- up; one that no longer draws (its card closed, its turn ended) goes,
+		-- so ⎋ is not taken for it.
+		local open_agent = Route.Crew.agent(roster.list, C.open_pane(ui))
+		local layer = Sheets.render(ctx)
+		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
+			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
+			if layer == nil then
+				ui.ask_pop = nil
+			end
+		end
+		local view = { main = main, dock = Dock.render(ctx), layer = layer }
 		if roster.view_state.pending then
 			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
 				elseif ui.search_open then Search.path(ui)
@@ -4866,6 +4901,12 @@ tern.block.define("roster", {
 		end
 		check_editing(roster)
 		if paste_image(roster, key) then
+			return true
+		end
+		-- ⎋ closes the pop-out by a marked request first (lib/v_asks.luau).
+		if roster.ui.ask_pop ~= nil and type(key) == "table" and key.name == "escape" and roster.ui.sheet == nil then
+			roster.ui.ask_pop = nil
+			cx:render()
 			return true
 		end
 		local command = Route.key(Route.state(ctx_of(roster)), key)

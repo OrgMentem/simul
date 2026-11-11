@@ -51,7 +51,9 @@ end
 
 -- `shown`: the sessions the open session explorer lists (search filters them),
 -- so its selected row saves as the file the user sees there.
-function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?): any
+-- `rows`: the settings sheet's row count (#Sheets.SETTINGS), kept with an
+-- open settings sheet.
+function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: number?): any
 	local choices: any = {}
 	for name, kind in FIELDS do
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
@@ -74,6 +76,11 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?): an
 		if sheet.kind == "sessions" then
 			local selected = if shown ~= nil then shown[sheet.sel] else nil
 			if selected ~= nil then choices.sheet.restore_file = selected.file end
+		elseif sheet.kind == "settings" then
+			-- The settings rows it had: a row added or removed later moves
+			-- every row number after it (a quick reply's edit would land on
+			-- another slot), so restore drops a sheet saved with other rows.
+			choices.sheet.rows = rows
 		end
 	end
 	local selections: any = {}
@@ -95,7 +102,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?): an
 		prompt_shown = if state ~= nil then state.prompt_shown else nil }
 end
 
-function ViewState.restore(raw: any, ui: any): State
+-- `rows`: the settings sheet's row count now (#Sheets.SETTINGS).
+function ViewState.restore(raw: any, ui: any, rows: number?): State
 	local state: State = { restored = false, pending = false, generation = 0, scheduled = false }
 	if type(raw) ~= "table" or raw.schema ~= SCHEMA or type(raw.choices) ~= "table" then return state end
 	local choices = raw.choices
@@ -113,8 +121,13 @@ function ViewState.restore(raw: any, ui: any): State
 				and buffer(sheet.form.prompt) ~= nil and buffer(sheet.filter) ~= nil
 		elseif sheet.kind == "sessions" then
 			valid = type(sheet.cwd) == "string"
+		elseif sheet.kind == "settings" then
+			valid = rows ~= nil and sheet.rows == rows
 		end
-		if valid then ui.sheet = copy(sheet) end
+		if valid then
+			ui.sheet = copy(sheet)
+			ui.sheet.rows = nil
+		end
 	end
 	if type(raw.selections) == "table" then
 		for key, selection in raw.selections do

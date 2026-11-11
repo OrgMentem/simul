@@ -468,7 +468,10 @@ export type Tone = "warm" | "expiring" | "cold" | "unknown"
 export type RequestKind = "decide" | "inform" | "check" | "sign_in" | "run" | "change" | "use" | "contact" | "wait"
 export type RequestGroup = "decide" | "tell" | "sign_in" | "step" | "wait"
 -- One request of the user, as the classifier copied it from the agent's text.
-export type Request = { quote: string, kind: RequestKind }
+-- `need` (what the user must do, 4-12 plain words), `required` (the agent
+-- cannot go on without it) and `only_user` (the agent could not do it
+-- itself) are the classifier's own answers; lib/asks.luau reads them.
+export type Request = { quote: string, kind: RequestKind, need: string?, required: boolean?, only_user: boolean? }
 -- The requests of an earlier classified turn of the same agent, kept on a
 -- reason whose text points back to them (Reasons.refers_back): `at` is when
 -- that turn's message was written (unknown after some reloads).
@@ -973,6 +976,9 @@ export type Answering = { id: string, question: string, step: AskStep, pick: (nu
 -- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
 -- passing checks show, and when the page last asked for a probe.
 export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number? }
+-- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
+-- turn; folded, and the request whose quote it shows.
+export type AskUi = { key: string, folded: boolean?, quote: number? }
 export type Ui = {
 	return_touch: boolean?,
 	settings_cols: number?,
@@ -1034,6 +1040,10 @@ export type Ui = {
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,
+	-- What a reply asks, marked on it (lib/asks.luau): the tray's state by
+	-- pane, and the pop-out open by a mark. Not saved.
+	asks: { [string]: AskUi }?,
+	ask_pop: { pane: number, n: number, turn: string }?,
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)
 }
@@ -1062,6 +1072,10 @@ export type Settings = {
 	-- leaves the queue by itself (user, 2026-11-07: "default stay,
 	-- experimental dismiss setting"); WModel.auto_dismissals. Off by default.
 	auto_dismiss: boolean,
+	-- The open card marks what its reply asks, where the agent wrote it, and
+	-- a tap answers it in the field (lib/asks.luau). On by default; it needs
+	-- the classifier (Asks.on).
+	ask_marks: boolean?,
 	return_key: string?,
 	-- The model or omp role the classifier asks (CLASSIFY.model, `@smol`) or
 	-- `off`: phrase rules only (Contracts.CHOICES). Read by the host half.

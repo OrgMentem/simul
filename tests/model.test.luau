@@ -293,6 +293,13 @@ do
 	check("read: a classifier reason keeps its sound requests in order", read ~= nil and read.source == "classifier" and requests ~= nil and #requests == 3
 		and requests[1].kind == "decide" and requests[1].quote == "Which one?" and requests[2].kind == "run" and requests[2].quote == "" and requests[3].kind == "inform")
 	check("read: a request's quote is cut at LIMIT.need", requests ~= nil and utf8.len(requests[3].quote) == C.LIMIT.need)
+	local flagged = reason_of({ kind = "asks", source = "classifier", requests = {
+		{ quote = "q", kind = "decide", need = "pick one", required = false, only_user = true },
+		{ quote = "r", kind = "decide", need = long, required = "yes", only_user = 1 },
+	} })
+	local f = if flagged ~= nil then flagged.requests else nil
+	check("read: a request keeps the classifier's need, required and only_user; a need over LIMIT.need or a flag of another type goes",
+		f ~= nil and f[1].need == "pick one" and f[1].required == false and f[1].only_user == true and f[2].need == nil and f[2].required == nil and f[2].only_user == nil)
 	local many: { any } = {}
 	for i = 1, C.LIMIT.requests + 3 do
 		table.insert(many, { quote = "r" .. i, kind = "decide" })

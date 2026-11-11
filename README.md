@@ -2005,6 +2005,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.86.1
+
+- **No seam between the active card's ring and its cache line** (user,
+  2026-11-11, on the iPhone: "a tiny (1px?) gap between the active border and
+  cache line"). The ring's inner pixel was a shadow outside the card, which a
+  lane's scroller clipped along the top, and the cache line met the accent
+  border with an antialiased seam at the phone's scale. The inner pixel is now
+  a line laid over the card's edge (`::after`, above the cache line), so the
+  ring is 2 px on all four sides, also along the top, and covers the line's
+  top pixel (the cache line shows 3 of its 4 px on the active card only).
+
+Checked in a Tern 0.9.14 sandbox (`busy6` and `baseline`) at 402 × 874 in
+the phone shell with the cache line on the top edge and under the title, and
+at 1280 × 860 (an open fleet card active too). The seam itself showed only on
+the physical iPhone; the sandbox shows the ring over the line's top pixel.
+
 ## Changes in 0.86.0
 
 - **The active card has an accent ring, not a wash** (user, 2026-11-11:

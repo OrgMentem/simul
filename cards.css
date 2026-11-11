@@ -23,13 +23,23 @@
 /* A needs-you card is marked by its lane, its reason glyph and the cache line
    along its top edge; it keeps the normal border on the other sides. */
 /* The active card (`is-cursor`, the remembered card of the lane with the
-   keys): a 2 px accent ring, its border and a 1 px shadow, over its own fill
-   (0.86.0; user, 2026-11-11, design A of the active-card prototype, in
-   place of an accent wash over the whole card). The `active_card` setting's
-   Spotlight (`is-spot`) fades the other cards instead (after the rows). */
+   keys): a 2 px accent ring over its own fill (0.86.0; user, 2026-11-11,
+   design A of the active-card prototype, in place of an accent wash): its
+   border and a 1 px line laid over its edge (::after, above the cache line,
+   so no seam shows between them on the phone, and inside the card, so a
+   lane's scroller does not clip it). Spotlight (`is-spot`) fades the other
+   cards instead (after the rows). */
 .ar-card.is-cursor {
 	border-color: var(--ar-cursor);
-	box-shadow: 0 0 0 1px var(--ar-cursor);
+}
+.ar-card.is-cursor::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	border: 1px solid var(--ar-cursor);
+	border-radius: calc(var(--ar-rc) - 1px);
+	pointer-events: none;
 }
 .ar-card.is-cursor .ar-card-title {
 	font-weight: 650;
@@ -524,9 +534,10 @@
 .ar-card.is-fleet.is-cursor {
 	border-color: var(--ar-cursor);
 }
-.ar-card.is-idle.is-cursor:not(.is-open),
-.ar-card.is-fleet.is-cursor:not(.is-open) {
-	box-shadow: none;
+.ar-card.is-idle.is-cursor:not(.is-open)::after,
+.ar-card.is-fleet.is-cursor:not(.is-open)::after,
+.ar-app.is-spot .ar-card.is-cursor::after {
+	content: none;
 }
 .ar-card.is-idle.is-open {
 	background: var(--ar-head);
@@ -536,7 +547,6 @@
    own opacity stays the carousel's), a hovered one comes back. */
 .ar-app.is-spot .ar-card.is-cursor {
 	border-color: color-mix(in srgb, var(--ar-fg) 22%, transparent);
-	box-shadow: none;
 }
 .ar-app.is-spot .ar-card.is-cursor:is(.is-idle, .is-fleet) {
 	border-color: transparent;

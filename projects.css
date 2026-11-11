@@ -51,7 +51,7 @@
 	width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
-	border-radius: 8px;
+	border-radius: var(--ar-rc);
 	background: var(--ar-lane);
 	/* clip, not hidden: hidden would make the box the header's scroller. */
 	overflow: clip;
@@ -71,7 +71,7 @@
 	z-index: 1;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line);
-	border-radius: 8px;
+	border-radius: var(--ar-rc);
 	pointer-events: none;
 }
 
@@ -158,14 +158,14 @@
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line);
 	border-bottom: 0;
-	border-radius: 8px 8px 0 0;
+	border-radius: var(--ar-rc) var(--ar-rc) 0 0;
 	box-shadow: 0 -4px 0 4px var(--ar-surface);
 	pointer-events: none;
 }
 /* A folded card is its header alone: the header's edge closes at the bottom. */
 .ar-pbox.is-folded .ar-phead::before {
 	border-bottom: 1px solid var(--ar-line);
-	border-radius: 8px;
+	border-radius: var(--ar-rc);
 }
 .ar-phead:hover {
 	background-image: linear-gradient(color-mix(in srgb, var(--ar-fg) 10%, transparent), color-mix(in srgb, var(--ar-fg) 10%, transparent)), linear-gradient(var(--ar-lane), var(--ar-lane));
@@ -183,7 +183,7 @@
 	width: 20px;
 	height: 20px;
 	box-sizing: border-box;
-	border-radius: 6px;
+	border-radius: var(--ar-rt);
 	background: color-mix(in srgb, var(--ar-fg) 12%, transparent);
 	color: var(--ar-fg);
 	font-size: 11.5px;
@@ -208,7 +208,7 @@
 .ar-ptile .sf-img-frame {
 	width: 20px;
 	height: 20px;
-	border-radius: 6px;
+	border-radius: var(--ar-rt);
 	box-shadow: none;
 	pointer-events: none;
 }
@@ -272,8 +272,14 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow:hover {
 	background: var(--ar-card);
 }
+/* The active line: the active card's ring (cards.css), inside the line;
+   Spotlight gives it a neutral fill. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-cursor {
-	background: var(--ar-sel);
+	background: none;
+	box-shadow: inset 0 0 0 1px var(--ar-cursor);
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-spot .ar-prow.is-cursor {
+	background: var(--ar-head);
 	box-shadow: none;
 }
 .ar-prow.is-cursor .ar-ptitle {
@@ -375,7 +381,7 @@
 	flex: none;
 	height: 20px;
 	padding: 0 6px 0 9px;
-	border-radius: 10px;
+	border-radius: var(--ar-rp);
 	background: var(--ar-card2);
 	font-size: 11.5px;
 	color: var(--ar-fg);
@@ -534,7 +540,7 @@
 	overflow: hidden;
 	padding: 2px 4px;
 	margin: -2px -4px;
-	border-radius: 6px;
+	border-radius: var(--ar-rp);
 	cursor: pointer;
 }
 .ar-pfacts-go:hover { background: var(--ar-hover); }

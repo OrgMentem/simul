@@ -173,7 +173,12 @@ The glimpse uses Tern's own chrome, including its translucent background.
   or more facts shows them at the right end of the row; one fact alone shows
   nothing (user, 2026-11-01: "only show those facts when there are multiple
   facts in a column"). Only the fleet lane can have two. The cursor lane's
-  name is in the accent colour, and a click moves the cursor to the lane. A click (or a
+  name is in the accent colour, and a click moves the cursor to the lane.
+  The active card (the cursor card of that lane) has a 2 px accent ring on
+  all four sides over its own fill; every other open card has a neutral
+  edge, and a project line with the cursor has the same ring inside it. The
+  **Active card** setting's Spotlight instead fades every other card (0.86.0).
+  A click (or a
   tap) on a card opens it and scrolls its top to the top of its lane (on the
   phone, into the middle of the lane, between the header of the card before
   it and the header of the card after it; see [Phone](#phone)). A click
@@ -1183,6 +1188,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | Return key | Auto |
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
     | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
+    | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's menu): see
@@ -1998,6 +2004,47 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.86.0
+
+- **The active card has an accent ring, not a wash** (user, 2026-11-11:
+  "the active card is currently coloured. i want to prototype some
+  alternative ways of displaying the active card and differentiating it from
+  others"; design A of the active-card prototype, then "go with A and R2").
+  The card with the keys keeps its own fill, so dialog options, code and the
+  cache line keep their colours, and a 2 px accent ring (its border and a
+  1 px shadow) runs round all four sides. A closed idle or fleet row takes the
+  ring as its 1 px border; an open idle row that is not active has the
+  neutral header band, and an open fleet card that is not active a neutral
+  edge (it had an accent edge). A project line with the cursor has the ring
+  inside it. ![Ring, wide](docs/active-ring-wide-dark.png)
+- **Active card setting: Ring or Spotlight** (the user: "can i allow users to
+  toggle to D in settings?"). Spotlight (design D) gives the active card a
+  neutral edge a step brighter and fades the contents of every other card to
+  50 %; a hovered card comes back to 85 %. The carousel's own scale and fade
+  of a card stay as they were. ![Spotlight](docs/active-spot-wide-dark.png)
+  ![The setting](docs/settings-active-card.png)
+- **One radius scale** (the user: "the border radius of the cards is less than
+  my newer UI elements ... giving a more consistent approach"; scale R2).
+  `base.css` holds six tokens and every surface takes one: lanes 20 px
+  (`--ar-rl`), cards, care cards and project cards 14 px (`--ar-rc`, the
+  sheets' and the new-agent tiles' radius), the blocks inside a card (dialog
+  options, quick replies, tool calls, code, attachments, the queue) 10 px
+  (`--ar-ri`), chips and buttons a pill (`--ar-rp`, as the one row), fields
+  12 px (`--ar-rf`) and project tiles 7 px (`--ar-rt`). Lanes keep no radius
+  where one lane shows at a time. Sheets, the new-agent form, a project's
+  page and Tern's native nodes (the crew's tabs, the settings overlay) keep
+  their own.
+
+Prototype: `prototype/active-card` (five designs, four scales), judged in a
+sandbox with the prototype bar. The ring was checked under Tern's 80 %
+glass in dark and light next to the context care card's red edge. Checked in
+a Tern 0.9.14 sandbox with the `baseline` fixture at 1280 × 860 dark and
+light, 760 × 900, 390 × 844 and 874 × 402, the projects view, and the setting
+switched from the settings sheet (`tools/shots.sh active`). All test files
+pass; the styles total 253,304 of 262,144 bytes (two unused sheet rules
+went, and four long CSS comments now point to this README for their
+history). A physical iPhone was not checked.
 
 ## Changes in 0.85.0
 
@@ -5196,6 +5243,11 @@ appear until that script runs.
 | Settings sheet, light | ![Settings, light](docs/settings-sheet-light.png) |
 | General, native overlay | ![General](docs/settings-general-wide-dark.png) |
 | Replies, native overlay | ![Replies](docs/settings-replies-wide-dark.png) |
+| Active card: the ring, 1280×860 dark and light | ![Ring](docs/active-ring-wide-dark.png) ![Ring, light](docs/active-ring-wide-light.png) |
+| Active card: the ring on an open fleet card beside a care card | ![Ring, fleet](docs/active-ring-fleet-dark.png) |
+| Active card: the ring at 760×900, 390×844 and 874×402 | [Narrow](docs/active-ring-narrow-dark.png) · [Phone](docs/active-ring-phone-dark.png) · [Side](docs/active-ring-side-dark.png) |
+| Active card: Spotlight, 1280×860 dark and light, 390×844 | ![Spotlight](docs/active-spot-wide-dark.png) ![Spotlight, light](docs/active-spot-wide-light.png) [Phone](docs/active-spot-phone-dark.png) |
+| The Active card setting | ![Active card setting](docs/settings-active-card.png) |
 | Project page, 1280×860 | ![Project page](docs/page-wide-dark.png) |
 | Project page, 390×844 | ![Project page, phone](docs/page-phone.png) |
 | Project page, 390×844, in omp | ![Project page, phone, in omp](docs/page-phone-omp.png) |

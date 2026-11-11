@@ -156,27 +156,30 @@ hold_shot() {
 	t ctl phone off
 	sleep 1.5
 }
-# The Palette setting (its Signal, Multicolour or Mono button in the settings
-# sheet) set from the sheet at wide: signal, multicolour or mono. A tap in the
-# phone shell can leave the reply field focused, where `,` would be typed: Esc
-# first. Esc closes the sheet and the open card with it.
-set_palette() {
-	local label rect x y
-	case "$1" in signal) label=Signal ;; multicolour) label=Multicolour ;; *) label=Mono ;; esac
+# A choice setting (its button in the settings sheet, by label) set from the
+# sheet at wide. A tap in the phone shell can leave the reply field focused,
+# where `,` would be typed: Esc first. Esc closes the sheet and the open card
+# with it.
+set_choice() {
+	local rect x y
 	t key escape
 	sleep 0.5
 	t key ,
 	sleep 1
 	t ctl move 1100 500 >/dev/null
-	t ctl wheel 0 1200 >/dev/null
+	t ctl wheel 0 2000 >/dev/null
 	sleep 0.8
-	rect=$(t ctl tree '.ar-choice' | jq -c "[.nodes[] | select(.text == \"$label\")][0].rect")
+	rect=$(t ctl tree '.ar-choice' | jq -c "[.nodes[] | select(.text == \"$1\")][0].rect")
 	x=$(jq -n "$rect | .[0] + .[2] / 2")
 	y=$(jq -n "$rect | .[1] + .[3] / 2")
 	t ctl click "$x" "$y" >/dev/null
 	sleep 1.5
 	t key escape
 	sleep 1
+}
+# The Palette setting: signal, multicolour or mono.
+set_palette() {
+	case "$1" in signal) set_choice Signal ;; multicolour) set_choice Multicolour ;; *) set_choice Mono ;; esac
 }
 # A click 4 px in from SELECTOR's left edge: its own padding, clear of any
 # child with an act of its own (a project header's mark and name open the
@@ -253,6 +256,46 @@ if [ "${1:-}" = rail ]; then
 	sleep 0.8
 	shot settings-palette
 	t key escape
+	t log
+	exit
+fi
+# `tools/shots.sh active`: the active card (0.86.0), the baseline's crew card
+# with the keys and another lane's open card beside it: the accent ring at
+# wide dark and light, narrow, phone and on its side, the parked card open in
+# the fleet lane beside the context care card, then the Active card setting's
+# Spotlight at wide dark and light and phone (docs/active-<ring|spot>-*.png)
+# and its row in the settings sheet.
+if [ "${1:-}" = active ]; then
+	t start
+	for mode in ring spot; do
+		t ctl phone off
+		t size 1280 860
+		t theme dark
+		scenario baseline
+		# The sheet's Esc closes the open card: open the crew card again.
+		if [ "$mode" = spot ]; then set_choice Spotlight; t click '.ar-lane.is-needs .ar-crew-head'; fi
+		for spec in wide-dark:1280:860:dark:off wide-light:1280:860:light:off narrow-dark:760:900:dark:off phone-dark:390:844:dark:on side-dark:874:402:dark:on; do
+			IFS=: read -r label width height theme phone <<<"$spec"
+			if [ "$mode" = spot ] && [ "$label" != wide-dark ] && [ "$label" != wide-light ] && [ "$label" != phone-dark ]; then continue; fi
+			t ctl phone "$phone"
+			t size "$width" "$height"
+			t theme "$theme"
+			sleep 2
+			shot "active-$mode-${label%-*}-$theme"
+		done
+	done
+	t ctl phone off
+	t size 1280 860
+	t theme dark
+	t key ,
+	sleep 1
+	t ctl move 1100 500 >/dev/null
+	t ctl wheel 0 2000 >/dev/null
+	sleep 0.8
+	shot settings-active-card
+	set_choice Ring
+	for _ in 1 2 3; do t key l; done
+	shot active-ring-fleet-dark
 	t log
 	exit
 fi

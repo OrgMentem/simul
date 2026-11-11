@@ -39,7 +39,7 @@
 	gap: 6px;
 	min-height: 32px;
 	padding: 0 10px;
-	border-radius: 8px;
+	border-radius: var(--ar-rp);
 	color: var(--ar-fg2);
 	white-space: nowrap;
 }
@@ -133,7 +133,7 @@
 	height: 32px;
 	box-sizing: border-box;
 	padding: 6px 8px;
-	border-radius: 6px;
+	border-radius: var(--ar-rf);
 	background: var(--ar-card2);
 	color: var(--ar-fg);
 }
@@ -179,7 +179,7 @@
 	height: 30px;
 	padding: 0 11px;
 	box-sizing: border-box;
-	border-radius: 8px;
+	border-radius: var(--ar-rp);
 	border: 0;
 	background: var(--chip-bg);
 	color: var(--ar-fg2);

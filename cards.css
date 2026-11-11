@@ -16,16 +16,20 @@
 	min-width: 0;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
-	border-radius: 8px;
+	border-radius: var(--ar-rc);
 	background: var(--ar-surface);
 	overflow: hidden;
 }
 /* A needs-you card is marked by its lane, its reason glyph and the cache line
    along its top edge; it keeps the normal border on the other sides. */
-/* The selection wash over the card's own fill: the card is a step below its
-   lane, so a translucent wash alone would show the lane through it. */
+/* The active card (`is-cursor`, the remembered card of the lane with the
+   keys): a 2 px accent ring, its border and a 1 px shadow, over its own fill
+   (0.86.0; user, 2026-11-11, design A of the active-card prototype, in
+   place of an accent wash over the whole card). The `active_card` setting's
+   Spotlight (`is-spot`) fades the other cards instead (after the rows). */
 .ar-card.is-cursor {
-	background: color-mix(in srgb, var(--ar-cursor) 14%, var(--ar-surface));
+	border-color: var(--ar-cursor);
+	box-shadow: 0 0 0 1px var(--ar-cursor);
 }
 .ar-card.is-cursor .ar-card-title {
 	font-weight: 650;
@@ -156,7 +160,7 @@
 	height: 20px;
 	padding: 0 7px;
 	box-sizing: border-box;
-	border-radius: 10px;
+	border-radius: var(--ar-rp);
 	font-size: 11.5px;
 	font-weight: 500;
 	white-space: nowrap;
@@ -190,7 +194,7 @@
 	padding: 0 7px;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
-	border-radius: 10px;
+	border-radius: var(--ar-rp);
 	font-size: 11.5px;
 	color: var(--ar-fg2);
 }
@@ -324,25 +328,15 @@
 	mask-image: none;
 }
 /* The context line (U.context_line) and the cache line (U.cache_line), drawn
-   the way omp draws the line along its composer (user, 2026-10-31): a rail
-   across the whole card, filled to a share, with a label at the end of the
-   fill and a total at the right, in 10px mono at 45%. The context line is the
-   open card's alone (user, 2026-11-01: "the ctx window indicator between the
-   content and response buttons of the active card only"): a 1px rail, the
-   share of the context window in use, the percent and the window ("41%",
-   "1M") above the rail, red from the bad level; it ends the text box and
-   comes before the quick replies, or ends a card that has none. The cache
-   line is a needs-you card's top edge (user, 2026-11-01: "make the cache ttl
-   indicator the top border of the card", then "make the cache ttl line
-   thick"): a 4px rail, as thick as Tern's own meter bar, in place of the
-   card's top border, its labels under the rail on the header band: the share
-   of the cache's lifetime left, the time left and the lifetime ("46m", "1h"),
-   red in the last quarter and dimmer once the agent was seen. The card's
-   rounded corners clip the rail's ends. Near the right end the total gives
-   way, so the two labels never overlap.
-   Tern draws each as a `meter` node (style `bar`) and sets `--sf-meter` to
-   its value; its own bar look (a 4px accent bar, `flex: 1 1 60px`, a dashed
-   unknown track) is undone here. */
+   as omp's composer line: a rail across the card, filled to a share, a label
+   at the fill's end and a total at the right, 10px mono at 45% (history in
+   the README). Context: the open card's alone, a 1px rail before the quick
+   replies, the percent and the window above it, red from the bad level.
+   Cache: a needs-you card's top edge, a 4px rail in place of the top border,
+   the time left and the lifetime under it, red in the last quarter, dimmer
+   once seen; the card's corners clip its ends, and near the right end the
+   total gives way. Tern draws each as a `meter` (style `bar`, `--sf-meter`
+   its value); its own bar look is undone here. */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'],
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
 	display: block;
@@ -523,12 +517,37 @@
 .ar-card.is-fleet:hover {
 	background: var(--ar-hover);
 }
+/* The active row's ring: its border; an open row (a parked or exited card
+   with its body) takes the card's full ring. An open row that is not active
+   has the neutral header band, so the accent means the active card alone. */
 .ar-card.is-idle.is-cursor,
 .ar-card.is-fleet.is-cursor {
-	background: var(--ar-sel);
+	border-color: var(--ar-cursor);
+}
+.ar-card.is-idle.is-cursor:not(.is-open),
+.ar-card.is-fleet.is-cursor:not(.is-open) {
+	box-shadow: none;
 }
 .ar-card.is-idle.is-open {
-	background: var(--ar-sel);
+	background: var(--ar-head);
+}
+/* Spotlight (`active_card`): the active card keeps its fill and a neutral
+   edge a step brighter; the contents of every other card fade (the card's
+   own opacity stays the carousel's), a hovered one comes back. */
+.ar-app.is-spot .ar-card.is-cursor {
+	border-color: color-mix(in srgb, var(--ar-fg) 22%, transparent);
+	box-shadow: none;
+}
+.ar-app.is-spot .ar-card.is-cursor:is(.is-idle, .is-fleet) {
+	border-color: transparent;
+	background: var(--ar-head);
+}
+.ar-app.is-spot .ar-card:not(.is-cursor) > *,
+.ar-app.is-spot .ar-care > * {
+	opacity: 0.5;
+}
+.ar-app.is-spot .ar-card:not(.is-cursor):hover > * {
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main.is-row {
 	flex-direction: row;
@@ -668,7 +687,7 @@
 	max-width: 100%;
 	padding: 3px 6px;
 	margin: 0 -6px;
-	border-radius: 6px;
+	border-radius: var(--ar-ri);
 	background: none;
 	color: var(--ar-fg2);
 	font: inherit;
@@ -753,7 +772,7 @@
 	min-height: 22px;
 	padding: 1px 6px;
 	margin: 0 -6px;
-	border-radius: 5px;
+	border-radius: var(--ar-ri);
 	background: none;
 	color: var(--ar-fg2);
 	font: inherit;
@@ -821,7 +840,7 @@
 	max-height: 140px;
 	overflow-y: auto;
 	padding: 5px 8px;
-	border-radius: 6px;
+	border-radius: var(--ar-ri);
 	background: var(--ar-bg);
 	font-family: var(--mono, monospace);
 	font-size: 11px;
@@ -944,7 +963,7 @@
 	right: 10px;
 	max-height: min(280px, calc(100vh - 260px));
 	overflow: hidden;
-	border-radius: 10px;
+	border-radius: var(--ar-ri);
 	background: var(--pop-bg);
 	backdrop-filter: blur(32px) saturate(190%);
 	box-shadow:
@@ -992,7 +1011,7 @@
 	flex: none;
 	width: 24px;
 	height: 24px;
-	border-radius: 6px;
+	border-radius: var(--ar-rp);
 	background: none;
 	color: var(--t3);
 	cursor: pointer;
@@ -1042,7 +1061,7 @@
 	height: 24px;
 	padding: 0 4px;
 	margin: 0 -4px;
-	border-radius: 5px;
+	border-radius: var(--ar-ri);
 	background: none;
 	color: var(--t2);
 	font: inherit;
@@ -1101,7 +1120,7 @@
 	display: block;
 	margin: 2px 0 6px 22px;
 	padding: 5px 8px;
-	border-radius: 6px;
+	border-radius: var(--ar-ri);
 	background: var(--code-bg, var(--ar-bg));
 	font-family: var(--tv-font, var(--mono, monospace));
 	font-size: 11px;
@@ -1173,7 +1192,7 @@
 	padding: 0 10px;
 	box-sizing: border-box;
 	border: 0;
-	border-radius: 8px;
+	border-radius: var(--ar-ri);
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
@@ -1221,7 +1240,7 @@
 	padding: 7px 10px;
 	box-sizing: border-box;
 	border: 1px solid var(--ar-line2);
-	border-radius: 6px;
+	border-radius: var(--ar-rf);
 	background: var(--ar-bg);
 	font-family: var(--sans);
 	font-size: 13px;
@@ -1378,7 +1397,7 @@
 	max-height: 260px;
 	margin: 0 12px 8px;
 	border: 1px solid rgb(from var(--ar-accent) r g b / 35%);
-	border-radius: 8px;
+	border-radius: var(--ar-ri);
 	background: rgb(from var(--ar-accent) r g b / 7%);
 	overflow: hidden;
 }
@@ -1393,7 +1412,7 @@
 .ar-btw-tag {
 	flex: none;
 	padding: 1px 7px;
-	border-radius: 9px;
+	border-radius: var(--ar-rp);
 	background: rgb(from var(--ar-accent) r g b / 18%);
 	color: var(--ar-accent);
 	font-size: 10.5px;
@@ -1450,7 +1469,7 @@
 	min-width: 0;
 	min-height: 28px;
 	padding: 0 4px 0 10px;
-	border-radius: 6px;
+	border-radius: var(--ar-ri);
 	background: var(--ar-card2);
 	color: var(--ar-fg2);
 	font-size: 12.5px;
@@ -1475,7 +1494,7 @@
 	flex: none;
 	padding: 1px 7px;
 	border: 1px solid rgb(from var(--ar-accent) r g b / 45%);
-	border-radius: 9px;
+	border-radius: var(--ar-rp);
 	color: var(--ar-accent);
 	font-size: 10.5px;
 	line-height: 1.4;
@@ -1552,7 +1571,7 @@
 	flex: none;
 	padding: 4px 14px 4px 4px;
 	border: 1px solid var(--ar-line2);
-	border-radius: 10px;
+	border-radius: var(--ar-ri);
 	background: var(--ar-bg);
 }
 .ar-attach .sf-image,
@@ -1638,14 +1657,12 @@
 
 /* A dialog read from the agent's pane (lib/v_card.luau, "The dialog"): its
    options under the question, out of the card's tap area, in omp's order and
-   with omp's marks: a ring for one answer, a box for checks, filled in the
-   accent when picked. Each option is a filled button: the text colour at 8%
-   over the card, so it follows the card's wash and the theme, 8px corners and
-   no border (user, 2026-11-02, chose "filled buttons" over bordered ones,
-   pills and bare rows). The buttons line up with the card's text. A tap
-   answers a single-select question at once, as omp's own dialog does; the
-   button under them sends the checks or the review, or shows a hidden
-   question. While an answer is on its way the other options fade. */
+   with omp's marks (a ring for one answer, a box for checks, filled in the
+   accent when picked). Each option is a filled button (user, 2026-11-02):
+   the text colour at 8% over the card, the inner radius, no border, in line
+   with the card's text. A tap answers a single-select question at once, as
+   omp does; the button under them sends the checks or the review, or shows
+   a hidden question. While an answer is on its way the other options fade. */
 .ar-ask {
 	display: flex;
 	flex-direction: column;
@@ -1673,7 +1690,7 @@
 	min-height: 32px;
 	padding: 6px 10px;
 	box-sizing: border-box;
-	border-radius: 8px;
+	border-radius: var(--ar-ri);
 	background: color-mix(in srgb, var(--ar-fg) 8%, transparent);
 	line-height: 1.4;
 }
@@ -1871,15 +1888,12 @@
 		min-height: 34px;
 	}
 	/* The carousel sizes the open card of a lane (carousel.css, every size
-	   but the two stacks; user, 2026-11-03: "the active card shows fully,
-	   centred vertically, with the headers of the surrounding cards top and
-	   bottom"). While a reply (or a dialog's own answer) is typed on the
-	   phone, the open card takes the lane but for the next card's header:
-	   the card before it scrolls out of sight (lanes.css), and the
-	   start-an-agent field goes (sheets.css). User, 2026-11-04: "when I tap
-	   the response field the card should be taller (no need to show details
-	   of the subsequent agent, just its title, and no new agent input
-	   field". The lane ends inside the next header (carousel.css). */
+	   but the two stacks): the whole card, between the headers of its
+	   neighbours. While a reply (or a dialog's own answer) is typed on the
+	   phone, the open card takes the lane but for the next card's header
+	   (user, 2026-11-04): the card before it scrolls out of sight
+	   (lanes.css), the start-an-agent field goes (sheets.css), and the lane
+	   ends inside the next header (carousel.css). */
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-fleet) {
 		height: calc(100% - 56px);
 	}
@@ -1925,7 +1939,7 @@
 		min-height: 34px;
 		padding: 3px 12px;
 		white-space: normal;
-		border-radius: 8px;
+		border-radius: var(--ar-ri);
 		font-size: 13px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
@@ -2051,7 +2065,7 @@
 		padding-top: 4px;
 		padding-bottom: 4px;
 		white-space: normal;
-		border-radius: 8px;
+		border-radius: var(--ar-ri);
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply .ar-btn,
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-undrawn .ar-btn,
@@ -2309,7 +2323,7 @@
 	justify-content: center;
 	width: 20px;
 	height: 20px;
-	border-radius: 10px;
+	border-radius: var(--ar-rp);
 	background: var(--ar-ok);
 	color: #fff;
 	pointer-events: none;

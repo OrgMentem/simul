@@ -195,25 +195,13 @@
 		width: 22px;
 	}
 }
-/* The phone (520 px and below): the lane spans the roster (lanes.css: the
-   lanes and the lane body have no side padding), so the rail runs down the
-   roster's right edge, the nearest a block can draw to the screen's (Tern
-   keeps 10 px round the region; user, 2026-11-09: "can it be hard against
-   the phone edge"), in a 10 px right padding of the lane body, the bar flush
-   right. The cards run from the roster's left edge to the rail, so their
-   margins are not equal: width first (user, 2026-11-09: "on the narrowest
-   screens we should sacrifice equidistance for width and use edge to
-   edge"). A 10 px pip at the screen's edge is hard to hit with a thumb
-   (user, 2026-11-09: "tapping a rail segment to skip to that card ...
-   hitboxes may need care"), so each pip takes taps 12 px further in, over
-   the cards' right edge: 22 px in all. The open card's close button (36 px
-   wide, flush with the card's edge) keeps its left 24 px, its centre
-   included. The bar stands 3 px in from the roster's edge, not flush: a tap
-   past the edge lands in Tern's 10 px round the roster, where the plugin
-   hears nothing and the phone raises its keyboard for the pane (user,
-   2026-11-09: "often the first tap pops the keyboard and the second tap
-   moves to the card"; sandbox: a tap at the roster's last pixel column
-   opened the card, one a pixel further raised the keyboard). */
+/* The phone (520 px and below; why, in the README): the lane spans the
+   roster, so the rail runs down its right edge in a 10 px right padding of
+   the lane body, the bar 3 px in from the edge (a tap past the roster's last
+   column reaches Tern and raises the keyboard). The cards run edge to edge
+   up to the rail. Each pip takes taps 12 px further in, over the cards'
+   right edge (22 px in all); the open card's 36 px close button keeps its
+   left 24 px. */
 @media (max-width: 520px) {
 	.ar-rail {
 		width: 22px;

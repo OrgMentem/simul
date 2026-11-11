@@ -1041,12 +1041,14 @@ export type Settings = {
 	-- 0.84.0 (Contracts.CHOICES): the side of the one row's lane toggle and
 	-- of the lane rail on a narrow screen.
 	thumb: string?,
+	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
+	active_card: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function radar.settings(raw: any): Settings
-	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", cache_line = "header", snooze_alert = "5", snooze_return = "stay", thumb = "right" }
+	local out: Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = true, all_windows = false, quiet = false, auto_dismiss = false, return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", cache_line = "header", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1056,6 +1058,7 @@ function radar.settings(raw: any): Settings
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
+	out.active_card = Contracts.read_choice("active_card", raw.active_card)
 	if type(raw.toast_waiting) == "boolean" then
 		out.toast_waiting = raw.toast_waiting
 	end

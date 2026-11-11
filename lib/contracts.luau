@@ -1056,6 +1056,9 @@ export type Settings = {
 	-- lane rail (0.84.0): `right` (default) or `left`, for the thumb that
 	-- holds the phone (lib/v_row.luau).
 	thumb: string?,
+	-- How the active card stands out (0.86.0): `ring` (default; an accent
+	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
+	active_card: string?,
 	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
 	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
 	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
@@ -1087,6 +1090,7 @@ Contracts.CHOICES = {
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
+	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 } :: { [string]: { { string } } }
 -- The classifier's buttons: the default (Contracts.CLASSIFY.model) first, then
 -- the other recommended models, omp's role and `off`; the default is not

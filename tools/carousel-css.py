@@ -312,14 +312,14 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
    border and the head with square bottom corners: in the carousel each is a
    card of its own, with the lane's gap between them. */
 .ar-lane.is-working .ar-card.is-pair-head.cs {{
-	border-bottom-left-radius: 8px;
-	border-bottom-right-radius: 8px;
+	border-bottom-left-radius: var(--ar-rc);
+	border-bottom-right-radius: var(--ar-rc);
 }}
 .ar-lane.is-working .ar-card.is-pair-tail.cs {{
 	margin-top: 8px;
 	border-top-width: 1px;
-	border-top-left-radius: 8px;
-	border-top-right-radius: 8px;
+	border-top-left-radius: var(--ar-rc);
+	border-top-right-radius: var(--ar-rc);
 }}
 
 /* The room of an open working-lane card with nothing of its own below its

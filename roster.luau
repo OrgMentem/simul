@@ -322,6 +322,7 @@ local function read_settings(raw: any): C.Settings
 		snooze_alert = base.snooze_alert,
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
+		active_card = base.active_card,
 		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
 		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
@@ -354,7 +355,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss),
 		tostring(s.return_key),
 		tostring(s.classify_model),
-		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb),
+		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
 		quick_sig(s.quick), quick_sig(s.steers), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
 end
@@ -4513,8 +4514,9 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
 	-- The `cache_line` setting at `top` moves every card's cache line
 	-- (lanes.css); the `thumb` setting at `left` mirrors the one row and the
-	-- rail (top.css, rail.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "")
+	-- rail (top.css, rail.css); `active_card` at `spot` fades every card but
+	-- the active one (cards.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "")
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end

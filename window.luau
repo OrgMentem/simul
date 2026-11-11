@@ -3991,6 +3991,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		snooze_alert = settings.snooze_alert,
 		snooze_return = settings.snooze_return,
 		thumb = settings.thumb,
+		active_card = settings.active_card,
 		quick = quick,
 		steers = steers,
 		logos = logos,

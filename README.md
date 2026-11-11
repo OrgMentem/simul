@@ -2005,6 +2005,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.86.2
+
+- **The agents you left sit above the lanes in the lane toggle's hold**
+  (user, 2026-11-11: "can 'agents you left' be stacked above the toggle hold
+  menu? current items near the thumb, agents list above it?"). Tern opens the
+  hold sheet's menu above the toggle and keeps the order given, so the lanes
+  (idle, or its warm and cold tiers, and the fleet) now come last, nearest the
+  thumb, and the agents you left run above them oldest first, the newest right
+  above the lanes. Tern draws no separator or heading in a hold sheet, so the
+  two groups show by their rows: an agent's title with its lane, or a lane
+  with its count.
+
+Checked in a Tern 0.9.14 sandbox (`busy6`) at 402 × 874 in the phone client
+(simulated touch), with the right and the left thumb: the order, and a tap on
+an agent's row and on a tier's row. A physical iPhone was not checked.
+
 ## Changes in 0.86.1
 
 - **No seam between the active card's ring and its cache line** (user,
@@ -5294,7 +5310,7 @@ appear until that script runs.
 | Agents, 760 × 900 (two stacks) | ![Agents, 760](docs/agents-760.png) |
 | Projects, 760 × 900 | ![Projects, 760](docs/projects-760.png) |
 | Phone, needs you: the one row at the foot (view switch, find, ＋, lane toggle) | ![Phone, needs you](docs/phone-needs.png) |
-| Phone, the lane toggle held: the lanes no tap reaches, then the agents you opened last (Tern 0.9.14 hold sheet) | ![Phone, lane toggle hold](docs/phone-hold-lanes.png) |
+| Phone, the lane toggle held: the agents you opened last, then the lanes no tap reaches, nearest the thumb (Tern 0.9.14 hold sheet) | ![Phone, lane toggle hold](docs/phone-hold-lanes.png) |
 | Phone, the view switch held: settings and the other thumb | ![Phone, view switch hold](docs/phone-hold-views.png) |
 | Phone, ＋ tapped: the projects, newest at the foot, over the one row's search, 390 × 844 | ![Phone, where](docs/phone-new-agent.png) |
 | Phone, details and options, 390 × 844 | ![Phone, what](docs/phone-new-agent-message.png) |
@@ -5339,7 +5355,7 @@ the options need to be"). From the left, for a right thumb:
 | View switch: its icon is the view it goes to, with a dot while another window has an agent that needs you | agents ⇄ projects | other windows whose agents need you, settings, the other thumb, and in the projects view the git, rumen, forge and repos layers |
 | Find: the search field, its hint `find/filter`, with the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
 | ＋: the new-agent form's search field, over the button | raises the keyboard; the row becomes `←` and the project search (a new project's name, with `⟶` to the message), as find's does | none: a hold on a field focuses it too |
-| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count | needs you ⇄ working; from idle or the fleet, needs you | idle (or its warm and cold tiers, each at its first card), the fleet, then the agents you opened last (up to five, newest first, each with its lane), less the open card and the cards above and below it |
+| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count | needs you ⇄ working; from idle or the fleet, needs you | the agents you opened last (up to five, each with its lane, the newest lowest), less the open card and the cards above and below it, then idle (or its warm and cold tiers, each at its first card) and the fleet, nearest the thumb |
 
 A hold offers only what no tap reaches as fast: the hold and a tap on its row
 are two actions, as two taps are (user, 2026-11-10: "there is little point

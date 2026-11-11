@@ -20,8 +20,9 @@
 --           does on the find"). No hold: it is a field
 --   lane    the lane toggle: the lane shown (lit, its word and place) and the
 --           one a tap goes to (its glyph and count): needs ⇄ working, from
---           idle or the fleet back to needs; a hold lists idle (or its warm
---           and cold tiers), the fleet and the agents you left
+--           idle or the fleet back to needs; a hold lists the agents you
+--           left, then idle (or its warm and cold tiers) and the fleet,
+--           nearest the thumb
 --
 -- A hold (Tern 0.9.14 `actions.hold`) opens a sheet whose rows still take a
 -- tap, and a lift over a row does not choose it: a hold row is there only
@@ -130,9 +131,10 @@ function Row.on_screen(ctx: C.ViewCtx): { [number]: boolean }
 end
 
 -- The agents you left, newest first, each with its lane, without the ones
--- one tap reaches; in the lane toggle's hold. A row opens the agent in its
--- lane. (0.84.0 held them on ＋, which is now a field: a hold on a field
--- focuses it too, so the form opened behind the sheet.)
+-- one tap reaches; the lane toggle's hold lists them above its lanes, the
+-- newest nearest them. A row opens the agent in its lane. (0.84.0 held them
+-- on ＋, which is now a field: a hold on a field focuses it too, so the form
+-- opened behind the sheet.)
 function Row.left(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	local skip = Row.on_screen(ctx)
@@ -198,23 +200,31 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		}, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"
-	-- Its hold: the lanes no tap reaches, then the agents you left (an agent
-	-- a tier's row already opens is left out).
-	local hold = Row.lane_rows(ctx, counts, cur)
+	-- Its hold: the agents you left, then the lanes no tap reaches. Tern opens
+	-- the sheet's menu above the row and keeps the order given, so the lanes
+	-- come last, nearest the thumb, and the agents run oldest to newest, the
+	-- newest right above them (user, 2026-11-11: "current items near the
+	-- thumb, agents list above it"). An agent a tier's row already opens is
+	-- left out.
+	local lanes = Row.lane_rows(ctx, counts, cur)
 	local held: { [string]: boolean } = {}
-	for _, row in hold do
+	for _, row in lanes do
 		held[row.id] = true
 	end
 	local left = Row.left(ctx)
-	for _, row in left do
-		if not held[row.id] then
-			table.insert(hold, row)
+	local hold: { any } = {}
+	for i = #left, 1, -1 do
+		if not held[left[i].id] then
+			table.insert(hold, left[i])
 		end
+	end
+	for _, row in lanes do
+		table.insert(hold, row)
 	end
 	return U.el("button", {
 		key = "lane",
 		class = "ar-row-lane" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
-		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the other lanes and the agents you left" else "idle and the fleet") else ""),
+		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and the other lanes" else "idle and the fleet") else ""),
 		attrs = { ["aria-label"] = if agents then "lanes: show " .. Top.LABEL[next_lane] else "agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
 	}, kids)

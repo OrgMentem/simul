@@ -165,7 +165,7 @@ end
 -- The row itself: the view switch goes to the other view; ＋ is the field of
 -- the new-agent form's search; the search open in the row is ‹ and the field.
 do
-	local ctx = ctx_of({ recent = { 105 } })
+	local ctx = ctx_of({ recent = { 105, 108 } })
 	local row = Row.render(ctx)
 	check("the row is keyed row", row.p.key == "row")
 	check("the view switch goes to the projects", Fake.act(Fake.by_key(row, "views")) == "view-projects")
@@ -175,7 +175,11 @@ do
 	-- its own would fire as well, and a hold would focus the field too.
 	check("＋ is the form's search field over the button: no click, no hold", new.p.actions == nil and Fake.path(U.div("", { row }, "main"), "main.row.new.field.editor") ~= nil and New.ROW == "main.app.row.new.field.editor")
 	local hold = Fake.by_key(row, "lane").p.actions.hold
-	check("the lane toggle's hold ends with the agents you left", hold ~= nil and hold[#hold].id == "row-open=105", if hold ~= nil then ids(hold) else "no hold")
+	check("the lane toggle's hold: the agents you left oldest first, then its lanes, nearest the thumb", hold ~= nil and ids(hold) == "row-open=108,row-open=105,lane=idle,lane=fleet", if hold ~= nil then ids(hold) else "no hold")
+	local warm = ctx_of({ recent = { 109, 105 } })
+	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
+	local tiers = Fake.by_key(Row.render(warm), "lane").p.actions.hold
+	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "row-open=105,row-open=109,row-open=108,lane=fleet", if tiers ~= nil then ids(tiers) else "no hold")
 	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)
 	local open = ctx_of()
 	open.ui.search_open, open.ui.search_row = true, true

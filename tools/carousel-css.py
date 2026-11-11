@@ -396,11 +396,12 @@ def build():
               "   open card's text was cut), so every card keeps its own height and\n"
               "   contents and only the zoom and the roll play (no travel).",
               layout(1, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
-        media("max-width: 640px", "One lane at a time, and the phone: taller headers, no bottom fade; a\n"
-              "   snoozed card (a needs-you class) keeps an idle row's slot.",
+        media("max-width: 640px", "The phone: taller headers; the next card's head fades, not the lane;\n"
+              "   a snoozed card keeps an idle row's slot.",
               layout(0, "\t", notes=False, geo=PHONE) + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")
               + "\n" + rule(f"{R} .ar-lane .ar-card", f"--h: {PHONE['head'] + 8}px;", "\t")
               + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;", "\t")
+              + "\n" + rule(".ar-lane .cs-n1.cs-below", "mask-image: linear-gradient(180deg, #000 calc(100% - 24px), #0000);", "\t")
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
               + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),

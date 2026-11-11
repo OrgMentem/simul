@@ -2008,6 +2008,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.87.1
+
+- **On the phone, the agents view fades into the bottom row as the projects
+  view does** (user, 2026-11-11: "radar projects view nicely blurs the bottom
+  nav bar, but not on agents view"). At 640 px or less the header of the card
+  after the open one, at the lane's foot, fades out over its bottom 24 px.
+  The lane itself still has no fade: a last or lone open card runs to the
+  lane's bottom with its reply field there, and a fade would hide it. The
+  cache line on that header's bottom edge fades with it.
+
+Checked in a Tern 0.9.14 sandbox at 390 × 844 in the phone client: the
+needs-you, working and idle lanes. A physical iPhone was not checked.
+
 ## Changes in 0.87.0
 
 - **Working cards say what the agent does in plain words** (user,

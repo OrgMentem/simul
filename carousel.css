@@ -872,8 +872,8 @@
 	}
 }
 
-/* One lane at a time, and the phone: taller headers, no bottom fade; a
-   snoozed card (a needs-you class) keeps an idle row's slot. */
+/* The phone: taller headers; the next card's head fades, not the lane;
+   a snoozed card keeps an idle row's slot. */
 @media (max-width: 640px) {
 	.ar-lane-body {
 		scroll-padding-top: 57px;
@@ -1002,6 +1002,9 @@
 		scroll-padding-bottom: 0;
 		-webkit-mask-image: none;
 		mask-image: none;
+	}
+	.ar-lane .cs-n1.cs-below {
+		mask-image: linear-gradient(180deg, #000 calc(100% - 24px), #0000);
 	}
 	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
 		height: 36px;

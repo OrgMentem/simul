@@ -38,7 +38,7 @@ local function make(over)
 		gen = "g1",
 		counter = 1,
 	}
-	return { list = over.list or sample.list, ui = ui, settings = { quick = C.QUICK }, now = sample.now, stale = false }
+	return { list = over.list or sample.list, ui = ui, settings = { actions = C.default_actions() }, now = sample.now, stale = false }
 end
 
 local function draft(pane: number, text: string, state: string?)
@@ -444,6 +444,8 @@ do
 	Route.extra(settings.ui.sheet).page = 2
 	check("text rows do not take choice arrows", act_of(route(settings, { name = "right" })) == "none")
 	check("text rows hide the choice hint", not Route.holds(Route.state(settings), "sheet:settings-choice"))
+	check("⌥↑ and ⌥↓ move the quick action at the cursor; plain ↑ still moves the cursor", act_of(route(settings, { name = "up", alt = true })) == "quick-move" and route(settings, { name = "up", alt = true }).n == -1
+		and route(settings, { name = "down", alt = true }).n == 1 and act_of(route(settings, { name = "up" })) ~= "quick-move")
 
 	local editing_quick = Route.sheet("settings")
 	editing_quick.field = "quick"

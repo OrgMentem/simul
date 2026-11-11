@@ -19,9 +19,9 @@ local Keys = require("./keys")
 local Dock = require("./v_dock")
 local New = require("./new_agent")
 local Route = require("./route")
-local TextEdit = require("./textedit")
 local Sessions = require("./v_sessions")
 local U = require("./ui")
+local VQuick = require("./v_quick")
 
 local Sheets = {}
 
@@ -73,8 +73,11 @@ local function find_agent(list: C.List?, pane: number?): C.Agent?
 	return nil
 end
 
--- The settings rows: the toggles, then the quick replies and the steer chips.
-Sheets.LAST_ROW = #Sheets.SETTINGS + C.LIMIT.quick + C.LIMIT.steer
+-- The settings rows: the toggles, then one per quick action and the line
+-- that adds one (lib/v_quick.luau). `count`: the quick actions.
+function Sheets.last_row(count: number): number
+	return #Sheets.SETTINGS + count + (if count < C.LIMIT.actions then 1 else 0)
+end
 
 Sheets.PAGES = { "General", "Replies" }
 
@@ -85,7 +88,7 @@ end
 function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
 	local sheet = ctx.ui.sheet
 	local page = if sheet ~= nil then Sheets.page(sheet) else 1
-	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.LAST_ROW end
+	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.last_row(#(ctx.settings.actions or {})) end
 	return 1, #Sheets.SETTINGS
 end
 
@@ -111,7 +114,7 @@ function Sheets.rows(ctx: C.ViewCtx): number
 	if sheet == nil then
 		return 0
 	elseif sheet.kind == "settings" then
-		return Sheets.LAST_ROW
+		return Sheets.last_row(#(ctx.settings.actions or {}))
 	elseif sheet.kind == "new" then
 		return #New.rows(ctx, Route.extra(sheet).filter.text)
 	elseif sheet.kind == "sessions" then
@@ -136,14 +139,14 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	return nil
 end
 
--- A focus event's node id: which sheet field it names ("quick" with its slot
--- and its part, "label" or "prompt"; or the new-agent "prompt"), or nil for any
--- other node.
+-- A focus event's node id: which sheet field it names ("quick" with its
+-- action and its part, "label" or "prompt"; or the new-agent "prompt"), or nil
+-- for any other node. The roster checks the action against the list.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
 	local row, part = string.match(id, "%.body%.inner%.row%-(%d+)%.r%.(%a+)%.editor$")
 	if row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
-		return if n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer then "quick" else nil, n, part
+		return if n >= 1 then "quick" else nil, n, part
 	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
 		return "prompt", nil, nil
 	end
@@ -220,16 +223,6 @@ local function reset_button(changed: boolean, row: number): any?
 	}, { U.icon("refresh"), U.text("ar-btn-l", "Reset") }) else nil
 end
 
--- Quick-reply fields stay tappable before editing. The active field
--- alone shows its caret; its stable wrapper survives cancel and save.
-local function quick_field(part: string, label: string, buf: any, active: boolean, placeholder: string): any
-	return U.div("ar-field ar-pref-field" .. (if active then " is-active" else ""), {
-		U.text("ar-field-l", label),
-		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then placeholder else buf.text, "preview"),
-		U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = placeholder, maxLines = 4 }),
-	}, part)
-end
-
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local values: any = ctx.settings
@@ -269,41 +262,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	end
 	if page == 2 then
-	table.insert(body, U.text("ar-sheet-group", "quick replies", "g-quick"))
-	for n = 1, C.LIMIT.quick + C.LIMIT.steer do
-		local i = #Sheets.SETTINGS + n
-		local kind, index, base = C.chip_of(n)
-		if kind == "steers" and index == 1 then
-			table.insert(body, U.text("ar-sheet-group", "steer chips", "g-steer"))
+		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS) do
+			table.insert(body, node)
 		end
-		local slot = (if kind == "quick" then ctx.settings.quick[index] else ctx.settings.steers[index]) or base or { label = "", prompt = "" }
-		local editing = extra.field == "quick" and sheet.sel == i and extra.edit ~= nil
-		local part = extra.part or "label"
-		local edit = if editing then extra.edit else {
-			label = { text = slot.label, cursor = 0 },
-			prompt = { text = slot.prompt, cursor = 0 },
-		}
-		local right: { any } = {
-			quick_field("label", "button", edit.label, editing and part == "label", "button text"),
-			quick_field("prompt", "sends", edit.prompt, editing and part == "prompt", "the prompt it sends"),
-		}
-		local reset = reset_button(not editing and base ~= nil and (slot.label ~= base.label or slot.prompt ~= base.prompt), i)
-		if reset ~= nil then table.insert(right, reset) end
-		table.insert(body, U.el("div", {
-			key = "row-" .. i,
-			class = "ar-set ar-set-text" .. (if sheet.sel == i then " is-cur" else "") .. (if editing then " is-editing" else ""),
-		}, {
-			U.div("ar-set-b", {
-				U.text("ar-set-l", if kind == "quick" then "quick reply " .. n else "steer chip " .. index),
-				U.text("ar-set-h", if editing then "empty both fields to remove the button"
-					elseif kind == "quick" then "sends its prompt at once"
-					else "a working agent's chip sends it as a steer"),
-			}, "b"),
-			U.div("ar-set-r is-wide is-fields", right, "r"),
-		}))
 	end
-	end
-	-- While a quick reply is edited the footer stops or saves the edit, so a
+	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
 	local editing_field = extra.field == "quick"
 	local buttons: { any } = if editing_field

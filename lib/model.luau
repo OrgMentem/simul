@@ -376,6 +376,7 @@ local function read_agent(v: any): C.Agent?
 		cache = read_cache(t.cache),
 		context = num(t.context),
 		context_total = str(t.context_total),
+		turn_chars = num(t.turn_chars),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),
 		step = read_step(t.step),
@@ -421,6 +422,27 @@ local function read_others(v: any): { C.Other }
 				idle = num(t.idle) or 0,
 				bar = bool(t.bar) == true,
 			})
+		end
+	end
+	return out
+end
+
+-- The slash commands the listed agents' omp sessions know: each entry a string
+-- of at most 64 bytes matching the name a slash command can have, at most 200,
+-- no repeats. Nil when the list carries none (no feed had the field).
+local function read_commands(raw: any): { string }?
+	local list = tbl(raw)
+	if list == nil then
+		return nil
+	end
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for i = 1, math.min(#list, 200) do
+		local name = list[i]
+		if type(name) == "string" and #name >= 1 and #name <= 64
+			and string.match(name, "^[%w][%w%-_:%.]*$") ~= nil and not seen[name] then
+			seen[name] = true
+			table.insert(out, name)
 		end
 	end
 	return out
@@ -556,6 +578,7 @@ function Model.read(raw: any): C.List?
 			exited = num(f.exited) or 0,
 			projects = num(f.projects) or 0,
 			others = read_others(f.others),
+			commands = read_commands(f.commands),
 		},
 		places = read_places(t.places),
 		background = read_background(t.background),

@@ -143,6 +143,34 @@ local gone, redrew = Commands.new_rows(many, "nope")
 check("rows: the send's row gone, the newest ROWS, drawn again", #gone == Commands.ROWS and gone[#gone].id == "20" and redrew)
 check("rows: no baseline, none", #(Commands.new_rows(many, nil)) == 0)
 
+-- The feeds' slash-command catalog (FEED.md §4.8): a list's facts carry the
+-- sorted, de-duplicated union over its live agents' feeds.
+local turns = { panes = {
+	["1"] = { feed = { commands = { { name = "b-skill", source = "skill" }, { name = "a-ext", source = "extension" } } } },
+	["2"] = { feed = { commands = { { name = "a-ext", source = "extension" }, { name = "c-prompt", source = "prompt" } } } },
+	["3"] = { feed = { commands = { { name = "parked", source = "skill" } } } },
+	["4"] = { feed = { commands = { { name = "exited", source = "skill" } } } },
+	["5"] = { feed = {} },
+} }
+local listed = { { pane = 1, state = "working" }, { pane = 2, state = "idle" },
+	{ pane = 3, state = "parked" }, { pane = 4, state = "exited" }, { pane = 5, state = "idle" } }
+local union = Commands.union(listed, turns)
+check("list: the feeds' names, sorted and once",
+	union ~= nil and table.concat(union, ",") == "a-ext,b-skill,c-prompt", union and table.concat(union, ","))
+check("list: no feed with the field is nil", Commands.union({ { pane = 5, state = "idle" } }, turns) == nil)
+local empty = Commands.union({ { pane = 1, state = "working" } }, { panes = { ["1"] = { feed = { commands = {} } } } })
+check("list: an empty catalog is an empty list, not nil", empty ~= nil and #empty == 0)
+check("list: names that are not a command, and bad rows, are left out",
+	table.concat(Commands.union({ { pane = 1, state = "idle" } },
+		{ panes = { ["1"] = { feed = { commands = { { name = "/slash" }, { name = "ok:one" }, { name = 3 }, { source = "skill" } } } } } }) or {}, ",") == "ok:one")
+local many_names = {}
+for i = 1, 250 do table.insert(many_names, string.format("c%03d", i)) end
+check("list: at most 200 names", #(Commands.join({ many_names }) or {}) == 200)
+check("list: joining nothing is nil", Commands.join({ nil, nil }) == nil)
+check("name: a command name's shape",
+	Commands.name("a-1_b:c.d") == "a-1_b:c.d" and Commands.name("/a") == nil
+		and Commands.name(string.rep("a", 65)) == nil and Commands.name("") == nil and Commands.name(false) == nil)
+
 if failures > 0 then
 	print(failures .. " check(s) failed")
 end

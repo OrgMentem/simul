@@ -42,10 +42,10 @@ local function clone(value)
 	return out
 end
 
-local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, quick = C.read_quick(nil), steers = C.read_steers(nil) }
+local SETTINGS = { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = C.default_actions() }
 
-local function with_quick(quick)
-	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, quick = quick, steers = C.read_steers(nil) }
+local function with_actions(actions)
+	return { toast_waiting = true, toast_finished = true, show_idle = true, sound = true, export = true, stack = false, all_windows = false, quiet = false, actions = actions }
 end
 
 -- Puts typed text in a draft.
@@ -571,7 +571,7 @@ do
 	local function quick_of(state: string, editing: number?): (any, any, any)
 		local c2 = ctx_of({ open = 101, editing = editing })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
-		d2.state, d2.quick, d2.sent_text = state, 2, "continue"
+		d2.state, d2.quick, d2.sent_text = state, 2, "No, do not do that. Tell me in two sentences what you would do instead."
 		local card = card_of(app_of(c2), by_pane(c2.list, 101))
 		return Fake.by_key(Fake.by_key(card, "quick") or {}, "q2"), Fake.by_key(card, "state"), Fake.by_key(Fake.by_key(card, "reply"), "send")
 	end
@@ -616,37 +616,36 @@ do
 	end
 end
 
--- Quick replies: one button per used slot, its label shown, its slot in the act.
+-- Quick actions (lib/v_quick.luau): the ones whose states hold, in list order,
+-- each act naming its action; ⌃1..⌃4 on the first four of a card that is
+-- not working; a chip for what is special about the send.
 do
-	local function buttons(ctx)
-		local quick = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 101)), "quick")
-		local acts, labels = {}, {}
-		for _, chip in (if quick ~= nil then quick.c else {}) do
-			table.insert(acts, Fake.act(chip))
-			table.insert(labels, Fake.find(chip, function(n)
+	local function buttons(ctx, pane: number?)
+		local quick = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, pane or 101)), "quick")
+		local acts, labels, chips = {}, {}, {}
+		for _, button in (if quick ~= nil then Fake.all(quick, function(n) return Fake.has_class(n, "ar-quick") end) else {}) do
+			table.insert(acts, Fake.act(button))
+			table.insert(labels, Fake.find(button, function(n)
 				return Fake.has_class(n, "ar-quick-l")
 			end).p.text)
+			local chip = Fake.find(button, function(n) return Fake.has_class(n, "ar-qa-chip") end)
+			table.insert(chips, if chip == nil then "-" elseif Fake.find(chip, function(n) return n.k == "icon" end) ~= nil then "clock" else Fake.text(chip))
 		end
-		return quick, table.concat(acts, ","), table.concat(labels, "|")
+		return quick, table.concat(acts, ","), table.concat(labels, "|"), table.concat(chips, ",")
 	end
 	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
-	check("the default buttons are yes, continue and explain", labels == "yes|continue|explain", labels)
-	check("quick buttons use quick=<pane>:<slot>", acts == "quick=101:1,quick=101:2,quick=101:3", acts)
-	check("the quick buttons go while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
+	check("an idle card that asks shows yes, no, simplify and the any-turn actions, in list order", labels == "yes|no|continue|simplify|recap", labels)
+	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:4,quick=101:7,quick=101:8", acts)
+	check("the row goes while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
 	end)
-	check("each quick button shows the caps ⌃ and its slot", #caps == 3 and caps[3].p.keys[1] == "⌃" and caps[3].p.keys[2] == "3")
-
-	local _, gap_acts, gap_labels = buttons(ctx_of({ open = 101, settings = with_quick({
-		{ label = "ok", prompt = "ok" },
-		{ label = "", prompt = "" },
-		{ label = "go", prompt = "go on" },
-		{ label = "", prompt = "" },
-	}) }))
-	check("an empty slot shows no button and the others keep their slot", gap_acts == "quick=101:1,quick=101:3" and gap_labels == "ok|go", gap_acts .. " " .. gap_labels)
-	local none = buttons(ctx_of({ open = 101, settings = with_quick(C.read_quick({ { label = "", prompt = "" }, { label = "", prompt = "" }, { label = "", prompt = "" }, { label = "", prompt = "" } })) }))
-	check("no used slot, no button row", none == nil)
+	check("the first four buttons show ⌃1..⌃4", #caps == 4 and caps[4].p.keys[1] == "⌃" and caps[4].p.keys[2] == "4")
+	local _, _, working, chips = buttons(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } }), 105)
+	check("a working card shows the working actions, with their chips: btw, steer, and a clock for the one set to go after its turn", working == "recap|status|wrap up|then test" and chips == "btw,btw,steer,clock", working .. " " .. chips)
+	check("a working card's buttons have no keys", #Fake.all(Fake.by_key(card_of(app_of(ctx_of({ open = 105, lane = "working", cursor = { working = 105 } })), by_pane(ctx_of().list, 105)), "quick") :: Fake.Node, function(n) return n.k == "kbd" end) == 0)
+	local none = buttons(ctx_of({ open = 101, settings = with_actions({ { label = "x", prompt = "x", when = { "failed" } } }) }))
+	check("no action whose states hold, no row", none == nil)
 end
 
 -- Every reason kind draws its glyph and label as the header's reason pill
@@ -1107,9 +1106,9 @@ do
 	local typed_reply = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "reply")
 	check("text in the field puts send in the slot in place of stop, and the text keeps clear of send and ×", Fake.by_key(typed_reply, "interrupt") == nil and Fake.act(Fake.by_key(typed_reply, "send")) == "send=105" and Fake.has_class(typed_reply, "has-send") and Fake.has_class(typed_reply, "has-clear") and not Fake.has_class(typed_reply, "has-stop"))
 	local steer_chips = Fake.by_key(open_card, "quick")
-	check("an open working card has an editor and steer chips, no quick replies", #Fake.all(open_card, function(n)
+	check("an open working card has an editor and its working actions, with no keys", #Fake.all(open_card, function(n)
 		return n.k == "editor" and n.p.class ~= nil
-	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(steer_chips.c[1]) == "quick=105:" .. (C.LIMIT.quick + 1) and Fake.find(steer_chips, function(n)
+	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q8") :: Fake.Node) == "quick=105:8" and Fake.find(steer_chips, function(n)
 		return n.k == "kbd"
 	end) == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
@@ -1818,9 +1817,9 @@ do
 		elseif name == "lane" then
 			ok = value == "needs" or value == "working" or value == "idle" or value == "fleet"
 		elseif name == "quick" then
-			-- 1-4 quick replies, then the steer chips (C.chip_of).
+			-- An action of the list (lib/v_quick.luau).
 			local n = tonumber(string.match(value or "", "^%d+:(%d+)$"))
-			ok = n ~= nil and n >= 1 and n <= C.LIMIT.quick + C.LIMIT.steer
+			ok = n ~= nil and n >= 1 and n <= C.LIMIT.actions
 		elseif name == "stream-toggle" then
 			ok = string.match(value or "", "^%d+:[fcth].+$") ~= nil
 		elseif name == "stream-pick" then
@@ -1921,12 +1920,14 @@ do
 			know(agent.tool.target)
 		end
 	end
-	local quick = { { label = "Continue", prompt = "Go on, Please" }, { label = "Yes, go ahead", prompt = "Yes" } }
-	for _, slot in quick do
-		know(slot.label)
-		know(slot.prompt)
+	-- The quick actions' texts are the user's (the settings), as is "{ask}"'s
+	-- prefix once the agent's question takes its place.
+	for _, a in C.ACTIONS do
+		know(a.label)
+		know(a.prompt)
+		know((string.gsub(a.prompt, "%s*:?%s*{ask}", "")))
 	end
-	for _, text in { "Write the CSS", "Read the sheet", "Check the phone", "Draft reply" } do
+	for _, text in { "Write the CSS", "Read the sheet", "Check the phone", "Draft reply", "Continue" } do
 		know(text)
 	end
 	table.sort(known, function(a, b)
@@ -1987,7 +1988,7 @@ do
 		draft.detail = if state == "not_sent" then "not sent: the agent changed" elseif state == "unconfirmed" then "delivery not confirmed" else nil
 		table.insert(variants, ctx)
 	end
-	local settings_quick = ctx_of({ open = 101, settings = with_quick(C.read_quick({ quick[1], quick[2], { label = "", prompt = "" }, { label = "", prompt = "" } })) })
+	local settings_quick = ctx_of({ open = 101, settings = with_actions({ C.ACTIONS[1], C.ACTIONS[4] }) })
 	table.insert(variants, settings_quick)
 	local calm = ctx_of()
 	calm.list.agents = {}

@@ -63,6 +63,10 @@ export type Extra = {
 	field: string?,
 	edit: any?,
 	part: string?,
+	-- The Replies page (lib/v_quick.luau): the action removed last and its
+	-- place, until undo or another removal; whether the edited line's note is open.
+	removed: { a: C.QuickAction, n: number }?,
+	info: boolean?,
 	form: Form?,
 	root: string?,
 	naming: boolean?,
@@ -656,7 +660,7 @@ function Route.sheet_key(state: State, key: any): Command?
 	end
 	if kind == "settings" then
 		if state.field ~= nil then
-			-- A quick reply's two fields: ⇥ goes between the button text and the prompt.
+			-- A quick action's two fields: ⇥ goes between the button text and what it sends.
 			if is_plain and name == "tab" then
 				return { act = if state.field == "quick" then "sheet-field" else "settings-page", n = if key.shift == true then -1 else 1 }
 			end
@@ -667,6 +671,9 @@ function Route.sheet_key(state: State, key: any): Command?
 		end
 		if is_plain and name == "tab" then
 			return { act = "settings-page", n = if key.shift == true then -1 else 1 }
+		elseif key.alt == true and not key.ctrl and not key.meta and (name == "up" or name == "down") then
+			-- ⌥↑ ⌥↓: the quick action at the cursor moves one place (lib/v_quick.luau).
+			return { act = "quick-move", n = if name == "up" then -1 else 1 }
 		elseif is_plain and (k == "1" or k == "2") then
 			return { act = "settings-page", value = k }
 		elseif is_plain and name == "backspace" then

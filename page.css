@@ -1,6 +1,6 @@
-/* Agent Radar 0.76: a project's page (lib/v_page.luau): design A3 of the
-   2026-11-09 prototype. Two columns (3:2, capped), one at 900 px or less. The
-   mark and the swatches take the project colours of projects.css's tile rule. */
+/* Agent Radar 0.76: a project's page (lib/v_page.luau, design A3): two columns
+   (3:2, capped), one at 900 px or less; its marks take projects.css's tile
+   colours. */
 .ar-pg{display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;padding:0 2px}
 .ar-pg-head{display:flex;align-items:center;gap:10px;flex:none;padding:8px 4px 10px}
 .ar-pg-back{flex:none}

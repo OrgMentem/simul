@@ -171,11 +171,10 @@ local listed = 0
 local lanes = { needs = 0, working = 0, idle = 0 }
 -- The settings as of the last poll (or the last change in this window).
 local settings: radar.Settings = radar.settings(nil)
--- The quick reply slots and the projects' logo paths of the settings, which
--- the roster block offers; kept so a change of one setting writes the others
--- back as they were.
-local quick: { Contracts.Quick } = Contracts.read_quick(nil)
-local steers: { Contracts.Quick } = Contracts.read_steers(nil)
+-- The quick actions and the projects' logo paths of the settings, which the
+-- roster block offers; kept so a change of one setting writes the others back
+-- as they were.
+local actions: { Contracts.QuickAction } = Contracts.read_actions(nil)
 local logos: { [string]: string } = Contracts.read_logos(nil)
 -- State per pane at the last poll. The first poll after a load compares with
 -- the states `since` holds (`radar.stored_states`), so a wait that began during
@@ -340,8 +339,7 @@ end
 local function load_shared()
 	local ok, value = pcall(tern.kv.get, SETTINGS_KEY)
 	settings = radar.settings(if ok then value else nil)
-	quick = Contracts.read_quick(if ok and type(value) == "table" then value.quick else nil)
-	steers = Contracts.read_steers(if ok and type(value) == "table" then value.steers else nil)
+	actions = Contracts.read_actions(if ok then value else nil)
 	logos = Contracts.read_logos(if ok and type(value) == "table" then value.logos else nil)
 end
 
@@ -410,6 +408,7 @@ local function extra_list(list: Contracts.List): Contracts.List
 			exited = 0,
 			projects = 0,
 			others = facts.others,
+			commands = facts.commands,
 		},
 		places = {},
 		background = {},
@@ -779,6 +778,10 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		dialogs = dialogs,
 		background = background,
 	})
+	-- The slash commands these agents' omp sessions know from extensions,
+	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
+	-- the settings' warning about an action omp cannot run.
+	list.facts.commands = require("./lib/commands").union(list.agents, turns_view)
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
 	local summary = WModel.summary(list)
@@ -4036,7 +4039,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 end
 
 -- Changes one setting for every window: a boolean one to the given value (or
--- flipped, without one), `quick`, the quick reply slots, or `logos`, the
+-- flipped, without one), `actions`, the quick actions, or `logos`, the
 -- projects' logo paths (project name -> PNG path; all of them, as a project's
 -- page edits them), or `colors`, `pins` or `primary`, a project page's maps
 -- (all of them, by project name).
@@ -4048,28 +4051,26 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		pins = Contracts.read_pins(if kept_ok and type(kept) == "table" then kept.pins else nil),
 		primary = Contracts.read_primary(if kept_ok and type(kept) == "table" then kept.primary else nil),
 	}
-	if name == "quick" or name == "steers" then
-		local n = if name == "quick" then Contracts.LIMIT.quick else Contracts.LIMIT.steer
-		local what = if name == "quick" then "quick replies" else "steer chips"
-		if type(value) ~= "table" then
-			error("the " .. what .. " must be a list of slots", 0)
+	if name == "actions" then
+		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
+			error(string.format("the quick actions must be a list of at most %d", Contracts.LIMIT.actions), 0)
 		end
-		local slots: { Contracts.Quick } = {}
-		for i = 1, n do
-			local slot = value[i]
-			if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
-				error(string.format("the %s must be %d slots, each a label and a prompt", what, n), 0)
+		local list: { Contracts.QuickAction } = {}
+		for _, item in value do
+			if type(item) ~= "table" or type(item.label) ~= "string" or type(item.prompt) ~= "string"
+				or (item.when ~= nil and type(item.when) ~= "table") then
+				error("each quick action must be a label, a prompt and a list of states", 0)
 			end
-			if (utf8.len(slot.label) or #slot.label) > Contracts.LIMIT.quick_label or (utf8.len(slot.prompt) or #slot.prompt) > Contracts.LIMIT.quick_prompt then
-				error(string.format("a slot holds at most %d characters of label and %d of prompt", Contracts.LIMIT.quick_label, Contracts.LIMIT.quick_prompt), 0)
+			if (utf8.len(item.label) or #item.label) > Contracts.LIMIT.action_label or (utf8.len(item.prompt) or #item.prompt) > Contracts.LIMIT.action_prompt then
+				error(string.format("a quick action holds at most %d characters of label and %d of prompt", Contracts.LIMIT.action_label, Contracts.LIMIT.action_prompt), 0)
 			end
-			table.insert(slots, Contracts.quick_slot(slot.label, slot.prompt))
+			local a = Contracts.action(item.label, item.prompt, item.when, item.mode)
+			if a == nil then
+				error("a quick action needs a label or a prompt", 0)
+			end
+			table.insert(list, a)
 		end
-		if name == "quick" then
-			quick = slots
-		else
-			steers = slots
-		end
+		actions = list
 	elseif name == "logos" then
 		if type(value) ~= "table" then
 			error("the logos must be a table of project names and paths", 0)
@@ -4134,8 +4135,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		snooze_return = settings.snooze_return,
 		thumb = settings.thumb,
 		active_card = settings.active_card,
-		quick = quick,
-		steers = steers,
+		actions = actions,
 		logos = logos,
 		colors = marks.colors,
 		pins = marks.pins,

@@ -1,11 +1,6 @@
-/* Agent Radar 0.14: one agent's card (lib/v_card.luau), in the lanes and in the
-   projects view's needs-you strip.
-   Owner: the Agents view slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes.
-   The card's header (`ar-card-main`) and its open text (`ar-card-body`) are
-   its tap area: a tap opens the card, a tap on the open card jumps.
-   A working agent's lamp is Tern's own spinner (U.lamp); the roster's own
-   motion is at the end of this file. */
+/* Agent Radar 0.14: one agent's card (lib/v_card.luau), in the lanes and the
+   projects view. A tap on its header or open text opens it, a tap on the open
+   card jumps; its motion is at the end. Tokens come from base.css. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -20,15 +15,12 @@
 	background: var(--ar-surface);
 	overflow: hidden;
 }
-/* A needs-you card is marked by its lane, its reason glyph and the cache line
-   along its top edge; it keeps the normal border on the other sides. */
-/* The active card (`is-cursor`, the remembered card of the lane with the
-   keys): a 2 px accent ring over its own fill (0.86.0; user, 2026-11-11,
-   design A of the active-card prototype, in place of an accent wash). One
-   2 px line (::after, above the cache line, and inside the card, so a lane's
-   scroller does not clip it); the card's own border is clear, since a border
-   under a 1 px ::after drew two arcs with a seam at each corner (0.89.5).
-   Spotlight (`is-spot`) fades the other cards instead (after the rows). */
+/* A needs-you card is marked by its lane, its reason glyph and the top cache
+   line; other sides keep the normal border. */
+/* The active card (`is-cursor`): a 2 px accent ring (0.86.0; user, 2026-11-11,
+   design A). One ::after line, above the cache line and inside the card; the
+   border is clear, since both drew two arcs with a seam (0.89.5). Spotlight
+   fades the others. */
 .ar-card.is-cursor {
 	border-color: transparent;
 	background-clip: padding-box;
@@ -45,12 +37,11 @@
 .ar-card.is-cursor .ar-card-title {
 	font-weight: 650;
 }
-/* `cache_line` at `top`: the cache bar is a needs card's top edge, so the
-   card drops its top border (a second line). The active card keeps its ring
-   over the bar (0.86.0), so the bar stays apart from the ring. */
+/* `cache_line` at `top`: the bar is a needs card's top edge, so the card drops
+   its top border; the ring stays over the bar (0.86.0). */
 .ar-app.is-cache-top .ar-card.is-needs.has-cache:not(.is-cursor), .ar-app.is-cache-top.is-spot .ar-card.is-needs.has-cache { border-top-width: 0; }
 /* The ring covers the bar's top 2 px: the bar moves under it and the header
-   moves back up behind it, so the whole 4 px bar shows and nothing shifts. */
+   back up, so nothing shifts. */
 .ar-app.is-cache-top:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache { margin-top: 2px; background: var(--ar-surface); }
 .ar-app.is-cache-top:not(.is-spot) .ar-card.is-needs.is-cursor > .ar-card-cache + * { margin-top: -2px; }
 
@@ -72,13 +63,9 @@
 	gap: 8px;
 	min-width: 0;
 }
-/* The header band (user, 2026-10-31: "the header row could have tint/shade
-   bg to differentiate more"; 2026-11-01: the card takes the fill of an omp
-   agent block and the header is "slightly lighter"): the title row sits on
-   the text colour at 6% over the card, from the card's top edge (a needs-you
-   card's cache line above it takes the band too) to 8px under the row. The
-   row reaches the card's edges through the header's padding. An open idle
-   card's row takes the band; a one-line row does not. */
+/* The header band (user, 2026-10-31: "the header row could have tint/shade bg
+   to differentiate more"): the text colour at 6% over the card. An open idle
+   card's row takes it; a one-line row does not. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-head {
 	margin: -10px -12px 0;
 	padding: 10px 12px 8px;
@@ -97,10 +84,8 @@
 	flex: none;
 	color: var(--ar-fg2);
 }
-/* The corner icon at a card's top right: the check that dismisses a needs-you
-   card, stop, the × that closes (red on hover, as the close button was), or
-   bring back on a parked agent's row. The header row keeps its height, the
-   icon reaches into the padding. */
+/* The corner icon: dismiss's check, stop, the × that closes, or bring back; the
+   header row keeps its height. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x {
 	width: 26px;
 	height: 26px;
@@ -115,7 +100,7 @@
 	color: var(--ar-bad-t);
 }
 /* The window tag of an agent in another Tern window (`all_windows`): a quiet
-   chip after the title, never in the way of the corner icons. */
+   chip after the title, clear of the corner icons. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-win {
 	flex: none;
 	padding: 0 7px;
@@ -134,12 +119,9 @@
 .ar-sep {
 	color: var(--ar-fg3);
 }
-/* The header parts of the agents view (0.53.0; lib/v_card.luau
-   Card.head_parts): the project's mark leads the title, and a needs-you
-   card's reason pill and the age sit before the corner icons, in place of
-   the meta line under the title. The title takes at most two lines (an open
-   card's wraps in full); the mark, the pill and the age keep their size, so
-   a narrow card gives up the title's width first. */
+/* The header parts (0.53.0, Card.head_parts): the mark leads the title; a needs
+   card's reason pill and the age sit before the corner icons. The title takes
+   two lines at most. */
 .ar-card-head.ar-hd {
 	gap: 6px;
 }
@@ -199,10 +181,8 @@
 	color: var(--ar-fg3);
 	white-space: nowrap;
 }
-/* `from FAULTS` on a working card whose turn another agent started: a quiet
-   chip that opens the sender's card. A button, so it carries the region
-   prefix past the button reset. It keeps its width (the title wraps first);
-   a long sender title without a tag is cut at 12em. */
+/* `from FAULTS`: a quiet chip on a working card whose turn another agent
+   started; it opens the sender's card and keeps its width. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-hd-from {
 	display: inline-flex;
 	align-items: center;
@@ -227,17 +207,16 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-/* On the phone a closed card's header is one line, and the chip would cut
-   the title to a few letters: there only the open card shows it. */
+/* On the phone a closed card's header is one line: only the open card shows the
+   chip. */
 @media (max-width: 640px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card:not(.is-open) .ar-hd-from {
 		display: none;
 	}
 }
-/* The agent's words (the need sentence, the start of its last message, a
-   dialog's question) are regular weight, so the session title above them,
-   the card's one semibold line, reads apart from them (user, 2026-10-31: of
-   weight, a speech block and an ask-first headline he chose weight). */
+/* The agent's words (the need sentence, its last message, a dialog's question)
+   are regular weight, so the semibold session title reads apart (user,
+   2026-10-31: of weight, a speech block and a headline he chose weight). */
 .ar-card-text,
 .ar-card-need,
 .ar-card-opts,
@@ -257,9 +236,8 @@
 .ar-card-todo {
 	overflow-wrap: anywhere;
 }
-/* A later reply of the turn (a rule check, an advisor's review or a
-   background job made omp go on) begins with what made omp write it, under a
-   hairline, so the replies read apart (lib/v_card.luau open_text). */
+/* A later reply of the turn (a rule check, an advisor's review, a background
+   job) begins with what made omp write it, under a hairline. */
 .ar-card-after {
 	padding-top: 6px;
 	border-top: 1px solid var(--ar-line);
@@ -269,11 +247,10 @@
 .ar-card-progress {
 	font-size: 11.5px;
 }
-/* The need sentence is the judge's pick from the message, not more of the
-   message: italic behind a rule in the needs colour, so it reads apart from
-   the agent's own text under it (user, 2026-11-04: "the text selected by
-   jev that shows under the session title needs to be styled differently
-   from the actual response"). */
+/* The need sentence is the judge's pick from the message, not more of it:
+   italic behind a rule in the needs colour (user, 2026-11-04: "the text
+   selected by jev ... needs to be styled differently from the actual
+   response"). */
 .ar-card-need {
 	padding-left: 8px;
 	border-left: 2px solid var(--ar-warn);
@@ -289,8 +266,8 @@
 	overflow: hidden;
 }
 
-/* The open card's text is bounded, so the reply area stays in reach. The
-   phone sizes the box from its lane. Tern's scroller fades at both edges. */
+/* The open card's text is bounded, so the reply area stays in reach; Tern's
+   scroller fades at both edges. */
 .ar-card-body {
 	display: flex;
 	flex-direction: column;
@@ -311,8 +288,7 @@
 .ar-card-body > [data-role=ar-card-text] { margin-right:-12px; }
 .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-right:12px; }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--ar-scroll); }
-/* Tern's phone CSS styles `.fb` (its file browser), a class its scroll bar
-   takes after a scroll. */
+/* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
 [data-surface^='plugin.agent-radar.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
 [data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { position:relative; z-index:1; }
@@ -321,8 +297,8 @@
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > .ar-keep-back > .sf-editor { position:absolute; bottom:0; height:100vh; }
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view > :not(.ar-keep-back) { pointer-events:none; }
 .ar-keep-active > [data-role=ar-card-text] > .sf-scroll-view :is(button,.sf-editor,.sf-input,a,.sf-act) { pointer-events:auto; }
-/* A dialog keeps its message, question and options in one scroller. Its
-   wrapper stays keyed when closed so fields keep their paths. */
+/* A dialog keeps its message, question and options in one scroller; its wrapper
+   stays keyed when closed so fields keep their paths. */
 .ar-card-scroll {
 	display: flex;
 	flex-direction: column;
@@ -346,16 +322,11 @@
 	padding-bottom: 10px;
 	mask-image: none;
 }
-/* The context line (U.context_line) and the cache line (U.cache_line), drawn
-   as omp's composer line: a rail across the card, filled to a share, a label
-   at the fill's end and a total at the right, 10px mono at 45% (history in
-   the README). Context: the open card's alone, a 1px rail before the quick
-   replies, the percent and the window above it, red from the bad level.
-   Cache: a needs-you card's top edge, a 4px rail in place of the top border,
-   the time left and the lifetime under it, red in the last quarter, dimmer
-   once seen; the card's corners clip its ends, and near the right end the
-   total gives way. Tern draws each as a `meter` (style `bar`, `--sf-meter`
-   its value); its own bar look is undone here. */
+/* The context and cache lines, as omp's composer line: a rail filled to a
+   share, a label at its end and a total, 10px mono at 45%. Context: a 1px rail
+   before the quick replies, red from the bad level. Cache: a needs card's 4px
+   top edge, red in the last quarter, dimmer once seen. Tern's own `meter` look
+   is undone here. */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'],
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] {
 	display: block;
@@ -401,10 +372,9 @@
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-fill {
 	background-color: var(--bad);
 }
-/* The context rail is a 1px border at the bottom of a 3px box, not a 1px tall
-   box: the iPhone app drew no rail and no fill on an open card until a tap in
-   the reply field moved the line (user, 2026-11-06: "still no bar on the
-   phone until i tap in the composer"); the Mac drew both at every height. */
+/* The context rail is a 1px border at the bottom of a 3px box: the iPhone app
+   drew no rail until a tap in the reply field (user, 2026-11-06: "still no bar
+   on the phone until i tap in the composer"). */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-track {
 	height: 3px;
 	box-sizing: border-box;
@@ -462,11 +432,9 @@
 	flex: none;
 	background: var(--ar-head);
 }
-/* Under the title row, inside the header: it reaches the card's edges as the
-   row does and meets the row's band (the header's 4 px gap). It sits on the
-   need line's fill, not the band's (user, 2026-11-06: "it's background fill
-   should be the same as the need line below it"); with no need line under it
-   the header ends at its labels, so no empty line is left. */
+/* Under the title row: it reaches the card's edges and meets the row's band, on
+   the need line's fill (user, 2026-11-06: "it's background fill should be the
+   same as the need line below it"). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache {
 	margin: -4px -12px 0;
 	background: none;
@@ -474,11 +442,10 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache:last-child {
 	margin-bottom: -10px;
 }
-/* An open card has no rule between its header and its text: the text fades
-   in right under the header's last line (the cache labels or the need line)
-   and fades out right above the context line's labels, 12 px each (user,
-   2026-11-06: "there should be no bottom border. fade/blur immediately after
-   the % text (tight margin) on both top and bottom of the content"). */
+/* An open card has no rule between header and text: the text fades in under the
+   header and out above the context labels, 12 px each (user, 2026-11-06:
+   "there should be no bottom border. fade/blur immediately after the % text
+   ..."). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-open > .ar-card-main.is-needs {
 	padding-bottom: 0;
 }
@@ -488,12 +455,9 @@
 .ar-card-cache.is-seen > .sf-meter {
 	opacity: 0.6;
 }
-/* The bar meets the title row's band with no gap (user, 2026-11-06: "remove
-   the gap between the cache indicator and the header") and runs the card's
-   width; its time sits just above the end of the fill, on the band, as the
-   context line's percent does (user, 2026-11-06: "the time should follow
-   the end of the indicator position. same effect as the ctx window indicator
-   and label"). The lifetime is in the tooltip. */
+/* The bar meets the title row's band and its time follows the fill's end, as
+   the context percent does (user, 2026-11-06: "remove the gap between the
+   cache indicator and the header"). The lifetime is in the tooltip. */
 [data-surface^='plugin.agent-radar.'] .ar-card-cache {
 	position: relative;
 	z-index: 1;
@@ -536,9 +500,8 @@
 .ar-card.is-fleet:hover {
 	background: var(--ar-hover);
 }
-/* The active row's ring: its border; an open row (a parked or exited card
-   with its body) takes the card's full ring. An open row that is not active
-   has the neutral header band, so the accent means the active card alone. */
+/* The active row's ring: its border; an open row takes the card's full ring. A
+   non-active open row keeps the neutral band. */
 .ar-card.is-idle.is-cursor:not(.is-open),
 .ar-card.is-fleet.is-cursor:not(.is-open) {
 	border-color: var(--ar-cursor);
@@ -551,9 +514,8 @@
 .ar-card.is-idle.is-open {
 	background: var(--ar-head);
 }
-/* Spotlight (`active_card`): the active card keeps its fill and a neutral
-   edge a step brighter; the contents of every other card fade (the card's
-   own opacity stays the carousel's), a hovered one comes back. */
+/* Spotlight: the active card keeps its fill and a brighter neutral edge; the
+   other cards' contents fade, a hovered one comes back. */
 .ar-app.is-spot .ar-card.is-cursor {
 	border-color: color-mix(in srgb, var(--ar-fg) 22%, transparent);
 }
@@ -599,8 +561,8 @@
 	font-size: 11.5px;
 	color: var(--ar-fg3);
 }
-/* The check on a dismissed agent's idle row: it went there from the queue. A
-   dismissal the experimental auto_dismiss setting made reads "auto" before it. */
+/* The check on a dismissed agent's idle row: it went there from the queue; an
+   auto dismissal reads "auto" before it. */
 .ar-card-dismissed {
 	flex: none;
 	display: flex;
@@ -669,9 +631,8 @@
 
 /* ---------------------------------------------------------- the stream */
 
-/* The body is the sized box (its height rules stay on .ar-card-body); Tern's
-   `scroll` node inside it scrolls and keeps to the end (lib/v_card.luau), so
-   the padding and the edge fades move onto it. */
+/* The body is the sized box; Tern's `scroll` node inside it scrolls, so the
+   padding and fades move onto it. */
 .ar-card-body.ar-s-body {
 	overflow: hidden;
 	padding: 0;
@@ -748,8 +709,8 @@
 	border-left: 1px solid var(--ar-line2);
 }
 
-/* A thought: one italic line, its title cut with an ellipsis before the
-   chevron; open, its whole text wraps in the same place. */
+/* A thought: one italic line, its title cut before the chevron; open, it wraps
+   whole. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-s-think {
 	display: flex;
 	align-items: center;
@@ -889,8 +850,8 @@
 
 /* ------------------------------------------------------------- the pill */
 
-/* The pill's box: a zero-height anchor before the body (top, rail) or after
-   it (foot); the pill and the hovercard hang from it over the stream. */
+/* The pill's box: a zero-height anchor before the body (top, rail) or after it
+   (foot). */
 .ar-s-box {
 	position: relative;
 	flex: none;
@@ -898,8 +859,7 @@
 	z-index: 6;
 }
 /* omp's HUD in Tern (`omp.hud.pill`): a round pill with a 1px ring, its
-   segments an icon and a count, split by hairlines. Glass, so the stream
-   reads on under it. */
+   segments an icon and a count. Glass, so the stream reads on. */
 .ar-s-pill {
 	position: absolute;
 	display: flex;
@@ -970,8 +930,7 @@
 /* --------------------------------------------- the panel as a hovercard */
 
 /* Tern's `.sf-hovercard`: --pop-bg glass (blur 32px, saturate 190%), a 1px
-   ring, the top glass highlight, a long soft shadow, 10px corners, 12px
-   type, popping in over 0.16 s. */
+   ring, a soft shadow, 10px corners, popping in over 0.16 s. */
 .ar-s-hc {
 	position: absolute;
 	display: flex;
@@ -1202,11 +1161,9 @@
 .ar-card-signal.is-stuck {
 	color: var(--ar-warn);
 }
-/* The reply field and its chips sit at the card's bottom: an open card that
-   is taller than what it holds (the phone's carousel card) leaves the room
-   above them, not under them (user, 2026-11-05: "the compose and quick
-   buttons should always be at the bottom of the card"). The context line
-   leads that group on every open card. */
+/* The reply field and its chips sit at the card's bottom: an open card taller
+   than its content leaves the room above them (user, 2026-11-05: "the
+   compose and quick buttons should always be at the bottom of the card"). */
 .ar-card.is-open > .sf-meter {
 	margin-top: auto;
 }
@@ -1244,9 +1201,7 @@
 
 /* One row: the ×, the field and send, centred on the field's middle (user,
    2026-11-04: "the x should be against the left border ... both buttons
-   centered vertically in the composer"). The two buttons sit inside the
-   field: negative margins pull them over its side paddings. The images,
-   the state lines and a working agent's modes wrap to rows of their own. */
+   centered vertically in the composer"); the buttons sit inside the field. */
 .ar-reply {
 	position: relative;
 	display: flex;
@@ -1288,13 +1243,9 @@
 	font-size: 13px;
 	line-height: 1.5;
 }
-/* Four lines, then the field scrolls (user, 2026-11-07: a long reply grew
-   over the card's text and quick replies). `maxLines = 4` (lib/v_card.luau)
-   caps it and keeps the caret in view, but Tern sizes the cap with a 16.5px
-   line (66px) and its own max-height wins without `!important`: this sets
-   four of the field's 19.5px lines. Tern scrolls the caret's box, 3px short
-   of the line, into view; a transparent border makes up the line, so the
-   line under the caret is never cut. */
+/* Four lines, then the field scrolls (user, 2026-11-07: a long reply grew over
+   the card's text and quick replies). `maxLines = 4` caps it; Tern's 16.5px
+   line gives 66px, so this is four of the field's 19.5px lines. */
 [data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
 	scrollbar-width: thin;
@@ -1317,25 +1268,21 @@
 [data-surface^='plugin.agent-radar.'] .ar-reply:not(.is-active) .sf-caret {
 	visibility: hidden;
 }
-/* The × that empties the field: inside its left border. The new-agent
-   form's prompt has the same two buttons (sheets.css): × cancels, the arrow
-   starts the agent. */
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-clear {
+/* The × that empties the field, inside its left border; the new-agent form's
+   prompt has the same two buttons (sheets.css). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
 	order: -1;
 	position: relative;
 	z-index: 1;
 	margin: 0 -32px 0 4px;
 	color: var(--ar-fg3);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-clear:hover {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear:hover {
 	background: var(--ar-hover);
 	color: var(--ar-fg);
 }
-/* The transparent field over the × (new-agent.css `.ar-tap`) takes the tap,
-   so the phone's keyboard stays up. It must fill the × alone: the reply's
-   own `.ar-reply .sf-editor` rules would pad and widen it over the text. */
+/* The transparent field over the × (new-agent.css `.ar-tap`) takes the tap, so
+   the keyboard stays up; it must fill the × alone. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
 	flex: none;
 	align-self: auto;
@@ -1345,13 +1292,10 @@
 	padding: 0;
 	border: none;
 }
-/* Send: a round accent arrow inside the field's right border, so it takes
-   no row of its own (user, 2026-11-04). Stop takes the same slot while a
-   working agent's field is empty (user, 2026-11-07), as a chat composer's
-   does: the text colour's disc, so it does not read as send. */
+/* Send: a round accent arrow inside the field's right border. Stop takes the
+   slot while a working agent's field is empty, in the text colour. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
 	order: 1;
 	position: relative;
 	z-index: 1;
@@ -1362,12 +1306,10 @@
 	background: var(--ar-accent);
 	color: #fff;
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send:hover {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send:hover {
 	background: rgb(from var(--ar-accent) r g b / 85%);
 }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off,
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send.is-off {
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-off {
 	opacity: 0.45;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
@@ -1378,9 +1320,7 @@
 	background: rgb(from var(--ar-fg) r g b / 80%);
 }
 /* A plain send shows on the arrow, not as a line (user, 2026-11-04: "I'd
-   rather see a quick sending animation or something other than 'sent'
-   text"): it breathes while the send is on its way, then flies up and fades
-   once the agent has it; the emptied field keeps no arrow. */
+   rather see a quick sending animation ..."): it breathes, then flies up. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send.is-flying {
 	opacity: 1;
 	animation: ar-send-wait 900ms ease-in-out infinite;
@@ -1521,9 +1461,9 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-/* How omp takes it: a small outlined chip in the accent colour, so it does
-   not read as part of the message (user, 2026-11-04: "the inject method
-   needs to be styled differently to distinguish from the input text"). */
+/* How omp takes it: a small outlined accent chip, so it does not read as part
+   of the message (user, 2026-11-04: "the inject method needs to be styled
+   differently ..."). */
 .ar-qwait {
 	flex: none;
 	padding: 1px 7px;
@@ -1550,9 +1490,8 @@
 	color: var(--ar-fg);
 }
 
-/* omp's guess at the reply (its composer's prediction) until you edit it:
-   italic and muted in a dashed field, so it reads as offered, not typed
-   (user, 2026-11-04: "styled differently"). It still sends as it is. */
+/* omp's guess at the reply until you edit it: italic and muted in a dashed
+   field (user, 2026-11-04: "styled differently"). It still sends as it is. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor {
 	border-style: dashed;
 	font-style: italic;
@@ -1573,10 +1512,8 @@
 .ar-draft-state.is-bad {
 	color: var(--ar-bad-t);
 }
-/* Pasted images (lib/images.luau), as Tern's composer shows them: the field
-   holds a token (the image glyph and `#1`, in the accent colour), and under
-   it a tile per image with its thumbnail, its number and its size, and a
-   round × on the corner that takes the token out. */
+/* Pasted images (lib/images.luau): the field holds a token (the image glyph and
+   `#1`), and under it a tile per image with a × that removes it. */
 .ar-attachments {
 	display: flex;
 	flex-wrap: wrap;
@@ -1670,10 +1607,8 @@
 .ar-card .ar-btn .kbds {
 	color: var(--ar-fg3);
 }
-/* A cap on a primary button takes the button's white text, and its own ring
-   and fill in that white: Tern's cap fill is made for a plain surface and
-   faded into the accent fill of a light theme (0.35.0, the restart of a card
-   Tern no longer draws). */
+/* A cap on a primary button takes the button's white: Tern's cap fill fades
+   into the accent of a light theme (0.35.0, a restart). */
 .ar-card .ar-btn.is-primary .kbds {
 	color: inherit;
 }
@@ -1690,13 +1625,10 @@
 }
 
 /* A dialog read from the agent's pane (lib/v_card.luau, "The dialog"): its
-   options under the question, out of the card's tap area, in omp's order and
-   with omp's marks (a ring for one answer, a box for checks, filled in the
-   accent when picked). Each option is a filled button (user, 2026-11-02):
-   the text colour at 8% over the card, the inner radius, no border, in line
-   with the card's text. A tap answers a single-select question at once, as
-   omp does; the button under them sends the checks or the review, or shows
-   a hidden question. While an answer is on its way the other options fade. */
+   options under the question, in omp's order and with omp's marks. Each is a
+   filled button (user, 2026-11-02): the text colour at 8%, the inner radius,
+   no border. A tap answers a single-select at once; the button under them
+   sends the checks. */
 .ar-ask {
 	display: flex;
 	flex-direction: column;
@@ -1705,9 +1637,8 @@
 	min-width: 0;
 	padding: 2px 12px 12px;
 }
-/* The question under the agent's message on an open dialog card, in the same
-   scroller and with no rule between them (user, 2026-11-06: "remove the
-   line, and make the question part of the scrolling content"). */
+/* The question under the message on an open dialog card, in the same scroller
+   and with no rule (user, 2026-11-06: "remove the line ..."). */
 .ar-ask-head {
 	display: flex;
 	flex-direction: column;
@@ -1913,21 +1844,17 @@
 
 /* ------------------------------------------------ phone (max-width 520px) */
 /* Every tap target is at least 34 px high; no key caps. The reply field shows
-   as on the Mac (Tern 0.9.6 and later open the keyboard on a tap), and each
-   card's verbs are its corner icons and its answer area: a touch screen has
-   no dock. */
+   as on the Mac; a touch screen has no dock. */
 
 @media (max-width: 520px) {
 	.ar-card-main {
 		min-height: 34px;
 	}
-	/* The carousel sizes the open card of a lane (carousel.css, every size
-	   but the two stacks): the whole card, between the headers of its
-	   neighbours. While a reply (or a dialog's own answer) is typed on the
-	   phone, the open card takes the lane but for the next card's header
-	   (user, 2026-11-04): the card before it scrolls out of sight
-	   (lanes.css), the start-an-agent field goes (sheets.css), and the lane
-	   ends inside the next header (carousel.css). */
+	/* The carousel sizes the open card of a lane (every size but the two stacks):
+	   the whole card, between the headers of its neighbours. While a reply is
+	   typed on the phone, the open card takes the lane but for the next card's
+	   header (user, 2026-11-04): the card before it scrolls out of sight, the
+	   start-an-agent field goes, and the lane ends inside the next header. */
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-fleet) {
 		height: calc(100% - 56px);
 	}
@@ -1994,10 +1921,8 @@
 		max-height: none;
 		min-height: 96px;
 	}
-	/* A long answer scrolls in its own box (user, 2026-11-04: "can the btw
-	   answer also be scrollable on the phone if it's long?"): the answer
-	   takes the height it needs, and the message gives way down to a few
-	   lines, so each keeps a scroller a finger can use. */
+	/* A long answer scrolls in its own box (user, 2026-11-04: "can the btw answer
+	   also be scrollable on the phone if it's long?"); the message gives way. */
 	.ar-card.is-open.has-btw > .ar-card-body,
 	.ar-card.is-open.has-btw > .ar-card-scroll {
 		flex: 1 1 0;
@@ -2017,15 +1942,13 @@
 	}
 	/* 34 px touch targets inside the 40 px one-line field (the new-agent
 	   prompt's too). */
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-clear {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
 		margin: 0 -37px 0 3px;
 	}
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-send,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop,
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-field.is-prompt > .ar-reply-send {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply > .ar-reply-stop {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
@@ -2071,9 +1994,8 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
 	}
-	/* The text box is sized to the window here (the keyboard is up, or the
-	   phone is on its side), so an open card keeps its own height and the
-	   lane's own spacing: the carousel's fill stops (carousel.css). */
+	/* The text box is sized to the window here (the keyboard is up, or the phone
+	   is on its side): the carousel's fill stops (carousel.css). */
 	.ar-card-body,
 	.ar-card.is-open > .ar-card-scroll {
 		max-height: calc(100vh - 300px);
@@ -2122,13 +2044,8 @@
 
 /* ------------------------------ phone with its keyboard up (520 × 500 or less) */
 /* The keyboard leaves a portrait iPhone about 390 × 460, where an open card
-   keeps its own height (above). While a reply is typed the card takes the
-   lane but the next card's header here too (user, 2026-11-04, see
-   `is-replying` in the phone block), and the text box gives way, not the
-   header: it takes what the header, the answer area and the context line
-   leave, down to nothing on a very short lane (its 6 px top padding scrolls
-   away). The last card keeps the band below it, so its header can still
-   reach the lane's top edge. */
+   keeps its own height (above). While a reply is typed the card takes the lane
+   but the next card's header, and the text box gives way, not the header. */
 @media (max-width: 520px) and (max-height: 500px) {
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-fleet) {
 		height: calc(100% - 50px);
@@ -2153,22 +2070,12 @@
 	}
 }
 
-/* The branch icon opens Tern's git block, which only a Mac window has (its git
-   API is desktop only): the phone, known only by its window size, hides it. */
-@media (max-width: 520px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-git { display: none; }
-}
-@media (max-height: 500px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-git { display: none; }
-}
-
 /* ------------------------------------------------------------------ motion */
 
 /* Moments the roster animates once, as the node appears (user, 2026-11-04:
-   "are there other opportunities for helpful animations?" ... "all of
-   them"). The roster marks only what changed a moment ago (lib/contracts.luau
-   ViewCtx `arrived`, `leaving`, `images[...].fresh`; a pinned row's and a side
-   question's own time), so a reload plays nothing. Reduced motion plays none. */
+   "are there other opportunities for helpful animations?" ... "all of them").
+   Only what changed a moment ago plays (ViewCtx `arrived`, `leaving`,
+   `images[...].fresh`), so a reload plays nothing. Reduced motion plays none. */
 
 /* A quick reply on its way pulses its chip, as the arrow does for typed text,
    and the chip flashes once when the agent has it. */
@@ -2189,9 +2096,8 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-arrived {
 	animation: ar-arrive 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-/* Tern steps colours (it animates only transform and opacity smoothly) and
-   draws no box-shadow on a card, so the accent border and tint hold for the
-   whole animation and go at its end. */
+/* Tern steps colours and draws no box-shadow on a card, so the accent border
+   and tint hold for the whole animation and go at its end. */
 @keyframes ar-arrive {
 	0% { opacity: 0; transform: translateY(-10px); border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
 	18% { opacity: 1; transform: none; border-color: var(--ar-accent); background-color: rgb(from var(--ar-accent) r g b / 14%); }
@@ -2200,10 +2106,8 @@
 }
 
 /* A dismissed card slides out and fades (roster.luau dismiss_soon sends the
-   dismiss once this ends); then it takes no room, so the cards below move up
-   once, as the list moves it on. Tern's engine animates only transform and
-   opacity smoothly (probed 2026-11-04: height and max-height step), so the
-   fold is a step at the end; the -8px cancels the lane's gap (lanes.css). */
+   dismiss once this ends), then takes no room. Tern steps height (probed
+   2026-11-04), so the fold is a step. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-leaving {
 	pointer-events: none;
 	overflow: hidden;
@@ -2265,11 +2169,8 @@
 /* ------------------------------------------- feedback glyphs (C11, 0.75.0) */
 
 /* User, 2026-11-09: feedback is motion on an icon, not words. A glyph that
-   breathes while its act is on its way (`U.wait_glyph`: the dialog button's
-   arrow, the clock of a held send, the stop of a turn that stops first); the
-   words are its title. The send arrow, the quick chip and the new-agent
-   arrow breathe themselves (is-flying). A failed send keeps its cause as a
-   line, led by the x-circle (`U.fail_glyph`) that shakes once as it appears. */
+   breathes while its act is on its way (`U.wait_glyph`); a failed send keeps
+   its cause as a line, led by a shaking x-circle (`U.fail_glyph`). */
 .ar-wait,
 .ar-fail {
 	display: inline-flex;
@@ -2342,9 +2243,8 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-started {
 	animation: ar-drop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-/* A copy from a card, line or project card: one check pops over the row's
-   right end (where its × or its age is), holds a moment and fades by itself
-   (the roster drops the node soon after). */
+/* A copy: one check pops over the row's right end, holds a moment and fades
+   by itself (the roster drops the node soon after). */
 .ar-card,
 .ar-prow { position: relative; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-copied {
@@ -2388,9 +2288,8 @@
 }
 
 /* ------------------------------------- the turn's prompt, one scroll up */
-/* lib/v_prompt.luau: a chat bubble at the top of the open card's text; the
-   card opens at the response, with the time line and the bubble's foot
-   peeking in at the top edge. The scroller starts inside the box's padding. */
+/* lib/v_prompt.luau: a chat bubble at the top of the open card's text, whose
+   foot peeks in at the top edge. */
 .ar-has-prompt > [data-role=ar-card-text] > .sf-scroll-view {
 	scroll-padding-top: 22px;
 }

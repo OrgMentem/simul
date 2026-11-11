@@ -51,6 +51,7 @@ local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
 local VAsks = require("./v_asks")
+local VQuick = require("./v_quick")
 local Steps = require("./steps")
 local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
@@ -924,47 +925,6 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 	})
 end
 
--- The quick reply buttons: one per used slot, its label shown, its prompt
--- sent at once (act `quick=<pane>:<slot>`); ⌃<slot> sends it from the keys.
--- A quick reply on its way pulses its chip, and the chip flashes once when the
--- agent has it, as the arrow does for typed text (quiet_send).
--- The quick replies of a finished turn, or with `steers` a working card's
--- steer chips (user, 2026-11-05): the slots after the quick replies
--- (C.chip_of), sent as a steer, with no key cap.
-local function quick_row(agent: C.Agent, quick: { C.Quick }, draft: C.Draft?, steers: boolean?): any?
-	local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) then draft.quick else nil
-	local chips: { any } = {}
-	local limit = if steers then C.LIMIT.steer else C.LIMIT.quick
-	for k, slot in quick do
-		if k > limit then
-			break
-		end
-		local n = if steers then C.LIMIT.quick + k else k
-		if C.quick_used(slot) then
-			local kids: { any } = {}
-			if sending == n and (draft :: C.Draft).state == "queued" then
-				-- omp holds it: a clock in the chip while the chip breathes.
-				table.insert(kids, U.el("span", { key = "clock", class = "ar-quick-clock" }, { U.icon("clock") }))
-			end
-			if not steers then
-				local row: Keys.Key = { scope = "agents", keys = { "⌃", tostring(n) }, label = "quick reply " .. n }
-				table.insert(kids, U.keycap(row))
-			end
-			table.insert(kids, U.text("ar-quick-l", slot.label))
-			table.insert(chips, U.el("button", {
-				key = "q" .. n,
-				class = "ar-quick" .. (if steers then " is-steer" else "") .. (if sending ~= n then "" elseif (draft :: C.Draft).state == "sent" then " is-sent" else " is-flying"),
-				title = (if steers then "steers: " else "sends: ") .. slot.prompt,
-				actions = { click = string.format("quick=%d:%d", agent.pane, n) },
-			}, kids))
-		end
-	end
-	if #chips == 0 then
-		return nil
-	end
-	return U.div("ar-quicks" .. (if steers then " is-steers" else ""), chips, "quick")
-end
-
 -- How a working agent takes the text (C.Mode), after its send (user,
 -- 2026-11-04: "after send present an option with omp's different injection
 -- methods"): steer is omp's ⏎ while it works, after the turn its ⌃Q
@@ -1253,8 +1213,10 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	end
 	local chips = false
 	if ctx.ui.editing ~= agent.pane then
-		local steers = Model.steers(agent)
-		local quick = quick_row(agent, if steers then ctx.settings.steers or {} else ctx.settings.quick, ctx.ui.drafts[tostring(agent.pane)], steers)
+		-- The quick actions whose states hold (lib/v_quick.luau).
+		local draft = ctx.ui.drafts[tostring(agent.pane)]
+		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) then draft.quick else nil
+		local quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil)
 		if quick ~= nil then
 			table.insert(out, quick)
 			chips = true

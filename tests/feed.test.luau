@@ -183,6 +183,44 @@ do
 	check("stream: text limit counts code points", Feed.validate(value, PATH) ~= nil)
 end
 
+do
+	local value: any = sample()
+	check("commands: absence accepts older writers", Feed.validate(value, PATH) ~= nil)
+	value.commands = {
+		{ name = "hello-ext", source = "extension" },
+		{ name = "my-skill", source = "skill" },
+		{ name = "fix-tests", source = "prompt" },
+	}
+	local valid = Feed.validate(value, PATH)
+	check("commands: valid rows validate", valid ~= nil and #valid.commands == 3)
+	value.commands = {}
+	local empty = Feed.validate(value, PATH)
+	check("commands: an empty catalog is a valid value", empty ~= nil and empty.commands ~= nil and #empty.commands == 0)
+	for _, bad in {
+		"commands",
+		false,
+		{ false },
+		{ { name = "", source = "skill" } },
+		{ { name = "has space", source = "skill" } },
+		{ { name = "/slash", source = "skill" } },
+		{ { name = string.rep("a", 65), source = "skill" } },
+		{ { name = "ok" } },
+		{ { name = "ok", source = "" } },
+		{ { name = "ok", source = string.rep("s", 65) } },
+		{ [2] = { name = "hole", source = "skill" } },
+	} do
+		local copy: any = sample()
+		copy.commands = bad
+		local kept = Feed.validate(copy, PATH)
+		check("commands: a bad value drops the field, never the feed", kept ~= nil and kept.commands == nil)
+	end
+	local many: any = sample()
+	many.commands = {}
+	for i = 1, 201 do table.insert(many.commands, { name = "c" .. i, source = "skill" }) end
+	local kept = Feed.validate(many, PATH)
+	check("commands: more than 200 rows drops the field", kept ~= nil and kept.commands == nil)
+end
+
 local malformed = {
 	{ "schema", function(v) v.schema = 2 end },
 	{ "writer", function(v) v.writer = "other" end },

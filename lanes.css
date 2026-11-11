@@ -1,14 +1,11 @@
 /* Agent Radar 0.14: view 1, "agents" (lib/v_lanes.luau): four lanes in two
-   stacks, needs you above working and idle above fleet (0.84.0: the fleet is
-   a lane again; from 0.79.0 to 0.83 its agents were idle's). Tokens and
-   shared parts come from base.css; rules here use only its `--ar-` tokens and
-   `ar-` classes. The page never scrolls: each lane body is the only vertical
-   scroller of its lane. */
+   stacks (0.84.0: the fleet is a lane again). Tokens and shared parts come
+   from base.css. The page never scrolls: each lane body is its lane's only
+   vertical scroller. */
 
 /* ------------------------------------------------------------------ wide */
-/* 1280 px and up: the lanes are the columns, needs you 1.5 times wider
-   except when all clear. A gone lane (`is-gone`) takes no column; the
-   one-lane layouts below show it again when the lane toggle chooses it. */
+/* 1280 px and up: the lanes are columns, needs you 1.5 times wider unless
+   all clear. A gone lane (`is-gone`) takes no column. */
 
 .ar-lanes {
 	display: flex;
@@ -54,10 +51,9 @@
 .ar-lane.is-fleet {
 	flex: 2 1 0;
 }
-/* Idle above fleet in one column (the `stack` setting, and the two stacks
-   to 641 px): the fleet takes the height its content needs, at most half the
-   column, and idle the rest (user, 2026-11-04). The `:where()`s keep these
-   as weak as the rules the narrower layouts override them with. */
+/* Idle above fleet in one column (the `stack` setting, and both stacks to
+   641 px): fleet takes its content's height, at most half the column, idle
+   the rest (user, 2026-11-04). The `:where()`s keep these weak. */
 :where(.ar-lanes.is-stacked) :where(.ar-stack.is-both) .ar-lane.is-idle {
 	flex: 1 1 0;
 }
@@ -71,14 +67,12 @@
 	flex: 0 0 220px;
 }
 
-/* A lane header: the count and the name, and the lane's facts when it has
-   two or more (Model.fact), as text over the card column (user, 2026-10-31:
-   the old header was a tinted band wider than the cards; of three styles he
-   chose the caption). No band and no rule: its margins are the lane body's
-   padding, so it lines up with the cards, and the cursor lane's name (or a
-   hovered one) is in the accent colour. The facts sit at the right end of
-   the name's row (user, 2026-11-01: "make the dividers right aligned"), so
-   every header is one row high and the lanes' first cards line up. */
+/* A lane header: count and name, and the lane's facts when it has two or
+   more (Model.fact), as text over the cards (user, 2026-10-31: of three
+   styles he chose the caption). No band or rule: the lane body's padding
+   lines it up with the cards, and the cursor lane's name is in the accent.
+   The facts sit at the name row's right end (user, 2026-11-01: "make the
+   dividers right aligned"), so every header is one row. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 	display: flex;
 	flex: none;
@@ -129,16 +123,13 @@
 	overflow-wrap: anywhere;
 }
 
-/* The lane's one scroller; the open question grows inside it. Tern shows a
-   box's scrollbar only while the pointer is in it, so the lane also fades its
-   bottom edge: cards that go on below fade out there, and the bottom padding
-   keeps the last card clear of the fade once the lane is scrolled to its end
-   (user, 2026-10-31: the column "doesn't seem to have a scroller"). A reveal
-   stops above the fade too (scroll-padding), so the reply field the phone's
-   keyboard brings into view is not faded. The right padding is a gutter for
-   the lane's own scrollbar (6 px, inset 1.7 px from the edge), so it sits
-   outside the cards and never against a card's text box scrollbar (the user:
-   "it currently overlaps with the card scroller"). */
+/* The lane's one scroller. Tern shows a scrollbar only under the pointer, so
+   the lane fades its bottom edge; the bottom padding keeps the last card
+   clear of the fade (user, 2026-10-31: the column "doesn't seem to have a
+   scroller"). A reveal stops above the fade too (scroll-padding), so the
+   reply field the keyboard brings in view is not faded. The right padding is
+   a gutter for the lane's scrollbar (the user: "it currently overlaps with the
+   card scroller"). */
 .ar-lane-body {
 	display: flex;
 	flex: 1 1 0;
@@ -156,9 +147,8 @@
 .ar-lane:is(.is-idle, .is-fleet) .ar-lane-body {
 	gap: 2px;
 }
-/* The fleet body's basis is its content, so a fleet lane sized to its
-   content is as tall as its rows; in a lane of fixed height it still fills
-   the lane and scrolls. */
+/* A fleet lane's basis is its content, so it is as tall as its rows; in a
+   fixed-height lane it fills and scrolls. */
 .ar-lane.is-fleet .ar-lane-body {
 	flex: 1 1 auto;
 }
@@ -274,8 +264,7 @@
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 /* 641 to 1100 px: two stacks, needs you above working | idle, each lane body
-   with its own scroll. With two lanes shown (`n-2`) each is a column of equal
-   width. */
+   scrolling. With two lanes shown (`n-2`) each is a column of equal width. */
 
 @media (max-width: 1100px) {
 	.ar-stack {
@@ -333,8 +322,8 @@
 }
 
 /* ----------------------------------------------- narrow (max-width 640px) */
-/* One lane at a time (the one row's lane toggle chooses it, top.css); the
-   root class is-lane-<lane> says which. The phone shares the block state. */
+/* One lane at a time (the one row's lane toggle, top.css); the root class
+   is-lane-<lane> says which. The phone shares the block state. */
 
 @media (max-width: 640px) {
 	.ar-lanes {
@@ -346,8 +335,8 @@
 		flex: 1 1 0;
 		gap: 0;
 	}
-	/* One lane fills the roster, the chosen one even when it is gone (the
-	   toggle counts it), and a stack keeps no column width of its own. */
+	/* One lane fills the roster, the chosen one even when it is gone (the toggle
+	   counts it); a stack keeps no column width. */
 	.ar-stack.is-a,
 	.ar-stack.is-b,
 	.ar-stack.is-clear {
@@ -383,10 +372,9 @@
 	.ar-app.is-all-clear .ar-lane.is-needs {
 		flex: 0 0 auto;
 	}
-	/* One lane at a time under the chips: no lane panel, so the carousel's
-	   cards sit on the pane itself (user, 2026-11-06: the panel "looks good
-	   in desktop mode where each lane shows but not in mobile mode when there
-	   are chips instead of lanes"). */
+	/* One lane at a time under the chips: no lane panel, so the cards sit on the
+	   pane itself (user, 2026-11-06: it "looks good in desktop mode ... but not
+	   in mobile mode when there are chips instead of lanes"). */
 	.ar-lane {
 		background: none;
 		border-radius: 0;
@@ -409,19 +397,16 @@
 /* The phone keeps the start-agent editor and inline form below either view. */
 
 @media (max-width: 520px) {
-	/* No padding under the lanes: the lane runs to the bottom of the roster
-	   (user, 2026-11-01: "use more of the space at the bottom of the
-	   screen"; base.css drops Tern's padding under the region too). */
+	/* No padding under the lanes (user, 2026-11-01: "use more of the space at
+	   the bottom of the screen"; base.css drops Tern's padding too). */
 	.ar-lanes {
 		padding: 6px 0 0;
 	}
-	/* The cards run edge to edge (user, 2026-11-09; why, in the README): the
-	   lane body has no side padding, so a card spans the roster, the nearest
-	   a block can draw to the screen's edges; beside the rail it ends at the
-	   rail (rail.css). A card keeps its whole edge and round corners (flush
-	   without side borders it read as cut off). No scrollbar gutter (the
-	   phone's scrollbar is an overlay, and the lane shows no bar of its own),
-	   and no bottom padding or fade (carousel.css). */
+	/* Cards run edge to edge (user, 2026-11-09; why, in the README): the lane
+	   body has no side padding, so a card spans the roster; beside the rail it
+	   ends at the rail. A card keeps its edge and round corners (flush without
+	   side borders it read as cut off). No scrollbar gutter, no bottom padding
+	   or fade (carousel.css). */
 	.ar-lane-body {
 		padding: 0;
 		scrollbar-width: none;
@@ -531,14 +516,13 @@
 }
 
 /* ------------------- phone with the keyboard up (max-width 520px, short) */
-/* As in top.css: at phone width the short block's two columns give way to the
-   phone's one, and its cards keep their own height, so the reply field stays
-   under the card's text while the keyboard is up. */
+/* As in top.css: at phone width the short block's columns give way to the
+   phone's one, so the reply field stays under the card's text with the
+   keyboard up. */
 
 @media (max-width: 520px) and (max-height: 500px) {
 	/* Edge to edge, as on the phone (the short layout keeps 8 px at the lanes'
-	   sides, and 4 and 12 px in the lane body), so a card keeps its width
-	   when the keyboard comes up. */
+	   sides), so a card keeps its width when the keyboard comes up. */
 	.ar-lanes {
 		padding-left: 0;
 		padding-right: 0;

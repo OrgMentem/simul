@@ -215,6 +215,18 @@ do
 	check("a background row that starts working changes the key", base ~= working)
 	check("a background row that comes or goes changes the key", base ~= none)
 	check("a background row's time alone does not change the key", base == later)
+	local with_commands = build({ mk(1, "idle", NOW - 100) })
+	with_commands.facts.commands = { "a-ext" }
+	check("the feeds' commands change the key", WModel.key(with_commands) ~= WModel.key(build({ mk(1, "idle", NOW - 100) })))
+	local same = build({ mk(1, "idle", NOW - 100) })
+	same.facts.commands = { "a-ext" }
+	check("the same commands give the same key", WModel.key(with_commands) == WModel.key(same))
+	local listed_none = build({ mk(1, "idle", NOW - 100) })
+	listed_none.facts.commands = {}
+	check("a feed that lists no commands is not the same as no feed listing them", WModel.key(listed_none) ~= WModel.key(build({ mk(1, "idle", NOW - 100) })))
+	local more = build({ mk(1, "idle", NOW - 100) })
+	more.facts.commands = { "a-ext", "b-skill" }
+	check("a new command changes the key", WModel.key(more) ~= WModel.key(with_commands))
 end
 
 -- A dialog read from the pane beats the transcript's, and makes a dialog on its own.
@@ -633,6 +645,14 @@ do
 	check("merge: the window's own list is not changed", find(main, 1).queue == 1 and #main.agents == 3 and main.facts.counts.needs == 1)
 	check("merge: the note of a merged window goes, that of another stays", #merged.facts.others == 1 and merged.facts.others[1].window == "3")
 	check("merge: the facts of the other list add up", merged.facts.outdated == main.facts.outdated + second.facts.outdated and merged.facts.exited == 1)
+	main.facts.commands, second.facts.commands = { "b-skill", "a-ext" }, { "c-prompt", "a-ext" }
+	local all = WModel.merge(main, { second }, NOW).facts.commands
+	check("merge: every window's commands in one sorted list", all ~= nil and table.concat(all, ",") == "a-ext,b-skill,c-prompt")
+	second.facts.commands = nil
+	local theirs = WModel.merge(main, { second }, NOW).facts.commands
+	check("merge: a window without a catalog leaves the other's", theirs ~= nil and table.concat(theirs, ",") == "a-ext,b-skill")
+	main.facts.commands = nil
+	check("merge: no catalog anywhere is nil", WModel.merge(main, { second }, NOW).facts.commands == nil)
 	local dup = build({ finished(1, NOW - 100) }, nil, { window = "2", gen = "g-2" })
 	local once = WModel.merge(main, { dup }, NOW)
 	check("merge: a pane two windows list stays that of the first", #once.agents == 3 and find(once, 1).window == nil)

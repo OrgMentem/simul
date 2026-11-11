@@ -70,6 +70,7 @@ const document = (raw: string) => {
 		work = { kinds, calls: tally.calls as number, failed: tally.failed as number, thoughts: tally.thoughts as number };
 	}
 	return { tools: value.tools, jobs: value.jobs === undefined ? undefined : (value.jobs as unknown[]).map(record),
+		commands: value.commands as Array<{ name: string; source: string }> | null,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: (turn.hands as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
@@ -100,6 +101,17 @@ try {
 	let enterFails = false;
 	const api: Parameters<typeof install>[0] = {
 		on(name, handler) { handlers.set(name, handler); },
+		// A catalog with a duplicate, a slashed name, a bad name, a missing
+		// source, and more rows than a file keeps.
+		getCommands: () => [
+			{ name: "hello-ext", description: "Say hello", source: "extension" },
+			{ name: "/my-skill", source: "skill", path: "/skills/my-skill" },
+			{ name: "fix-tests", source: "prompt", location: "project" },
+			{ name: "hello-ext", source: "extension" },
+			{ name: "has space", source: "extension" },
+			{ name: "no-source" },
+			...Array.from({ length: 205 }, (_, i) => ({ name: `extra-${i}`, source: "skill" })),
+		],
 		logger: { warn: (...args) => { warnings.push(args); } },
 		zod: { object: shape => shape, string: () => schema, boolean: () => schema },
 		registerTool(tool) { assert.equal(tool.name, "handoff"); assert.equal(tool.loadMode, "essential"); handoff = tool; },
@@ -127,7 +139,16 @@ try {
 	};
 	install(api);
 	emit("session_start");
-	assert.equal(flush().turn.work, undefined);
+	const opened = flush();
+	assert.equal(opened.turn.work, undefined);
+	assert.equal(opened.commands?.length, 200);
+	assert.deepEqual(opened.commands?.slice(0, 3), [
+		{ name: "hello-ext", source: "extension" },
+		{ name: "my-skill", source: "skill" },
+		{ name: "fix-tests", source: "prompt" },
+	]);
+	assert.equal(opened.commands?.at(-1)?.name, "extra-196");
+	console.log("ok   writer: the catalog lists extension, skill and prompt names once, without a slash, at most 200");
 	console.log("ok   writer: no whole tally before a prompt");
 	message("user", "Fan out to two agents");
 	message("assistant", [{ type: "toolCall", id: "fan-out", name: "bash",
@@ -513,6 +534,15 @@ try {
 	inspectFails = true;
 	await assert.rejects(handoff.execute("offline", { to: "9", text: "x" }), /inspect unavailable/);
 	console.log("ok   handoff: essential tool, safe argv, envelopes, replies, failure handling and fail-open cached guard");
+	// A binding in an omp without the catalog API, or one whose call throws,
+	// writes the field as null: the list tells "no catalog" from "no commands".
+	for (const getCommands of [undefined, () => { throw new Error("no catalog"); }, () => "nope"] as const) {
+		const other = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+		install({ ...api, getCommands, on(name, handler) { other.set(name, handler); } });
+		other.get("session_start")!({}, ctx);
+		assert.equal(flush().commands, null);
+	}
+	console.log("ok   writer: a missing, throwing or malformed catalog writes commands as null");
 } finally {
 	if (handlers.has("session_shutdown")) emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });

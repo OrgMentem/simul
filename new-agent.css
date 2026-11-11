@@ -1,7 +1,6 @@
-/* The new-agent form (lib/v_new.luau). Closed, the launcher at the roster's
-   foot; open, one centred column that claims the block, no top row, its
-   content over the foot row where the thumb works (back and the search; the
-   composer, whose bar leads with back). Colours are Tern tokens (base.css). */
+/* The new-agent form (lib/v_new.luau): closed, the launcher at the roster's foot;
+   open, one centred column that claims the block (back and the search, or the
+   composer). Colours are Tern tokens. */
 
 /* The roster stays hidden through both steps and the retained exit frame. */
 .ar-app.is-new-step1 > .ar-top,
@@ -72,9 +71,8 @@
 	animation: ar-naf-down 180ms cubic-bezier(0.4, 0, 1, 1) both;
 	pointer-events: none;
 }
-/* The content above the foot row, which stays put as the content changes
-   (0.64.3). A tall window's column stops at 680px and is centred; the phone
-   takes the whole height. */
+/* The content above the foot row, which stays put (0.64.3); a tall window's
+   column stops at 680px and is centred. */
 .ar-app .ar-naf-panel.is-open > .ar-naf-body {
 	flex: 1 1 0;
 	width: 100%;
@@ -179,9 +177,8 @@
 	color: var(--ar-fg3);
 	font: 13px/1.6 var(--sans);
 }
-/* Step 2's details sit over one field (v_new.luau `work`): a touch on a
-   heading or a gap lands on it, the rows keep their own, so a drag that
-   scrolls the details keeps the phone's keyboard up. */
+/* Step 2's details sit over one field (v_new.luau `work`): a touch on a heading
+   or a gap lands on it, so a drag keeps the phone's keyboard up. */
 .ar-app .ar-naf-work-in {
 	position: relative;
 	display: flex;
@@ -635,13 +632,11 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 }
-/* The message grows up to the field's cap (55 % of the form, 50 % in a short
-   window), a share and not a count of lines. `maxLines` (v_new.luau) only
-   makes Tern scroll `.sf-ed-scroll` and keep the caret in view (user,
-   2026-11-09: "all input boxes should autoscroll on new lines"); the line
-   cap it adds is taken off and flex bounds the box: the editor shrinks to
-   the field's room, its scroller scrolls. Tern scrolls the caret's 16.5px
-   box, not the 22.5px line, so a transparent border makes up the line. */
+/* The message grows to the field's cap (55% of the form, 50% in a short window),
+   a share and not a line count. `maxLines = 4` only makes Tern keep the caret in
+   view (user, 2026-11-09: "all input boxes should autoscroll on new lines");
+   flex bounds the box. Tern scrolls the caret's 16.5px box, so a transparent
+   border makes up the line. */
 [data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped {
 	align-items: stretch;
 	overflow: hidden;
@@ -802,9 +797,8 @@
 		padding: 12px 14px 14px;
 	}
 }
-/* Phone: one list turned round, the newest right above the pills (the
-   search is the one row's field, lib/v_row.luau); the bar's worktree and git
-   init pills show icons only. */
+/* Phone: one list turned round, the newest right above the pills; the bar's
+   worktree and git init pills show icons only. */
 @media (max-width: 520px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		max-height: none;

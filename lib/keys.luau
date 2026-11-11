@@ -16,7 +16,7 @@
 --   first message nor an answer of your own to a dialog) · card (a card is
 --   selected) · open (a card is open) · needs (a needs-you card) · can-send
 --   (the selected agent takes a reply: idle or working, not waiting_input,
---   not exited) · can-quick (it takes a quick reply: can-send and not
+--   not exited) · can-quick (it takes a quick action's key: can-send and not
 --   working) · draft (the draft has text) · choosing (a working agent's send
 --   waits for how omp takes it) · working · parked · outdated (an
 --   agent runs an older omp, and the selected one is not undrawn) · undrawn
@@ -27,7 +27,7 @@
 --   dialog-go (its button sends: a multi-select question, the review) ·
 --   dialog-hidden (the question is hidden in its pane) · dialog-other (it
 --   takes an answer of your own) · sheet:<kind> · sheet:settings-field (a
---   quick reply of the settings sheet is being edited)
+--   quick action of the settings sheet is being edited)
 --   · search (the search editor) · not-search (any other editor)
 --   · page (a project's page is open) · page-edit (its logo path is edited)
 
@@ -86,7 +86,7 @@ local KEYS: { Key } = {
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⌥", "↑", "↓" }, label = "scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page)", when = "open" },
 	{ scope = "cards", keys = { "⇥" }, label = "reply", act = "reply", when = "can-send" },
-	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick reply", when = "can-quick" },
+	{ scope = "cards", keys = { "⌃", "1–4" }, label = "send a quick action", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "close the agent", act = "sheet-close", when = "needs" },
 	{ scope = "cards", keys = { "d" }, label = "mark as done", act = "dismiss", when = "needs" },
 	{ scope = "cards", keys = { "s" }, label = "snooze", act = "snooze", when = "needs" },
@@ -110,7 +110,7 @@ local KEYS: { Key } = {
 	-- LLM editors: keys resolve from the Return key setting and pane size.
 	{ scope = "editor", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },
 	{ scope = "editor", keys = { "⇧", "⏎" }, newline_keys = { "⏎" }, label = "new line", when = "not-search" },
-	{ scope = "editor", keys = { "⌃", "1–4" }, label = "send a quick reply; the draft stays", when = "reply" },
+	{ scope = "editor", keys = { "⌃", "1–4" }, label = "send a quick action; the draft stays", when = "reply" },
 	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode).
 	{ scope = "editor", keys = { "⌃", "1" }, label = "steer: at its next step", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "2" }, label = "after the turn", when = "choosing" },
@@ -127,9 +127,10 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "⇥" }, label = "next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l)", when = "sheet:settings-choice" },
 	{ scope = "settings sheet", keys = { "⌫" }, label = "reset to default", act = "settings-reset", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "⌥", "↑↓" }, label = "move the quick action at the cursor", act = "quick-move", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⏎" }, label = "change it", act = "sheet-change", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:settings" },
-	{ scope = "settings sheet", keys = { "⇥" }, label = "button text or prompt", when = "sheet:settings-field" },
+	{ scope = "settings sheet", keys = { "⇥" }, label = "button text or what it sends", when = "sheet:settings-field" },
 	{ scope = "keys sheet", keys = { "esc" }, label = "close", act = "sheet-cancel", when = "sheet:keys" },
 	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "cancel or confirm (starts on confirm)", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },

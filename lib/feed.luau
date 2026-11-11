@@ -143,6 +143,17 @@ local function job(value: any): boolean
 	return value.status == "running" or value.status == "completed" or value.status == "failed" or value.status == "cancelled"
 end
 
+-- A slash command omp's catalog lists: its name as omp writes it (no leading
+-- slash, at most 64 bytes) and its source ("extension", "skill" or "prompt").
+-- At most 200 rows (the writer's own cap).
+local function command_name(value: any): boolean
+	return text(value) and #value >= 1 and #value <= 64 and string.match(value, "^[%w][%w%-_:%.]*$") ~= nil
+end
+
+local function command(value: any): boolean
+	return type(value) == "table" and command_name(value.name) and bounded(value.source, 64) and value.source ~= ""
+end
+
 local function task(value: any): boolean
 	return type(value) == "table" and text(value.content) and text(value.status) and optional(value.blocker, text)
 end
@@ -198,6 +209,9 @@ function Feed.validate(value: any, path: string): Value?
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
+	-- Slash commands are additive schema-1 detail: a bad value reads as absent,
+	-- it never rejects the feed (the rest of the payload is still sound).
+	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
 	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
 	local last = turn.last
 	if last ~= nil then

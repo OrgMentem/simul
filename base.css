@@ -1,6 +1,5 @@
-/* Agent Radar 0.14 base (frozen in wave 0): tokens, the root layout and the
-   parts every view shares. View files add their own rules and end with their
-   own narrow (max-width 1100px / 640px) and phone (max-width 520px) blocks. */
+/* Agent Radar base: tokens, the root layout and the parts every view shares.
+   View files end with their own narrow (1100/640px) and phone (520px) blocks. */
 
 /* Key caps in lowercase; a shift+letter key keeps one capital cap (C9). */
 [data-surface^='plugin.agent-radar.'] .kbd,
@@ -18,13 +17,9 @@
 
 /* ---------------------------------------------------------------- tokens */
 
-/* Every colour comes from Tern's theme (user, 2026-10-31: "ensure styles
-   follow Tern themes"). Tern derives these tokens from the theme it shows
-   (omp's theme unless one is pinned), in light and in dark, so a theme change
-   repaints the roster; the plugin keeps no colour of its own. The status
-   tones are Tern's: the theme's warning colour marks needs you (and only
-   that), its accent marks working, as Tern's own spinners and progress bars
-   do. Text tones use Tern's text variants (--sf-c-*), as its own blocks do. */
+/* Every colour is a Tern theme token (user, 2026-10-31: "ensure styles
+   follow Tern themes"); warning marks needs you, accent working; text uses
+   --sf-c-*. The plugin keeps no colour of its own. */
 .sf-region[data-surface='plugin.agent-radar.roster'] {
 	--ar-ok: var(--ok);
 	--ar-ok-t: var(--sf-c-success);
@@ -40,18 +35,15 @@
 	--ar-fg3: var(--t3);
 	--ar-line: var(--l1);
 	--ar-line2: var(--l2);
-	/* A card has the fill of an omp agent block: Tern paints every pane's body
-	   in --tv-bg (`.tn-body`, through --panel), so a card looks like the agent
-	   it stands for, a step below its lane (user, 2026-11-01: "making the card
-	   bg the same fill as omp agent block bg, and the header slightly
-	   lighter"). The header band is the text colour at 6% over it. */
+	/* A card's fill is Tern's --tv-bg, as an omp agent block's (user, 2026-11-01:
+	   "making the card bg the same fill as omp agent block bg, and the header
+	   slightly lighter"); the header band is the text colour at 6% over it. */
 	--ar-surface: var(--tv-bg, var(--sf-card-bg));
 	--ar-card: var(--chip-bg); /* a chip, a button or a row on a card or a sheet */
 	--ar-card2: var(--l2);
 	--ar-hover: var(--sf-shade);
 	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
-	/* Scrollbars: Tern shows a box's scrollbar only while the pointer is in it,
-	   and its own thumb (--l3) is too faint on a lane or a card. A text-coloured
+	/* Tern's thumb (--l3) is too faint on a lane or a card: a text-coloured
 	   thumb, and a faint track on a card's text box. */
 	--ar-scroll: var(--t3);
 	--ar-scroll-track: var(--l1);
@@ -60,9 +52,8 @@
 	--ar-cursor: var(--accent);
 	--ar-sel: rgb(from var(--accent) r g b / 14%);
 	/* One radius scale (0.86.0; user, 2026-11-11: the cards' radius was "less
-	   than my newer UI elements"; scale R2 of the active-card prototype): lane,
-	   card (as the sheets and the new-agent tiles), a block inside a card, a
-	   chip or button (a pill, as the one row), a field, a project tile. */
+	   than my newer UI elements"): lane, card, block in a card, chip, field,
+	   project tile. */
 	--ar-rl: 20px;
 	--ar-rc: 14px;
 	--ar-ri: 10px;
@@ -71,10 +62,9 @@
 	--ar-rt: 7px;
 	--ar-primary: rgb(from var(--accent) r g b / 18%);
 	--ar-primary-fg: var(--sf-c-accent);
-	/* Project colours: the theme's terminal colours, without red and yellow,
-	   which read as states. Only a project card's band and edge show them
-	   (projects.css), never a dot: a dot reads as an agent's lamp (user,
-	   2026-11-01: "no dot colour - mixes semantics with agent status"). */
+	/* Project colours: the theme's terminal colours without red and yellow
+	   (they read as states). A project's band and edge show them, never a dot
+	   (user, 2026-11-01: "no dot colour - mixes semantics with agent status"). */
 	--ar-c1: var(--ansi4);
 	--ar-c2: var(--ansi6);
 	--ar-c3: var(--ansi5);
@@ -106,16 +96,10 @@
 	cursor: pointer;
 	text-align: left;
 }
-/* Tern 0.9.9 draws every plugin button as one of its own chips:
-   `button:where(.sf-el)`: inline-flex, centred, 28px high, no wrap, an 8px
-   radius, a 1px ring (`inset 0 0 0 1px var(--l2)`) and a press scale. The
-   roster's buttons stay borderless on both the Mac and the iPhone, which
-   now draws the chip too (Tern 0.9.12). User, 2026-11-01, of the ring:
-   "I think the additional borders are worse". A card's header and a lane header are
-   buttons that their classes lay out, and Tern's centring, height and no-wrap
-   would collapse them into one cut line. So this takes the whole chip back
-   off, at (0,0,2): above Tern's (0,0,1) and below any class rule, so a
-   button's own layout, radius or shadow wins. */
+/* Tern 0.9.9+ draws every plugin button as its own chip (28px, a ring,
+   centred); the roster's buttons stay borderless (user, 2026-11-01: "I think
+   the additional borders are worse"). This takes the chip off at (0,0,2):
+   above Tern's (0,0,1), below any class rule, so a button's own layout wins. */
 div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	display: block;
 	align-items: stretch;
@@ -195,8 +179,8 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	color: var(--ar-ok-t);
 }
 
-/* Buttons carry the region prefix: the button reset above, (0,2,1), would
-   otherwise beat a plain class and strip their padding, border and colour. */
+/* Buttons carry the region prefix: the (0,2,1) button reset above would
+   otherwise strip their padding, border and colour. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 	display: inline-flex;
 	align-items: center;
@@ -245,8 +229,8 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	display: none;
 }
 
-/* Include editor carets and all present/future motion; state-specific rules
-   retain their static visibility treatment in their owning stylesheets. */
+/* Include editor carets and all present/future motion; owning stylesheets
+   keep each state's static visibility. */
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] * {
 		animation: none !important;
@@ -254,8 +238,8 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	}
 }
 
-/* A state lamp: idle agents show their project dot instead, and a working
-   agent shows Tern's own spinner (U.lamp). */
+/* A state lamp: idle agents show their project dot, a working one Tern's
+   spinner (U.lamp). */
 .ar-lamp {
 	flex: none;
 	width: 8px;
@@ -332,11 +316,9 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 		min-height: 34px;
 	}
-	/* The roster runs to the bottom of its pane (user, 2026-11-01: "use more
-	   of the space at the bottom of the screen"): Tern pads a block's region
-	   by 6px at the bottom (its rule for `.tv-cover .sf-chat-reader.sf-main`),
-	   and this rule, one class stronger, takes it away. The pane's own inset
-	   and the iPhone's home bar clearance below it are Tern's. */
+	/* The roster runs to the bottom of its pane (user, 2026-11-01: "use more of
+	   the space at the bottom of the screen"): this takes Tern's 6px region
+	   padding away, one class stronger than its rule. */
 	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.agent-radar.roster'] {
 		padding-bottom: 0;
 	}
@@ -373,9 +355,8 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-keep-inner a, .ar-keep-inner .sf-act { pointer-events: auto; }
 .ar-lane-body > .ar-keep-inner { height: 100%; min-height: 100%; flex-direction: inherit; flex-wrap: inherit; align-content: inherit; }
 .ar-pref-scroll > .ar-keep-inner > * { flex-shrink: 0; }
-/* A lane keeps a definite height for its percentage-sized carousel cards.
-   Its last, zero-height anchor follows the viewport from below. Auto margin
-   also fills the unused space below a short lane's final card. */
+/* A lane keeps a definite height for its percentage-sized carousel cards;
+   the last, zero-height anchor follows the viewport from below. */
 .ar-lane-body > .ar-keep-inner > .ar-keep-back {
 	position: sticky; inset: auto; bottom: 0; height: 0; min-height: 0;
 	flex: 0 0 auto; margin: auto -12px 0; width: calc(100% + 24px);

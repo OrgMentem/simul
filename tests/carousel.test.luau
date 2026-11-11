@@ -40,7 +40,7 @@ local function context(open: number?, quiet: boolean?)
 		list = clone(sample.list),
 		now = sample.now,
 		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {}, gen = "g1", counter = 1 },
-		settings = { stack = false, quiet = quiet == true, quick = C.read_quick(nil), steers = C.read_steers(nil) },
+		settings = { stack = false, quiet = quiet == true, actions = C.default_actions() },
 	}
 end
 

@@ -237,10 +237,11 @@ Contracts.LIMIT = {
 	classify_text = 20000,
 	requests = 6,
 	after_kind = 40, -- one such kind (omp's `customType`)
-	quick = 4, -- quick reply buttons (slots; an empty one shows no button)
-	steer = 3, -- steer chips of a working card (slots after the quick replies in the settings sheet)
-	quick_label = 24, -- a quick reply button's text
-	quick_prompt = 200, -- the prompt a quick reply button sends
+	quick = 4, -- quick actions with a key: ⌃1..⌃4 send the first four a card shows
+	actions = 40, -- quick actions in the settings
+	action_label = 24, -- a quick action's button text
+	action_prompt = 600, -- what a quick action sends
+	actions_bytes = 6144, -- the quick actions encoded: a save goes through the outbox (out_bytes)
 	logos = 64, -- projects with a logo path in the settings
 	marks = 64, -- projects with a colour, a pin or a primary folder in the settings (each map)
 	logo_path = 1024, -- a logo path's characters
@@ -671,6 +672,10 @@ export type Agent = {
 	cache: Cache?,
 	context: number?, -- fraction 0..1
 	context_total: string?, -- the context window as omp writes it ("1M")
+	-- The length of the last finished turn's final message in code points
+	-- (the feed's `turn.last.final_chars`); nil without a feed. Quick actions'
+	-- `long` state reads it (lib/quick.luau).
+	turn_chars: number?,
 	progress: Progress?,
 	tool: Tool?,
 	step: Step?,
@@ -730,6 +735,11 @@ export type Facts = {
 	exited: number,
 	projects: number, -- the projects view's cards: the agents' projects and the places
 	others: { Other },
+	-- The slash commands the listed live agents' omp sessions know from
+	-- extensions, skills and prompt templates (each feed's `commands`): the
+	-- sorted, de-duplicated union, at most 200. Nil when no listed agent's
+	-- feed has the field. Omp's own commands (the builtins) are not in it.
+	commands: { string }?,
 }
 
 -- A Tern session's project (lib/places.luau) that no agent's project names: a
@@ -1048,8 +1058,12 @@ export type Ui = {
 	counter: number, -- next action number (saved)
 }
 
--- A quick reply button: the text it shows and the prompt it sends.
-export type Quick = { label: string, prompt: string }
+-- A quick action (0.91.0; user, 2026-11-11, after the quick prototype: "card
+-- a, settings p"): its button text, what it sends, the states a card shows it
+-- in (lib/quick.luau), and how it goes to a working agent: `nil` now (a
+-- steer), `after` its turn (omp's follow-up queue).
+export type When = "asks" | "offers" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
+export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
 	toast_waiting: boolean,
@@ -1099,10 +1113,8 @@ export type Settings = {
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
 	-- ring) or `spot` (every other card fades; cards.css, root class `is-spot`).
 	active_card: string?,
-	quick: { Quick }, -- LIMIT.quick slots (Contracts.read_quick); defaults: QUICK
-	-- A working card's steer chips (user, 2026-11-05: "steer chips"): LIMIT.steer
-	-- slots (Contracts.read_steers), sent as a steer; defaults: STEERS.
-	steers: { Quick },
+	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
+	actions: { QuickAction },
 	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
 	-- path per project in settings"); Contracts.read_logos. Absent: none.
 	logos: { [string]: string }?,
@@ -1160,23 +1172,6 @@ function Contracts.read_choice(name: string, value: any): string?
 	return options[1][1]
 end
 
--- User, 2026-10-31: yes, continue (omp reads a lone period as "go on") and a
--- plain-language explanation as a side question; the fourth slot is empty.
-Contracts.QUICK = {
-	{ label = "yes", prompt = "yes" },
-	{ label = "continue", prompt = "." },
-	{ label = "explain", prompt = "/btw give a concise plain language explanation" },
-	{ label = "", prompt = "" },
-} :: { Quick }
-
--- A working card's steer chips by default: a status line, wrap up and an
--- empty slot.
-Contracts.STEERS = {
-	{ label = "status?", prompt = "Give me a one-line status: what you are doing now and what is left." },
-	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." },
-	{ label = "", prompt = "" },
-} :: { Quick }
-
 local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or ""
 end
@@ -1189,10 +1184,46 @@ local function clip(text: string, max: number): string
 	return if stop ~= nil then string.sub(text, 1, stop - 1) else text
 end
 
--- One slot from what was typed: trimmed and cut to the limits. A label alone
--- sends itself, a prompt alone is its own label, and neither is an empty slot
--- (no button).
-function Contracts.quick_slot(label: string, prompt: string): Quick
+-- The quick actions by default (0.91.0). Several prompts follow Anthropic's
+-- "Prompting Claude Fable 5.2" (approvals say what they agree to, finish the
+-- whole task, keep users informed, reports for a low-context reader).
+Contracts.ACTIONS = {
+	{ label = "yes", prompt = "Yes, go ahead: {ask}", when = { "asks" } },
+	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
+	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
+	{ label = "continue", prompt = ".", when = { "turn" } },
+	{ label = "retry", prompt = "/retry", when = { "failed" } },
+	{ label = "work through it", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "blocked", "failed" } },
+	{ label = "simplify", prompt = "/btw explain your last response for an intelligent but low-context reader. The person reading has not seen your tool calls, your reasoning or the files you opened. Write mostly in the style of ASD-STE100 Simplified Technical English.", when = { "long", "asks" } },
+	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn", "working" } },
+	{ label = "hand off", prompt = "/handoff", when = { "context" } },
+	{ label = "status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
+	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
+	{ label = "then test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
+} :: { QuickAction }
+
+-- The states in the order the settings show them: key, short name, and what
+-- it means.
+Contracts.WHEN = {
+	{ key = "asks", short = "asks", long = "the agent asks you something" },
+	{ key = "offers", short = "offers", long = "it offers more or stops early" },
+	{ key = "failed", short = "failed", long = "the turn failed" },
+	{ key = "blocked", short = "stuck", long = "it says it is stuck" },
+	{ key = "long", short = "long reply", long = "its reply is long" },
+	{ key = "context", short = "context 60%+", long = "the context is 60% full or more" },
+	{ key = "working", short = "working", long = "while it works" },
+	{ key = "turn", short = "any turn", long = "after any finished turn" },
+} :: { { key: When, short: string, long: string } }
+
+local KNOWN_WHEN: { [string]: boolean } = {}
+for _, w in Contracts.WHEN do
+	KNOWN_WHEN[w.key] = true
+end
+
+-- One action from what was typed: trimmed and cut to the limits, its states
+-- known and in the settings' order. A label alone sends itself, a prompt
+-- alone is its own label; neither gives nil (no action).
+function Contracts.action(label: string, prompt: string, when: { any }?, mode: any?): QuickAction?
 	local l, p = trim(label), trim(prompt)
 	if l == "" then
 		l = p
@@ -1200,59 +1231,98 @@ function Contracts.quick_slot(label: string, prompt: string): Quick
 	if p == "" then
 		p = l
 	end
-	return { label = clip(l, Contracts.LIMIT.quick_label), prompt = clip(p, Contracts.LIMIT.quick_prompt) }
-end
-
-local function defaults(of: { Quick }): { Quick }
-	local out: { Quick } = {}
-	for _, slot in of do
-		table.insert(out, { label = slot.label, prompt = slot.prompt })
+	if l == "" then
+		return nil
 	end
-	return out
-end
-
-local function read_slots(raw: any, n: number, of: { Quick }): { Quick }
-	if type(raw) ~= "table" then
-		return defaults(of)
-	end
-	local out: { Quick } = {}
-	for i = 1, n do
-		local slot = raw[i]
-		if type(slot) ~= "table" or type(slot.label) ~= "string" or type(slot.prompt) ~= "string" then
-			return defaults(of)
+	local set: { [string]: boolean } = {}
+	for _, w in when or {} do
+		if type(w) == "string" and KNOWN_WHEN[w] then
+			set[w] = true
 		end
-		table.insert(out, Contracts.quick_slot(slot.label, slot.prompt))
+	end
+	local states: { When } = {}
+	for _, w in Contracts.WHEN do
+		if set[w.key] then
+			table.insert(states, w.key)
+		end
+	end
+	return {
+		label = trim(clip(l, Contracts.LIMIT.action_label)),
+		prompt = clip(p, Contracts.LIMIT.action_prompt),
+		when = states,
+		mode = if mode == "after" then "after" else nil,
+	}
+end
+
+function Contracts.copy_actions(list: { QuickAction }): { QuickAction }
+	local out: { QuickAction } = {}
+	for _, a in list do
+		table.insert(out, { label = a.label, prompt = a.prompt, when = table.clone(a.when), mode = a.mode })
 	end
 	return out
 end
 
--- The quick replies from `settings.quick` in `tern.kv` (both halves read it):
--- LIMIT.quick slots of `{ label, prompt }`, each through quick_slot. Anything
--- else, such as no value or 0.15's list of four texts, gives fresh defaults.
-function Contracts.read_quick(raw: any): { Quick }
-	return read_slots(raw, Contracts.LIMIT.quick, Contracts.QUICK)
-end
+-- The slots of 0.90.0 and earlier, kept only to migrate them: four quick
+-- replies (any finished turn) and three steer chips (a working agent).
+local OLD_QUICK = {
+	{ "yes", "yes" }, { "continue", "." }, { "explain", "/btw give a concise plain language explanation" }, { "", "" },
+}
+local OLD_STEERS = {
+	{ "status?", "Give me a one-line status: what you are doing now and what is left." },
+	{ "wrap up", "Wrap up: finish the step you are on, then stop and summarise what you did." },
+	{ "", "" },
+}
 
--- The steer chips from `settings.steers`, as read_quick reads the quick
--- replies: LIMIT.steer slots, else fresh defaults (STEERS).
-function Contracts.read_steers(raw: any): { Quick }
-	return read_slots(raw, Contracts.LIMIT.steer, Contracts.STEERS)
-end
-
--- The settings sheet edits the quick replies and then the steer chips as one
--- run of slots: `n` 1..LIMIT.quick is a quick reply, the next LIMIT.steer
--- are steer chips. The setting a slot belongs to, its index there and its
--- default.
-function Contracts.chip_of(n: number): ("quick" | "steers", number, Quick?)
-	if n <= Contracts.LIMIT.quick then
-		return "quick", n, Contracts.QUICK[n]
+-- The quick actions from the settings value in `tern.kv` (both halves read
+-- it). `settings.actions`, a list of { label, prompt, when, mode }, each
+-- through Contracts.action, at most LIMIT.actions; an entry that is not one
+-- is left out. With no list, the slots of 0.90.0 migrate: the defaults, then
+-- each slot the user changed from its old default, a quick reply on any turn
+-- and a steer chip while the agent works, unless a default has its label.
+function Contracts.read_actions(raw: any): { QuickAction }
+	local settings = if type(raw) == "table" then raw else {}
+	if type(settings.actions) == "table" then
+		local out: { QuickAction } = {}
+		for _, item in settings.actions do
+			if #out >= Contracts.LIMIT.actions then
+				break
+			end
+			if type(item) == "table" and type(item.label) == "string" and type(item.prompt) == "string" then
+				local a = Contracts.action(item.label, item.prompt, if type(item.when) == "table" then item.when else nil, item.mode)
+				if a ~= nil then
+					table.insert(out, a)
+				end
+			end
+		end
+		return out
 	end
-	return "steers", n - Contracts.LIMIT.quick, Contracts.STEERS[n - Contracts.LIMIT.quick]
+	local out = Contracts.copy_actions(Contracts.ACTIONS)
+	local labels: { [string]: boolean } = {}
+	for _, a in out do
+		labels[string.lower(a.label)] = true
+	end
+	for _, old in { { settings.quick, OLD_QUICK, "turn" }, { settings.steers, OLD_STEERS, "working" } } do
+		local slots, defaults, when = old[1], old[2] :: { { string } }, old[3] :: When
+		if type(slots) == "table" then
+			for i, slot in slots do
+				local base = defaults[i]
+				if type(slot) == "table" and type(slot.label) == "string" and type(slot.prompt) == "string"
+					and not (base ~= nil and trim(slot.label) == base[1] and trim(slot.prompt) == base[2]) then
+					local a = Contracts.action(slot.label, slot.prompt, { when })
+					if a ~= nil and not labels[string.lower(a.label)] and #out < Contracts.LIMIT.actions then
+						labels[string.lower(a.label)] = true
+						table.insert(out, a)
+					end
+				end
+			end
+		end
+	end
+	return out
 end
 
--- Whether a slot shows a button.
-function Contracts.quick_used(slot: Quick?): boolean
-	return slot ~= nil and slot.prompt ~= ""
+-- A copy of the default actions, for "defaults" in the settings.
+function Contracts.default_actions(): { QuickAction }
+	return Contracts.copy_actions(Contracts.ACTIONS)
 end
 
 -- The logo paths from `settings.logos` in `tern.kv`: project name -> PNG

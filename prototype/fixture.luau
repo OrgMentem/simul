@@ -83,6 +83,7 @@ fixture.SCENARIOS = {
 	"windows",
 	"huge",
 	"perf",
+	"actions",
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1388,6 +1389,106 @@ local PERF_PROJECTS = { "ledger-app", "radar-kit", "papyrus", "mailroom", "atlas
 local PERF_TAGS = { "LEDGER", "RADAR", "SHIP", "MAIL", "ATLAS", "HARBOR", "QUILL", "PIXEL" }
 local PERF_KINDS: { C.ReasonKind } = { "asks", "offers", "blocked", "done" }
 
+-- Quick actions (0.91.0, lib/quick.luau): one agent for each state an action
+-- shows in, so stepping through the cards shows the row change. With the
+-- classifier off (the real setting) the fixture gives each finished turn the
+-- phrase rules' reason, as the host does (fixture.turns).
+local ACTIONS_LONG = "I read the whole auth flow: the login form, the session middleware, the token refresh job and the three places that check roles. "
+	.. "The flow works, but it has two weak points. First, the refresh job renews a token even after the user logs out, because it reads the session "
+	.. "from the cache before the logout clears it. Second, the role check in the admin API trusts a header that the proxy also forwards from the client. "
+	.. "I wrote both up with the files and lines, a fix for each, and a test that fails today and passes with the fix. I did not change any code yet. "
+	.. "The first fix is small: clear the cache entry in the logout handler before it returns. The second needs a decision, because the header is also "
+	.. "used by the metrics job."
+
+local function actions(): { Spec }
+	local function reason(kind: string, need: string?, requests: { any }?): C.Reason
+		return { kind = kind :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = need, confidence = 0.95, requests = requests }
+	end
+	-- A request as the classifier answers it: its need, required and only_user.
+	local function req(kind: string, quote: string, need: string, required: boolean, only_user: boolean): any
+		return { kind = kind, quote = quote, need = need, required = required, only_user = only_user }
+	end
+	return ({
+		{
+			pane = 9301, state = "idle", title = "ARCH: Pick the cache layer", project = "ledger-app", age = 300,
+			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done", version = LATEST, context = 0.31,
+			text = "I compared Redis and an in-process LRU. Redis adds a service to run; the LRU is enough for one host. Should I go with the in-process LRU and drop Redis from the plan?",
+			reason = reason("asks", "Should I go with the in-process LRU and drop Redis from the plan?", {
+				req("decide", "Should I go with the in-process LRU and drop Redis from the plan?", "choose the in-process LRU over Redis", true, true),
+			}),
+			cache = { age = 120, ttl = 3600 },
+		},
+		{
+			pane = 9302, state = "idle", title = "DOCS: Fix the setup guide", project = "papyrus", age = 420,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, context = 0.22,
+			text = "I fixed the setup guide. Three linked pages repeat the old steps. I can update them too if you want.",
+			reason = reason("asks", "I can update them too if you want.", {
+				req("decide", "I can update them too if you want.", "say if it should update the three linked pages", false, true),
+			}),
+			cache = { age = 200, ttl = 3600 },
+		},
+		{
+			pane = 9303, state = "idle", title = "SYNC: Import the calendar", project = "ledger-app", age = 600,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "failed", nocache = true, version = LATEST, context = 0.66,
+			text = "The request failed: 529 overloaded. The provider did not answer after three tries.",
+			reason = reason("failed"),
+		},
+		{
+			pane = 9304, state = "idle", title = "DEPLOY: Ship the API", project = "radar-kit", age = 900,
+			model = "Opus 5.5", from = "working", alert = true, session = 5, result = "done", version = LATEST, context = 0.44,
+			text = "I cannot push: the deploy key is not on this host. I stopped here and changed nothing on the server.",
+			-- Stuck is a signal (a blocked to-do); the classifier never says it.
+			reason = { kind = "blocked", source = "signal", need = "the deploy key is not on this host" },
+			cache = { age = 600, ttl = 3600 },
+		},
+		{
+			pane = 9305, state = "idle", title = "AUDIT: Review the auth flow", project = "ledger-app", age = 1200,
+			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done", version = LATEST, context = 0.41,
+			text = ACTIONS_LONG .. " Should I apply the first fix now and leave the header for you to decide? Can the metrics job read the user id from the session instead? "
+				.. "Please run the staging login test once the fix is in; it needs your SSO. If you want, I can open a ticket for the metrics team.",
+			reason = reason("asks", "Should I apply the first fix now", {
+				req("decide", "Should I apply the first fix now", "approve the logout cache fix now", true, true),
+				req("decide", "leave the header for you to decide", "decide what to do about the forwarded header", true, true),
+				req("inform", "Can the metrics job read the user id from the session instead?", "say if the metrics job can read the session", true, true),
+				req("check", "Please run the staging login test once the fix is in; it needs your SSO.", "run the staging login test with your SSO", true, true),
+				req("contact", "I can open a ticket for the metrics team.", "say if it should open a ticket for metrics", false, false),
+			}),
+			cache = { age = 900, ttl = 3600 },
+		},
+		{
+			pane = 9306, state = "idle", title = "PORT: Move the parser to Rust", project = "pixel-forge", age = 1500,
+			model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done", version = LATEST, context = 0.78,
+			text = "The parser compiles in Rust and 212 of 220 tests pass. The 8 that fail all read Unicode escapes. I can fix the escape reader next.",
+			reason = reason("asks", "I can fix the escape reader next.", {
+				req("change", "I can fix the escape reader next.", "let it fix the Unicode escape reader", false, false),
+			}),
+			cache = { age = 300, ttl = 3600 },
+		},
+		-- A finished turn with a rhetorical question. The classifier says
+		-- done; the phrase rules (classifier off) say it asks "Why did the
+		-- login fail?", so "yes" goes without that quote, marked guess.
+		{
+			pane = 9309, state = "idle", title = "FIX: Patch the login bug", project = "ledger-app", age = 240,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "done", version = LATEST, context = 0.27,
+			text = "Why did the login fail? The session cookie had the wrong domain after the move to the new host. I fixed the domain, added a test for it, and all 212 tests pass.",
+			reason = reason("done"),
+			cache = { age = 60, ttl = 3600 },
+		},
+		{
+			pane = 9307, state = "working", title = "BUILD: Profile the renderer", project = "pixel-forge", age = 300,
+			model = "Opus 5.5", session = 4, version = LATEST, context = 0.33,
+			progress = { phase = "measure", phase_i = 1, phase_n = 2, done = 2, total = 5, current = "Profile the scroll path" },
+			tool = { name = "bash", target = "cargo bench --bench scroll" },
+		},
+		{
+			pane = 9308, state = "working", title = "MIGRATE: Split the user table", project = "ledger-app", age = 1500,
+			model = "Opus 5.5", session = 3, version = LATEST, context = 0.88,
+			progress = { phase = "migrate", phase_i = 2, phase_n = 3, done = 7, total = 11, current = "Backfill the profile rows" },
+			tool = { name = "bash", target = "psql -f migrate/0042_backfill.sql" },
+		},
+	} :: any) :: { Spec }
+end
+
 local function perf(): { Spec }
 	local specs: { Spec } = {}
 	for i = 1, 20 do
@@ -1482,6 +1583,8 @@ local function specs_of(name: string): { Spec }
 		built = undrawn()
 	elseif name == "perf" then
 		built = perf()
+	elseif name == "actions" then
+		built = actions()
 	else
 		built = baseline()
 	end
@@ -1797,6 +1900,15 @@ function fixture.turns(now: number): C.Turns
 		end
 		if same then
 			facts.reason = spec.reason
+			-- With the classifier off (the real setting), the host gives a
+			-- finished turn the phrase rules' reason (lib/reasons.luau); a
+			-- signal (a blocked to-do) stays. Scenario `actions` only.
+			if fixture.scenario() == "actions" and facts.text ~= nil and spec.reason ~= nil and spec.reason.source == "classifier" then
+				local ok, raw = pcall(tern.kv.get, "settings")
+				if ok and type(raw) == "table" and raw.classify_model == "off" then
+					facts.reason = require("../lib/reasons").rules({ { text = facts.text } }, { open_todos = 0, blocked = {} })
+				end
+			end
 			if spec.reason ~= nil and spec.reason.earlier ~= nil and spec.earlier_ago ~= nil then
 				local reason = table.clone(spec.reason)
 				reason.earlier = { at = t0 - spec.earlier_ago, requests = spec.reason.earlier.requests }

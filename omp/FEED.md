@@ -319,6 +319,34 @@ Older omp versions without this method omit `jobs`.
 `Transcript.jobs(pane)` returns copied rows only from the feed; transcript
 fallback returns nil. `Transcript.stream(pane)` also returns copied items.
 
+### 4.8 Slash commands (lib/commands.luau)
+
+`commands` is an optional array of at most 200 `{ name: S, source: S }` rows:
+the session's slash-command catalog, read from omp's extension API
+(`pi.getCommands()`) when the extension binds the session. It lists the
+commands omp knows from **extensions** (`source: "extension"`), **skills**
+(`"skill"`) and **prompt templates** (`"prompt"`). omp's own commands (its
+builtins) are not in that catalog and are not added here; Agent Radar keeps
+those as a fixed list. The names differ per Mac and per project, which is why
+the feed carries them.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `name` | S | The command without its leading slash: a letter or digit, then letters, digits, `-`, `_`, `:` or `.`, at most 64 bytes. |
+| `source` | S | omp's source for it: `"extension"`, `"skill"` or `"prompt"` (any nonempty value of at most 64 bytes is accepted). |
+
+The rows are in the catalog's order, each name once, the first 200 kept. A
+catalog entry whose name or source fails those rules is left out; a name given
+with a leading slash is written without it. The field is `null` when omp has no
+`getCommands` (an omp without that API) or the call throws. A command registered
+after the extension bound the session appears at the next omp start or
+extension reload. The catalog is read once per binding, not on each write.
+
+Readers accept absence; a malformed `commands` is treated as absent and never
+rejects the rest of the feed. The list's facts carry the sorted,
+de-duplicated union of the field over its live agents' feeds
+(`Contracts.Facts.commands`).
+
 
 ## 5. Mapping to Agent Radar, by consumer
 
@@ -363,7 +391,10 @@ is larger, it sheds these fields in order and stops when the document fits:
 11. `tools` (`[]`) and the dialog's options (question cut to 120).
 
 A reader treats each dropped value as unknown. The size guard never drops
-`turn.work`, even when it removes all stream items.
+`turn.work`, even when it removes all stream items. It never drops `commands`
+either: it holds at most 200 short rows (one name, one source), and a warning
+about a slash command needs the whole catalog; it is not a stream of detail
+like the items.
 
 Schema 1 has no truncation marker for `subagents`, `tools`, `tools[].full`
 or `dialog.options`. Empty arrays therefore do not prove that the writer

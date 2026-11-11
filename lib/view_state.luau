@@ -127,6 +127,12 @@ function ViewState.restore(raw: any, ui: any, rows: number?): State
 		if valid then
 			ui.sheet = copy(sheet)
 			ui.sheet.rows = nil
+			-- A quick action's edit from before 0.91.0 (a slot: no states)
+			-- would save over another action; it is dropped, the sheet stays.
+			local open = ui.sheet
+			if open.kind == "settings" and open.edit ~= nil and (type(open.edit) ~= "table" or type(open.edit.when) ~= "table") then
+				open.edit, open.field, open.part = nil, nil, nil
+			end
 		end
 	end
 	if type(raw.selections) == "table" then

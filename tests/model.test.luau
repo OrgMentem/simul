@@ -84,6 +84,30 @@ end
 
 do
 	local raw: any = clone(sample.list)
+	raw.facts.commands = { "a-ext", "b-skill", "c-prompt" }
+	local list = Model.read(raw)
+	check("read: commands carry through", list ~= nil and list.facts.commands ~= nil
+		and table.concat(list.facts.commands, ",") == "a-ext,b-skill,c-prompt")
+	raw.facts.commands = { "a-ext", "bad name", "", {}, "a-ext", string.rep("x", 65), "z.prompt" }
+	list = Model.read(raw)
+	check("read: malformed command names drop, the rest stay",
+		list ~= nil and table.concat(list.facts.commands or {}, ",") == "a-ext,z.prompt")
+	raw.facts.commands = NULL
+	list = Model.read(raw)
+	check("read: a null catalog is absent", list ~= nil and list.facts.commands == nil)
+	raw.facts.commands = "commands"
+	list = Model.read(raw)
+	check("read: a non-array catalog is absent", list ~= nil and list.facts.commands == nil)
+	raw.facts.commands = {}
+	list = Model.read(raw)
+	check("read: an empty catalog stays empty", list ~= nil and list.facts.commands ~= nil and #list.facts.commands == 0)
+	for i = 1, 250 do table.insert(raw.facts.commands, "c" .. i) end
+	list = Model.read(raw)
+	check("read: at most 200 commands", list ~= nil and #list.facts.commands == 200)
+end
+
+do
+	local raw: any = clone(sample.list)
 	raw.agents[1].prompt_env = { id = "h1", from_pane = 9, from_title = "Sender", expects_reply = false, reply_to = "h0" }
 	raw.agents[1].hands = { { to = 9, at = NOW, id = "h2", expects_reply = false, reply_to = "h1" } }
 	local parsed = Model.read(raw)
@@ -829,27 +853,48 @@ do
 	check("steers: only a working agent's reply needs a delivery mode", Model.steers(agent(4, "working", "working", NOW, {})) and not Model.steers(queued))
 end
 
--- The quick reply slots in the settings (Contracts.read_quick, quick_slot).
+-- The quick actions in the settings (Contracts.read_actions, Contracts.action).
 do
-	local function shown(slots: { C.Quick }): string
+	local function shown(list: { C.QuickAction }): string
 		local parts = {}
-		for _, slot in slots do
-			table.insert(parts, slot.label .. "=" .. slot.prompt)
+		for _, a in list do
+			table.insert(parts, a.label .. "=" .. a.prompt .. "@" .. table.concat(a.when, ",") .. (if a.mode ~= nil then "/" .. a.mode else ""))
 		end
 		return table.concat(parts, "|")
 	end
-	local defaults = C.read_quick(nil)
-	check("quick: no value gives yes, continue (a lone period) and explain", shown(defaults) == "yes=yes|continue=.|explain=/btw give a concise plain language explanation|=", shown(defaults))
-	check("quick: 0.15's four texts give the defaults", shown(C.read_quick({ "continue", "yes, go ahead", "explain more", "stop here" })) == shown(defaults))
-	check("quick: a slot that is not a label and a prompt gives the defaults", shown(C.read_quick({ { label = "a", prompt = "b" }, { label = "c" }, {}, {} })) == shown(defaults))
+	local defaults = C.read_actions(nil)
+	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 12)
 	defaults[1].label = "changed"
-	check("quick: every read gives fresh tables", C.read_quick(nil)[1].label == "yes")
-	check("quick: a label alone sends itself, a prompt alone labels itself", shown({ C.quick_slot(" ok ", ""), C.quick_slot("", " go on ") }) == "ok=ok|go on=go on")
-	check("quick: two empty fields make an empty slot, which shows no button", shown({ C.quick_slot(" ", "\n") }) == "=" and not C.quick_used(C.quick_slot("", "")) and C.quick_used(C.quick_slot("", ".")))
-	local long = C.quick_slot(string.rep("é", 40), string.rep("x", 300))
-	check("quick: label and prompt are cut to their limits", utf8.len(long.label) == C.LIMIT.quick_label and #long.prompt == C.LIMIT.quick_prompt)
-	local slots = C.read_quick({ { label = "ok", prompt = "ok" }, { label = "", prompt = "" }, { label = "go", prompt = "go on" }, { label = " ", prompt = "." } })
-	check("quick: four valid slots are read as typed, each through quick_slot", shown(slots) == "ok=ok|=|go=go on|.=.", shown(slots))
+	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "yes" and C.ACTIONS[1].label == "yes")
+	local old_defaults = {
+		quick = { { label = "yes", prompt = "yes" }, { label = "continue", prompt = "." }, { label = "explain", prompt = "/btw give a concise plain language explanation" }, { label = "", prompt = "" } },
+		steers = { { label = "status?", prompt = "Give me a one-line status: what you are doing now and what is left." }, { label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." }, { label = "", prompt = "" } },
+	}
+	check("actions: 0.90.0's slots left at their defaults give the new defaults", shown(C.read_actions(old_defaults)) == shown(C.ACTIONS))
+	local custom = C.read_actions({
+		quick = { { label = "yes", prompt = "yes" }, { label = "ship it", prompt = "Ship it." }, { label = "", prompt = "" }, { label = "continue", prompt = "go on" } },
+		steers = { { label = "pause", prompt = "Pause after this step." }, { label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." }, { label = "", prompt = "" } },
+	})
+	check("actions: a changed slot follows the defaults, a quick reply on any turn and a steer chip while it works; a default's label is not taken twice",
+		shown(custom) == shown(C.ACTIONS) .. "|ship it=Ship it.@turn|pause=Pause after this step.@working", shown(custom))
+	local list = C.read_actions({ actions = {
+		{ label = " ok ", prompt = "", when = { "working", "nope", "asks", "asks" } },
+		{ label = "", prompt = " go on ", when = {}, mode = "after" },
+		{ label = "", prompt = "" },
+		{ label = 7, prompt = "x" },
+		{ label = "later", prompt = "Then test.", when = { "working" }, mode = "soon" },
+	} })
+	check("actions: a list is read as typed: trimmed, a label alone sends itself, a prompt alone labels itself, states known and in the settings' order, an empty or broken entry left out, a mode only `after`",
+		shown(list) == "ok=ok@asks,working|go on=go on@/after|later=Then test.@working", shown(list))
+	check("actions: an empty list stays empty (the user removed them all)", #C.read_actions({ actions = {}, quick = old_defaults.quick }) == 0)
+	local long = C.action(string.rep("é", 40), string.rep("x", 700)) :: C.QuickAction
+	check("actions: label and prompt are cut to their limits", utf8.len(long.label) == C.LIMIT.action_label and #long.prompt == C.LIMIT.action_prompt)
+	check("actions: two empty texts make no action", C.action(" ", "\n") == nil)
+	local many = {}
+	for i = 1, C.LIMIT.actions + 5 do
+		table.insert(many, { label = "a" .. i, prompt = "p", when = { "turn" } })
+	end
+	check("actions: at most LIMIT.actions are read", #C.read_actions({ actions = many }) == C.LIMIT.actions)
 end
 
 -- A classified reason (0.71.0): requests read with their limits, the label of its

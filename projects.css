@@ -1,15 +1,12 @@
-/* Agent Radar 0.20: view 2: one card per project (lib/v_projects.luau), a
-   header (name, deadline, the plus that adds a new agent's line) over one line
-   per agent and, last, the project's past sessions (0.22). Tokens and shared
-   parts come from base.css; rules here use only its `--ar-` tokens and `ar-`
-   classes. Cards lay out with flex and percentage widths (no grid): three
-   columns, then two, then one. */
+/* Agent Radar 0.20: view 2, one card per project (lib/v_projects.luau): a header
+   over one line per agent and, last, its past sessions. Tokens come from
+   base.css; cards lay out with flex and percentage widths. */
 
 /* ------------------------------------------------------------------ wide */
 
-/* Three columns of cards, each card in the shortest column (masonry; user,
-   2026-11-01: rows of cards left holes under the short ones). Luau places the
-   cards (Projects.COLUMNS, `c<k>`); the narrow blocks dissolve the columns. */
+/* Three columns, each card in the shortest (masonry; user, 2026-11-01: rows left
+   holes under the short ones). Luau places the cards (Projects.COLUMNS); the
+   narrow blocks dissolve the columns. */
 .ar-projects {
 	display: flex;
 	flex-flow: row nowrap;
@@ -28,8 +25,8 @@
 	mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
 	scroll-padding-bottom: 24px;
 	box-sizing: border-box;
-	/* A tapped line, its open card or the new-agent field comes to the top
-	   under its project's header, which sticks there (.ar-phead). */
+	/* A tapped line, its open card or the new-agent field comes to the top under its
+	   sticky header. */
 	scroll-padding-top: 40px;
 }
 .ar-pcol {
@@ -40,9 +37,8 @@
 	min-width: 0;
 }
 
-/* A card: the plain line and, on its header, the plain band of a card header
-   (user, 2026-11-01, of the project colour on band and edge: "not sure if
-   i'm sold on the colour"). */
+/* A card: the plain line and, on its header, a card header's plain band (user,
+   2026-11-01: "not sure if i'm sold on the colour", of the project colour). */
 .ar-pbox {
 	position: relative;
 	display: flex;
@@ -57,10 +53,9 @@
 	overflow: clip;
 	order: 99;
 }
-/* The card's edge is a layer over its lines (a hovered line no longer hides
-   it) and under its header, which draws its own edge (.ar-phead::before). A
-   real border would sit outside the clip, where the stuck header's round
-   corners cannot cover it. */
+/* The card's edge is a layer over its lines and under its header, which draws
+   its own edge (.ar-phead::before). A border would sit outside the clip, where
+   the stuck header cannot cover it. */
 .ar-pbox::after {
 	content: '';
 	position: absolute;
@@ -118,16 +113,12 @@
 .ar-ord-39 { order: 39; }
 .ar-ord-40 { order: 40; }
 
-/* Header: the project's mark, its name, the deadline while warm, and the
-   plus at the top right, on the plain band. A tap on
-   it (not on its buttons) folds the card to it and unfolds it again (user,
-   2026-11-02), so it takes a pointer's hover as a card's header does. */
-/* The header sticks to the top of the view while its card scrolls under it,
-   so an agent opened low in a project, or the new-agent field, still has its
-   project's name above it (user, 2026-11-05: "on project view, tapping an
-   agent scrolls so its at the top, but it would be nice to see its project
-   title above"). Its band is opaque (the header tint over the lane over the
-   card fill, as layers), so the lines do not show through. */
+/* Header: the mark, the name, the deadline while warm, and the plus, on the plain
+   band. A tap on it (not its buttons) folds the card (user, 2026-11-02), so it
+   takes a pointer's hover. */
+/* The header sticks to the top of the view while its card scrolls under it, so an
+   opened agent keeps its project's name above it (user, 2026-11-05: "it would
+   be nice to see its project title above"). Its band is opaque. */
 .ar-phead {
 	position: sticky;
 	top: 0;
@@ -143,11 +134,10 @@
 	background-color: var(--ar-surface);
 	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
-/* The header's own edge with the card's round top corners, and outside them
-   the pane's fill (the gap between cards). At the card's top the box's clip
-   hides that fill; once the header sticks lower in the card, it covers the
-   lines under the corners, so the stuck header keeps round corners (user,
-   2026-11-06: "the rounded edges become square"). */
+/* The header's own edge with the card's round top corners, and outside them the
+   pane's fill. Once the header sticks lower, it covers the lines under the
+   corners, so it keeps them (user, 2026-11-06: "the rounded edges become
+   square"). */
 .ar-phead::before {
 	content: '';
 	position: absolute;
@@ -170,11 +160,9 @@
 .ar-phead:hover {
 	background-image: linear-gradient(color-mix(in srgb, var(--ar-fg) 10%, transparent), color-mix(in srgb, var(--ar-fg) 10%, transparent)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
-/* The mark: the project's logo (a PNG from the settings), else the first
-   letter of its name on a tile in the project's colour at 32% (user,
-   2026-11-01, of a neutral or a coloured tile: "B · colour tile"); the text
-   colour at 12% stands in for a card without a colour class. Never a dot: a
-   dot is an agent's lamp. */
+/* The mark: the project's logo (a PNG from the settings), else the first letter
+   on a tile in the project's colour at 32% (user, 2026-11-01: "B · colour
+   tile"). Never a dot: a dot is an agent's lamp. */
 .ar-ptile {
 	flex: none;
 	display: flex;
@@ -234,10 +222,9 @@
 	background: var(--ar-card2);
 	color: var(--ar-fg);
 }
-/* What a folded card hides, after the name: its agents in the second text
-   colour, and those that need you in the theme's warning colour. The name
-   keeps its own width and this line takes what is left, cut short first on a
-   narrow screen (the name stays whole while it fits). */
+/* What a folded card hides, after the name: its agents in the second text colour,
+   those that need you in the warning colour; this line is cut first on a narrow
+   screen. */
 .ar-pbox.is-folded .ar-pname {
 	flex: 0 1 auto;
 }
@@ -352,11 +339,10 @@
 	flex: none;
 }
 
-/* The last line: the project's last closed session (0.22; the user: "the last
-   line of each card show the last closed session ... and a button (same
-   line) to open older sessions"). A session, not an agent: the history icon
-   where a lamp would be, its title in the second text colour until the
-   pointer is on it. A tap resumes it. */
+/* The last line: the project's last closed session (0.22; the user: "the last line
+   of each card show the last closed session ... and a button to open older
+   sessions"). A session: the history icon where a lamp would be. A tap
+   resumes. */
 .ar-ppast .ar-ptitle {
 	color: var(--ar-fg2);
 }
@@ -627,11 +613,9 @@
 	justify-content: center;
 	color: var(--ar-fg2);
 }
-/* Tern's git block opens only in a Mac window (its git API is desktop only),
-   so on the phone the git facts and a repo's line take no tap; the line's
-   plus still does. The phone has only its window size to go by, so a Mac
-   window this small behaves the same (user, 2026-11-04: "I'd probably
-   rather hide it on iOS, if it only works on Mac"). */
+/* Tern's git block opens only in a Mac window (its git API is desktop only), so
+   on the phone the git facts and a repo's line take no tap (user, 2026-11-04:
+   "I'd probably rather hide it on iOS, if it only works on Mac"). */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }

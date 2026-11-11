@@ -1,0 +1,129 @@
+/* Quick actions (lib/v_quick.luau): the card's row, which scrolls sideways,
+   and the Replies page. */
+.ar-quicks.ar-qa-row { display: flex; flex-wrap: nowrap; padding: 0 0 4px; min-width: 0; }
+/* Room above the buttons for their corner chips, which it would clip. */
+.ar-qa-scroll {
+	display: flex; flex-wrap: nowrap; gap: 6px; flex: 1 1 auto; min-width: 0;
+	overflow-x: auto; overflow-y: hidden; padding: 9px 14px 6px 12px;
+	scrollbar-width: thin; scrollbar-color: var(--ar-scroll) transparent;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-scroll > .ar-quick { flex: none; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-quick.has-corner { position: relative; overflow: visible; }
+
+/* The chip: lowercase, mono, a pill on the button's top-right corner. */
+.ar-qa-chip {
+	display: inline-flex; align-items: center; gap: 3px; flex: none; height: 16px; padding: 0 6px;
+	box-sizing: border-box; border-radius: 999px; font: 600 10px/16px var(--mono); white-space: nowrap;
+	color: var(--ar-fg2); background: var(--ar-card); border: 1px solid var(--ar-line2);
+	position: absolute; top: -8px; right: -6px; z-index: 2;
+}
+.ar-qa-chip .sf-icon { width: 10px; height: 10px; }
+.ar-qa-chip.is-btw { color: var(--sf-c-accent); border-color: rgb(from var(--accent) r g b / 45%); }
+.ar-qa-chip.is-cmd { color: var(--ar-fg); }
+.ar-qa-chip.is-steer, .ar-qa-chip.is-held { color: var(--ar-fg3); border-style: dashed; }
+.ar-qa-chip.is-held { padding: 0 3px; }
+.ar-qa-chip.is-guess { color: var(--sf-c-warning); border-style: dashed; border-color: rgb(from var(--sf-c-warning) r g b / 55%); }
+.ar-qa-chip.is-mini { position: static; height: 14px; padding: 0 4px; font-size: 9.5px; line-height: 14px; border: 0; background: transparent; }
+
+/* Settings: one line per action. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-set.ar-qa-set { gap: 10px; padding: 9px 10px 7px; align-items: center; }
+.ar-qa-set .ar-qa-fields.is-closed { display: flex; flex-direction: row; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.ar-qa-set .ar-qa-f.is-label { flex: none; }
+.ar-qa-set .ar-qa-f.is-prompt { flex: 1 1 auto; min-width: 0; }
+.ar-qa-set .ar-qa-fields.is-closed .ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
+.ar-qa-set .ar-qa-fields.is-closed .ar-qa-p-prompt {
+	min-height: 0; padding: 0; border: 0; background: transparent; color: var(--ar-fg3);
+	font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ar-qa-set .ar-qa-preview { cursor: text; }
+.ar-qa-side { display: flex; align-items: center; gap: 4px; flex: none; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-pill {
+	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
+}
+.ar-qa-pill-t {
+	padding: 1px 8px; border: 1px solid var(--ar-line2); border-radius: 999px;
+	color: var(--ar-fg2); font: 11.5px var(--sans); white-space: nowrap;
+}
+.ar-qa-pill-t.is-more, .ar-qa-pill-t.is-none { color: var(--ar-fg3); border-style: dashed; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-move,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-del,
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-info { width: 26px; height: 26px; flex: none; color: var(--ar-fg3); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-del:hover { color: var(--sf-c-error); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-info.is-on { color: var(--sf-c-accent); }
+.ar-qa-move.is-off { opacity: 0.3; }
+.ar-qa-line-warn { display: flex; color: var(--sf-c-warning); }
+.ar-qa-line-warn .sf-icon { width: 14px; height: 14px; }
+/* The line after the last: "＋ add an action". */
+.ar-qa-set .ar-qa-fields.is-add .ar-qa-p-label {
+	min-height: 30px; padding: 5px 12px; border: 1px dashed var(--ar-line2); border-radius: 999px;
+	background: transparent; color: var(--ar-fg3); font: 12.5px var(--sans);
+}
+.ar-qa-set .ar-qa-fields.is-add .ar-qa-f.is-prompt { display: none; }
+
+/* The line being edited: the button as it will look, its field and the ⓘ on
+   one row; the states, what it sends and its notes each on a row of their own. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-set.ar-qa-set.is-editing { flex-direction: column; align-items: stretch; padding-top: 14px; }
+.ar-qa-set.is-editing .ar-set-r.is-wide.is-fields.ar-qa-edit {
+	flex: 1 1 auto; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.ar-qa-edit > * { flex: 1 1 100%; min-width: 0; }
+.ar-qa-edit > .ar-qa-edit-pv { flex: none; display: flex; padding-top: 6px; }
+.ar-qa-edit > .ar-qa-f.is-label { flex: 1 1 0; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-edit > .ar-qa-info { flex: none; }
+.ar-qa-info-t { padding: 8px 10px; border-radius: 10px; background: var(--well); color: var(--ar-fg2); font: 12px/1.45 var(--sans); }
+.ar-qa-pick { display: flex; flex-direction: column; gap: 4px; }
+.ar-qa-opts { display: flex; flex-wrap: wrap; gap: 4px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
+.ar-qa-when .sf-icon { width: 11px; height: 11px; }
+/* "rules": a state the phrase rules decide while the classifier is off. */
+.ar-qa-ruled {
+	font: 10px var(--mono); color: var(--sf-c-warning); padding: 0 4px; margin-left: 2px;
+	border: 1px dashed rgb(from var(--sf-c-warning) r g b / 55%); border-radius: 4px;
+}
+.ar-qa-notes { display: flex; flex-direction: column; gap: 4px; }
+.ar-qa-note { display: flex; align-items: flex-start; gap: 6px; font: 12px/1.4 var(--sans); color: var(--ar-fg3); }
+.ar-qa-note.is-warn { color: var(--sf-c-warning); }
+.ar-qa-note .sf-icon { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+
+/* The page's first line: the order, "defaults"; after a removal, "undo". */
+.ar-qa-head { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px; }
+.ar-qa-head-t { flex: 1 1 auto; font: 11.5px/1.35 var(--sans); color: var(--ar-fg3); }
+.ar-qa-head.is-undo .ar-qa-head-t { color: var(--ar-fg2); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-link {
+	flex: none; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
+	color: var(--sf-c-accent); font: 11.5px var(--sans);
+}
+
+/* What a card shows in each state, over the list. */
+.ar-qa-prev {
+	display: flex; flex-direction: column; gap: 6px; margin: 0 12px 6px; padding: 10px 12px;
+	border: 1px solid var(--ar-line2); border-radius: 12px; background: var(--well);
+}
+.ar-qa-prev-h { font: 11.5px var(--sans); color: var(--ar-fg3); }
+.ar-qa-prev-rows { display: flex; flex-direction: column; gap: 3px; }
+.ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--ar-fg2); }
+.ar-qa-minis { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-mini {
+	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;
+	background: var(--chip-bg); color: var(--ar-fg); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-qa-mini:hover { background: var(--sf-shade); }
+.ar-qa-mini-k { font: 10.5px var(--mono); color: var(--ar-fg3); }
+.ar-qa-mini-none { font: 12px var(--sans); color: var(--ar-fg3); font-style: italic; }
+
+/* The phone: a line keeps its button and states; the prompt shows in the
+   edit. Each state's name sits over its buttons, which scroll sideways. */
+@media (max-width: 520px) {
+	.ar-qa-set .ar-qa-f.is-prompt { display: none; }
+	.ar-qa-set.is-editing .ar-qa-f.is-prompt { display: flex; }
+	.ar-qa-set .ar-qa-fields.is-closed { flex: 0 1 auto; }
+	.ar-qa-side { margin-left: auto; }
+	.ar-qa-scroll { padding-left: 10px; }
+	.ar-qa-prev { margin: 0 4px 6px; padding: 8px 10px; }
+	.ar-qa-prev-rows { gap: 6px; }
+	.ar-qa-prev-row { flex-direction: column; align-items: stretch; gap: 2px; }
+	.ar-qa-prev-s { width: auto; font-size: 11.5px; color: var(--ar-fg3); }
+	.ar-qa-minis { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+}

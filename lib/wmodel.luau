@@ -10,6 +10,7 @@
 -- costs table reads only.
 
 local C = require("./contracts")
+local Commands = require("./commands")
 local cache = require("../cache")
 local radar = require("../radar")
 local Links = require("./links")
@@ -440,6 +441,11 @@ function WModel.build(input: Input): C.List
 			undrawn = if agent.undrawn == true then true else nil,
 		}
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
+		-- The final message's whole length, from the feed (quick actions' `long`).
+		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
+		if type(feed_last) == "table" and type(feed_last.final_chars) == "number" and feed_last.final_chars >= 0 then
+			row.turn_chars = math.floor(feed_last.final_chars)
+		end
 		-- The dialog the pane shows now beats the transcript's: the card answers it.
 		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
 		if lane == "needs" then
@@ -552,7 +558,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
-			field(agent.context_total), field(agent.prediction), field(agent.window),
+			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 		}
 		local reason = agent.reason
 		if reason ~= nil then
@@ -656,6 +662,7 @@ function WModel.key(list: C.List): string
 			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable),
 			field(facts.latest), field(facts.parked), field(facts.exited), field(facts.projects),
 			table.concat(others, ";"),
+			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
 		}, "\t")
 	)
 	local places: { string } = {}
@@ -706,6 +713,9 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	end
 	local facts = table.clone(own.facts)
 	facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	-- Every merged window's own union of extension, skill and prompt commands
+	-- (lib/commands.luau); an agent of another window keeps its own commands.
+	local commands: { { string }? } = { own.facts.commands }
 	local added_projects = 0
 	for _, list in remotes do
 		merged[list.window] = true
@@ -722,6 +732,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 			end
 		end
 		local other = list.facts
+		table.insert(commands, other.commands)
 		facts.context_warm += other.context_warm
 		facts.context_hot += other.context_hot
 		facts.outdated += other.outdated
@@ -732,6 +743,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 			facts.oldest_idle_s = other.oldest_idle_s
 		end
 	end
+	facts.commands = Commands.join(commands)
 	local by_pane: { [number]: C.Agent } = {}
 	for _, a in agents do
 		if a.own_lane then a.lane, a.cache, a.reason = a.own_lane, a.own_cache, a.own_reason end

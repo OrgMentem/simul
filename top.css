@@ -1,13 +1,8 @@
-/* Agent Radar 0.19: the header, one row (user, 2026-11-01): the view tabs at
-   the left and the settings icon at the far right (lib/v_top.luau). No brand,
-   no count pills, no sync status, no banner and no keys icon: a failed
-   refresh is a toast from the window half, and `?` opens the keys sheet (the
-   dock lists it). 0.32: the search (user, 2026-11-03) is the first child of
-   `.ar-tabs`, so its field keeps one path. Also the other-window note under
-   the bar. 0.84.0: on a narrow screen (640 px wide or less, or 500 px high or
-   less) the one row at the roster's foot takes the header's place (below).
-   Tokens and shared parts come from base.css; rules here use only its `--ar-`
-   tokens and `ar-` classes. */
+/* Agent Radar 0.19: the header, one row (user, 2026-11-01): view tabs left,
+   settings far right (lib/v_top.luau); no brand, count pills or banner, and
+   `?` opens the keys sheet. 0.32: the search is `.ar-tabs`'s first child.
+   Also the other-window note under the bar. 0.84.0: at 640 px wide or 500 px
+   high the one row at the roster's foot takes the header's place (below). */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -197,15 +192,12 @@
 .ar-lchip .sf-icon { width: 13px; height: 13px; }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
-/* On a narrow screen the header, the note and the start-an-agent launcher
-   go, and the one row at the roster's foot holds the view switch, the find
-   pill, ＋ and the lane toggle, in a thumb's reach (0.84.0; user,
-   2026-11-10: "a single row in which all the options need to be"). It gives
-   way to a card's field the moment the phone focuses it (`:has()`, on the
-   client, before the Mac hears of it), to a reply and to the new-agent
-   form's step 2; at step 1 the form's search is its field, as find's is.
-   The `thumb` setting at `left` mirrors it. Tern's media queries take no
-   comma lists, so the switch is written twice. */
+/* On a narrow screen the header, the note and the launcher go, and the one
+   row at the roster's foot holds the view switch, find, ＋ and the lane
+   toggle in a thumb's reach (0.84.0; user, 2026-11-10: "a single row in
+   which all the options need to be"). It gives way to a focused card field
+   (`:has()`), a reply and step 2; step 1's search is its field. The `thumb`
+   setting at `left` mirrors it. Tern's media queries take no comma lists. */
 .ar-row { display: none; flex: none; align-items: center; gap: 8px; padding: 6px 6px 8px; }
 @media (max-width: 640px) {
 	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
@@ -225,8 +217,8 @@
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); color: var(--ar-fg); }
 	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--ar-warn); }
 	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-primary); color: var(--ar-primary-fg); }
-	/* Find: a pill; closed, its field lies over it, so the finger lands on
-	   the field and iOS raises the keyboard (phone.md). */
+	/* Find: a pill; closed, its field lies over it, so the finger lands on the
+	   field and iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); }
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--ar-cursor) 60%, var(--ar-line2)); }
 	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; min-width: 0; padding: 0 12px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
@@ -261,19 +253,16 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-n.is-up { animation: none; }
 }
 /* The keyboard is up (a portrait phone, under 500 px high): the lane's facts
-   go at once, as the phone sees its window get short, before the Mac hears
-   that a field took the keys (user, 2026-11-04: "the hide occurs a little
-   slowly though. esp when remote"). */
+   go at once, before the Mac hears that a field took the keys (user,
+   2026-11-04: "the hide occurs a little slowly though. esp when remote"). */
 @media (max-width: 520px) and (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead { display: none; }
 }
 
 /* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer, whose
-   button reset takes its rows' padding and whose face may be mono: the rows
-   get both back. Its lifted copy of the held control is the control's bare
-   text (`3/7`, or nothing for an icon), so it goes and the menu alone stays.
-   With the left thumb the menu opens on the left (the layer is its own
-   region, so `:has()` reads the side off the roster's root class). */
+   button reset takes its rows' padding and whose face may be mono: both come
+   back. Its lifted copy of the held control is the bare text, so it goes and
+   the menu alone stays. With the left thumb the menu opens on the left. */
 .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-row { padding: 0 16px; font: 400 15px/1 var(--sans); }
 .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-lift { display: none; }
 :root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }

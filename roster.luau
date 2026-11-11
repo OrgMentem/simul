@@ -34,6 +34,7 @@ local NewView = require("./lib/v_new")
 local Past = require("./lib/past")
 local Projects = require("./lib/v_projects")
 local Reply = require("./lib/reply")
+local VQuick = require("./lib/v_quick")
 local Route = require("./lib/route")
 local Search = require("./lib/search")
 local Sheets = require("./lib/v_sheets")
@@ -302,7 +303,7 @@ end
 -- Settings ---------------------------------------------------------------------------------
 
 -- The settings value from `tern.kv`: the booleans through radar.settings, the
--- quick reply slots through Contracts.read_quick, the projects' logo paths
+-- quick actions through Contracts.read_actions, the projects' logo paths
 -- through Contracts.read_logos, and a project page's colours, pins and primary
 -- folders through Contracts.read_colors, read_pins and read_primary.
 local function read_settings(raw: any): C.Settings
@@ -326,8 +327,7 @@ local function read_settings(raw: any): C.Settings
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
 		active_card = base.active_card,
-		quick = C.read_quick(if type(raw) == "table" then raw.quick else nil),
-		steers = C.read_steers(if type(raw) == "table" then raw.steers else nil),
+		actions = C.read_actions(raw),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
 		colors = C.read_colors(if type(raw) == "table" then raw.colors else nil),
 		pins = C.read_pins(if type(raw) == "table" then raw.pins else nil),
@@ -335,10 +335,10 @@ local function read_settings(raw: any): C.Settings
 	}
 end
 
-local function quick_sig(quick: { C.Quick }): string
+local function actions_sig(actions: { C.QuickAction }): string
 	local parts: { string } = {}
-	for _, slot in quick do
-		table.insert(parts, slot.label .. "\1" .. slot.prompt)
+	for _, a in actions do
+		table.insert(parts, a.label .. "\1" .. a.prompt .. "\1" .. table.concat(a.when, ",") .. "\1" .. (a.mode or ""))
 	end
 	return table.concat(parts, "\0")
 end
@@ -359,13 +359,10 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
-		quick_sig(s.quick), quick_sig(s.steers), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
+		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
 end
 
-local function same_quick(a: { C.Quick }, b: any): boolean
-	return type(b) == "table" and quick_sig(a) == quick_sig(C.read_quick(b))
-end
 
 -- Reads the shared settings; a change the user just made shows at once and
 -- stays until the window's value agrees (or PENDING_S passes).
@@ -376,17 +373,11 @@ local function sync_settings(roster: Roster, now: number): boolean
 	for name, pending in roster.pending do
 		if now >= pending.expires then
 			roster.pending[name] = nil
-		elseif name == "quick" then
-			if same_quick(effective.quick, pending.value) then
+		elseif name == "actions" then
+			if actions_sig(effective.actions) == actions_sig(C.read_actions({ actions = pending.value })) then
 				roster.pending[name] = nil
 			else
-				effective.quick = pending.value
-			end
-		elseif name == "steers" then
-			if quick_sig(effective.steers) == quick_sig(C.read_steers(pending.value)) then
-				roster.pending[name] = nil
-			else
-				effective.steers = pending.value
+				effective.actions = C.read_actions({ actions = pending.value })
 			end
 		elseif name == "logos" or name == "colors" or name == "pins" or name == "primary" then
 			if map_sig(values[name]) == map_sig(pending.value) then
@@ -2641,51 +2632,178 @@ local function text_buf(text: string): any
 	return { text = text, cursor = utf8.len(text) or #text }
 end
 
--- Starts editing quick reply `n`: its button text and its prompt, `part` (default
--- the button text) focused.
-local function begin_quick(roster: Roster, n: number, part: string?)
-	local sheet = roster.ui.sheet
-	if sheet == nil or sheet.kind ~= "settings" then
-		return
+-- Saves the quick actions for every window; they show at once and stay until
+-- the window's value agrees.
+local function save_actions(roster: Roster, list: { C.QuickAction }): boolean
+	-- The whole list goes through the outbox (LIMIT.out_bytes), so it keeps
+	-- to LIMIT.actions_bytes encoded.
+	local bytes = #tern.json.encode(list)
+	if bytes > C.LIMIT.actions_bytes then
+		notice(roster, string.format("the quick actions are too long to save (%d of %d bytes): shorten a prompt or remove an action", bytes, C.LIMIT.actions_bytes))
+		return false
 	end
-	local kind, index, base = C.chip_of(n)
-	local slot = (if kind == "quick" then roster.settings.quick[index] else roster.settings.steers[index]) or base or { label = "", prompt = "" }
-	local extra = Route.extra(sheet)
-	sheet.sel = #Sheets.SETTINGS + n
-	extra.edit = { label = text_buf(slot.label), prompt = text_buf(slot.prompt) }
-	extra.part = part or "label"
-	focus_field(roster, sheet, "quick")
+	if make_action(roster, "settings", nil, nil, { name = "actions", value = list }) == nil then
+		return false
+	end
+	roster.pending.actions = { value = list, expires = os.time() + PENDING_S }
+	roster.settings.actions = list
+	roster.settings_sig = settings_sig(roster.settings)
+	return true
 end
 
--- Saves the edited quick reply through Contracts.quick_slot: a label alone
--- sends itself, a prompt alone is its own label, two empty fields remove the
--- button.
-local function commit_quick(roster: Roster)
+-- Starts editing quick action `n` (the count + 1 starts a new one): its button
+-- text, what it sends, its states and its mode; `part` (default the button
+-- text) focused.
+local function begin_quick(roster: Roster, n: number, part: string?)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" or n < 1 or n > #roster.settings.actions + 1 then
+		return
+	end
+	local a = roster.settings.actions[n]
+	local extra = Route.extra(sheet)
+	sheet.sel = #Sheets.SETTINGS + n
+	local when: { [string]: boolean } = {}
+	for _, w in if a ~= nil then a.when else { "turn" } do
+		when[w] = true
+	end
+	extra.edit = {
+		label = text_buf(if a ~= nil then a.label else ""),
+		prompt = text_buf(if a ~= nil then a.prompt else ""),
+		when = when,
+		mode = if a ~= nil and a.mode == "after" then "after" else "now",
+	}
+	extra.part = part or "label"
+	focus_field(roster, sheet, "quick")
+	-- The states under the button text come into view too.
+	local path = Sheets.field_path(sheet)
+	queue_frame(roster, { C.path_sheet_row(sheet.sel, sheet.kind) .. ".r.when" }, path)
+end
+
+-- Saves the edited quick action through Contracts.action: a label alone sends
+-- itself, a prompt alone is its own label, two empty fields remove it.
+-- False when the save failed: the edit stays open.
+local function commit_quick(roster: Roster): boolean
 	local sheet = roster.ui.sheet
 	if sheet == nil then
-		return
+		return true
 	end
 	local extra = Route.extra(sheet)
 	local n = sheet.sel - #Sheets.SETTINGS
 	local edit = extra.edit
-	extra.edit, extra.part = nil, nil
-	focus_field(roster, sheet, nil)
-	if edit == nil or n < 1 or n > C.LIMIT.quick + C.LIMIT.steer then
+	local list = C.copy_actions(roster.settings.actions)
+	local function close()
+		extra.edit, extra.part = nil, nil
+		focus_field(roster, sheet, nil)
+	end
+	if edit == nil or n < 1 or n > #list + 1 then
+		close()
+		return true
+	end
+	local when: { string } = {}
+	for key, on in edit.when or {} do
+		if on then table.insert(when, key) end
+	end
+	local a = C.action(edit.label.text, edit.prompt.text, when, edit.mode)
+	if a == nil then
+		if list[n] ~= nil then
+			local removed = list[n]
+			table.remove(list, n)
+			if not save_actions(roster, list) then return false end
+			extra.removed = { a = removed, n = n }
+		end
+		close()
+		return true
+	end
+	local old = list[n]
+	if (old ~= nil and old.label == a.label and old.prompt == a.prompt and table.concat(old.when, ",") == table.concat(a.when, ",") and old.mode == a.mode)
+		or (old == nil and #list >= C.LIMIT.actions) then
+		close()
+		return true
+	end
+	if old ~= nil then list[n] = a else table.insert(list, a) end
+	-- A save that fails (too long, or a full outbox) keeps the edit open.
+	if not save_actions(roster, list) then
+		return false
+	end
+	close()
+	return true
+end
+
+-- The list acts of the Replies page (lib/v_quick.luau): `n` the action.
+local function quick_list_act(roster: Roster, act: string, value: string?)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then
 		return
 	end
-	local kind, index = C.chip_of(n)
-	local slot = C.quick_slot(edit.label.text, edit.prompt.text)
-	local slots: { C.Quick } = if kind == "quick" then roster.settings.quick else roster.settings.steers
-	local old = slots[index]
-	if old ~= nil and old.label == slot.label and old.prompt == slot.prompt then
-		return
+	local extra = Route.extra(sheet)
+	local n = tonumber(string.match(value or "", "^(%d+)") or "")
+	if act ~= "qa-when" and act ~= "qa-mode" and act ~= "qa-info" and extra.field == "quick" then
+		-- An open edit is saved before the list changes, so its index still
+		-- names its action; a save that fails leaves the list as it is. When
+		-- the save removed an earlier action (both texts empty), the clicked
+		-- line moved up one; when it removed that line, there is nothing to do.
+		local count = #roster.settings.actions
+		if not commit_quick(roster) then
+			return
+		end
+		if n ~= nil and #roster.settings.actions < count and extra.removed ~= nil then
+			if extra.removed.n < n then
+				n -= 1
+			elseif extra.removed.n == n then
+				return
+			end
+		end
 	end
-	local list = table.clone(slots)
-	list[index] = slot
-	if make_action(roster, "settings", nil, nil, { name = kind, value = list }) ~= nil then
-		roster.pending[kind] = { value = list, expires = os.time() + PENDING_S }
-		;(roster.settings :: any)[kind] = list
-		roster.settings_sig = settings_sig(roster.settings)
+	local list = C.copy_actions(roster.settings.actions)
+	if act == "qa-when" or act == "qa-mode" then
+		local key = string.match(value or "", "^%d+:(.+)$")
+		local edit = extra.edit
+		if edit == nil or n == nil or key == nil or sheet.sel ~= #Sheets.SETTINGS + n then
+			return
+		end
+		if act == "qa-mode" then
+			if key == "now" or key == "after" then edit.mode = key end
+		else
+			edit.when = edit.when or {}
+			edit.when[key] = if edit.when[key] then nil else true
+		end
+		-- The text field keeps the keys.
+		queue_frame(roster, nil, Sheets.field_path(sheet))
+		return
+	elseif act == "qa-up" or act == "qa-down" then
+		local to = if n ~= nil then n + (if act == "qa-up" then -1 else 1) else nil
+		if n == nil or to == nil or list[n] == nil or list[to] == nil then
+			return
+		end
+		list[n], list[to] = list[to], list[n]
+		if save_actions(roster, list) and sheet.sel == #Sheets.SETTINGS + n then
+			sheet.sel = #Sheets.SETTINGS + to
+		end
+	elseif act == "qa-del" then
+		if n == nil or list[n] == nil then
+			return
+		end
+		extra.removed = { a = list[n], n = n }
+		table.remove(list, n)
+		save_actions(roster, list)
+	elseif act == "qa-undo" then
+		local removed = extra.removed
+		if removed == nil or #list >= C.LIMIT.actions then
+			return
+		end
+		table.insert(list, math.min(removed.n, #list + 1), removed.a)
+		extra.removed = nil
+		save_actions(roster, list)
+	elseif act == "qa-defaults" then
+		extra.removed = nil
+		save_actions(roster, C.default_actions())
+	elseif act == "qa-info" then
+		extra.info = not extra.info
+		if extra.field == "quick" then
+			queue_frame(roster, nil, Sheets.field_path(sheet))
+		end
+	elseif act == "qa-edit" then
+		if n ~= nil then begin_quick(roster, n) end
 	end
 end
 
@@ -2742,14 +2860,6 @@ local function reset_setting(roster: Roster, row: number?)
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
 		end
-	elseif index <= Sheets.LAST_ROW then
-		local n = index - #Sheets.SETTINGS
-		local _, _, base = C.chip_of(n)
-		if base ~= nil then
-			begin_quick(roster, n)
-			Route.extra(sheet).edit = { label = text_buf(base.label), prompt = text_buf(base.prompt) }
-			commit_quick(roster)
-		end
 	end
 end
 
@@ -2784,7 +2894,7 @@ local function sheet_change(roster: Roster)
 		return
 	end
 	if sheet.kind == "settings" then
-		-- "save" in the dock: a quick reply being edited is committed (as ⏎ does).
+		-- "save" in the dock: a quick action being edited is committed (as ⏎ does).
 		local field = Route.extra(sheet).field
 		if field == "quick" then
 			commit_quick(roster)
@@ -2793,7 +2903,7 @@ local function sheet_change(roster: Roster)
 		local setting = Sheets.SETTINGS[sheet.sel]
 		if setting ~= nil then
 			toggle_setting(roster, setting.name)
-		elseif sheet.sel <= Sheets.LAST_ROW then
+		elseif sheet.sel <= Sheets.last_row(#roster.settings.actions) then
 			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
 		end
 	elseif sheet.kind == "sessions" then
@@ -2807,7 +2917,7 @@ local function sheet_change(roster: Roster)
 	end
 end
 
--- ⇥ while a quick reply is edited selects its other field.
+-- ⇥ while a quick action is edited selects its other field.
 local function sheet_field(roster: Roster)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" then return end
@@ -3374,26 +3484,38 @@ local function do_reply(roster: Roster, pane: number)
 	queue_frame(roster, { editor }, editor)
 end
 
--- A quick reply button (or ⌃n) sends its slot's prompt at once. A working
--- agent takes none: quick replies answer a finished turn.
--- Slots after the quick replies are a working card's steer chips (user,
--- 2026-11-05: "steer chips"): sent as a steer, only to a working agent.
-local function do_quick(roster: Roster, pane: number, n: number)
-	local kind, index = C.chip_of(n)
-	local slot = if kind == "quick" then roster.settings.quick[index] else roster.settings.steers[index]
+-- A quick action's button sends action `n` (`keyed`: ⌃n, the n-th button the
+-- card shows; lib/quick.luau) at once, if its card shows it now (its states
+-- hold). To a working agent, text goes as a steer or, set to go after its
+-- turn, to omp's follow-up queue; a command omp refuses while it works waits
+-- in the field for the turn's end, as a typed one does (lib/commands.luau
+-- `check`).
+local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?)
 	local agent = find_agent(roster.list, pane)
-	if slot == nil or not C.quick_used(slot) then
+	if agent == nil or not Model.can_send(agent) then
 		return
 	end
-	local steering = agent ~= nil and Model.steers(agent)
-	if (kind == "steers") ~= steering then
+	local actions = roster.settings.actions
+	local marked = VQuick.marked(ctx_of(roster), agent)
+	local at = if keyed then require("./lib/quick").at_key(actions, agent, marked, n) else n
+	local a = if at ~= nil then actions[at] else nil
+	if at == nil or a == nil or not require("./lib/quick").fits(a, agent) then
 		return
 	end
-	do_send(roster, pane, slot.prompt, if steering then "steer" else nil)
-	-- The send names its slot, so its chip shows it (lib/v_card.luau quick_row).
-	local draft = roster.ui.drafts[tostring(pane)]
-	if draft ~= nil and Reply.in_flight(draft) and draft.sent_text == slot.prompt then
-		draft.quick = n
+	local text = require("./lib/quick").expand(a.prompt, agent)
+	local steering = Model.steers(agent)
+	local draft = Reply.draft(roster.ui, agent, os.time())
+	if steering and C.is_command(text) and require("./lib/commands").check(text, true) == "hold" then
+		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+			Reply.replace(draft, text)
+			do_send(roster, pane, nil)
+		end
+		return
+	end
+	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_command(text) then "follow_up" else "steer")
+	-- The send names its action, so its button shows it (lib/v_quick.luau).
+	if Reply.in_flight(draft) and draft.sent_text == text then
+		draft.quick = at
 	end
 end
 
@@ -3411,7 +3533,7 @@ local function edit_key(roster: Roster, key: any)
 	elseif quick ~= nil then
 		-- A dialog's field takes no quick reply: its agent waits on the dialog.
 		if Model.can_send(agent) then
-			do_quick(roster, agent.pane, quick)
+			do_quick(roster, agent.pane, quick, true)
 		end
 	elseif result == "leave" then
 		leave_editor(roster)
@@ -3839,13 +3961,28 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then
 			local extra = Route.extra(sheet)
-			if extra.field == "quick" then commit_quick(roster) end
+			-- A save that fails keeps its page, so the keys still reach the field.
+			if extra.field == "quick" and not commit_quick(roster) then return end
 			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
 			Sheets.select_page(ctx_of(roster), page)
-			queue_frame(roster, { C.path_sheet_row(sheet.sel, sheet.kind), "layer.scrim.sheet.content.tabs" }, "main.app", "start")
+			-- The Replies page opens at its top: its first line and what a card
+			-- shows in each state sit over the first action (lib/v_quick.luau).
+			local top = if Sheets.page(sheet) == 2 then "layer.scrim.sheet.content.body.inner.note" else C.path_sheet_row(sheet.sel, sheet.kind)
+			queue_frame(roster, { top, "layer.scrim.sheet.content.tabs" }, "main.app", "start")
 		end
 	elseif act == "settings-reset" then
 		reset_setting(roster, tonumber(value))
+	elseif act == "quick-move" then
+		-- ⌥↑ ⌥↓ on the Replies page: the action at the cursor, one place.
+		local sheet = ui.sheet
+		local at = if sheet ~= nil and sheet.kind == "settings" then sheet.sel - #Sheets.SETTINGS else 0
+		if at >= 1 and n ~= nil then
+			quick_list_act(roster, if n < 0 then "qa-up" else "qa-down", tostring(at))
+		end
+	elseif string.sub(act, 1, 3) == "qa-" then
+		-- The Replies page's list (lib/v_quick.luau): states, mode, move,
+		-- remove, undo, defaults, the note, a closed line's edit.
+		quick_list_act(roster, act, value)
 	elseif act == "sheet-confirm" then
 		sheet_confirm(roster)
 	elseif act == "sheet-do" then
@@ -4230,14 +4367,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "quick" then
-		-- A button names its card and slot (`quick=7:2`); ⌃n names the slot.
+		-- A button names its card and action (`quick=7:2`); ⌃n the n-th button.
 		local pane_text, n_text = string.match(value or "", "^(%d+):(%d+)$")
 		if pane_text ~= nil then
 			do_quick(roster, tonumber(pane_text) :: number, tonumber(n_text) :: number)
 		else
 			local pane = target_pane(roster, nil)
 			if pane ~= nil and n ~= nil then
-				do_quick(roster, pane, n)
+				do_quick(roster, pane, n, true)
 			end
 		end
 	elseif act == "answer" or act == "answer-check" then

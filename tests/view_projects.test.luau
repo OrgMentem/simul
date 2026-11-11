@@ -35,8 +35,7 @@ local SETTINGS: C.Settings = {
 	sound = true,
 	export = true,
 	stack = false, all_windows = false, quiet = false,
-	quick = C.QUICK,
-	steers = C.STEERS,
+	actions = C.default_actions(),
 }
 
 local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx

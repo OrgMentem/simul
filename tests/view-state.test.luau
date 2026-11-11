@@ -80,6 +80,15 @@ do
 	local old_save = ui()
 	V.restore(raw, old_save, 20)
 	check("a settings sheet saved with other rows, or before rows were kept, is not restored (its row would name another setting or slot)", after_row.sheet == nil and old_save.sheet == nil)
+	local slot_edit = ui()
+	slot_edit.sheet = { kind = "settings", sel = 19, page = 2, field = "quick", part = "label", edit = { label = { text = "continue", cursor = 3 }, prompt = { text = ".", cursor = 1 } } }
+	local _, from_slots = restored(slot_edit, 20, 20)
+	local action_edit = ui()
+	action_edit.sheet = { kind = "settings", sel = 19, page = 2, field = "quick", part = "label", edit = { label = { text = "no", cursor = 2 }, prompt = { text = "No.", cursor = 3 }, when = { asks = true }, mode = "now" } }
+	local _, from_actions = restored(action_edit, 20, 20)
+	check("a quick reply's edit from 0.90.0 (no states) is dropped and the sheet stays; a quick action's edit comes back",
+		from_slots.sheet ~= nil and from_slots.sheet.edit == nil and from_slots.sheet.field == nil
+		and from_actions.sheet ~= nil and from_actions.sheet.field == "quick" and from_actions.sheet.edit.when.asks == true)
 	local source = ui()
 	source.sheet = { kind = "new", sel = 1, filter = { text = "", cursor = 0 }, form = { cwd = "/a", prompt = { text = "draft", cursor = 5 } }, pending = "start1" }
 	local _, target = restored(source)

@@ -339,10 +339,46 @@ The glimpse uses Tern's own chrome, including its translucent background.
     Screenshots: [wide dark](docs/stream-wide-dark.png),
     [wide light](docs/stream-wide-light.png), [phone](docs/stream-phone.png).
     Regenerate them with `bash tools/shots.sh stream`.
-  - *Steer chips* (0.48.0): a working card offers chips where a finished turn
-    has quick replies (`status?`, `wrap up` and an empty slot by default); a
-    tap sends the chip's prompt as a steer. Set them under **steer chips** in
-    the settings sheet, as the quick replies.
+  - *Quick actions* (0.91.0; user, after the quick prototype: "card a,
+    settings p"): one list of actions in the settings, each with a button
+    text, what it sends, and the states it shows in. A card shows the actions
+    whose states hold now, in list order, in one row that scrolls sideways
+    (wheel, trackpad or finger), so their number has no limit. `⌃1`–`⌃4`
+    send the first four buttons of a card that is not working.
+
+    | State | Holds when |
+    | --- | --- |
+    | asks | idle, and the classifier found a request it needs (or was unsure) |
+    | offers | idle, and every request is optional, or the phrase rules say it offers |
+    | failed | idle, and the turn failed |
+    | stuck | idle, and a to-do is blocked |
+    | long reply | idle, and the final message has 560 or more characters (the feed's whole length, else the card's message) |
+    | context 60%+ | idle or working, at 60 % context or more |
+    | working | the agent works |
+    | any turn | the agent is idle |
+
+    The defaults are **yes** (`Yes, go ahead: {ask}`), **no**, **keep going**
+    (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
+    through it** (stuck, failed), **simplify** (a `/btw` for a low-context
+    reader; long reply, asks), **recap** (any turn, working), **hand off**
+    (`/handoff`, context 60%+), **status**, **wrap up** and **then test**
+    (working). Several prompts follow Anthropic's "Prompting Claude Fable 5.2".
+    `{ask}` becomes the agent's question in quotes: the classifier's quote,
+    and when the list cut that quote, only up to its last sentence end. With
+    no such question (the phrase rules found it, or the cut left no whole
+    sentence) the action goes without it and the colon before it, and
+    **yes** shows a `guess` chip whose title names the rules' question.
+    A chip on a button's corner says what is special about the send: `btw`
+    (omp answers it beside the turn), another command's name unless the
+    label names it, `steer` (text to a working agent), or a clock (it waits
+    for the turn's end: a command omp refuses while it works, such as
+    `/handoff`, or text set to go **after its turn**, which goes to omp's
+    follow-up queue). When the card marks two or more requests on its reply
+    (**mark what a reply asks**), the actions that show only when it asks
+    (**yes**, **no**) leave the row: the marks answer each request by name.
+    0.90.0's four quick replies and three steer chips migrate once: a user
+    who left them at their defaults gets the defaults above; a changed slot
+    is kept after them (a quick reply on any turn, a steer chip while it works).
   - *The bottom of an open card* holds the context line, the chips and the
     reply field: a card taller than what it holds (the phone's carousel card)
     leaves the room above them (the user: "the compose and quick buttons should
@@ -1004,7 +1040,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     a double tap on that text does not jump. The setting **mark what a
     reply asks** turns it off; it needs the classifier, and a turn the
     phrase rules read (the classifier off or failed) has no marks, since
-    their question may be the wrong one. The quick replies are unchanged.
+    their question may be the wrong one. While it marks two or more
+    requests, the quick actions that show only when it asks leave the row.
     Checked in a fixture sandbox with the classifier's answers for four
     requests (palette scenario's MAILROOM): Mac dark and light, and the
     phone client (a touch on answer raised the keyboard and the typed text
@@ -1282,13 +1319,26 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *settings* (`,` or the sliders icon): a native glass side sheet on wide
     panes, or a bottom drawer at 60 columns or less or 22 rows or less.
     **General** holds the eight switches and the **classifier model** and **Return key** choices
-    (0.56.0). **Replies** holds four quick replies and three steer chips, each
-    with button text and prompt fields. A project's logo moved to its page
+    (0.56.0). **Replies** holds the quick actions (0.91.0): first what a
+    card shows in each state (each button with its key and chip; a tap on
+    one edits its line), then one line per action (the button as it looks,
+    what it sends, its states as pills, `↑` `↓` to move it, a trash), then
+    **＋ add an action**. The edited line holds the button as it will look,
+    its text field and an ⓘ, the states as chips that toggle, what it sends
+    and omp's notes on it (an unknown command, or one omp refuses while it
+    works), and, for text, how it goes to a working agent: **now, as a
+    steer** or **after its turn**. A command no omp knows warns once the
+    feeds list the omps' extension, skill and prompt commands (`commands`,
+    omp/FEED.md). A button text that another line has warns too. Two empty
+    texts, or the trash, remove an action; **undo** in the page's first line
+    puts it back, and **defaults** there puts back the default list. With
+    the classifier off, a note says the phrase rules decide asks and offers,
+    and a warning shows when no action shows on any turn. A project's logo moved to its page
     (0.76.0). Tabs keep the growing lists separate. The phone has one
     sideways-scrolling tab row; a short drawer scrolls the tabs with its rows.
     `1`/`2` choose a page, and `⇥`/`⇧⇥` move between pages.
-    While editing a quick reply or steer chip, Tab keeps its old job: switching
-    between button text and prompt. Digits type into the active field.
+    While editing a quick action, Tab switches between its button text and
+    what it sends. Digits type into the active field.
     `↑↓` or `j/k` choose a row within the current page. Enter or Space
     toggles a switch, steps a choice or edits text. Only the choices take
     `←→` or `h/l`; switches do not change on those keys.
@@ -1713,7 +1763,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌃u` / `⌃d` | scroll the card six lines |
 | open card, both views | `⌃b` / `⌃f` | scroll the card one page |
 | open card, both views | `⇥` | reply |
-| open card, both views | `⌃1–4` | send a quick reply (not to a working agent) |
+| open card, both views | `⌃1–4` | send the n-th quick action the card shows (not to a working agent) |
 | open card, both views | `x` | close the agent (a needs-you card) |
 | open card, both views | `d` | mark as done (a needs-you card) |
 | open card, both views | `s` | snooze (a needs-you card with more than 2 min of cache) |
@@ -1732,7 +1782,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⇥` | your own answer (a dialog that takes one) |
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
 | editor | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | send (to a working agent: then pick how omp takes it) |
-| editor | `⌃1–4` | send a quick reply; the draft stays (not in a dialog answer, nor to a working agent) |
+| editor | `⌃1–4` | send the n-th quick action; the draft stays (not in a dialog answer, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
 | editor | `esc` | leave the editor; the draft stays |
@@ -1741,14 +1791,15 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | editor, search | `esc` | clear and close search |
 | settings sheet | `↑` `↓` / `j` `k` | choose a row on this page |
 | settings sheet | `1` / `2` | General / Replies |
-| settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick-reply edit |
+| settings sheet | `⇥` / `⇧⇥` | next / previous page, outside a quick action's edit |
 | settings sheet | `←` `→` / `h` `l` | change a choice (Return key, classifier model) |
 | settings sheet | `⌫` | reset the selected row, outside a field |
+| settings sheet | `⌥↑` / `⌥↓` | move the quick action at the cursor one place |
 | settings sheet | `⏎` / Space | change it |
 | settings sheet | `esc` / `,` | close; Escape first cancels a field edit |
 | project page | `esc` | back to the projects (while its logo path is edited: stop editing) |
 | project page | `⏎` | save the logo path, while it is edited |
-| settings sheet, quick-reply edit | `⇥` / `⇧⇥` | button text or prompt |
+| settings sheet, quick action's edit | `⇥` / `⇧⇥` | button text or what it sends |
 | keys sheet | `esc` | close |
 | confirm sheets | `⇥` `←` `→` | cancel or confirm (starts on confirm) |
 | confirm sheets | `⏎` | do the chosen button |
@@ -2138,6 +2189,47 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.91.0
+
+- **Quick actions** (user, 2026-11-11, after the quick prototype: "card a,
+  settings p", "add your recommendations"; then "what happened to that?"
+  about the parts 0.90.0 left out). The four quick replies and three steer
+  chips are one list of actions: each has a button text, what it sends,
+  the states it shows in, and for text how it goes to a working agent (now,
+  as a steer, or after its turn through omp's follow-up queue). A card shows
+  the actions whose states hold, in one row that scrolls sideways; a chip on
+  a button's corner flags `btw`, another command, `steer`, a clock for a
+  send that waits for the turn's end, or `guess`. 12 defaults, several from
+  Anthropic's "Prompting Claude Fable 5.2". See **Quick actions** under the
+  card. The Replies page is settings P: what a card shows in each state,
+  then one line per action with `↑` `↓` (and `⌥↑` `⌥↓`), a trash with
+  undo, **defaults**, and in the edit the states as chips, omp's notes on a
+  command and an ⓘ. 0.90.0's slots migrate once (the defaults, then each
+  slot you changed).
+- **Yes and no step aside for the marks:** a card that marks two or more
+  requests on its reply leaves out the actions that show only when it asks.
+- **`{ask}` never agrees to half a sentence:** the classifier's quote, cut
+  at the list's 160 characters, ends at its last sentence end, or the
+  action goes without it. A question the phrase rules found goes without
+  the quote too, marked `guess`.
+- **The feed lists omp's extension and skill commands** (`commands`,
+  omp/FEED.md), and the list carries their union, so the settings warn when
+  an action sends a command no omp here lists. omp's API leaves out command
+  files, so the warning says one may still add it. A running omp loads the
+  feed's new field after a restart.
+- **Long reply** reads the feed's whole length of the final message
+  (`turn.last.final_chars`), not the card's message that the list cuts.
+- **Styles room:** about 15 KB of CSS comments shortened and three dead
+  rules removed (no visual change; compared pixel by pixel in a fixture
+  sandbox), plus the old slot rows' rules. The styles total about 252 KB,
+  under the test's 8 KiB margin again.
+- Checked in a fixture sandbox (scenario `actions`, one agent per state):
+  Mac dark, the phone size and the phone client; the sends (⌃1 "yes" with
+  its quote, "then test" to omp's queue, `/handoff` held for the turn's
+  end); the Replies page's edit, states, save, trash and undo, `⌥↑` `⌥↓`
+  and defaults; the classifier off. Not tried: the iPhone, and a real omp's
+  answer to each action.
 
 ## Changes in 0.90.0
 
@@ -5608,6 +5700,7 @@ agent opened in it is a stub. Remove them after a run.
 | `otherwindow` | a second window's summary and the bar follows that window; a third window with nothing that needs you has no line |
 | `huge` | a final message over 64 KiB |
 | `perf` | 20 agents at the field limits, with transcripts that grow |
+| `actions` | one agent per quick action state (asks, offers, failed, stuck, a long reply that marks five requests, 78 % and 88 % context, working, a rhetorical question); with the classifier off, finished turns take the phrase rules' reason |
 
 The palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed` and
@@ -5696,7 +5789,8 @@ appear until that script runs.
 | Right-click menu on an agent's line in the projects view | ![Menu, line](docs/menu-project-line.png) |
 | Right-click menu on a project card | ![Menu, project](docs/menu-project-card.png) |
 | Right-click menu on a past session's line | ![Menu, past session](docs/menu-past-line.png) |
-| A quick reply being edited | ![Quick reply](docs/settings-quick.png) |
+| A quick action being edited | ![Quick action](docs/settings-quick.png) |
+| Quick actions on an idle card that marks five requests, and on a working card | ![Quick actions](docs/quick-actions.png) |
 | Restart review | ![Restart](docs/restart-sheet.png) |
 | Close sheet | ![Close](docs/close-sheet.png) |
 | Interrupt sheet | ![Interrupt](docs/interrupt-sheet.png) |

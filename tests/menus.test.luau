@@ -233,7 +233,7 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 -- The views carry the menus ----------------------------------------------------------
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
-local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, quick = C.QUICK, steers = C.STEERS }
+local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -413,9 +413,9 @@ do
 	check("a short pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
 	Sheets.select_page(sctx, 2)
 	local replies = Sheets.render(sctx)
-	check("Replies has seven chip rows and no switches", #Fake.by_class(replies, "ar-set-text") == 7 and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
+	check("Replies has a line per quick action, the add line and no switches", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
 	local first, last = Sheets.page_bounds(sctx)
-	check("Replies cursor stays within its rows", first == #Sheets.SETTINGS + 1 and last == Sheets.LAST_ROW and sctx.ui.sheet.sel == first)
+	check("Replies cursor stays within its rows, the add line last", first == #Sheets.SETTINGS + 1 and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
 	check("the settings sheet has General and Replies only", table.concat(Sheets.PAGES, ",") == "General,Replies")
 	Sheets.select_page(sctx, 3)
 	check("a third page wraps to General", Sheets.page(sctx.ui.sheet) == 1)

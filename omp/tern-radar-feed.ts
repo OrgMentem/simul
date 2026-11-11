@@ -26,6 +26,12 @@ const FEED_DIR = process.env.TERN_RADAR_FEED_DIR || path.join(os.homedir(), ".om
 // The file never exceeds this many bytes (FEED.md "Size"); the reader reads
 // with max_bytes 65536.
 const MAX_BYTES = 61440;
+// Slash commands one file lists at most, and the name shape Agent Radar's
+// reader and window keep (FEED.md §4.8): a letter or digit, then letters,
+// digits, `-`, `_`, `:` or `.`, at most 64 bytes.
+const COMMANDS_MAX = 200;
+const COMMANDS_NAME_MAX = 64;
+const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9_:.-]*$/;
 // Session entries the bind-time replay folds (the newest of the branch).
 const REPLAY_ENTRIES = 4000;
 // Session entries walked back from a later reply to the reply before it.
@@ -72,6 +78,10 @@ const LIMIT = {
 // builds lack some of them.
 type Obj = Record<string, unknown>;
 
+// One slash command of omp's catalog: its name and the source omp gives
+// ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
+type CommandRow = { name: string; source: string };
+
 interface FeedCtx {
 	mode?: unknown;
 	cwd?: unknown;
@@ -105,6 +115,7 @@ interface FeedApi {
 	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema };
 	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
 	getSessionName?(): string | undefined;
+	getCommands?(): unknown;
 	logger?: { warn?(message: string, data?: unknown): void };
 	pi?: { VERSION?: unknown };
 }
@@ -642,6 +653,36 @@ function ompVersion(pi: FeedApi): string | null {
 	return /^\d+\.\d+/.test(base) ? base : null;
 }
 
+// The session's slash-command catalog (`pi.getCommands()`): omp's extension,
+// skill and prompt-template commands, each with the source omp reports.
+// omp's built-in commands are not in it. Read once, when the extension binds
+// the session: a command registered after that shows at the next omp start or
+// extension reload. null when the API is missing, throws, or answers a
+// non-array; names are kept only when they have the shape a list validates
+// (FEED.md §4.8), the leading slash of a display form removed.
+function commandsOf(pi: FeedApi): CommandRow[] | null {
+	try {
+		const rows = pi.getCommands?.();
+		if (!Array.isArray(rows)) return null;
+		const out: CommandRow[] = [];
+		const seen = new Set<string>();
+		for (const row of rows) {
+			const entry = obj(row);
+			const name = str(entry?.name);
+			const source = str(entry?.source);
+			if (name === null || source === null) continue;
+			const bare = name.startsWith("/") ? name.slice(1) : name;
+			if (bare.length > COMMANDS_NAME_MAX || !COMMAND_NAME.test(bare) || seen.has(bare)) continue;
+			seen.add(bare);
+			out.push({ name: bare, source });
+			if (out.length >= COMMANDS_MAX) break;
+		}
+		return out;
+	} catch {
+		return null;
+	}
+}
+
 function pidAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
@@ -756,6 +797,9 @@ class Feed {
 	ctx: FeedCtx;
 	readonly boundAt = nowS();
 	readonly version: string | null;
+	// omp's slash-command catalog when this binding started (FEED.md §4.8):
+	// extensions, skills and prompt templates; null when omp has no such API.
+	readonly commands: CommandRow[] | null;
 	closed = false;
 	#timer: unknown = undefined;
 	#heartbeat: unknown = undefined;
@@ -834,6 +878,7 @@ class Feed {
 		this.pi = pi;
 		this.ctx = ctx;
 		this.version = ompVersion(pi);
+		this.commands = commandsOf(pi);
 		this.#writtenPath = writtenPath;
 	}
 
@@ -1713,6 +1758,7 @@ class Feed {
 			context: this.#context,
 			subagents: this.#subRows(sessionFile),
 			jobs: this.jobs,
+			commands: this.commands,
 		});
 	}
 

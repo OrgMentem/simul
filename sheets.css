@@ -1,7 +1,5 @@
-/* Agent Radar 0.14: the layer, its scrim and every sheet (lib/v_sheets.luau),
-   and the dock (lib/v_dock.luau).
-   Owner: the Shell and sheets slice (wave 2). Tokens and shared parts come from
-   base.css; rules here use only its `--ar-` tokens and `ar-` classes. */
+/* Agent Radar 0.14: the layer, its scrim and every sheet (lib/v_sheets.luau), and
+   the dock (lib/v_dock.luau). Tokens come from base.css. */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -14,9 +12,8 @@
 }
 
 /* The layer sits above the projects view's sticky card headers (projects.css,
-   z-index 2), which drew over every sheet opened from that view, settings
-   too (0.50 to 0.51). No `position`: that moves the layer to the window's
-   bottom (sandbox, 2026-11-05). */
+   z-index 2), which drew over every sheet. No `position`: that moves it to the
+   window's bottom (sandbox, 2026-11-05). */
 .sf-layer[data-surface='plugin.agent-radar.roster'] {
 	z-index: 50;
 }
@@ -49,8 +46,8 @@
 	color: var(--ar-fg);
 }
 
-/* One row at every width: a notice gives way first, then the hints scroll
-   sideways; the low-priority hints go at 1100 px or less. */
+/* One row: a notice gives way first, then the hints scroll sideways; the
+   low-priority hints go at 1100 px or less. */
 .ar-hints {
 	display: flex;
 	flex-wrap: nowrap;
@@ -146,7 +143,6 @@
 	& .ar-pref-scroll { flex: 1 1 auto; padding: 4px 16px 28px; scroll-padding-bottom: 28px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 	& .ar-set.is-cur { background: rgb(from var(--accent) r g b / 14%); border-color: transparent; }
 	& .ar-set-reset { background: none; color: var(--t3); font-size: 11.5px; }
-	& .ar-sheet-layer .ar-set-text { align-items: flex-start; cursor: default; }
 }
 
 .ar-sheet-h {
@@ -233,9 +229,8 @@
 	font-size: 11.5px;
 }
 
-/* The session explorer (lib/v_sessions.luau): the list of a project's past
-   sessions on the left, the selected one's summary on the right; at 520 px
-   and narrower one of them at a time. */
+/* The session explorer (lib/v_sessions.luau): the list of past sessions left, the
+   selected one's summary right; one at 520 px. */
 .ar-sheet.is-sessions {
 	flex-basis: 920px;
 	height: calc(100% - 96px);
@@ -503,14 +498,11 @@
 	font-size: 13px;
 	line-height: 1.5;
 }
-/* A long text scrolls inside the field with the caret in view (maxLines = 4
-   in v_sheets.luau and v_page.luau; user, 2026-11-09: "all input boxes
-   should autoscroll on new lines"). Without it a 1,000-character prompt
-   grew past the sheet's scroller and its caret was drawn below the sheet
-   (Tern 0.9.12 sandbox, 1280 x 860: caret 337px under the scroller's
-   edge). Tern sizes the cap at 16.5px a line, so the cap is set to four of
-   the field's 19.5px lines; the caret follow scrolls the caret's 16.5px
-   box, so a transparent border makes up the line. */
+/* A long text scrolls inside the field with the caret in view (maxLines = 4;
+   user, 2026-11-09: "all input boxes should autoscroll on new lines"). Without
+   it a caret was drawn 337px below the sheet (Tern 0.9.12 sandbox, 1280 x 860).
+   Tern sizes the cap at 16.5px a line, so it is set to four of the field's
+   19.5px lines. */
 [data-surface^='plugin.agent-radar.'] .ar-set-r .sf-editor.capped > .sf-ed-scroll,
 [data-surface^='plugin.agent-radar.'] .ar-pg-f .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
@@ -618,8 +610,8 @@
 	display: none;
 }
 /* The open form slides up from the launcher; a closed one stays drawn for
-   C.TIME.leave_ms (200 ms) and slides back down, taking no clicks (user,
-   2026-11-04: "collapse on a downward swipe on ios, with animation"). */
+   C.TIME.leave_ms (200 ms) and slides back down (user, 2026-11-04: "collapse on
+   a downward swipe on ios, with animation"). */
 .ar-new-panel.is-open {
 	flex: 1 1 auto;
 	max-height: 100%;
@@ -706,12 +698,9 @@
 		& .ar-sheet-layer .ar-btn { min-height: 34px; }
 		& .ar-pref-tabs { gap: 6px; }
 		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
-		/* A column that wraps sizes each line to its widest item, so a long quick
-		   reply made its fields as wide as its text (20,000px with 3,000
-		   characters) and the caret ran off to the right (Tern 0.9.12). */
+		/* A wrapping column sizes each line to its widest item: a long quick reply made
+		   its fields 20,000px wide with 3,000 characters (Tern 0.9.12). */
 		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
-		& .ar-sheet-layer .ar-set-text { flex-direction: column; align-items: stretch; gap: 8px; }
-		& .ar-sheet-layer .ar-set-text .ar-set-r.is-fields { flex: none; width: 100%; }
 	}
 	/* No dock below: the scrim reaches the bottom edge. */
 	.ar-scrim {
@@ -787,9 +776,8 @@
 		min-width: 0;
 	}
 
-	/* A tap on the open card's header folds it and a tap outside the reply
-	   field leaves it, so the dock has nothing left to do here. It comes back
-	   only while a notice lasts, as a toast with the notice alone. */
+	/* The header tap and the tap outside the field do what the dock did, so it goes,
+	   and comes back only while a notice lasts. */
 	.ar-dock {
 		display: none;
 	}
@@ -797,11 +785,9 @@
 		display: flex;
 		padding: 8px 12px;
 	}
-	/* While a reply is typed the lane's facts go too, so the card being
-	   answered takes the whole height (user, 2026-11-04: "when input is
-	   active, can you also hide the chips etc above so the user can see more
-	   of the card as they respond?"; the one row goes as well, top.css). They
-	   come back when you leave the field. */
+	/* While a reply is typed the lane's facts go too, so the card takes the whole
+	   height (user, 2026-11-04: "when input is active, can you also hide the chips
+	   etc above so the user can see more of the card as they respond?"). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-lhead {
 		display: none;
 	}

@@ -90,6 +90,78 @@ function Commands.wait_s(name: string): number
 	return WAIT_S[Commands.kind(name)]
 end
 
+-- Slash commands omp knows from extensions, skills and prompt templates: the
+-- feed's `commands` (omp/FEED.md §4.8), which a settings warning needs beside
+-- this file's builtins. They differ per Mac and per project.
+
+-- At most this many commands a list carries (FEED.md, the window's union).
+Commands.LIMIT = 200
+-- The longest command name a feed carries and a list keeps (bytes).
+local NAME_MAX = 64
+
+-- `value` as the name of a slash command, or nil: one to 64 bytes, starting
+-- with a letter or digit, then letters, digits, `-`, `_`, `:` or `.`.
+function Commands.name(value: any): string?
+	if type(value) ~= "string" or #value < 1 or #value > NAME_MAX then
+		return nil
+	end
+	return if string.match(value, "^[%w][%w%-_:%.]*$") then value else nil
+end
+
+-- The sorted, de-duplicated union of command-name arrays, at most LIMIT; nil
+-- when every one is nil (no feed carried the field).
+function Commands.join(groups: { { string }? }): { string }?
+	local names: { [string]: boolean } = {}
+	local present = false
+	for _, group in groups do
+		if group ~= nil then
+			present = true
+			for _, value in group do
+				local name = Commands.name(value)
+				if name ~= nil then
+					names[name] = true
+				end
+			end
+		end
+	end
+	if not present then
+		return nil
+	end
+	local out: { string } = {}
+	for name in names do
+		table.insert(out, name)
+	end
+	table.sort(out)
+	while #out > Commands.LIMIT do
+		table.remove(out)
+	end
+	return out
+end
+
+-- The union over the listed live agents: each one's feed, as the window holds
+-- it (`turns.panes[pane].feed`). A parked or exited agent is not live.
+function Commands.union(agents: { any }, turns: any): { string }?
+	local groups: { { string }? } = {}
+	local panes = if type(turns) == "table" then turns.panes else nil
+	for _, agent in agents do
+		if agent.state ~= "exited" and agent.state ~= "parked" then
+			local facts = if type(panes) == "table" then panes[tostring(agent.pane)] else nil
+			local feed = if type(facts) == "table" then facts.feed else nil
+			local rows = if type(feed) == "table" then feed.commands else nil
+			if type(rows) == "table" then
+				local names: { string } = {}
+				for _, row in rows do
+					if type(row) == "table" and type(row.name) == "string" then
+						table.insert(names, row.name)
+					end
+				end
+				table.insert(groups, names)
+			end
+		end
+	end
+	return Commands.join(groups)
+end
+
 -- What the roster does with `text` for an agent that is `working` or not:
 -- "send" now, "hold" until its turn ends, or "refuse" with the reason.
 function Commands.check(text: string, working: boolean): (string, string?)

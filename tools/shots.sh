@@ -412,9 +412,9 @@ if [ "${1:-}" = settings ]; then
 			phone) t size 390 844 ;;
 			side) t size 874 402 ;;
 		esac
-		for page in 1 2 3; do
+		for page in 1 2; do
 			t key "$page"
-			case "$page" in 1) label=general ;; 2) label=replies ;; 3) label=logos ;; esac
+			case "$page" in 1) label=general ;; 2) label=replies ;; esac
 			shot "settings-$label-$layout"
 		done
 	done
@@ -429,7 +429,7 @@ if [ "${1:-}" = settings ]; then
 	check_shot settings-switch-reopened
 	t key backspace
 	t click '.ar-pref-tab:nth-child(2)'
-	t click '.ar-set-text .ar-field:first-child .sf-editor'
+	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
 	t key cmd+a
 	t type 'fixture reply'
 	t key tab
@@ -440,7 +440,7 @@ if [ "${1:-}" = settings ]; then
 	t key tab
 	check_shot settings-tab-next
 	t key shift+tab
-	t click '.ar-set-text .ar-field:first-child .sf-editor'
+	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
 	shot settings-quick
 	t key escape
 	t key backspace
@@ -467,7 +467,7 @@ if [ "${1:-}" = settings ]; then
 	t size 390 844
 	shot phone-settings
 	t key 2
-	t click '.ar-set-text .ar-field:first-child .sf-editor'
+	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
 	t size 390 464
 	shot settings-phone-keyboard
 	t key escape
@@ -686,7 +686,7 @@ shot settings-sheet
 t theme light
 shot settings-sheet-light
 t theme dark
-# Quick reply 2 on the Replies page.
+# Quick action 2 on the Replies page.
 t key 2
 t key down
 t key enter
@@ -1090,7 +1090,7 @@ shot projects-carousel
 t key escape
 t key 1
 
-# --- Glide: a quick reply moves the open fixture card into working -------------
+# --- Glide: a quick action moves the open fixture card into working -------------
 t size 1280 860
 t click '[title="agents"]'
 scenario baseline
@@ -1100,7 +1100,7 @@ t ctl wheel 0 -2000
 sleep 0.3
 t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
 shot glide-before
-t click '.ar-card.is-open .ar-quick[title="sends: yes"]'
+t click '.ar-card.is-open .ar-qa-scroll .ar-quick:first-child'
 shot glide-after
 
 printf 'Screenshots: %s/*.png\n' "$OUT"

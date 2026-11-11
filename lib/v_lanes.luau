@@ -111,13 +111,19 @@ local function care_nodes(list: C.List): { any }
 			U.text("ar-care-t", "context", "t"),
 			U.text("ar-care-d", string.format("%d %s at %d%%+ context", #hot, plural(#hot, "agent", "agents"), percent), "d"),
 		}
-		-- Each agent over the threshold, with its own jump.
+		-- Each agent over the threshold, with its own jump, and for an omp
+		-- omp's /handoff (act `cmd`: as typed in its card's field, so a
+		-- working agent's waits for its turn to end; lib/commands.luau).
 		for _, agent in hot do
-			table.insert(kids, U.div("ar-care-row", {
+			local row: { any } = {
 				U.text("ar-care-name", agent.title, "t"),
 				U.text("ar-care-pct", string.format("%d%%", math.floor((agent.context or 0) * 100 + 0.5)), "p"),
-				U.button("jump", "jump", "jump=" .. agent.pane),
-			}, "r" .. agent.pane))
+			}
+			if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") then
+				table.insert(row, U.button("handoff", "hand off", "cmd=" .. agent.pane .. ":handoff"))
+			end
+			table.insert(row, U.button("jump", "jump", "jump=" .. agent.pane))
+			table.insert(kids, U.div("ar-care-row", row, "r" .. agent.pane))
 		end
 		table.insert(out, U.div("ar-care is-context", kids, "care-context"))
 	end

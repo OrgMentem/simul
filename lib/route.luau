@@ -355,7 +355,7 @@ function Route.state(ctx: C.ViewCtx): State
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
-		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping,
+		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
 		past = projects and ui.cursor_file ~= nil and cwd ~= nil,
 		older = sessions ~= nil and #sessions > 1,
 		-- ⌃n answers a dialog's options; a form's are taps (lib/v_card.luau).

@@ -22,9 +22,14 @@
 
 local Ask = require("./ask")
 local C = require("./contracts")
+local Commands = require("./commands")
 local StartOptions = require("./start_options")
 
 local Actions = {}
+
+-- The read of a pane's transcript region that a command's outcome starts
+-- from: its top-level nodes (ids and roles), as many as Tern gives.
+local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 
 -- The calls that reach agents and panes. The window builds them from the
 -- callback's fresh `cx` (cx.agents:ask, transcript, interrupt, stop;
@@ -117,6 +122,11 @@ export type Verbs = {
 	-- Keys typed into the pane (`cx:run`): omp's dialog reads them as keys
 	-- (lib/ask.luau `keys` events).
 	keys: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- A read of the pane's surface, `cx.session:surface(pane, opts)` as Tern
+	-- answers it (a read with `root` has that node under `main`); nil when the
+	-- read fails or the pane has none. A slash command's outcome is read here
+	-- (lib/commands.luau).
+	surface: (cx: any, pane: number, opts: { [string]: any }) -> any?,
 }
 
 export type Ctx = {
@@ -344,6 +354,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		gen = d.gen,
 		state = d.state,
 		mode = d.mode,
+		command = d.command,
 	}
 end
 
@@ -1262,17 +1273,34 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 			if not fresh then
 				state, detail = "not_sent", why
 			else
+				-- A slash command's outcome comes after the transcript's newest
+				-- node now (lib/commands.luau), read before the send.
+				local name = if Actions.command(text) then Commands.parse(text) else nil
+				if name ~= nil and Commands.kind(name) ~= "side" then
+					d.command = {
+						name = name,
+						text = string.sub(text, 1, 600),
+						after = Commands.baseline(ctx.verbs.surface(cx, d.pane, MAIN_ROWS)),
+						at = ctx.now,
+						beside = now_state == "working",
+					}
+				end
 				-- An agent that stopped working takes a plain prompt.
 				local ok, err = deliver(cx, ctx, d.pane, text, if now_state == "working" then d.mode else nil)
-				if ok and Actions.command(text) then
-					-- A slash command (`/btw …`) runs in omp at once and never
+				if ok and d.command ~= nil then
+					-- What it did shows in omp's surface: `tick` reads it until
+					-- omp shows an outcome (user, 2026-11-11: "if i use
+					-- /handoff the card shows a message about something in the
+					-- agents pane").
+					state, detail = "confirming", Commands.running(d.command.name)
+					d.deadline = ctx.now + Commands.wait_s(d.command.name)
+				elseif ok and Actions.command(text) then
+					-- A side question (`/btw …`) runs in omp at once and never
 					-- shows as a message: its delivery is the receipt (user,
 					-- 2026-11-04: "the steering message remains in the compose,
-					-- even though /btw has popped in the agent pane").
-					-- A side question's answer shows on the card (lib/btw.luau);
-					-- what another command opens is in the agent's pane.
+					-- even though /btw has popped in the agent pane"); its
+					-- answer shows on the card (lib/btw.luau).
 					state = "sent"
-					detail = if string.match(text, "^%s*/btw%s") ~= nil then nil else "ran in omp: what it opens is in its pane"
 				elseif ok then
 					state = "queued"
 				end
@@ -1293,6 +1321,44 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		changed = true
 	end
 	return out, changed
+end
+
+-- The node under `main` of a surface read (a read with `root` puts it there).
+local function region(tree: any): any?
+	return if type(tree) == "table" then tree.main else nil
+end
+
+-- One look at a slash command's outcome (lib/commands.luau) in the pane's
+-- surface: the transcript nodes after the send, each read whole, the dock's
+-- loader or working label, and what is open over the composer. A command
+-- that shows nothing has run once the agent stopped working SETTLE_S after
+-- the send; past the deadline it counts as run too, with nothing to say.
+local function command_step(cx: any, ctx: Ctx, d: C.Dispatch): (C.Status, string?)
+	local command = d.command :: { name: string, text: string, after: string?, at: number, beside: boolean? }
+	local found, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
+	local rows: { any } = {}
+	for _, row in found do
+		local whole = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 8, nodes = 400 }))
+		table.insert(rows, whole or row)
+	end
+	local dock = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 }))
+	local layer = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "layer", depth = 2, nodes = 40 }))
+	local agent = find_agent(ctx, d.pane)
+	local outcome = Commands.outcome(command.name, command.text, {
+		rows = rows,
+		rebuilt = rebuilt,
+		beside = command.beside == true,
+		working = Commands.working(dock),
+		opened = Commands.opened(layer),
+		settled = (agent == nil or agent.state ~= "working") and ctx.now - command.at >= Commands.SETTLE_S,
+	})
+	if outcome.state == "pending" then
+		if ctx.now >= d.deadline then
+			return "sent", "ran in omp"
+		end
+		return "confirming", outcome.detail
+	end
+	return outcome.state, outcome.detail
 end
 
 -- One receipt step: checks at most one pending dispatch against the transcript
@@ -1323,6 +1389,16 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 
 	local ack = out.acks[pick]
 	local d = copy_dispatch(ack.dispatch :: C.Dispatch)
+	if d.command ~= nil then
+		local status, said = command_step(cx, ctx, d)
+		d.state = status
+		local updated: C.Ack = { status = status, gen = ctx.gen, at = ctx.now, detail = said, dispatch = d }
+		out.acks[pick] = updated
+		if memo[pick] ~= nil then
+			memo[pick] = updated
+		end
+		return out, true
+	end
 	local messages = ctx.verbs.transcript(cx, d.pane, C.TIME.receipt_last)
 	local seen: boolean? = nil
 	if messages ~= nil then

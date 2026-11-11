@@ -500,7 +500,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local node = U.el("button", {
 		key = "a" .. tostring(agent.pane),
 		class = class,
-		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now) },
+		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles) },
 	}, kids)
 	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end

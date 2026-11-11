@@ -418,6 +418,18 @@ do
 	Reply.clear(stopping)
 	check("the × cancels interrupt and send", stopping.stopping == nil and stopping.buf.text == "")
 
+	-- A command held for the turn's end (lib/commands.luau `check`) is kept
+	-- like interrupt and send: no guess replaces it, a reload keeps it, × drops it.
+	local held = Reply.draft(ui, predicting(19, nil, "working"), 1000)
+	typed(held, "/handoff")
+	held.after_turn = true
+	Reply.draft(ui, predicting(19, "Other."), 1001)
+	check("a held command is never replaced by a guess", held.buf.text == "/handoff")
+	local back = Reply.restore(Reply.dump(held))
+	check("a held command survives a reload", back ~= nil and back.after_turn == true and back.buf.text == "/handoff")
+	Reply.clear(held)
+	check("the × drops a held command", held.after_turn == nil and held.buf.text == "")
+
 	local saved = Reply.restore(Reply.dump(Reply.draft(new_ui(), predicting(17, "Ship it."), 1000)))
 	check("a saved guess comes back as a guess", saved ~= nil and saved.predicted == "Ship it." and saved.buf.text == "Ship it.")
 end

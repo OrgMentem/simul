@@ -58,7 +58,7 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 	if offered == nil then
 		draft.dropped = nil
 	end
-	if IN_FLIGHT[draft.state] or draft.stopping then
+	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return
 	end
 	if draft.predicted ~= nil and draft.buf.text ~= draft.predicted then
@@ -76,12 +76,12 @@ function Reply.sync(draft: C.Draft, prediction: string?)
 end
 
 -- Empties the field (the × in it); a prediction there stays out of it, and a
--- text held for "interrupt and send" is not sent.
+-- text held for "interrupt and send" or for the turn's end is not sent.
 function Reply.clear(draft: C.Draft)
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
-	draft.stopping = nil
+	draft.stopping, draft.after_turn = nil, nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images = nil
 	touched(draft)
@@ -297,10 +297,13 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	end
 	if draft.id == nil or id ~= draft.id then return end
 	local status = ack.status
-	if (status == "queued" or status == "confirming") and draft.mode ~= nil and draft.mode ~= "interrupt" then
+	-- A slash command never waits in omp's queue: while omp works on it the
+	-- draft says what omp shows (lib/commands.luau).
+	local command = ack.dispatch ~= nil and ack.dispatch.command ~= nil
+	if (status == "queued" or status == "confirming") and draft.mode ~= nil and draft.mode ~= "interrupt" and not command then
 		pin(draft, status)
 	elseif IN_FLIGHT[status] then
-		draft.state, draft.detail = status, nil
+		draft.state, draft.detail = status, if command then ack.detail else nil
 	elseif status == "sent" or status == "done" then
 		local sent = draft.sent_text or ack.text or draft.buf.text
 		-- Text typed while the send was in flight stays.
@@ -308,7 +311,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			TextEdit.set(draft.buf, "")
 			draft.buf.images = nil
 		end
-		-- A slash command's `ran in omp` says where its answer is.
+		-- A slash command's outcome says what it did (lib/commands.luau).
 		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
 	elseif status == "not_delivered" then
 		draft.state, draft.failed_at = status, os.time()
@@ -428,6 +431,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		dropped = draft.dropped,
 		mode = draft.mode,
 		stopping = draft.stopping,
+		after_turn = draft.after_turn,
 		flights = draft.flights,
 		at = draft.at,
 	}
@@ -491,6 +495,7 @@ function Reply.restore(raw: any): C.Draft?
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
+		after_turn = if raw.after_turn == true then true else nil,
 		flights = read_flights(raw.flights),
 	} :: any
 	return restored

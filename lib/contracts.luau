@@ -848,6 +848,12 @@ export type Dispatch = {
 	-- omp shows a steered message after the running tool and a follow-up
 	-- after the turn, so the deadline runs from when the agent stops working.
 	mode: Mode?,
+	-- A slash command's outcome is read in the pane's surface, not the
+	-- transcript (lib/commands.luau): its name, its text, the newest
+	-- transcript node before the send (nil when that read failed), when it
+	-- went (epoch s), and whether a turn ran then (its notices are not the
+	-- command's).
+	command: { name: string, text: string, after: string?, at: number, beside: boolean? }?,
 }
 
 export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string? }
@@ -900,6 +906,10 @@ export type Draft = {
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.
 	stopping: boolean?,
+	-- A slash command omp refuses while it works (/handoff, /compact;
+	-- lib/commands.luau `check`) sent to a working agent: the text waits in
+	-- its field and goes once the agent is at its prompt.
+	after_turn: boolean?,
 	-- Sends omp took into its queue (a steer or follow-up to a working agent),
 	-- oldest first, pinned over the field until the transcript shows them; the
 	-- field is free for the next one (user, 2026-11-04: "queued messages

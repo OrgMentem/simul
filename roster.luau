@@ -1705,8 +1705,9 @@ end
 
 -- Reading ---------------------------------------------------------------------------------------------
 
--- Sends each draft held for "interrupt and send" once its agent stopped
--- working (defined after `do_send`).
+-- Sends each draft held for "interrupt and send", or held as a command omp
+-- refuses while it works, once its agent stopped working (defined after
+-- `do_send`).
 local send_stopped: (roster: Roster) -> ()
 
 -- One look at the keys. Returns whether the view must render. The list
@@ -1753,6 +1754,9 @@ local function look(roster: Roster): boolean
 	end
 	if sync_acks(roster, now) then
 		due = true
+		-- An ack may clear a held command's way (the draft's other send ended,
+		-- or the outbox has room again): it goes now, not at the next list.
+		send_stopped(roster)
 	end
 	if due then
 		ensure_full(roster)
@@ -2930,6 +2934,32 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "cannot take a reply now")
 		return
 	end
+	-- A slash command: omp refuses some while it works (lib/commands.luau
+	-- `check`), which then wait in the field for the turn to end, and some
+	-- would go to the model as a message, which never go.
+	local wanted = prompt or Reply.text(Reply.draft(ui, agent, os.time()))
+	if answer == nil and C.is_command(wanted) then
+		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent))
+		if verdict == "refuse" then
+			notice(roster, why or "omp would not run this")
+			return
+		elseif verdict == "hold" and prompt == nil then
+			local held = Reply.draft(ui, agent, os.time())
+			held.after_turn = true
+			if held.predicted ~= nil then
+				held.dropped, held.predicted = held.predicted, nil
+			end
+			if ui.choosing == pane then
+				ui.choosing = nil
+			end
+			save_now(roster)
+			leave_editor(roster)
+			return
+		elseif verdict == "hold" then
+			notice(roster, "omp refuses this while it works: send it when the turn ends")
+			return
+		end
+	end
 	if answer ~= nil or not Model.steers(agent) then
 		-- An idle agent takes a plain reply, also one that stopped working
 		-- while you picked a mode.
@@ -2937,7 +2967,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if ui.choosing == pane then
 			ui.choosing = nil
 		end
-	elseif mode == nil and prompt == nil and C.is_command(Reply.text(Reply.draft(ui, agent, os.time()))) then
+	elseif mode == nil and C.is_command(wanted) then
 		-- A slash command runs in omp at once, beside the turn: there is no
 		-- queue to pick (user, 2026-11-04: "sending a /btw message is async
 		-- so the queueing options shouldn't apply").
@@ -2969,7 +2999,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	local text = prompt or draft.buf.text
-	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and Reply.duplicate(draft)))
+	-- A slash command often repeats (/compact again): only a plain text asks
+	-- once more for a resend.
+	local again = answer == nil and (draft.state == "unconfirmed" or (prompt == nil and not C.is_command(text) and Reply.duplicate(draft)))
 	if again and roster.armed[pane] ~= text then
 		roster.armed[pane] = text
 		notice(roster, if draft.state == "unconfirmed" then "may have arrived: send again to confirm" else "same as the last send: send again to confirm")
@@ -2997,6 +3029,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		save_now(roster)
 		return
 	end
+	-- A command held for the turn's end is on its way now (a menu's command
+	-- sent beside it leaves the hold on the field's text).
+	if prompt == nil then
+		draft.after_turn = nil
+	end
 	Route.Crew.clear(ui, roster.list, pane)
 	if ui.choosing == pane then
 		ui.choosing = nil
@@ -3013,11 +3050,18 @@ send_stopped = function(roster: Roster)
 		return
 	end
 	for _, draft in roster.ui.drafts do
-		if draft.stopping then
+		if draft.stopping or draft.after_turn then
 			local agent = find_agent(roster.list, draft.pane)
-			if agent == nil or agent.state == "exited" or agent.state == "parked" then
-				draft.stopping = nil
+			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
+				draft.stopping, draft.after_turn = nil, nil
+			elseif draft.after_turn and Reply.in_flight(draft) then
+				-- Another send (a menu's /switch) is on its way: the held
+				-- command goes once it has an outcome.
+				continue
 			elseif not Model.steers(agent) and Model.can_send(agent) then
+				-- A held command keeps its hold until its send is in the
+				-- outbox (`do_send` drops it then), so a send refused now is
+				-- tried again at the next look.
 				draft.stopping = nil
 				do_send(roster, draft.pane, nil)
 			end
@@ -3945,6 +3989,25 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				end
 			end
 		end
+	elseif act == "cmd" then
+		-- An omp command from a card's menu or the context row
+		-- (`cmd=<pane>:handoff`, `…:compact`, `…:switch <model>`): it goes as
+		-- typed in the card's field, so it waits for a working agent's turn
+		-- to end where omp refuses it then, and its outcome shows under the
+		-- field (lib/commands.luau). Text you typed there stays: the command
+		-- goes beside it, now or not at all.
+		local pane_text, command = string.match(value or "", "^(%d+):(.+)$")
+		local agent = find_agent(roster.list, tonumber(pane_text))
+		local text = if command ~= nil and (command == "handoff" or command == "compact" or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
+		if agent ~= nil and text ~= nil then
+			local draft = Reply.draft(roster.ui, agent, os.time())
+			if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
+				Reply.replace(draft, text)
+				do_send(roster, agent.pane, nil)
+			else
+				do_send(roster, agent.pane, text)
+			end
+		end
 	elseif act == "jump" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
@@ -4601,6 +4664,14 @@ tern.block.define("roster", {
 		local agent = if detail ~= nil then find_agent(roster.list, detail.pane) else nil
 		roster.stream_clock = agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil
 		ctx.btw = roster.btw
+		-- omp's model roles for an omp card menu's /switch entries
+		-- (lib/menus.luau), read again at most every 30 s.
+		local held = roster :: any
+		if held.roles_at == nil or ctx.now - held.roles_at >= 30 or ctx.now < held.roles_at then
+			local ok_roles, roles = pcall(tern.kv.get, "model_roles")
+			held.roles, held.roles_at = if ok_roles and type(roles) == "table" then roles else nil, ctx.now
+		end
+		ctx.model_roles = held.roles
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)
 		Carousel.decorate(roster.carousel, ctx, now)

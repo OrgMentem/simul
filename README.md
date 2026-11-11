@@ -876,17 +876,72 @@ The glimpse uses Tern's own chrome, including its translucent background.
     omp's next message to give back is another one. A row that did not go
     through says why, with a pencil (the text back in the field) and a ×.
 
-    **Slash commands** (0.42.0, 0.45.1): a text that starts with `/name`
-    (`/btw …`, `/model`) runs in omp the moment its composer submits it,
-    beside a running turn, and never shows as a message (the user: "the steering
-    message remains in the compose, even though /btw has popped in the agent
-    pane"). So it skips **how should omp take it?** (the user: "sending a /btw
-    message is async so the queueing options shouldn't apply"), goes through
-    omp's composer for an idle agent too (never as a prompt), and the card
-    says `ran in omp: what it opens is in its pane` as soon as omp takes it.
-    What a command opens (the model picker) shows in the agent's pane only:
-    Tern gives a plugin omp's inline surface and not its dialogs, so Agent
-    Radar cannot see one or answer it (probed 2026-11-04, omp 18.16).
+    **Slash commands** (0.42.0, 0.45.1, 0.88.0): a text that starts with
+    `/name` (`/btw …`, `/handoff`) runs in omp the moment its composer submits
+    it, beside a running turn, and never shows as a message (the user: "the
+    steering message remains in the compose, even though /btw has popped in
+    the agent pane"). So it skips **how should omp take it?** (the user: "sending
+    a /btw message is async so the queueing options shouldn't apply") and goes
+    through omp's composer for an idle agent too (never as a prompt).
+
+    *What it did* (0.88.0; the user: "if i use /handoff the card shows a message
+    about something in the agents pane"). The card says what omp showed, in
+    omp's own words, under the field (`lib/commands.luau`). Right before the
+    send the window notes the newest node of omp's transcript in the pane's
+    surface (`cx.session:surface`); then, about once a second, it reads the
+    nodes omp added after it, omp's dock and what opened over its composer:
+
+    | omp shows | The card says |
+    | --- | --- |
+    | a warning or an error notice | omp's words in red, and the text stays in the field (`Handoff failed: Nothing to hand off (already compacted)`, `Wait for the current response to finish or abort it before handing off.`) |
+    | a compaction (`/handoff`, `/compact`) | `context handed off · 66K → 10K tokens` |
+    | a status toast | its first sentence (`/switch`: `Session-only model: openai-codex/gpt-6.1-terra.`) |
+    | a picker or a screen over its composer | `omp opened Models in its pane` (bare `/model`) |
+    | the text as your message (omp has no such command) | `omp has no /name command: it sent the text to the model` |
+    | its loader | the loader's words (`Generating handoff…`) beside the breathing arrow; Radar's own (`omp is handing off the context`) until it shows |
+    | nothing, 3 s after the send, with the agent at its prompt | `ran in omp` |
+
+    A handoff or a compaction is read for up to 5 minutes (omp asks the model
+    for a summary first), any other command for 30 s; then it is `ran in omp`.
+    A side question (`/btw`) keeps its own box (below). An automatic
+    compaction's warnings (`compaction: …`) are omp's own, never a command's
+    failure, and so are a running turn's notices: for a command sent beside
+    a turn only a notice that names `/handoff` or `/compact` (`handing off`,
+    `Compaction failed`) counts, so a model fallback is no `/switch` failure. When
+    the noted node could not be read, no node counts as new; when omp drew
+    the transcript again, only a compaction among its newest nodes counts,
+    and only for `/handoff` or `/compact`.
+
+    *Held and refused.* omp refuses `/handoff` and `/compact` while a turn
+    runs, so a working agent's card holds them: the field keeps the text, a
+    clock and `after this turn` show under it, its × drops it, and it goes
+    once the agent is at its prompt. `/model NAME` never goes: omp's `/model`
+    takes no name, and omp sent `/model haiku` to the model as a message; the
+    notice names `/switch NAME`, which sets this session's model.
+
+    *From the menu* (0.88.0): an omp card's menu (right-click, or touch and
+    hold), for an agent at its prompt or working, has **hand off the context
+    (/handoff)**, **compact the context (/compact)** and **this session on
+    default / smol / slow: MODEL** (omp's model roles, `/switch MODEL`; read
+    from omp's config at most every 30 s). The context care card has **hand
+    off** beside each omp's jump. Each goes as typed in the card's field (an
+    empty one), with what it did under the field, or, beside text you typed,
+    on its own.
+
+    Probed in a Tern 0.9.14 sandbox with a real omp 18.18.8 (2026-11-11):
+    omp draws a notice as a top-level `row` with role `omp.notice.warning` or
+    `omp.notice.error`, a status as a `toast` (`omp.toast.status`), a
+    compaction as a `section` (`omp.compaction`, its head `Handed-off · 66K →
+    10K tokens`), the handoff's loader as `omp.loader` in the dock, and after
+    a compaction it draws the transcript again with new ids, so the noted node
+    is gone: the newest eight nodes are read then. Tern now gives the `layer`
+    region too: bare `/model` opens omp's role picker (a `picker` node) there,
+    in the pane only; the card names it and does not answer it (omp 18.16 and
+    Tern 0.9.11, 2026-11-04, gave no dialog). Radar reads no command list:
+    omp's extension API (`getCommands`) leaves out omp's built-in commands,
+    and its RPC list (`get_available_commands`) leaves out the TUI's own
+    (`/btw`, `/new`), so neither tells whether omp knows a command; the card
+    says what omp did instead.
 
     **Side questions on the card** (0.46.0; the user: "I'd like to show the btw
     answer on the card (dismissible)"): omp keeps each `/btw` question and its
@@ -1684,7 +1739,7 @@ replies opened the agent's menu.
 
 | Where | Entries |
 | --- | --- |
-| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp), copy the path, open a terminal here, copy the last message (when the agent has one), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
+| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp), copy the path, open a terminal here, copy the last message (when the agent has one), then for an omp at its prompt or working hand off the context, compact the context and this session on default / smol / slow (0.88.0; **Slash commands** above), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
 | A project card (its header and the space between its lines) | copy the path, open a terminal here, open in the git block, dismiss all that need you (two or more agents in its needs-you lane) |
 | A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
 
@@ -2012,6 +2067,38 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.88.0
+
+- **A slash command says what it did** (user, 2026-11-11: "if i use
+  /handoff the card shows a message about something in the agents pane").
+  The card read `ran in omp: what it opens is in its pane` as soon as omp
+  took any command. Now the window reads omp's own surface for the outcome
+  (`lib/commands.luau`, the `surface` verb): omp's refusal or failure in red
+  with the text kept in the field, a compaction's tokens (`context handed off
+  · 74K → 15K tokens`), a status's first sentence, a picker opened in the
+  pane, a text omp sent to the model because it has no such command, and
+  omp's loader while it works. See **Slash commands** above.
+- **A handoff or a compaction to a working agent waits for the turn**: omp
+  refuses both while a turn runs. The card holds the text with a clock and
+  `after this turn`, and sends it when the agent is at its prompt.
+- **`/model NAME` is refused** with a notice that names `/switch NAME`:
+  omp's `/model` takes no name and sent the text to the model.
+- **omp commands from the menu**: an omp card's menu hands off or compacts
+  the context and puts this session on the default, smol or slow role's
+  model (`/switch`); the context care card has **hand off** beside jump.
+
+Probed first in a Tern 0.9.14 sandbox with a real omp 18.18.8 (haiku):
+`/handoff` while working, `/handoff` and `/compact` on a short session,
+`/handoff` on 66K tokens, `/switch`, bare `/model` and `/model haiku`, each
+read from `cx.session:surface` every 150 ms (the shapes are in
+`lib/commands.luau` and `tests/samples/commands.luau`). Then checked end to
+end in a sandbox roster with a real omp: an idle `/handoff` showed omp's
+error, a `/handoff` typed while the agent wrote a story waited `after this
+turn` and ended `context handed off · 74K → 15K tokens`, the menu's smol
+entry showed `Session-only model: openai-codex/gpt-6.1-terra.`, bare
+`/model` showed `omp opened Models in its pane` and `/model haiku` was
+refused. Not tried: the phone, and a command to an agent of another window.
 
 ## Changes in 0.87.3
 

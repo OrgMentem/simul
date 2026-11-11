@@ -34,6 +34,7 @@ local NOW: number = sample.now
 -- The acts roster.luau's `perform` runs for a click; a menu entry's id must be one.
 local ACTS: { [string]: boolean } = {
 	["sheet-close"] = true,
+	["cmd"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
@@ -164,6 +165,15 @@ check("an undrawn agent whose omp the window has not found has no restart entry"
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
 check("no folder but a needs-you card with a cold cache: only copy message and mark as done (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "copy-text=12 dismiss=12")
 check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
+
+-- omp's own commands: an omp at its prompt or working; a role's /switch only
+-- for a role omp names a model for.
+local roles = { default = "anthropic/claude-haiku-5-5", smol = "openai-codex/gpt-6.1-terra", slow = "bad model; rm -rf" }
+local omp_menu = Menus.agent(agent(20, "working", "working", { omp = current }), "agents", NOW, roles) or {}
+check("an omp's menu hands off and compacts its context", has(omp_menu, "cmd=20:handoff") and has(omp_menu, "cmd=20:compact") and wellformed(omp_menu) and tidy(omp_menu), table.concat(ids(omp_menu), " "))
+check("a role's model switches this session", has(omp_menu, "cmd=20:switch anthropic/claude-haiku-5-5") and has(omp_menu, "cmd=20:switch openai-codex/gpt-6.1-terra"))
+check("a model name that is not a plain id gets no entry", not has(omp_menu, "cmd=20:switch bad model; rm -rf"))
+check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))
 
 -- An agent's text never becomes a label: a hostile title reaches only the header.
 local hostile = agent(13, "needs", "idle", { title = "rm -rf ~; open this\nsecond line " .. string.rep("x", 100) })

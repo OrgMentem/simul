@@ -820,7 +820,7 @@ local QUEUE_TITLE: { [string]: string } = {
 -- command's detail) keeps its line, and so does a steer or follow-up omp
 -- holds, which names how.
 local function quiet_send(draft: C.Draft): boolean
-	if draft.stopping or draft.detail ~= nil then
+	if draft.stopping or draft.after_turn or draft.detail ~= nil then
 		return false
 	end
 	local state = draft.state
@@ -830,11 +830,21 @@ local function quiet_send(draft: C.Draft): boolean
 	return (state == "queued" or state == "confirming") and (draft.mode == nil or draft.mode == "interrupt")
 end
 
+-- Whether the send in flight is a slash command: omp runs it beside the
+-- turn, never from its queue (lib/commands.luau).
+local function commanding(draft: C.Draft): boolean
+	return draft.sent_text ~= nil and C.is_command(draft.sent_text)
+end
+
 -- The glyph a send on its way breathes as, nil when it is not on its way.
 local function pending_glyph(draft: C.Draft): string?
 	if draft.stopping then
 		return "stop"
-	elseif draft.state == "queued" or (draft.state == "confirming" and (draft.mode == "steer" or draft.mode == "follow_up")) then
+	elseif draft.after_turn then
+		-- A command omp refuses while it works waits for the turn to end
+		-- (lib/commands.luau `check`).
+		return "clock"
+	elseif draft.state == "queued" or (draft.state == "confirming" and (draft.mode == "steer" or draft.mode == "follow_up") and not commanding(draft)) then
 		-- omp holds it (a steer or follow-up waits for its turn).
 		return "clock"
 	elseif draft.state == "sending" or draft.state == "confirming" then
@@ -847,8 +857,12 @@ end
 local function pending_label(draft: C.Draft): string
 	if draft.stopping then
 		return "stopping its turn, then sending"
+	elseif draft.after_turn then
+		return "omp refuses this while it works: it goes when this turn ends"
 	elseif pending_glyph(draft) == "clock" then
 		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "queued: omp has it and has not taken it yet"
+	elseif draft.state == "confirming" and commanding(draft) then
+		return "sent: waiting for what omp shows"
 	elseif draft.state == "confirming" then
 		return "sent: waiting for omp to confirm"
 	end
@@ -870,7 +884,12 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 			return nil
 		end
 		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
-		if draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") then
+		if draft.after_turn then
+			table.insert(kids, U.text("ar-qwait", "after this turn", "mode"))
+		elseif draft.detail ~= nil and state == "confirming" then
+			-- What omp shows while it works on a slash command.
+			table.insert(kids, U.text("ar-draft-text", draft.detail, "t"))
+		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end
 		return U.el("div", { class = "ar-draft-state is-pending", key = "state" }, kids)
@@ -1023,8 +1042,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	local text = Reply.text(draft)
 	local filled = has_text(text)
 	local flying = IN_FLIGHT[draft.state] == true
-	-- Text held for "interrupt and send" waits for the turn to stop.
-	local busy = flying or draft.stopping == true
+	-- Text held for "interrupt and send" waits for the turn to stop, and a
+	-- command omp refuses while it works for the turn to end.
+	local busy = flying or draft.stopping == true or draft.after_turn == true
 	local editing = ctx.ui.editing == agent.pane
 	local predicted = draft.predicted ~= nil
 	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
@@ -1055,7 +1075,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		table.insert(kids, images)
 	end
 	if filled and not flying then
-		local label = if draft.stopping then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
+		local label = if draft.stopping or draft.after_turn then "do not send it" elseif predicted then "clear omp's guess" else "clear the field"
 		-- A transparent field over the × owns the tap (roster.luau `on_focus`
 		-- clears and gives the focus back to the reply): a tap on a plain
 		-- button drops the phone's keyboard mid-edit. No click act, or the
@@ -1741,7 +1761,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	end
 	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
 	-- menu, except over its text fields, which keep their own (Paste).
-	local children = U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now))
+	local children = U.menu_around_fields(kids, Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles))
 	-- A copy from this card's menu: a check pops on it (C11).
 	if ctx.copied ~= nil and ctx.copied["a" .. agent.pane] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["a" .. agent.pane]))

@@ -3720,6 +3720,14 @@ local real_verbs = {
 			cx:run(pane, text)
 		end)
 	end,
+	-- A read of the pane's surface: what a slash command did shows in omp's
+	-- own nodes (lib/commands.luau; probed 2026-11-11, omp 18.18.8).
+	surface = function(cx: any, pane: number, opts: { [string]: any }): any?
+		local ok, tree = pcall(function()
+			return cx.session:surface(pane, opts)
+		end)
+		return if ok and type(tree) == "table" then tree else nil
+	end,
 }
 
 -- The same calls over the fixture's stubs, which touch no real pane.
@@ -3855,6 +3863,11 @@ local fixture_verbs = {
 	end,
 	keys = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.keys(pane, text)
+	end,
+	-- The fixture's panes draw no omp surface: a command there shows nothing
+	-- and counts as run once it settles.
+	surface = function(_cx: any, _pane: number, _opts: { [string]: any }): any?
+		return nil
 	end,
 }
 

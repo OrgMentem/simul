@@ -249,6 +249,11 @@ local function make_verbs(world)
 			log("keys", pane, { text = text })
 			return true, nil
 		end,
+		-- A pane's surface: `world.surface(pane, opts)` when the test gives one.
+		surface = function(_cx, pane, opts)
+			log("surface", pane, { root = opts.root })
+			return if world.surface ~= nil then world.surface(pane, opts) else nil
+		end,
 	}
 end
 
@@ -361,7 +366,39 @@ do
 	local idle_acks = cycle(box({ rec("900.b1.7", "send", { pane = 6, identity = identity(6, "idle"), payload = { text = "/btw why", draft = "900.b1.7" } }) }), nil, idle_ctx)
 	check("slash: an idle agent's command goes through its composer", count(idle_world, "steer", 6) == 1 and count(idle_world, "ask") == 0 and ack_of(idle_acks, "900.b1.7").status == "sent", show(ack_of(idle_acks, "900.b1.7")))
 	local model_acks = cycle(box({ rec("900.b1.8", "send", { pane = 6, identity = identity(6, "idle"), payload = { text = "/model", draft = "900.b1.8" } }) }), nil, idle_ctx)
-	check("slash: another command says where what it opens is", ack_of(model_acks, "900.b1.8").detail == "ran in omp: what it opens is in its pane", show(ack_of(model_acks, "900.b1.8")))
+	check("slash: another command waits for what omp shows", ack_of(model_acks, "900.b1.8").status == "confirming" and ack_of(model_acks, "900.b1.8").dispatch.command.name == "model", show(ack_of(model_acks, "900.b1.8")))
+	check("slash: a command that shows nothing waits a moment", tick(model_acks, idle_ctx).acks["900.b1.8"].status == "confirming")
+	idle_ctx.now = NOW + 5
+	local settled = tick(model_acks, idle_ctx).acks["900.b1.8"]
+	check("slash: then it counts as run", settled.status == "sent" and settled.detail == "ran in omp", show(settled))
+	-- A handoff: omp's words come back from its surface, read after the
+	-- transcript's newest node before the send.
+	local hand_world = new_world()
+	hand_world.messages[6] = { user("start") }
+	local rows = { { id = "a", k = "card", p = { role = "omp.user" } } }
+	local function node(id: string)
+		for _, r in rows do
+			if r.id == id then
+				return r
+			end
+		end
+		return nil
+	end
+	hand_world.surface = function(_pane, opts)
+		if opts.root == "main" then
+			return { main = { id = "main", k = "col", c = rows } }
+		elseif opts.root == "dock" or opts.root == "layer" then
+			return { main = { id = opts.root, k = "col" } }
+		end
+		return { main = node(opts.root) }
+	end
+	local hand_ctx = make_ctx(hand_world, { row(6, "idle") })
+	local hand_acks = cycle(box({ rec("900.b1.9", "send", { pane = 6, identity = identity(6, "idle"), payload = { text = "/handoff", draft = "900.b1.9" } }) }), nil, hand_ctx)
+	local waiting = ack_of(hand_acks, "900.b1.9")
+	check("handoff: waits, saying what omp does", waiting.status == "confirming" and waiting.detail == "omp is handing off the context" and waiting.dispatch.command.after == "a", show(waiting))
+	table.insert(rows, { id = "b", k = "row", p = { role = "omp.notice.error" }, c = { { id = "b.1", k = "text", p = { spans = { { t = "Handoff failed: Nothing to hand off (already compacted)" } } } } } })
+	local failed = tick(hand_acks, hand_ctx).acks["900.b1.9"]
+	check("handoff: omp's error is the outcome", failed.status == "failed" and failed.detail == "Handoff failed: Nothing to hand off (already compacted)", show(failed))
 	check("slash: plain text waits in omp's queue", ack_of(acks, "900.b1.2").status == "queued")
 	check("slash: only a word after the slash is a command", Actions.command("/btw x") and Actions.command("  /compact") and not Actions.command("/tmp/a.png is broken") and not Actions.command("see /btw"))
 	local recall = rec("900.b1.3", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.2", text = "use the cache" } })

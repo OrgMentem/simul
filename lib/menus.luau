@@ -44,6 +44,10 @@ function Menus.caps(act: string): { string }?
 	return caps_of[act]
 end
 
+-- omp's model roles an omp card's menu offers for this session (/switch), in
+-- omp's own cycle order.
+Menus.SWITCH_ROLES = { "default", "smol", "slow" }
+
 -- A header's name, one line at most 40 characters.
 local HEADER_MAX = 40
 
@@ -94,10 +98,11 @@ end
 -- older omp (no card shows a pill for it), the restart of an
 -- agent Tern no longer draws once its card has left the queue (a dismissed
 -- one: the queue's card has the button), copy the path, a shell tab in its
--- folder, copy its last message, and close the agent where the card has no x
--- (a needs-you card, a parked agent's row). Nil when only the header would be
--- left.
-function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
+-- folder, copy its last message, omp's context and model commands (an omp
+-- at its prompt or working; `roles` are omp's model roles, role -> model),
+-- and close the agent where the card has no x (a needs-you card, a parked
+-- agent's row). Nil when only the header would be left.
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "agent") } }
 	if agent.cwd ~= "" and view ~= "projects" then
@@ -122,6 +127,21 @@ function Menus.agent(agent: C.Agent, view: string, now: number): { Entry }?
 	end
 	if agent.text ~= nil and agent.text ~= "" then
 		table.insert(out, item("copy-text=" .. pane, "copy the last message"))
+	end
+	-- omp's own commands, sent as typed in the card's field: what they did
+	-- shows under it (lib/commands.luau). A handoff or a compaction to a
+	-- working agent waits for its turn to end.
+	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
+		table.insert(out, "-")
+		table.insert(out, item("cmd=" .. pane .. ":handoff", "hand off the context (/handoff)"))
+		table.insert(out, item("cmd=" .. pane .. ":compact", "compact the context (/compact)"))
+		-- omp's /model takes no name; /switch sets this session's model.
+		for _, role in Menus.SWITCH_ROLES do
+			local model = if roles ~= nil then roles[role] else nil
+			if type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
+				table.insert(out, item("cmd=" .. pane .. ":switch " .. model, "this session on " .. role .. ": " .. Menus.clip(model, "model")))
+			end
+		end
 	end
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
 	-- is here (user, 2026-11-06: "change the tick to a cancel x in the

@@ -2084,6 +2084,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.89.5
+
+- **The active card's ring is one line** (user, 2026-11-11: "the prior
+  error is back now. youd need to zoom in to see the double border"). The
+  ring was two 1 px lines: the card's border and a line laid inside it
+  (`::after`). On straight edges they met with no gap, but each corner drew
+  two anti-aliased arcs with a dark seam between them. Now `::after` draws
+  the whole 2 px ring and the card's own border is clear (the fill stops
+  inside it). This was on every active card since 0.86.0. Checked zoomed in
+  a fixture sandbox, dark and light, at 1728 × 1050 and 390 × 844, with the
+  cache line under the title and on top; not on the iPhone.
+
 ## Changes in 0.89.4
 
 - **The active card's cache bar looks like a cache bar again** (user,

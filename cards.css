@@ -24,20 +24,21 @@
    along its top edge; it keeps the normal border on the other sides. */
 /* The active card (`is-cursor`, the remembered card of the lane with the
    keys): a 2 px accent ring over its own fill (0.86.0; user, 2026-11-11,
-   design A of the active-card prototype, in place of an accent wash): its
-   border and a 1 px line laid over its edge (::after, above the cache line,
-   so no seam shows between them on the phone, and inside the card, so a
-   lane's scroller does not clip it). Spotlight (`is-spot`) fades the other
-   cards instead (after the rows). */
+   design A of the active-card prototype, in place of an accent wash). One
+   2 px line (::after, above the cache line, and inside the card, so a lane's
+   scroller does not clip it); the card's own border is clear, since a border
+   under a 1 px ::after drew two arcs with a seam at each corner (0.89.5).
+   Spotlight (`is-spot`) fades the other cards instead (after the rows). */
 .ar-card.is-cursor {
-	border-color: var(--ar-cursor);
+	border-color: transparent;
+	background-clip: padding-box;
 }
 .ar-card.is-cursor::after {
 	content: '';
 	position: absolute;
 	inset: 0;
 	z-index: 3;
-	border: 1px solid var(--ar-cursor);
+	border: 2px solid var(--ar-cursor);
 	border-radius: calc(var(--ar-rc) - 1px);
 	pointer-events: none;
 }
@@ -534,8 +535,8 @@
 /* The active row's ring: its border; an open row (a parked or exited card
    with its body) takes the card's full ring. An open row that is not active
    has the neutral header band, so the accent means the active card alone. */
-.ar-card.is-idle.is-cursor,
-.ar-card.is-fleet.is-cursor {
+.ar-card.is-idle.is-cursor:not(.is-open),
+.ar-card.is-fleet.is-cursor:not(.is-open) {
 	border-color: var(--ar-cursor);
 }
 .ar-card.is-idle.is-cursor:not(.is-open)::after,

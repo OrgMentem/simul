@@ -23,15 +23,15 @@ local Commands = require("./commands")
 local Quick = require("./quick")
 local TextEdit = require("./textedit")
 local U = require("./ui")
-local VAsks = require("./v_asks")
 local Asks = require("./asks")
 
 local VQuick = {}
 
--- Whether the card marks two or more requests on its reply (lib/v_asks.luau):
--- then each one is answered by name, and "yes" and "no" stay off the row.
-function VQuick.marked(ctx: C.ViewCtx, agent: C.Agent): boolean
-	return VAsks.active(ctx, agent) and #Asks.items(agent) >= 2
+-- Whether the classifier found two or more requests in the turn: then "yes"
+-- and "no" stay off the row, open or closed, marks on or off (lib/quick.luau
+-- Quick.items).
+function VQuick.several(agent: C.Agent): boolean
+	return #Asks.items(agent) >= 2
 end
 
 local function chip_node(chip: Quick.Chip, mini: boolean?): any
@@ -52,7 +52,7 @@ end
 function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?): any?
 	local actions = ctx.settings.actions or {}
 	local working = agent.state == "working"
-	local items = Quick.items(actions, agent, VQuick.marked(ctx, agent))
+	local items = Quick.items(actions, agent, VQuick.several(agent))
 	local keys = Quick.keys(agent, items)
 	local buttons: { any } = {}
 	for _, it in items do
@@ -74,7 +74,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 		if sending == it.n then
 			class ..= if state == "sent" then " is-sent" else " is-flying"
 		end
-		local sends = Quick.expand(a.prompt, agent)
+		local sends = a.prompt
 		local how = if working and Commands.parse(a.prompt) == nil and not Quick.waits(a) then "steers: " else "sends: "
 		table.insert(buttons, U.el("button", {
 			key = "q" .. it.n,
@@ -147,7 +147,6 @@ end
 
 -- What the edited line's ⓘ opens.
 local INFO = "The chip on a button comes from what it sends: btw for a side question, which omp answers beside the turn; the command's name for another slash command; steer for text to a working agent; a clock for a send that waits until the turn ends. "
-	.. "{ask} in what it sends becomes the agent's own question. "
 	.. "To remove an action, use the trash on its line, or save it with both texts empty."
 
 -- The states of the line being edited, as chips that toggle.
@@ -252,7 +251,7 @@ local function preview_block(actions: { C.QuickAction }, ruled: boolean): any
 	local kids: { any } = { U.text("ar-qa-prev-h", "a card in each state shows", "h") }
 	local notes: { Quick.Note } = {}
 	if ruled then
-		table.insert(notes, { tone = "info", text = "The classifier is off, so the phrase rules decide asks and offers. They miss some turns, and they take any question in the reply as what the agent asks, so “yes” goes without the quote, marked guess." })
+		table.insert(notes, { tone = "info", text = "The classifier is off, so the phrase rules decide asks and offers. They miss some turns, and they take any question in the reply, even a rhetorical one, as what the agent asks." })
 	end
 	if not Quick.any_turn(actions) then
 		table.insert(notes, { tone = "warn", text = "No action shows on any turn: a card whose reason is missed or late shows no buttons." })

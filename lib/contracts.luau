@@ -1188,7 +1188,7 @@ end
 -- "Prompting Claude Fable 5.2" (approvals say what they agree to, finish the
 -- whole task, keep users informed, reports for a low-context reader).
 Contracts.ACTIONS = {
-	{ label = "yes", prompt = "Yes, go ahead: {ask}", when = { "asks" } },
+	{ label = "yes", prompt = "yes", when = { "asks" } },
 	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
 	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
 	{ label = "continue", prompt = ".", when = { "turn" } },
@@ -1288,7 +1288,16 @@ function Contracts.read_actions(raw: any): { QuickAction }
 				break
 			end
 			if type(item) == "table" and type(item.label) == "string" and type(item.prompt) == "string" then
-				local a = Contracts.action(item.label, item.prompt, if type(item.when) == "table" then item.when else nil, item.mode)
+				-- 0.91.0's `{ask}` (the agent's question in quotes) is gone: its
+				-- default "yes" sends "yes", and any other loses the placeholder
+				-- with the colon or dash before it.
+				local prompt = item.prompt
+				if prompt == "Yes, go ahead: {ask}" then
+					prompt = "yes"
+				elseif string.find(prompt, "{ask}", 1, true) ~= nil then
+					prompt = string.match(string.gsub(prompt, "%s*[:%-]?%s*{ask}", ""), "^%s*(.-)%s*$") or ""
+				end
+				local a = Contracts.action(item.label, prompt, if type(item.when) == "table" then item.when else nil, item.mode)
 				if a ~= nil then
 					table.insert(out, a)
 				end

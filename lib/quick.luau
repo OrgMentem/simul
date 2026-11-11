@@ -9,8 +9,9 @@
 -- unless the label names the command already), `steer` for text to a
 -- working agent, a clock for a send that waits for the turn's end (a command
 -- omp refuses while it works, lib/commands.luau `check`, or an action set to
--- go after the turn), `guess` for "yes" while the phrase rules, not the
--- classifier, found the question.
+-- go after the turn). An action sends its text as written (0.91.1; user,
+-- 2026-11-12: "have yes quick reply always just be \"yes\"").
+
 
 local C = require("./contracts")
 local Commands = require("./commands")
@@ -122,15 +123,15 @@ end
 
 export type Item = { n: number, a: C.QuickAction }
 
--- The actions this card shows, in list order. `marked`: the card marks two or
--- more requests on its reply (lib/v_asks.luau), which answer each one by
--- name, so an action that shows only when it asks ("yes", "no") is left out
+-- The actions this card shows, in list order. `several`: the classifier found
+-- two or more requests in the turn, so a plain "yes" or "no" would not say
+-- which it answers, and an action that shows only when it asks is left out
 -- (user, 2026-11-11: yes and no only when the classifier is off or the turn
--- asks one thing).
-function Quick.items(actions: { C.QuickAction }, agent: C.Agent, marked: boolean?): { Item }
+-- asks one thing; the marks, lib/v_asks.luau, answer each one by name).
+function Quick.items(actions: { C.QuickAction }, agent: C.Agent, several: boolean?): { Item }
 	local out: { Item } = {}
 	for n, a in actions do
-		if Quick.fits(a, agent) and not (marked and asks_only(a)) then
+		if Quick.fits(a, agent) and not (several and asks_only(a)) then
 			table.insert(out, { n = n, a = a })
 		end
 	end
@@ -155,66 +156,13 @@ function Quick.keys(agent: C.Agent, items: { Item }): { [number]: number }
 end
 
 -- The action that ⌃k sends on this card, or nil.
-function Quick.at_key(actions: { C.QuickAction }, agent: C.Agent, marked: boolean?, k: number): number?
-	for n, key in Quick.keys(agent, Quick.items(actions, agent, marked)) do
+function Quick.at_key(actions: { C.QuickAction }, agent: C.Agent, several: boolean?, k: number): number?
+	for n, key in Quick.keys(agent, Quick.items(actions, agent, several)) do
 		if key == k then
 			return n
 		end
 	end
 	return nil
-end
-
--- The agent's question for `{ask}`: the classifier's quote only (the phrase
--- rules take the last sentence with a "?" in the turn, which may be
--- rhetorical or answered already). The list cuts the quote at C.LIMIT.need;
--- a cut one ends at its last sentence end, else there is none, so "yes" never
--- agrees to half a sentence.
-function Quick.question(agent: C.Agent?): string?
-	local reason = if agent ~= nil then agent.reason else nil
-	if reason == nil or reason.source ~= "classifier" or reason.need == nil then
-		return nil
-	end
-	local need = string.match(reason.need, "^%s*(.-)%s*$") or ""
-	if need == "" then
-		return nil
-	end
-	if (utf8.len(need) or #need) < C.LIMIT.need then
-		return need
-	end
-	local stop: number? = nil
-	local from = 1
-	while true do
-		local at = string.find(need, "[%.%?!][\"”')%]]*%f[%s%z]", from)
-		if at == nil then
-			break
-		end
-		local tail = string.match(need, "^[%.%?!][\"”')%]]*", at) or ""
-		stop = at + #tail - 1
-		from = at + 1
-	end
-	return if stop ~= nil then string.sub(need, 1, stop) else nil
-end
-
--- Whether `{ask}` in action `a` goes without the quote because the phrase
--- rules, not the classifier, found the question.
-function Quick.guessed(a: C.QuickAction, agent: C.Agent): boolean
-	local reason = agent.reason
-	return string.find(a.prompt, "{ask}", 1, true) ~= nil and reason ~= nil and reason.source == "rules" and reason.kind == "asks"
-end
-
--- What it sends to this agent: `{ask}` becomes its question in quotes, or
--- goes with the colon or dash before it when there is none.
-function Quick.expand(prompt: string, agent: C.Agent?): string
-	if string.find(prompt, "{ask}", 1, true) == nil then
-		return prompt
-	end
-	local need = Quick.question(agent)
-	if need ~= nil then
-		return (string.gsub(prompt, "{ask}", function()
-			return "“" .. need .. "”"
-		end))
-	end
-	return (string.gsub(string.gsub(prompt, "%s*[:%-]?%s*{ask}", ""), "^%s*(.-)%s*$", "%1"))
 end
 
 -- Whether action `a` waits for the turn's end on a working agent: a command
@@ -254,13 +202,6 @@ function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 	end
 	if name == nil and working then
 		return { text = "steer", tone = "steer", held = false }
-	end
-	if Quick.guessed(a, agent) then
-		local need = if agent.reason ~= nil then agent.reason.need else nil
-		return {
-			text = "guess", tone = "guess", held = false,
-			title = "the phrase rules guessed that it asks" .. (if need ~= nil and need ~= "" then ": “" .. need .. "”" else "") .. "; it goes without the quote",
-		}
 	end
 	return nil
 end

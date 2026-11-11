@@ -22,7 +22,6 @@
 .ar-qa-chip.is-cmd { color: var(--ar-fg); }
 .ar-qa-chip.is-steer, .ar-qa-chip.is-held { color: var(--ar-fg3); border-style: dashed; }
 .ar-qa-chip.is-held { padding: 0 3px; }
-.ar-qa-chip.is-guess { color: var(--sf-c-warning); border-style: dashed; border-color: rgb(from var(--sf-c-warning) r g b / 55%); }
 .ar-qa-chip.is-mini { position: static; height: 14px; padding: 0 4px; font-size: 9.5px; line-height: 14px; border: 0; background: transparent; }
 
 /* Settings: one line per action. */

@@ -357,25 +357,23 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | working | the agent works |
     | any turn | the agent is idle |
 
-    The defaults are **yes** (`Yes, go ahead: {ask}`), **no**, **keep going**
+    The defaults are **yes** (`yes`), **no**, **keep going**
     (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
     through it** (stuck, failed), **simplify** (a `/btw` for a low-context
     reader; long reply, asks), **recap** (any turn, working), **hand off**
     (`/handoff`, context 60%+), **status**, **wrap up** and **then test**
     (working). Several prompts follow Anthropic's "Prompting Claude Fable 5.2".
-    `{ask}` becomes the agent's question in quotes: the classifier's quote,
-    and when the list cut that quote, only up to its last sentence end. With
-    no such question (the phrase rules found it, or the cut left no whole
-    sentence) the action goes without it and the colon before it, and
-    **yes** shows a `guess` chip whose title names the rules' question.
+    An action sends its text as written, so **yes** sends `yes` (0.91.1;
+    the user: "have yes quick reply always just be \"yes\"").
     A chip on a button's corner says what is special about the send: `btw`
     (omp answers it beside the turn), another command's name unless the
     label names it, `steer` (text to a working agent), or a clock (it waits
     for the turn's end: a command omp refuses while it works, such as
     `/handoff`, or text set to go **after its turn**, which goes to omp's
-    follow-up queue). When the card marks two or more requests on its reply
-    (**mark what a reply asks**), the actions that show only when it asks
-    (**yes**, **no**) leave the row: the marks answer each request by name.
+    follow-up queue). When the classifier finds two or more requests in the
+    turn, the actions that show only when it asks (**yes**, **no**) leave the
+    row, so a plain `yes` never answers an unnamed request: the marks
+    (**mark what a reply asks**), or your own words, answer each one.
     0.90.0's four quick replies and three steer chips migrate once: a user
     who left them at their defaults gets the defaults above; a changed slot
     is kept after them (a quick reply on any turn, a steer chip while it works).
@@ -1040,8 +1038,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     a double tap on that text does not jump. The setting **mark what a
     reply asks** turns it off; it needs the classifier, and a turn the
     phrase rules read (the classifier off or failed) has no marks, since
-    their question may be the wrong one. While it marks two or more
-    requests, the quick actions that show only when it asks leave the row.
+    their question may be the wrong one. With two or more requests, the
+    quick actions that show only when it asks leave the row.
     Checked in a fixture sandbox with the classifier's answers for four
     requests (palette scenario's MAILROOM): Mac dark and light, and the
     phone client (a touch on answer raised the keyboard and the typed text
@@ -2189,6 +2187,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.91.1
+
+- **yes sends `yes`** (user, 2026-11-12: "does it make more sense to
+  remove the guess chip, and have yes quick reply always just be
+  \"yes\"?"). The default **yes** sends `yes`, not
+  `Yes, go ahead: “<question>”`, so the button sends what it says, and the
+  `guess` chip is gone. `{ask}` is gone too: a saved **yes** with 0.91.0's
+  prompt sends `yes`, and any other action loses the placeholder with the
+  colon or dash before it.
+- **Yes and no stay off for two or more requests** whether the marks are
+  on or off and the card is open or closed: before, they left the row only
+  while an open card drew marks.
 
 ## Changes in 0.91.0
 

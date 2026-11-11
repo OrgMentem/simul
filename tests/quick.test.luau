@@ -1,7 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/quick.test.luau
 -- Quick actions (lib/quick.luau, lib/v_quick.luau): when each state holds,
--- which actions a card shows and their keys, what `{ask}` sends, the chips,
+-- which actions a card shows and their keys, what yes sends, the chips,
 -- omp's notes on a command, and the Replies page.
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
@@ -58,7 +58,7 @@ do
 	local list = C.default_actions()
 	local ask = agent({ reason = asks("Ship it?", { { quote = "Ship it?", kind = "decide", required = true } }), text = string.rep("x", 600) })
 	check("a long reply that asks: yes, no, continue, simplify, recap, in list order", labels(Quick.items(list, ask)) == "yes|no|continue|simplify|recap", labels(Quick.items(list, ask)))
-	check("with two or more marked requests, yes and no stay off; simplify (asks or long) stays", labels(Quick.items(list, ask, true)) == "continue|simplify|recap", labels(Quick.items(list, ask, true)))
+	check("with two or more requests, yes and no stay off; simplify (asks or long) stays", labels(Quick.items(list, ask, true)) == "continue|simplify|recap", labels(Quick.items(list, ask, true)))
 	local keys = Quick.keys(ask, Quick.items(list, ask))
 	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[4] == 3 and keys[7] == 4 and keys[8] == nil)
 	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 4 and Quick.at_key(list, ask, true, 1) == 4 and Quick.at_key(list, ask, false, 5) == nil)
@@ -66,18 +66,22 @@ do
 	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "recap|hand off|status|wrap up|then test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
 end
 
--- {ask} ---------------------------------------------------------------------------------
+-- yes ---------------------------------------------------------------------------------
 do
-	local yes = "Yes, go ahead: {ask}"
-	check("{ask}: the classifier's quote, in quotes", Quick.expand(yes, agent({ reason = asks("Should I ship it?") })) == "Yes, go ahead: “Should I ship it?”")
-	local cut = string.sub("Pick the first option. Should I apply the fix now and leave the header for you to decide later, after the release? " .. string.rep("z", 200), 1, C.LIMIT.need)
-	check("{ask}: a quote the list cut ends at its last sentence end", Quick.expand(yes, agent({ reason = asks(cut) })) == "Yes, go ahead: “Pick the first option. Should I apply the fix now and leave the header for you to decide later, after the release?”", Quick.expand(yes, agent({ reason = asks(cut) })))
-	check("{ask}: a cut quote with no sentence end goes, with the colon before it", Quick.expand(yes, agent({ reason = asks(string.rep("word ", 40)) })) == "Yes, go ahead")
-	local ruled = agent({ reason = asks("Why did it fail?", nil, "rules") })
-	check("{ask}: a question the phrase rules found goes without the quote", Quick.expand(yes, ruled) == "Yes, go ahead")
-	local chip = Quick.chip(C.ACTIONS[1], ruled)
-	check("{ask}: then the button's chip says guess and names the question in its title", chip ~= nil and chip.text == "guess" and string.find(chip.title or "", "Why did it fail?", 1, true) ~= nil)
-	check("no {ask}: the prompt as it is", Quick.expand("Keep going.", nil) == "Keep going.")
+	check("the default yes sends yes", C.ACTIONS[1].label == "yes" and C.ACTIONS[1].prompt == "yes")
+	local saved = C.read_actions({ actions = {
+		{ label = "yes", prompt = "Yes, go ahead: {ask}", when = { "asks" } },
+		{ label = "ok", prompt = "Fine - {ask}", when = { "asks" } },
+		{ label = "go", prompt = "go on", when = { "turn" } },
+	} })
+	check("a saved 0.91.0 list: its yes sends yes, another {ask} goes with the dash before it, the rest stays", saved[1].prompt == "yes" and saved[2].prompt == "Fine" and saved[3].prompt == "go on", saved[2].prompt)
+	local two = agent({ reason = asks("Which one?", {
+		{ quote = "Which one?", kind = "decide", required = true },
+		{ quote = "Give the name.", kind = "inform", required = true },
+	}) })
+	local one = agent({ reason = asks("Which one?", { { quote = "Which one?", kind = "decide", required = true } }) })
+	check("two requests: several, so yes and no stay off whether or not the card is open or marked", VQuick.several(two) and not VQuick.several(one) and not VQuick.several(agent({ reason = asks("Why?", nil, "rules") })))
+	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
 end
 
 -- Chips ---------------------------------------------------------------------------------
@@ -136,7 +140,7 @@ do
 	check("a line per action and the add line after the last", Fake.by_key(root, "row-32") ~= nil and Fake.has_class(Fake.by_key(root, "row-33") :: Fake.Node, "is-add") and Fake.by_key(root, "row-34") == nil)
 	check("the first line moves only down, the last only up", Fake.act(Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-32") :: Fake.Node, "down") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-32") :: Fake.Node, "up") :: Fake.Node) == "qa-up=12")
 	local off = page(ctx_of({ classify_model = "off" }))
-	check("with the classifier off the page says the rules decide asks and offers, and yes is a guess", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 2 and Fake.find(Fake.by_key(Fake.by_key(off, "prev") :: Fake.Node, "asks") :: Fake.Node, function(n) return Fake.has_class(n, "is-guess") end) ~= nil)
+	check("with the classifier off the page says the rules decide asks and offers", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 2)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))
 	check("with no action on any turn, a warning", string.find(Fake.text(Fake.by_key(no_turn, "prev") :: Fake.Node), "No action shows on any turn", 1, true) ~= nil)
 	local edit = { label = { text = "continue", cursor = 0 }, prompt = { text = "/hanfoff", cursor = 0 }, when = { working = true, turn = true }, mode = "now" }

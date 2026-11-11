@@ -1466,7 +1466,7 @@ local function actions(): { Spec }
 		},
 		-- A finished turn with a rhetorical question. The classifier says
 		-- done; the phrase rules (classifier off) say it asks "Why did the
-		-- login fail?", so "yes" goes without that quote, marked guess.
+		-- login fail?", so the card shows yes and no.
 		{
 			pane = 9309, state = "idle", title = "FIX: Patch the login bug", project = "ledger-app", age = 240,
 			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "done", version = LATEST, context = 0.27,

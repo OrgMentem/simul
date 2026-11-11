@@ -1920,12 +1920,10 @@ do
 			know(agent.tool.target)
 		end
 	end
-	-- The quick actions' texts are the user's (the settings), as is "{ask}"'s
-	-- prefix once the agent's question takes its place.
+	-- The quick actions' texts are the user's (the settings).
 	for _, a in C.ACTIONS do
 		know(a.label)
 		know(a.prompt)
-		know((string.gsub(a.prompt, "%s*:?%s*{ask}", "")))
 	end
 	for _, text in { "Write the CSS", "Read the sheet", "Check the phone", "Draft reply", "Continue" } do
 		know(text)

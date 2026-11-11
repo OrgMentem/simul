@@ -3496,13 +3496,12 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		return
 	end
 	local actions = roster.settings.actions
-	local marked = VQuick.marked(ctx_of(roster), agent)
-	local at = if keyed then require("./lib/quick").at_key(actions, agent, marked, n) else n
+	local at = if keyed then require("./lib/quick").at_key(actions, agent, VQuick.several(agent), n) else n
 	local a = if at ~= nil then actions[at] else nil
 	if at == nil or a == nil or not require("./lib/quick").fits(a, agent) then
 		return
 	end
-	local text = require("./lib/quick").expand(a.prompt, agent)
+	local text = a.prompt
 	local steering = Model.steers(agent)
 	local draft = Reply.draft(roster.ui, agent, os.time())
 	if steering and C.is_command(text) and require("./lib/commands").check(text, true) == "hold" then

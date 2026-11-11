@@ -140,6 +140,9 @@ export type Ctx = {
 	toast: ((cx: any, text: string, sub: string?) -> ())?,
 	-- Handles this roster's records now (a `git init` ended): optional.
 	wake: ((cx: any) -> ())?,
+	-- An answer's events went to the dialog in this pane: the window reads
+	-- it again soon, as its next question shows there (optional).
+	answered: ((cx: any, pane: number) -> ())?,
 }
 
 type Message = { role: string, text: string }
@@ -935,6 +938,9 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		end
 	end
 	ctx.verbs.seen(cx, pane)
+	if ctx.answered ~= nil then
+		ctx.answered(cx, pane)
+	end
 	return make_ack(ctx, "done", nil)
 end
 

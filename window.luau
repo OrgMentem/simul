@@ -469,6 +469,12 @@ local Cross: {
 	published: number,
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
+	-- After an answer: reads that pane's dialog again until it changed, and
+	-- stores the rosters then (`chase_dialog`). By pane, the latest chase:
+	-- when (`tern.now()`) it stored a dialog, and `done` once it stopped.
+	chase_dialog: (pane: number) -> (),
+	chased: { [number]: { at: number, done: boolean } },
+	keep_chased: (found: { [number]: Contracts.Dialog }, read_at: number, list: { Agent }) -> { [number]: Contracts.Dialog },
 	-- New-agent options share this table to avoid another top-level register.
 	StartOptions: typeof(require("./lib/start_options")),
 	model_roles_at: number?,
@@ -476,7 +482,7 @@ local Cross: {
 	refresh_model_roles: (now: number) -> (),
 	read_omp_keys: (text: string?) -> (),
 	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0 } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {} } :: any
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
@@ -1399,6 +1405,93 @@ local function read_dialogs(cx: WindowCx, list: { Agent }, docks: { [number]: an
 	return out
 end
 
+-- An answer changes the dialog in its pane: omp shows the next question, or
+-- a form's pick. The poll would show that only within POLL_MS, so after the
+-- answer's events went the pane's dock is read again after each gap below
+-- (omp redraws within a frame or two) until its dialog differs from the one
+-- the card showed, and the rosters are stored then (a list held back by
+-- `TIME.write_min_ms` goes out as soon as that allows). A dialog that is
+-- gone (the last answer sent it) is left to the poll of the agent's
+-- `agent_state` event. A new answer to the pane starts a new chase, which
+-- stops the old one.
+function Cross.chase_dialog(pane: number)
+	local held = Cross.chased[pane]
+	local mine = { at = if held ~= nil then held.at else -math.huge, done = false }
+	Cross.chased[pane] = mine
+	local shown = dialogs[pane]
+	local before = if shown ~= nil then tern.json.encode(shown) else nil
+	-- About 2.4 s in all, inside POLL_MS.
+	local gaps = { 40, 80, 150, 300, 600, 1200 }
+	local step = 1
+	local function try(now_cx: WindowCx?)
+		if Cross.chased[pane] ~= mine then
+			return
+		end
+		if now_cx ~= nil then
+			local read = read_dialog(now_cx, pane)
+			if read == nil then
+				mine.done = true
+				return
+			end
+			local dialog = Ask.dialog(read)
+			if tern.json.encode(dialog) ~= before then
+				mine.done = true
+				local fresh = table.clone(dialogs)
+				fresh[pane] = dialog
+				dialogs = fresh
+				mine.at = tern.now()
+				publish_rosters(now_cx)
+				if dirty then
+					local newest = -math.huge
+					for _, written in list_written do
+						newest = math.max(newest, written.ms)
+					end
+					tern.timer(math.max(0, TIME.write_min_ms - (tern.now() - newest)) + 5, function(late_cx: WindowCx?)
+						if dirty and late_cx ~= nil then
+							dirty = false
+							publish_rosters(late_cx)
+						end
+					end)
+				end
+				return
+			end
+		end
+		step += 1
+		if gaps[step] ~= nil then
+			tern.timer(gaps[step], try)
+		else
+			mine.done = true
+		end
+	end
+	tern.timer(gaps[1], try)
+end
+
+-- The dialogs a poll read from docks it began reading at `read_at`
+-- (`tern.now()`), with the dialog a chase stored after that kept for each
+-- agent the poll's `list` still has waiting for input: the chase read the
+-- dock after an answer, the poll perhaps before (or found none there).
+-- Chases that stopped before `read_at` are forgotten.
+function Cross.keep_chased(found: { [number]: Contracts.Dialog }, read_at: number, list: { Agent }): { [number]: Contracts.Dialog }
+	for pane, held in Cross.chased do
+		if held.at > read_at then
+			local dialog = dialogs[pane]
+			if dialog ~= nil then
+				for _, agent in list do
+					if agent.pane == pane then
+						if agent.state == "waiting_input" then
+							found[pane] = dialog
+						end
+						break
+					end
+				end
+			end
+		elseif held.done then
+			Cross.chased[pane] = nil
+		end
+	end
+	return found
+end
+
 -- The other windows' summaries for the note, from the window names a roster
 -- probes (`Contracts.WINDOW_NAMES`, no key listing exists): those fresher than
 -- `TIME.summary_stale_s`, not this window's own, and none of a window the host
@@ -1876,6 +1969,8 @@ local function poll(cx: WindowCx)
 	-- What the views read stays local until the list is done, so a command
 	-- that runs while the poll waits sees the last poll's set, all of a piece.
 	local view = attach_turns(list, locals, turns)
+	-- A dialog an answer's chase stores after this stays (`Cross.keep_chased`).
+	local docks_at = tern.now()
 	local docks = refresh_contexts(cx, list, view)
 	mark_undrawn(list, locals, now)
 	Perf.mark(perf, "contexts")
@@ -1939,7 +2034,7 @@ local function poll(cx: WindowCx)
 	end
 	agents = list
 	turns_view = view
-	dialogs = found
+	dialogs = Cross.keep_chased(found, docks_at, list)
 	-- Read with no safe point before it is set: a bring or close that ends
 	-- while the poll waits takes its row out of `background` (`background_done`).
 	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
@@ -4023,6 +4118,10 @@ local function make_ctx(cx: WindowCx, pane: number)
 		-- A `git init` ended: this roster's records are handled now.
 		wake = function(wake_cx: any)
 			pcall(Cross.act_now, wake_cx, pane)
+		end,
+		-- An answer went: its pane's next question shows at once.
+		answered = function(_answered_cx: any, answered_pane: number)
+			pcall(Cross.chase_dialog, answered_pane)
 		end,
 	}
 end

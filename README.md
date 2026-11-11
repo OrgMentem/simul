@@ -1141,7 +1141,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   While an answer is on its way the chosen option shows a spinner and the
   other options fade; once omp took it the option shows a check until the card
-  shows the next question, or the agent works again. Keys on the selected
+  shows the next question, or the agent works again. The window reads the
+  pane's dialog again right after the answer went (0.87.3), so the next
+  question, a check or a form's pick shows in well under a second, not at the
+  next poll. Keys on the selected
   card: `⌃1` to `⌃8` answer (or check) that option, `⌥⏎` presses the button,
   `⇥` opens your own answer (or, while omp's field is open for a note, the
   note). Before each answer the window checks the agent's
@@ -2009,6 +2012,29 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.87.3
+
+- **A dialog with several steps goes on at once** (user, 2026-11-11: "in a
+  radar card, a multi-step ask tool lags between steps when the user
+  responds"). The card showed omp's next question only when the window's
+  poll read the pane's dock again, up to 3 s after the answer: the agent
+  waits for input all the time, so no `agent_state` event polls sooner.
+  Now an answer that reached omp starts a chase (`Cross.chase_dialog` in
+  `window.luau`): the window reads that pane's dialog 40 ms after the
+  answer, then after gaps of 80, 150, 300, 600 and 1200 ms, until it differs
+  from the one the card showed, and stores the list at once (a list that
+  the one-write-a-second limit held back goes out when that allows). A gone
+  dialog (the last answer sent it) is left to the poll of the agent's state
+  change. A poll that read the docks before the chase keeps the chase's
+  newer dialog (`Cross.keep_chased`). The same applies to every answer: a
+  check, Other…, a note's field, an HTML form's pick or tab.
+
+Measured in two fixture sandboxes (`busy6`, the two-question SHIP dialog,
+`⌃1` on question 1, four runs each, about 0.1 s resolution): the card showed
+question 2 after 0.26–0.40 s (0.35 s mean), against 0.68–1.52 s (1.16 s
+mean) on 0.87.0. Not tried: a real omp's dialog, where the old wait was up
+to one 3 s poll.
 
 ## Changes in 0.87.1
 

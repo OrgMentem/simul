@@ -189,6 +189,8 @@ type FormState = {
 	hidden: boolean,
 	done: boolean,
 	submitted: { { k: string, v: string } }?,
+	-- What a Submit found wrong with each field, by field key (omp's `#n`).
+	errors: { [string]: string },
 }
 type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
@@ -2506,7 +2508,7 @@ end
 -- The pane's form state, with the form's own defaults (checked options and
 -- text values) for a pane the events have not touched, copied out of kv.
 local function form_state(spec: any, m: Mut, pane: number): FormState
-	local state: FormState = { tab = 1, picked = {}, own = {}, values = {}, focus = nil, hidden = false, done = false }
+	local state: FormState = { tab = 1, picked = {}, own = {}, values = {}, focus = nil, hidden = false, done = false, errors = {} }
 	for index, field in spec.fields do
 		local key = tostring(index)
 		if field.kind == "text" then
@@ -2548,6 +2550,11 @@ local function form_state(spec: any, m: Mut, pane: number): FormState
 		end
 	end
 	state.focus = if type(held.focus) == "string" then held.focus else nil
+	for key, said in (if type(held.errors) == "table" then held.errors else {}) :: { [string]: any } do
+		if type(said) == "string" then
+			state.errors[key] = said
+		end
+	end
 	state.hidden = held.hidden == true
 	state.done = held.done == true
 	if type(held.submitted) == "table" then
@@ -2678,6 +2685,28 @@ local function form_answers(spec: any, state: FormState): { { k: string, v: stri
 	return rows
 end
 
+-- What omp's Submit says is wrong with a field (omp's `z_`, the rules the
+-- fixture's form uses: required, and a number field's number and bounds).
+local function form_error(field: any, state: FormState, index: number): string?
+	local key = tostring(index)
+	if not form_answered(field, state, index) then
+		return if field.required then (if field.kind == "many" and #field.options > 1 then "Select at least one" else "Required") else nil
+	end
+	if field.kind == "text" and field.type == "number" then
+		local n = tonumber((string.match(state.values[key] or field.value or "", "^%s*(.-)%s*$")))
+		if n == nil then
+			return "Enter a number"
+		end
+		if field.min ~= nil and n < field.min then
+			return string.format("Must be at least %g", field.min)
+		end
+		if field.max ~= nil and n > field.max then
+			return string.format("Must be at most %g", field.max)
+		end
+	end
+	return nil
+end
+
 -- One field of the shown tab: its label, its choice list (with Other…) or its
 -- well, and its own live editor while the pane focuses it.
 local function form_field(ids: any, field: any, state: FormState, index: number): any
@@ -2747,6 +2776,10 @@ local function form_field(ids: any, field: any, state: FormState, index: number)
 			table.insert(kids, { id = ids.other, k = "input", p = { text = own, cursor = #own, placeholder = "type your own", sendable = false } })
 		end
 	end
+	local said = state.errors[key]
+	if said ~= nil then
+		table.insert(kids, { id = ids.node .. "/err", k = "text", p = { role = "omp.ask.error", spans = { span(said, "error") } } })
+	end
 	return { id = ids.node, k = "col", p = { role = "omp.ask.field", gap = "xs" }, c = kids }
 end
 
@@ -2808,7 +2841,7 @@ local function form_review(root: string, spec: any, state: FormState): { any }
 	local rows: { any } = {}
 	local invalid = 0
 	for index, field in spec.fields do
-		if field.required and not form_answered(field, state, index) then
+		if form_error(field, state, index) ~= nil then
 			invalid += 1
 		end
 		local answer = form_answer(field, state, index)
@@ -2913,8 +2946,28 @@ local function form_event(pane: number, spec: any, state: FormState, m: Mut, ev:
 						state.focus = nil
 					end
 				elseif act == "submit" then
+					-- omp's Submit: every field is checked; with an error the
+					-- form stays, each failing field says why, the first opens.
 					if n == 1 or state.tab >= n then
-						state.done, state.submitted = true, form_answers(spec, state)
+						state.errors = {}
+						local first: { tab: number, key: string, text: boolean }? = nil
+						for t, tab in spec.tabs do
+							for _, index in tab.fields do
+								local said = form_error(spec.fields[index], state, index)
+								if said ~= nil then
+									state.errors[tostring(index)] = said
+									if first == nil then
+										first = { tab = t, key = tostring(index), text = spec.fields[index].kind == "text" }
+									end
+								end
+							end
+						end
+						if first ~= nil then
+							state.tab = first.tab
+							state.focus = if first.text then first.key else nil
+						else
+							state.done, state.submitted = true, form_answers(spec, state)
+						end
 					end
 				end
 			end
@@ -2942,6 +2995,7 @@ local function form_event(pane: number, spec: any, state: FormState, m: Mut, ev:
 				local key = tostring(index)
 				if ev.item == ids.list .. "/other" and field.other then
 					state.focus = key
+					state.errors[key] = nil
 					if field.kind ~= "many" then
 						state.picked[key] = { other = true }
 					end
@@ -2959,6 +3013,7 @@ local function form_event(pane: number, spec: any, state: FormState, m: Mut, ev:
 							state.own[key] = nil
 						end
 						state.focus = nil
+						state.errors[key] = nil
 					end
 				end
 				break
@@ -2973,9 +3028,11 @@ local function form_event(pane: number, spec: any, state: FormState, m: Mut, ev:
 			if field.kind == "text" then
 				if ev.id == ids.editor or ev.id == ids.input then
 					state.values[key] = ev.text
+					state.errors[key] = nil
 				end
 			elseif ev.id == ids.other then
 				state.own[key] = ev.text
+				state.errors[key] = nil
 			end
 		end
 	end

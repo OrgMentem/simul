@@ -541,7 +541,8 @@ export type Live = {
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a
 -- select), "many" (checkboxes) or "text"; a choice's `options` and `picked`,
 -- `other` when it takes typed text (`own`: that text); a text field's
--- `value`; `open`: omp's live editor is on it (a text field's, or Other's).
+-- `value`; `open`: omp's live editor is on it (a text field's, or Other's);
+-- `error`: what omp found wrong with it at Submit ("Enter a number").
 export type FormField = {
 	label: string,
 	kind: "one" | "many" | "text",
@@ -551,6 +552,7 @@ export type FormField = {
 	own: string?,
 	value: string?,
 	open: boolean,
+	error: string?,
 }
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.

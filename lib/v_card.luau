@@ -570,6 +570,12 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		elseif field.other then
 			table.insert(group, dialog_field(ctx, agent, key, "your own answer…", open_key == key, field.own))
 		end
+		-- What omp found wrong with the field at Submit ("Enter a number"),
+		-- small and in the error colour (the call stream's failure class:
+		-- the styles are at Tern's size limit, tests/styles.test.sh).
+		if field.error ~= nil then
+			table.insert(group, U.text("ar-s-bad", field.error, "err"))
+		end
 		table.insert(rows, U.div(if field.kind == "many" then "ar-ask is-multi" else "ar-ask", group, "g" .. fi))
 	end
 	if live.more ~= nil and live.more > 0 then
@@ -590,7 +596,10 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		step = if answer.pick == "note" then "note" else "custom"
 	end
 	if step == "review" then
-		table.insert(head, U.text("ar-card-text", live.notice or "the answers", "question"))
+		-- omp's notice: "All set · …", or "1 answer needs a fix · Submit opens
+		-- the first" in the warning colour.
+		local fix = live.notice ~= nil and string.find(live.notice, "a fix", 1, true) ~= nil
+		table.insert(head, U.text(if fix then "ar-card-text ar-reason-i" else "ar-card-text", live.notice or "the answers", "question"))
 		for i, row in live.answers or {} do
 			table.insert(rows, U.div("ar-ask-ans", { U.text("ar-ask-k", row.k, "k"), U.text("ar-ask-v", row.v, "v") }, "r" .. i))
 		end

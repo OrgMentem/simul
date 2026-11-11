@@ -2084,6 +2084,36 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.89.2
+
+- **A form's Submit says why it did not send** (user, 2026-11-11: "in
+  another session the ask reverts to q2 of 3 after i tap submit"). A
+  recording of that card showed omp's own doing: the second question was a
+  number field, `Load threshold, as a multiple of the core count`, holding
+  `set a pretty high bar`; omp's Review said `1 answer needs a fix · Submit
+  opens the first`, and its Submit opened that question again, as omp does
+  for a field that fails its check. The card showed neither why nor the
+  notice's warning. Now:
+  - The card reads omp's error under a field (role `omp.ask.error`,
+    `Enter a number`) and shows it under that field in the error colour.
+  - The Review's notice is in the warning colour when an answer needs a fix.
+  - The card's copy of the form checks every field at Submit as omp does
+    (`required`; a number field's number, `min` and `max`; `minlength`,
+    `maxlength`; email; a URL's scheme; `lib/form.luau` now keeps those
+    attributes): it opens the field that needs a fix at once with omp's
+    words, and a change to the field drops them. A field with a `pattern`
+    (a JavaScript regular expression) leaves the Submit to omp.
+  - Other… on a radio clears its options in the copy, as omp does.
+
+Checked in the fixture sandbox (`form`; the fixture's Submit now checks a
+number field and a required one as omp does): `lots` in Days put the
+Review's notice in the warning colour, Submit opened question 3 with
+`Enter a number` under Days at once and still 6 s later, and `14` cleared
+it, set the Review to `All set` and sent the form. Not checked: the phone
+and the light theme for the new error line (it reuses the call stream's
+failure text style), and a real omp's error node (read from omp 18.18.8's
+source, not a capture).
+
 ## Changes in 0.89.1
 
 - **A ticked box no longer flips back for a moment** (user, 2026-11-11,

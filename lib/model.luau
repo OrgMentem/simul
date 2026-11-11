@@ -183,6 +183,7 @@ local function read_live(v: any): C.Live?
 				own = str(f.own),
 				value = str(f.value),
 				open = f.open == true,
+				error = str(f.error),
 			})
 		end
 		fields = out

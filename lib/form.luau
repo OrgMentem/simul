@@ -56,6 +56,15 @@ export type Field = {
 	multiline: boolean,
 	password: boolean,
 	required: boolean,
+	-- A text field's checks, as omp reads them (`type` lower case, "textarea"
+	-- for a textarea; the numbers from `min`, `max`, `minlength`,
+	-- `maxlength`; `pattern` as written). lib/eager.luau checks with them.
+	type: string,
+	min: number?,
+	max: number?,
+	minlength: number?,
+	maxlength: number?,
+	pattern: string?,
 }
 
 export type Tab = {
@@ -858,7 +867,22 @@ local function new_field(kind: "one" | "many" | "text"): Field
 		multiline = false,
 		password = false,
 		required = false,
+		type = "",
 	}
+end
+
+-- A numeric attribute as omp reads it (`yu`): nil when absent, blank or not
+-- a finite number.
+local function number_attr(node: Node, name: string): number?
+	local raw = node.attrs[name]
+	if raw == nil or string.find(raw, "%S") == nil then
+		return nil
+	end
+	local n = tonumber((string.gsub(raw, "^%s*(.-)%s*$", "%1")))
+	if n == nil or n ~= n or n == math.huge or n == -math.huge then
+		return nil
+	end
+	return n
 end
 
 local function detached_label(ctx: Ctx, control: Node): { Span }
@@ -946,6 +970,9 @@ local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
 		field.value = value
 		field.multiline = true
 		field.required = required
+		field.type = "textarea"
+		field.minlength = number_attr(node, "minlength")
+		field.maxlength = number_attr(node, "maxlength")
 		add_field(ctx, field)
 		return
 	end
@@ -985,6 +1012,12 @@ local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
 	field.value = raw_value or ""
 	field.password = input_type == "password"
 	field.required = required
+	field.type = input_type
+	field.min = number_attr(node, "min")
+	field.max = number_attr(node, "max")
+	field.minlength = number_attr(node, "minlength")
+	field.maxlength = number_attr(node, "maxlength")
+	field.pattern = node.attrs["pattern"]
 	add_field(ctx, field)
 end
 

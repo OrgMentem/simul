@@ -312,6 +312,38 @@ do
 	check("the written textarea shows its value; Days is open with 14", df[1].value == "ship it\nfriday" and df[2].open and df[2].value == "14")
 	events = plan(days, { question = dd.question, step = "question", field = 2, text = "7" })
 	check("text replaces the input's whole value", events == "edit y 0-2/2 1 7", events)
+	-- omp's error under a field after a Submit (role omp.ask.error, as
+	-- form-render.js `#oe` draws it): the card shows it under that field.
+	local tree = json.decode((forms :: any).text_days)
+	local function spans(list: any): string
+		local out = {}
+		for _, span in (if type(list) == "table" then list else {}) :: { any } do
+			table.insert(out, tostring(span.t))
+		end
+		return table.concat(out)
+	end
+	local function add_error(node: any): boolean
+		if type(node) ~= "table" then
+			return false
+		end
+		if node.p ~= nil and node.p.role == "omp.ask.field" then
+			for _, kid in node.c or {} do
+				if kid.p ~= nil and kid.p.role == "omp.ask.label" and string.find(spans(kid.p.spans), "Days", 1, true) then
+					table.insert(node.c, { id = "err", k = "text", p = { role = "omp.ask.error", spans = { { t = "Enter a number", s = "error" } } } })
+					return true
+				end
+			end
+		end
+		for _, kid in node.c or {} do
+			if add_error(kid) then
+				return true
+			end
+		end
+		return false
+	end
+	local added = add_error(tree.dock) or add_error(tree.main)
+	local erred = ((Ask.dialog(Ask.read(tree) :: Ask.Read).live :: C.Live).fields or {})
+	check("omp's error under a field reads into that field only", added and erred[2].error == "Enter a number" and erred[1].error == nil, tostring(erred[2] and erred[2].error))
 
 	local review = form("review")
 	local rd = Ask.dialog(review)

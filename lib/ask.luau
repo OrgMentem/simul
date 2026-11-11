@@ -104,7 +104,9 @@ export type Item = {
 
 -- One field of an omp 18.18 form (see the header): a choice (`list`,
 -- `items`, `multi`) or a text field (`well`, `act`); `editor` and `text` while
--- omp's live editor is on it (a text field's, or Other's typed answer).
+-- omp's live editor is on it (a text field's, or Other's typed answer);
+-- `error`: what omp says is wrong with it after a Submit (role
+-- omp.ask.error, "Enter a number").
 export type Field = {
 	label: string,
 	kind: "choice" | "text",
@@ -116,6 +118,7 @@ export type Field = {
 	value: string?,
 	editor: string?,
 	text: string?,
+	error: string?,
 }
 
 -- One read of the dialog, with the node ids an answer needs. `question` is the
@@ -444,6 +447,9 @@ local function read_form(root: any, budget: { n: number }): Read?
 			if field.kind == "text" then
 				field.value = field.text
 			end
+		elseif field ~= nil and role == "omp.ask.error" then
+			local said = trim(spans_text(p.spans))
+			field.error = if said ~= "" then said else nil
 		elseif role == "omp.ask.notice" then
 			read.notice = trim(spans_text(p.spans))
 		elseif kind == "kv" and role == "omp.ask.answers" then
@@ -626,6 +632,7 @@ function Ask.dialog(read: Read): C.Dialog
 					picked = {},
 					other = false,
 					open = field.editor ~= nil,
+					error = if field.error ~= nil then radar.clip(field.error, LIMIT.option) else nil,
 				}
 				if field.kind == "text" then
 					-- A textarea's lines stay: the card's field shows them.

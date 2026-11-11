@@ -68,6 +68,10 @@ export type State = {
 	-- The Review's rows as the pane showed them, while no tap changed a field
 	-- since (the copy may not know every tab's answers).
 	review: { answers: { { k: string, v: string } }, notice: string? }?,
+	-- What omp says is wrong with each field after a Submit (by spec field
+	-- index): the pane's, or the copy's own Submit (`check`). A change to the
+	-- field drops it, as omp does.
+	errors: { [number]: string },
 }
 
 -- The whole form of a pane's open ask, or nil (set by the roster).
@@ -132,28 +136,87 @@ local function answer_text(field: Form.Field, value: Value): string
 	return table.concat(parts, ", ")
 end
 
--- Whether omp would refuse to send the field as it is (only `required` is
--- checked: omp's other rules stay omp's, and its Review shows them).
-local function needs_fix(field: Form.Field, value: Value): boolean
-	return field.required and answer_text(field, value) == ""
+local function trim(text: string): string
+	return string.match(text, "^%s*(.-)%s*$") or text
 end
 
--- The first tab with a field that needs a fix, nil when none does, or false
--- when the copy cannot tell: a required field it does not know the value
--- of (a tab the pane never showed it).
-local function first_fix(state: State): (number | false)?
-	for t, tab in state.spec.tabs do
-		for _, fi in tab.fields do
-			local field = state.spec.fields[fi]
-			if field.required and not state.known[fi] then
-				return false
-			end
-			if needs_fix(field, state.values[fi]) then
-				return t
-			end
+-- A number as JavaScript writes it in omp's messages ("Must be at least 1").
+local function js_number(n: number): string
+	if n == math.floor(n) and math.abs(n) < 1e15 then
+		return string.format("%d", n)
+	end
+	return tostring(n)
+end
+
+-- What omp says is wrong with a field as it is (omp's `z_`), and whether the
+-- copy can tell: a `pattern` is a JavaScript regular expression the copy
+-- does not run, so a field that has one and some text cannot be judged.
+local function check(field: Form.Field, value: Value): (string?, boolean)
+	if field.kind ~= "text" then
+		if not field.required or answer_text(field, value) ~= "" then
+			return nil, true
+		end
+		return if field.kind == "many" and #field.options > 1 then "Select at least one" else "Required", true
+	end
+	local text = value.text
+	if string.find(text, "%S") == nil then
+		return if field.required then "Required" else nil, true
+	end
+	if field.type == "number" or field.type == "range" then
+		local n = tonumber(trim(text))
+		if n == nil or n ~= n or n == math.huge or n == -math.huge then
+			return "Enter a number", true
+		end
+		if field.min ~= nil and n < field.min then
+			return "Must be at least " .. js_number(field.min), true
+		end
+		if field.max ~= nil and n > field.max then
+			return "Must be at most " .. js_number(field.max), true
 		end
 	end
-	return nil
+	local length = Ask.utf16_len(text)
+	if field.minlength ~= nil and length < field.minlength then
+		return "Needs at least " .. js_number(field.minlength) .. " characters", true
+	end
+	if field.maxlength ~= nil and length > field.maxlength then
+		return "At most " .. js_number(field.maxlength) .. " characters", true
+	end
+	if field.type == "email" and string.match(text, "^[^%s@]+@[^%s@]+$") == nil then
+		return "Enter an email address", true
+	end
+	-- omp asks `URL.canParse`; a scheme and something after it is close.
+	if field.type == "url" and string.match(text, "^%a[%w+.%-]*:%S") == nil then
+		return "Enter a full URL", true
+	end
+	if field.pattern ~= nil and field.pattern ~= "" then
+		return nil, false
+	end
+	return nil, true
+end
+
+-- Whether omp would refuse to send the field as it is.
+local function needs_fix(field: Form.Field, value: Value): boolean
+	return (check(field, value)) ~= nil
+end
+
+-- omp's Submit: every field's check, by spec field index; nil when the
+-- copy cannot tell (a required field it does not know the value of, from a
+-- tab the pane never showed it, or a pattern it cannot run).
+local function submit_errors(state: State): { [number]: string }?
+	local errors: { [number]: string } = {}
+	for fi, field in state.spec.fields do
+		if field.required and not state.known[fi] then
+			return nil
+		end
+		local said, judged = check(field, state.values[fi])
+		if not judged then
+			return nil
+		end
+		if said ~= nil then
+			errors[fi] = said
+		end
+	end
+	return errors
 end
 
 -- A read of the copy as lib/ask.luau's `read_form` would read omp's dock, so
@@ -219,6 +282,7 @@ local function read_of(state: State): Ask.Read
 				act = if open then nil else "eager",
 				editor = if open then "eager" else nil,
 				text = if open then value.text else nil,
+				error = state.errors[fi],
 			})
 		else
 			local items: { Ask.Item } = {}
@@ -251,6 +315,7 @@ local function read_of(state: State): Ask.Read
 				multi = field.kind == "many",
 				editor = if open then "eager" else nil,
 				text = if open then value.own else nil,
+				error = state.errors[fi],
 			})
 		end
 	end
@@ -387,6 +452,7 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 		if seen.open then
 			state.focus = fi
 		end
+		state.errors[fi] = seen.error
 	end
 	return true
 end
@@ -404,6 +470,7 @@ function Eager.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): State?
 		tab = 1,
 		values = {},
 		known = {},
+		errors = {},
 		chain = "",
 		pending = {},
 		sent = false,
@@ -458,25 +525,33 @@ function Eager.prepare(states: { [number]: State }, agent: C.Agent, dialog: C.Di
 	return state
 end
 
--- Submit: the form goes, or the first tab with a field that needs a fix
--- opens (omp's own Submit does the same). On a Review the pane showed and no
--- tap changed since, its notice tells. False when the copy cannot tell.
+-- Submit, as omp's (`#kt`): every field is checked; with no error the form
+-- goes, else each failing field says why and the first one opens (its tab,
+-- and a text field's editor). On a Review the pane showed and no tap changed
+-- since, omp's notice must agree. False when the copy cannot tell.
 local function submit(state: State): boolean
+	local errors = submit_errors(state)
 	local seen = state.review
-	if seen ~= nil then
-		if string.find(seen.notice or "", "^All set") == nil then
+	local all_set = seen ~= nil and string.find(seen.notice or "", "^All set") ~= nil
+	if errors == nil then
+		if not all_set then
 			return false
 		end
-		state.sent, state.focus = true, nil
-		return true
+		errors = {}
 	end
-	local fix = first_fix(state)
-	if fix == false then
+	local found = errors :: { [number]: string }
+	if seen ~= nil and (next(found) == nil) ~= all_set then
 		return false
 	end
-	if fix ~= nil then
-		state.tab, state.focus = fix, nil
-		return true
+	state.errors = found
+	for t, tab in state.spec.tabs do
+		for _, fi in tab.fields do
+			if found[fi] ~= nil then
+				state.tab, state.review = t, nil
+				state.focus = if state.spec.fields[fi].kind == "text" then fi else nil
+				return true
+			end
+		end
 	end
 	state.sent, state.focus = true, nil
 	return true
@@ -529,6 +604,7 @@ function Eager.apply(state: State, payload: { [string]: any }): boolean
 			return false
 		end
 		state.focus, state.review = fi, nil
+		state.errors[fi] = nil
 		state.known[fi] = true
 		return true
 	end
@@ -537,6 +613,13 @@ function Eager.apply(state: State, payload: { [string]: any }): boolean
 			return false
 		end
 		state.focus = fi
+		-- Other… on a radio takes the place of its options (omp clears them).
+		if field.kind ~= "text" then
+			if field.kind == "one" then
+				value.picks = {}
+			end
+			state.errors[fi], state.review = nil, nil
+		end
 		return true
 	end
 	local pick = payload.pick
@@ -549,6 +632,7 @@ function Eager.apply(state: State, payload: { [string]: any }): boolean
 			value.picks[pick] = if value.picks[pick] then nil else true
 		end
 		state.focus, state.review = nil, nil
+		state.errors[fi] = nil
 		state.known[fi] = true
 		return true
 	end
@@ -582,8 +666,9 @@ function Eager.on_ack(states: { [number]: State }, pane: number, id: string, sta
 end
 
 -- What a dialog shows that a tap changes: the step and tab, each field's
--- picks, typed text and open editor, the Review's answers. Not the words of
--- the question and labels, which the copy may word otherwise than omp.
+-- picks, typed text, open editor and whether it has an error, the Review's
+-- answers. Not the words of the question, labels and errors, which the copy
+-- may word otherwise than omp.
 local function signature(dialog: C.Dialog?): string
 	local live = if dialog ~= nil then dialog.live else nil
 	if live == nil then
@@ -595,7 +680,7 @@ local function signature(dialog: C.Dialog?): string
 		for i, on in field.picked do
 			marks[i] = if on then "1" else "0"
 		end
-		table.insert(parts, table.concat({ field.kind, table.concat(marks), field.own or "", field.value or "", tostring(field.open) }, "\2"))
+		table.insert(parts, table.concat({ field.kind, table.concat(marks), field.own or "", field.value or "", tostring(field.open), tostring(field.error ~= nil) }, "\2"))
 	end
 	for _, row in live.answers or {} do
 		table.insert(parts, row.v)

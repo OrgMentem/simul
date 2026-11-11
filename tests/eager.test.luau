@@ -240,6 +240,54 @@ do
 	check("submit: on a Review that asks for a fix, the copy does not take Submit", not Eager.apply(at_fixes, { submit = true }) and not at_fixes.sent)
 end
 
+-- Submit checks every field as omp does (`z_`): text in a number field
+-- sends the copy back to its tab, with omp's words under the field, and a
+-- change to the field drops them (user, 2026-11-11: "the ask reverts to q2
+-- of 3 after i tap submit": omp's own Submit did that, for text in a number
+-- field, and the card did not say why).
+do
+	local spec = samples_spec()
+	local days = spec.fields[4]
+	days.type, days.min, days.max = "number", 1, 90
+	local choice = truth("choice")
+	local state = Eager.start(spec, choice, live_of(choice)) :: Eager.State
+	Eager.apply(state, { go = true })
+	Eager.apply(state, { go = true })
+	Eager.apply(state, { field = 2, focus = true })
+	Eager.apply(state, { field = 2, text = "set a pretty high bar" })
+	Eager.apply(state, { go = true })
+	check("validate: the Review says an answer needs a fix", live_of(Eager.dialog(state)).notice == "1 answer needs a fix · Submit opens the first",
+		tostring(live_of(Eager.dialog(state)).notice))
+	check("validate: Submit opens the field that needs a fix, as omp does", Eager.apply(state, { submit = true }) and not state.sent and state.tab == 3 and state.focus == 4)
+	local fields = live_of(Eager.dialog(state)).fields :: { C.FormField }
+	check("validate: the field says what omp says", fields[2].error == "Enter a number" and fields[2].open and fields[1].error == nil, tostring(fields[2].error))
+	Eager.apply(state, { field = 2, text = "0.5" })
+	fields = live_of(Eager.dialog(state)).fields :: { C.FormField }
+	check("validate: a change to the field drops its error", fields[2].error == nil)
+	Eager.apply(state, { go = true })
+	Eager.apply(state, { submit = true })
+	fields = live_of(Eager.dialog(state)).fields :: { C.FormField }
+	check("validate: below min says so", state.tab == 3 and fields[2].error == "Must be at least 1", tostring(fields[2].error))
+	Eager.apply(state, { field = 2, text = "14" })
+	Eager.apply(state, { go = true })
+	check("validate: with every field right, Submit sends", Eager.apply(state, { submit = true }) and state.sent)
+
+	local patterned = samples_spec()
+	patterned.fields[3].pattern = "[a-z ]+"
+	local unknown = Eager.start(patterned, choice, live_of(choice)) :: Eager.State
+	Eager.apply(unknown, { go = true })
+	Eager.apply(unknown, { go = true })
+	Eager.apply(unknown, { field = 1, text = "ship it" })
+	Eager.apply(unknown, { go = true })
+	check("validate: a pattern the copy cannot run leaves Submit to omp", not Eager.apply(unknown, { submit = true }) and not unknown.sent)
+
+	local shown = truth("text_days")
+	;((live_of(shown).fields :: any)[2]).error = "Enter a number"
+	local seeded = Eager.start(spec, shown, live_of(shown)) :: Eager.State
+	check("validate: the copy takes the pane's error", seeded.errors[4] == "Enter a number"
+		and (live_of(Eager.dialog(seeded)).fields :: any)[2].error == "Enter a number")
+end
+
 -- Settling: the copy stands in for the pane's dialog until every record is
 -- acked and the pane shows the same, or SETTLE_S after the last ack; a
 -- refusal drops it at once.

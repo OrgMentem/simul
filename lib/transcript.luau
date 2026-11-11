@@ -35,6 +35,7 @@ local Progress = require("./progress")
 local Subagents = require("./subagents")
 local Feed = require("./feed")
 local Reasons = require("./reasons")
+local Steps = require("./steps")
 
 local Transcript = {}
 
@@ -1641,6 +1642,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	end
 	memo.earlier, memo.after, memo.missing, memo.blocks = fold.earlier, fold.after, nil, if fold.opened then fold.blocks else nil
 	folds[pane] = fold
+	-- What the working card says beside its step (lib/steps.luau).
+	facts.step = if memo.stream ~= nil then Steps.facts(memo.stream.items) else nil
 	memos[pane] = memo
 	return facts
 end

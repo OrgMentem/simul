@@ -58,6 +58,7 @@ type Derived = {
 	need: string?,
 	progress: C.Progress?,
 	tool: C.Tool?,
+	step: C.Step?,
 	dialog: C.Dialog?,
 }
 
@@ -126,6 +127,7 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 	local need: string? = nil
 	local progress: C.Progress? = nil
 	local tool: C.Tool? = nil
+	local step: C.Step? = nil
 	local dialog: C.Dialog? = nil
 	if facts ~= nil then
 		-- The classifier copies the quote as written: its markdown marks go, as
@@ -141,6 +143,10 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		if facts.tool ~= nil then
 			local cut: C.Tool = { name = radar.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
 			tool = cut
+		end
+		if facts.step ~= nil then
+			local s = facts.step
+			step = { lead = clip_opt(s.lead, LIMIT.step), since = s.since, fails = s.fails, files = s.files, tests = s.tests }
 		end
 		if facts.dialog ~= nil then
 			dialog = cut_dialog(facts.dialog)
@@ -159,6 +165,7 @@ local function derive(agent: radar.Agent, facts: C.TurnFacts?): Derived
 		need = need,
 		progress = progress,
 		tool = tool,
+		step = step,
 		dialog = dialog,
 	}
 end
@@ -414,6 +421,7 @@ function WModel.build(input: Input): C.List
 			cache = cache_of(agent, now, seen),
 			progress = d.progress,
 			tool = d.tool,
+			step = d.step,
 			turn_started = agent.turn_started,
 			hands = agent.hands,
 			prompt_from = agent.prompt_from,
@@ -620,6 +628,8 @@ function WModel.key(list: C.List): string
 		end
 		local tool = agent.tool
 		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
+		local step = agent.step
+		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests) }, "\1") else "")
 		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
 		local own = agent.own_reason
 		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")

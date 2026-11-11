@@ -571,6 +571,12 @@ export type Progress = {
 -- call read from the transcript alone never says so).
 export type Tool = { name: string, target: string?, id: string?, full: string?, failed: boolean?, running: boolean? }
 
+-- What a working card says beside its step (lib/steps.luau `Steps.facts`):
+-- a fresh thought heading or message (`lead`), when the running call began
+-- (`since`), failed runs of the last call's input (`fails`), files edited
+-- (`files`) and the last test run's result (`tests`: "pass" or "fail").
+export type Step = { lead: string?, since: number?, fails: number?, files: number?, tests: string? }
+
 -- A to-do of the open card, with the name of its phase.
 export type Task = { text: string, status: string, phase: string? }
 
@@ -658,6 +664,7 @@ export type Agent = {
 	context_total: string?, -- the context window as omp writes it ("1M")
 	progress: Progress?,
 	tool: Tool?,
+	step: Step?,
 	turn_started: number?,
 	hands: { Hand }?,
 	closed_hands: { [string]: boolean }?, -- reconciliation-only suppression; hands retain completion evidence
@@ -858,6 +865,7 @@ export type TurnFacts = {
 	text: string?,
 	progress: Progress?,
 	tool: Tool?,
+	step: Step?,
 	turn_started: number?, -- epoch s of the current/last prompt
 	handoffs: { Hand }?, -- every handoff in this turn, oldest first
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix

@@ -1,6 +1,7 @@
 --!strict
 -- Schema 1 of omp/FEED.md. No runtime work occurs until an injected reader polls.
 local C = require("./contracts")
+local Steps = require("./steps")
 local Feed = {}
 
 export type Value = { [string]: any }
@@ -277,7 +278,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		text = if last then last.text else nil, progress = if value.todo then value.todo.progress else nil,
-		tool = value.tool, handoffs = value.turn.hands, turn_started = value.turn.started_at,
+		tool = value.tool, step = Steps.facts(value.turn.items), handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, prompt_env = value.turn.prompt_env, dialog = value.dialog, feed = value,
 	}
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then

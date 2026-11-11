@@ -1686,6 +1686,11 @@ function fixture.turns(now: number): C.Turns
 		if same then
 			facts.progress = if perf_scenario and view.state == "working" then nil else spec.progress
 			facts.tool = if perf_scenario and view.state == "working" then nil else spec.tool
+			-- The step facts of its stream script, as the host reads them (lib/steps.luau).
+			if view.state == "working" and not perf_scenario then
+				local stream = fixture.stream(spec.pane)
+				facts.step = if stream ~= nil then require("../lib/steps").facts(stream.items) else nil
+			end
 		end
 		if view.state == "idle" and (spec.text ~= nil or spec.turn_text ~= nil) and view.from == "working" then
 			facts.turn = "turn-" .. tostring(spec.pane)

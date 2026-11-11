@@ -2005,6 +2005,37 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.87.0
+
+- **Working cards say what the agent does in plain words** (user,
+  2026-11-11, on raw shell commands in the working lane: "Is there something
+  more helpful that we could display here instead? … Especially for less
+  technical users?"; design B of the `prototype/steps` branch). The step
+  line is the open to-do, else the heading of a recent thought (models that
+  write one), else the agent's recent short message (its first sentence),
+  else the running call in plain words: `ssh buildbox 'bash -s' …` reads
+  "Working on buildbox", `set +e; cd … && rg …` reads "Searching the code",
+  `bash tests/run.sh` reads "Running tests" (`lib/steps.luau`). "Recent"
+  means at most two calls came after it. The raw command is the line's
+  tooltip. The open card's call lines and fold counts read the same way
+  (`worked 42s · 2 reads · 1 command`), in the body font; a tap still shows
+  the input.
+- **A line asks for a look when a step is stuck or long**: "The same step
+  failed 3 times · trying again" (the warning colour) when the running
+  call's input failed three times this turn, and "One step has run for 5
+  min · building the project" from 5 minutes on (the user: "raise the long
+  threshold to 5 min"); a helper (`task`) call never counts as long.
+- **After the last to-do, the card says what is done**: "all 7 to-dos done
+  · 2 files changed · tests pass" in place of "wrapping up", from the
+  files edited this turn and the last test run that ended.
+
+The host reads these facts from the turn's stream (the feed and the
+transcript) into `facts.step`; `turns_v2` drops them with the tool call
+when it trims. Checked against 0.86.2 in two sandboxes (`baseline`, Mac
+1280 × 860 dark and phone 402 × 874 light): the same layout, with only the
+new words; the prototype's sandbox showed the stuck, long and outcome
+lines. A physical iPhone was not checked.
+
 ## Changes in 0.86.2
 
 - **The agents you left sit above the lanes in the lane toggle's hold**

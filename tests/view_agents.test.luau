@@ -951,7 +951,7 @@ do
 	local body = Fake.by_key(open_card, "body")
 	check("stream: a thought-only step is a title line", Fake.has_class(Fake.by_key(body, "i1"), "ar-s-thinkw") and Fake.by_key(body, "g1") == nil)
 	check("stream: messages stay whole", Fake.find(Fake.by_key(body, "i2"), function(n) return n.k == "md" and n.p.text == LONG end) ~= nil)
-	check("stream: each stretch counts its work", Fake.text(Fake.by_key(body, "g3")) == "worked 42s · read\u{a0}×2 · bash · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
+	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
 	local scroller = Fake.by_key(body, "s")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.s.inner") ~= nil)
 	local stream_children = Fake.by_key(body, "inner").c
@@ -974,7 +974,7 @@ do
 	local order = {}
 	for _, child in inside.c do table.insert(order, child.p.key) end
 	check("stream: open work keeps call and thought order", table.concat(order, ",") == "i3,i4,i5,i6")
-	check("stream: calls use existing summaries and open input/output", Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "t")) == "npm test" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "in")) == "npm test 2>&1" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "out")) == "one failed")
+	check("stream: calls read in plain words and open input/output", Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "t")) == "Running tests" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "in")) == "npm test 2>&1" and Fake.text(Fake.by_key(Fake.by_key(body, "i6"), "out")) == "one failed")
 	check("stream: a thought opens to its whole text in place of its title", Fake.text(Fake.by_key(Fake.by_key(body, "i4"), "r")) == "Keep the old key." and Fake.by_key(Fake.by_key(body, "i4"), "body") == nil)
 	Stream.toggle(c.ui, "105:t4")
 	check("stream: a second toggle closes the thought to its title", Fake.text(Fake.by_key(Fake.by_key(open_card_of(c), "i4"), "r")) == "Choose the fix")
@@ -1121,7 +1121,7 @@ do
 	check("a card whose progress is cut says progress unavailable", Fake.by_key(card_of(app_of(unavailable), by_pane(unavailable.list, 105)), "progress").p.text == "progress unavailable")
 	local tool_only = ctx_of()
 	by_pane(tool_only.list, 105).progress = nil
-	check("a working card falls back to the tool call for its step", Fake.by_key(card_of(app_of(tool_only), by_pane(tool_only.list, 105)), "step").p.text == "edit lanes.css")
+	check("a working card falls back to the tool call in plain words for its step", Fake.by_key(card_of(app_of(tool_only), by_pane(tool_only.list, 105)), "step").p.text == "Editing lanes.css")
 end
 
 -- Idle rows and fleet cards.

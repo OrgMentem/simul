@@ -886,6 +886,7 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 	end
 	if level >= 2 then
 		out.tool = nil
+		out.step = nil
 	end
 	if level >= 3 and out.progress ~= nil then
 		out.progress = { done = out.progress.done, total = out.progress.total, unavailable = out.progress.unavailable }

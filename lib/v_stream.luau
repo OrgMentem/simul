@@ -8,7 +8,7 @@
 --   note      `earlier: N items` when the stream left older items out
 --   message   omp's text, whole
 --   fold      a stretch of work between two messages, one quiet line
---             (`worked 42s · read ×2 · bash · 1 thought · 1 failed ›`); open,
+--             (`worked 42s · 2 reads · 1 command · 1 thought · 1 failed ›`); open,
 --             its calls and thoughts in order
 --   thought   a step with thoughts and no calls: an italic title line that
 --             opens to its text
@@ -34,6 +34,7 @@
 
 local C = require("./contracts")
 local U = require("./ui")
+local Steps = require("./steps")
 
 local Stream = {}
 
@@ -182,8 +183,9 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 		end
 	end
 	local parts: { string } = { (if live then "working" else "worked") .. (if timed then " " .. span(secs) else "") }
+	-- Counts in plain words ("3 commands", "2 edits"; lib/steps.luau).
 	for _, name in order do
-		table.insert(parts, if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name)
+		table.insert(parts, Steps.count_words(name, by[name]) or (if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name))
 	end
 	if thoughts > 0 then
 		table.insert(parts, plural(thoughts, "thought", "thoughts"))

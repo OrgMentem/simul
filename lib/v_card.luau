@@ -50,6 +50,7 @@ local Route = require("./route")
 local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
 local U = require("./ui")
+local Steps = require("./steps")
 local Stream = require("./v_stream")
 local Prompt = require("./v_prompt")
 
@@ -781,51 +782,19 @@ local function todo_nodes(tasks: { C.Task }): any
 	return U.div("ar-todos", { U.div("ar-todo-list", rows, "list") }, "todos")
 end
 
--- The last part of a path (a read's line range stays); a URL keeps its host.
-local function short_path(target: string): string
-	local host = string.match(target, "^%a+://([^/]+)")
-	if host ~= nil then
-		return host
-	end
-	return string.match(target, "([^/]+)/*$") or target
-end
-
--- A command without its leading `cd <dir> &&` (or `;`) steps.
-local function bare_command(command: string): string
-	local out = command
-	while true do
-		local rest = string.match(out, "^%s*cd%s+[^;&|]-%s*&&%s*(.*)$") or string.match(out, "^%s*cd%s+[^;&|]-%s*;%s*(.*)$")
-		if rest == nil or rest == "" then
-			return out
-		end
-		out = rest
-	end
-end
-
 local TOOL_ICON: { [string]: string } = {
 	bash = "terminal", eval = "terminal", read = "file", edit = "brush-pen", write = "brush-pen", ast_edit = "brush-pen",
 	grep = "search", find = "search", glob = "search", search = "search", ast_grep = "search",
 	web_search = "globe", fetch = "globe", browser = "globe", task = "users", todo = "list-checks",
 }
 
--- A tool call as a short line (user, 2026-11-05: readable tool lines): its
--- kind's icon and a summary, a command without its `cd`, a path as its last
--- part. Exported for the card's main area.
+-- A tool call as a short line in plain words (0.87.0, lib/steps.luau:
+-- "Searching the code", not `rg -n …`): its kind's icon and the words. A tap
+-- on a stream line shows its input. Exported for the card's main area.
 function Card.tool_summary(tool: C.Tool): (string, string)
 	local name = string.lower(tool.name)
 	local icon = TOOL_ICON[name] or (if string.find(name, "^browse") then "globe" else "wrench")
-	local target = tool.target
-	if target == nil or target == "" then
-		return icon, tool.name
-	end
-	if icon == "terminal" then
-		return icon, bare_command(target)
-	elseif icon == "file" or icon == "brush-pen" then
-		return icon, name .. " " .. short_path(target)
-	elseif icon == "globe" and string.match(target, "^%a+://") then
-		return icon, name .. " " .. short_path(target)
-	end
-	return icon, name .. " " .. target
+	return icon, Steps.words(tool)
 end
 
 -- Builders shared with the working card's stream and plan hovercard.
@@ -1410,16 +1379,14 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	return out, cache ~= nil
 end
 
+-- The step line: the open to-do, else a fresh thought heading or message,
+-- else the last call in plain words (lib/steps.luau).
 local function step_of(agent: C.Agent): string?
 	local progress = agent.progress
 	if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
 		return progress.current
 	end
-	if agent.tool ~= nil then
-		local _, line = Card.tool_summary(agent.tool)
-		return line
-	end
-	return nil
+	return Steps.step(agent.step, agent.tool)
 end
 
 local function progress_line(progress: C.Progress): string
@@ -1486,7 +1453,18 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	local streamed = open and ctx.detail ~= nil and ctx.detail.pane == agent.pane and ctx.detail.stream ~= nil
 	local step = if streamed then nil else step_of(agent)
 	if step ~= nil then
-		table.insert(main_kids, U.text("ar-card-step", step, "step"))
+		-- The raw command is the plain line's tooltip.
+		local current = agent.progress ~= nil and agent.progress.current ~= nil and agent.progress.current ~= ""
+		local raw = if not current and agent.tool ~= nil then agent.tool.target else nil
+		table.insert(main_kids, U.el("span", { class = "ar-card-step", key = "step", text = step, title = raw }))
+	end
+	-- A stuck or long step asks for a look, open or closed (0.87.0).
+	local signal, kind = Steps.signal(agent.step, agent.tool, ctx.now)
+	if signal ~= nil then
+		table.insert(main_kids, U.el("span", { class = "ar-card-signal is-" .. tostring(kind), key = "signal" }, {
+			U.icon(if kind == "stuck" then "refresh" else "clock"),
+			U.text("ar-card-signal-t", signal :: string, "t"),
+		}))
 	end
 	local detail = if open and ctx.detail ~= nil and ctx.detail.pane == agent.pane then ctx.detail else nil
 	local planned = detail ~= nil and detail.tasks ~= nil and #detail.tasks > 0
@@ -1498,8 +1476,10 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		if progress.total > 0 and not progress.unavailable and not wrapping then
 			table.insert(main_kids, U.meter(progress.done, progress.total))
 		end
-		local line = if wrapping
-			then string.format("all %d to-dos done · wrapping up", progress.total)
+		local outcome = if wrapping then Steps.outcome(agent.step) else nil
+		local line = if outcome ~= nil
+			then string.format("all %d to-dos done · %s", progress.total, outcome)
+			elseif wrapping then string.format("all %d to-dos done · wrapping up", progress.total)
 			else progress_line(progress)
 		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end

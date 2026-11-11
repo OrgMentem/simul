@@ -293,6 +293,16 @@ local function read_tool(v: any): C.Tool?
 	return { name = name, target = str(t.target) }
 end
 
+local function read_step(v: any): C.Step?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local tests = str(t.tests)
+	return { lead = str(t.lead), since = num(t.since), fails = num(t.fails), files = num(t.files),
+		tests = if tests == "pass" or tests == "fail" then tests else nil }
+end
+
 local function read_hands(v: any): { C.Hand }?
 	if type(v) ~= "table" then return nil end
 	local out = {}
@@ -360,6 +370,7 @@ local function read_agent(v: any): C.Agent?
 		context_total = str(t.context_total),
 		progress = read_progress(t.progress),
 		tool = read_tool(t.tool),
+		step = read_step(t.step),
 		turn_started = num(t.turn_started),
 		hands = read_hands(t.hands),
 		prompt_from = str(t.prompt_from),

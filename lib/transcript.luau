@@ -884,7 +884,10 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	if fold ~= nil and fold.opened and fold.final_id ~= nil and fold.final_id == memo.final_id then
 		memo.blocks = fold.blocks
 	end
-	if value.todo ~= nil then
+	if value.todo ~= nil and Feed.stale_todo(value) then
+		memo.blocked = {}
+		memo.tasks = nil
+	elseif value.todo ~= nil then
 		memo.blocked = value.todo.blocked
 		if value.todo.phases ~= nil then
 			local progress = Progress.from_details({ phases = value.todo.phases }, true)
@@ -954,7 +957,7 @@ function Transcript.feed_needs_detail(value: any): boolean
 			return true
 		end
 	end
-	if value.todo ~= nil and value.todo.phases_omitted then
+	if value.todo ~= nil and value.todo.phases_omitted and not Feed.stale_todo(value) then
 		return true
 	end
 	if #value.tools == 0 and value.tool ~= nil then
@@ -1368,6 +1371,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
+		-- The last turn's finished list is not this turn's progress.
+		if Progress.closed(facts.progress) then
+			facts.progress = nil
+			memo.tasks = nil
+			memo.blocked = {}
+		end
 	end
 
 	for _, entry in entries do

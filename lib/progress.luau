@@ -177,6 +177,14 @@ function Progress.from_details(details: any, with_tasks: boolean): C.Progress?
 	return out
 end
 
+-- A list with every task closed. When it closed before the current turn's
+-- prompt it is the last turn's plan, not this turn's progress: a working
+-- card read it as "all 18 to-dos done · wrapping up" the moment the user
+-- answered (2026-11-11). The readers drop such a list at the prompt.
+function Progress.closed(progress: C.Progress?): boolean
+	return progress ~= nil and progress.unavailable ~= true and progress.total > 0 and progress.done >= progress.total
+end
+
 -- The reasons of the blocked tasks of a todo result (omp's `blocker` text), at
 -- most LIMIT.options of LIMIT.need characters, in list order. A blocked task
 -- without a reason adds nothing. Empty when `details` is not a todo result.

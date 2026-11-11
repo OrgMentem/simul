@@ -244,7 +244,11 @@ detail and keeps that stream through same-revision heartbeats.
 
 ### 4.4 To-do list (lib/progress.luau)
 
-`todo` is `null` until a `todo` tool result with valid details was seen.
+`todo` is `null` until a `todo` tool result with valid details was seen. The
+writer keeps the list across prompts; the reader drops one whose tasks all
+closed before `turn.started_at` (`todo.at < turn.started_at`,
+`Feed.stale_todo`), as `Transcript.parse` does at a prompt: it is the last
+turn's plan, not this turn's progress.
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |

@@ -2,6 +2,7 @@
 -- Schema 1 of omp/FEED.md. No runtime work occurs until an injected reader polls.
 local C = require("./contracts")
 local Steps = require("./steps")
+local Progress = require("./progress")
 local Feed = {}
 
 export type Value = { [string]: any }
@@ -273,11 +274,19 @@ function Feed.obs(value: Value): any
 		model = cache.model, reset = cache.reset } else nil
 end
 
+-- A to-do list every task of which closed before this turn's prompt belongs
+-- to an earlier turn (Progress.closed).
+function Feed.stale_todo(value: Value): boolean
+	local todo, started = value.todo, value.turn.started_at
+	return todo ~= nil and started ~= nil and type(todo.at) == "number" and todo.at < started and Progress.closed(todo.progress)
+end
+
 function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFacts
 	local last = value.turn.last
+	local todo = if value.todo ~= nil and not Feed.stale_todo(value) then value.todo else nil
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
-		text = if last then last.text else nil, progress = if value.todo then value.todo.progress else nil,
+		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
 		tool = value.tool, step = Steps.facts(value.turn.items), handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, prompt_env = value.turn.prompt_env, dialog = value.dialog, feed = value,
 	}

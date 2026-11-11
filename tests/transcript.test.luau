@@ -252,6 +252,54 @@ do
 	check("todo: the list survives the second step", #(Transcript.tasks(21) or {}) == 4)
 end
 
+-- A list every task of which closed in an earlier turn is not the next turn's
+-- progress: the working card read it as "all 2 to-dos done · wrapping up" the
+-- moment the user answered (2026-11-11).
+do
+	local pane = 13
+	local function msg(role: string, content: any, extra: any?): any
+		local message = extra or {}
+		message.role, message.content = role, content
+		return { type = "message", message = message }
+	end
+	local done = { phases = { { name = "Fix", tasks = {
+		{ content = "Reproduce", status = "completed" }, { content = "Fix it", status = "abandoned" },
+	} } } }
+	local turn = {
+		msg("user", { { type = "text", text = "Fix the totals" } }),
+		msg("toolResult", nil, { toolName = "todo", toolCallId = "t1", details = done }),
+		msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" }),
+	}
+	local finished = Transcript.parse(pane, turn, nil, 10)
+	check("closed list: the turn that closed it keeps it", finished.progress ~= nil and finished.progress.done == 2 and finished.progress.total == 2 and #(Transcript.tasks(pane) or {}) == 2, show(finished.progress))
+	local answered = Transcript.parse(pane, { msg("user", { { type = "text", text = "Commit it" } }) }, finished, 11)
+	check("closed list: the next prompt drops it", answered.progress == nil and Transcript.tasks(pane) == nil, show(answered.progress))
+	local replanned = Transcript.parse(pane, { msg("toolResult", nil, { toolName = "todo", toolCallId = "t2", details = { phases = { { name = "Ship", tasks = {
+		{ content = "Commit", status = "in_progress" },
+	} } } } }) }, answered, 12)
+	check("closed list: a new list in this turn is its progress", replanned.progress ~= nil and replanned.progress.done == 0 and replanned.progress.total == 1)
+	Transcript.forget(pane)
+
+	-- An open list carries over: the agent may go on with it.
+	local open = Transcript.parse(pane, decode(lines_of(todo_basic)), nil, 20)
+	local next_turn = Transcript.parse(pane, { msg("user", { { type = "text", text = "Go on" } }) }, open, 21)
+	check("open list: the next prompt keeps it", next_turn.progress ~= nil and next_turn.progress.done == 2 and next_turn.progress.total == 4 and #(Transcript.tasks(pane) or {}) == 4, show(next_turn.progress))
+	Transcript.forget(pane)
+
+	-- The feed path: todo.at before turn.started_at.
+	local function feed(todo_at: number): any
+		return { pid = 1, bound_at = 1, rev = todo_at, updated_at = 100, heartbeat_s = 60,
+			turn = { started_at = 90, working = true }, tools = {}, subagents = {},
+			todo = { at = todo_at, progress = { done = 1, total = 1 }, phases_omitted = false, blocked = {},
+				phases = { { name = "Fix", tasks = { { content = "Fix it", status = "completed" } } } } } }
+	end
+	Transcript.adopt_feed(pane, feed(80))
+	check("closed list (feed): one from before the prompt is no list of this turn", Transcript.tasks(pane) == nil)
+	Transcript.adopt_feed(pane, feed(95))
+	check("closed list (feed): one closed in this turn stays", #(Transcript.tasks(pane) or {}) == 1)
+	Transcript.forget(pane)
+end
+
 -- parse: damage ----------------------------------------------------------------
 
 do

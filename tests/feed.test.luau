@@ -452,6 +452,15 @@ check("facts map progress and dialog", facts.progress == factValue.todo.progress
 check("facts map every hand and the prompt start", #facts.handoffs == 2 and facts.handoffs[1].to == 7 and facts.handoffs[2].to == 8 and facts.prompt_from == "Peer" and facts.turn_started == 980)
 check("same turn retains reason", facts.reason == reason)
 check("different turn clears reason", Feed.facts(factValue, NOW, { at = NOW, turn = "old", reason = reason }).reason == nil)
+-- A list every task of which closed before this turn's prompt (980) is the
+-- last turn's; an open one carries over (2026-11-11: "wrapping up" at once).
+local carried = sample()
+carried.todo.at, carried.todo.progress = 970, { done = 2, total = 2, phase = "Work", phase_i = 1, phase_n = 1 }
+check("a list closed before the prompt is not this turn's progress", Feed.stale_todo(carried) and Feed.facts(carried, NOW).progress == nil)
+carried.todo.at = 985
+check("a list closed in this turn is its progress", Feed.facts(carried, NOW).progress == carried.todo.progress)
+carried.todo.at, carried.todo.progress = 970, { done = 1, total = 2 }
+check("an open list from before the prompt carries over", Feed.facts(carried, NOW).progress == carried.todo.progress)
 local older = sample()
 older.turn.hands = nil
 check("older writer keeps same-turn transcript hands", Feed.facts(older, NOW, facts).handoffs == facts.handoffs)

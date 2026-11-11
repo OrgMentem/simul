@@ -276,8 +276,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     stopped the reader. With every to-do closed while the turn goes on, the
     bar goes and the line says what is done (`all 7 to-dos done · 2 files
     changed · tests pass`), else `all 18 to-dos done · wrapping up`
-    (0.48.0). A stuck step (3 failed runs) or one running for 5 minutes adds
-    a line under the step (0.87.0).
+    (0.48.0). A list the agent closed in an earlier turn is not this turn's
+    progress: your next prompt drops it, so the card does not open on
+    `wrapping up`; an open list carries over (0.87.2). A stuck step (3 failed
+    runs) or one running for 5 minutes adds a line under the step (0.87.0).
   - *An open working card's body* (0.62.0) shows the current turn as one
     stream, in Tern's transcript shape. Messages show in full within the
     reader's limits. A quiet line folds each stretch of work between

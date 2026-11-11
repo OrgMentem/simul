@@ -45,9 +45,9 @@
 	font-weight: 650;
 }
 /* `cache_line` at `top`: the cache bar is a needs card's top edge, so the
-   card drops its top border (a second line); the ring closes through it. */
-.ar-app.is-cache-top .ar-card.is-needs.has-cache, .ar-app.is-cache-top .ar-card.is-needs.has-cache.is-cursor::after { border-top-width: 0; }
-.ar-app.is-cache-top:not(.is-spot) .ar-card.is-needs.has-cache.is-cursor > .ar-card-cache .sf-mt-track { background-color: var(--ar-cursor); }
+   card drops its top border (a second line). The active card keeps its ring
+   over the bar (0.86.0), so the bar stays apart from the ring. */
+.ar-app.is-cache-top .ar-card.is-needs.has-cache:not(.is-cursor), .ar-app.is-cache-top.is-spot .ar-card.is-needs.has-cache { border-top-width: 0; }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
 	display: flex;

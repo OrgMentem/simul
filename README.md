@@ -2084,6 +2084,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.89.4
+
+- **The active card's cache bar looks like a cache bar again** (user,
+  2026-11-11: 0.89.3 tinted the bar's track the ring colour, so the empty
+  part became solid border and the bar lost its look). The active card keeps
+  its 2 px ring over the grey bar, as in 0.86.0. Other needs-you cards keep
+  the 0.89.3 fix: with the cache line on top, the bar is their top edge, with
+  no border line over it (in Spotlight the active card too). Checked in a
+  fixture sandbox at 1728 × 1050 and 390 × 844; not on the iPhone.
+
 ## Changes in 0.89.3
 
 - **One top edge on a needs-you card with the cache line on top** (user,

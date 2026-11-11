@@ -1209,7 +1209,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     on; the window waits for omp to draw that tab before it sends the tap.
     Then the card checks omp: once every tap was taken and the pane shows
     the same picks, text, tab and Review rows, the card shows omp's own
-    dialog again; if it shows something else 3 s after the last tap was
+    dialog again; if it shows something else 5 s after the last tap was
     taken, omp's dialog wins and corrects the card; a refused tap drops the
     copy at once and the dock says why. Only **submit** waits for omp, as
     before. A form the transcript does not hold (or that reads otherwise
@@ -2083,6 +2083,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.89.1
+
+- **A ticked box no longer flips back for a moment** (user, 2026-11-11,
+  answering a three-step form on the iPhone: "sometimes i toggle a box and
+  it switches back"). After an answer the window read the pane again only
+  until the dialog first changed. omp may draw an answer's change, or two
+  answers sent back to back, over more than one frame, so the list could
+  stop at the first of two ticks; the card's copy then waited for the
+  second tick, gave up after 2 to 3 s and showed omp's older dialog (the
+  box unticked) until the next poll ticked it again. The window now reads
+  the pane through its whole schedule after an answer (about 2.4 s) and
+  stores the list each time the dialog changes, and the copy waits 4 to 5 s
+  (`Eager.SETTLE_S`) before an older dialog may replace it.
+
+The cause is my reading of the code, not a reproduction: the fixture draws
+every answer at once, so a sandbox cannot show omp's frames. Checked in the
+fixture sandbox (`form`) that the ticks, Next and the Review still show at
+once and still match omp's dialog 6 s later. A double tap that toggles a
+box twice would look the same and is not ruled out.
 
 ## Changes in 0.89.0
 

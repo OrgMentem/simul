@@ -34,8 +34,11 @@ local Eager = {}
 local LIMIT = C.LIMIT
 
 -- With every record acked and the pane's dialog still showing something
--- else, the copy goes after this long.
-Eager.SETTLE_S = 3
+-- else, the copy goes after this long (whole seconds of `os.time()`, so 4 to
+-- 5 s). Longer than the window's reads after an answer (about 2.4 s,
+-- `Cross.chase_dialog`), so a list that is merely late never flips a tick
+-- back; only a dialog omp drew otherwise corrects the card.
+Eager.SETTLE_S = 5
 
 -- What a field holds in the copy: the picked options (by number), Other's
 -- typed answer and whether Other is picked, a text field's text.

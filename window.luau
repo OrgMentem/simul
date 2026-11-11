@@ -1422,14 +1422,19 @@ end
 -- An answer changes the dialog in its pane: omp shows the next question, or
 -- a form's pick. The poll would show that only within POLL_MS, so after the
 -- answer's events went the pane's dock is read again after each gap below
--- (omp redraws within a frame or two) until its dialog differs from the one
--- the list shows, and the rosters are stored then (a list held back by
--- `TIME.write_min_ms` goes out as soon as that allows). While an eager
--- answer to the pane waits for omp to draw its step (`Cross.waiting`, lib/
--- actions.luau `act_answer`), each read hands the roster's records to it
--- again, and the reads go on. A dialog that is gone (the last answer sent
--- it) is left to the poll of the agent's `agent_state` event. A new answer to
--- the pane starts a new chase, which stops the old one.
+-- (omp redraws within a frame or two), and the rosters are stored each time
+-- the dialog differs from the one the list shows (a list held back by
+-- `TIME.write_min_ms` goes out as soon as that allows). The reads go on
+-- after the first change: omp may draw an answer's change, or two answers
+-- sent back to back, over several frames, and a list that stopped at the
+-- first one held a card's eager copy against an older dialog until the
+-- next poll (user, 2026-11-11: "sometimes i toggle a box and it switches
+-- back"). While an eager answer to the pane waits for omp to draw its step
+-- (`Cross.waiting`, lib/actions.luau `act_answer`), each read hands the
+-- roster's records to it again, and the reads go on. A dialog that is gone
+-- (the last answer sent it) is left to the poll of the agent's
+-- `agent_state` event. A new answer to the pane starts a new chase, which
+-- stops the old one.
 function Cross.chase_dialog(pane: number)
 	local held = Cross.chased[pane]
 	local mine = { at = if held ~= nil then held.at else -math.huge, done = false }
@@ -1442,14 +1447,13 @@ function Cross.chase_dialog(pane: number)
 		if Cross.chased[pane] ~= mine then
 			return
 		end
-		local changed, gone = false, false
+		local gone = false
 		if now_cx ~= nil then
 			local read = read_dialog(now_cx, pane)
 			gone = read == nil
 			local dialog = if read ~= nil then Ask.dialog(read) else nil
 			local shown = dialogs[pane]
 			if dialog ~= nil and (shown == nil or tern.json.encode(dialog) ~= tern.json.encode(shown)) then
-				changed = true
 				local fresh = table.clone(dialogs)
 				fresh[pane] = dialog
 				dialogs = fresh
@@ -1480,7 +1484,7 @@ function Cross.chase_dialog(pane: number)
 			return
 		end
 		local waiting = Cross.waiting[pane] ~= nil
-		if (changed or gone) and not waiting then
+		if gone and not waiting then
 			mine.done = true
 			return
 		end

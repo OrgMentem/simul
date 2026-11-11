@@ -2084,6 +2084,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.89.3
+
+- **One top edge on a needs-you card with the cache line on top** (user,
+  2026-11-11: "in radar i get a double top border on the first card in a
+  lane"). With the `Cache line` setting at `Top edge`, the card drew its own
+  1 px top border over the 4 px cache bar, and the active card drew its 2 px
+  ring over it: a line above a line. 0.18.5 dropped that border; 0.79.0
+  brought the setting back without the rule. Now the cache bar is the
+  card's top edge, and the active card's ring closes through the bar (its
+  track takes the ring's colour). The `Under the title` setting is
+  unchanged. Checked in a fixture sandbox at 1728 × 1050 dark and light and
+  390 × 844; not on the iPhone.
+
 ## Changes in 0.89.2
 
 - **A form's Submit says why it did not send** (user, 2026-11-11: "in

@@ -44,6 +44,10 @@
 .ar-card.is-cursor .ar-card-title {
 	font-weight: 650;
 }
+/* `cache_line` at `top`: the cache bar is a needs card's top edge, so the
+   card drops its top border (a second line); the ring closes through it. */
+.ar-app.is-cache-top .ar-card.is-needs.has-cache, .ar-app.is-cache-top .ar-card.is-needs.has-cache.is-cursor::after { border-top-width: 0; }
+.ar-app.is-cache-top:not(.is-spot) .ar-card.is-needs.has-cache.is-cursor > .ar-card-cache .sf-mt-track { background-color: var(--ar-cursor); }
 
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main {
 	display: flex;

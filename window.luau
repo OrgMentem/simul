@@ -474,7 +474,15 @@ local Cross: {
 	-- when (`tern.now()`) it stored a dialog, and `done` once it stopped.
 	chase_dialog: (pane: number) -> (),
 	chased: { [number]: { at: number, done: boolean } },
+	-- By pane, the roster whose eager answer to it waits for omp to draw its
+	-- step (lib/actions.luau `act_answer`), and whether it is another
+	-- window's; the pane's chase hands its records on.
+	waiting: { [number]: { roster: number, remote: boolean } },
+	-- `act_for` for another window's roster (its records that name agents here).
+	act_remote: (cx: WindowCx, pane: number) -> (),
 	keep_chased: (found: { [number]: Contracts.Dialog }, read_at: number, list: { Agent }) -> { [number]: Contracts.Dialog },
+	-- Tells a roster block to look at its keys now (`roster.luau` `wake`).
+	wake_roster: (cx: WindowCx, pane: number) -> (),
 	-- New-agent options share this table to avoid another top-level register.
 	StartOptions: typeof(require("./lib/start_options")),
 	model_roles_at: number?,
@@ -482,7 +490,7 @@ local Cross: {
 	refresh_model_roles: (now: number) -> (),
 	read_omp_keys: (text: string?) -> (),
 	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
@@ -802,6 +810,8 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	local revs: { [string]: number } = {}
 	local rev_parts: { string } = {}
 	local stored = false
+	-- The rosters whose list was stored: woken once the summary names it.
+	local woken: { number } = {}
 	for i, pane in home do
 		open[pane] = true
 		local shown = if i == 1 then whole else extra_list(whole)
@@ -815,6 +825,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 			Perf.timed(perf, "set.list", require("./lib/store").set, tern, Contracts.list_key(pane), shown)
 			list_written[pane] = { key = key, rev = shown.rev, ms = ms, s = now }
 			stored = true
+			table.insert(woken, pane)
 		elseif changed then
 			dirty = true
 		end
@@ -842,6 +853,9 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		Perf.timed(perf, "set.summary", require("./lib/kv").set, tern, Contracts.win_key(window), summary)
 	elseif summary_due then
 		dirty = true
+	end
+	for _, pane in woken do
+		Cross.wake_roster(cx, pane)
 	end
 end
 
@@ -1409,33 +1423,33 @@ end
 -- a form's pick. The poll would show that only within POLL_MS, so after the
 -- answer's events went the pane's dock is read again after each gap below
 -- (omp redraws within a frame or two) until its dialog differs from the one
--- the card showed, and the rosters are stored then (a list held back by
--- `TIME.write_min_ms` goes out as soon as that allows). A dialog that is
--- gone (the last answer sent it) is left to the poll of the agent's
--- `agent_state` event. A new answer to the pane starts a new chase, which
--- stops the old one.
+-- the list shows, and the rosters are stored then (a list held back by
+-- `TIME.write_min_ms` goes out as soon as that allows). While an eager
+-- answer to the pane waits for omp to draw its step (`Cross.waiting`, lib/
+-- actions.luau `act_answer`), each read hands the roster's records to it
+-- again, and the reads go on. A dialog that is gone (the last answer sent
+-- it) is left to the poll of the agent's `agent_state` event. A new answer to
+-- the pane starts a new chase, which stops the old one.
 function Cross.chase_dialog(pane: number)
 	local held = Cross.chased[pane]
 	local mine = { at = if held ~= nil then held.at else -math.huge, done = false }
 	Cross.chased[pane] = mine
-	local shown = dialogs[pane]
-	local before = if shown ~= nil then tern.json.encode(shown) else nil
-	-- About 2.4 s in all, inside POLL_MS.
+	-- About 2.4 s in all, inside POLL_MS; every 150 ms after that while an
+	-- answer waits (it is refused after lib/actions.luau WAIT_S).
 	local gaps = { 40, 80, 150, 300, 600, 1200 }
 	local step = 1
 	local function try(now_cx: WindowCx?)
 		if Cross.chased[pane] ~= mine then
 			return
 		end
+		local changed, gone = false, false
 		if now_cx ~= nil then
 			local read = read_dialog(now_cx, pane)
-			if read == nil then
-				mine.done = true
-				return
-			end
-			local dialog = Ask.dialog(read)
-			if tern.json.encode(dialog) ~= before then
-				mine.done = true
+			gone = read == nil
+			local dialog = if read ~= nil then Ask.dialog(read) else nil
+			local shown = dialogs[pane]
+			if dialog ~= nil and (shown == nil or tern.json.encode(dialog) ~= tern.json.encode(shown)) then
+				changed = true
 				local fresh = table.clone(dialogs)
 				fresh[pane] = dialog
 				dialogs = fresh
@@ -1453,12 +1467,27 @@ function Cross.chase_dialog(pane: number)
 						end
 					end)
 				end
-				return
+			end
+			-- The roster whose eager answer waits for this pane: its records
+			-- now (a record that goes starts a new chase of its own).
+			local held = Cross.waiting[pane]
+			if held ~= nil then
+				Cross.waiting[pane] = nil
+				pcall(if held.remote then Cross.act_remote else Cross.act_now, now_cx, held.roster)
 			end
 		end
+		if Cross.chased[pane] ~= mine then
+			return
+		end
+		local waiting = Cross.waiting[pane] ~= nil
+		if (changed or gone) and not waiting then
+			mine.done = true
+			return
+		end
 		step += 1
-		if gaps[step] ~= nil then
-			tern.timer(gaps[step], try)
+		local gap = gaps[step] or (if waiting then 150 else nil)
+		if gap ~= nil then
+			tern.timer(gap, try)
 		else
 			mine.done = true
 		end
@@ -4110,7 +4139,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 	refresh_segments()
 end
 
-local function make_ctx(cx: WindowCx, pane: number)
+local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 	return {
 		window = Contracts.window_name(cx:window_key()),
 		gen = OWNER,
@@ -4135,6 +4164,16 @@ local function make_ctx(cx: WindowCx, pane: number)
 		-- An answer went: its pane's next question shows at once.
 		answered = function(_answered_cx: any, answered_pane: number)
 			pcall(Cross.chase_dialog, answered_pane)
+		end,
+		-- An eager answer waits for omp to draw its step: the pane's chase
+		-- hands this roster's records on to it (`Cross.chase_dialog`), also
+		-- those of another window's roster (`remote`).
+		waiting = function(_waiting_cx: any, waiting_pane: number)
+			Cross.waiting[waiting_pane] = { roster = pane, remote = remote == true }
+			local chase = Cross.chased[waiting_pane]
+			if chase == nil or chase.done then
+				pcall(Cross.chase_dialog, waiting_pane)
+			end
 		end,
 	}
 end
@@ -4213,14 +4252,20 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 		return
 	end
 	local Actions = require("./lib/actions")
-	local ctx = make_ctx(cx, pane)
+	local ctx = make_ctx(cx, pane, remote)
 	local acks, changed = Actions.handle(cx, outbox, held, ctx)
+	local wrote = changed
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
 	end
 	acks, changed = Actions.dispatch(cx, acks, ctx)
 	if changed then
+		wrote = true
 		require("./lib/kv").set(tern, key, acks)
+	end
+	-- The roster takes its acks now, not at its next look.
+	if wrote and remote ~= true then
+		Cross.wake_roster(cx, pane)
 	end
 	tick_receipts(cx, key, acks, ctx)
 end
@@ -4385,6 +4430,28 @@ function Cross.act_now(cx: WindowCx, pane: number)
 		dirty = false
 		publish_rosters(cx)
 	end
+end
+
+-- Another window's roster: its records that name agents here, now (an
+-- eager answer that waited for this window's pane), as the action loop does
+-- (`act_step`, with the `all_windows` setting).
+function Cross.act_remote(cx: WindowCx, pane: number)
+	Cross.serving[pane] = true
+	Cross.gone_at[pane] = nil
+	act_for(cx, pane, true)
+end
+
+-- Tells roster block `pane` of this window to look at its keys now (its
+-- list or its acks changed) rather than at its next look (roster.luau
+-- LOOK_MS): an action event on its app node, which its block handles
+-- (`Contracts.WAKE_ACT`). A pane that is not here, or a failed event, is
+-- left to that look.
+function Cross.wake_roster(cx: WindowCx, pane: number)
+	pcall(function()
+		if cx.session:pane(pane) ~= nil then
+			cx.session:event(pane, { ev = "action", id = "main.app", act = Contracts.WAKE_ACT })
+		end
+	end)
 end
 
 -- A roster canvas from an earlier version becomes a roster block, once.

@@ -1,0 +1,1457 @@
+--!strict
+-- omp 18.18's HTML ask form, parsed the way omp parses it.
+-- Pure: `Form.parse(html)` returns what omp draws for the `ask` tool's `html`:
+-- the tabs (`at` in omp's pages), each tab's fields and text lines, and the
+-- fields in document order. It mirrors omp 18.18.8's own tree walk
+-- (`packages/tui/src/html-form/parse.ts`, class `FormBuilder`) and page
+-- builder, not a browser:
+--   - the first `<form>` is the scope, else the whole document;
+--   - tags omp skips (button, head, iframe, link, meta, noscript, script,
+--     style, template, title) contribute nothing, not even their text;
+--   - block tags and headings split text into blocks; `<br>` is a hard line
+--     break and `<hr>` ends a block;
+--   - a top-level `<fieldset>` starts a section titled by its first child
+--     `<legend>`; a nested fieldset's legend becomes heading text and its
+--     fields stay in the outer section;
+--   - controls take their label from a wrapping `<label>` (whose text skips
+--     the controls), else `<label for>` by id, else `aria-label`/`title`; a
+--     text control with none falls back to its name with `_`/`-` as spaces;
+--   - radio/checkbox controls group by type and name, in first-seen order;
+--   - a single `<select>` with nothing selected picks its first enabled
+--     option; input types button, file, image, reset and submit are ignored,
+--     as are hidden inputs;
+--   - a tab label is its section title, else the question name (`Ou`) of its
+--     first field, else `Question N`, cut to 28 display columns with "…";
+--     sections without fields fold into the next tab, trailing ones into the
+--     last tab;
+--   - a tab's `texts` are the lines of its text/heading blocks and its
+--     ordered/unordered list items, whitespace collapsed; a table of controls
+--     (a decision matrix) adds a line per row and names its unlabeled controls
+--     from their column headers.
+-- The HTML is read by a small tolerant tokenizer, not a browser: comments,
+-- doctype, quoted/unquoted/valueless attributes, void and raw-text elements,
+-- entity references (&amp; &lt; &gt; &quot; &apos; &nbsp; and numeric decimal
+-- or hex; others stay as written), and the implied closes for `<p>`, `<li>`,
+-- `<option>`, `<tr>` and `<td>`/`<th>`.
+-- Not mirrored: `<pre>`, `<img>`, `<svg>` and a plain table keep omp's block
+-- boundaries (so they reset the question fallback) but their content is not
+-- exposed, since a card shows none of it. `<p>` closes only when it is the
+-- innermost open element, and unknown nesting shapes are tolerated.
+--
+-- The types are the contract the card uses; `value` is a text field's
+-- default and "" for choices, and `options` holds choices only.
+
+export type Option = { label: string, value: string, picked: boolean, disabled: boolean }
+
+export type Field = {
+	name: string,
+	label: string,
+	question: string,
+	section: string,
+	kind: "one" | "many" | "text",
+	select: boolean,
+	options: { Option },
+	other: boolean,
+	value: string,
+	multiline: boolean,
+	password: boolean,
+	required: boolean,
+}
+
+export type Tab = {
+	label: string,
+	fields: { number },
+	texts: { string },
+}
+
+export type Spec = { tabs: { Tab }, fields: { Field } }
+
+local TAB_COLUMNS = 28
+local NBSP = "\194\160"
+
+-- Tree -------------------------------------------------------------------
+
+type Attrs = { [string]: string }
+
+type Node = {
+	element: boolean,
+	name: string,
+	text: string,
+	attrs: Attrs,
+	kids: { Node },
+	parent: Node?,
+}
+
+local function new_element(name: string, attrs: Attrs): Node
+	return { element = true, name = name, text = "", attrs = attrs, kids = {}, parent = nil }
+end
+
+local function new_text(text: string): Node
+	return { element = false, name = "", text = text, attrs = {}, kids = {}, parent = nil }
+end
+
+local function is_space_byte(b: number): boolean
+	return b == 32 or b == 9 or b == 10 or b == 11 or b == 12 or b == 13
+end
+
+-- Text ------------------------------------------------------------------
+
+local NAMED_ENTITIES: { [string]: string } = {
+	amp = "&",
+	lt = "<",
+	gt = ">",
+	quot = "\"",
+	apos = "'",
+	nbsp = NBSP,
+}
+
+local function decode_entities(s: string): string
+	if not string.find(s, "&", 1, true) then
+		return s
+	end
+	local out: { string } = {}
+	local i = 1
+	local n = #s
+	while i <= n do
+		local amp = string.find(s, "&", i, true)
+		if amp == nil then
+			table.insert(out, string.sub(s, i))
+			break
+		end
+		if amp > i then
+			table.insert(out, string.sub(s, i, amp - 1))
+		end
+		local decoded: string? = nil
+		local next_i = amp + 1
+		local semi = string.find(s, ";", amp + 1, true)
+		if semi ~= nil and semi - amp <= 12 then
+			local body = string.sub(s, amp + 1, semi - 1)
+			if string.sub(body, 1, 1) == "#" then
+				local code: number? = nil
+				local first = string.sub(body, 2, 2)
+				if first == "x" or first == "X" then
+					local hex = string.sub(body, 3)
+					if hex ~= "" and string.match(hex, "^%x+$") ~= nil then
+						code = tonumber(hex, 16)
+					end
+				else
+					local dec = string.sub(body, 2)
+					if dec ~= "" and string.match(dec, "^%d+$") ~= nil then
+						code = tonumber(dec, 10)
+					end
+				end
+				if code ~= nil and code > 0 and code <= 0x10FFFF and not (code >= 0xD800 and code <= 0xDFFF) then
+					decoded = utf8.char(code)
+				elseif code == 0 then
+					decoded = "\239\191\189"
+				end
+			else
+				decoded = NAMED_ENTITIES[body]
+			end
+			if decoded ~= nil then
+				next_i = semi + 1
+			end
+		end
+		if decoded ~= nil then
+			table.insert(out, decoded)
+		else
+			table.insert(out, "&")
+		end
+		i = next_i
+	end
+	return table.concat(out)
+end
+
+-- Tokenizer -------------------------------------------------------------
+
+local VOID: { [string]: boolean } = {
+	area = true,
+	base = true,
+	br = true,
+	col = true,
+	embed = true,
+	hr = true,
+	img = true,
+	input = true,
+	link = true,
+	meta = true,
+	param = true,
+	source = true,
+	track = true,
+	wbr = true,
+}
+
+local RAWTEXT: { [string]: boolean } = { script = true, style = true, textarea = true, title = true }
+
+local P_ONLY: { [string]: boolean } = { p = true }
+local LI_ONLY: { [string]: boolean } = { li = true }
+local OPTION_ONLY: { [string]: boolean } = { option = true }
+local OPTGROUP_ONLY: { [string]: boolean } = { option = true, optgroup = true }
+local ROW_ONLY: { [string]: boolean } = { td = true, th = true, tr = true }
+local CELL_ONLY: { [string]: boolean } = { td = true, th = true }
+local SECTION_ROWS: { [string]: boolean } = {
+	td = true,
+	th = true,
+	tr = true,
+	thead = true,
+	tbody = true,
+	tfoot = true,
+}
+local CELL_PAIR: { [string]: boolean } = { dt = true, dd = true }
+local HEADINGS_ONLY: { [string]: boolean } = {
+	h1 = true,
+	h2 = true,
+	h3 = true,
+	h4 = true,
+	h5 = true,
+	h6 = true,
+}
+
+-- A start tag that ends an open paragraph, as HTML does.
+local CLOSES_P: { [string]: boolean } = {
+	address = true,
+	article = true,
+	aside = true,
+	blockquote = true,
+	details = true,
+	div = true,
+	dl = true,
+	fieldset = true,
+	figcaption = true,
+	figure = true,
+	footer = true,
+	form = true,
+	h1 = true,
+	h2 = true,
+	h3 = true,
+	h4 = true,
+	h5 = true,
+	h6 = true,
+	header = true,
+	hr = true,
+	main = true,
+	nav = true,
+	ol = true,
+	p = true,
+	pre = true,
+	section = true,
+	table = true,
+	ul = true,
+}
+
+-- Offset of the `</name` that ends a raw-text element, or nil.
+local function find_raw_end(html: string, name: string, from: number): number?
+	local at = from
+	while true do
+		local hit = string.find(html, "</", at, true)
+		if hit == nil then
+			return nil
+		end
+		local after = hit + 2
+		local candidate = string.lower(string.sub(html, after, after + #name - 1))
+		local boundary = string.byte(html, after + #name)
+		if candidate == name and (boundary == nil or is_space_byte(boundary) or boundary == 62) then
+			return hit
+		end
+		at = hit + 2
+	end
+end
+
+local function read_raw_text(html: string, name: string, from: number): (string, number)
+	local n = #html
+	local close_at = find_raw_end(html, name, from)
+	if close_at == nil then
+		return string.sub(html, from), n + 1
+	end
+	local gt = string.find(html, ">", close_at, true)
+	return string.sub(html, from, close_at - 1), (gt or n) + 1
+end
+
+local function parse_html(html: string): Node
+	local root = new_element("#document", {})
+	local stack: { Node } = { root }
+	local n = #html
+	local i = 1
+	local text_start = 1
+
+	local function top(): Node
+		return stack[#stack]
+	end
+
+	local function push_text(raw: string)
+		if raw == "" then
+			return
+		end
+		local node = new_text(decode_entities(raw))
+		node.parent = top()
+		table.insert(top().kids, node)
+	end
+
+	local function flush_text(upto: number)
+		if upto > text_start then
+			push_text(string.sub(html, text_start, upto - 1))
+		end
+	end
+
+	local function append_element(node: Node)
+		node.parent = top()
+		table.insert(top().kids, node)
+	end
+
+	local function close_top(names: { [string]: boolean })
+		while #stack > 1 and names[top().name] do
+			table.remove(stack)
+		end
+	end
+
+	local function close_name(name: string)
+		local found: number? = nil
+		for k = #stack, 2, -1 do
+			if stack[k].name == name then
+				found = k
+				break
+			end
+		end
+		if found ~= nil then
+			for _ = #stack, found :: number, -1 do
+				table.remove(stack)
+			end
+		end
+	end
+
+	while i <= n do
+		local lt = string.find(html, "<", i, true)
+		if lt == nil then
+			break
+		end
+		if string.sub(html, lt, lt + 3) == "<!--" then
+			flush_text(lt)
+			local close = string.find(html, "-->", lt + 4, true)
+			i = if close == nil then n + 1 else close + 3
+			text_start = i
+		elseif string.sub(html, lt, lt + 1) == "<!" or string.sub(html, lt, lt + 1) == "<?" then
+			flush_text(lt)
+			local gt = string.find(html, ">", lt + 2, true)
+			i = (gt or n) + 1
+			text_start = i
+		elseif string.sub(html, lt, lt + 1) == "</" then
+			flush_text(lt)
+			local j = lt + 2
+			local start = j
+			while j <= n do
+				local b = string.byte(html, j)
+				if is_space_byte(b) or b == 62 then
+					break
+				end
+				j += 1
+			end
+			local name = string.lower(string.sub(html, start, j - 1))
+			local gt = string.find(html, ">", j, true)
+			i = (gt or n) + 1
+			text_start = i
+			if name ~= "" then
+				close_name(name)
+			end
+		else
+			local first = string.byte(html, lt + 1)
+			if first ~= nil and ((first >= 65 and first <= 90) or (first >= 97 and first <= 122)) then
+				flush_text(lt)
+				local j = lt + 1
+				local start = j
+				while j <= n do
+					local b = string.byte(html, j)
+					if is_space_byte(b) or b == 62 or b == 47 then
+						break
+					end
+					j += 1
+				end
+				local name = string.lower(string.sub(html, start, j - 1))
+				local attrs: Attrs = {}
+				local self_closing = false
+				while j <= n do
+					local b = string.byte(html, j)
+					if is_space_byte(b) then
+						j += 1
+					elseif b == 62 then
+						j += 1
+						break
+					elseif b == 47 then
+						if string.byte(html, j + 1) == 62 then
+							self_closing = true
+							j += 2
+							break
+						end
+						j += 1
+					else
+						local name_start = j
+						while j <= n do
+							local c = string.byte(html, j)
+							if is_space_byte(c) or c == 61 or c == 62 or c == 47 then
+								break
+							end
+							j += 1
+						end
+						local attr_name = string.lower(string.sub(html, name_start, j - 1))
+						while j <= n and is_space_byte(string.byte(html, j)) do
+							j += 1
+						end
+						local value = ""
+						if j <= n and string.byte(html, j) == 61 then
+							j += 1
+							while j <= n and is_space_byte(string.byte(html, j)) do
+								j += 1
+							end
+							local quote = if j <= n then string.byte(html, j) else 0
+							if quote == 34 or quote == 39 then
+								local close = string.find(html, string.char(quote), j + 1, true)
+								value = string.sub(html, j + 1, (close or n + 1) - 1)
+								j = (close or n) + 1
+							else
+								local value_start = j
+								while j <= n do
+									local c = string.byte(html, j)
+									if is_space_byte(c) or c == 62 then
+										break
+									end
+									j += 1
+								end
+								value = string.sub(html, value_start, j - 1)
+							end
+						end
+						if attr_name ~= "" and attrs[attr_name] == nil then
+							attrs[attr_name] = decode_entities(value)
+						end
+					end
+				end
+				-- Implied closes for the common cases.
+				if CLOSES_P[name] then
+					close_top(P_ONLY)
+				end
+				if name == "li" then
+					close_top(LI_ONLY)
+				elseif name == "option" then
+					close_top(OPTION_ONLY)
+				elseif name == "optgroup" then
+					close_top(OPTGROUP_ONLY)
+				elseif name == "tr" then
+					close_top(ROW_ONLY)
+				elseif name == "td" or name == "th" then
+					close_top(CELL_ONLY)
+				elseif name == "thead" or name == "tbody" or name == "tfoot" then
+					close_top(SECTION_ROWS)
+				elseif name == "dt" or name == "dd" then
+					close_top(CELL_PAIR)
+				elseif HEADINGS_ONLY[name] then
+					close_top(HEADINGS_ONLY)
+				end
+				local node = new_element(name, attrs)
+				if VOID[name] or self_closing then
+					append_element(node)
+					i = j
+				elseif RAWTEXT[name] then
+					append_element(node)
+					local content, after = read_raw_text(html, name, j)
+					if name == "textarea" or name == "title" then
+						content = decode_entities(content)
+					end
+					if content ~= "" then
+						local text_node = new_text(content)
+						text_node.parent = node
+						table.insert(node.kids, text_node)
+					end
+					i = after
+				else
+					append_element(node)
+					table.insert(stack, node)
+					i = j
+				end
+				text_start = i
+			else
+				i = lt + 1
+			end
+		end
+	end
+	flush_text(n + 1)
+	return root
+end
+
+-- Elements --------------------------------------------------------------
+
+local function each_element(node: Node, visit: (Node) -> ())
+	for _, kid in node.kids do
+		if kid.element then
+			visit(kid)
+			if kid.name ~= "template" then
+				each_element(kid, visit)
+			end
+		end
+	end
+end
+
+local function text_content(node: Node): string
+	if not node.element then
+		return node.text
+	end
+	local parts: { string } = {}
+	for _, kid in node.kids do
+		table.insert(parts, text_content(kid))
+	end
+	return table.concat(parts)
+end
+
+local function is_control(node: Node): boolean
+	return node.element and (node.name == "input" or node.name == "select" or node.name == "textarea")
+end
+
+local function has_control(node: Node): boolean
+	local found = false
+	each_element(node, function(child)
+		if not found and is_control(child) then
+			found = true
+		end
+	end)
+	return found
+end
+
+local function closest(node: Node, name: string): Node?
+	local cur = node.parent
+	while cur ~= nil do
+		if cur.element and cur.name == name then
+			return cur
+		end
+		cur = cur.parent
+	end
+	return nil
+end
+
+local function contains(ancestor: Node, node: Node): boolean
+	local cur: Node? = node
+	while cur ~= nil do
+		if cur == ancestor then
+			return true
+		end
+		cur = cur.parent
+	end
+	return false
+end
+
+-- Spans -----------------------------------------------------------------
+
+type Span = { text: string, style: string? }
+
+local function append_span(spans: { Span }, text: string, style: string?)
+	if text == "" then
+		return
+	end
+	local last = spans[#spans]
+	if last ~= nil and last.style == style then
+		last.text = last.text .. text
+	else
+		table.insert(spans, { text = text, style = style })
+	end
+end
+
+-- Collapse whitespace like HTML layout: runs become one space, spaces next to
+-- a hard break vanish, and the ends are trimmed.
+local function collapse_spans(spans: { Span }): { Span }
+	local out: { Span } = {}
+	for _, span in spans do
+		local text = string.gsub(span.text, NBSP, " ")
+		text = string.gsub(text, "[\t\v\f\r ]+", " ")
+		text = string.gsub(text, " \n", "\n")
+		text = string.gsub(text, "\n ", "\n")
+		append_span(out, text, span.style)
+	end
+	local first = out[1]
+	if first ~= nil then
+		first.text = string.gsub(first.text, "^[ \t\n\v\f\r]+", "")
+	end
+	local last = out[#out]
+	if last ~= nil then
+		last.text = string.gsub(last.text, "[ \t\n\v\f\r]+$", "")
+	end
+	local kept: { Span } = {}
+	for _, span in out do
+		if span.text ~= "" then
+			table.insert(kept, span)
+		end
+	end
+	return kept
+end
+
+local function spans_text(spans: { Span }): string
+	local parts: { string } = {}
+	for _, span in spans do
+		table.insert(parts, span.text)
+	end
+	return table.concat(parts)
+end
+
+-- Whitespace collapsed to single spaces and trimmed (`IG` in omp).
+local function collapse_text(text: string): string
+	local compact = string.gsub(string.gsub(text, NBSP, " "), "[\t\n\v\f\r ]+", " ")
+	local lead = string.gsub(compact, "^ ", "")
+	local trimmed = string.gsub(lead, " $", "")
+	return trimmed
+end
+
+-- Display columns -------------------------------------------------------
+
+-- The code point at `i` and the bytes it takes; a byte that is not UTF-8
+-- counts as a one-column character of its own.
+local function decode_char(text: string, i: number): (number, number)
+	local b = string.byte(text, i)
+	if b < 0x80 then
+		return b, 1
+	end
+	local size: number
+	if b >= 0xC2 and b <= 0xDF then
+		size = 2
+	elseif b >= 0xE0 and b <= 0xEF then
+		size = 3
+	elseif b >= 0xF0 and b <= 0xF4 then
+		size = 4
+	else
+		return -1, 1
+	end
+	if i + size - 1 > #text then
+		return -1, 1
+	end
+	local code = b - (if size == 2 then 0xC0 elseif size == 3 then 0xE0 else 0xF0)
+	for k = 1, size - 1 do
+		local c = string.byte(text, i + k)
+		if c < 0x80 or c > 0xBF then
+			return -1, 1
+		end
+		code = code * 64 + (c - 0x80)
+	end
+	return code, size
+end
+
+-- Wide (East Asian, emoji) characters count as two columns.
+local function char_width(code: number): number
+	if code >= 0x1100 then
+		if
+			code <= 0x115F
+			or (code >= 0x2E80 and code <= 0xA4CF)
+			or (code >= 0xAC00 and code <= 0xD7A3)
+			or (code >= 0xF900 and code <= 0xFAFF)
+			or (code >= 0xFE30 and code <= 0xFE4F)
+			or (code >= 0xFF00 and code <= 0xFF60)
+			or (code >= 0xFFE0 and code <= 0xFFE6)
+			or (code >= 0x1F300 and code <= 0x1FAFF)
+			or (code >= 0x20000 and code <= 0x3FFFD)
+		then
+			return 2
+		end
+	end
+	return 1
+end
+
+local function display_width(text: string): number
+	local width = 0
+	local i = 1
+	while i <= #text do
+		local code, size = decode_char(text, i)
+		width += char_width(code)
+		i += size
+	end
+	return width
+end
+
+-- Cut to `columns` display columns, with "…" as the last one.
+local function truncate(text: string, columns: number): string
+	if display_width(text) <= columns then
+		return text
+	end
+	local out: { string } = {}
+	local width = 0
+	local limit = columns - 1
+	local i = 1
+	while i <= #text do
+		local code, size = decode_char(text, i)
+		local w = char_width(code)
+		if width + w > limit then
+			break
+		end
+		table.insert(out, string.sub(text, i, i + size - 1))
+		width += w
+		i += size
+	end
+	return table.concat(out) .. "…"
+end
+
+-- Parser ----------------------------------------------------------------
+
+local SKIPPED: { [string]: boolean } = {
+	button = true,
+	head = true,
+	iframe = true,
+	link = true,
+	meta = true,
+	noscript = true,
+	script = true,
+	style = true,
+	template = true,
+	title = true,
+}
+
+local BLOCK: { [string]: boolean } = {
+	address = true,
+	article = true,
+	aside = true,
+	blockquote = true,
+	dd = true,
+	details = true,
+	div = true,
+	dl = true,
+	dt = true,
+	figure = true,
+	figcaption = true,
+	footer = true,
+	header = true,
+	li = true,
+	main = true,
+	nav = true,
+	p = true,
+	section = true,
+}
+
+local HEADING: { [string]: boolean } = {
+	h1 = true,
+	h2 = true,
+	h3 = true,
+	h4 = true,
+	h5 = true,
+	h6 = true,
+	summary = true,
+}
+
+local STYLE_OF: { [string]: string } = {
+	b = "strong",
+	code = "code",
+	em = "em",
+	i = "em",
+	kbd = "code",
+	samp = "code",
+	strong = "strong",
+	tt = "code",
+}
+
+local IGNORED_INPUTS: { [string]: boolean } = {
+	button = true,
+	file = true,
+	image = true,
+	reset = true,
+	submit = true,
+}
+
+type Block = {
+	kind: string,
+	spans: { Span },
+	items: { { Span } },
+	field: Field?,
+}
+
+type Section = { title: { Span }, blocks: { Block } }
+
+type Ctx = {
+	sections: { Section },
+	fields: { Field },
+	index_of: { [Field]: number },
+	label_for: { [string]: Node },
+	groups: { [string]: Field },
+	inline: { Span },
+	section: Section,
+	depth: number,
+}
+
+local function text_block(spans: { Span }): Block
+	return { kind = "text", spans = spans, items = {}, field = nil }
+end
+
+local function list_block(items: { { Span } }): Block
+	return { kind = "list", spans = {}, items = items, field = nil }
+end
+
+local function other_block(): Block
+	return { kind = "other", spans = {}, items = {}, field = nil }
+end
+
+local function flush(ctx: Ctx)
+	local spans = collapse_spans(ctx.inline)
+	ctx.inline = {}
+	if #spans > 0 then
+		table.insert(ctx.section.blocks, text_block(spans))
+	end
+end
+
+local function start_section(ctx: Ctx, title: { Span })
+	if #ctx.section.blocks == 0 and #ctx.section.title == 0 then
+		ctx.section.title = title
+		return
+	end
+	local section: Section = { title = title, blocks = {} }
+	ctx.section = section
+	table.insert(ctx.sections, section)
+end
+
+local function name_label(name: string): { Span }
+	if name == "" then
+		return {}
+	end
+	return { { text = string.gsub(name, "[_%-]+", " "), style = nil } }
+end
+
+local function spans_of(node: Node): { Span }
+	local spans: { Span } = {}
+
+	local function visit(current: Node, style: string?)
+		if not current.element then
+			append_span(spans, current.text, style)
+			return
+		end
+		local tag = current.name
+		if SKIPPED[tag] or tag == "input" or tag == "select" or tag == "textarea" or tag == "svg" then
+			return
+		end
+		if tag == "br" then
+			append_span(spans, "\n", nil)
+			return
+		end
+		if tag == "img" then
+			append_span(spans, current.attrs["alt"] or "", style)
+			return
+		end
+		if BLOCK[tag] or HEADING[tag] then
+			append_span(spans, " ", nil)
+		end
+		local next_style = STYLE_OF[tag] or style
+		for _, kid in current.kids do
+			visit(kid, next_style)
+		end
+	end
+
+	for _, kid in node.kids do
+		visit(kid, nil)
+	end
+	return collapse_spans(spans)
+end
+
+local function add_field(ctx: Ctx, field: Field)
+	table.insert(ctx.fields, field)
+	ctx.index_of[field] = #ctx.fields
+	table.insert(ctx.section.blocks, { kind = "field", spans = {}, items = {}, field = field })
+end
+
+local function new_field(kind: "one" | "many" | "text"): Field
+	return {
+		name = "",
+		label = "",
+		question = "",
+		section = "",
+		kind = kind,
+		select = false,
+		options = {},
+		other = false,
+		value = "",
+		multiline = false,
+		password = false,
+		required = false,
+	}
+end
+
+local function detached_label(ctx: Ctx, control: Node): { Span }
+	local id = control.attrs["id"]
+	if id ~= nil and id ~= "" then
+		local found = ctx.label_for[id]
+		if found ~= nil then
+			return spans_of(found)
+		end
+	end
+	local text = control.attrs["aria-label"]
+	if text == nil then
+		text = control.attrs["title"]
+	end
+	if text ~= nil and text ~= "" then
+		return collapse_spans({ { text = text, style = nil } })
+	end
+	return {}
+end
+
+local walk: (Ctx, Node, string?) -> () = nil :: any
+local children: (Ctx, Node, string?) -> () = nil :: any
+
+local function control(ctx: Ctx, node: Node, wrapping: { Span }?)
+	flush(ctx)
+	local label: { Span } = if wrapping ~= nil and #wrapping > 0 then wrapping else detached_label(ctx, node)
+	local name = node.attrs["name"] or ""
+	local required = node.attrs["required"] ~= nil
+	local tag = node.name
+	if tag == "select" then
+		local multi = node.attrs["multiple"] ~= nil
+		local options: { Option } = {}
+		each_element(node, function(option)
+			if option.name == "option" then
+				local text = collapse_text(text_content(option))
+				local raw = option.attrs["value"]
+				table.insert(
+					options,
+					{
+						label = text,
+						value = if raw ~= nil then raw else text,
+						picked = option.attrs["selected"] ~= nil,
+						disabled = option.attrs["disabled"] ~= nil,
+					}
+				)
+			end
+		end)
+		-- A single select always has a selection: the first enabled option.
+		if not multi then
+			local picked = false
+			for _, option in options do
+				if option.picked then
+					picked = true
+					break
+				end
+			end
+			if not picked then
+				for _, option in options do
+					if not option.disabled then
+						option.picked = true
+						break
+					end
+				end
+			end
+		end
+		local field = new_field(if multi then "many" else "one")
+		field.name = name
+		field.label = spans_text(label)
+		field.select = true
+		field.options = options
+		field.required = required
+		add_field(ctx, field)
+		return
+	end
+	if tag == "textarea" then
+		local value = text_content(node)
+		if string.sub(value, 1, 2) == "\r\n" then
+			value = string.sub(value, 3)
+		elseif string.sub(value, 1, 1) == "\n" then
+			value = string.sub(value, 2)
+		end
+		local field = new_field("text")
+		field.name = name
+		field.label = spans_text(if #label > 0 then label else name_label(name))
+		field.value = value
+		field.multiline = true
+		field.required = required
+		add_field(ctx, field)
+		return
+	end
+	local input_type = string.lower(node.attrs["type"] or "text")
+	if IGNORED_INPUTS[input_type] then
+		return
+	end
+	local raw_value = node.attrs["value"]
+	if input_type == "hidden" then
+		return
+	end
+	if input_type == "radio" or input_type == "checkbox" then
+		local option: Option = {
+			label = if #label > 0 then spans_text(label) else (if raw_value ~= nil then raw_value else name),
+			value = if raw_value ~= nil then raw_value else "on",
+			picked = node.attrs["checked"] ~= nil,
+			disabled = node.attrs["disabled"] ~= nil,
+		}
+		local key = input_type .. "\0" .. name
+		local group = ctx.groups[key]
+		if group ~= nil then
+			table.insert(group.options, option)
+			group.required = group.required or required
+			return
+		end
+		local created = new_field(if input_type == "checkbox" then "many" else "one")
+		created.name = name
+		created.options = { option }
+		created.required = required
+		ctx.groups[key] = created
+		add_field(ctx, created)
+		return
+	end
+	local field = new_field("text")
+	field.name = name
+	field.label = spans_text(if #label > 0 then label else name_label(name))
+	field.value = raw_value or ""
+	field.password = input_type == "password"
+	field.required = required
+	add_field(ctx, field)
+end
+
+local function label_el(ctx: Ctx, node: Node, style: string?)
+	local target = node.attrs["for"]
+	if target ~= nil and target ~= "" and ctx.label_for[target] == node then
+		return
+	end
+	local controls: { Node } = {}
+	each_element(node, function(child)
+		if is_control(child) then
+			table.insert(controls, child)
+		end
+	end)
+	if #controls == 0 then
+		children(ctx, node, style)
+		return
+	end
+	flush(ctx)
+	local spans = spans_of(node)
+	for _, child in controls do
+		control(ctx, child, spans)
+	end
+end
+
+local function fieldset(ctx: Ctx, node: Node)
+	flush(ctx)
+	local legend: Node? = nil
+	for _, kid in node.kids do
+		if kid.element and kid.name == "legend" then
+			legend = kid
+			break
+		end
+	end
+	if ctx.depth > 0 then
+		-- A nested fieldset stays in the outer section; its legend is a heading.
+		if legend ~= nil then
+			walk(ctx, legend, nil)
+		end
+	else
+		start_section(ctx, if legend ~= nil then spans_of(legend) else {})
+	end
+	ctx.depth += 1
+	for _, kid in node.kids do
+		if kid ~= legend then
+			walk(ctx, kid, nil)
+		end
+	end
+	flush(ctx)
+	ctx.depth -= 1
+	if ctx.depth == 0 then
+		start_section(ctx, {})
+	end
+end
+
+local function list_el(ctx: Ctx, node: Node)
+	flush(ctx)
+	if has_control(node) then
+		-- A list of controls is layout, not content: walk it as flow.
+		children(ctx, node, nil)
+		flush(ctx)
+		return
+	end
+	local items: { { Span } } = {}
+	for _, kid in node.kids do
+		if kid.element and kid.name == "li" then
+			local spans = spans_of(kid)
+			if #spans > 0 then
+				table.insert(items, spans)
+			end
+		end
+	end
+	if #items > 0 then
+		table.insert(ctx.section.blocks, list_block(items))
+	end
+end
+
+local function table_rows(node: Node): { Node }
+	local rows: { Node } = {}
+	local function scan(current: Node)
+		for _, kid in current.kids do
+			if kid.element and kid.name ~= "table" then
+				if kid.name == "tr" then
+					table.insert(rows, kid)
+				end
+				scan(kid)
+			end
+		end
+	end
+	scan(node)
+	return rows
+end
+
+local function row_cells(row: Node): { Node }
+	local cells: { Node } = {}
+	for _, kid in row.kids do
+		if kid.element and (kid.name == "td" or kid.name == "th") then
+			table.insert(cells, kid)
+		end
+	end
+	return cells
+end
+
+local function all_th(cells: { Node }): boolean
+	for _, cell in cells do
+		if cell.name ~= "th" then
+			return false
+		end
+	end
+	return true
+end
+
+local function table_el(ctx: Ctx, node: Node)
+	flush(ctx)
+	if not has_control(node) then
+		table.insert(ctx.section.blocks, other_block())
+		return
+	end
+	local rows = table_rows(node)
+	-- A table of controls (a decision matrix): each row's text becomes a line
+	-- and each unlabeled control borrows its column header as its label.
+	local header: { { Span } } = {}
+	for _, row in rows do
+		local cells = row_cells(row)
+		if all_th(cells) and not has_control(row) then
+			local spans: { { Span } } = {}
+			for _, cell in cells do
+				table.insert(spans, spans_of(cell))
+			end
+			header = spans
+		else
+			local text: { Span } = {}
+			for _, cell in cells do
+				if not has_control(cell) then
+					local spans = spans_of(cell)
+					if #spans > 0 then
+						if #text > 0 then
+							append_span(text, " · ", nil)
+						end
+						for _, span in spans do
+							append_span(text, span.text, span.style)
+						end
+					end
+				end
+			end
+			if #text > 0 then
+				table.insert(ctx.section.blocks, text_block(text))
+			end
+			for column, cell in cells do
+				each_element(cell, function(child)
+					if is_control(child) then
+						local own = closest(child, "label")
+						local spans: { Span }
+						if own ~= nil and contains(cell, own) then
+							spans = spans_of(own)
+						else
+							spans = spans_of(cell)
+						end
+						control(ctx, child, if #spans > 0 then spans else (header[column] or {}))
+					end
+				end)
+			end
+		end
+	end
+end
+
+walk = function(ctx: Ctx, node: Node, style: string?)
+	if not node.element then
+		append_span(ctx.inline, node.text, style)
+		return
+	end
+	local tag = node.name
+	if SKIPPED[tag] then
+		return
+	end
+	if tag == "br" then
+		append_span(ctx.inline, "\n", nil)
+		return
+	end
+	if tag == "hr" then
+		flush(ctx)
+		return
+	end
+	if tag == "input" or tag == "select" or tag == "textarea" then
+		control(ctx, node, nil)
+		return
+	end
+	if tag == "label" then
+		label_el(ctx, node, style)
+		return
+	end
+	if tag == "fieldset" then
+		fieldset(ctx, node)
+		return
+	end
+	if tag == "legend" then
+		flush(ctx)
+		children(ctx, node, style)
+		flush(ctx)
+		return
+	end
+	if tag == "ul" or tag == "ol" then
+		list_el(ctx, node)
+		return
+	end
+	if tag == "pre" then
+		flush(ctx)
+		table.insert(ctx.section.blocks, other_block())
+		return
+	end
+	if tag == "table" then
+		table_el(ctx, node)
+		return
+	end
+	if tag == "img" then
+		local src = node.attrs["src"]
+		if src == nil then
+			return
+		end
+		local trimmed = string.gsub(src, "^[ \t\n\v\f\r]+", "")
+		trimmed = string.gsub(trimmed, "[ \t\n\v\f\r]+$", "")
+		if trimmed == "" then
+			return
+		end
+		flush(ctx)
+		table.insert(ctx.section.blocks, other_block())
+		return
+	end
+	if tag == "svg" then
+		flush(ctx)
+		table.insert(ctx.section.blocks, other_block())
+		return
+	end
+	if HEADING[tag] then
+		flush(ctx)
+		children(ctx, node, style)
+		flush(ctx)
+		return
+	end
+	if BLOCK[tag] then
+		flush(ctx)
+		children(ctx, node, style)
+		flush(ctx)
+		return
+	end
+	children(ctx, node, STYLE_OF[tag] or style)
+end
+
+children = function(ctx: Ctx, node: Node, style: string?)
+	for _, kid in node.kids do
+		walk(ctx, kid, style)
+	end
+end
+
+-- omp's `Other` rule: a choice of two or more options, not a select, with no
+-- option of its own whose label starts with "other".
+local function starts_with_other(text: string): boolean
+	local i = 1
+	while i <= #text do
+		local b = string.byte(text, i)
+		if is_space_byte(b) then
+			i += 1
+		elseif string.sub(text, i, i + 1) == NBSP then
+			i += 2
+		else
+			break
+		end
+	end
+	if string.lower(string.sub(text, i, i + 4)) ~= "other" then
+		return false
+	end
+	local next_byte = string.byte(text, i + 5)
+	if next_byte == nil then
+		return true
+	end
+	return string.match(string.char(next_byte), "[%w_]") == nil
+end
+
+local function find_first(node: Node, name: string): Node?
+	for _, kid in node.kids do
+		if kid.element then
+			if kid.name == name then
+				return kid
+			end
+			if kid.name ~= "template" then
+				local found = find_first(kid, name)
+				if found ~= nil then
+					return found
+				end
+			end
+		end
+	end
+	return nil
+end
+
+type Built = { sections: { Section }, fields: { Field }, index_of: { [Field]: number } }
+
+local function build(root: Node): Built
+	local ids: { [string]: boolean } = {}
+	each_element(root, function(node)
+		if is_control(node) then
+			local id = node.attrs["id"]
+			if id ~= nil and id ~= "" then
+				ids[id] = true
+			end
+		end
+	end)
+	local label_for: { [string]: Node } = {}
+	each_element(root, function(node)
+		if node.name ~= "label" then
+			return
+		end
+		local target = node.attrs["for"]
+		if target ~= nil and target ~= "" and ids[target] and label_for[target] == nil then
+			label_for[target] = node
+		end
+	end)
+	local section: Section = { title = {}, blocks = {} }
+	local ctx: Ctx = {
+		sections = { section },
+		fields = {},
+		index_of = {},
+		label_for = label_for,
+		groups = {},
+		inline = {},
+		section = section,
+		depth = 0,
+	}
+	children(ctx, root, nil)
+	flush(ctx)
+	for _, field in ctx.fields do
+		if field.kind ~= "text" and not field.select and #field.options >= 2 then
+			local found = false
+			for _, option in field.options do
+				if starts_with_other(option.label) then
+					found = true
+					break
+				end
+			end
+			field.other = not found
+		end
+	end
+	local kept: { Section } = {}
+	for _, item in ctx.sections do
+		if #item.blocks > 0 or #item.title > 0 then
+			table.insert(kept, item)
+		end
+	end
+	return { sections = kept, fields = ctx.fields, index_of = ctx.index_of }
+end
+
+-- omp's `Ou`: each field's question name.
+local function fill_questions(sections: { Section })
+	for _, section in sections do
+		local title = spans_text(section.title)
+		local previous = ""
+		for _, block in section.blocks do
+			local field = block.field
+			if block.kind == "field" and field ~= nil then
+				local lone = ""
+				if field.kind ~= "text" and #field.options == 1 then
+					lone = field.options[1].label
+				end
+				field.section = title
+				local name = field.label
+				if name == "" then
+					name = previous
+				end
+				if name == "" then
+					name = title
+				end
+				if name == "" then
+					name = lone
+				end
+				if name == "" then
+					name = field.name
+				end
+				field.question = collapse_text(name)
+				previous = ""
+			else
+				previous = if block.kind == "text" then spans_text(block.spans) else ""
+			end
+		end
+	end
+end
+
+-- omp's `at`: sections split into tabs at each section that holds a field.
+type PendingTab = { label: string, sections: { number }, fields: { number } }
+
+local function build_tabs(sections: { Section }, fields: { Field }, index_of: { [Field]: number }): { Tab }
+	local tabs: { PendingTab } = {}
+	local pending: { number } = {}
+	for index, section in sections do
+		local field_indexes: { number } = {}
+		for _, block in section.blocks do
+			local field = block.field
+			if block.kind == "field" and field ~= nil then
+				table.insert(field_indexes, index_of[field])
+			end
+		end
+		if #field_indexes == 0 then
+			table.insert(pending, index)
+		else
+			local label = collapse_text(spans_text(section.title))
+			if label == "" then
+				label = fields[field_indexes[1]].question
+			end
+			if label == "" then
+				label = "Question " .. tostring(#tabs + 1)
+			end
+			local section_list: { number } = {}
+			for _, item in pending do
+				table.insert(section_list, item)
+			end
+			table.insert(section_list, index)
+			table.insert(tabs, { label = truncate(label, TAB_COLUMNS), sections = section_list, fields = field_indexes })
+			pending = {}
+		end
+	end
+	if #pending > 0 then
+		if #tabs > 0 then
+			for _, item in pending do
+				table.insert(tabs[#tabs].sections, item)
+			end
+		else
+			local only: PendingTab = { label = "", sections = pending, fields = {} }
+			table.insert(tabs, only)
+		end
+	end
+	local out: { Tab } = {}
+	for _, tab in tabs do
+		local texts: { string } = {}
+		for _, index in tab.sections do
+			for _, block in sections[index].blocks do
+				if block.kind == "text" then
+					local line = collapse_text(spans_text(block.spans))
+					if line ~= "" then
+						table.insert(texts, line)
+					end
+				elseif block.kind == "list" then
+					for _, item in block.items do
+						local line = collapse_text(spans_text(item))
+						if line ~= "" then
+							table.insert(texts, line)
+						end
+					end
+				end
+			end
+		end
+		table.insert(out, { label = tab.label, fields = tab.fields, texts = texts })
+	end
+	return out
+end
+
+local Form = {}
+
+-- What omp draws for `html`: the first `<form>`'s tabs and fields, or nil when
+-- it holds no field.
+function Form.parse(html: string): Spec?
+	local root = parse_html(html)
+	local scope = find_first(root, "form") or root
+	local built = build(scope)
+	if #built.fields == 0 then
+		return nil
+	end
+	fill_questions(built.sections)
+	return { tabs = build_tabs(built.sections, built.fields, built.index_of), fields = built.fields }
+end
+
+return Form

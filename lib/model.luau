@@ -1226,6 +1226,20 @@ function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 	return answer
 end
 
+-- Whether `held` (ui.answer_input) is for the dialog the card shows: the same
+-- question, or the same tab (number and name) of the same form while the card
+-- keeps an eager copy of it (lib/eager.luau marks the copy's dialog and the
+-- pane's with the copy's `chain`): the copy may word a tab's question
+-- otherwise than omp.
+local function holds(held: { question: string, tab: number?, label: string?, chain: string? }, dialog: C.Dialog, live: C.Live): boolean
+	if held.question == dialog.question then
+		return true
+	end
+	local chain = (dialog :: any).chain
+	return held.chain ~= nil and held.chain == chain and live.form == true and live.step == "question"
+		and live.at ~= nil and held.tab == live.at and held.label == live.tab
+end
+
 -- Whether the card's field takes an answer of your own or a note for the
 -- agent's dialog: omp's own field is open, or Other… or a note was just chosen
 -- and the list has not shown the field open yet. On a form, a text field (or
@@ -1237,7 +1251,7 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	end
 	if live.form then
 		local held = ui.answer_input
-		return live.step == "question" and held ~= nil and held.pane == agent.pane and held.question == dialog.question
+		return live.step == "question" and held ~= nil and held.pane == agent.pane and holds(held, dialog, live)
 			and string.match(held.key, "^f%d+$") ~= nil
 	end
 	if live.step == "custom" or live.step == "note" then
@@ -1249,8 +1263,8 @@ end
 -- The trigger and its expanded dialog editor use the same keyed node.
 function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
 	local held = ui.answer_input
-	local dialog = Model.live(agent)
-	if held ~= nil and held.pane == agent.pane and dialog ~= nil and held.question == dialog.question then
+	local dialog, live = Model.live(agent)
+	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and holds(held, dialog, live) then
 		return held.key
 	end
 	return "other"

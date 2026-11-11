@@ -1197,9 +1197,25 @@ The glimpse uses Tern's own chrome, including its translucent background.
   While an answer is on its way the chosen option shows a spinner and the
   other options fade; once omp took it the option shows a check until the card
   shows the next question, or the agent works again. The window reads the
-  pane's dialog again right after the answer went (0.87.3), so the next
-  question, a check or a form's pick shows in well under a second, not at the
-  next poll. Keys on the selected
+  pane's dialog again right after the answer went (0.87.3), and tells the
+  roster at once when it stored the list or the acks (0.89.0), so the next
+  question shows in well under a second, not at the next poll.
+  - *An omp HTML form answers at once* (0.89.0): the card reads the whole
+    form from the ask call in the transcript (its `html`, `lib/form.luau`
+    parses it as omp does) and keeps its own copy (`lib/eager.luau`). A
+    pick, a check, Other…, a text field's text, **next** and the Review show
+    on the card the moment you tap, with no spinner, and taps never wait for
+    each other. Each tap goes to omp in order and names the tab it was made
+    on; the window waits for omp to draw that tab before it sends the tap.
+    Then the card checks omp: once every tap was taken and the pane shows
+    the same picks, text, tab and Review rows, the card shows omp's own
+    dialog again; if it shows something else 3 s after the last tap was
+    taken, omp's dialog wins and corrects the card; a refused tap drops the
+    copy at once and the dock says why. Only **submit** waits for omp, as
+    before. A form the transcript does not hold (or that reads otherwise
+    than the pane shows) is answered as before.
+
+  Keys on the selected
   card: `⌃1` to `⌃8` answer (or check) that option, `⌥⏎` presses the button,
   `⇥` opens your own answer (or, while omp's field is open for a note, the
   note). Before each answer the window checks the agent's
@@ -2067,6 +2083,57 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.89.0
+
+- **An omp form answers on the card the moment you tap** (user,
+  2026-11-11: "why check at every minute step? get the complete ask (with
+  all its steps), and eagerly do it on the card, checking after. then no
+  delay at any part"). The card no longer waits for omp to draw each step.
+  It reads the whole form from the `ask` call in the transcript (the
+  call's `html`; the new `lib/form.luau` parses it with omp 18.18's own
+  rules: tabs per top-level fieldset, labels, Other, the Review's names)
+  and keeps a copy of it (the new `lib/eager.luau`). A pick, a check,
+  Other…, a text field's text, **next** and the Review change the copy at
+  once, with no spinner, and a tap never waits for the one before.
+- **Each tap goes to omp in order, and the card checks omp after.** A tap's
+  record names the tab it was made on (`payload.expect`); the window sends it
+  only once omp shows that tab, and the pane's later taps wait behind it
+  (`lib/actions.luau` `act_answer`; refused with why after 3 to 4 s). Once
+  every tap was taken and omp's dialog shows the same picks, text, tab and
+  Review rows, the card shows omp's dialog again; if omp shows something
+  else 3 s after the last tap was taken, omp's dialog wins and corrects the
+  card. A refused tap drops the copy at once (`not answered: …`), and the
+  window refuses the taps made after it on that copy (`payload.chain`), so a
+  **next** or **submit** never goes without a tap made before it. The copy
+  keeps what omp showed of each tab, so the Review shows every answer.
+  **submit** still waits for omp, as before, and the copy takes it only when
+  it can tell omp sends the form (no required field it has not seen, or a
+  Review omp showed `All set`). A form the transcript does not hold, or that
+  reads otherwise than the pane shows, is answered as before.
+- **The roster learns of a new list or ack at once.** The window tells the
+  roster block to look at its keys (an action event, `Contracts.WAKE_ACT`)
+  right after it stored the list and its summary, or the acks, instead of
+  the roster finding them at its next look (every 250 ms). omp's older
+  question dialogs (no HTML) gain from this too.
+
+Checked in a sandbox on the fixture (new scenario `form`: a three-tab form
+on pane 9230; `prototype/fixture.luau` now draws omp 18.18 forms and takes
+their events): each tab, the Review (`Stable`, `Lint, Docs build`, the
+typed `ship it friday`) and the tick showed in the first frame after the
+tap (0.02 to 0.08 s, the text read's resolution), on the Mac at 1280 × 860
+and in the phone client at 390 × 844 (simulated touch); 4 s later omp's
+dialog showed the same, with no `not answered`; again after the review's
+fixes (Stable then Beta, Lint off and Docs build on: the Review read
+`Beta`, `Docs build` at once and 4 s later). The older SHIP question
+dialog moved on in 0.23 to 0.26 s (0.87.3: 0.26 to 0.40 s). The copy's
+first tab equals omp's word for word for the form behind
+`tests/samples/forms.luau` (`tests/eager.test.luau`). A real-mode sandbox
+logged as many lost kv writes with this build as with 0.87.3 (3 each in
+40 s). Not tried: a real omp's form (a Tern 0.9.16 sandbox listed no omp
+while its ask was open, with 0.87.3 too), a physical iPhone, a refused tap
+in a sandbox (the tests cover it), and **submit**, which still moves the
+card to working when omp's state changes.
 
 ## Changes in 0.88.0
 

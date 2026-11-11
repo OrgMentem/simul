@@ -7,29 +7,39 @@
 -- window half lists `fixture.agents(now)` instead of `cx.agents:list()`, takes
 -- `fixture.sessions()` for its Tern sessions, reads `fixture.turns(now)`
 -- instead of the host's `turns_v2` and an agent's ask dialog from
--- `fixture.verbs.dialog` (a dock as omp 18.15 draws it, which
--- `fixture.verbs.event` answers as omp does); the block's full-text and to-do
--- reads go to `fixture.final_text` and `fixture.tasks`.
+-- `fixture.verbs.dialog` (a dock as omp 18.15 draws it, or an omp 18.18 HTML
+-- form, which `fixture.verbs.event` answers as omp does); the block's
+-- full-text and to-do reads go to `fixture.final_text` and `fixture.tasks`.
 --
 -- kv keys the fixture owns (a scenario switch touches only these):
 --   fixture_scenario   the scenario name
 --   fixture_t0         epoch s the scenario began; ages and cache clocks count from it
---   fixture_mut        what the verbs changed: states, restarts, started (and resumed) agents, sessions, ask dialogs
+--   fixture_mut        what the verbs changed: states, restarts, started (and resumed) agents, sessions, ask dialogs and HTML forms
 --   fixture_calls      { verb, pane, at } of every verb call, newest last
 --   fixture_send       the outcome the next `ask` follows (SENDS)
 --   fixture_delivered  { pane, text, at } of every text `ask` took
 
 local C = require("../lib/contracts")
+local Form = require("../lib/form")
 local Places = require("../lib/places")
 local cache = require("../cache")
 local radar = require("../radar")
 local StartOptions = require("../lib/start_options")
 
-local config = tern.getenv("TERN_CONFIG_DIR") or ""
-local enabled = tern.getenv("AGENT_RADAR_FIXTURE") == "1"
-	and string.sub(config, 1, #"/tmp/tern-sandbox/agent-radar/") == "/tmp/tern-sandbox/agent-radar/"
 local fixture = {}
-fixture.enabled = enabled
+-- The host's `tern` API: present in a fixture run, absent under the plain
+-- luau CLI, where a test sets it on this module's environment instead
+-- (`getfenv(fixture.set).tern`) and then turns `fixture.enabled` on.
+local function live(): boolean
+	local api: any = tern
+	if api == nil then
+		return false
+	end
+	local config = api.getenv("TERN_CONFIG_DIR") or ""
+	return api.getenv("AGENT_RADAR_FIXTURE") == "1"
+		and string.sub(config, 1, #"/tmp/tern-sandbox/agent-radar/") == "/tmp/tern-sandbox/agent-radar/"
+end
+fixture.enabled = live()
 fixture.model_roles = {
 	default = "anthropic/claude-sonnet-5-5",
 	slow = "anthropic/claude-opus-5-5:max",
@@ -61,6 +71,7 @@ fixture.SCENARIOS = {
 	"pair",
 	"quiet",
 	"busy6",
+	"form",
 	"palette",
 	"reminder",
 	"stale",
@@ -164,6 +175,21 @@ type AskState = {
 	hidden: boolean,
 	done: boolean,
 }
+-- An agent's omp 18.18 HTML form as the events left it: the tab shown (the
+-- form's tabs, then the review at #tabs + 1), the options picked by field
+-- index (option numbers and "other" as keys), Other's text by field, the text
+-- fields' values, the field whose editor (or Other's input) is open, hidden,
+-- done (submitted or skipped), and the answers Submit sent.
+type FormState = {
+	tab: number,
+	picked: { [string]: { [string]: boolean } },
+	own: { [string]: string },
+	values: { [string]: string },
+	focus: string?,
+	hidden: boolean,
+	done: boolean,
+	submitted: { { k: string, v: string } }?,
+}
 type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
 	restarted: { [string]: { at: number, turn: boolean } },
@@ -179,13 +205,15 @@ type Mut = {
 	sessions: { [string]: number },
 	started: { Started },
 	asks: { [string]: AskState },
+	-- The HTML forms the events left as they are now, by pane.
+	forms: { [string]: FormState },
 	-- The background agents brought here or closed, by pane.
 	gone: { [string]: boolean },
 	next_pane: number,
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, gone = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -194,7 +222,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "gone" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "gone" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -219,7 +247,7 @@ end
 -- Switches the scenario and forgets what the verbs changed. Nothing else is
 -- touched: the `ask` outcome stays, so a test sets it once.
 function fixture.set(name: string): boolean
-	if not enabled or not listed(name, fixture.SCENARIOS) then
+	if not fixture.enabled or not listed(name, fixture.SCENARIOS) then
 		return false
 	end
 	put(K.scenario, name)
@@ -234,7 +262,7 @@ end
 -- names them; the roster uses them while the settings name none. Three of the
 -- eight projects have one, so a logo and an initial show side by side.
 function fixture.logos(): { [string]: string }
-	if not enabled then
+	if not fixture.enabled then
 		return {}
 	end
 	local dir = tern.plugin.dir .. "/prototype/logos/"
@@ -298,7 +326,7 @@ end
 
 function fixture.past(now: number): { [string]: { C.PastSession } }
 	local out: { [string]: { C.PastSession } } = {}
-	if not enabled then
+	if not fixture.enabled then
 		return out
 	end
 	local t0 = epoch(now)
@@ -590,7 +618,7 @@ end
 
 function fixture.layers(now: number): C.Layers
 	local out: C.Layers = { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
-	if not enabled then
+	if not fixture.enabled then
 		return out
 	end
 	out.have = fixture_have()
@@ -626,7 +654,7 @@ end
 local FIXTURE_HOME = "/Users/fixture"
 
 function fixture.sessions(): { Places.Session }
-	if not enabled or fixture.scenario() == "empty" then
+	if not fixture.enabled or fixture.scenario() == "empty" then
 		return {}
 	end
 	return {
@@ -673,7 +701,7 @@ function fixture.send_outcome(): string
 end
 
 function fixture.set_send(outcome: string): boolean
-	if not enabled or not listed(outcome, fixture.SENDS) then
+	if not fixture.enabled or not listed(outcome, fixture.SENDS) then
 		return false
 	end
 	put(K.send, outcome)
@@ -842,6 +870,8 @@ type Spec = {
 	-- guess at the next message (until a restart draws it again). Tern still
 	-- gives its last message, read from the session.
 	undrawn: boolean?,
+	-- An omp 18.18 ask: its HTML form (waiting_input only).
+	form_html: string?,
 }
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
@@ -985,6 +1015,41 @@ local function busy3(): { Spec }
 	for _, spec in filler() do
 		table.insert(specs, spec)
 	end
+	return specs
+end
+
+-- The omp 18.18 HTML form of the `form` scenario (`ask`'s `html`): an intro
+-- paragraph, one fieldset per question (Channel, Checks), then Notes and Days
+-- outside them, so omp draws three tabs and the review.
+local FORM_HTML = [=[
+<p>Plan the 2.5 release with me. The answers stay on this form until you submit it.</p>
+<fieldset>
+<legend>Channel</legend>
+<label><input type="radio" name="channel" value="beta" checked> Beta</label>
+<label><input type="radio" name="channel" value="stable"> Stable</label>
+<label><input type="radio" name="channel" value="both"> Both at once</label>
+</fieldset>
+<fieldset>
+<legend>Checks</legend>
+<label><input type="checkbox" name="checks" value="lint" checked> Lint</label>
+<label><input type="checkbox" name="checks" value="docs"> Docs build</label>
+<label><input type="checkbox" name="checks" value="notes"> Release notes</label>
+</fieldset>
+<label>Notes <textarea name="notes"></textarea></label>
+<label>Days <input type="number" name="days" value="3"></label>
+]=]
+
+-- busy3's agents plus one waiting on that form.
+local function form(): { Spec }
+	local specs = busy3()
+	table.insert(specs, {
+		pane = 9230, state = "waiting_input", title = "\u{f0453} FORM: Plan the release", project = "papyrus", age = 240,
+		model = "Opus 5.5", alert = true, session = 2, version = LATEST,
+		text = "The plan is ready. Pick the channel and the checks, then submit.",
+		turn_text = "The plan is ready. Pick the channel and the checks, then submit.",
+		context = 0.31,
+		form_html = FORM_HTML,
+	})
 	return specs
 end
 
@@ -1392,6 +1457,8 @@ local function specs_of(name: string): { Spec }
 		built = calm()
 	elseif name == "busy3" or name == "background" then
 		built = busy3()
+	elseif name == "form" then
+		built = form()
 	elseif name == "lean" or name == "pair" then
 		built = lean(name == "lean")
 	elseif name == "quiet" then
@@ -1606,7 +1673,7 @@ end
 -- one is added.
 function fixture.agents(now: number): { radar.Agent }
 	local out: { radar.Agent } = {}
-	if not enabled then
+	if not fixture.enabled then
 		return out
 	end
 	local t0 = epoch(now)
@@ -1634,7 +1701,7 @@ end
 -- brought here or closed.
 function fixture.background(now: number): any
 	local panes: { [string]: any } = {}
-	if enabled and fixture.scenario() == "background" then
+	if fixture.enabled and fixture.scenario() == "background" then
 		local t0 = epoch(now)
 		local gone = mutations().gone
 		for _, spec in BACKGROUND do
@@ -1655,16 +1722,40 @@ function fixture.background(now: number): any
 end
 
 -- The transcript's dialog of an agent: its own, else its ask's first question
--- and options, as the host's reader takes them from the ask call.
+-- and options, as the host's reader takes them from the ask call (an 18.18
+-- form: its html's first field, with its choices).
 local function asked(spec: Spec): C.Dialog?
 	if spec.dialog ~= nil then
 		return spec.dialog
 	end
-	local first = if spec.ask ~= nil then spec.ask[1] else nil
-	if first == nil then
+	if spec.ask ~= nil then
+		local first = spec.ask[1]
+		if first == nil then
+			return nil
+		end
+		return { question = first.question, options = table.clone(first.options) }
+	end
+	if spec.form_html == nil then
 		return nil
 	end
-	return { question = first.question, options = table.clone(first.options) }
+	local form = Form.parse(spec.form_html)
+	if form == nil then
+		return nil
+	end
+	for _, field in form.fields do
+		local question = if field.question ~= "" then field.question else field.label
+		if question ~= "" then
+			local options: { string } = {}
+			for _, option in field.options do
+				if #options >= C.LIMIT.options then
+					break
+				end
+				table.insert(options, option.label)
+			end
+			return { question = radar.clip(question, C.LIMIT.question), options = options }
+		end
+	end
+	return nil
 end
 
 -- The transcript facts that match `fixture.agents`. In the perf scenario the
@@ -1673,7 +1764,7 @@ end
 -- here: the classifier never runs in the fixture.
 function fixture.turns(now: number): C.Turns
 	local out: C.Turns = { schema = C.SCHEMA, at = now, panes = {} }
-	if not enabled then
+	if not fixture.enabled then
 		return out
 	end
 	local t0 = epoch(now)
@@ -1736,7 +1827,7 @@ local PHASES = { "Investigate", "Fix", "Verify", "Ship" }
 function fixture.tasks(pane: number): { C.Task }?
 	local spec = spec_of(pane)
 	local progress = if spec ~= nil then spec.progress else nil
-	if not enabled or spec == nil or progress == nil then
+	if not fixture.enabled or spec == nil or progress == nil then
 		return nil
 	end
 	local tasks: { C.Task } = {}
@@ -1768,7 +1859,7 @@ end
 -- What a working fixture agent said last in its turn.
 function fixture.say(pane: number): string?
 	local spec = spec_of(pane)
-	if not enabled or spec == nil or spec.state ~= "working" then
+	if not fixture.enabled or spec == nil or spec.state ~= "working" then
 		return nil
 	end
 	return "The keychain lookup reads the generic password by service name, so I will match the account too before the browser starts."
@@ -1777,7 +1868,7 @@ end
 -- Short tool trails for current working and finished turns; fleet has none.
 function fixture.tools(pane: number): { C.Tool }?
 	local spec = spec_of(pane)
-	if not enabled or spec == nil or (spec.state ~= "working" and spec.state ~= "idle" and spec.state ~= "waiting_input") then
+	if not fixture.enabled or spec == nil or (spec.state ~= "working" and spec.state ~= "idle" and spec.state ~= "waiting_input") then
 		return nil
 	end
 	if spec.state ~= "working" then
@@ -1831,7 +1922,7 @@ local REDESIGN: { ScriptItem } = {
 }
 
 local function working_view(pane: number): View?
-	if not enabled then return nil end
+	if not fixture.enabled then return nil end
 	for _, view in views(os.time()) do
 		if view.spec.pane == pane and view.state == "working" then return view end
 	end
@@ -1868,7 +1959,7 @@ function fixture.stream(pane: number): C.Stream?
 	local view = working_view(pane)
 	if view == nil then
 		local spec = spec_of(pane)
-		if not enabled or spec == nil or spec.state == "parked" or spec.state == "exited" then return nil end
+		if not fixture.enabled or spec == nil or spec.state == "parked" or spec.state == "exited" then return nil end
 		local answered = PROTO_ANSWERS[pane]
 		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
 			prompt = PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
@@ -1930,7 +2021,7 @@ end
 
 function fixture.work(pane: number): C.Work?
 	local spec = spec_of(pane)
-	if not enabled or spec == nil then return nil end
+	if not fixture.enabled or spec == nil then return nil end
 	local at = epoch(os.time()) - spec.age
 	if spec.state == "working" and spec.progress ~= nil then
 		return {
@@ -1968,7 +2059,7 @@ end
 -- turn before its final message, and what made omp write that message.
 function fixture.earlier(pane: number): ({ C.Reply }?, { string }?)
 	local spec = spec_of(pane)
-	if not enabled or spec == nil then
+	if not fixture.enabled or spec == nil then
 		return nil, nil
 	end
 	return spec.earlier, spec.after
@@ -1980,7 +2071,7 @@ end
 function fixture.final_text(pane: number): string?
 	local spec = spec_of(pane)
 	local text = if spec ~= nil then spec.turn_text or spec.text else nil
-	if not enabled or spec == nil or text == nil then
+	if not fixture.enabled or spec == nil or text == nil then
 		return nil
 	end
 	local scenario = fixture.scenario()
@@ -1998,7 +2089,7 @@ end
 -- agent; it holds the export lease, so the bar follows it. Window 3 has one idle
 -- agent and nothing that needs you, so it has no line.
 function fixture.others(now: number): { C.Other }
-	if enabled and fixture.scenario() == "otherwindow" then
+	if fixture.enabled and fixture.scenario() == "otherwindow" then
 		return {
 			{ window = "2", needs = 1, working = 2, idle = 4, bar = true },
 			{ window = "3", needs = 0, working = 0, idle = 1, bar = false },
@@ -2013,7 +2104,7 @@ end
 -- in a project the baseline has too), a working one and an idle one. Nothing
 -- here acts: a record for these agents needs a real second window.
 function fixture.window_lists(now: number): { C.List }
-	if not (enabled and fixture.scenario() == "windows") then
+	if not (fixture.enabled and fixture.scenario() == "windows") then
 		return {}
 	end
 	local function agent(pane: number, lane: C.Lane, state: C.State, age: number, title: string, project: string, extra: { [string]: any }): C.Agent
@@ -2088,7 +2179,7 @@ end
 
 -- The gen that holds the export lease: window 2's in `otherwindow`.
 function fixture.lease_gen(): string?
-	if enabled and fixture.scenario() == "otherwindow" then
+	if fixture.enabled and fixture.scenario() == "otherwindow" then
 		return WINDOW_2_GEN
 	end
 	return nil
@@ -2097,7 +2188,7 @@ end
 -- The listing error of the `error` scenario: every poll fails with it (one
 -- error toast, no banner); the rosters keep the list they had.
 function fixture.error(): string?
-	if enabled and fixture.scenario() == "error" then
+	if fixture.enabled and fixture.scenario() == "error" then
 		return FIXTURE_ERROR
 	end
 	return nil
@@ -2106,7 +2197,7 @@ end
 -- The perf scenario's synthetic transcripts by pane: the files the feeder
 -- (`prototype/feed`) grows and the host's extractor reads.
 function fixture.files(): { [number]: string }?
-	if not enabled or fixture.scenario() ~= "perf" then
+	if not fixture.enabled or fixture.scenario() ~= "perf" then
 		return nil
 	end
 	local out: { [number]: string } = {}
@@ -2119,7 +2210,7 @@ end
 -- The explicit `delivery_error` of an agent block after `ask`: set in the
 -- `not_delivered` outcome for a pane that took a text.
 function fixture.delivery_error(pane: number): string?
-	if not enabled or fixture.send_outcome() ~= "not_delivered" then
+	if not fixture.enabled or fixture.send_outcome() ~= "not_delivered" then
 		return nil
 	end
 	local raw = get(K.delivered)
@@ -2137,7 +2228,7 @@ end
 -- `auto` when the experimental `auto_dismiss` setting did it, `snooze` for a
 -- snooze.
 function fixture.dismiss(pane: number, auto: boolean?, snooze: boolean?)
-	if not enabled then
+	if not fixture.enabled then
 		return
 	end
 	local m = mutations()
@@ -2150,7 +2241,7 @@ end
 
 -- A snoozed agent's own wake time, as the window's does (nil: the setting's).
 function fixture.snooze_alert(pane: number, alert: string?)
-	if not enabled then
+	if not fixture.enabled then
 		return
 	end
 	local m = mutations()
@@ -2160,7 +2251,7 @@ end
 
 -- Takes a dismissal or a snooze back, as the window's wake does.
 function fixture.wake(pane: number)
-	if not enabled then
+	if not fixture.enabled then
 		return
 	end
 	local m = mutations()
@@ -2410,6 +2501,504 @@ local function ask_dock(pane: number, questions: { AskQuestion }, state: AskStat
 	return { main = { id = "dock", k = "col", c = { { id = "b", k = "col", c = { node } } } } }
 end
 
+-- HTML forms (omp 18.18) -------------------------------------------------------
+
+-- The pane's form state, with the form's own defaults (checked options and
+-- text values) for a pane the events have not touched, copied out of kv.
+local function form_state(spec: any, m: Mut, pane: number): FormState
+	local state: FormState = { tab = 1, picked = {}, own = {}, values = {}, focus = nil, hidden = false, done = false }
+	for index, field in spec.fields do
+		local key = tostring(index)
+		if field.kind == "text" then
+			state.values[key] = field.value
+		else
+			local picks: { [string]: boolean } = {}
+			for i, option in field.options do
+				if option.picked and not option.disabled then
+					picks[tostring(i)] = true
+				end
+			end
+			if next(picks) ~= nil then
+				state.picked[key] = picks
+			end
+		end
+	end
+	local held: any = m.forms[tostring(pane)]
+	if type(held) ~= "table" then
+		return state
+	end
+	state.tab = if type(held.tab) == "number" then held.tab else 1
+	local picked: { [string]: { [string]: boolean } } = {}
+	for key, picks in (if type(held.picked) == "table" then held.picked else {}) :: { [string]: any } do
+		local copy: { [string]: boolean } = {}
+		for n, on in (if type(picks) == "table" then picks else {}) :: { [string]: any } do
+			copy[n] = on == true
+		end
+		picked[key] = copy
+	end
+	state.picked = picked
+	for key, text in (if type(held.own) == "table" then held.own else {}) :: { [string]: any } do
+		if type(text) == "string" then
+			state.own[key] = text
+		end
+	end
+	for key, text in (if type(held.values) == "table" then held.values else {}) :: { [string]: any } do
+		if type(text) == "string" then
+			state.values[key] = text
+		end
+	end
+	state.focus = if type(held.focus) == "string" then held.focus else nil
+	state.hidden = held.hidden == true
+	state.done = held.done == true
+	if type(held.submitted) == "table" then
+		local rows: { { k: string, v: string } } = {}
+		for _, row in held.submitted do
+			if type(row) == "table" and type(row.k) == "string" and type(row.v) == "string" then
+				table.insert(rows, { k = row.k, v = row.v })
+			end
+		end
+		state.submitted = rows
+	end
+	return state
+end
+
+local function store_form(m: Mut, pane: number, state: FormState)
+	local forms = table.clone(m.forms)
+	forms[tostring(pane)] = state
+	m.forms = forms
+	put(K.mut, m)
+end
+
+-- The pane's open form: its spec, state and the mutations they came from. Nil
+-- while the agent does not wait for input, has no form or sent/skipped it.
+local function open_form(pane: number, now: number): (any?, FormState?, Mut?)
+	local view = find(pane, now)
+	local html = if view ~= nil then view.spec.form_html else nil
+	if view == nil or view.state ~= "waiting_input" or html == nil then
+		return nil, nil, nil
+	end
+	local spec = Form.parse(html)
+	if spec == nil then
+		return nil, nil, nil
+	end
+	local m = mutations()
+	local state = form_state(spec, m, pane)
+	if state.done then
+		return nil, nil, nil
+	end
+	return spec, state, m
+end
+
+-- The tabs' sections and every field's node ids, as omp's builder numbers
+-- them: a tab's body is one form col, its sections are s0.. (numbered across
+-- the form), and a field's list is f<global field index> under its own node.
+-- The intro texts lead the tab in their own untitled section, as omp draws a
+-- text block before the first fieldset.
+local function form_layout(spec: any, root: string): any
+	local layout = { tabs = {}, fields = {} }
+	local sec = 0
+	for t, tab in spec.tabs do
+		local sections: { any } = {}
+		if #tab.texts > 0 then
+			table.insert(sections, { title = "", fields = {}, texts = tab.texts, id = "s" .. tostring(sec) })
+			sec += 1
+		end
+		local current: any = nil
+		for _, index in tab.fields do
+			local field = spec.fields[index]
+			if current == nil or current.title ~= field.section then
+				current = { title = field.section, fields = {}, texts = {}, id = "s" .. tostring(sec) }
+				sec += 1
+				table.insert(sections, current)
+			end
+			table.insert(current.fields, index)
+		end
+		layout.tabs[t] = { sections = sections }
+		for _, section in sections do
+			local block = #section.texts
+			for _, index in section.fields do
+				local node = root .. ".body" .. tostring(t - 1) .. "/0/" .. section.id .. "/" .. tostring(block)
+				local list = node .. "/f" .. tostring(index - 1)
+				layout.fields[index] = {
+					node = node,
+					list = list,
+					well = node .. "/well",
+					editor = node .. "/e.input",
+					input = node .. "/input",
+					other = list .. "/other.input",
+				}
+				block += 1
+			end
+		end
+	end
+	return layout
+end
+
+local function collapse(text: string): string
+	local flat = string.gsub(text, "%s+", " ")
+	return string.match(flat, "^%s*(.-)%s*$") or flat
+end
+
+-- Whether the field has an answer: a pick or typed text for a choice, a
+-- non-empty value for a text field.
+local function form_answered(field: any, state: FormState, index: number): boolean
+	local key = tostring(index)
+	if field.kind == "text" then
+		return string.find(state.values[key] or field.value or "", "%S") ~= nil
+	end
+	return next(state.picked[key] or {}) ~= nil or (state.own[key] or "") ~= ""
+end
+
+-- The answer a field shows on the Review tab and sends with Submit, as omp
+-- writes it: the picked labels (then Other's text), or a text field's value
+-- with its whitespace run together.
+local function form_answer(field: any, state: FormState, index: number): string
+	local key = tostring(index)
+	if field.kind == "text" then
+		return collapse(state.values[key] or field.value or "")
+	end
+	local parts: { string } = {}
+	for i, option in field.options do
+		if (state.picked[key] or {})[tostring(i)] == true then
+			table.insert(parts, option.label)
+		end
+	end
+	local own = state.own[key] or ""
+	if own ~= "" then
+		table.insert(parts, "Other: " .. collapse(own))
+	end
+	return table.concat(parts, ", ")
+end
+
+local function form_answers(spec: any, state: FormState): { { k: string, v: string } }
+	local rows: { { k: string, v: string } } = {}
+	for index, field in spec.fields do
+		table.insert(rows, { k = if field.question ~= "" then field.question else field.name, v = form_answer(field, state, index) })
+	end
+	return rows
+end
+
+-- One field of the shown tab: its label, its choice list (with Other…) or its
+-- well, and its own live editor while the pane focuses it.
+local function form_field(ids: any, field: any, state: FormState, index: number): any
+	local key = tostring(index)
+	local kids: { any } = {}
+	if field.label ~= "" then
+		table.insert(kids, { id = ids.node .. "/0", k = "text", p = { role = "omp.ask.label", spans = { span(field.label) }, wrap = "word" } })
+	end
+	if field.kind == "text" then
+		local value = state.values[key] or field.value or ""
+		if state.focus == key then
+			if field.multiline then
+				table.insert(kids, { id = ids.node .. "/e", k = "col", p = { role = "omp.field" }, c = {
+					{ id = ids.editor, k = "editor", p = { text = value, cursor = 0, maxLines = 4, sendable = false } },
+				} })
+			else
+				table.insert(kids, { id = ids.input, k = "input", p = { text = value, cursor = #value, sendable = false } })
+			end
+		else
+			table.insert(kids, { id = ids.well, k = "text", p = {
+				role = if field.multiline then "omp.ask.well.multi" else "omp.ask.well",
+				spans = { span(value) },
+				wrap = if field.multiline then "word" else "none",
+				truncate = if field.multiline then nil else "end",
+				lines = if field.multiline then 4 else 1,
+				actions = { click = "edit:" .. tostring(index - 1) },
+			} })
+		end
+	else
+		local picks = state.picked[key] or {}
+		local items: { any } = {}
+		for i, option in field.options do
+			local picked = picks[tostring(i)] == true
+			table.insert(items, { id = ids.list .. "/o" .. tostring(i - 1), k = "item", p = {
+				role = if field.kind == "many" then "omp.ask.check" else "omp.ask.option",
+				label = { span(option.label) },
+				tone = if picked then "accent" else nil,
+				icon = if picked and field.kind == "many" then "check" else nil,
+				disabled = if option.disabled then true else nil,
+			} })
+		end
+		if field.other then
+			local own = state.own[key] or ""
+			local picked = own ~= "" or picks["other"] == true
+			table.insert(items, { id = ids.list .. "/other", k = "item", p = {
+				role = if field.kind == "many" then "omp.ask.other.check" else "omp.ask.other",
+				label = if own ~= "" then { span("Other: ", "muted"), span(collapse(own)) } else { span("Other…") },
+				tone = if picked then "accent" else nil,
+				icon = if picked and field.kind == "many" then "check" else nil,
+			} })
+		end
+		local selected: string? = nil
+		if state.focus == key then
+			selected = ids.list .. "/other"
+		else
+			for i in field.options do
+				if picks[tostring(i)] == true then
+					selected = ids.list .. "/o" .. tostring(i - 1)
+					break
+				end
+			end
+		end
+		table.insert(kids, { id = ids.list, k = "list", p = { role = "omp.ask.options", selected = selected }, c = items })
+		if state.focus == key then
+			-- Other's input, under its field.
+			local own = state.own[key] or ""
+			table.insert(kids, { id = ids.other, k = "input", p = { text = own, cursor = #own, placeholder = "type your own", sendable = false } })
+		end
+	end
+	return { id = ids.node, k = "col", p = { role = "omp.ask.field", gap = "xs" }, c = kids }
+end
+
+local function form_section(root: string, layout: any, spec: any, state: FormState, tab: number, section: any): any
+	local id = root .. ".body" .. tostring(tab - 1) .. "/0/" .. section.id
+	local kids: { any } = {}
+	local block = 0
+	for _, text in section.texts do
+		table.insert(kids, { id = id .. "/" .. tostring(block), k = "text", p = { role = "omp.ask.text", spans = { span(text) }, wrap = "word" } })
+		block += 1
+	end
+	for _, index in section.fields do
+		table.insert(kids, form_field(layout.fields[index], spec.fields[index], state, index))
+		block += 1
+	end
+	if section.title ~= "" then
+		return { id = id, k = "section", p = { role = "omp.ask.section", head = { span(section.title) } }, c = kids }
+	end
+	return { id = id, k = "col", p = { role = "omp.ask.section", gap = "md" }, c = kids }
+end
+
+local function form_tabs(root: string, spec: any, state: FormState): any
+	local items: { any } = {}
+	for t, tab in spec.tabs do
+		local done = #tab.fields > 0
+		for _, index in tab.fields do
+			if not form_answered(spec.fields[index], state, index) then
+				done = false
+			end
+		end
+		table.insert(items, { id = "t" .. tostring(t - 1), label = if done then { span("✓ ", "success"), span(tab.label) } else { span(tab.label) } })
+	end
+	table.insert(items, { id = "review", label = { span("Review") } })
+	local active = if state.tab > #spec.tabs then "review" else "t" .. tostring(state.tab - 1)
+	return { id = root .. ".head", k = "row", p = { role = "omp.ask.head", align = "center" }, c = {
+		{ id = root .. ".head/tabs", k = "tabs", p = {
+			role = "omp.ask.questions",
+			active = active,
+			items = items,
+			actions = { click = "select" },
+			title = "Previous/next question  ←/→",
+		} },
+	} }
+end
+
+local function form_body(root: string, layout: any, spec: any, state: FormState): any
+	local tab = math.clamp(state.tab, 1, #spec.tabs)
+	local sections: { any } = {}
+	for _, section in layout.tabs[tab].sections do
+		table.insert(sections, form_section(root, layout, spec, state, tab, section))
+	end
+	return { id = root .. ".body" .. tostring(tab - 1), k = "list", p = { role = "omp.ask.options" }, c = {
+		{ id = root .. ".body" .. tostring(tab - 1) .. "/0", k = "col", p = { role = "omp.ask.form", gap = "lg" }, c = sections },
+	} }
+end
+
+-- The Review tab: the notice and every field's question and answer.
+local function form_review(root: string, spec: any, state: FormState): { any }
+	local rows: { any } = {}
+	local invalid = 0
+	for index, field in spec.fields do
+		if field.required and not form_answered(field, state, index) then
+			invalid += 1
+		end
+		local answer = form_answer(field, state, index)
+		table.insert(rows, {
+			k = if field.question ~= "" then field.question else field.name,
+			v = if answer ~= "" then { span(answer) } else { span("—", "dim") },
+		})
+	end
+	local notice = if invalid > 0
+		then string.format("%d %s a fix · Submit opens the first", invalid, if invalid == 1 then "answer needs" else "answers need")
+		else "All set · Submit sends these answers"
+	return {
+		{ id = root .. ".notice", k = "text", p = { role = "omp.ask.notice", spans = { span(notice) }, wrap = "word" } },
+		{ id = root .. ".review", k = "kv", p = { role = "omp.ask.answers", items = rows } },
+	}
+end
+
+-- The actions row: Hide and Cancel always, Next on a question tab of several,
+-- and Submit on the only tab, the last one and the Review tab.
+local function form_actions(root: string, spec: any, state: FormState): any
+	local n = #spec.tabs
+	local kids: { any } = {
+		ask_button(root, "hide", "Hide"),
+		ask_button(root, "cancel", "Cancel"),
+	}
+	if n > 1 and state.tab <= n then
+		table.insert(kids, ask_button(root, "next", "Next", state.tab < n))
+	end
+	if n == 1 or state.tab >= n then
+		table.insert(kids, ask_button(root, "submit", "Submit", true))
+	end
+	return { id = root .. ".actions", k = "row", p = { role = "omp.actions", align = "center", gap = "sm" }, c = kids }
+end
+
+-- The hidden form: its summary, Cancel and Show.
+local function form_hidden(root: string, spec: any, state: FormState): any
+	local active = if state.tab > #spec.tabs then "Review" else spec.tabs[math.clamp(state.tab, 1, #spec.tabs)].label
+	local summary = if #spec.tabs > 1 then active .. " (+" .. tostring(#spec.tabs) .. " more)" else active
+	return { id = root, k = "col", p = { role = "omp.editor.ask.hidden", gap = "md" }, c = {
+		{ id = root .. ".actions", k = "row", p = { role = "omp.actions", align = "center", gap = "sm" }, c = {
+			{ id = root .. ".actions/0", k = "text", p = { role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(summary) }, truncate = "end" } },
+			ask_button(root, "cancel", "Cancel"),
+			ask_button(root, "show", "Show", true),
+		} },
+	} }
+end
+
+-- The dock omp 18.18 draws for the pane's open form (lib/ask.luau reads the
+-- node shapes): its tabs, the shown tab (or Review) and the actions row.
+local function form_dock(pane: number, spec: any, state: FormState): any
+	local root = "a" .. tostring(pane)
+	local node: any
+	if state.hidden then
+		node = form_hidden(root, spec, state)
+	else
+		local layout = form_layout(spec, root)
+		local kids: { any } = {}
+		if #spec.tabs > 1 then
+			table.insert(kids, form_tabs(root, spec, state))
+		end
+		if state.tab > #spec.tabs then
+			for _, kid in form_review(root, spec, state) do
+				table.insert(kids, kid)
+			end
+		else
+			table.insert(kids, form_body(root, layout, spec, state))
+		end
+		table.insert(kids, form_actions(root, spec, state))
+		node = { id = root, k = "col", p = { role = "omp.editor.ask", gap = "md" }, c = kids }
+	end
+	return { main = { id = "dock", k = "col", c = { { id = "b", k = "col", c = { node } } } } }
+end
+
+-- `cx.session:event` on an omp 18.18 form, applied as omp does: a tab select
+-- shows a tab (Review after the last), an option select picks (a radio only
+-- it, a check toggles), Other's select opens its input under the field (and
+-- picks it for a radio), a well's edit:<i> action opens that text field's own
+-- editor, an edit sets its text, Next moves on, Submit sends the form (its
+-- agent works, as the 18.15 path's last answer does), and Hide, Show and
+-- Cancel do what omp's buttons do. An event naming no node of the form
+-- changes nothing.
+local function form_event(pane: number, spec: any, state: FormState, m: Mut, ev: any, now: number): (boolean, string?)
+	if type(ev) ~= "table" then
+		return true, nil
+	end
+	local root = "a" .. tostring(pane)
+	local layout = form_layout(spec, root)
+	local n = #spec.tabs
+	local act = if type(ev.act) == "string" then ev.act else nil
+	if ev.ev == "action" and act ~= nil then
+		if ev.id == root .. ".actions/" .. act then
+			if act == "show" then
+				state.hidden = false
+			elseif act == "hide" then
+				state.hidden = true
+			elseif act == "cancel" then
+				state.done = true
+			elseif not state.hidden then
+				if act == "next" then
+					if n > 1 and state.tab <= n then
+						state.tab += 1
+						state.focus = nil
+					end
+				elseif act == "submit" then
+					if n == 1 or state.tab >= n then
+						state.done, state.submitted = true, form_answers(spec, state)
+					end
+				end
+			end
+		elseif not state.hidden and string.sub(act, 1, 5) == "edit:" then
+			local field = tonumber(string.sub(act, 6))
+			if field ~= nil and layout.fields[field + 1] ~= nil and ev.id == layout.fields[field + 1].well then
+				state.focus = tostring(field + 1)
+			end
+		end
+	elseif not state.hidden and ev.ev == "select" and ev.id == root .. ".head/tabs" then
+		if ev.item == "review" then
+			if n > 1 then
+				state.tab, state.focus = n + 1, nil
+			end
+		else
+			local at = if type(ev.item) == "string" then tonumber(string.match(ev.item, "^t(%d+)$")) else nil
+			if at ~= nil and spec.tabs[at + 1] ~= nil then
+				state.tab, state.focus = at + 1, nil
+			end
+		end
+	elseif not state.hidden and ev.ev == "select" and type(ev.id) == "string" then
+		for index, field in spec.fields do
+			local ids = layout.fields[index]
+			if ids ~= nil and ev.id == ids.list and field.kind ~= "text" then
+				local key = tostring(index)
+				if ev.item == ids.list .. "/other" and field.other then
+					state.focus = key
+					if field.kind ~= "many" then
+						state.picked[key] = { other = true }
+					end
+				elseif type(ev.item) == "string" then
+					local at = tonumber(string.match(ev.item, "/o(%d+)$"))
+					local option = if at ~= nil then field.options[at + 1] else nil
+					if at ~= nil and option ~= nil and not option.disabled then
+						local number = tostring(at + 1)
+						if field.kind == "many" then
+							local picks = state.picked[key] or {}
+							picks[number] = if picks[number] == true then nil else true
+							state.picked[key] = picks
+						else
+							state.picked[key] = { [number] = true }
+							state.own[key] = nil
+						end
+						state.focus = nil
+					end
+				end
+				break
+			end
+		end
+	elseif not state.hidden and ev.ev == "edit" and type(ev.id) == "string" and type(ev.text) == "string" and state.focus ~= nil then
+		local key = state.focus
+		local index = tonumber(key)
+		local field = if index ~= nil then spec.fields[index] else nil
+		local ids = if index ~= nil then layout.fields[index] else nil
+		if field ~= nil and ids ~= nil then
+			if field.kind == "text" then
+				if ev.id == ids.editor or ev.id == ids.input then
+					state.values[key] = ev.text
+				end
+			elseif ev.id == ids.other then
+				state.own[key] = ev.text
+			end
+		end
+	end
+	if state.done then
+		state.focus = nil
+	end
+	store_form(m, pane, state)
+	if state.done then
+		change(pane, "working", "waiting_input", nil, now)
+	end
+	return true, nil
+end
+
+-- The HTML form of the pane's open ask, as `Form.parse` reads the spec's html;
+-- nil while the agent does not wait for input or its form is submitted.
+function fixture.ask_form(pane: number): any?
+	if not fixture.enabled then
+		return nil
+	end
+	local spec = open_form(pane, os.time())
+	return spec
+end
+
 local verbs = {}
 
 local function deliver(pane: number, text: string, now: number, held: boolean?)
@@ -2449,7 +3038,7 @@ end
 function verbs.ask(pane: number, text: string): (boolean, string?)
 	local now = os.time()
 	record("ask", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
 	local first, why = first_message(pane, text, now)
@@ -2486,7 +3075,7 @@ end
 -- and shows no message.
 local function queue_up(pane: number, text: string): (boolean, string?)
 	local now = os.time()
-	local view = if enabled then find(pane, now) else nil
+	local view = if fixture.enabled then find(pane, now) else nil
 	if view == nil or view.state ~= "working" then
 		return verbs.ask(pane, text)
 	end
@@ -2530,7 +3119,7 @@ end
 -- and before the first `ask` in the `unreadable` outcome.
 function verbs.transcript(pane: number, opts: { last: number? }?): { Message }?
 	local now = os.time()
-	if not enabled then
+	if not fixture.enabled then
 		return nil
 	end
 	local scenario = fixture.scenario()
@@ -2573,7 +3162,7 @@ function verbs.interrupt(pane: number)
 	local now = os.time()
 	record("interrupt", pane)
 	local view = find(pane, now)
-	if enabled and view ~= nil and view.state == "working" then
+	if fixture.enabled and view ~= nil and view.state == "working" then
 		change(pane, "idle", "working", nil, now)
 	end
 end
@@ -2582,7 +3171,7 @@ end
 -- shows no alert until its state changes.
 function verbs.seen(pane: number)
 	record("seen", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return
 	end
 	local m = mutations()
@@ -2598,7 +3187,7 @@ end
 function verbs.stop(pane: number)
 	local now = os.time()
 	record("stop", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return
 	end
 	local m = mutations()
@@ -2619,7 +3208,7 @@ end
 -- (its first message sets `prompt`); a resumed past session gives its `file`
 -- and `title`.
 local function add_started(cwd: string, verb: string, file: string?, title: string?, options: StartOptions.Options?, command: string?): (number?, string?)
-	if not enabled then
+	if not fixture.enabled then
 		return nil, "the fixture is off"
 	end
 	local m = mutations()
@@ -2658,7 +3247,7 @@ end
 -- tab, an idle agent with that title.
 function verbs.bring(pane: number, cwd: string, file: string): (boolean, string?)
 	record("bring", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
 	local title: string? = nil
@@ -2680,7 +3269,7 @@ end
 -- A background agent's pane closed in its closed window.
 function verbs.close_background(pane: number): (boolean, string?)
 	record("close", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
 	local m = mutations()
@@ -2692,7 +3281,7 @@ end
 -- `cx.layout:new_tab({ cwd })`: a shell tab, shown; the fixture only records it.
 function verbs.shell(cwd: string): (number?, string?)
 	record("shell", 0)
-	if not enabled then
+	if not fixture.enabled then
 		return nil, "the fixture is off"
 	end
 	return 5001, nil
@@ -2702,7 +3291,7 @@ end
 -- would open beside (0: a new tab), as nothing is on disk to open.
 function verbs.git(cwd: string, beside: number?): (boolean, string?)
 	record("git", beside or 0)
-	if not enabled then
+	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
 	return true, nil
@@ -2711,7 +3300,7 @@ end
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.
 function verbs.move_to_new_tab(pane: number, session: number?, reveal: any?): (number?, string?)
 	record("move_to_new_tab", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return nil, "the fixture is off"
 	end
 	if session ~= nil then
@@ -2727,7 +3316,7 @@ function verbs.unpark(pane: number, reveal: any?): (boolean, string?)
 	local now = os.time()
 	record("unpark", pane)
 	local view = find(pane, now)
-	if not enabled or view == nil then
+	if not fixture.enabled or view == nil then
 		return false, "no such agent"
 	elseif view.state ~= "parked" then
 		return false, "the agent is not parked"
@@ -2744,7 +3333,7 @@ end
 function verbs.restart(panes: { number }): { number }
 	local now = os.time()
 	local done: { number } = {}
-	if not enabled then
+	if not fixture.enabled then
 		return done
 	end
 	local m = mutations()
@@ -2766,33 +3355,44 @@ function verbs.restart(panes: { number }): { number }
 	return done
 end
 
--- `cx.session:surface`'s dock of the pane: its open ask (see ask_dock), else
--- nil.
+-- `cx.session:surface`'s dock of the pane: its open form (see form_dock) or
+-- ask (see ask_dock), else nil.
 function verbs.dialog(pane: number): any
-	if not enabled then
+	if not fixture.enabled then
 		return nil
 	end
-	local questions, state = open_ask(pane, os.time())
+	local now = os.time()
+	local spec, form = open_form(pane, now)
+	if spec ~= nil and form ~= nil then
+		return form_dock(pane, spec, form)
+	end
+	local questions, state = open_ask(pane, now)
 	if questions == nil or state == nil then
 		return nil
 	end
 	return ask_dock(pane, questions, state)
 end
 
--- `cx.session:event` on the pane's dialog, applied as omp 18.15 applies it: a
--- single-select option answers its question and goes on (the last one sends
--- the dialog), a check toggles, Other… opens omp's own field, whose submit
--- keeps the text as the answer (or, opened by Note, as the note on its
--- option), Next goes on, the review's Submit sends, Skip ends the dialog
--- unanswered. A select also highlights its row; an answer on another option
--- drops the question's note, as an unchecked option drops its own. A sent
--- dialog is gone and its agent works. Like Tern, it takes any event; one that
--- names no node of the open dialog changes nothing.
+-- `cx.session:event` on the pane's dialog, applied as omp 18.18 applies a form
+-- and omp 18.15 an ask. For a form (see form_event): a select picks or shows a
+-- tab, an edit writes the open editor, and the actions do what their buttons
+-- do. For an ask: a single-select option answers its question and goes on (the
+-- last one sends the dialog), a check toggles, Other… opens omp's own field,
+-- whose submit keeps the text as the answer (or, opened by Note, as the note
+-- on its option), Next goes on, the review's Submit sends, Skip ends the
+-- dialog unanswered. A select also highlights its row; an answer on another
+-- option drops the question's note, as an unchecked option drops its own. A
+-- sent dialog is gone and its agent works. Like Tern, it takes any event; one
+-- that names no node of the open dialog changes nothing.
 function verbs.event(pane: number, ev: any): (boolean, string?)
 	local now = os.time()
 	record("event", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return false, "the fixture is off"
+	end
+	local spec, form, fm = open_form(pane, now)
+	if spec ~= nil and form ~= nil and fm ~= nil then
+		return form_event(pane, spec, form, fm, ev, now)
 	end
 	local questions, state, m = open_ask(pane, now)
 	if questions == nil or state == nil or m == nil or type(ev) ~= "table" then
@@ -2907,7 +3507,7 @@ end
 function verbs.keys(pane: number, text: string): (boolean, string?)
 	local now = os.time()
 	record("keys", pane)
-	if not enabled then
+	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
 	local questions, state, m = open_ask(pane, now)

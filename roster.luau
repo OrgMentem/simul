@@ -143,6 +143,8 @@ type Roster = {
 	past_rev: number, -- the Past revision last rendered
 	layers_rev: number, -- the Layers revision last rendered
 	view_state: ViewState.State,
+	-- The eager copies of the forms the cards answer, by pane (lib/eager.luau).
+	eager: { [number]: any },
 }
 
 local rosters: { [number]: Roster } = {}
@@ -1140,6 +1142,11 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	require("./lib/fx").listed(roster, list)
 	local moving = Glide.note(roster.glide, roster.list, list, prev, ui, roster.leaving_at, tern.now())
 	roster.list = list
+	-- The cards' eager copies stand in for the new list's dialogs before
+	-- anything reads them (`check_editing` below keeps a field open on them).
+	if next(roster.eager) ~= nil then
+		require("./lib/eager").sync(roster.eager, list, find_agent, now)
+	end
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
@@ -1432,6 +1439,11 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				else
 					answers[key] = nil
 				end
+			end
+			-- An eager tap's ack: a refusal drops the card's copy of the form
+			-- at the look's sync, and omp's own dialog shows again.
+			if record.pane ~= nil then
+				require("./lib/eager").on_ack(roster.eager, record.pane, id, status)
 			end
 			if status ~= "done" then
 				notice(roster, "not answered: " .. (detail or status))
@@ -1771,6 +1783,11 @@ local function look(roster: Roster): boolean
 	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes
 	if resumes ~= nil and next(resumes) ~= nil and advance_resumes(roster, now) then
+		due = true
+	end
+	-- The cards' eager copies of their forms: those omp caught up with go,
+	-- the others stand in for the dialog the list read (lib/eager.luau).
+	if next(roster.eager) ~= nil and require("./lib/eager").sync(roster.eager, roster.list, find_agent, now) then
 		due = true
 	end
 	-- An answered dialog whose list did not move may have waited long enough.
@@ -3020,6 +3037,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
+	-- A form's field text goes eager (lib/eager.luau), as its taps do.
+	local eager = if answer ~= nil and dialog ~= nil and live ~= nil
+		then require("./lib/eager").prepare(roster.eager, agent, dialog, live, record.payload :: any) else nil
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
@@ -3033,6 +3053,19 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- sent beside it leaves the hold on the field's text).
 	if prompt == nil then
 		draft.after_turn = nil
+	end
+	if eager ~= nil then
+		local Eager = require("./lib/eager")
+		if Eager.tap(eager, record.id, record.payload :: any) then
+			roster.eager[pane] = eager
+			Eager.show(eager, agent)
+		else
+			-- The copy cannot tell what omp does with it: it goes.
+			roster.eager[pane] = nil
+			if agent.dialog ~= nil and (agent.dialog :: any).eager == true then
+				agent.dialog = eager.truth
+			end
+		end
 	end
 	Route.Crew.clear(ui, roster.list, pane)
 	if ui.choosing == pane then
@@ -3093,22 +3126,46 @@ local function dialog_target(roster: Roster, value: string?): (C.Agent?, C.Dialo
 end
 
 -- One answer for the window (act `answer`): the payload names the question
--- and step the card shows, and the card marks it on its way.
-local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?, note: number?)
+-- and step the card shows, and the card marks it on its way. A tap on an omp
+-- 18.18 form goes eager (lib/eager.luau): the card's copy of the form takes
+-- it at once and nothing waits for omp, except the Submit that sends it.
+-- False when no record went.
+local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?, note: number?): boolean
 	payload.question, payload.step = dialog.question, live.step
+	local Eager = require("./lib/eager")
+	local state = Eager.prepare(roster.eager, agent, dialog, live, payload)
 	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload)
 	if record == nil then
-		return
+		return false
 	end
-	local answers = roster.ui.answers or {}
-	roster.ui.answers = answers
 	local tap = live.form == true and live.step == "question"
-	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, pick = pick, note = note, done = false, at = os.time(), form = if tap then true else nil }
-	-- A form's tap only changes the form; its Next or Submit answers.
 	local answered = if tap then payload.go == true else payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show
 	if answered then
 		Route.Crew.clear(roster.ui, roster.list, agent.pane)
 	end
+	if state ~= nil then
+		if Eager.tap(state, record.id, payload) then
+			roster.eager[agent.pane] = state
+			Eager.show(state, agent)
+			if not state.sent then
+				return true
+			end
+			-- The Submit that sends the form waits for omp, as any answer.
+			tap = false
+		else
+			-- The copy cannot tell what omp does with it: the copy goes, the
+			-- card shows the pane's dialog, and the answer waits for omp.
+			roster.eager[agent.pane] = nil
+			if agent.dialog ~= nil and (agent.dialog :: any).eager == true then
+				agent.dialog = state.truth
+			end
+		end
+	end
+	local answers = roster.ui.answers or {}
+	roster.ui.answers = answers
+	local shown = agent.dialog or dialog
+	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time(), form = if tap then true else nil }
+	return true
 end
 
 -- A multi-select question's checks as the card shows them, kept for the
@@ -3214,15 +3271,15 @@ local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
 		if target == nil or d == nil or l == nil then
 			return
 		end
-		send_answer(roster, target, d, l, { field = fi, focus = true }, "f" .. fi .. ":focus")
-		if Model.answering(roster.ui, agent) == nil then
+		if not send_answer(roster, target, d, l, { field = fi, focus = true }, "f" .. fi .. ":focus") then
 			return
 		end
 	end
 	-- The card's field starts from what this field holds in the pane (also
 	-- when it was on another field).
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi }
+	local shown: any = agent.dialog or dialog
+	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "f" .. fi, tab = live.at, label = live.tab, chain = shown.chain }
 	local draft = Reply.draft(roster.ui, agent, os.time())
 	if moved or draft.buf.text == "" then
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
@@ -4552,6 +4609,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		past_rev = -1,
 		layers_rev = -1,
 		view_state = view_state,
+		eager = {},
 	}
 end
 
@@ -4584,6 +4642,16 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		class = string.gsub(class, " is%-all%-clear", "")
 	end
 	return U.node("col", nil, { U.div(class, children, "app") })
+end
+
+-- The whole form of a pane's open ask, which the cards' eager copies of its
+-- form come from (lib/eager.luau): the transcript's ask call, or the
+-- fixture's.
+require("./lib/eager").source = function(pane: number): any
+	if fixture.enabled then
+		return fixture.ask_form(pane)
+	end
+	return Transcript.ask_form(pane)
 end
 
 tern.block.define("roster", {
@@ -4829,6 +4897,17 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
+		-- The home window stored this roster's list or acks: look now. Not
+		-- input: no double tap, scroll restore or settle changes.
+		if ev.ev == "action" and ev.act == C.WAKE_ACT then
+			if not roster.excess then
+				local ok, due = pcall(look, roster)
+				if ok and due then
+					cx:render()
+				end
+			end
+			return
+		end
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil
 		if roster.excess then

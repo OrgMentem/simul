@@ -1037,6 +1037,95 @@ do
 	)
 end
 
+-- Eager answers (lib/eager.luau): each names the form's step it was made on,
+-- and one that comes before omp drew that step waits (no ack, no event, the
+-- pane's later records behind it) until the pane shows it, or is refused
+-- after WAIT_S.
+do
+	local forms = require("./samples/forms")
+	local function form(name: string)
+		return Ask.read(json.decode((forms :: any)[name]))
+	end
+	local function answer_rec(id: string, payload)
+		return rec(id, "answer", { pane = 5, identity = identity(5, "waiting_input"), payload = payload })
+	end
+	local function events(world): string
+		local out = {}
+		for _, call in world.calls do
+			if call.verb == "event" then
+				table.insert(out, call.ev.ev .. " " .. tostring(call.ev.item or call.ev.act))
+			end
+		end
+		return table.concat(out, " | ")
+	end
+	local records = {
+		answer_rec("900.b1.1", { expect = { tab = 1 }, field = 1, pick = 1, label = "SQLite" }),
+		answer_rec("900.b1.2", { expect = { tab = 1 }, go = true }),
+		answer_rec("900.b1.3", { expect = { tab = 2 }, field = 1, pick = 1, label = "npm" }),
+		answer_rec("900.b1.4", { expect = { tab = 2 }, go = true }),
+	}
+
+	Actions.reset()
+	local world = new_world()
+	world.dialogs[5] = form("choice")
+	local ctx = make_ctx(world, { row(5, "waiting_input"), row(6) })
+	local waited = 0
+	ctx.waiting = function(_cx, pane)
+		if pane == 5 then
+			waited += 1
+		end
+	end
+	local acks = cycle(box(records), nil, ctx)
+	check("eager: the answers made on the shown tab go in order", ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2").status == "done", events(world))
+	check("eager: one made on the next tab waits while the pane still shows this one, and the pane's later ones wait behind it",
+		ack_of(acks, "900.b1.3") == nil and ack_of(acks, "900.b1.4") == nil and count(world, "event") == 2 and waited == 1, events(world))
+
+	world.dialogs[5] = form("other")
+	acks = cycle(box(records), acks, ctx)
+	check("eager: once the pane shows its tab, the waiting answers go in order",
+		ack_of(acks, "900.b1.3").status == "done" and ack_of(acks, "900.b1.4").status == "done"
+			and events(world) == "select v.body0/0/s1/0/f0/o0 | action next | select v.body1/0/s2/0/f1/o0 | action next", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = form("choice")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ records[3] }), nil, ctx)
+	check("eager: a wait gives no ack", ack_of(acks, "900.b1.3") == nil)
+	ctx.now = NOW + Actions.WAIT_S
+	acks = cycle(box({ records[3] }), acks, ctx)
+	check("eager: after WAIT_S the answer is refused with why, and nothing went", ack_of(acks, "900.b1.3").status == "refused"
+		and ack_of(acks, "900.b1.3").detail == "the form moved on" and count(world, "event") == 0, tostring(ack_of(acks, "900.b1.3")))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = form("review")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ answer_rec("900.b1.5", { expect = { review = true }, submit = true }) }), nil, ctx)
+	check("eager: the Review's Submit goes when the pane shows the Review", ack_of(acks, "900.b1.5").status == "done" and events(world) == "action submit", events(world))
+
+	-- One answer of a chain that does not go stops the rest of the chain: a
+	-- Next after a refused pick never goes.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = form("choice")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({
+		answer_rec("900.b1.6", { expect = { tab = 1 }, chain = "c1", field = 1, pick = 1, label = "Postgres" }),
+		answer_rec("900.b1.7", { expect = { tab = 1 }, chain = "c1", go = true }),
+		answer_rec("900.b1.8", { expect = { tab = 1 }, chain = "c2", field = 1, pick = 1, label = "SQLite" }),
+	}), nil, ctx)
+	ctx.now = NOW + Actions.WAIT_S
+	acks = cycle(box({
+		answer_rec("900.b1.6", { expect = { tab = 1 }, chain = "c1", field = 1, pick = 1, label = "Postgres" }),
+		answer_rec("900.b1.7", { expect = { tab = 1 }, chain = "c1", go = true }),
+		answer_rec("900.b1.8", { expect = { tab = 1 }, chain = "c2", field = 1, pick = 1, label = "SQLite" }),
+	}), acks, ctx)
+	check("eager: a refused answer refuses the rest of its chain, and nothing of it went", ack_of(acks, "900.b1.6").status == "refused"
+		and ack_of(acks, "900.b1.7").status == "refused" and ack_of(acks, "900.b1.7").detail == "an answer before it did not go", events(world))
+	check("eager: another chain goes", ack_of(acks, "900.b1.8").status == "done" and events(world) == "select v.body0/0/s1/0/f0/o0", events(world))
+end
+
 -- Start (the new-agent sheet, a project card's line on the send): omp in a
 -- new tab of the directory, its first message through `ask` at once, moved
 -- into the project's session; never `cx.agents:start`, which shows the new

@@ -666,7 +666,18 @@ local folds: { [number]: Fold } = {}
 -- of each call this turn showed (by call id), and the newest answers. An
 -- omp started before Agent Radar 0.81.0 runs a feed writer that sends no
 -- `turn.answers`; its feed's stream then takes them from here.
-type Asked = { passwords: { [string]: { [string]: boolean } }, answers: { C.Answer }?, at: number?, timed_out: boolean? }
+-- `html`, `form`: the newest ask call's form while it waits for its answer
+-- (its call id `call`), and its parse once asked for (`Transcript.ask_form`;
+-- false: it does not parse).
+type Asked = {
+	passwords: { [string]: { [string]: boolean } },
+	answers: { C.Answer }?,
+	at: number?,
+	timed_out: boolean?,
+	call: string?,
+	html: string?,
+	form: any?,
+}
 local asked: { [number]: Asked } = {}
 
 local memos: { [number]: Memo } = {}
@@ -999,6 +1010,22 @@ end
 function Transcript.tasks(pane: number): { C.Task }?
 	local memo = memos[pane]
 	return if memo ~= nil then memo.tasks else nil
+end
+
+-- The whole form of `pane`'s newest ask call that has no answer yet (its
+-- `html`, lib/form.luau), parsed once; nil when there is none or it does not
+-- parse. The roster's cards answer omp's form eagerly from it
+-- (lib/eager.luau, which checks it against the form the pane shows).
+function Transcript.ask_form(pane: number): any?
+	local seen = asked[pane]
+	if seen == nil or seen.html == nil then
+		return nil
+	end
+	if seen.form == nil then
+		local ok, form = pcall(require("./form").parse, seen.html)
+		seen.form = if ok and form ~= nil then form else false
+	end
+	return if seen.form == false then nil else seen.form
 end
 
 -- The final message of `pane`'s last finished turn (at most
@@ -1517,6 +1544,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							if type(part.id) == "string" then
 								asked[pane] = asked[pane] or { passwords = {} }
 								asked[pane].passwords[part.id] = password_names(part.arguments)
+								local html = if type(part.arguments) == "table" then part.arguments.html else nil
+								asked[pane].call = part.id
+								asked[pane].html = if type(html) == "string" then html else nil
+								asked[pane].form = nil
 							end
 							local dialog = dialog_of(part.arguments)
 							if dialog ~= nil then
@@ -1631,6 +1662,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local seen = asked[pane]
 				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil
 				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
+				if seen ~= nil and seen.call ~= nil and message.toolCallId == seen.call then
+					seen.call, seen.html, seen.form = nil, nil, nil
+				end
 				if answers ~= nil and seen ~= nil then
 					local stream = stream_of(memo)
 					seen.answers, seen.at = answers, at

@@ -648,6 +648,8 @@ function Ask.dialog(read: Read): C.Dialog
 		end
 	elseif read.step == "review" then
 		live.submit = read.labels.submit
+		-- A form's Review (lib/eager.luau answers it eagerly).
+		live.form = if read.form then true else nil
 		live.notice = if read.notice ~= nil then radar.clip(read.notice, LIMIT.answer) else nil
 		local answers: { { k: string, v: string } } = {}
 		for i, row in read.answers do
@@ -678,6 +680,18 @@ function Ask.same(read: Read, question: any, step: any): boolean
 		and FAMILY[step] ~= nil
 		and FAMILY[step] == FAMILY[read.step]
 		and radar.clip(read.question, LIMIT.question) == question
+end
+
+-- Whether the pane shows the step an eager answer was made on
+-- (lib/eager.luau `Eager.expect`): the form's tab `tab`, or its Review.
+function Ask.at(read: Read, expect: any): boolean
+	if type(expect) ~= "table" or read.form ~= true then
+		return false
+	end
+	if expect.review == true then
+		return read.step == "review"
+	end
+	return read.step == "question" and type(expect.tab) == "number" and (read.active or 1) == expect.tab
 end
 
 -- `text`'s length in UTF-16 code units, as TSP counts the offsets of an edit.
@@ -830,7 +844,13 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
 	end
-	if not Ask.same(read, payload.question, payload.step) then
+	if type(payload.expect) == "table" then
+		-- An eager answer names its step, not the question as the card
+		-- showed it: the card's copy guessed the question's words.
+		if not Ask.at(read, payload.expect) then
+			return nil, "the form moved on"
+		end
+	elseif not Ask.same(read, payload.question, payload.step) then
 		return nil, "the question changed"
 	end
 	local step = read.step

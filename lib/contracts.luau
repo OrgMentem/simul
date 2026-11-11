@@ -34,6 +34,10 @@ function Contracts.list_key(roster_pane: number): string
 	return "roster_v2:" .. tostring(roster_pane)
 end
 
+-- The action a home window sends a roster block (`cx.session:event`) when
+-- its list or its acks changed: the block looks at its keys at once.
+Contracts.WAKE_ACT = "radar-wake"
+
 -- A roster block's outbox of actions. Writer: that block.
 function Contracts.out_key(roster_pane: number): string
 	return "roster_out_v2:" .. tostring(roster_pane)
@@ -1022,7 +1026,9 @@ export type Ui = {
 	answers: { [string]: Answering }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
 	-- One active field is enough: the roster has one text cursor. Saved.
-	answer_input: { pane: number, question: string, key: string }?,
+	-- `tab`, `label`, `chain`: a form's tab it is on (number and name) and
+	-- the card's eager copy of that form (lib/model.luau `holds`).
+	answer_input: { pane: number, question: string, key: string, tab: number?, label: string?, chain: string? }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

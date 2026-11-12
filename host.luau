@@ -2192,8 +2192,12 @@ local forge_at = -math.huge
 local have_at = -math.huge
 local layers_seen = ""
 
+-- The repos layer's folders: the new projects folder setting (0.92.0), else
+-- AGENT_RADAR_ROOTS, else the home folder (lib/new_folder.luau `layer_roots`).
 local function layer_roots(): string
-	return tern.getenv("AGENT_RADAR_ROOTS") or HOME
+	local ok, raw = pcall(tern.kv.get, "settings")
+	local setting = radar.settings(if ok then raw else nil).project_root
+	return require("./lib/new_folder").layer_roots(setting, tern.getenv("AGENT_RADAR_ROOTS"), HOME)
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
@@ -2247,7 +2251,9 @@ local function run_layers(now: number)
 		spawn_layers({ "have" }, Layers.set_have)
 		return
 	end
-	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.forge) .. tostring(on.repos) .. "\n" .. table.concat(dirs, "\n")
+	-- The roots are in the key: a changed new projects folder reads at once.
+	local roots = layer_roots()
+	local key = tostring(on.git) .. tostring(on.rumen) .. tostring(on.forge) .. tostring(on.repos) .. "\n" .. roots .. "\n" .. table.concat(dirs, "\n")
 	local changed = key ~= layers_seen
 	local due = changed or ((on.git or on.repos) and now - layers_at >= LAYERS_S)
 	local view = Layers.view()
@@ -2269,7 +2275,7 @@ local function run_layers(now: number)
 		if asked.rumen then "1" else "0",
 		if asked.forge then "1" else "0",
 		if asked.repos then "1" else "0",
-		layer_roots(),
+		roots,
 	}
 	for _, dir in dirs do
 		table.insert(args, dir)

@@ -4095,6 +4095,16 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		marks[name] = read
+	elseif name == "project_root" then
+		-- The new projects folder (0.92.0): a folder, or nil / "" for none.
+		if value ~= nil and type(value) ~= "string" then
+			error("project_root is a folder: ~, ~/… or /…", 0)
+		end
+		local folder, why = require("./lib/new_folder").parse_root(value or "")
+		if folder == nil then
+			error("project_root: " .. tostring(why), 0)
+		end
+		settings.project_root = if folder ~= "" then folder else nil
 	elseif Contracts.CHOICES[name] ~= nil then
 		if Contracts.read_choice(name, value) ~= value then
 			local values: { string } = {}
@@ -4134,6 +4144,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		snooze_alert = settings.snooze_alert,
 		snooze_return = settings.snooze_return,
 		thumb = settings.thumb,
+		project_root = settings.project_root,
 		active_card = settings.active_card,
 		actions = actions,
 		logos = logos,

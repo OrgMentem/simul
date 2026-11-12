@@ -31,20 +31,86 @@ function NewFolder.slug(text: string): string
 	return name
 end
 
--- The first entry of AGENT_RADAR_ROOTS (colon-separated, as tools/layers.sh
--- reads it), else the home folder (`~`), without a trailing slash. `forced` (the
--- fixture's own folder under /tmp) replaces both, so a sandbox never makes a
--- folder in a real root.
-function NewFolder.root(roots: string?, forced: string?): string
-	local first = forced
-	if first == nil and roots ~= nil then
-		first = string.match(roots, "[^:]+")
+-- The "new projects folder" setting (`project_root` in `tern.kv` `settings`,
+-- 0.92.0): `~`, a path under it (`~/…`) or a full path (`/…`), trailing
+-- slashes trimmed. Returns the value to store ("" for none: the setting is
+-- reset), or nil and why it is refused. Whether the folder exists is not
+-- checked: a start makes it.
+NewFolder.MAX_ROOT = 512
+function NewFolder.parse_root(text: string): (string?, string?)
+	local typed = string.match(text, "^%s*(.-)%s*$") :: string
+	if typed == "" then
+		return "", nil
 	end
-	if first == nil or first == "" then
-		first = NewFolder.DEFAULT_ROOT
+	if string.find(typed, "%c") ~= nil then
+		return nil, "one line, no control characters"
 	end
-	local trimmed = string.gsub(first :: string, "/+$", "")
-	return if trimmed == "" then NewFolder.DEFAULT_ROOT else trimmed
+	if #typed > NewFolder.MAX_ROOT then
+		return nil, string.format("at most %d characters", NewFolder.MAX_ROOT)
+	end
+	if not (typed == "~" or string.sub(typed, 1, 2) == "~/" or string.sub(typed, 1, 1) == "/") then
+		return nil, "a folder starts with / or ~/"
+	end
+	local trimmed = string.gsub(typed, "/+$", "")
+	if trimmed == "" then
+		return nil, "not the top folder /"
+	end
+	return trimmed, nil
+end
+
+-- The setting as `tern.kv` holds it: a valid folder, else nil (none set).
+function NewFolder.read_setting(raw: any): string?
+	if type(raw) ~= "string" then
+		return nil
+	end
+	local value = NewFolder.parse_root(raw)
+	return if value ~= nil and value ~= "" then value else nil
+end
+
+-- The folder in effect and where it comes from: the setting, else the first
+-- entry of AGENT_RADAR_ROOTS (colon-separated, as tools/layers.sh reads it),
+-- else the home folder (`~`); without a trailing slash. `source` is
+-- "setting", "AGENT_RADAR_ROOTS" or "default".
+function NewFolder.effective(setting: string?, roots: string?): (string, string)
+	local set = NewFolder.read_setting(setting)
+	if set ~= nil then
+		return set, "setting"
+	end
+	local first = if roots ~= nil then string.match(roots, "[^:]+") else nil
+	if first ~= nil then
+		local trimmed = string.gsub(first, "/+$", "")
+		if trimmed ~= "" then
+			return trimmed, "AGENT_RADAR_ROOTS"
+		end
+	end
+	return NewFolder.DEFAULT_ROOT, "default"
+end
+
+-- Where a plain name typed in the form goes: NewFolder.effective. `forced`
+-- (the fixture's own folder under /tmp) replaces all of it, so a sandbox
+-- never makes a folder in a real root.
+function NewFolder.root(setting: string?, roots: string?, forced: string?): string
+	if forced ~= nil and forced ~= "" then
+		local trimmed = string.gsub(forced, "/+$", "")
+		return if trimmed == "" then NewFolder.DEFAULT_ROOT else trimmed
+	end
+	return (NewFolder.effective(setting, roots))
+end
+
+-- The folders the projects view's repos layer reads, as tools/layers.sh takes
+-- them (colon-separated, `~` expanded): the setting's one folder, else
+-- AGENT_RADAR_ROOTS as it is, else the home folder.
+function NewFolder.layer_roots(setting: string?, roots: string?, home: string): string
+	local set = NewFolder.read_setting(setting)
+	if set == nil then
+		return if roots ~= nil and roots ~= "" then roots else home
+	end
+	if set == "~" then
+		return home
+	elseif string.sub(set, 1, 2) == "~/" then
+		return home .. string.sub(set, 2)
+	end
+	return set
 end
 
 -- Whether a typed name is a path (a full path or one under the home folder),

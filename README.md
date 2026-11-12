@@ -652,7 +652,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - The line shows only the chips that are on and only when something is
     open. Folding a card hides it but keeps its git facts.
   - **repos** adds a card to the masonry for git repos with no project card,
-    one level under `AGENT_RADAR_ROOTS` (default the home folder). Newest commit
+    one level under the **New projects folder** setting, else each folder of
+    `AGENT_RADAR_ROOTS`, else the home folder. Newest commit
     first, each line has the name, git facts, last commit age and a plus.
     Repos with a commit in the last 30 days show; `N more` reveals the rest,
     and `fewer` hides them again. A search filter hides the repos card.
@@ -1371,6 +1372,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
     | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
     | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
+    | New projects folder: where a new project's plain name goes and the folder the repos layer reads; `~`, `~/…` or a full path (a text field: `⏎` or the row's set opens it, `⏎` or save keeps it, `esc` stops, `⌫` on the row resets; any other value is refused with its reason under the row, unsaved). The row shows the folder in effect and where it comes from | none: the first folder of `AGENT_RADAR_ROOTS`, else `~` |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's menu): see
@@ -1435,8 +1437,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     **New project.** The search row becomes the name field (a folder-plus
     for the glass, a round next arrow in the pill, `←` back to the list, `esc`
     too). Above it are the folder the name makes and what the start does. A
-    plain name goes under the first folder of `AGENT_RADAR_ROOTS` (default
-    the home folder, `~`) as its slug (lower case, a dash for each run of other
+    plain name goes under the **New projects folder** setting, else the first
+    folder of `AGENT_RADAR_ROOTS`, else the home folder, `~` (a sandbox: its
+    own folder under /tmp, always) as its slug (lower case, a dash for each run of other
     characters, none at either end); text starting with `/` or `~/` is that
     folder (`~` alone, `/`, `~name` and a last part of `.` or `..` name
     nothing). `⏎`, the keyboard's return or the arrow go to step 2, which
@@ -2187,6 +2190,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.92.0
+
+- **A setting for the new projects folder** (user, 2026-11-12: "yes add
+  it"). General settings has a last row, **New projects folder**: a text
+  field for `~`, a path from `~/` or a full path (trailing slashes go; any
+  other value is refused with its reason under the row and not saved). A
+  plain name in the new project field goes there, and the repos layer reads
+  that one folder. With the row empty, the first folder of
+  `AGENT_RADAR_ROOTS` counts, else the home folder; the row says which
+  (`now: ~ (the home folder)`, `now: ~/@dev (from AGENT_RADAR_ROOTS)`,
+  `now: ~/@dev (set here)`). It is `project_root` in the `settings` kv
+  value, shared by every window. A sandbox still makes new projects in its
+  own folder under /tmp.
 
 ## Changes in 0.91.2
 

@@ -22,6 +22,8 @@ local Route = require("./route")
 local Sessions = require("./v_sessions")
 local U = require("./ui")
 local VQuick = require("./v_quick")
+local NewFolder = require("./new_folder")
+local TextEdit = require("./textedit")
 
 local Sheets = {}
 
@@ -48,7 +50,11 @@ Sheets.SETTINGS = {
 	{ name = "snooze_return", label = "Done cards at the alert", hint = "a card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 	{ name = "thumb", label = "Thumb", hint = "on a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
 	{ name = "active_card", label = "Active card", hint = "how the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
+	{ name = "project_root", label = "New projects folder", hint = "where a name typed in the new agent form's new project goes, and the folder the projects view's repos layer reads: ~, ~/… or a full path", default = "" },
 } :: { Setting }
+
+-- The new projects folder's row (0.92.0): a text field, not a switch.
+Sheets.ROOT_ROW = #Sheets.SETTINGS
 
 local SCOPE_NAMES: { [string]: string } = {
 	views = "both views",
@@ -135,6 +141,8 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	local field = extra.field
 	if field == "quick" then
 		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
+	elseif field == "root" then
+		return C.path_sheet_row(Sheets.ROOT_ROW, sheet.kind) .. ".r.f.editor"
 	end
 	return nil
 end
@@ -144,7 +152,9 @@ end
 -- for any other node. The roster checks the action against the list.
 function Sheets.parse_focus(id: string): (string?, number?, string?)
 	local row, part = string.match(id, "%.body%.inner%.row%-(%d+)%.r%.(%a+)%.editor$")
-	if row ~= nil and (part == "label" or part == "prompt") then
+	if row ~= nil and part == "f" and tonumber(row) == Sheets.ROOT_ROW then
+		return "root", nil, nil
+	elseif row ~= nil and (part == "label" or part == "prompt") then
 		local n = (tonumber(row) :: number) - #Sheets.SETTINGS
 		return if n >= 1 then "quick" else nil, n, part
 	elseif string.match(id, "%.body%.prompt%.editor$") ~= nil then
@@ -223,6 +233,38 @@ local function reset_button(changed: boolean, row: number): any?
 	}, { U.icon("refresh"), U.text("ar-btn-l", "Reset") }) else nil
 end
 
+-- The new projects folder's row: the folder in effect and where it comes
+-- from, a field (always in the tree, so a phone tap lands on it), a change
+-- button, and why a typed value was refused.
+local function root_row(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, i: number, field: Setting): any
+	local editing = extra.field == "root"
+	local saved = ctx.settings.project_root
+	local now, source = NewFolder.effective(saved, ctx.roots_env)
+	local from = if source == "setting" then "set here" elseif source == "AGENT_RADAR_ROOTS" then "from AGENT_RADAR_ROOTS" else "the home folder"
+	local buf = if editing and extra.root_edit ~= nil then extra.root_edit else { text = saved or "", cursor = 0 }
+	local input = U.div("ar-field ar-pref-field ar-set-root-f" .. (if editing then " is-active" else ""), {
+		U.text("ar-set-preview" .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then now else buf.text, "preview"),
+		U.node("editor", { key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = now, maxLines = 1 }),
+	}, "f")
+	local right: { any } = { input }
+	if not editing then
+		table.insert(right, U.button("edit", if saved ~= nil then "change" else "set", "set=project_root"))
+		local reset = reset_button(saved ~= nil, i)
+		if reset ~= nil then table.insert(right, reset) end
+	end
+	local left: { any } = { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint), U.text("ar-set-h ar-set-now", "now: " .. now .. " (" .. from .. ")", "now") }
+	if extra.root_error ~= nil then
+		table.insert(left, U.text("ar-set-h ar-set-err", extra.root_error, "err"))
+	end
+	return U.el("div", {
+		key = "row-" .. i,
+		class = "ar-set ar-set-root" .. (if sheet.sel == i then " is-cur" else ""),
+	}, {
+		U.div("ar-set-b", left, "b"),
+		U.div("ar-set-r", right, "r"),
+	})
+end
+
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local values: any = ctx.settings
@@ -230,6 +272,10 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local body: { any } = {}
 	if page == 1 then
 	for i, field in Sheets.SETTINGS do
+		if field.name == "project_root" then
+			table.insert(body, root_row(ctx, sheet, extra, i, field))
+			continue
+		end
 		local options = C.CHOICES[field.name]
 		local choice = options ~= nil
 		local on = values[field.name] == true
@@ -268,7 +314,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
-	local editing_field = extra.field == "quick"
+	local editing_field = extra.field == "quick" or extra.field == "root"
 	local buttons: { any } = if editing_field
 		then {
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
@@ -278,6 +324,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		else { U.button("close", "close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
+		elseif extra.field == "root" then "⏎ saves · esc stops editing · empty resets"
 		else "↑↓ choose · ⏎ changes · esc closes"
 	table.insert(buttons, 1, U.text("ar-sheet-note", note, "note"))
 	local tabs = {}

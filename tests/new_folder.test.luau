@@ -30,14 +30,48 @@ for _, case in {
 	check("slug of '" .. case[1] .. "' is '" .. case[2] .. "'", NewFolder.slug(case[1]) == case[2], NewFolder.slug(case[1]))
 end
 
--- The root: the first of AGENT_RADAR_ROOTS, else the home folder; a sandbox's own folder wins.
-check("no roots: the home folder", NewFolder.root(nil, nil) == "~" and NewFolder.root("", nil) == "~")
-check("the first root of a colon list", NewFolder.root("/Users/e/code:/Users/e/work", nil) == "/Users/e/code")
-check("a trailing slash goes", NewFolder.root("/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root("~/@dev/", nil) == "~/@dev" and NewFolder.root("~/", nil) == "~")
-check("a root of only slashes is the default", NewFolder.root("/", nil) == "~")
-check("a plain name under the default root is under the home folder", NewFolder.resolve("Demo App", NewFolder.root(nil, nil)) == "~/demo-app")
-check("the forced root (the fixture's) replaces the roots", NewFolder.root("/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
-check("an empty first entry is skipped", NewFolder.root(":/Users/e/code", nil) == "/Users/e/code")
+-- The root: the setting, else the first of AGENT_RADAR_ROOTS, else the home folder; a sandbox's own folder wins.
+check("no roots: the home folder", NewFolder.root(nil, nil, nil) == "~" and NewFolder.root(nil, "", nil) == "~")
+check("the first root of a colon list", NewFolder.root(nil, "/Users/e/code:/Users/e/work", nil) == "/Users/e/code")
+check("a trailing slash goes", NewFolder.root(nil, "/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root(nil, "~/@dev/", nil) == "~/@dev" and NewFolder.root(nil, "~/", nil) == "~")
+check("a root of only slashes is the default", NewFolder.root(nil, "/", nil) == "~")
+check("a plain name under the default root is under the home folder", NewFolder.resolve("Demo App", NewFolder.root(nil, nil, nil)) == "~/demo-app")
+check("the forced root (the fixture's) replaces the roots", NewFolder.root(nil, "/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
+check("the forced root replaces the setting too", NewFolder.root("~/@dev", "/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
+check("an empty first entry is skipped", NewFolder.root(nil, ":/Users/e/code", nil) == "/Users/e/code")
+check("the setting comes before AGENT_RADAR_ROOTS", NewFolder.root("~/@dev", "/Users/e/code", nil) == "~/@dev")
+check("an invalid stored setting is ignored", NewFolder.root("projects", "/Users/e/code", nil) == "/Users/e/code" and NewFolder.root("", nil, nil) == "~")
+
+-- Where the root comes from (the settings row's hint).
+local function eff(setting, roots): string
+	local root, source = NewFolder.effective(setting, roots)
+	return root .. "|" .. source
+end
+check("effective: setting", eff("/srv/p/", "/x") == "/srv/p|setting")
+check("effective: AGENT_RADAR_ROOTS", eff(nil, "~/@dev:~/@pim") == "~/@dev|AGENT_RADAR_ROOTS")
+check("effective: default", eff(nil, nil) == "~|default" and eff("", ":") == "~|default")
+
+-- The setting's values.
+local function parsed(text: string): string
+	local value, why = NewFolder.parse_root(text)
+	return tostring(value) .. "|" .. tostring(why)
+end
+check("parse: ~", parsed("~") == "~|nil" and parsed("~/") == "~|nil")
+check("parse: ~/path, slashes trimmed", parsed(" ~/@dev// ") == "~/@dev|nil")
+check("parse: a full path", parsed("/Users/e/code/") == "/Users/e/code|nil")
+check("parse: empty resets", parsed("   ") == "|nil")
+check("parse: a relative path is refused", parsed("code") == "nil|a folder starts with / or ~/" and parsed("./x") == "nil|a folder starts with / or ~/")
+check("parse: ~user is refused", parsed("~user/x") == "nil|a folder starts with / or ~/")
+check("parse: / alone is refused", parsed("/") == "nil|not the top folder /" and parsed("//") == "nil|not the top folder /")
+check("parse: two lines are refused", parsed("/a\n/b") == "nil|one line, no control characters")
+check("parse: too long is refused", parsed("/" .. string.rep("a", 600)) == "nil|at most 512 characters")
+check("read_setting: only valid strings", NewFolder.read_setting("~/@dev/") == "~/@dev" and NewFolder.read_setting("x") == nil and NewFolder.read_setting(true) == nil and NewFolder.read_setting("") == nil)
+
+-- The repos layer's folders.
+check("layers: the setting alone, ~ expanded", NewFolder.layer_roots("~/@dev", "/a:/b", "/Users/e") == "/Users/e/@dev" and NewFolder.layer_roots("~", nil, "/Users/e") == "/Users/e")
+check("layers: a full path setting", NewFolder.layer_roots("/srv/p", nil, "/Users/e") == "/srv/p")
+check("layers: AGENT_RADAR_ROOTS as it is", NewFolder.layer_roots(nil, "/a:/b", "/Users/e") == "/a:/b")
+check("layers: else the home folder", NewFolder.layer_roots(nil, nil, "/Users/e") == "/Users/e" and NewFolder.layer_roots("bad", nil, "/Users/e") == "/Users/e")
 
 -- What the name field makes of its text.
 local function resolved(text: string, root: string?): string

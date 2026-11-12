@@ -896,7 +896,7 @@ do
 	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "Demo App")
 	local naming = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
 	local next_button = Fake.by_key(naming, "next") :: Fake.Node
-	check("new form: naming shows the folder the name makes, under the root", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node), "~/@dev/demo-app", 1, true) ~= nil)
+	check("new form: naming shows the folder the name makes, under the root", string.find(Fake.text(Fake.path(form_tree(), "main.app.new.body.cols.making") :: Fake.Node), "~/demo-app", 1, true) ~= nil)
 	check("new form: the name field has its glass, its next arrow (a tap field) and a back to the list", Fake.has_class(naming, "is-naming") and Fake.path(form_tree(), path).p.placeholder == "name the new project" and Fake.act(next_button) == nil and Fake.by_key(Fake.by_key(next_button, "tap"), "editor") ~= nil and Fake.act(Fake.by_key(naming, "back") :: Fake.Node) == "new-name-off" and Fake.has_class(next_button, "is-on"))
 	check("new form: naming has no pills and no project list", Fake.path(form_tree(), "main.app.new.body.also") == nil and Fake.path(form_tree(), "main.app.new.body.cols.rail") == nil)
 	require("../lib/textedit").set((ctx.ui.sheet :: any).filter, "***")

@@ -1118,6 +1118,9 @@ export type Settings = {
 	-- A project's logo: project name -> the path of a PNG (user, 2026-11-01: "a
 	-- path per project in settings"); Contracts.read_logos. Absent: none.
 	logos: { [string]: string }?,
+	-- The new projects folder (0.92.0; lib/new_folder.luau `read_setting`):
+	-- `~`, `~/…` or `/…`; nil: AGENT_RADAR_ROOTS, else the home folder.
+	project_root: string?,
 	-- What a project's page sets (lib/v_page.luau; each is project name -> value,
 	-- Contracts.read_colors, read_pins, read_primary; absent: none): a colour
 	-- 1..8 in place of the one its name gives (Model.color), a pin that puts its
@@ -1519,6 +1522,8 @@ export type ViewCtx = {
 	now: number,
 	detail: Detail?,
 	logos: { [string]: string }?,
+	-- AGENT_RADAR_ROOTS as the roster reads it (the settings row's hint).
+	roots_env: string?,
 	-- The host's probes by folder (kv `probes_v1`, lib/probe.luau), read by the
 	-- roster while a project's page is open (lib/v_page.luau).
 	probes: { [string]: any }?,

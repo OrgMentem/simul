@@ -1046,6 +1046,9 @@ export type Settings = {
 	thumb: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out.
 	active_card: string?,
+	-- 0.92.0: the folder a new project goes in and the repos layer reads
+	-- (lib/new_folder.luau `read_setting`); nil: AGENT_RADAR_ROOTS, else `~`.
+	project_root: string?,
 }
 
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
@@ -1056,6 +1059,7 @@ function radar.settings(raw: any): Settings
 		return out
 	end
 	out.return_key = require("./lib/return_key").read(raw.return_key)
+	out.project_root = require("./lib/new_folder").read_setting(raw.project_root)
 	out.palette = Contracts.read_choice("palette", raw.palette)
 	out.cache_line = Contracts.read_choice("cache_line", raw.cache_line)
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)

@@ -39,6 +39,7 @@ local Route = require("./lib/route")
 local Search = require("./lib/search")
 local Sheets = require("./lib/v_sheets")
 local TextEdit = require("./lib/textedit")
+local NewFolder = require("./lib/new_folder")
 local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
@@ -327,6 +328,7 @@ local function read_settings(raw: any): C.Settings
 		snooze_return = base.snooze_return,
 		thumb = base.thumb,
 		active_card = base.active_card,
+		project_root = base.project_root,
 		actions = C.read_actions(raw),
 		logos = C.read_logos(if type(raw) == "table" then raw.logos else nil),
 		colors = C.read_colors(if type(raw) == "table" then raw.colors else nil),
@@ -358,6 +360,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.toast_waiting), tostring(s.toast_finished), tostring(s.show_idle), tostring(s.sound), tostring(s.export), tostring(s.stack), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
 		tostring(s.return_key),
 		tostring(s.classify_model),
+		tostring(s.project_root),
 		tostring(s.palette), tostring(s.cache_line), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 	}, "|")
@@ -497,6 +500,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else Past.view(now),
 		summaries = Past.summaries(),
 		layers = Layers.view(),
+		roots_env = tern.getenv("AGENT_RADAR_ROOTS"),
 	}
 end
 
@@ -2564,9 +2568,11 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local sheet = New.create(ctx, if direct then value else selection_cwd(roster), direct, brief)
-		-- Where a new project goes: AGENT_RADAR_ROOTS' first folder; a sandbox's
-		-- is its own folder under /tmp, so no fixture run makes a real folder.
+		-- Where a new project goes: the new projects folder setting, else
+		-- AGENT_RADAR_ROOTS' first folder, else `~`; a sandbox's is its own
+		-- folder under /tmp, so no fixture run makes a real folder.
 		Route.extra(sheet).root = require("./lib/new_folder").root(
+			roster.settings.project_root,
 			tern.getenv("AGENT_RADAR_ROOTS"),
 			if fixture.enabled then (tern.getenv("AGENT_RADAR_FIXTURE_NEW_ROOT") or require("./lib/new_folder").FIXTURE_ROOT) else nil
 		)
@@ -2848,12 +2854,71 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 	end
 end
 
+-- The new projects folder (0.92.0): a text field in the settings sheet.
+-- `begin_root` opens it at the saved value; `commit_root` checks what was
+-- typed (lib/new_folder.luau `parse_root`): a refused value stays in the
+-- field with the reason under the row, an empty one resets the setting.
+local function save_root(roster: Roster, folder: string): boolean
+	if make_action(roster, "settings", nil, nil, { name = "project_root", value = folder }) == nil then
+		return false
+	end
+	local value = if folder ~= "" then folder else nil
+	roster.pending.project_root = { value = value, expires = os.time() + PENDING_S }
+	roster.settings.project_root = value
+	roster.settings_sig = settings_sig(roster.settings)
+	return true
+end
+
+-- The field gets (or gives up) the keys, and the whole row stays in sight:
+-- its "now" line and a refusal sit under the field.
+local function root_focus(roster: Roster, sheet: C.Sheet, field: string?)
+	Route.extra(sheet).field = field
+	local path = if field ~= nil then Sheets.field_path(sheet) else nil
+	queue_frame(roster, { C.path_sheet_row(Sheets.ROOT_ROW, sheet.kind) }, path or "main.app")
+end
+
+local function begin_root(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then return end
+	local extra = Route.extra(sheet)
+	sheet.sel = Sheets.ROOT_ROW
+	if extra.field ~= "root" then
+		extra.root_edit = text_buf(roster.settings.project_root or "")
+		extra.root_error = nil
+	end
+	root_focus(roster, sheet, "root")
+end
+
+local function commit_root(roster: Roster)
+	local sheet = roster.ui.sheet
+	if sheet == nil or sheet.kind ~= "settings" then return end
+	local extra = Route.extra(sheet)
+	local edit = extra.root_edit
+	if edit == nil then
+		root_focus(roster, sheet, nil)
+		return
+	end
+	local folder, why = NewFolder.parse_root(edit.text)
+	if folder == nil then
+		extra.root_error = "not saved: " .. tostring(why)
+		root_focus(roster, sheet, "root")
+		return
+	end
+	if folder ~= (roster.settings.project_root or "") and not save_root(roster, folder) then
+		return
+	end
+	extra.root_edit, extra.root_error = nil, nil
+	root_focus(roster, sheet, nil)
+end
+
 local function reset_setting(roster: Roster, row: number?)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" then return end
 	local index = row or sheet.sel
 	local field = Sheets.SETTINGS[index]
-	if field ~= nil then
+	if field ~= nil and field.name == "project_root" then
+		if roster.settings.project_root ~= nil then save_root(roster, "") end
+	elseif field ~= nil then
 		local options = C.CHOICES[field.name]
 		if options ~= nil then
 			toggle_setting(roster, field.name, options[1][1])
@@ -2899,9 +2964,14 @@ local function sheet_change(roster: Roster)
 		if field == "quick" then
 			commit_quick(roster)
 			return
+		elseif field == "root" then
+			commit_root(roster)
+			return
 		end
 		local setting = Sheets.SETTINGS[sheet.sel]
-		if setting ~= nil then
+		if setting ~= nil and setting.name == "project_root" then
+			begin_root(roster)
+		elseif setting ~= nil then
 			toggle_setting(roster, setting.name)
 		elseif sheet.sel <= Sheets.last_row(#roster.settings.actions) then
 			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
@@ -2935,7 +3005,15 @@ local function field_key(roster: Roster, key: any)
 		return
 	end
 	local extra = Route.extra(sheet)
-	if extra.field == "quick" then
+	if extra.field == "root" then
+		if extra.root_edit == nil then return end
+		local result, payload = (TextEdit.key :: any)(extra.root_edit, key, false)
+		if result == "submit" then
+			commit_root(roster)
+		elseif result == "cut" then
+			copy_text(roster, payload)
+		end
+	elseif extra.field == "quick" then
 		local edit = extra.edit
 		local result, payload
 		if edit ~= nil then
@@ -2979,7 +3057,7 @@ local function sheet_cancel(roster: Roster)
 	end
 	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
 		local extra = Route.extra(sheet)
-		extra.edit, extra.part = nil, nil
+		extra.edit, extra.part, extra.root_edit, extra.root_error = nil, nil, nil, nil
 		focus_field(roster, sheet, nil)
 		return
 	end
@@ -3962,6 +4040,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
+			if extra.field == "root" then
+				extra.root_edit, extra.root_error = nil, nil
+				extra.field = nil
+			end
 			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
 			Sheets.select_page(ctx_of(roster), page)
 			-- The Replies page opens at its top: its first line and what a card
@@ -4110,7 +4192,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "set" then
 		if value ~= nil then
 			local quick = string.match(value, "^quick:(%d+)$")
-			if quick ~= nil then
+			if value == "project_root" then
+				begin_root(roster)
+			elseif quick ~= nil then
 				begin_quick(roster, tonumber(quick) :: number)
 			else
 				toggle_setting(roster, value)
@@ -4493,6 +4577,9 @@ local function on_focus(roster: Roster, id: string)
 				end
 			end
 			return
+		end
+		if field == "root" and sheet.kind == "settings" then
+			begin_root(roster)
 		end
 		if field == "quick" and sheet.kind == "settings" and n ~= nil then
 			if extra.field ~= "quick" or sheet.sel ~= #Sheets.SETTINGS + n then

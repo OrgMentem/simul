@@ -455,7 +455,8 @@ function Route.holds(state: State, when: string?): boolean
 	elseif kind == "new2-empty" then
 		return state.sheet == "new" and state.new_step == 2 and not state.new_prompt
 	elseif kind == "settings-field" then
-		return state.sheet == "settings" and state.field ~= nil
+		-- ⇥ moves between a quick action's two fields; the folder field has one.
+		return state.sheet == "settings" and state.field == "quick"
 	elseif kind == "settings-pages" then
 		return state.sheet == "settings" and state.field == nil
 	elseif kind == "settings-choice" then

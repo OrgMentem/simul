@@ -38,6 +38,7 @@
 --   fleet   parked (the bring back icon) and exited (close).
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
+local Btw = require("./btw")
 local C = require("./contracts")
 local Carousel = require("./carousel")
 local Arrival = require("./arrival")
@@ -1198,6 +1199,12 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 		end
 		table.insert(kids, U.text("ar-btw-word", BTW_STATE[record.status], "t"))
 		table.insert(head, U.el("span", { key = "state", class = "ar-btw-state is-bad" }, kids))
+	elseif Btw.empty(record) then
+		-- omp finished the turn with no text (user, 2026-11-12: "the /btw
+		-- response never came through"): say so rather than show nothing.
+		table.insert(head, U.el("span", { key = "state", class = "ar-btw-state is-bad", title = "omp finished this side question without any text: ask it again" }, {
+			U.text("ar-btw-word", "no answer", "t"),
+		}))
 	end
 	table.insert(head, U.ibutton("close", "x", "close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
 	local kids: { any } = { U.div("ar-btw-head", head, "head") }

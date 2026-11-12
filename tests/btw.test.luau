@@ -44,6 +44,17 @@ check("pick: an answer older than KEEP_S is gone", Btw.pick({ new, old }, nil, 2
 check("pick: a running one stays however old", Btw.pick({ stuck }, nil, 500 + Btw.KEEP_S * 3).id == "run")
 check("pick: none", Btw.pick({}, nil, 0) == nil)
 
+-- omp 18.19: a topic's follow-ups; the record is its latest turn.
+local topic = Btw.from({ id = "t1", question = "first", answer = "one", status = "complete", createdAt = 1000000, updatedAt = 1001000,
+	followUps = { { question = "second", answer = "", status = "running", createdAt = 3000000, updatedAt = 3000000 } } })
+check("from: a follow-up is the record's latest turn, under the topic's id", topic ~= nil and topic.id == "t1" and topic.question == "second" and topic.status == "running" and topic.created == 3000)
+local plain = Btw.from({ id = "t2", question = "only", answer = "a", status = "complete", followUps = {} })
+check("from: an empty follow-up list leaves the first turn", plain ~= nil and plain.question == "only" and plain.answer == "a")
+
+-- A finished turn with no text is told apart from an answer.
+check("empty: complete with no text", Btw.empty(Btw.from({ id = "e", question = "q", answer = " \n", status = "complete" })))
+check("empty: an answer, a running turn or an error is not", not Btw.empty(new) and not Btw.empty(stuck) and not Btw.empty(Btw.from({ id = "x", question = "q", answer = "", status = "complete", error = "boom" })))
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

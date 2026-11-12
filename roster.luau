@@ -2087,9 +2087,10 @@ end
 
 -- The open card's side question (lib/btw.luau): the BTW history beside its
 -- agent's session file, read every BTW_EVERY ticks; a finished record is
--- read once (omp rewrites one only while its answer streams).
+-- read again only every Btw.AGAIN_S seconds (omp rewrites one while its answer
+-- streams, and again when a follow-up is asked in its BTW sheet).
 local BTW_EVERY = 4
-local btw_cache: { [string]: Btw.Record } = {}
+local btw_cache: { [string]: { record: Btw.Record, at: number } } = {}
 local btw_cached = 0
 
 -- The open card's subagents (lib/subagents.luau): every agent its agent
@@ -2240,7 +2241,8 @@ local function look_btw(roster: Roster): boolean
 			for _, name in Btw.newest_names(names) do
 				local path = dir .. "/" .. name
 				local cached = btw_cache[path]
-				if cached == nil or Btw.running(cached) then
+				local now = os.time()
+				if cached == nil or Btw.running(cached.record) or now - cached.at >= Btw.AGAIN_S then
 					local read_ok, text = pcall(tern.fs.read, path, Btw.MAX_BYTES)
 					local decoded_ok, raw = false, nil
 					if read_ok and type(text) == "string" then
@@ -2251,12 +2253,12 @@ local function look_btw(roster: Roster): boolean
 						if btw_cache[path] == nil then
 							btw_cached += 1
 						end
-						btw_cache[path] = record
-						cached = record
+						cached = { record = record, at = now }
+						btw_cache[path] = cached
 					end
 				end
 				if cached ~= nil then
-					table.insert(records, cached)
+					table.insert(records, cached.record)
 				end
 			end
 		end
@@ -2271,7 +2273,7 @@ local function look_btw(roster: Roster): boolean
 		return before ~= after
 	end
 	local a, b = before.record, after.record
-	return before.pane ~= after.pane or a.id ~= b.id or a.status ~= b.status or a.answer ~= b.answer
+	return before.pane ~= after.pane or a.id ~= b.id or a.question ~= b.question or a.status ~= b.status or a.answer ~= b.answer
 end
 
 local function tick()

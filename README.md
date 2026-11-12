@@ -1003,11 +1003,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
     answer on the card (dismissible)"): omp keeps each `/btw` question and its
     answer in the session's BTW history, a file per question beside the
     session file (`<session>/btw-history/entry-<id>.json`). The roster reads
-    the open card's agent's history every second (a finished answer once)
+    the open card's agent's history every second (a finished answer again
+    every 5 s, for a follow-up asked in omp's sheet)
     and shows the newest question over the reply field: a `btw` tag, the
     question, omp's answer as Markdown, growing while omp writes it
-    (Tern's spinner, no word; `cancelled`, `stopped` and `failed` keep theirs, `failed` with a x-circle that shakes once), and a × that closes it for good (kept in the block's
-    save). A question asked in the pane shows too; one unchanged for an hour
+    (Tern's spinner, no word; `cancelled`, `stopped` and `failed` keep theirs, `failed` with a x-circle that shakes once; `no answer` when omp finished the turn with no text), and a × that closes it for good (kept in the block's
+    save). A question asked in the pane shows too, and a follow-up (omp 18.19's
+    `followUps`) shows as its topic's latest turn; one unchanged for an hour
     goes. On the phone the answer takes the height it needs and the message gives
     way to a few lines (0.46.2), each scrolling on its own under a finger;
     on the Mac the answer scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
@@ -2265,6 +2267,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.100.4
+
+- **A side question with no answer says so** (user, 2026-11-12: "the /btw
+  response never came through (on the TABS session)"). omp saved TABS's
+  `/btw` recap as `complete` with an empty answer, 11 s after it was asked
+  while the agent worked; the card showed the question and nothing more. omp
+  18.19 runs a side question with the agent's tools and keeps only its text,
+  so a reply that is only a tool call or only thinking is empty (which one
+  TABS got is not known: omp logs nothing of it). The card now says
+  `no answer`; ask again.
+- **Follow-ups show on the card.** omp 18.19 keeps a follow-up asked in its
+  BTW sheet in the topic's `followUps`; the card read only the first turn and
+  read a finished file once. It now shows the latest turn and reads a
+  finished file again every 5 s (`Btw.AGAIN_S`). Seen in a sandbox with a
+  real haiku omp: a follow-up asked in the sheet, and one added to the file
+  while the card was open, both showed.
 
 ## Changes in 0.100.3
 

@@ -19,6 +19,9 @@ export type Record = { id: string, question: string, answer: string, status: str
 Btw.KEEP_S = 3600
 -- At most this many records are read from one history (the newest names).
 Btw.MAX_FILES = 12
+-- A finished record is read again this often (seconds): omp rewrites it
+-- when a follow-up is asked in its BTW sheet.
+Btw.AGAIN_S = 5
 -- A record file larger than this is not read.
 Btw.MAX_BYTES = 256 * 1024
 
@@ -53,22 +56,38 @@ function Btw.newest_names(names: { string }): { string }
 	return out
 end
 
--- A record from its decoded JSON; nil when it is not one.
+-- A record from its decoded JSON; nil when it is not one. omp 18.19 keeps a
+-- topic's follow-ups (asked in its BTW sheet) in `followUps`, each a turn with
+-- the same fields: the record is its latest turn, under the topic's id.
 function Btw.from(raw: any): Record?
 	if type(raw) ~= "table" or type(raw.id) ~= "string" or type(raw.question) ~= "string" then
 		return nil
 	end
-	local created = if type(raw.createdAt) == "number" then raw.createdAt / 1000 else 0
-	local updated = if type(raw.updatedAt) == "number" then raw.updatedAt / 1000 else created
+	local turn = raw
+	if type(raw.followUps) == "table" then
+		local last = raw.followUps[#raw.followUps]
+		if type(last) == "table" and type(last.question) == "string" then
+			turn = last
+		end
+	end
+	local created = if type(turn.createdAt) == "number" then turn.createdAt / 1000 else 0
+	local updated = if type(turn.updatedAt) == "number" then turn.updatedAt / 1000 else created
 	return {
 		id = raw.id,
-		question = raw.question,
-		answer = if type(raw.answer) == "string" then raw.answer else "",
-		status = if type(raw.status) == "string" then raw.status else "complete",
-		error = if type(raw.error) == "string" then raw.error else nil,
+		question = turn.question,
+		answer = if type(turn.answer) == "string" then turn.answer else "",
+		status = if type(turn.status) == "string" then turn.status else "complete",
+		error = if type(turn.error) == "string" then turn.error else nil,
 		created = created,
 		updated = updated,
 	}
+end
+
+-- Whether omp finished the turn with no text to show: omp 18.19 runs a side
+-- question with the agent's tools, and a reply that is only a tool call (or
+-- only thinking) is saved as `complete` with an empty answer.
+function Btw.empty(record: Record): boolean
+	return record.status == "complete" and string.find(record.answer, "%S") == nil and record.error == nil
 end
 
 -- Whether omp is still writing the answer.

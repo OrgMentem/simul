@@ -1785,6 +1785,12 @@ do
 	c6.btw.record.status = "cancelled"
 	local stopped = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
 	check("a cancelled side question keeps its word and no glyph", stopped ~= nil and Fake.text(stopped) == "cancelled" and icon_named(stopped, "x-circle") == nil)
+	c6.btw.record.status = "complete"
+	local blank = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
+	check("a side question omp finished with no text says no answer", blank ~= nil and Fake.text(blank) == "no answer")
+	c6.btw.record.answer = "Four."
+	local answered = Fake.by_key(Fake.by_key(card_of(app_of(c6), by_pane(c6.list, 101)), "btw"), "state")
+	check("an answered side question has no state word", answered == nil)
 end
 
 -- Loading and no agents.

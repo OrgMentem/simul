@@ -5122,17 +5122,24 @@ tern.block.define("roster", {
 		end)
 		if roster.started then roster.view_state.prompt_shown = shown end
 		if prompt_at ~= nil then
-			-- The card's own place (or a reply's field) goes out FIRST, the
-			-- anchor after it. Tern 0.9.18 resets the card's text scroll when
-			-- the card moves after the anchor's reveal, so the 0.66.0 order
-			-- (anchor first, place after) stopped landing the peek (sandbox,
-			-- 2026-11-12: a long card and a crew card both opened at their
-			-- prompt; reversed, both open at the response). The place still
-			-- goes out: a step down a long lane leaves the open card up to
-			-- 351 px high until its place after the roll (sandbox,
-			-- 2026-11-09). On 0.9.18 the anchor's reveal no longer scrolls the
-			-- lane as well, so the place before it stays put (a short
-			-- response's card stayed in place, sandbox, 2026-11-12).
+			-- Three reveals, each in its own frame: the card's own place (or
+			-- a reply's field) first, the anchor 120 ms later, the place once
+			-- more 120 ms after that. Tern 0.9.18 resets the card's text
+			-- scroll when the card moves after the anchor's reveal, so the
+			-- 0.66.0 order (anchor first, place after) stopped landing the
+			-- peek (sandbox, 2026-11-12: a long card and a crew card both
+			-- opened at their prompt; reversed, both open at the response).
+			-- A short response's anchor cannot scroll the text box, so Tern
+			-- aligns it in the lane instead and cuts the card's header — the
+			-- place after the anchor puts the card back (sandbox,
+			-- 2026-11-12: a step to a short card jammed it at the lane's top
+			-- for the roll's 220 ms; with the place after, one frame). The
+			-- second place is a no-op when the lane already sits there, so a
+			-- long card's peek survives it. The 120 ms gaps are the point: a
+			-- reveal that lands in the same frame as another resets the
+			-- card's text scroll (stencil item 30; 30 ms apart killed a crew
+			-- card's peek, 120 ms kept it), and the phone coalesces frames
+			-- that come close anyway (queue_frame).
 			if ui.view == "agents" and ui.open_in_projects ~= true then
 				local typing = if ui.editing ~= nil then find_agent(roster.list, ui.editing) else nil
 				if typing ~= nil then
@@ -5141,7 +5148,15 @@ tern.block.define("roster", {
 					place_open(roster)
 				end
 			end
-			queue_frame(roster, { prompt_at }, nil, "start")
+			local function place_again()
+				if ui.view == "agents" and ui.open_in_projects ~= true and ui.editing == nil then
+					place_open(roster)
+				end
+			end
+			tern.timer(120, function()
+				queue_frame(roster, { prompt_at }, nil, "start")
+				tern.timer(120, place_again)
+			end)
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,

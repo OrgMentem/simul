@@ -4440,6 +4440,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "tier-next" or act == "tier-prev" then
 		-- J / K in the idle lane (0.83.0, lib/snooze.luau).
 		local list = roster.filtered and roster.filtered.list or roster.list
+		-- A close waiting for its undo time is no tier's card (lib/close_undo.luau).
+		local held = require("./lib/close_undo").view(roster)
+		if list ~= nil and held ~= nil then
+			local kept: { C.Agent } = {}
+			for _, agent in list.agents do
+				if held[agent.pane] == nil then
+					table.insert(kept, agent)
+				end
+			end
+			local copy = table.clone(list)
+			copy.agents = kept
+			list = copy
+		end
 		local target = if list ~= nil then require("./lib/snooze").jump(list, os.time(), ui.open or ui.cursor.idle, act == "tier-next") else nil
 		if target ~= nil then
 			select_pane(roster, target, "start")

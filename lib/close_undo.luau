@@ -63,7 +63,9 @@ local function render(roster: any)
 end
 
 -- The clock ran out with no newer close or undo: every held close goes, as
--- the sheet's confirm sends it.
+-- the sheet's confirm sends it. The cards go back into the lanes' keyboard
+-- order (hooks.refresh): a sent one folds until the list drops it, as a
+-- confirmed close always did, and one the window refused shows again.
 local function commit_all(roster: any, hooks: Hooks, gen: number)
 	local s = state_of(roster)
 	if gen ~= s.gen then
@@ -76,6 +78,7 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 			pcall(hooks.confirm, roster, h.sheet, nil)
 		end
 	end
+	pcall(hooks.refresh, roster)
 	render(roster)
 end
 

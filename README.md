@@ -201,7 +201,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   before its age marks it, and the dock (the bar on a phone) says
   `moved to idle until it changes`. The × at the top right of an open card, or
   at the end of an exited agent's row, closes the agent (as `X` does), through
-  the close sheet. The branch icon first in an open card's top right corner
+  the close sheet. In the agents view the next card in that lane opens once the
+  close is done (the one above when it was the last), as after a dismissal
+  (0.94.1). The branch icon first in an open card's top right corner
   (as `g` does, also on a selected card that is not open; 0.43.0) shows the
   agent's folder in Tern's git block, to review what it changed: see
   [The git block](#the-git-block). The arrow at the end of a parked agent's row brings it back
@@ -2231,6 +2233,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.94.1
+
+- **Closing the open card opens the next one** (user, 2026-11-12: "the
+  next card in the queue should automatically become active" after the
+  close ×). The window's `done` for a close used to clear the open card, and
+  it comes before the list drops the agent, so the selection moved on but no
+  card was open. Now, in the agents view, the card nearest the closed one in
+  its lane opens at that answer (the next one, or the one above when it was
+  the last), as after a dismissal. A crew member's close already showed the
+  crew's next need. The projects view still closes the card in place. Checked
+  in a fixture sandbox at 1280 × 860 (`x` then ⏎ on a middle card, the × then
+  ⏎ on the last one) and 390 × 844 (a crew member's ×); not checked on the
+  iPhone or with real agents.
 
 ## Changes in 0.94.0
 

@@ -1453,7 +1453,24 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- answer the draft stays and the notice says why.
 				ui.drafts[tostring(pane)] = nil
 				if ui.open == pane then
+					-- In the agents view the open card goes to its lane's
+					-- nearest card, as a dismissal does (`repair`). The ack
+					-- comes before the list drops the agent, so repair then
+					-- finds no open card to hand on (user, 2026-11-12: "the
+					-- next card in the queue should automatically become
+					-- active" after the close ×).
+					local closed = if ui.view == "agents" and ui.open_in_projects ~= true then find_agent(roster.list, pane) else nil
 					ui.open, ui.open_in_projects = nil, nil
+					local order = if closed ~= nil then roster.order[closed.lane] else nil
+					if closed ~= nil and order ~= nil then
+						local rest = table.clone(order)
+						local at = table.find(rest, pane)
+						if at ~= nil then table.remove(rest, at) end
+						local after = nearest(order, pane, rest)
+						if after ~= nil then
+							select_pane(roster, after, "start")
+						end
+					end
 				end
 			end
 		elseif record.act == "start" then

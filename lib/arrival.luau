@@ -1,0 +1,675 @@
+--!strict
+-- An agent ends its turn while you look at the needs-you lane (0.99.0;
+-- user, 2026-11-11 and 12, prototype/landing, design F with a 6 s hold):
+--
+-- * The new card shows in the tone of its reason (the colour its pill and its
+--   pip have, Palette.mark), never the accent, which says which card has the
+--   keys. A sheen crosses its header and its class's badge (or a dot) lands on
+--   its mark; its pip grows and rings twice.
+-- * A banner half the lane wide on the header of the card under the open one
+--   opens it: on the left for a card that landed above the open card, on the
+--   right for one below ("if it is on the left side it would be above the
+--   active card and if it's on the right it would be below"). The header makes
+--   room for it (its own title and pill keep the other half) and the banner
+--   comes out of a divider in the card's tone, with the hold's line along its
+--   foot. Both sides can show at once; on one side the oldest shows and newer
+--   ones wait (+N). With no card under the open one the banners hang above the
+--   open card's context line; with no card open, at the lane's foot.
+-- * A card that lands right under the open card is the next card itself: no
+--   banner ("perhaps there should be no split"); its header takes an edge and
+--   a wash in its tone, the hold's line and `new` before its pill.
+-- * A flourish by class: fire (omp's question or a wait, cache warm), sparkle
+--   (a classified decide, tell or sign in, or an offer), tick (done), shake
+--   (failed, not drawn, blocked).
+--
+-- The tap guard ("how can we avoid an accidental mispress?"): a finger on its
+-- way cannot stop, so a tap does what the screen showed half a second before.
+-- While the thumb moves (a tap or key within QUIET_MS) a card that would come
+-- into the needs-you lane keeps its last place (Arrival.hold), so the cards,
+-- the headers next to the open card and the rail hold still ("should the
+-- guard be applied to the rail as well?"). A banner shows only on a still
+-- lane, and its hold starts then. It takes taps ARM_MS after it shows (its
+-- hit area comes then; a tap before it reaches what is under the banner),
+-- keeps its card while it shows, and takes taps through its way out and
+-- TAIL_MS after. Hidden or moved, it waits for a still lane again.
+--
+-- Tern moves transform and opacity only, so every motion is a move, a scale or
+-- a fade (arrival.css). Each animation sits on a node keyed by the arrival's
+-- stamp, so a carousel roll does not play it again; the stamps live in the
+-- roster only, so a reload plays nothing.
+
+local C = require("./contracts")
+local Model = require("./model")
+local Palette = require("./palette")
+local U = require("./ui")
+
+local Arrival = {}
+
+-- The hold (the user: "F/6s"), the way out after it (arrival.css), and the tap
+-- guard's times: still lane, arming, the hit area's tail, how long a landing
+-- may wait to show its banner, and how long a card may wait for a still thumb.
+local HOLD_MS = 6000
+local OUT_MS = 440
+local QUIET_MS = 1000
+local ARM_MS = 500
+local TAIL_MS = 300
+local WAIT_MS = 20000
+local HOLD_MAX_MS = 20000
+
+local SIDES = { "l", "r" }
+
+-- One roster's arrivals (Roster.arrival), all stamps tern.now() ms.
+export type State = {
+	landed: { [number]: number }, -- pane -> it came into the needs-you lane
+	shown: { [number]: { at: number, host: string, side: string } }, -- the banners on screen
+	owned: { [number]: number }, -- the landings shown in place as the next card itself
+	spent: { [number]: boolean }, -- the landings whose banner ran its hold: never again
+	ghosts: { [number]: { side: string, till: number } }, -- hit areas kept a moment after a list change moved their banner
+	held_key: string?, -- the list key Arrival.hold last took in with a card kept out
+	held_since: number?,
+	input_at: number, -- the last tap, key, roll, or the lane coming into view
+	open_seen: number?,
+	looking_seen: boolean?,
+	due: { [number]: boolean }, -- the renders asked for, by 50 ms slot
+}
+
+function Arrival.new(): State
+	return {
+		landed = {},
+		shown = {},
+		owned = {},
+		spent = {},
+		ghosts = {},
+		held_key = nil,
+		held_since = nil,
+		input_at = -math.huge,
+		open_seen = nil,
+		looking_seen = nil,
+		due = {},
+	}
+end
+
+-- One render just after the 50 ms slot of `t` (tern.now() ms) ends, asked for
+-- once per slot, so every deadline in the slot has passed when it runs.
+local function render_at(roster: any, s: State, t: number)
+	local slot = math.floor(t / 50)
+	if s.due[slot] then
+		return
+	end
+	s.due[slot] = true
+	tern.timer(math.max(0, math.floor((slot + 1) * 50 - (tern.now() :: number))) + 10, function()
+		s.due[slot] = nil
+		pcall(function()
+			roster.cx:render()
+		end)
+	end)
+end
+
+-- Every tap's event and every key (roster.luau): input for the tap guard.
+function Arrival.touch(roster: any)
+	roster.arrival.input_at = tern.now() :: number
+end
+
+-- roster.luau note_arrivals: `pane` came into the needs-you lane at `at`: a
+-- new landing, whatever an earlier one of the same agent left. Renders follow
+-- at its hold's end and after its way out.
+function Arrival.note(roster: any, pane: number, at: number)
+	local s: State = roster.arrival
+	s.landed[pane], s.shown[pane], s.owned[pane], s.spent[pane] = at, nil, nil, nil
+	render_at(roster, s, at + HOLD_MS)
+	render_at(roster, s, at + HOLD_MS + OUT_MS + 60)
+end
+
+-- Whether the needs-you lane is on screen with nothing typed or open over it.
+local function looking_of(ui: C.Ui): boolean
+	return ui.view == "agents" and ui.lane == "needs" and ui.editing == nil and ui.sheet == nil
+		and ui.search_open ~= true and ui.page == nil
+end
+
+-- The title without the icon omp puts before it (a private-use glyph).
+local function short_title(title: string): string
+	local ok, code = pcall(function(): number
+		return utf8.codepoint(title, 1)
+	end)
+	if ok and type(code) == "number" and ((code >= 0xE000 and code <= 0xF8FF) or code >= 0xF0000) then
+		local rest = string.sub(title, (utf8.offset(title, 2) or (#title + 1)) :: number)
+		return string.match(rest, "^%s*(.-)$") or rest
+	end
+	return title
+end
+
+-- The arrival's flourish, or nil: by the reason's kind and group, and for a
+-- question by its cache (`now` in epoch seconds).
+local function flourish_of(agent: C.Agent, now: number): string?
+	local reason = agent.reason
+	if reason == nil then
+		return nil
+	end
+	local kind = reason.kind
+	if kind == "failed" or kind == "undrawn" or kind == "blocked" then
+		return "shake"
+	elseif kind == "done" then
+		return "tick"
+	elseif kind == "dialog" or kind == "waiting" then
+		local _, tone = Model.clock(agent.cache, now)
+		return if tone == "warm" or tone == "expiring" then "fire" else nil
+	elseif kind == "offers" then
+		return "spark"
+	elseif kind == "asks" then
+		local group = Palette.group(reason)
+		return if group == nil or group == "decide" or group == "tell" or group == "sign_in" then "spark" else nil
+	end
+	return nil
+end
+
+-- The landings to draw this render (ctx.arrival), or nil. `items`: every card
+-- that came into the queue and is not the open card, by pane (`out` once its
+-- hold is over, `gone` after its way out; `own` while it is the next card
+-- itself, `own_out` and `own_gone` on the clock that started then). `side.l`
+-- (above the open card) and `side.r` (below): the landing whose banner shows
+-- (`ban`, `armed` once it takes taps, `ban_out` on its way out); `count`: how
+-- many wait behind it. `next`: the card under the open one, which holds the
+-- banners. Moves the banners on and asks for the renders their steps need.
+function Arrival.view(roster: any, ctx: C.ViewCtx): any?
+	local s: State = roster.arrival
+	local now = tern.now() :: number
+	local ui = ctx.ui
+	local looking = looking_of(ui)
+	-- A roll moves every header under the finger, and so does the lane coming
+	-- into view: both count as input.
+	local by_input = false
+	if ui.open ~= s.open_seen or looking ~= s.looking_seen then
+		s.open_seen, s.looking_seen = ui.open, looking
+		s.input_at = math.max(s.input_at, now)
+		by_input = true
+	end
+	local list = ctx.visible or ctx.list
+	if list == nil or (next(s.landed) == nil and next(s.ghosts) == nil) then
+		return nil
+	end
+	local cards = Model.lane(list, "needs")
+	local index: { [number]: number } = {}
+	local open_at: number? = nil
+	for i, agent in cards do
+		index[agent.pane] = i
+		if agent.pane == ui.open then
+			open_at = i
+		end
+	end
+	local below = if open_at ~= nil then cards[(open_at :: number) + 1] else nil
+	local host = if below ~= nil then tostring(below.pane) elseif open_at ~= nil then "anchor" .. tostring(ui.open) else "foot"
+	local items: { [number]: any } = {}
+	local side: { [string]: any } = {}
+	local waiting: { [string]: { any } } = { l = {}, r = {} }
+	local any = false
+	for pane, at in s.landed do
+		local i = index[pane]
+		local ban = s.shown[pane]
+		local own_at = s.owned[pane]
+		local over = if ban ~= nil then now - ban.at > HOLD_MS + OUT_MS + TAIL_MS
+			elseif own_at ~= nil then now - own_at > HOLD_MS + OUT_MS
+			else now - at > math.max(WAIT_MS, HOLD_MS + OUT_MS)
+		-- Over, opened, or no longer a card of the lane (it left the queue, or a
+		-- filter hides it): the landing goes.
+		if pane == ui.open or over or i == nil then
+			s.landed[pane], s.shown[pane], s.owned[pane], s.spent[pane] = nil, nil, nil, nil
+		else
+			local agent = cards[i]
+			local d = if open_at ~= nil then i - (open_at :: number) else nil
+			local sd = if d ~= nil and d < 0 then "l" else "r"
+			local own = below ~= nil and below.pane == pane
+			if own and own_at == nil then
+				own_at = now
+				s.owned[pane] = now
+				render_at(roster, s, now + HOLD_MS)
+				render_at(roster, s, now + HOLD_MS + OUT_MS + 60)
+			end
+			-- Hidden, or its header moved, or it changed sides: back to waiting
+			-- (never for a landing shown in place, and never once its banner ran
+			-- its hold: one on its way out would come back with a new hold).
+			if ban ~= nil and (own or not looking or ban.host ~= host or ban.side ~= sd) then
+				-- Moved by a list change, not by input, from one next card's
+				-- header to another's (the same place under the open card): its
+				-- hit area stays there a moment, so a tap on its way opens it.
+				if looking and not own and not by_input and now - ban.at >= ARM_MS
+					and tonumber(ban.host) ~= nil and below ~= nil then
+					s.ghosts[pane] = { side = ban.side, till = now + ARM_MS }
+					render_at(roster, s, now + ARM_MS)
+				end
+				if now - ban.at >= HOLD_MS then
+					s.spent[pane] = true
+				end
+				s.shown[pane], ban = nil, nil
+			end
+			local item = {
+				pane = pane,
+				at = at,
+				agent = agent,
+				tone = Palette.mark(ctx.settings.palette, agent.reason).tone,
+				fl = flourish_of(agent, ctx.now),
+				out = now - at >= HOLD_MS,
+				gone = now - at > HOLD_MS + OUT_MS,
+				own = own,
+				owned_at = own_at,
+				own_out = own_at ~= nil and now - own_at >= HOLD_MS,
+				own_gone = own_at ~= nil and now - own_at > HOLD_MS + OUT_MS,
+				ban = ban,
+				armed = ban ~= nil and now - ban.at >= ARM_MS,
+				ban_out = ban ~= nil and now - ban.at >= HOLD_MS,
+			}
+			items[pane] = item
+			any = true
+			if ban ~= nil then
+				side[sd] = item
+			elseif own_at == nil and not s.spent[pane] then
+				table.insert(waiting[sd], item)
+			end
+		end
+	end
+	local ghosts: { any } = {}
+	for pane, g in s.ghosts do
+		if now >= g.till or pane == ui.open or not looking or below == nil then
+			s.ghosts[pane] = nil
+		else
+			table.insert(ghosts, { pane = pane, side = g.side })
+		end
+	end
+	if not any and #ghosts == 0 then
+		return nil
+	end
+	-- One banner a side, the oldest landing first, on a still lane only.
+	local quiet = now - s.input_at >= QUIET_MS
+	local count: { [string]: number } = { l = 0, r = 0 }
+	for _, sd in SIDES do
+		local queue = waiting[sd]
+		table.sort(queue, function(a: any, b: any): boolean
+			return a.at < b.at or (a.at == b.at and a.pane < b.pane)
+		end)
+		if side[sd] == nil and #queue > 0 and looking then
+			if quiet then
+				local first = table.remove(queue, 1)
+				first.ban = { at = now, host = host, side = sd }
+				s.shown[first.pane] = first.ban
+				side[sd] = first
+				render_at(roster, s, now + ARM_MS)
+				render_at(roster, s, now + HOLD_MS)
+				render_at(roster, s, now + HOLD_MS + OUT_MS + TAIL_MS + 60)
+			else
+				render_at(roster, s, s.input_at + QUIET_MS)
+			end
+		end
+		count[sd] = #queue
+	end
+	return {
+		items = items,
+		side = side,
+		count = count,
+		ghosts = ghosts,
+		next = if below ~= nil then below.pane else nil,
+		open = open_at ~= nil,
+		looking = looking,
+	}
+end
+
+-- Whether `L` draws banners (or a moved banner's hit area) on the card with
+-- `pane` (the next card).
+local function hosts(L: any, pane: number): boolean
+	return L.looking == true and L.next == pane and (L.side.l ~= nil or L.side.r ~= nil or #L.ghosts > 0)
+end
+
+-- The class of a card a landing touches: `ar-ld-lit` draws it at full strength
+-- over the carousel's fade (the new card; the next card while it holds a
+-- banner), `ar-ld-dim` takes it back over the way out; on the next card
+-- `ar-ld-host` (its header holds the banners) and `ar-ld-split-l`, `-r` (the
+-- header makes room for each banner until the hold ends).
+function Arrival.card_class(ctx: C.ViewCtx, agent: C.Agent, d: number?): string
+	local L = ctx.arrival
+	if L == nil or d == nil or d == 0 then
+		return ""
+	end
+	local touched, lit = false, false
+	local item = L.items[agent.pane]
+	if item ~= nil then
+		local own_on = item.own and not item.own_gone
+		if not item.gone or own_on then
+			touched, lit = true, not item.out or (own_on and not item.own_out)
+		end
+	end
+	local class = ""
+	if hosts(L, agent.pane) then
+		class ..= " ar-ld-host"
+		for _, sd in SIDES do
+			local b = L.side[sd]
+			if b ~= nil then
+				touched, lit = true, lit or not b.ban_out
+				if not b.ban_out then
+					class ..= " ar-ld-split-" .. sd
+				end
+			end
+		end
+	end
+	if touched then
+		class ..= if lit then " ar-ld-lit" else " ar-ld-dim"
+	end
+	return class
+end
+
+-- The line that runs out over the hold.
+local function time_line(key: string): any
+	return U.div("ar-ld-time", { U.div("ar-ld-run", nil, "run") }, key)
+end
+
+-- The flourish on a new card's mark (nil: its class has none): `where` "go"
+-- in a banner (fire burns behind the tile), "head" on its header (a badge).
+local function flourish(item: any, where: string, key: string, extra: string?): any?
+	local fl = item.fl
+	if fl == nil then
+		return nil
+	end
+	local kids: { any } = {}
+	if fl == "fire" and where == "go" then
+		kids = {
+			U.div("ar-ld-tongue is-l", nil, "l"),
+			U.div("ar-ld-tongue is-r", nil, "r"),
+			U.div("ar-ld-tongue is-m", nil, "m"),
+			U.div("ar-ld-tongue is-core", nil, "core"),
+			U.div("ar-ld-ember is-1", nil, "e1"),
+			U.div("ar-ld-ember is-2", nil, "e2"),
+			U.div("ar-ld-ember is-3", nil, "e3"),
+		}
+	elseif fl == "fire" then
+		kids = { U.div("ar-ld-disc", { U.icon("flame") }, "disc") }
+	elseif fl == "tick" then
+		kids = { U.div("ar-ld-ring", nil, "ring") }
+		for i = 1, 6 do
+			table.insert(kids, U.div("ar-ld-cw is-" .. i, { U.div("ar-ld-cd", nil, "d") }, "c" .. i))
+		end
+		table.insert(kids, U.div("ar-ld-disc", { U.icon("check") }, "disc"))
+	elseif fl == "spark" then
+		kids = { U.div("ar-ld-star is-mk", nil, "star") }
+	elseif fl == "shake" then
+		kids = { U.div("ar-ld-disc", { U.text("ar-ld-bang", "!", "t") }, "disc") }
+	end
+	return U.div("ar-ld-fl is-" .. fl .. " at-" .. where .. (extra or ""), kids, key)
+end
+
+-- A banner's mark: the project's tile over its flourish.
+local function mark_of(ctx: C.ViewCtx, item: any): any?
+	local kids: { any } = {}
+	local fl = flourish(item, "go", "fl")
+	if fl ~= nil then
+		table.insert(kids, fl)
+	end
+	local agent = item.agent
+	local tile = U.tile(agent.project, ctx.logos)
+	if tile ~= nil then
+		table.insert(kids, U.el("span", { class = "ar-hd-tile is-c" .. tostring(Model.color(agent.project)), key = "mark" }, { tile }))
+	end
+	if #kids == 0 then
+		return nil
+	end
+	return U.div("ar-ld-mk", kids, "mk")
+end
+
+-- The banner of landing `b` on side `sd`, then its hit area once armed. The
+-- banner takes no taps; the hit area lies over the same box and stays still
+-- while the banner moves. A tap there is a tap on the card's header.
+local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
+	local agent = b.agent
+	local title = short_title(agent.title)
+	local mark = Palette.mark(ctx.settings.palette, agent.reason)
+	local label = Model.reason_label(agent)
+	local word = if label ~= nil then (string.match(label, "^(.-) · ") or label) else "needs you"
+	local spark = b.fl == "spark"
+	local box: { any } = {}
+	if spark then
+		table.insert(box, U.div("ar-ld-shine", nil, "shine"))
+	end
+	-- Up for a card above the open one; down for one below. With no card
+	-- open the banner sits at the lane's foot, so every card is above it.
+	local up = sd == "l" or not L.open
+	local arrow = U.el("span", { class = "ar-ld-arrow", key = "arrow" }, { U.icon(if up then "arrow-up" else "arrow-down") })
+	if sd == "l" then
+		table.insert(box, arrow)
+	end
+	local tile = mark_of(ctx, b)
+	if tile ~= nil then
+		table.insert(box, tile)
+	end
+	table.insert(box, U.div("ar-ld-txt", {
+		U.text("ar-ld-t", title, "t"),
+		U.el("span", { class = "ar-ld-d is-t-" .. mark.tone, key = "d" }, {
+			U.text("ar-ld-g", mark.glyph, "g"),
+			U.text("ar-ld-w", word, "w"),
+		}),
+	}, "txt"))
+	if L.count[sd] > 0 then
+		table.insert(box, U.text("ar-ld-more", "+" .. tostring(L.count[sd]), "more"))
+	end
+	if sd == "r" then
+		table.insert(box, arrow)
+	end
+	local kids: { any } = { U.div("ar-ld-box", box, "box"), time_line("time") }
+	if spark then
+		table.insert(kids, U.div("ar-ld-stars", {
+			U.div("ar-ld-star is-1", nil, "s1"),
+			U.div("ar-ld-star is-2", nil, "s2"),
+			U.div("ar-ld-star is-3", nil, "s3"),
+		}, "stars"))
+	end
+	local class = "ar-ld-ban is-" .. sd .. " is-t-" .. b.tone
+		.. (if b.fl ~= nil then " ar-ld-fl-" .. b.fl else "")
+		.. (if b.ban_out then " is-out" else "")
+	local stamp = tostring(b.ban.at) .. "-" .. tostring(b.pane)
+	local out: { any } = { U.el("div", { key = "ban-" .. sd .. stamp, class = class }, kids) }
+	if b.armed then
+		table.insert(out, U.el("button", {
+			key = "hit-" .. sd .. stamp,
+			class = "ar-ld-hit is-" .. sd,
+			title = "open " .. title,
+			attrs = { ["aria-label"] = "open " .. title },
+			actions = { click = "head=" .. tostring(b.pane) },
+		}))
+	end
+	return out
+end
+
+-- The banners there are, one a side, each with its hit area once armed, and
+-- (`ghosts`, on the next card only) the hit areas a list change left a moment
+-- where their banner was.
+local function banners(ctx: C.ViewCtx, L: any, ghosts: boolean): { any }
+	local kids: { any } = {}
+	for _, sd in SIDES do
+		local b = L.side[sd]
+		if b ~= nil then
+			for _, node in banner_nodes(ctx, L, b, sd) do
+				table.insert(kids, node)
+			end
+		end
+	end
+	for _, g in if ghosts then L.ghosts else {} do
+		table.insert(kids, U.el("button", {
+			key = "ghost-" .. tostring(g.pane),
+			class = "ar-ld-hit is-" .. g.side,
+			actions = { click = "head=" .. tostring(g.pane) },
+		}))
+	end
+	return kids
+end
+
+-- The arrival on a lane card, never the open card: the overlay (the new
+-- card's sheen and badge, or the next card itself marked: an edge, a wash and
+-- the hold's line) and the nodes for its header (on the next card: the
+-- banners and their hit areas).
+function Arrival.parts(ctx: C.ViewCtx, agent: C.Agent, d: number?): (any?, { any })
+	local L = ctx.arrival
+	if L == nil or d == nil or d == 0 then
+		return nil, {}
+	end
+	local kids: { any } = {}
+	local item = L.items[agent.pane]
+	if item ~= nil and item.own and not item.own_gone then
+		local stamp = tostring(item.owned_at)
+		table.insert(kids, U.div("ar-ld-own" .. (if item.own_out then " is-out" else ""), nil, "own" .. stamp))
+		table.insert(kids, time_line("own-time" .. stamp))
+	end
+	if item ~= nil and not item.gone then
+		local stamp = tostring(item.at)
+		local out = if item.out then " is-out" else ""
+		table.insert(kids, U.div("ar-ld-sheen", nil, "sheen" .. stamp))
+		table.insert(kids, flourish(item, "head", "fl" .. stamp, out) or U.div("ar-ld-dot" .. out, nil, "dot" .. stamp))
+	end
+	local overlay = if #kids > 0 then U.div(if item ~= nil then "ar-ld-fx is-t-" .. item.tone else "ar-ld-fx", kids, "ar-ld-fx") else nil
+	return overlay, if hosts(L, agent.pane) then banners(ctx, L, true) else {}
+end
+
+-- The child of `node` keyed `key`, looked for through up to `depth` levels of
+-- wrappers (a menu around the card's parts).
+local function child(node: any, key: string, depth: number): any?
+	for _, kid in node.c or {} do
+		if type(kid) == "table" and kid.p ~= nil and kid.p.key == key then
+			return kid
+		end
+	end
+	if depth > 0 then
+		for _, kid in node.c or {} do
+			if type(kid) == "table" then
+				local found = child(kid, key, depth - 1)
+				if found ~= nil then
+					return found
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- v_lanes.luau: adds the arrival to a lane card's node, after a crew drew it
+-- (Crew.render replaces the card's parts). The banners go inside the header
+-- row (`main` > `head`), so they cover the header alone however much of the
+-- next card shows (a lane between 641 and 1100 px wide shows its text too).
+function Arrival.decorate(ctx: C.ViewCtx, agent: C.Agent, node: any, d: number?)
+	if ctx.held ~= nil and ctx.held[agent.pane] ~= nil then
+		return
+	end
+	local overlay, head = Arrival.parts(ctx, agent, d)
+	if overlay ~= nil then
+		node.c = node.c or {}
+		table.insert(node.c, overlay)
+	end
+	if #head > 0 then
+		local main = child(node, "main", 2)
+		local row = if main ~= nil then child(main, "head", 0) else nil
+		local into = row or node
+		into.c = into.c or {}
+		for _, kid in head do
+			table.insert(into.c, kid)
+		end
+	end
+end
+
+-- The new card's pip (lib/rail.luau): a class for its bar and the rings that
+-- go out of it.
+function Arrival.pip_fx(ctx: C.ViewCtx, pane: number): (string, { any })
+	local L = ctx.arrival
+	local item = if L ~= nil then L.items[pane] else nil
+	if item == nil or item.gone then
+		return "", {}
+	end
+	return " ar-ld-grow", { U.div("ar-ld-ping", nil, "ping" .. tostring(item.at)) }
+end
+
+-- v_card.luau needs_card: with no card under the open one, the banners hang
+-- above its context line (a zero-height anchor), clear of the reply field.
+function Arrival.open_anchor(ctx: C.ViewCtx, agent: C.Agent): any?
+	local L = ctx.arrival
+	if L == nil or not L.looking or L.next ~= nil or agent.pane ~= ctx.ui.open then
+		return nil
+	end
+	local kids = banners(ctx, L, false)
+	return if #kids > 0 then U.div("ar-ld-anchor", kids, "ar-ld-anchor") else nil
+end
+
+-- v_lanes.luau: with no card open in the lane, the banners sit at its foot.
+function Arrival.lane_node(ctx: C.ViewCtx, lane: C.Lane): any?
+	local L = ctx.arrival
+	if lane ~= "needs" or L == nil or not L.looking or L.open then
+		return nil
+	end
+	local kids = banners(ctx, L, false)
+	return if #kids > 0 then U.div("ar-ld-foot", kids, "ar-ld-foot") else nil
+end
+
+-- v_card.luau Card.head_parts: `new` before the reason pill of the next card
+-- while it is itself new.
+function Arrival.head_chip(ctx: C.ViewCtx, agent: C.Agent): any?
+	local L = ctx.arrival
+	local item = if L ~= nil then L.items[agent.pane] else nil
+	if item == nil or not item.own or item.own_gone then
+		return nil
+	end
+	return U.el("span", {
+		class = "ar-ld-new is-t-" .. item.tone .. (if item.own_out then " is-out" else ""),
+		key = "ld-new" .. tostring(item.owned_at),
+		text = "new",
+	})
+end
+
+-- roster.luau look, with each list it reads: the list to take in (nil: none)
+-- and whether to read the list again at the next look. While the needs-you
+-- lane is on screen and the thumb moved within QUIET_MS, a card that would
+-- come into the lane keeps its last place (its record from the list in hand;
+-- a new agent stays out) and the rest of the list comes in. The copy's rev is
+-- not the window's, so the roster reads the list again at each look (250 ms);
+-- the card comes in at the first look on a still lane, or after HOLD_MAX_MS.
+-- The copy's counts follow its agents (each record by its own lane, as
+-- Model.read counts a crew root), so the tab title waits too.
+function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean)
+	local s: State = roster.arrival
+	local before: C.List? = roster.list
+	local now = tern.now() :: number
+	if before == nil or not looking_of(roster.ui) or now - s.input_at >= QUIET_MS
+		or (s.held_since ~= nil and now - (s.held_since :: number) >= HOLD_MAX_MS) then
+		s.held_key, s.held_since = nil, nil
+		return list, false
+	end
+	local last: { [number]: C.Agent } = {}
+	for _, agent in (before :: C.List).agents do
+		last[agent.pane] = agent
+	end
+	local agents: { C.Agent } = {}
+	local counts: { [string]: number } = table.clone(list.facts.counts) :: any
+	local held = false
+	for _, agent in list.agents do
+		local old = last[agent.pane]
+		if agent.lane == "needs" and (old == nil or old.lane ~= "needs") then
+			held = true
+			local now_lane = agent.own_lane or agent.lane
+			counts[now_lane] = (counts[now_lane] or 0) - 1
+			if old ~= nil then
+				table.insert(agents, old)
+				local was_lane = old.own_lane or old.lane
+				counts[was_lane] = (counts[was_lane] or 0) + 1
+			end
+		else
+			table.insert(agents, agent)
+		end
+	end
+	if not held then
+		s.held_key, s.held_since = nil, nil
+		return list, false
+	end
+	s.held_since = s.held_since or now
+	if key == s.held_key then
+		return nil, true
+	end
+	s.held_key = key
+	local copy = table.clone(list)
+	copy.agents = agents
+	copy.facts = table.clone(list.facts)
+	copy.facts.counts = counts :: any
+	copy.rev = list.rev + 0.5
+	return copy, true
+end
+
+return Arrival

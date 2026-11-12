@@ -1599,6 +1599,9 @@ export type ViewCtx = {
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.
 	copied: { [string]: number }?, -- row key stem -> the copy's stamp (ms)
 	started: { [number]: boolean }?,
+	-- The cards that came into the needs-you lane a moment ago and their
+	-- banners (lib/arrival.luau `Arrival.view`), once per render.
+	arrival: any?,
 	layers: Layers?,
 	-- The open card's side question (lib/btw.luau), read by the roster.
 	btw: { pane: number, record: any }?,

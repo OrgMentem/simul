@@ -1,5 +1,4 @@
-/* Agent Radar base: tokens, the root layout and the parts every view shares.
-   View files end with their own narrow (1100/640px) and phone (520px) blocks. */
+/* Base: tokens, root layout, shared parts. View files end with narrow (1100/640px) and phone (520px) blocks. */
 
 /* Key caps in lowercase; a shift+letter key keeps one capital cap (C9). */
 [data-surface^='plugin.agent-radar.'] .kbd,
@@ -17,9 +16,7 @@
 
 /* ---------------------------------------------------------------- tokens */
 
-/* Every colour is a Tern theme token (user, 2026-10-31: "ensure styles
-   follow Tern themes"); warning marks needs you, accent working; text uses
-   --sf-c-*. The plugin keeps no colour of its own. */
+/* Every colour is a Tern theme token (user, 2026-10-31: "follow Tern themes"). */
 .sf-region[data-surface='plugin.agent-radar.roster'] {
 	--ar-ok: var(--ok);
 	--ar-ok-t: var(--sf-c-success);
@@ -43,8 +40,7 @@
 	--ar-card2: var(--l2);
 	--ar-hover: var(--sf-shade);
 	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
-	/* Tern's thumb (--l3) is too faint on a lane or a card: a text-coloured
-	   thumb, and a faint track on a card's text box. */
+	/* Tern's thumb (--l3) is too faint here. */
 	--ar-scroll: var(--t3);
 	--ar-scroll-track: var(--l1);
 	--ar-lane: var(--well);
@@ -62,9 +58,7 @@
 	--ar-rt: 7px;
 	--ar-primary: rgb(from var(--accent) r g b / 18%);
 	--ar-primary-fg: var(--sf-c-accent);
-	/* Project colours: the theme's terminal colours without red and yellow
-	   (they read as states). A project's band and edge show them, never a dot
-	   (user, 2026-11-01: "no dot colour - mixes semantics with agent status"). */
+	/* Terminal colours minus red/yellow (states). Never a dot (user, 2026-11-01: "mixes semantics with agent status"). */
 	--ar-c1: var(--ansi4);
 	--ar-c2: var(--ansi6);
 	--ar-c3: var(--ansi5);
@@ -96,10 +90,7 @@
 	cursor: pointer;
 	text-align: left;
 }
-/* Tern 0.9.9+ draws every plugin button as its own chip (28px, a ring,
-   centred); the roster's buttons stay borderless (user, 2026-11-01: "I think
-   the additional borders are worse"). This takes the chip off at (0,0,2):
-   above Tern's (0,0,1), below any class rule, so a button's own layout wins. */
+/* Tern 0.9.9+ draws every button as a ringed chip; ours stay borderless (user, 2026-11-01: "additional borders are worse"). (0,0,2): above Tern's (0,0,1), below any class rule. */
 div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	display: block;
 	align-items: stretch;
@@ -179,8 +170,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	color: var(--ar-ok-t);
 }
 
-/* Buttons carry the region prefix: the (0,2,1) button reset above would
-   otherwise strip their padding, border and colour. */
+/* Region prefix: the (0,2,1) reset above would strip padding, border, colour. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 	display: inline-flex;
 	align-items: center;
@@ -229,8 +219,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	display: none;
 }
 
-/* Include editor carets and all present/future motion; owning stylesheets
-   keep each state's static visibility. */
+/* Include editor carets and all motion. */
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] * {
 		animation: none !important;
@@ -316,9 +305,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-btn {
 		min-height: 34px;
 	}
-	/* The roster runs to the bottom of its pane (user, 2026-11-01: "use more of
-	   the space at the bottom of the screen"): this takes Tern's 6px region
-	   padding away, one class stronger than its rule. */
+	/* Drop Tern's 6px region padding (user, 2026-11-01: "use more of the space at the bottom"); one class stronger than its rule. */
 	.tv-cover .sf-chat-reader.sf-main.sf-region[data-surface='plugin.agent-radar.roster'] {
 		padding-bottom: 0;
 	}
@@ -355,8 +342,7 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 .ar-keep-inner a, .ar-keep-inner .sf-act { pointer-events: auto; }
 .ar-lane-body > .ar-keep-inner { height: 100%; min-height: 100%; flex-direction: inherit; flex-wrap: inherit; align-content: inherit; }
 .ar-pref-scroll > .ar-keep-inner > * { flex-shrink: 0; }
-/* A lane keeps a definite height for its percentage-sized carousel cards;
-   the last, zero-height anchor follows the viewport from below. */
+/* Definite height for percentage-sized carousel cards. */
 .ar-lane-body > .ar-keep-inner > .ar-keep-back {
 	position: sticky; inset: auto; bottom: 0; height: 0; min-height: 0;
 	flex: 0 0 auto; margin: auto -12px 0; width: calc(100% + 24px);

@@ -67,6 +67,7 @@ fixture.SCENARIOS = {
 	"empty",
 	"calm",
 	"busy3",
+	"landing",
 	"lean",
 	"pair",
 	"quiet",
@@ -875,6 +876,9 @@ type Spec = {
 	undrawn: boolean?,
 	-- An omp 18.18 ask: its HTML form (waiting_input only).
 	form_html: string?,
+	-- The `landing` scenario: the agent works until this many seconds after
+	-- the scenario began, then takes the spec's own state (its turn ends then).
+	finish_after: number?,
 }
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
@@ -1254,6 +1258,100 @@ local function request_reason(need: string, requests: { C.Request }): C.Reason
 	return { kind = "asks" :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = need, confidence = 0.9, requests = requests }
 end
 
+-- The `landing` scenario (lib/arrival.luau): agents finish while you look at
+-- the needs-you lane. Four cards wait; SHIP leads (open it first), LEDGER
+-- under it. Five working agents then end their turns, each
+-- with a class (the arrival's colour and flourish) and landing in a place of
+-- the queue (Model.lane: rank, then deadline or weight, then wait); the
+-- banner sits on the header of the card under SHIP, left for a card above
+-- SHIP, right for one below:
+--   2 s   PIXEL, omp's ask, warm 5 min cache (fire): its deadline is before
+--         SHIP's, so just above SHIP: left, on LEDGER's header
+--   12 s  ATLAS, a classified decide, warm 1 h cache (sparkle): deadline
+--         after SHIP's, so right under SHIP: right, on its own header
+--   27 s  MAILROOM, done, no cache clock (tick): far below: right, on
+--         ATLAS's header
+--   32 s  together HARBOR, failed, warm 10 min cache (shake), between PIXEL
+--         and SHIP: left; and QUILL, an offer, no cache clock (sparkle), far
+--         below: right, +1 for MAILROOM (3 or 6 s earlier on the same poll
+--         grid, so still in its hold); both on ATLAS's header
+-- Each lands at the window's next poll (every 3 s).
+local function landing(): { Spec }
+	local decide = "Ship the split build now, or wait for the search fix?"
+	local specs: { Spec } = {
+		{
+			pane = 9401, state = "idle", title = "\u{f0453} SHIP: Choose the release channel", project = "papyrus", age = 420,
+			model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", context = 0.41, version = LATEST,
+			cache = { age = 2100, ttl = 3600 },
+			text = "The release build passed on all three platforms, and the notes draft is in `docs/release-2.5.md`.\n\n"
+				.. "Two things are still open before it can ship:\n\n"
+				.. "- The beta testers reported one crash on the login screen. I fixed it in `auth/session.ts` and added a test, but nobody has checked the fix on a real device yet.\n"
+				.. "- The stable channel still points at 2.4.1. If it ships to stable first, the fix reaches everyone at once; if it ships to beta first, it gets a day of real use before stable.\n\n"
+				.. "Which channel gets the release first: beta or stable?",
+			reason = request_reason("Which channel gets the release first: beta or stable?", { { quote = "Which channel gets the release first: beta or stable?", kind = "decide" } }),
+		},
+		{
+			pane = 9402, state = "idle", title = "\u{eafe} LEDGER: Pick a migration path", project = "ledger-app", age = 900,
+			model = "Opus 5.5", from = "working", alert = true, session = 3, result = "done", nocache = true,
+			text = LONG_QUESTION, context = 0.24, version = LATEST,
+			reason = { kind = "asks" :: C.ReasonKind, source = "classifier" :: C.ReasonSource, need = LONG_NEED, confidence = 0.97 },
+		},
+		{
+			pane = 9403, state = "idle", title = "Fix the flaky upload test", project = "harbor-ci", age = 1500,
+			model = "Sonnet 5.5", from = "working", looked = true, session = 2, result = "done", nocache = true,
+			text = "The upload test passes twenty times in a row now.", context = 0.18, version = LATEST,
+			reason = { kind = "done", source = "rules" },
+		},
+		{
+			pane = 9404, state = "idle", title = "Rebuild the search index", project = "ledger-app", age = 3600,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 3, result = "failed",
+			cache = { age = 5000, ttl = 3600 },
+			text = "The index build failed: the disk is full.", context = 0.52, version = LATEST,
+		},
+		{
+			pane = 9405, state = "idle", title = "\u{f0237} ATLAS: Split the docs build", project = "atlas-docs", age = 600,
+			model = "Opus 5.5", from = "working", alert = true, session = 4, result = "done", context = 0.33, version = LATEST,
+			finish_after = 12, cache = { age = 0, ttl = 3600 },
+			text = "The docs build is split in two: the pages build in 40 seconds and the search index after them. " .. decide,
+			reason = request_reason(decide, { { quote = decide, kind = "decide" } }),
+		},
+		{
+			pane = 9406, state = "idle", title = "Prune the old logs", project = "mailroom", age = 900,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 2, result = "done", context = 0.12, version = LATEST,
+			finish_after = 27, nocache = true,
+			text = "The logs are pruned to the last 30 days; 2.1 GB is free again.",
+			reason = { kind = "done", source = "classifier", confidence = 0.9 },
+		},
+		{
+			pane = 9407, state = "waiting_input", title = "\u{f0453} PIXEL: Pick the icon set", project = "pixel-forge", age = 480,
+			model = "Opus 5.5", alert = true, session = 3, context = 0.29, version = LATEST,
+			finish_after = 2, cache = { age = 0, ttl = 300 },
+			text = "Two icon sets fit the new toolbar.",
+			ask = { { name = "icons", question = "Which icon set goes in the toolbar?", options = { "Outline, 1.5 px", "Filled, rounded", "Keep the current set" }, recommended = 1 } },
+		},
+		{
+			pane = 9408, state = "idle", title = "HARBOR: Deploy the staging build", project = "harbor-ci", age = 300,
+			model = "Opus 5.5", from = "working", alert = true, session = 2, result = "failed", context = 0.47, version = LATEST,
+			finish_after = 32, cache = { age = 0, ttl = 600 },
+			text = "The deploy failed: the health check on staging timed out after 90 seconds.",
+		},
+		{
+			pane = 9409, state = "idle", title = "QUILL: Draft the changelog", project = "quill-notes", age = 240,
+			model = "Sonnet 5.5", from = "working", alert = true, session = 2, result = "done", context = 0.22, version = LATEST,
+			finish_after = 32, nocache = true,
+			text = "The changelog draft covers every merged pull request since 2.4. Want me to post it on the release page too?",
+			reason = { kind = "offers", source = "classifier", confidence = 0.9 },
+		},
+	}
+	-- One working agent, two idle and a parked one, so the other lanes hold
+	-- something (filler's W2 would join the queue as a crew card).
+	local all = by_pane(baseline())
+	for _, pane in { 9005, 9010, 9012, 9018 } do
+		table.insert(specs, all[pane])
+	end
+	return specs
+end
+
 local function palette(): { Spec }
 	local base = by_pane(baseline())
 	local b3 = by_pane(busy3())
@@ -1565,6 +1663,8 @@ local function specs_of(name: string): { Spec }
 		built = calm()
 	elseif name == "busy3" or name == "background" then
 		built = busy3()
+	elseif name == "landing" then
+		built = landing()
 	elseif name == "form" then
 		built = form()
 	elseif name == "lean" or name == "pair" then
@@ -1647,6 +1747,16 @@ local function views(now: number): { View }
 			view.from = over.from
 			view.result = over.result
 		end
+		-- The `landing` scenario: a turn that ends on the scenario's clock. A
+		-- verb's change (a reply, a stop) or a restart takes over.
+		local finish = spec.finish_after
+		if finish ~= nil and over == nil and m.restarted[key] == nil then
+			if now - t0 < finish then
+				view.state, view.from, view.result = "working", nil, nil
+			else
+				view.since = t0 + finish
+			end
+		end
 		local again = m.restarted[key]
 		if again ~= nil then
 			view.version = LATEST
@@ -1700,6 +1810,11 @@ end
 local function cache_of(view: View, t0: number): cache.Facts?
 	local spec = view.spec
 	local c = spec.cache
+	-- The `landing` scenario: the clock of a turn that ended on the scenario's
+	-- clock starts when it ended (a working agent keeps renewing it).
+	if spec.finish_after ~= nil and c ~= nil then
+		return { last = if view.state == "working" then t0 - 20 else view.since, ttl = c.ttl, source = "measured" }
+	end
 	if c == nil then
 		if spec.nocache == true or (view.state ~= "idle" and view.state ~= "working" and view.state ~= "waiting_input") then
 			return nil

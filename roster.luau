@@ -125,6 +125,7 @@ type Roster = {
 	-- What changed a moment ago (tern.now() ms), for the animations that play
 	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
 	arrived_at: { [number]: number },
+	arrival: any, -- lib/arrival.luau's state (Arrival.State): landings, banners, the tap guard
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
 	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
@@ -1106,6 +1107,7 @@ local function note_arrivals(roster: Roster, before: C.List?, after: C.List)
 	for _, agent in after.agents do
 		if agent.lane == "needs" and not was[agent.pane] then
 			roster.arrived_at[agent.pane] = at
+			require("./lib/arrival").note(roster, agent.pane, at)
 		end
 	end
 	local old, new = Top.counts(before), Top.counts(after)
@@ -1787,12 +1789,22 @@ local function look(roster: Roster): boolean
 			if roster.list == nil or key ~= roster.list_key then
 				roster.list_key = key
 				local list = Model.read(raw)
+				-- While the thumb moves, a card that would come into the needs-you
+				-- lane keeps its last place (lib/arrival.luau `hold`); the list is
+				-- read again at each look until it comes in.
+				local take, again = list, false
 				if list ~= nil then
-					adopt(roster, list, now)
+					take, again = require("./lib/arrival").hold(roster, list, key)
+				end
+				if again then
+					roster.list_key = nil
+				end
+				if take ~= nil then
+					adopt(roster, take, now)
 					send_stopped(roster)
 					due = true
-					local ok_beat, raw_beat = pcall(tern.kv.get, C.win_key(list.window))
-					beat = if ok_beat then (Model.beat(list, raw_beat, roster.pane)) else nil
+					local ok_beat, raw_beat = pcall(tern.kv.get, C.win_key(take.window))
+					beat = if ok_beat then (Model.beat(take, raw_beat, roster.pane)) else nil
 				end
 			elseif roster.list ~= nil and type(raw.at) == "number" and raw.at > roster.list.at then
 				-- A heartbeat of a window from before 0.49, which beats in the list.
@@ -4931,6 +4943,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		logo_blobs = {},
 		image_blobs = {},
 		arrived_at = {},
+		arrival = require("./lib/arrival").new(),
 		bumped_at = {},
 		leaving_at = {},
 		leaving_from = {},
@@ -5043,6 +5056,7 @@ tern.block.define("roster", {
 		ctx.logos = logo_ids(roster, cx)
 		ctx.images = image_ids(roster, cx)
 		recent(roster, ctx)
+		ctx.arrival = require("./lib/arrival").view(roster, ctx)
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
 		-- whose cache reached the alert time wakes into the queue, once a spell.
 		if roster.started and not roster.excess and not stale_now(roster) then
@@ -5208,6 +5222,7 @@ tern.block.define("roster", {
 		if roster.excess then
 			return false
 		end
+		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
 		if paste_image(roster, key) then
 			return true
@@ -5284,6 +5299,7 @@ tern.block.define("roster", {
 		if roster.excess then
 			return
 		end
+		require("./lib/arrival").touch(roster) -- input for the tap guard
 		-- What lib/native.luau needs of this file's locals (it is at Luau's
 		-- local limit, so the module takes them as arguments).
 		local function native_hooks(): any

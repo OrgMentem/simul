@@ -1683,7 +1683,12 @@ do
 	local moved = ctx_of()
 	moved.arrived, moved.leaving = { [101] = true }, { [102] = true }
 	local root = app_of(moved)
-	check("a card that came into the needs-you lane is marked arrived", Fake.has_class(card_of(root, by_pane(moved.list, 101)), "is-arrived") and not Fake.has_class(card_of(root, by_pane(moved.list, 102)), "is-arrived"))
+	check("a card that came into the needs-you lane takes no accent light in the agents view (lib/arrival.luau marks it)", not Fake.has_class(card_of(root, by_pane(moved.list, 101)), "is-arrived"))
+	local in_projects = ctx_of({ view = "projects" })
+	in_projects.arrived = { [101] = true }
+	local Card = require("../lib/v_card")
+	check("the projects view keeps the accent light for it", Fake.has_class(Card.render(in_projects, by_pane(in_projects.list, 101)), "is-arrived")
+		and not Fake.has_class(Card.render(in_projects, by_pane(in_projects.list, 102)), "is-arrived"))
 	check("a card being dismissed is marked leaving", Fake.has_class(card_of(root, by_pane(moved.list, 102)), "is-leaving") and not Fake.has_class(card_of(root, by_pane(moved.list, 101)), "is-leaving"))
 	check("nothing is marked without a change", not Fake.has_class(card_of(app_of(ctx_of()), by_pane(moved.list, 101)), "is-arrived"))
 

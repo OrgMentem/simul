@@ -1,5 +1,4 @@
-/* Agent Radar 0.14: the layer, its scrim and every sheet (lib/v_sheets.luau), and
-   the dock (lib/v_dock.luau). Tokens come from base.css. */
+/* Agent Radar 0.14: layer, scrim, sheets (lib/v_sheets.luau) and dock (lib/v_dock.luau). */
 
 /* ------------------------------------------------------------------ wide */
 
@@ -11,9 +10,7 @@
 	font-family: var(--sans);
 }
 
-/* The layer sits above the projects view's sticky card headers (projects.css,
-   z-index 2), which drew over every sheet. No `position`: that moves it to the
-   window's bottom (sandbox, 2026-11-05). */
+/* Above sticky project headers (z-index 2). No `position`: it moves the layer to the window's bottom (2026-11-05). */
 .sf-layer[data-surface='plugin.agent-radar.roster'] {
 	z-index: 50;
 }
@@ -46,8 +43,7 @@
 	color: var(--ar-fg);
 }
 
-/* One row: a notice gives way first, then the hints scroll sideways; the
-   low-priority hints go at 1100 px or less. */
+/* Notice gives way first; hints scroll; low-priority hints go at 1100px. */
 .ar-hints {
 	display: flex;
 	flex-wrap: nowrap;
@@ -229,8 +225,7 @@
 	font-size: 11.5px;
 }
 
-/* The session explorer (lib/v_sessions.luau): the list of past sessions left, the
-   selected one's summary right; one at 520 px. */
+/* Session explorer (lib/v_sessions.luau). */
 .ar-sheet.is-sessions {
 	flex-basis: 920px;
 	height: calc(100% - 96px);
@@ -498,11 +493,7 @@
 	font-size: 13px;
 	line-height: 1.5;
 }
-/* A long text scrolls inside the field with the caret in view (maxLines = 4;
-   user, 2026-11-09: "all input boxes should autoscroll on new lines"). Without
-   it a caret was drawn 337px below the sheet (Tern 0.9.12 sandbox, 1280 x 860).
-   Tern sizes the cap at 16.5px a line, so it is set to four of the field's
-   19.5px lines. */
+/* Scroll with the caret (maxLines = 4; user, 2026-11-09: "autoscroll on new lines"). Without it the caret drew 337px below (Tern 0.9.12). Cap is 16.5px a line, set to four 19.5px lines. */
 [data-surface^='plugin.agent-radar.'] .ar-set-r .sf-editor.capped > .sf-ed-scroll,
 [data-surface^='plugin.agent-radar.'] .ar-pg-f .sf-editor.capped > .sf-ed-scroll {
 	max-height: 78px !important;
@@ -540,8 +531,7 @@
 	color: var(--ar-fg2);
 }
 
-/* The closed editor covers its field preview, so iOS receives the tap on
-   the editor itself. Its node path does not change on focus, save or cancel. */
+/* Closed editor covers its preview so iOS taps the editor; node path stays stable. */
 .ar-pref-field { position: relative; }
 .ar-set-preview {
 	display: block;
@@ -609,9 +599,7 @@
 .ar-app.has-new-form.is-new-step1 > .ar-body {
 	display: none;
 }
-/* The open form slides up from the launcher; a closed one stays drawn for
-   C.TIME.leave_ms (200 ms) and slides back down (user, 2026-11-04: "collapse on
-   a downward swipe on ios, with animation"). */
+/* Slides up; closed stays C.TIME.leave_ms (200ms) and slides down (user, 2026-11-04: "collapse on a downward swipe on ios, with animation"). */
 .ar-new-panel.is-open {
 	flex: 1 1 auto;
 	max-height: 100%;
@@ -698,8 +686,7 @@
 		& .ar-sheet-layer .ar-btn { min-height: 34px; }
 		& .ar-pref-tabs { gap: 6px; }
 		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
-		/* A wrapping column sizes each line to its widest item: a long quick reply made
-		   its fields 20,000px wide with 3,000 characters (Tern 0.9.12). */
+		/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
 		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
 	}
 	/* No dock below: the scrim reaches the bottom edge. */
@@ -718,8 +705,7 @@
 	.ar-sheet .kbds {
 		display: none;
 	}
-	/* The session explorer: the list alone; a tap on a row shows that
-	   session's summary in its place, with a back control. */
+	/* List alone; summary replaces it. */
 	.ar-ses-list {
 		flex: 1 1 auto;
 		border-right: none;
@@ -776,8 +762,7 @@
 		min-width: 0;
 	}
 
-	/* The header tap and the tap outside the field do what the dock did, so it goes,
-	   and comes back only while a notice lasts. */
+	/* No dock but while a notice lasts. */
 	.ar-dock {
 		display: none;
 	}
@@ -785,9 +770,7 @@
 		display: flex;
 		padding: 8px 12px;
 	}
-	/* While a reply is typed the lane's facts go too, so the card takes the whole
-	   height (user, 2026-11-04: "when input is active, can you also hide the chips
-	   etc above so the user can see more of the card as they respond?"). */
+	/* Replying hides lane facts too (user, 2026-11-04: "see more of the card as they respond"). */
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-replying .ar-lhead {
 		display: none;
 	}
@@ -802,8 +785,7 @@
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* Sheets use the height. As on the phone there is no dock, only a notice
-   while one lasts. Starting an agent follows the phone. */
+/* No dock, only notices; start follows the phone. */
 
 @media (max-height: 500px) {
 	.sf-layer[data-surface='plugin.agent-radar.roster'] {

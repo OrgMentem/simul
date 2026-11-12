@@ -1,7 +1,4 @@
-/* Agent Radar's header is the one row (lib/v_row.luau), on top of a wide
-   window and at the foot of a narrow one (0.93.0; before it, a wide window
-   had its own header and a start-an-agent bar at the foot). Also the
-   other-window note under it and the project layers. */
+/* The one row (lib/v_row.luau), top on wide, foot on narrow (0.93.0); the other-window note; project layers. */
 
 .ar-fill {
 	flex: 1 1 0;
@@ -61,15 +58,7 @@
 .ar-lchip .sf-icon { width: 13px; height: 13px; }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
-/* Wide: on top, the Mac's set (view tabs, find with its key, the layers,
-   ＋ new agent, settings) at 34 px; it gives way to the new-agent form.
-   Narrow (640 px wide or 500 px high): at the foot, the phone's set (view
-   switch, find, ＋, lane toggle) at 44 px for the thumb (0.84.0); it gives
-   way to a focused card field (`:has()`), a reply, a project's page and
-   step 2; step 1's search is its field. The `thumb` setting at `left`
-   mirrors it there. The phone's sizes are the nested rules below; the Mac's
-   override them and the narrow blocks put them back (Tern's media queries
-   take no `min-width` and no comma lists, so the two blocks repeat). */
+/* Wide: Mac set on top, 34px. Narrow (640 wide or 500 high): phone set at foot, 44px (0.84.0); gives way to a focused field (`:has()`). `thumb` = `left` mirrors. Tern media queries take no `min-width` or comma lists, so blocks repeat. */
 .ar-row { display: flex; flex: none; order: -1; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--ar-line); }
 .ar-app.has-new-form > .ar-row { display: none; }
 /* Step 1's search in the row (a narrow pane, even in a wide window). */
@@ -79,8 +68,7 @@
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); color: var(--ar-fg); }
 	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--ar-warn); }
 	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-primary); color: var(--ar-primary-fg); }
-	/* Find: a pill; closed, its field lies over it, so the finger lands on the
-	   field and iOS raises the keyboard (phone.md). */
+	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); }
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--ar-cursor) 60%, var(--ar-line2)); }
 	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; min-width: 0; padding: 0 12px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
@@ -166,17 +154,12 @@
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-n.is-up { animation: none; }
 }
-/* The keyboard is up (a portrait phone, under 500 px high): the lane's facts
-   go at once, before the Mac hears that a field took the keys (user,
-   2026-11-04: "the hide occurs a little slowly though. esp when remote"). */
+/* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
 @media (max-width: 520px) and (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead { display: none; }
 }
 
-/* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer, whose
-   button reset takes its rows' padding and whose face may be mono: both come
-   back. Its lifted copy of the held control is the bare text, so it goes and
-   the menu alone stays. With the left thumb the menu opens on the left. */
+/* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer: its reset strips row padding, and its face may be mono. Restore both; hide the lifted control's bare text. */
 .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-row { padding: 0 16px; font: 400 15px/1 var(--sans); }
 .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-lift { display: none; }
 :root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.agent-radar.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }

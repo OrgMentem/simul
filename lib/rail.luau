@@ -26,6 +26,7 @@
 -- recrangle?")
 
 local C = require("./contracts")
+local Arrival = require("./arrival")
 local Carousel = require("./carousel")
 local Model = require("./model")
 local Palette = require("./palette")
@@ -86,14 +87,27 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 	return out
 end
 
-local function pip_node(pip: Pip): any
+local function pip_node(ctx: C.ViewCtx, pip: Pip): any
 	local class = "ar-rail-pip is-t-" .. pip.tone .. (if pip.open then " is-open" else "") .. (if pip.unseen then " is-unseen" else "")
+	-- A card that just came into the queue (lib/arrival.luau): its bar grows
+	-- and rings go out of it, in a wrapper the bar's own size, so they stay
+	-- centred on the bar in every layout.
+	local fx_class, rings = Arrival.pip_fx(ctx, pip.pane)
+	local bar = U.div("ar-rail-bar" .. fx_class, nil, "bar")
+	local inner = bar
+	if #rings > 0 then
+		local kids = { bar }
+		for _, node in rings do
+			table.insert(kids, node)
+		end
+		inner = U.div("ar-ld-pin", kids, "pin")
+	end
 	return U.el("button", {
 		key = "s" .. pip.pane,
 		class = class,
 		title = pip.title,
 		actions = if pip.open then nil else { click = "head=" .. pip.pane },
-	}, { U.div("ar-rail-bar", nil, "bar") })
+	}, { inner })
 end
 
 -- The rail node of `lane` (key `rail`), or nil when it has none. Every
@@ -109,7 +123,7 @@ function Rail.node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): any?
 	local kids: { any } = {}
 	local open = false
 	for _, pip in pips do
-		table.insert(kids, pip_node(pip))
+		table.insert(kids, pip_node(ctx, pip))
 		open = open or pip.open
 	end
 	if not open then

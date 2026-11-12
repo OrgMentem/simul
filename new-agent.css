@@ -1,6 +1,4 @@
-/* The new-agent form (lib/v_new.luau): closed, nothing (the one row's ＋
-   opens it, 0.93.0); open, one centred column that claims the block (back
-   and the search, or the composer). Colours are Tern tokens. */
+/* New-agent form (lib/v_new.luau), opened by the ＋ (0.93.0). */
 
 /* The roster stays hidden through both steps and the retained exit frame. */
 .ar-app.is-new-step1 > .ar-note,
@@ -70,8 +68,7 @@
 	animation: ar-naf-down 180ms cubic-bezier(0.4, 0, 1, 1) both;
 	pointer-events: none;
 }
-/* The content above the foot row, which stays put (0.64.3); a tall window's
-   column stops at 680px and is centred. */
+/* Above the foot row (0.64.3); max 680px. */
 .ar-app .ar-naf-panel.is-open > .ar-naf-body {
 	flex: 1 1 0;
 	width: 100%;
@@ -155,8 +152,7 @@
 	color: var(--ar-fg3);
 	font: 13px/1.6 var(--sans);
 }
-/* Step 2's details sit over one field (v_new.luau `work`): a touch on a heading
-   or a gap lands on it, so a drag keeps the phone's keyboard up. */
+/* Step 2 sits over one field so a drag keeps the keyboard up. */
 .ar-app .ar-naf-work-in {
 	position: relative;
 	display: flex;
@@ -183,8 +179,7 @@
 
 /* Step 1: the projects ------------------------------------------------------- */
 
-/* Newest first from the top left, three across (two at 900px or less), at
-   the foot of the scroller above the pills and the search. */
+/* Newest first, three across (two at 900px). */
 .ar-app .ar-naf-grid {
 	display: flex;
 	flex: none;
@@ -584,8 +579,7 @@
 	display: flex;
 	flex: 0 1 auto;
 	flex-direction: column;
-	/* Never shorter than a line of message and the bar, which stays inside
-	   the box (a short window or the iPhone's keyboard squeezes the column). */
+	/* Min: one line and the bar. */
 	min-height: 96px;
 	overflow: hidden;
 	max-height: 55%;
@@ -610,11 +604,7 @@
 	scrollbar-width: thin;
 	scrollbar-color: var(--ar-scroll) transparent;
 }
-/* The message grows to the field's cap (55% of the form, 50% in a short window),
-   a share and not a line count. `maxLines = 4` only makes Tern keep the caret in
-   view (user, 2026-11-09: "all input boxes should autoscroll on new lines");
-   flex bounds the box. Tern scrolls the caret's 16.5px box, so a transparent
-   border makes up the line. */
+/* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). Tern scrolls a 16.5px box, so a transparent border makes up the line. */
 [data-surface^='plugin.agent-radar.'] .ar-naf-field.is-message > .sf-editor.capped {
 	align-items: stretch;
 	overflow: hidden;
@@ -697,8 +687,7 @@
 	opacity: 0.75;
 	font: 12px/1 var(--sans);
 }
-/* The model and thinking pills keep one width whatever they say, so changing
-   one moves neither it nor the pills after it (0.64.3). */
+/* Fixed-width pills (0.64.3). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-model { width: 184px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-opt.is-thinking { width: 128px; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send {
@@ -723,8 +712,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-off .sf-icon {
 	color: var(--ar-fg3);
 }
-/* The arrow breathes while the agent starts; a failed start stays a line,
-   led by the x-circle that shakes once. */
+/* Start: arrow breathes; failure shakes once. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-send.is-flying {
 	pointer-events: none;
 	animation: ar-send-wait 900ms ease-in-out infinite;
@@ -775,8 +763,7 @@
 		padding: 12px 14px 14px;
 	}
 }
-/* Phone: one list turned round, the newest right above the pills; the bar's
-   worktree and git init pills show icons only. */
+/* Phone: reversed list; icon-only pills. */
 @media (max-width: 520px) {
 	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
 		max-height: none;

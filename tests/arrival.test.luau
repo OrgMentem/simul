@@ -1,0 +1,346 @@
+--!strict
+-- Run with: luau tests/arrival.test.luau
+-- lib/arrival.luau: the tap guard's lane hold (a card that would come into
+-- the needs-you lane keeps its last place while the thumb moves), the
+-- banner's side, its arming and its way out, the queue on one side, and the
+-- next card that is itself new (no banner, its own header marked).
+local C = require("../lib/contracts")
+local Fake = require("./helpers/fake_ui")
+local U = require("../lib/ui")
+local sample = require("./samples/model")
+U.use(Fake.ui)
+local Arrival = require("../lib/arrival")
+
+-- A clock the test moves, and timers that only record (the renders they ask
+-- for change nothing a test reads).
+local clock = 0
+local stub = {
+	now = function(): number
+		return clock
+	end,
+	timer = function(_ms: number, _fn: () -> ()) end,
+}
+getfenv(Arrival.view).tern = stub
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function clone(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local out = {}
+	for key, item in value do
+		out[key] = clone(item)
+	end
+	return setmetatable(out, getmetatable(value))
+end
+
+local SETTINGS = { palette = "multicolour", actions = C.default_actions() }
+
+local function roster_of(open: number?): any
+	local list = clone(sample.list)
+	return {
+		pane = 1,
+		arrival = Arrival.new(),
+		list = list,
+		cx = { render = function() end },
+		ui = { view = "agents", lane = "needs", open = open, cursor = { needs = open }, drafts = {} },
+	}
+end
+
+local function ctx_of(roster: any): any
+	return { list = roster.list, ui = roster.ui, settings = SETTINGS, now = sample.now }
+end
+
+local function by_pane(list: any, pane: number): any
+	for _, agent in list.agents do
+		if agent.pane == pane then
+			return agent
+		end
+	end
+	error("no agent " .. pane)
+end
+
+local function classes(node: any, class: string): { any }
+	return if node == nil then {} else Fake.by_class(node, class)
+end
+
+-- A lane card as Card.member draws it (its `main` button holds the header
+-- row `head`), with the arrival Arrival.decorate adds.
+local function card_fx(ctx: any, agent: any, d: number): any
+	local node = U.el("div", { class = "ar-card", key = "a" .. agent.pane }, {
+		U.el("button", { key = "main", class = "ar-card-main" }, { U.div("ar-card-head", {}, "head") }),
+	})
+	Arrival.decorate(ctx, agent, node, d)
+	return node
+end
+
+-- The needs-you lane of the sample, in order: 102, 101, 104, 103.
+
+-- The lane hold.
+do
+	local roster = roster_of(102)
+	local after = clone(roster.list)
+	after.rev = 43
+	local moved = by_pane(after, 105)
+	moved.lane, moved.state = "needs", "idle"
+	after.facts.counts.needs, after.facts.counts.working = 5, 2
+	clock = 10000
+	Arrival.touch(roster)
+	clock = 10400
+	local take, again = Arrival.hold(roster, after, "g:43")
+	local held = if take ~= nil then by_pane(take, 105) else nil
+	check("while the thumb moves, a card that would come into the queue keeps its last place", take ~= nil and again and held ~= nil and held.lane == "working")
+	check("the held copy counts it where it was, so the tab title waits too", take ~= nil and take.facts.counts.needs == 4 and take.facts.counts.working == 3)
+	check("the held copy's rev is not the window's, so the list is read again", take ~= nil and take.rev ~= 43)
+	check("the window's list itself is untouched", by_pane(after, 105).lane == "needs" and after.facts.counts.needs == 5)
+	roster.list = take
+	clock = 10650
+	local again_take, again2 = Arrival.hold(roster, after, "g:43")
+	check("the same list a look later is not taken in again while held", again_take == nil and again2)
+	clock = 11400
+	local real, again3 = Arrival.hold(roster, after, "g:43")
+	check("a second without a tap or key, the card comes in", real == after and not again3)
+	-- A crew root shown in the queue for its member counts in its own lane.
+	local crew = clone(after)
+	crew.rev = 44
+	by_pane(crew, 106).lane = "needs"
+	;(by_pane(crew, 106) :: any).own_lane = "working"
+	clock = 12000
+	Arrival.touch(roster)
+	clock = 12200
+	local copy = Arrival.hold(roster, crew, "g:44")
+	check("a held crew root counts in its own lane", copy ~= nil and copy.facts.counts.needs == 4 and copy.facts.counts.working == 3,
+		if copy ~= nil then tostring(copy.facts.counts.needs) .. "/" .. tostring(copy.facts.counts.working) else "nil")
+	roster.ui.sheet = { kind = "settings" }
+	clock = 20000
+	Arrival.touch(roster)
+	local open_sheet = Arrival.hold(roster, after, "g:44")
+	check("with a sheet over the lane, nothing waits", open_sheet == after)
+end
+
+-- The banner: its side, the still lane it waits for, its arming, its way out.
+do
+	local roster = roster_of(101)
+	clock = 0
+	Arrival.touch(roster)
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 103, 100)
+	Arrival.note(roster, 102, 100)
+	clock = 600
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local next_card = by_pane(roster.list, 104)
+	check("a banner waits while the thumb moved in the last second", #classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local fx = card_fx(ctx, next_card, 1)
+	local bans = classes(fx, "ar-ld-ban")
+	local side: { [string]: string } = {}
+	for _, ban in bans do
+		side[if Fake.has_class(ban, "is-l") then "l" else "r"] = Fake.text(ban)
+	end
+	check("on a still lane the banners show on the next card's header: below the open card right, above it left",
+		#bans == 2 and string.find(side.r or "", "Rebuild", 1, true) ~= nil and string.find(side.l or "", "Publish", 1, true) ~= nil)
+	check("the next card's header makes room for both", Arrival.card_class(ctx, next_card, 1) == " ar-ld-host ar-ld-split-l ar-ld-split-r ar-ld-lit")
+	check("the banners sit in the next card's header row, so they cover the header alone", #classes(Fake.by_key(fx, "head"), "ar-ld-ban") == 2)
+	check("a banner takes no taps in its first half second", #classes(fx, "ar-ld-hit") == 0)
+	clock = 1650
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local hits = classes(card_fx(ctx, next_card, 1), "ar-ld-hit")
+	local acts = {}
+	for _, hit in hits do
+		table.insert(acts, Fake.act(hit) or "")
+	end
+	table.sort(acts)
+	check("then its hit area taps the new card's header", table.concat(acts, ",") == "head=102,head=103", table.concat(acts, ","))
+	clock = 1100 + 6000 + 200
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	fx = card_fx(ctx, next_card, 1)
+	check("on its way out the banner still takes taps", #classes(fx, "is-out") >= 1 and #classes(fx, "ar-ld-hit") == 2)
+	check("and the header gets its whole width back", not string.find(Arrival.card_class(ctx, next_card, 1), "split", 1, true))
+	clock = 1100 + 6000 + 440 + 300 + 50
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("after the way out and its tail, the banner and its hit area are gone", #classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0
+		and #classes(card_fx(ctx, next_card, 1), "ar-ld-hit") == 0)
+end
+
+-- A banner on its way out whose header moves (a roll, or a card that lands
+-- under the open one) is over: it never comes back with a new hold.
+do
+	local roster = roster_of(101)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 103, 100)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	clock = 1100 + 6000 + 100
+	roster.ui.open = 102
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	clock = 1100 + 6000 + 2000
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("a banner that ran its hold never shows again once its header moved", #classes(card_fx(ctx, by_pane(roster.list, 101), 1), "ar-ld-ban") == 0)
+end
+
+-- An agent that lands again after it left the lane is a new landing: its
+-- banner shows, whatever the last one did.
+do
+	local roster = roster_of(101)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 103, 100)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	clock = 1100 + 6000 + 100
+	roster.ui.open = 102
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local away = clone(roster.list)
+	by_pane(away, 103).lane = "working"
+	clock = 9000
+	roster.list = away
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	roster.list = clone(sample.list)
+	roster.ui.open = 101
+	clock = 10000
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 103, 10000)
+	clock = 11500
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("an agent that lands again gets its banner again", #classes(card_fx(ctx, by_pane(roster.list, 104), 1), "ar-ld-ban") == 1)
+end
+
+-- A list change that moves an armed banner's header (another card left or
+-- came in) keeps its hit area there a moment: a tap already on its way still
+-- opens the card it was for. A move by input (a step) keeps none.
+do
+	local roster = roster_of(101)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 102, 100)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	clock = 1700
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local moved = clone(roster.list)
+	by_pane(moved, 104).lane = "working"
+	roster.list = moved
+	clock = 1800
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local function acts(node: any): string
+		local out = {}
+		for _, hit in classes(node, "ar-ld-hit") do
+			table.insert(out, (hit.p.key or "") .. ":" .. (Fake.act(hit) or ""))
+		end
+		table.sort(out)
+		return table.concat(out, ",")
+	end
+	local now_next = by_pane(roster.list, 103)
+	check("a banner moved by a list change leaves its hit area for a moment", string.find(acts(card_fx(ctx, now_next, 1)), "ghost-102:head=102", 1, true) ~= nil, acts(card_fx(ctx, now_next, 1)))
+	clock = 2400
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("then only the banner's own hit area is left", string.find(acts(card_fx(ctx, now_next, 1)), "ghost", 1, true) == nil and string.find(acts(card_fx(ctx, now_next, 1)), "head=102", 1, true) ~= nil, acts(card_fx(ctx, now_next, 1)))
+	roster.ui.open = 102
+	clock = 4000
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("opening the card ends its arrival", ctx.arrival == nil or ctx.arrival.items[102] == nil)
+end
+
+-- When the next card leaves and the banners move to the open card itself, no
+-- kept hit area goes with them: that place showed no banner a moment ago.
+do
+	local roster = roster_of(104)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 102, 100)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	clock = 1700
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local moved = clone(roster.list)
+	by_pane(moved, 103).lane = "working"
+	roster.list = moved
+	clock = 1800
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local anchor = Arrival.open_anchor(ctx, by_pane(roster.list, 104))
+	local ghosts = Fake.all(anchor, function(n: any): boolean
+		return type(n.p.key) == "string" and string.find(n.p.key, "ghost", 1, true) ~= nil
+	end)
+	check("a banner that moves onto the open card leaves no hit area there", anchor ~= nil and #ghosts == 0 and #classes(anchor, "ar-ld-hit") == 0)
+end
+
+-- One banner a side: a newer landing there waits behind it (+N).
+do
+	local roster = roster_of(102)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 104, 100)
+	Arrival.note(roster, 103, 200)
+	clock = 1500
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local fx = card_fx(ctx, by_pane(roster.list, 101), 1)
+	local bans = classes(fx, "ar-ld-ban")
+	check("the oldest landing on a side shows, with +1 for the one behind it",
+		#bans == 1 and string.find(Fake.text(bans[1]), "Test the phone", 1, true) ~= nil and #classes(fx, "ar-ld-more") == 1
+		and Fake.text(classes(fx, "ar-ld-more")[1]) == "+1")
+end
+
+-- A card that lands right under the open card is the next card itself.
+do
+	local roster = roster_of(102)
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 101, 100)
+	clock = 1500
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local agent = by_pane(roster.list, 101)
+	local fx = card_fx(ctx, agent, 1)
+	local chip = Arrival.head_chip(ctx, agent)
+	check("the next card itself gets no banner and no split", #classes(fx, "ar-ld-ban") == 0 and not string.find(Arrival.card_class(ctx, agent, 1), "split", 1, true))
+	check("its own header is marked: an edge and a wash, and new before its pill", #classes(fx, "ar-ld-own") == 1 and chip ~= nil and chip.p.text == "new")
+	clock = 100 + 30000
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	check("nothing is left once its hold and way out are over", ctx.arrival == nil and Arrival.head_chip(ctx, agent) == nil)
+end
+
+print(if failures == 0 then "all checks passed" else failures .. " check(s) failed")
+if failures > 0 then
+	error("arrival tests failed")
+end

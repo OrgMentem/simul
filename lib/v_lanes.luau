@@ -27,6 +27,7 @@ local Top = require("./v_top")
 local Crew = require("./v_crew")
 local Rail = require("./rail")
 local Snooze = require("./snooze")
+local Arrival = require("./arrival")
 
 local Lanes = {}
 
@@ -205,6 +206,8 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 		local node = Card.member(ctx, agent, i == 1, i == #agents, d, quiet)
 		local crew = Crew.find(list, agent.pane)
 		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) end
+		-- After the crew's drawing, which replaces the card's parts.
+		Arrival.decorate(ctx, agent, node, d)
 		table.insert(kids, node)
 	end
 	for _, node in pointers do table.insert(kids, node) end
@@ -249,6 +252,12 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	if rail ~= nil then
 		table.insert(kids, rail)
 		class ..= " has-rail"
+	end
+	-- With no card open in the needs-you lane, an arrival's banners sit at
+	-- its foot (lib/arrival.luau).
+	local foot = Arrival.lane_node(ctx, lane)
+	if foot ~= nil then
+		table.insert(kids, foot)
 	end
 	return U.div(class, kids, lane), gone, count == 0 and not held
 end

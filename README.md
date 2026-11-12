@@ -1104,7 +1104,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
 
   | Moment | What moves |
   | --- | --- |
-  | a card comes into the needs-you lane (from one list to the next) | it slides in, with an accent border and tint for 1.8 s |
+  | a card comes into the needs-you lane (from one list to the next) | in the agents view (0.99.0, see Changes in 0.99.0): its header takes a sheen and its class's badge in the tone of its reason, its pip grows and rings, and a banner on the next card's header opens it for 6 s; in the projects view it slides in, with an accent border and tint for 1.8 s |
   | the open card changes lane (0.50.0, glide) | it leaves toward its new lane over 320 ms, then the next card opens in its old place; the destination card enters from the facing side |
   | the open card steps to another card of its lane (0.73.0, the rail) | the lane travels in 220 ms (`cubic-bezier(0.2, 0.8, 0.2, 1)`): each card that moved starts where it was, as many places away as it moved (a jump of several cards too), and the lane's `2 of 6` ticks in over 240 ms; a step within 600 ms of the one before travels faster, 150 ms, then 100 ms (0.73.8); no travel or tick under reduced motion |
   | the open card steps to another line of its project card (0.52.0) | the lines roll in 220 ms, quick steps in 150 and 100 ms as in the lane: each line whose distance changed grows, shrinks and moves from where it was |
@@ -2253,6 +2253,75 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.99.0
+
+- **A card that comes into the needs-you lane while you look at it is
+  easy to see and one thumb tap away** (user, 2026-11-11 and 12, the
+  landing prototype, design F with a 6 s hold: "build F/6s, deploy"). Its
+  header shows in the colour of its reason (the colour its pill and its rail
+  pip have), not in the accent, which still says which card has the keys
+  ("currently it's animated with the same active border colour as the
+  active card"). A sheen crosses the header, its pip grows and rings twice,
+  and a flourish shows its class: fire for omp's question with a warm cache,
+  sparkle for a classified decide, tell or sign in, or an offer, a tick for
+  done, a shake for failed or stuck ("one coming in warm with a question in
+  orange could have a little bit of a fire. Something else might have a
+  little sparkle or green tick").
+- **The banner** ("a shorter, like half phone width banner that appears on
+  the next card header … on the left side it would be above the active card
+  and … on the right it would be below"): half the header of the card under
+  the open one, left for a new card above the open card, right for one
+  below; the header keeps its title and pill in the other half. It shows the
+  new card's mark, title and reason and a line that runs out over 6 s; a tap
+  opens the card. Both sides can show at once; on one side the oldest shows
+  and `+N` counts the others, which follow. With no card under the open one
+  the banners hang above the open card's context line (clear of the reply
+  field and quick replies); with no card open, at the lane's foot.
+- **The next card itself** ("perhaps there should be no split"): a card that
+  lands right under the open card gets no banner. Its own header takes an
+  edge and a wash in its tone, `new` before its pill and the 6 s line.
+- **Tap guard** ("how can we avoid an accidental mispress?"; "should the
+  guard be applied to the rail as well?"). A tap does what the screen showed
+  half a second before it:
+  - While you tap or press keys, a card that would come into the needs-you
+    lane keeps its last place until 1 s after the last one (20 s at most);
+    the rest of the list comes in at once. So the rail's pips, the headers
+    next to the open card and the tab's count hold still under the thumb.
+  - A banner shows only after 1 s without a tap, key or card change, and
+    its 6 s start then. For its first 0.5 s it takes no taps: a tap reaches
+    what is under it. It keeps its card while it shows, and takes taps
+    through its way out and 0.3 s after.
+  - A banner whose header moves (a step, or a card that lands under the open
+    one) or that a field, search or sheet hides waits for a still lane again,
+    unless its 6 s are over. When a list change (not your input) moves it,
+    its tap area stays where it was for 0.5 s, so a tap already on its way
+    opens its card. The right half hides the header's snooze and ×, which it
+    would move under the thumb.
+  - The banner covers the next card's header row only, also where a wider
+    lane shows the card's text under it, and it shows on a crew's card too.
+- The projects view keeps the accent slide-in for a new card.
+- Styles room with no visual change: comments in nine style files are
+  shorter (14.5 KB), so `arrival.css` fits under Tern's limit
+  (`tests/styles.test.sh`). `lib/arrival.luau`; tests in
+  `tests/arrival.test.luau`; a `landing` fixture scenario (five agents end
+  their turns over 35 s).
+- Checked in a fixture sandbox (Tern's phone shell at 402 × 874, dark and
+  light, signal and multicolour; 1280 × 860 and 760 × 900 dark): each arrival
+  of the scenario, the last card open (the banner above the context line) and
+  no card open (the lane's foot); scripted taps: eight steps on the rail and
+  eight on the headers while a card landed all opened the card aimed at (the
+  card came in 1.3 s after the last tap), a tap 0.13 s after a banner showed
+  opened the card under it, at 0.65 s the new card, 0.39 s into its way out
+  the new card, 0.96 s the card under it. A review found five faults, all
+  fixed (three with a test): a moved banner's tap area, a render timer that ran
+  before a second deadline in its 50 ms slot, a crew card that dropped the
+  banner, a banner that covered half of a taller card, and a held crew
+  card counted twice. Not checked on the iPhone, with reduced motion, on a
+  real crew, or with a real omp. With the phone on its side the lane shows
+  only the open card, so the next card's header and its banner are out of
+  view (the pip and the marks still show). On the Mac's one-line header the
+  fire's flames are cut at the top.
 
 ## Changes in 0.98.0
 

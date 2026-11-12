@@ -40,6 +40,7 @@
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
+local Arrival = require("./arrival")
 local Keys = require("./keys")
 local Images = require("./images")
 local Menus = require("./menus")
@@ -340,6 +341,12 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local pill = if needs then reason_pill(ctx, agent, said) else nil
 	if pill ~= nil then
 		table.insert(trail, pill)
+	end
+	-- `new` before the pill of the next card while it is itself new
+	-- (lib/arrival.luau): its header is the thing to tap.
+	local new_chip = if needs then Arrival.head_chip(ctx, agent) else nil
+	if new_chip ~= nil then
+		table.insert(trail, 1, new_chip)
 	end
 	-- A needs-you card's header has no wait time: its cache bar says how long
 	-- (user, 2026-11-06: "remove the wait time from the header").
@@ -1394,6 +1401,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
 	end
 	if open then
+		-- With no card under the open one, an arrival's banners hang above its
+		-- context line, clear of the reply field (lib/arrival.luau).
+		local anchor = Arrival.open_anchor(ctx, agent)
+		if anchor ~= nil then
+			table.insert(out, anchor)
+		end
 		table.insert(out, U.context_line(agent.context, agent.context_total))
 		answer_area(ctx, agent, out)
 	end
@@ -1737,9 +1750,13 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if cached then
 		class ..= " has-cache"
 	end
-	if ctx.arrived ~= nil and ctx.arrived[agent.pane] then
+	-- A card that came into the needs-you lane: in the agents view its tone,
+	-- flourish and banner (lib/arrival.luau) say so, not the accent; the
+	-- projects view keeps the accent light.
+	if ctx.arrived ~= nil and ctx.arrived[agent.pane] and (agent.lane ~= "needs" or ctx.ui.view == "projects") then
 		class ..= " is-arrived"
 	end
+	class ..= Arrival.card_class(ctx, agent, d)
 	if ctx.started ~= nil and ctx.started[agent.pane] then
 		class ..= " is-started"
 	end

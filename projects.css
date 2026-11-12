@@ -1,12 +1,8 @@
-/* Agent Radar 0.20: view 2, one card per project (lib/v_projects.luau): a header
-   over one line per agent and, last, its past sessions. Tokens come from
-   base.css; cards lay out with flex and percentage widths. */
+/* Agent Radar 0.20: view 2, a card per project (lib/v_projects.luau). */
 
 /* ------------------------------------------------------------------ wide */
 
-/* Three columns, each card in the shortest (masonry; user, 2026-11-01: rows left
-   holes under the short ones). Luau places the cards (Projects.COLUMNS); the
-   narrow blocks dissolve the columns. */
+/* Masonry columns avoid holes under short cards (user, 2026-11-01); Luau places cards (Projects.COLUMNS). */
 .ar-projects {
 	display: flex;
 	flex-flow: row nowrap;
@@ -37,8 +33,7 @@
 	min-width: 0;
 }
 
-/* A card: the plain line and, on its header, a card header's plain band (user,
-   2026-11-01: "not sure if i'm sold on the colour", of the project colour). */
+/* Plain band (user, 2026-11-01: "not sold on the colour"). */
 .ar-pbox {
 	position: relative;
 	display: flex;
@@ -53,9 +48,7 @@
 	overflow: clip;
 	order: 99;
 }
-/* The card's edge is a layer over its lines and under its header, which draws
-   its own edge (.ar-phead::before). A border would sit outside the clip, where
-   the stuck header cannot cover it. */
+/* Edge as a layer, not a border: a border sits outside the clip where the stuck header cannot cover it. */
 .ar-pbox::after {
 	content: '';
 	position: absolute;
@@ -70,8 +63,7 @@
 	pointer-events: none;
 }
 
-/* A card's own place, where the columns dissolve (Projects: `ar-ord-<i>`);
-   from the 41st on they keep the order they come in, after these. */
+/* Order where columns dissolve (`ar-ord-<i>`); 41+ keep source order. */
 .ar-ord-1 { order: 1; }
 .ar-ord-2 { order: 2; }
 .ar-ord-3 { order: 3; }
@@ -113,9 +105,7 @@
 .ar-ord-39 { order: 39; }
 .ar-ord-40 { order: 40; }
 
-/* Header: the mark, the name, the deadline while warm, and the plus, on the plain
-   band. A tap on it (not its buttons) folds the card (user, 2026-11-02), so it
-   takes a pointer's hover. */
+/* Header tap folds the card (user, 2026-11-02). */
 /* The header sticks to the top of the view while its card scrolls under it, so an
    opened agent keeps its project's name above it (user, 2026-11-05: "it would
    be nice to see its project title above"). Its band is opaque. */
@@ -134,10 +124,7 @@
 	background-color: var(--ar-surface);
 	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
-/* The header's own edge with the card's round top corners, and outside them the
-   pane's fill. Once the header sticks lower, it covers the lines under the
-   corners, so it keeps them (user, 2026-11-06: "the rounded edges become
-   square"). */
+/* Header keeps round corners when stuck. Outside them, the pane fill covers the lines below (user, 2026-11-06: "become square"). */
 .ar-phead::before {
 	content: '';
 	position: absolute;
@@ -160,9 +147,7 @@
 .ar-phead:hover {
 	background-image: linear-gradient(color-mix(in srgb, var(--ar-fg) 10%, transparent), color-mix(in srgb, var(--ar-fg) 10%, transparent)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
-/* The mark: the project's logo (a PNG from the settings), else the first letter
-   on a tile in the project's colour at 32% (user, 2026-11-01: "B · colour
-   tile"). Never a dot: a dot is an agent's lamp. */
+/* Logo or letter tile at 32% (user, 2026-11-01). Never a dot: that is an agent lamp. */
 .ar-ptile {
 	flex: none;
 	display: flex;
@@ -190,8 +175,7 @@
 .ar-pbox.is-c6 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c6) 32%, transparent); }
 .ar-pbox.is-c7 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c7) 32%, transparent); }
 .ar-pbox.is-c8 .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-c8) 32%, transparent); }
-/* A logo is a mark, never a picture to open: the tap goes to the control
-   that holds it (step 2's back, a header's page link), not Tern's zoom. */
+/* A logo passes the tap to its control, not Tern's zoom. */
 .ar-ptile .sf-image,
 .ar-ptile .sf-img-frame {
 	width: 20px;
@@ -222,9 +206,7 @@
 	background: var(--ar-card2);
 	color: var(--ar-fg);
 }
-/* What a folded card hides, after the name: its agents in the second text colour,
-   those that need you in the warning colour; this line is cut first on a narrow
-   screen. */
+/* Folded summary; cut first when narrow. */
 .ar-pbox.is-folded .ar-pname {
 	flex: 0 1 auto;
 }
@@ -259,8 +241,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow:hover {
 	background: var(--ar-card);
 }
-/* The active line: the active card's ring (cards.css), inside the line;
-   Spotlight gives it a neutral fill. */
+/* Active line ring (cards.css). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow.is-cursor {
 	background: none;
 	box-shadow: inset 0 0 0 1px var(--ar-cursor);
@@ -296,8 +277,7 @@
 	overflow: hidden;
 }
 
-/* A permanent hidden editor over the plus raises the phone keyboard.
-   The new-agent form takes the keys while this overlay keeps focus. */
+/* Hidden editor over the plus raises the phone keyboard. */
 .ar-pnew.is-closed {
 	position: absolute;
 	z-index: 3;
@@ -358,8 +338,7 @@
 	height: 14px;
 	color: var(--ar-fg3);
 }
-/* The `N older ›` button at the line's end (0.53.0): a small borderless chip
-   with a chevron; it opens the session explorer (sheets.css). */
+/* `N older ›` chip (0.53.0) opens the session explorer. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
 	display: inline-flex;
 	align-items: center;
@@ -401,8 +380,7 @@
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {
-	/* Two columns of cards in their own order: the columns dissolve
-	   (`display: contents`) and `ar-ord-<i>` orders the cards. */
+	/* Columns dissolve; `ar-ord-<i>` orders. */
 	.ar-projects {
 		flex-flow: row wrap;
 	}
@@ -453,9 +431,7 @@
 		padding: 0 12px;
 		border-radius: 15px;
 	}
-	/* A card opened in place sits in a column that grows with it, so no share
-	   of its parent can cap it: its text box (a dialog's scroller) keeps the
-	   Mac's clamp. */
+	/* A column grows with an opened card, so it keeps the Mac's clamp. */
 	.ar-pbox > .ar-card.is-open {
 		max-height: none;
 	}
@@ -472,8 +448,7 @@
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
-/* Touch sizes as on the phone; a card opened in place keeps its text box to
-   the window's height, as in the agents view. */
+/* Touch sizes; text box to window height. */
 
 @media (max-height: 500px) {
 	.ar-phead {
@@ -561,8 +536,7 @@
 	overflow: hidden;
 	white-space: nowrap;
 }
-/* The line under a card's header: rumen's group, then the forge's, each with
-   its icon. On a narrow card the rumen group is cut first; PRs stay whole. */
+/* rumen and forge groups; rumen cut first. */
 .ar-player {
 	display: flex;
 	align-items: center;
@@ -613,9 +587,7 @@
 	justify-content: center;
 	color: var(--ar-fg2);
 }
-/* Tern's git block opens only in a Mac window (its git API is desktop only), so
-   on the phone the git facts and a repo's line take no tap (user, 2026-11-04:
-   "I'd probably rather hide it on iOS, if it only works on Mac"). */
+/* Tern's git API is Mac only, so no tap on iOS (user, 2026-11-04). */
 @media (max-width: 520px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }

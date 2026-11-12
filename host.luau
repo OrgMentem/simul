@@ -2193,7 +2193,7 @@ local have_at = -math.huge
 local layers_seen = ""
 
 local function layer_roots(): string
-	return tern.getenv("AGENT_RADAR_ROOTS") or (HOME .. "/@dev")
+	return tern.getenv("AGENT_RADAR_ROOTS") or HOME
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.

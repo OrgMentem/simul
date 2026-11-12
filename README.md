@@ -652,7 +652,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - The line shows only the chips that are on and only when something is
     open. Folding a card hides it but keeps its git facts.
   - **repos** adds a card to the masonry for git repos with no project card,
-    one level under `AGENT_RADAR_ROOTS` (default `~/@dev`). Newest commit
+    one level under `AGENT_RADAR_ROOTS` (default the home folder). Newest commit
     first, each line has the name, git facts, last commit age and a plus.
     Repos with a commit in the last 30 days show; `N more` reveals the rest,
     and `fewer` hides them again. A search filter hides the repos card.
@@ -1436,7 +1436,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     for the glass, a round next arrow in the pill, `←` back to the list, `esc`
     too). Above it are the folder the name makes and what the start does. A
     plain name goes under the first folder of `AGENT_RADAR_ROOTS` (default
-    `~/@dev`) as its slug (lower case, a dash for each run of other
+    the home folder, `~`) as its slug (lower case, a dash for each run of other
     characters, none at either end); text starting with `/` or `~/` is that
     folder (`~` alone, `/`, `~name` and a last part of `.` or `..` name
     nothing). `⏎`, the keyboard's return or the arrow go to step 2, which
@@ -2188,6 +2188,15 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.91.2
+
+- **A new project goes under the home folder** (user, 2026-11-12: "new
+  projects in radar default to @dev, which should only be for me. default
+  to home folder"). With no `AGENT_RADAR_ROOTS`, a plain name in the new
+  project field makes `~/<slug>`, not `~/@dev/<slug>`, and the repos layer
+  reads git repos one level under the home folder. Set
+  `AGENT_RADAR_ROOTS` in Tern's environment to keep another root.
+
 ## Changes in 0.91.1
 
 - **yes sends `yes`** (user, 2026-11-12: "does it make more sense to
@@ -2929,7 +2938,7 @@ view). All test files pass. A physical iPhone was not checked.
   composer's bar. Details: **New agent** in *Sheets and forms*.
 - **A new project and a temp agent start for real.** The name field takes a
   plain name (the slug, under the first folder of `AGENT_RADAR_ROOTS`, default
-  `~/@dev`) or a path starting with `/` or `~/`; step 2 shows the folder and a
+  the home folder) or a path starting with `/` or `~/`; step 2 shows the folder and a
   **git init** pill (on; tap or `⌃⌥g`). The start makes the folder before omp
   opens (`lib/new_folder.luau`, `lib/actions.luau` `act_start`): a folder that
   exists and holds anything but a `.git`, one that cannot be made and a failed

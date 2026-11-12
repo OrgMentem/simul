@@ -10,7 +10,7 @@ local NewFolder = {}
 
 -- Where a new project goes unless AGENT_RADAR_ROOTS says otherwise (its first
 -- entry); the form shows it as typed, and the window half expands the `~`.
-NewFolder.DEFAULT_ROOT = "~/@dev"
+NewFolder.DEFAULT_ROOT = "~"
 -- Where a temp agent runs: a folder per start, named by the time. The session
 -- is not saved there, only what the agent writes.
 NewFolder.TEMP = "/tmp/omp-scratch"
@@ -32,7 +32,7 @@ function NewFolder.slug(text: string): string
 end
 
 -- The first entry of AGENT_RADAR_ROOTS (colon-separated, as tools/layers.sh
--- reads it), else `~/@dev`, without a trailing slash. `forced` (the
+-- reads it), else the home folder (`~`), without a trailing slash. `forced` (the
 -- fixture's own folder under /tmp) replaces both, so a sandbox never makes a
 -- folder in a real root.
 function NewFolder.root(roots: string?, forced: string?): string

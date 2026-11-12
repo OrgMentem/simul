@@ -30,11 +30,12 @@ for _, case in {
 	check("slug of '" .. case[1] .. "' is '" .. case[2] .. "'", NewFolder.slug(case[1]) == case[2], NewFolder.slug(case[1]))
 end
 
--- The root: the first of AGENT_RADAR_ROOTS, else ~/@dev; a sandbox's own folder wins.
-check("no roots: ~/@dev", NewFolder.root(nil, nil) == "~/@dev" and NewFolder.root("", nil) == "~/@dev")
+-- The root: the first of AGENT_RADAR_ROOTS, else the home folder; a sandbox's own folder wins.
+check("no roots: the home folder", NewFolder.root(nil, nil) == "~" and NewFolder.root("", nil) == "~")
 check("the first root of a colon list", NewFolder.root("/Users/e/code:/Users/e/work", nil) == "/Users/e/code")
-check("a trailing slash goes", NewFolder.root("/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root("~/@dev/", nil) == "~/@dev")
-check("a root of only slashes is the default", NewFolder.root("/", nil) == "~/@dev")
+check("a trailing slash goes", NewFolder.root("/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root("~/@dev/", nil) == "~/@dev" and NewFolder.root("~/", nil) == "~")
+check("a root of only slashes is the default", NewFolder.root("/", nil) == "~")
+check("a plain name under the default root is under the home folder", NewFolder.resolve("Demo App", NewFolder.root(nil, nil)) == "~/demo-app")
 check("the forced root (the fixture's) replaces the roots", NewFolder.root("/Users/e/code", "/tmp/agent-radar-fixture-projects") == "/tmp/agent-radar-fixture-projects")
 check("an empty first entry is skipped", NewFolder.root(":/Users/e/code", nil) == "/Users/e/code")
 

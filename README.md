@@ -1407,7 +1407,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     agent's close goes through a sheet that names it; it starts on its
     confirm button, so `x` then `⏎` closes. Any other card's close asks
     nothing and waits 6 s for an undo (0.96.0, see the cards above); a
-    background agent's close and the projects view keep the sheet. A
+    background agent's close, a crew's card and the projects view keep the
+    sheet. A held card is out of `j`/`k`'s order until its undo. A
     parked agent closes through `tern close` (see **Closing a parked pane**).
   - *interrupt* (`i` on a working card, or the stop in an open working card's
     empty reply field): stops the turn after its own
@@ -2284,9 +2285,11 @@ it.
   to the window until the 6 s end; Undo (the button, `u`, or ⌘Z while no
   field has the keys) sends nothing and opens the card again. Closes in a
   row share one clock that each close and undo start again, so five closes
-  and five undos send nothing, newest back first. A working agent, a
-  background agent and the projects view keep the close sheet. A roster
-  that reloads within the 6 s drops its held closes (the agents stay open).
+  and five undos send nothing, newest back first. A held card is out of
+  `j`/`k`'s order, and an undo clears a search that hides it. A working
+  agent, a background agent, a crew's card and the projects view keep the
+  close sheet. A roster that reloads within the 6 s drops its held closes
+  (the agents stay open).
   `lib/close_undo.luau`; tests in `tests/close_undo.test.luau`.
 - **`x` closes in every lane; `X` is gone** (the user: the idle lane's shift+x
   "should be the same as the other lanes"). `x` was the needs-you lane's

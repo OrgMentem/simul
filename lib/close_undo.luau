@@ -36,8 +36,8 @@ export type State = { held: { [number]: Held }, order: { number }, gen: number }
 -- What a held close needs from its caller (roster.luau is at Luau's local
 -- limit, so it comes in as arguments): `api` is `tern` (a test's fake: now
 -- and timer), `confirm(roster, held, hold)` the roster's sheet_confirm,
--- `select(roster, pane, align)` its select_pane.
-export type Hooks = { api: any, confirm: (any, any?, boolean?) -> (), select: (any, number, string?) -> () }
+-- `refresh(roster)` its refilter (the lanes' keyboard order again).
+export type Hooks = { api: any, confirm: (any, any?, boolean?) -> (), refresh: (any) -> () }
 
 local function state_of(roster: any): State
 	local s = roster.close_undo
@@ -104,16 +104,18 @@ local function restart(roster: any, hooks: Hooks)
 end
 
 -- roster.luau perform, after open_confirm made the close sheet for `pane`:
--- true when the close is held (the sheet is gone, the card folded); false
--- leaves the sheet up (a working agent, a background agent, or the projects
--- view, whose agent lines draw no undo line).
+-- true when the close is held (the sheet is gone, the card folded, and the
+-- card out of the lane's keyboard order: hooks.refresh); false leaves the
+-- sheet up (a working agent, a background agent, a crew's card, whose crew
+-- drawing replaces a card's own, or the projects view, whose agent lines
+-- draw no undo line).
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
 	if extra.background ~= nil or roster.ui.view ~= "agents" then
 		return false
 	end
 	for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
-		if agent.pane == pane and agent.lane == "working" then
+		if agent.pane == pane and (agent.lane == "working" or agent.crew ~= nil) then
 			return false
 		end
 	end
@@ -123,25 +125,30 @@ function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): bo
 	s.held[pane] = { sheet = sheet, title = extra.title or "the agent", gen = 0 }
 	table.insert(s.order, pane)
 	restart(roster, hooks)
+	hooks.refresh(roster)
 	return true
 end
 
--- Takes a held close back, the newest without a pane: nothing was sent, the
--- card comes back and opens again, and the others wait a whole undo time
--- again. False when there was none.
-function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): boolean
+-- Takes a held close back, the newest without a pane: nothing was sent, and
+-- the others wait a whole undo time again. The pane taken back (the caller
+-- puts it back in the lane's order and opens it), or nil with none.
+function CloseUndo.undo(roster: any, pane: number?, hooks: Hooks): number?
 	local s = state_of(roster)
 	local p = pane or s.order[#s.order]
 	if p == nil or s.held[p] == nil then
-		return false
+		return nil
 	end
 	forget(s, p)
 	roster.leaving_at[p], roster.leaving_from[p] = nil, nil
-	if roster.ui.view == "agents" then
-		pcall(hooks.select, roster, p, "start")
-	end
 	restart(roster, hooks)
-	return true
+	return p
+end
+
+-- Whether `pane` waits for its undo time (roster.luau leaves it out of the
+-- lanes' keyboard order, so j and k never land on its undo line).
+function CloseUndo.held(roster: any, pane: number): boolean
+	local s = roster.close_undo
+	return s ~= nil and s.held[pane] ~= nil
 end
 
 -- What the view draws (ctx.held): the held cards by pane; nil with none.

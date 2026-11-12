@@ -933,6 +933,20 @@ end
 local function derive_search(roster: Roster)
 	roster.filtered = Search.derive(roster.list, Past.view(os.time()), roster.ui, os.time())
 	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else roster.list)
+	-- A close waiting for its undo time is out of the keyboard order: j and k
+	-- never land on its undo line (lib/close_undo.luau).
+	if (roster :: any).close_undo ~= nil then
+		local CloseUndo = require("./lib/close_undo")
+		for lane, panes in roster.order do
+			local kept: { number } = {}
+			for _, pane in panes do
+				if not CloseUndo.held(roster, pane) then
+					table.insert(kept, pane)
+				end
+			end
+			roster.order[lane] = kept
+		end
+	end
 end
 
 local function refilter(roster: Roster)
@@ -4095,12 +4109,24 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			-- Outside the working lane a close asks nothing: it waits for its
 			-- undo time instead (lib/close_undo.luau).
 			if act == "sheet-close" and ui.sheet ~= nil and ui.sheet.kind == "close" then
-				require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, select = select_pane })
+				require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter })
 			end
 		end
 	elseif act == "close-undo" then
 		-- The undo line's button (`close-undo=<pane>`), or `u` (the newest).
-		require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, select = select_pane })
+		local back = require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, refresh = refilter })
+		if back ~= nil then
+			-- Back in its lane's order, and open; a filter that hides it goes,
+			-- as row-open's does.
+			local hidden = roster.filtered ~= nil and find_agent(roster.filtered.list, back) == nil
+			if hidden then
+				close_search(roster, true)
+			end
+			refilter(roster)
+			if ui.view == "agents" then
+				select_pane(roster, back, "start")
+			end
+		end
 	elseif act == "bg-here" or act == "bg-close" then
 		open_background(roster, if act == "bg-here" then "bring" else "close", tonumber(value))
 	elseif act == "sheet-cancel" then
@@ -5198,8 +5224,9 @@ tern.block.define("roster", {
 		-- ⌘Z takes the newest held close back too, while no field has the keys
 		-- (a field's ⌘Z stays its own undo); `u` goes through Route.key.
 		if type(key) == "table" and key.name == "z" and key.meta == true and key.shift ~= true and key.ctrl ~= true and key.alt ~= true
-			and roster.ui.editing == nil and roster.ui.sheet == nil and roster.ui.search_open ~= true
-			and require("./lib/close_undo").undo(roster, nil, { api = tern, confirm = sheet_confirm, select = select_pane }) then
+			and roster.ui.editing == nil and roster.ui.sheet == nil and roster.ui.search_open ~= true and roster.ui.page == nil
+			and require("./lib/close_undo").view(roster) ~= nil then
+			perform(roster, "close-undo", nil, nil, nil)
 			cx:render()
 			return true
 		end

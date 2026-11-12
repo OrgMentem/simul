@@ -71,8 +71,8 @@ local function hooks(sent, opened)
 				table.insert(sent, held.pane)
 			end
 		end,
-		select = function(_r, pane)
-			table.insert(opened, pane)
+		refresh = function(_r)
+			table.insert(opened, "refresh")
 		end,
 	}
 end
@@ -95,13 +95,15 @@ do
 	check("the view lists the held cards", held ~= nil and held[1] ~= nil and held[3] ~= nil and held[4] == nil)
 	check("a held card stays folded to the clock's end", r.leaving_at[1] == clock + CloseUndo.MS)
 	advance(4000)
-	check("u takes the newest back and opens it", CloseUndo.undo(r, nil, h) == true and opened[1] == 3 and r.leaving_at[3] == nil)
+	check("u takes the newest back", CloseUndo.undo(r, nil, h) == 3 and r.leaving_at[3] == nil)
+	check("a held card is out of the keyboard order until its undo", CloseUndo.held(r, 1) and not CloseUndo.held(r, 3))
+	check("a hold refreshes the lanes' order", opened[1] == "refresh")
 	advance(CloseUndo.MS + 1)
 	check("the first clock ran out after an undo: nothing goes yet", #sent == 0)
 	advance(4000 + CloseUndo.MS)
 	check("the clock the undo started sends the rest", #sent == 1 and sent[1] == 1, table.concat(sent, ","))
 	check("nothing is held after the send", CloseUndo.view(r) == nil)
-	check("u with nothing held does nothing", CloseUndo.undo(r, nil, h) == false)
+	check("u with nothing held does nothing", CloseUndo.undo(r, nil, h) == nil)
 end
 
 -- Close five, undo five, each a moment apart: none goes.
@@ -117,12 +119,13 @@ do
 		advance((pane - 1) * 1000)
 		hold(r, h, pane)
 	end
+	local back = {}
 	for i = 1, 5 do
 		advance(4000 + i * 1000)
-		CloseUndo.undo(r, nil, h)
+		table.insert(back, CloseUndo.undo(r, nil, h))
 	end
 	advance(60000)
-	check("five closes and five undos send nothing, newest back first", #sent == 0 and table.concat(opened, ",") == "5,4,3,2,1", table.concat(opened, ","))
+	check("five closes and five undos send nothing, newest back first", #sent == 0 and table.concat(back, ",") == "5,4,3,2,1", table.concat(back, ","))
 end
 
 -- The projects view and a background agent keep the sheet.
@@ -136,6 +139,9 @@ do
 	s.background = { pane = 1, window = "2" }
 	bg.ui.sheet = s
 	check("a background agent keeps the sheet", CloseUndo.hold(bg, s, 1, hooks({}, {})) == false)
+	local crew = roster()
+	crew.list.agents[1].crew = 1
+	check("a crew's card keeps the sheet (its crew drawing replaces the undo line)", hold(crew, hooks({}, {}), 1) == false)
 end
 
 if failures > 0 then

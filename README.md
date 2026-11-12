@@ -587,8 +587,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   moving your focus, then moves into the project's session, as the plus's agent
   does. At the same moment the session leaves the lines and the card gets a
   line at the top with a spinner, its title and `resuming`, until Tern lists
-  the agent; then the agent has its own line, and the last line shows the
-  session before it. If omp cannot be opened, one error toast (`Agent Radar
+  the agent; then the agent has its own line, and its card opens in place
+  there, the active card (0.95.0; user, 2026-11-12: "resuming a session in
+  radar should make it the active card"; sandbox: a tap on radar-kit's last
+  line opened `Tidy the lane tabs` once the fixture listed it; a search filter
+  that hides the agent by then is cleared, as a hold row's agent clears it,
+  proven in the sandbox with the filter changed to `qqq` mid-resume), and the last
+  line shows the session before it. If omp cannot be opened, one error toast (`Agent Radar
   could not resume a session`, with the cause) and the session is back on its
   line; if no agent shows up within 30 s, the dock says `the session did not
   resume` and the session is back too. When you close a resumed agent again,

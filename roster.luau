@@ -986,10 +986,13 @@ local function want_layers(roster: Roster)
 end
 
 -- A session being resumed gives way to its agent's own line once the list
--- holds its pane; the claim then keeps the session off the card's last line
--- until the host's look sees it run. A session with no agent after
--- TIME.resume_wait_s gives its line back and shows again. Returns whether
--- anything changed.
+-- holds its pane, and that agent's card opens: the resumed agent becomes the
+-- active card in the view on screen (user, 2026-11-12: "resuming a session
+-- in radar should make it the active card"). The claim then keeps the session
+-- off the card's last line until the host's look sees it run. A session with
+-- no agent after TIME.resume_wait_s gives its line back and shows again. A
+-- search filter that hides the resumed agent is cleared.
+-- Returns whether anything changed.
 local function advance_resumes(roster: Roster, now: number): boolean
 	local resumes = roster.ui.resumes
 	if resumes == nil then
@@ -997,9 +1000,16 @@ local function advance_resumes(roster: Roster, now: number): boolean
 	end
 	local changed = false
 	for file, resume in table.clone(resumes) do
-		if resume.pane ~= nil and find_agent(roster.list, resume.pane) ~= nil then
+		local pane = resume.pane
+		if pane ~= nil and find_agent(roster.list, pane) ~= nil then
 			resumes[file] = nil
 			Past.claim(file, now + C.TIME.past_claim_s)
+			-- A filter that hides the agent goes first, as `row-open` does, or
+			-- the card would open out of sight.
+			if roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil then
+				close_search(roster, true)
+			end
+			select_pane(roster, pane, "start")
 			changed = true
 		elseif now - resume.at > C.TIME.resume_wait_s then
 			resumes[file] = nil

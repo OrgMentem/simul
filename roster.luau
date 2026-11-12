@@ -127,6 +127,7 @@ type Roster = {
 	arrived_at: { [number]: number },
 	bumped_at: { [string]: number },
 	leaving_at: { [number]: number },
+	leaving_from: { [number]: string }, -- pane -> the lane its card leaves (a close; a dismissal leaves needs)
 	attached_at: { [string]: number },
 	copied_at: { [string]: number }, -- row origin -> a copy came from it (lib/fx.luau)
 	started_at: { [number]: number }, -- pane -> the new-agent form started it and the list shows it
@@ -1104,13 +1105,18 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
 	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
-	-- A card being dismissed stays collapsed until the list moves it on; once
-	-- it has left the needs-you lane (or the dismiss was refused, after
-	-- LEAVING_MS) it shows again.
+	-- A card being dismissed or closed stays collapsed until the list moves it
+	-- on; once it has left the lane it left from (a dismissal: needs you), or
+	-- the act was refused or LEAVING_MS went by, it shows again.
 	for pane in roster.leaving_at do
 		local agent = find_agent(roster.list, pane)
-		if agent == nil or agent.lane ~= "needs" then
+		if agent == nil or agent.lane ~= (roster.leaving_from[pane] or "needs") then
 			roster.leaving_at[pane] = nil
+		end
+	end
+	for pane in roster.leaving_from do
+		if roster.leaving_at[pane] == nil then
+			roster.leaving_from[pane] = nil
 		end
 	end
 	ctx.leaving = keep(roster.leaving_at, LEAVING_MS)
@@ -1450,28 +1456,18 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			roster.closing[id] = nil
 			if status == "done" and pane ~= nil then
 				-- The agent is closed: its draft goes with it. On any other
-				-- answer the draft stays and the notice says why.
+				-- answer the draft stays and the notice says why. Its card,
+				-- folded since the confirm (`sheet_confirm`), stays folded
+				-- until the list drops the agent; `repair` then hands an open
+				-- card that is still this one to its lane's nearest card.
 				ui.drafts[tostring(pane)] = nil
-				if ui.open == pane then
-					-- In the agents view the open card goes to its lane's
-					-- nearest card, as a dismissal does (`repair`). The ack
-					-- comes before the list drops the agent, so repair then
-					-- finds no open card to hand on (user, 2026-11-12: "the
-					-- next card in the queue should automatically become
-					-- active" after the close ×).
-					local closed = if ui.view == "agents" and ui.open_in_projects ~= true then find_agent(roster.list, pane) else nil
-					ui.open, ui.open_in_projects = nil, nil
-					local order = if closed ~= nil then roster.order[closed.lane] else nil
-					if closed ~= nil and order ~= nil then
-						local rest = table.clone(order)
-						local at = table.find(rest, pane)
-						if at ~= nil then table.remove(rest, at) end
-						local after = nearest(order, pane, rest)
-						if after ~= nil then
-							select_pane(roster, after, "start")
-						end
-					end
+				if roster.leaving_at[pane] ~= nil then
+					roster.leaving_at[pane] = tern.now() :: number
+					require("./lib/fx").render_later(roster, LEAVING_MS + 50)
 				end
+			elseif pane ~= nil then
+				-- Not closed: the folded card shows again.
+				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project
@@ -3108,9 +3104,38 @@ local function sheet_confirm(roster: Roster)
 		-- Busy or not updating: the sheet stays, so nothing is lost.
 		return
 	end
+	local hand_to: number? = nil
 	if outcome.act == "close" and outcome.pane ~= nil then
-		-- The draft goes only when the window says the agent is closed.
-		roster.closing[record.id] = outcome.pane
+		-- The draft goes only when the window says the agent is closed. The
+		-- card leaves at once (`is-leaving`, as a dismissal's does) rather
+		-- than when omp has exited and the next list drops it (user,
+		-- 2026-11-12: "a slight delay on closing before the card
+		-- disappears"); a refusal brings it back. An open card hands on to
+		-- its lane's nearest card now (0.94.1 did it at the window's answer).
+		local pane = outcome.pane
+		roster.closing[record.id] = pane
+		local closed = find_agent(roster.list, pane)
+		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
+			roster.leaving_at[pane] = tern.now() :: number
+			roster.leaving_from[pane] = closed.lane
+			-- The card shows again if the list still holds it when the mark ends.
+			require("./lib/fx").render_later(roster, LEAVING_MS + 50)
+			local order = roster.order[closed.lane]
+			if ui.open == pane and ui.view == "agents" and ui.open_in_projects ~= true and order ~= nil then
+				-- Cards already leaving (another close or a dismissal on its
+				-- way) are no successor.
+				local rest: { number } = {}
+				for _, other in order do
+					if roster.leaving_at[other] == nil then
+						table.insert(rest, other)
+					end
+				end
+				hand_to = nearest(order, pane, rest)
+				if hand_to == nil then
+					ui.open = nil
+				end
+			end
+		end
 	elseif outcome.act == "start" then
 		-- The sheet stays open until the window answers: `done` closes it, a
 		-- failure shows its reason and keeps both fields.
@@ -3119,6 +3144,9 @@ local function sheet_confirm(roster: Roster)
 		return
 	end
 	close_sheet(roster)
+	if hand_to ~= nil then
+		select_pane(roster, hand_to, "start")
+	end
 end
 
 -- Sends to an agent through its draft: the typed text (⌘⏎, the send button)
@@ -4851,6 +4879,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		arrived_at = {},
 		bumped_at = {},
 		leaving_at = {},
+		leaving_from = {},
 		attached_at = {},
 		copied_at = {},
 		started_at = {},

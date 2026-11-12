@@ -201,9 +201,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   before its age marks it, and the dock (the bar on a phone) says
   `moved to idle until it changes`. The × at the top right of an open card, or
   at the end of an exited agent's row, closes the agent (as `X` does), through
-  the close sheet. In the agents view the next card in that lane opens once the
-  close is done (the one above when it was the last), as after a dismissal
-  (0.94.1). The branch icon first in an open card's top right corner
+  the close sheet. Once you confirm, the card slides out at once (it comes
+  back, with the reason, when the close is refused), and in the agents view
+  the next card in that lane opens (the one above when it was the last), as
+  after a dismissal (0.94.2). The branch icon first in an open card's top right corner
   (as `g` does, also on a selected card that is not open; 0.43.0) shows the
   agent's folder in Tern's git block, to review what it changed: see
   [The git block](#the-git-block). The arrow at the end of a parked agent's row brings it back
@@ -2233,6 +2234,20 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.94.2
+
+- **A closed card leaves at once** (user, 2026-11-12: "a slight delay on
+  closing before the card disappears"). The card stayed until omp had
+  exited and the next list dropped the agent. Now the confirm in the close
+  sheet slides the card out as a dismissal does (`is-leaving`), and the
+  next card opens then, not at the window's answer (0.94.1). A refused or
+  failed close brings the card back, and the dock says why; the card shows
+  again also when 4 seconds go by after the window's `done` with the agent
+  still listed. Checked in a fixture sandbox at 1280 × 860 (a shot 150 ms
+  after ⏎: the card already gone and the next one open, for a middle and the
+  last needs-you card and an open working card); not checked with a real
+  omp, on the iPhone, or with a refused close.
 
 ## Changes in 0.94.1
 

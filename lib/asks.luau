@@ -417,6 +417,12 @@ function Asks.state(ui: C.Ui, agent: C.Agent, items: { Item }): AskUi
 	return st :: AskUi
 end
 
+-- Whether the tray is folded: it starts folded and the first tap on a mark
+-- unfolds it (`folded` nil until then).
+function Asks.folded(st: AskUi): boolean
+	return st.folded ~= false
+end
+
 -- The first marked request with no answer (Asks.answered) after `n` in the
 -- reply's order (from the start when nil, then from the start again).
 function Asks.next_open(layout: Layout, answered: { [number]: boolean }, n: number?): number?
@@ -459,13 +465,17 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		return { reveal = (layout :: Layout).paths[to] }
 	end
 	if act == "ask-open" then
+		-- The first tap on a mark unfolds the tray (folded until then).
+		if st.folded == nil then
+			st.folded = false
+		end
 		return open(n)
 	elseif act == "ask-close" then
 		ui.ask_pop = nil
 	elseif act == "ask-next" then
 		return if layout ~= nil then open(Asks.next_open(layout, Asks.answered(picks, typed), nil)) else {}
 	elseif act == "ask-fold" then
-		st.folded = if st.folded then nil else true
+		st.folded = not Asks.folded(st)
 	elseif act == "ask-quote" then
 		st.quote = if st.quote == n then nil else n
 	elseif act == "ask-pick" and n ~= nil then

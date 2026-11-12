@@ -987,7 +987,7 @@ export type Answering = { id: string, question: string, step: AskStep, pick: (nu
 -- passing checks show, and when the page last asked for a probe.
 export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
--- turn; folded, and the request whose quote it shows.
+-- turn; folded (nil: folded until the first tap on a mark), and the request whose quote it shows.
 export type AskUi = { key: string, folded: boolean?, quote: number? }
 export type Ui = {
 	return_touch: boolean?,

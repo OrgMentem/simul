@@ -142,8 +142,20 @@ local answered = Fake.by_key(VAsks.reply(ctx, agent, "text"), "m3")
 check("reply: an answered mark says its answer", Fake.has_class(answered, "is-done") and Fake.by_key(answered, "badge").p.text == "✓ yes")
 check("reply: none with the marks off", VAsks.reply((ctx_of({ ask_marks = false })), agent, "text") == nil and VAsks.reply((ctx_of({ classify_model = "off" })), agent, "text") == nil)
 local tray = VAsks.tray(ctx, agent)
-check("tray: what it asks and how much is answered, next and your call on all", tray ~= nil and string.find(Fake.text(tray), "it asks 4 things · 1 answered", 1, true) ~= nil
+check("tray: what it asks and how much is answered, next and your call on all", tray ~= nil and string.find(Fake.text(tray), "4 questions (1 answered):", 1, true) ~= nil
 	and Fake.act(Fake.by_key(tray, "next")) == "ask-next=7" and Fake.act(Fake.by_key(tray, "all")) == "ask-all=7")
+check("tray: folded until the first tap on a mark", Fake.has_class(tray, "is-folded"))
+Asks.act(ctx.ui, agent, "ask-open", "7:3", "", TEXT)
+local opened = VAsks.tray(ctx, agent)
+check("tray: a tap on a mark unfolds it", opened ~= nil and not Fake.has_class(opened, "is-folded"))
+Asks.act(ctx.ui, agent, "ask-fold", "7", "", TEXT)
+Asks.act(ctx.ui, agent, "ask-open", "7:3", "", TEXT)
+check("tray: folded again by hand, a later tap on a mark keeps it folded", Fake.has_class(VAsks.tray(ctx, agent), "is-folded"))
+ctx.ui.ask_pop = nil
+local one = table.clone(agent)
+one.reason = table.clone(agent.reason)
+one.reason.requests = { agent.reason.requests[3] }
+check("tray: none for one request marked in the reply, the bar's yes answers it", VAsks.reply(ctx, one, "text") ~= nil and VAsks.tray(ctx, one) == nil)
 ctx.ui.ask_pop = { pane = 7, n = 2, turn = "an older turn" }
 check("popover: none for another turn's request", VAsks.popover(ctx, agent, "main.app.a7") == nil)
 Asks.act(ctx.ui, agent, "ask-open", "7:2", "", TEXT)

@@ -300,9 +300,27 @@ end
 -- sender's card (user, 2026-11-09: "do idea 1, and 3 if it's small", after a
 -- one-way handoff stopped making a crew in 0.73.10). A crew card already shows
 -- the link, and a sender no longer in the list has no card to open.
+--
+-- An agent that has answered its sender works for itself for the rest of the
+-- turn, so it drops the mark. Without that, an asker running the answer and
+-- the answerer still finishing its turn each said `from` the other (user,
+-- 2026-11-12: "both HOME and THUMB show "started by" each other"; THUMB
+-- replied to HOME's question and worked on for 77 s).
+local function answered(agent: C.Agent, from: number): boolean
+	local env = agent.prompt_env
+	for _, hand in agent.hands or {} do
+		if hand.to == from and (if env ~= nil and hand.id ~= nil then hand.reply_to == env.id
+			else agent.turn_started ~= nil and hand.at >= agent.turn_started) then
+			return true
+		end
+	end
+	return false
+end
+
 local function sender_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	local from = agent.prompt_sender
-	if from == nil or from == agent.pane or agent.crew ~= nil or agent.lane ~= "working" or ctx.list == nil then
+	if from == nil or from == agent.pane or agent.crew ~= nil or agent.lane ~= "working" or ctx.list == nil
+		or answered(agent, from) then
 		return nil
 	end
 	for _, other in ctx.list.agents do

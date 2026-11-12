@@ -694,7 +694,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   one-way handoff whose sender has finished its turn forms no crew: the two
   agents keep their own cards and lanes, the receiver's prompt still names
   its sender, and its working card says `from <sender>`, a tap away from the
-  sender's card (0.74.0).
+  sender's card (0.74.0). A delivered reply that asks nothing back also ends
+  the crew, also while the agent that replied still works: the agent that
+  asked runs the answer with `from <replier>`, and the replier, now working
+  for itself, shows no `from` (0.100.6).
   A handoff alone does not make its sender wait. A finished turn must explicitly
   await the receiver, or reply within a conversation that the receiver started.
   Waiting requires visible work or a needs-you card. A silent finish becomes
@@ -2293,6 +2296,25 @@ it.
   pane … in this window`). Proven in a sandbox with a real omp agent: the pane
   showed with the agent's folder as its root. Not proven: the phone (the entry
   reaches the Mac's window half from there, as the git block entry does).
+
+## Changes in 0.100.6
+
+- **Only the asker says `from` after an answer** (user, 2026-11-12: "both
+  HOME and THUMB show "started by" each other on their radar card"). HOME
+  asked THUMB (`expects_reply`) at 13:56:19; the two were one crew while HOME
+  waited. THUMB replied at 14:02:44 (`reply_to`, no reply asked), and the
+  reply started HOME's turn. THUMB worked on for 77 s. The crew rule did what
+  it says: a delivered reply that asks nothing back ends the wait, so the crew
+  ended and each agent got its own card. Both `from` marks were true (HOME's
+  question started THUMB's turn, THUMB's answer started HOME's), but
+  together they read as a loop. An agent that has answered its sender in this
+  turn (a handoff with `reply_to` set to the id of the handoff that started
+  the turn, or with no envelope id, any message back to the sender since the
+  turn started) now drops its `from` mark: the rest of its turn is its own.
+  The crew rule and `links_v1` are unchanged.
+- Checked with `bash tests/run.sh` (new checks in view_agents; the answer
+  check failed on 0.100.4). Not checked in a sandbox: the mark looks as
+  before, and only when it shows changed.
 
 ## Changes in 0.100.4
 

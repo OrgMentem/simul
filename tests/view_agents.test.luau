@@ -839,6 +839,28 @@ do
 	check("a working card started by another agent says from <tag>, and a tap opens the sender's card",
 		from ~= nil and text_of(from) == "from " .. tag and Fake.act(from) == "head=101", if from ~= nil then text_of(from) else "none")
 	check("no from mark inside a crew, for an unknown sender, or with no sender", from_of(101, 101) == nil and from_of(999, nil) == nil and from_of(nil, nil) == nil)
+	-- An answer drops the mark: the asker runs the answer while the answerer
+	-- finishes its turn, and only the asker says `from` (HOME and THUMB, 2026-11-12).
+	local function pair(reply: any): (any, any)
+		local pctx = ctx_of({ lane = "working", cursor = { working = 105 } })
+		local asker, answerer = by_pane(pctx.list, 101), by_pane(pctx.list, 105)
+		asker.state, asker.lane, asker.turn_started = "working", "working", NOW - 10
+		asker.prompt_sender, asker.prompt_env = 105, { id = "answer", from_pane = 105, from_title = answerer.title, expects_reply = false, reply_to = "question" }
+		answerer.turn_started = NOW - 60
+		answerer.prompt_sender, answerer.prompt_env = 101, { id = "question", from_pane = 101, from_title = asker.title, expects_reply = true }
+		answerer.hands = { reply }
+		local app = app_of(pctx)
+		local function mark(a) return Fake.by_key(Fake.by_key(Fake.by_key(card_of(app, a), "main"), "head"), "from") end
+		return mark(asker), mark(answerer)
+	end
+	local asker_from, answerer_from = pair({ to = 101, at = NOW - 10, id = "answer", expects_reply = false, reply_to = "question" })
+	check("after an answer only the asker says from: the answerer's turn is its own", asker_from ~= nil and Fake.act(asker_from) == "head=105" and answerer_from == nil)
+	local _, noted = pair({ to = 101, at = NOW - 30, id = "note", expects_reply = false })
+	local _, elsewhere = pair({ to = 102, at = NOW - 30, id = "other", expects_reply = false, reply_to = "question" })
+	check("a note to the sender that answers nothing, or an answer to another pane, keeps the mark", noted ~= nil and elsewhere ~= nil)
+	local _, legacy = pair({ to = 101, at = NOW - 10 })
+	local _, before = pair({ to = 101, at = NOW - 90 })
+	check("without an envelope id a message back to the sender in this turn answers it", legacy == nil and before ~= nil)
 	local unknown = ctx_of()
 	by_pane(unknown.list, 101).project = ""
 	check("the unknown project has no mark", Fake.by_key(Fake.by_key(Fake.by_key(card_of(app_of(unknown), by_pane(unknown.list, 101)), "main"), "head"), "mark") == nil)

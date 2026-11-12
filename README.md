@@ -2235,6 +2235,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.94.3
+
+- **The rail drops a leaving card's pip at once** (user, 2026-11-12: "the
+  rail pills don't update immediately"). A card that folds away (a close
+  you confirmed, or a dismissal of a card that is not open) kept its pip
+  until the next list moved it on. Now its pip goes as the card folds, and
+  it comes back with the card when the act is refused. The open card keeps
+  its pip while a dismissal folds it, since the rail shows only with an
+  open pip. Checked in a fixture sandbox at 1280 × 860 by counting the
+  needs-you rail's pips: a close went from 6 to 5 at the confirm, and a
+  dismissal of the open card kept 7 until the list showed 6 (no blink).
+
 ## Changes in 0.94.2
 
 - **A closed card leaves at once** (user, 2026-11-12: "a slight delay on

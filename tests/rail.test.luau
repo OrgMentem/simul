@@ -91,6 +91,25 @@ do
 	check("a lane of one card has no rail", Rail.pips(context(lone, 101), lone, "needs") == nil)
 	local visible = clone(sample.list)
 	check("a filter that hides the open card: no rail", Rail.pips(context(visible, needs[2].pane, nil, { visible = { agents = {}, facts = visible.facts } }), visible, "needs") == nil)
+	-- A folding card (a dismissal or a close on its way) leaves the rail at once.
+	local leaving = context(list, needs[2].pane, nil, { leaving = { [needs[3].pane] = true } })
+	local kept = {}
+	for i, pane in want do
+		if i ~= 3 then
+			table.insert(kept, pane)
+		end
+	end
+	check("a leaving card has no pip; the others keep lane order", panes(Rail.pips(leaving, list, "needs") or {}) == table.concat(kept, ","))
+	local all_but_open = {}
+	for i = 1, #needs do
+		if i ~= 2 then
+			all_but_open[needs[i].pane] = true
+		end
+	end
+	check("a lane left with only the open card has no rail", Rail.pips(context(list, needs[2].pane, nil, { leaving = all_but_open }), list, "needs") == nil)
+	-- A dismissal folds the open card before the list hands the open card on.
+	local open_leaving = context(list, needs[2].pane, nil, { leaving = { [needs[2].pane] = true } })
+	check("the open card keeps its pip while it folds, so the rail stays", panes(Rail.pips(open_leaving, list, "needs") or {}) == table.concat(want, ","))
 end
 
 -- A pip: tone, unseen, title, tap ------------------------------------------------------------

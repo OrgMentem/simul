@@ -5124,22 +5124,25 @@ tern.block.define("roster", {
 		if prompt_at ~= nil then
 			-- Three reveals, each in its own frame: the card's own place (or
 			-- a reply's field) first, the anchor 120 ms later, the place once
-			-- more 120 ms after that. Tern 0.9.18 resets the card's text
-			-- scroll when the card moves after the anchor's reveal, so the
-			-- 0.66.0 order (anchor first, place after) stopped landing the
-			-- peek (sandbox, 2026-11-12: a long card and a crew card both
-			-- opened at their prompt; reversed, both open at the response).
-			-- A short response's anchor cannot scroll the text box, so Tern
-			-- aligns it in the lane instead and cuts the card's header — the
-			-- place after the anchor puts the card back (sandbox,
-			-- 2026-11-12: a step to a short card jammed it at the lane's top
-			-- for the roll's 220 ms; with the place after, one frame). The
-			-- second place is a no-op when the lane already sits there, so a
-			-- long card's peek survives it. The 120 ms gaps are the point: a
-			-- reveal that lands in the same frame as another resets the
-			-- card's text scroll (stencil item 30; 30 ms apart killed a crew
-			-- card's peek, 120 ms kept it), and the phone coalesces frames
-			-- that come close anyway (queue_frame).
+			-- more 60 ms after that. A reveal that lands in the same frame as
+			-- another replaces it (one per frame; stencil item 30), so the
+			-- 0.66.0 order (anchor first, place after) never landed the peek.
+			-- anchor needs the place after it because a "start" reveal aligns
+			-- its target at the start of EVERY scrollable ancestor (Tern
+			-- 0.9.18): the card's text scroller, which is the peek, and the
+			-- lane too, which jams the open card at the lane's top until the
+			-- place puts it back (user, 2026-11-12: "the whole card janks to
+			-- the top then back down to position"). lib/v_prompt.luau skips
+			-- the anchor on a card that shows all of its text, so the jam
+			-- only ever touches a card the peek is for, and 60 ms is one
+			-- frame of it (sandbox, 2026-11-13: a long card, a crew member
+			-- and a narrow window all kept the peek at 60 ms). Each timer
+			-- checks its turn still owns the open: a quick step arms the next
+			-- card's sequence, and a stale anchor would scroll the card the
+			-- user just left.
+			local reveal = roster :: any
+			reveal.reveal_gen = (reveal.reveal_gen or 0) + 1
+			local gen = reveal.reveal_gen
 			if ui.view == "agents" and ui.open_in_projects ~= true then
 				local typing = if ui.editing ~= nil then find_agent(roster.list, ui.editing) else nil
 				if typing ~= nil then
@@ -5154,8 +5157,15 @@ tern.block.define("roster", {
 				end
 			end
 			tern.timer(120, function()
+				if (roster :: any).reveal_gen ~= gen then
+					return
+				end
 				queue_frame(roster, { prompt_at }, nil, "start")
-				tern.timer(120, place_again)
+				tern.timer(60, function()
+					if (roster :: any).reveal_gen == gen then
+						place_again()
+					end
+				end)
 			end)
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is

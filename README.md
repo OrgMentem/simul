@@ -2290,6 +2290,24 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.101.3
+
+- **Switching cards no longer jams the open card at the lane's top**
+  (user, 2026-11-13: "switching cards still occasionally gives a janky
+  movement of the card to the top and back down, especially when moving
+  quickly on the phone"). A `"start"` reveal aligns its target at the start
+  of every scrollable ancestor, so the peek's anchor scrolled the card's
+  text AND the lane, and the card sat jammed at the lane's top with its
+  header cut until the next reveal put it back. Three changes: the anchor
+  is skipped outright on a card whose text box shows all of its content
+  (the estimate overcounts, so a skipped card truly fits — the peek is a
+  no-op there anyway); the corrective place follows the anchor 60 ms
+  later, one frame of jam instead of four; and every reveal timer checks
+  the open card it was armed for still owns the open, so a quick step
+  never fires the card you just left (sandbox, 2026-11-13: quick steps
+  over short cards show no movement at all; a long card, a crew member
+  and a narrow window all keep the peek; tern-bug-notes item 30).
+
 ## Changes in 0.101.2
 
 - **The phone opens in its own layout again** (user, 2026-11-13: "when i

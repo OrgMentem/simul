@@ -13,7 +13,7 @@
 	background: var(--ar-surface);
 	overflow: hidden;
 }
-/* Needs-you: lane, glyph and cache line mark it. */
+/* Needs-you: lane, reason icon and cache line mark it. */
 /* Active card: 2px accent ring (0.86.0; user, 2026-11-11, design A). One ::after; border clear, since both drew arcs with a seam (0.89.5). */
 .ar-card.is-cursor {
 	border-color: transparent;
@@ -71,6 +71,8 @@
 	overflow-wrap: anywhere;
 }
 .ar-draft {
+	display: inline-flex;
+	align-items: center;
 	flex: none;
 	color: var(--ar-fg2);
 }
@@ -155,6 +157,8 @@
 	color: var(--ar-warn-t);
 }
 .ar-hd-ri {
+	display: inline-flex;
+	align-items: center;
 	flex: none;
 }
 .ar-hd-rx {
@@ -199,9 +203,7 @@
 		display: none;
 	}
 }
-/* The agent's words (the need sentence, its last message, a dialog's question)
-   are regular weight, so the semibold session title reads apart (user,
-   2026-10-31: of weight, a speech block and a headline he chose weight). */
+/* The agent's words are regular weight; the title is semibold (user, 2026-10-31). */
 .ar-card-text,
 .ar-card-need,
 .ar-card-opts,
@@ -347,7 +349,7 @@
 [data-surface^='plugin.agent-radar.'] .ar-card-cache.is-expiring .sf-mt-fill {
 	background-color: var(--bad);
 }
-/* Rail as a 1px border on a 3px box: iOS drew none until a tap (user, 2026-11-06: "still no bar on the phone until i tap in the composer"). */
+/* Rail as a 1px border on a 3px box: iOS drew none until a tap (2026-11-06). */
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-track {
 	height: 3px;
 	box-sizing: border-box;
@@ -405,9 +407,7 @@
 	flex: none;
 	background: var(--ar-head);
 }
-/* Under the title row: it reaches the card's edges and meets the row's band, on
-   the need line's fill (user, 2026-11-06: "it's background fill should be the
-   same as the need line below it"). */
+/* Under the title row, edge to edge on the need line's fill (user, 2026-11-06). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-main > .ar-card-cache {
 	margin: -4px -12px 0;
 	background: none;
@@ -574,11 +574,15 @@
 	min-width: 0;
 }
 .ar-todo-m {
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	flex: none;
 	width: 14px;
+	height: 1.4em;
 	color: var(--ar-fg2);
-	text-align: center;
 }
+.ar-todo-m.is-dot::after { content: ''; width: 8px; height: 8px; box-sizing: border-box; border: 1.4px solid currentColor; border-radius: 50%; }
 .ar-todo-t {
 	min-width: 0;
 	line-height: 1.4;
@@ -1077,7 +1081,7 @@
 }
 .ar-phase {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 7px;
 	min-width: 0;
 	color: var(--ar-fg3);
@@ -1122,9 +1126,7 @@
 .ar-card-signal.is-stuck {
 	color: var(--ar-warn);
 }
-/* The reply field and its chips sit at the card's bottom: an open card taller
-   than its content leaves the room above them (user, 2026-11-05: "the
-   compose and quick buttons should always be at the bottom of the card"). */
+/* The reply field and chips sit at the card's bottom (user, 2026-11-05). */
 .ar-card.is-open > .sf-meter {
 	margin-top: auto;
 }
@@ -1160,9 +1162,7 @@
 	overflow-wrap: anywhere;
 }
 
-/* One row: the ×, the field and send, centred on the field's middle (user,
-   2026-11-04: "the x should be against the left border ... both buttons
-   centered vertically in the composer"); the buttons sit inside the field. */
+/* One row: ×, field, send, centred on the field, inside it (user, 2026-11-04). */
 .ar-reply {
 	position: relative;
 	display: flex;
@@ -1182,8 +1182,7 @@
 	flex: 0 0 100%;
 	order: 2;
 }
-/* One line high until text is typed, then it grows a line at a time (user,
-   2026-10-31: "the reply box should be one line height"). */
+/* One line high, growing a line at a time (user, 2026-10-31). */
 [data-surface^='plugin.agent-radar.'] .ar-reply .sf-editor {
 	align-self: stretch;
 	width: 100%;
@@ -1441,8 +1440,7 @@
 	color: var(--ar-fg);
 }
 
-/* omp's guess at the reply until you edit it: italic and muted in a dashed
-   field (user, 2026-11-04: "styled differently"). It still sends as it is. */
+/* omp's guessed reply, unedited: italic, muted, dashed (user, 2026-11-04). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-reply.is-predicted .sf-editor {
 	border-style: dashed;
 	font-style: italic;
@@ -1581,8 +1579,7 @@
 	min-width: 0;
 	padding: 2px 12px 12px;
 }
-/* The question under the message on an open dialog card, in the same scroller
-   and with no rule (user, 2026-11-06: "remove the line ..."). */
+/* A dialog's question under the message, same scroller, no rule (2026-11-06). */
 .ar-ask-head {
 	display: flex;
 	flex-direction: column;
@@ -1645,6 +1642,9 @@
 	min-width: 0;
 }
 .ar-ask-noted {
+	display: flex;
+	align-items: flex-start;
+	gap: 5px;
 	font-size: 12px;
 	font-style: italic;
 	color: var(--ar-fg2);
@@ -1856,8 +1856,7 @@
 		max-height: none;
 		min-height: 96px;
 	}
-	/* A long answer scrolls in its own box (user, 2026-11-04: "can the btw answer
-	   also be scrollable on the phone if it's long?"); the message gives way. */
+	/* A long answer scrolls in its own box (user, 2026-11-04). */
 	.ar-card.is-open.has-btw > .ar-card-body,
 	.ar-card.is-open.has-btw > .ar-card-scroll {
 		flex: 1 1 0;
@@ -2284,8 +2283,10 @@
 .ar-ans-note { font-size: 11px; color: var(--ar-warn-t); }
 
 /* A4: one crew card, native member tabs, one member's normal body. */
-.ar-crew-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ar-crew-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ar-crew-heading .ar-card-title { flex: 1; min-width: 0; }
+.ar-crew-title { display: flex; align-items: center; gap: 6px; }
+.ar-crew-project { display: inline-flex; align-items: center; gap: 4px; }
 .ar-crew-count { flex: none; color: var(--ar-fg3); font-size: 11.5px; }
 .ar-crew-preview { color: var(--ar-fg2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-crew [data-role='ar.crew-tabs'] { flex: none; margin: 8px 10px; min-width: 0; }
@@ -2328,7 +2329,7 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk.is-done{background:rgb(from var(--sf-c-success) r g b/12%);box-shadow:inset 0 -1.5px 0 rgb(from var(--sf-c-success) r g b/55%)}
 .ar-mk-n{display:inline-block;margin-left:4px;padding:0 5px;border-radius:9px;font:600 10.5px/16px var(--mono);vertical-align:1px;color:#161616;background:var(--ar-warn)}
 .ar-mk.is-tell .ar-mk-n{background:var(--sf-c-accent)}
-.ar-mk-n.is-done{font-family:var(--sans);font-weight:500;background:var(--sf-c-success)}
+.ar-mk-n.is-done{display:inline-flex;align-items:center;gap:3px;font-family:var(--sans);font-weight:500;background:var(--sf-c-success)}
 .ar-mk-tray{display:flex;flex-direction:column;gap:6px;margin:2px 12px 8px;padding:6px 10px 8px;border:1px solid var(--ar-line2);border-radius:12px;background:var(--well)}
 .ar-mk-bar,.ar-mk-top,.ar-mk-steps{display:flex;align-items:center;gap:8px;min-width:0}
 .ar-mk-top{align-items:baseline;gap:6px}
@@ -2348,9 +2349,18 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--ar-fg);font:13px/1.35 var(--sans)}
 .ar-mk-quote{padding-left:8px;border-left:2px solid var(--ar-warn);font:italic 12px/1.4 var(--sans);color:var(--ar-fg2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{flex:none;height:24px;padding:0 9px;border:1px solid var(--ar-line2);border-radius:99px;background:none;color:var(--ar-fg);font:12px var(--sans);cursor:pointer}
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick{display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 9px;border:1px solid var(--ar-line2);border-radius:99px;background:none;color:var(--ar-fg);font:12px var(--sans);cursor:pointer}
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-mk-pick.is-on{border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 .ar-mk-pop{display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px}
 .sf-region :is(.ar-mk-x,.ar-mk-step){width:22px;height:22px;flex:none;color:var(--ar-fg3)}
 .ar-mk-step.is-off{opacity:.3}
 @media (max-width:520px){.ar-mk-tray{margin:2px 6px 6px}.ar-mk-items{max-height:30vh}}
+
+/* Tern's icons in place of Unicode marks (0.98.0). */
+.sf-region[data-surface='plugin.agent-radar.roster'] {
+	& .ar-reason-i .sf-icon, & .ar-hd-ri .sf-icon, & .ar-draft .sf-icon, & .ar-todo-m .sf-icon, & .ar-mk-pick .sf-icon { width: 12px; height: 12px; }
+	& .ar-ask-noted .sf-icon, & .ar-crew-project .sf-icon { width: 11px; height: 11px; }
+	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
+	& .ar-crew-title .sf-icon { color: var(--ar-fg2); }
+	& .ar-reason-i.is-dot, & .ar-hd-ri.is-dot { width: 4px; height: 4px; margin: 0 2px; border-radius: 2px; background: currentColor; }
+}

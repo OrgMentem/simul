@@ -227,7 +227,7 @@ end
 local function reset_button(changed: boolean, row: number): any?
 	return if changed then U.el("button", {
 		key = "reset", class = "ar-btn ar-set-reset", actions = { click = "settings-reset=" .. row },
-	}, { U.icon("refresh"), U.text("ar-btn-l", "Reset") }) else nil
+	}, { U.icon("revert"), U.text("ar-btn-l", "Reset") }) else nil
 end
 
 local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any

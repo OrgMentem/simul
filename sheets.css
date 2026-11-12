@@ -599,7 +599,7 @@
 .ar-app.has-new-form.is-new-step1 > .ar-body {
 	display: none;
 }
-/* Slides up; closed stays C.TIME.leave_ms (200ms) and slides down (user, 2026-11-04: "collapse on a downward swipe on ios, with animation"). */
+/* Slides up; closed, slides down over C.TIME.leave_ms (user, 2026-11-04). */
 .ar-new-panel.is-open {
 	flex: 1 1 auto;
 	max-height: 100%;

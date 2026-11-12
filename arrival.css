@@ -67,7 +67,9 @@
 	.ar-ld-txt { flex-direction: column; align-items: stretch; gap: 1px; }
 	.ar-ld-txt > .ar-ld-d { flex: 0 1 auto; }
 }
-.ar-ld-g { font-family: var(--mono); }
+.ar-ld-g { display: inline-flex; align-items: center; }
+.ar-ld-g .sf-icon { width: 12px; height: 12px; }
+.ar-ld-g.is-dot { align-self: center; width: 4px; height: 4px; border-radius: 2px; background: currentColor; }
 .ar-ld-arrow { display: flex; flex: none; color: var(--ar-ld-hot); }
 .ar-ld-arrow .sf-icon { width: 15px; height: 15px; }
 .ar-ld-more, .ar-ld-new { flex: none; padding: 0 6px; border-radius: 9px; background: var(--ar-ld-hot); color: var(--ar-surface); font: 700 11px/17px var(--sans); }

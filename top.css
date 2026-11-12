@@ -71,7 +71,9 @@
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 1 1 0; align-items: center; min-width: 0; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); }
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--ar-cursor) 60%, var(--ar-line2)); }
-	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; min-width: 0; padding: 0 12px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
+	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; color: var(--ar-fg3); font: 14.5px/1 var(--sans); }
+	& .ar-row-find.is-active .ar-row-look .sf-icon { color: var(--ar-fg2); }
+	& .ar-row-still { width: 1.2em; color: var(--ar-fg3); font: 15px/1 var(--sans); text-align: center; }
 	& .ar-row-find.is-active:not(.is-open) .ar-row-look { padding: 0 2px 0 12px; }
 	& .ar-row-ph { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	& .ar-row-ph.is-q { color: var(--ar-fg); }
@@ -146,6 +148,9 @@
 	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
 	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
 }
+/* Narrow, nothing found: find is a round magnifier like ＋. */
+@media (max-width: 640px) {.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}}
+@media (max-height: 500px) {.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}}
 @keyframes ar-count-up {
 	0% { transform: scale(1); color: var(--ar-accent); }
 	35% { transform: scale(1.45); color: var(--ar-accent); }
@@ -153,6 +158,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-n.is-up { animation: none; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-half .sf-spin .strip { animation: none; transform: translateY(-20%); }
 }
 /* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
 @media (max-width: 520px) and (max-height: 500px) {

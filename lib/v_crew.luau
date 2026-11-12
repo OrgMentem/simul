@@ -72,7 +72,10 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 	local kids = {}
 	local cache = U.cache_line(root.cache, ctx.now, "head=" .. root.pane)
 	local head = { U.div("ar-crew-heading", {
-		U.text("ar-card-title", "⑂ " .. root.project .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "title"),
+		U.div("ar-card-title ar-crew-title", {
+			U.icon("tree"),
+			U.text("ar-crew-title-t", root.project .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
+		}, "title"),
 		U.text("ar-crew-count", "crew of " .. #crew.members, "count"),
 	}, "head") }
 	if cache ~= nil then table.insert(head, cache) end
@@ -137,7 +140,7 @@ function Crew.rows(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { any }
 		local kids, first = {}, nil
 		local root = Crew.agent(list, crew.root)
 		if root == nil then continue end
-		table.insert(kids, U.text("ar-crew-project", "⑂ " .. root.project .. " ·", "project"))
+		table.insert(kids, U.el("span", { class = "ar-crew-project", key = "project" }, { U.icon("tree"), U.text("ar-crew-project-t", root.project .. " ·", "t") }))
 		for _, pane in crew.members do
 			local member = Crew.agent(list, pane)
 			if member ~= nil and member.lane == lane then

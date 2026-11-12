@@ -14,6 +14,7 @@ local Reply = require("../lib/reply")
 local Top = require("../lib/v_top")
 local Row = require("../lib/v_row")
 local TextEdit = require("../lib/textedit")
+local Palette = require("../lib/palette")
 local U = require("../lib/ui")
 local sample = require("./samples/model")
 
@@ -455,7 +456,11 @@ do
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
 	check("each option has a note editor", Fake.by_key(Fake.by_key(ask, "note1"), "editor") ~= nil and Fake.by_key(Fake.by_key(ask, "note2"), "editor") ~= nil)
 	check("the note field is not the option: the option still answers", Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
-	check("the note shows under its option, and only there", string.find(text_of(Fake.by_key(ask, "o2")), "✎ after the tag", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "✎", 1, true) == nil)
+	local function noted(o: any): any
+		return Fake.find(o, function(n) return Fake.has_class(n, "ar-ask-noted") end)
+	end
+	local note2 = noted(Fake.by_key(ask, "o2"))
+	check("the note shows under its option behind a pen, and only there", note2 ~= nil and text_of(note2) == "after the tag" and Fake.find(note2, function(n) return n.k == "icon" and n.p.name == "pen" end) ~= nil and noted(Fake.by_key(ask, "o1")) == nil)
 	local note_target = Fake.by_key(Fake.by_key(ask, "note2"), "target")
 	check("the closed note editor covers a pencil and keeps an empty placeholder", Fake.by_key(note_target, "editor").p.placeholder == "" and Fake.by_key(note_target, "pen").p.title == "add a note on Not yet…" and Fake.has_class(Fake.by_key(note_target, "pen"), "is-noted"))
 	check("notes do not add rows between the options", #(ask.c or {}) == 3 and Fake.by_key(ask.c[1], "o1") ~= nil and Fake.by_key(ask.c[2], "o2") ~= nil)
@@ -611,7 +616,7 @@ do
 		fill(d2, "explain more")
 		local closed = card_of(app_of(c2), by_pane(c2.list, 104))
 		local mark = Fake.by_key(closed, "draft")
-		check("a closed card with a draft shows the draft mark", mark ~= nil and mark.p.text == "✎")
+		check("a closed card with a draft shows the draft mark, a pen", mark ~= nil and Fake.find(mark, function(n) return n.k == "icon" and n.p.name == "pen" end) ~= nil)
 		check("a card without a draft shows no mark", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "draft") == nil)
 	end
 end
@@ -668,7 +673,10 @@ do
 		local glyph = pill and Fake.by_key(pill, "i")
 		local label = pill and Fake.by_key(pill, "l")
 		local full = Model.reason_label(agent) or ""
-		if pill == nil or glyph == nil or label == nil or glyph.p.text ~= U.GLYPH[kind] or label.p.text ~= (string.match(full, "^(.-) · ") or full) then
+		local want = Palette.ICON[kind]
+		local icon = glyph and Fake.find(glyph, function(n) return n.k == "icon" end)
+		local drawn = if want == nil then glyph ~= nil and Fake.has_class(glyph, "is-dot") and icon == nil else icon ~= nil and icon.p.name == want
+		if pill == nil or glyph == nil or label == nil or not drawn or label.p.text ~= (string.match(full, "^(.-) · ") or full) then
 			all_ok, detail = false, detail .. " " .. kind
 		elseif not Fake.has_class(pill, TONE[kind] or "is-t-mute") then
 			all_ok, detail = false, detail .. " tone " .. kind
@@ -676,19 +684,20 @@ do
 			all_ok, detail = false, detail .. " title " .. kind
 		end
 	end
-	check("every reason kind shows its glyph and label in the header's pill, in its tone, the whole label in its tooltip", all_ok, detail)
-	local expected = { dialog = { "◇", "dialog" }, waiting = { "⏸", "waiting" }, failed = { "✕", "failed" }, blocked = { "◷", "blocked" }, asks = { "?", "asks" }, offers = { "→", "offers" }, done = { "✓", "done" } }
+	check("every reason kind shows its icon (finished a dot) and label in the header's pill, in its tone, the whole label in its tooltip", all_ok, detail)
+	local expected = { dialog = { "diamond", "dialog" }, waiting = { "hand", "waiting" }, failed = { "x-circle", "failed" }, blocked = { "slash-circle", "blocked" }, asks = { "help", "asks" }, offers = { "arrow-right", "offers" }, done = { "check", "done" } }
 	local plan_ok = true
 	for kind, want in expected do
 		local ctx = ctx_of()
 		local agent = by_pane(ctx.list, 101)
 		agent.reason = { kind = kind, source = "classifier" }
-		local text = text_of(pill_of(card_of(app_of(ctx), agent)) :: Fake.Node)
-		if string.find(text, want[1] .. " " .. want[2], 1, true) == nil then
+		local pill = pill_of(card_of(app_of(ctx), agent)) :: Fake.Node
+		local icon = Fake.find(pill, function(n) return n.k == "icon" end)
+		if icon == nil or icon.p.name ~= want[1] or string.find(text_of(pill), want[2], 1, true) == nil then
 			plan_ok = false
 		end
 	end
-	check("the plan's glyph and label pairs appear on the card", plan_ok)
+	check("the plan's reasons show their icon and label on the card", plan_ok)
 	local ctx = ctx_of()
 	local blocked = pill_of(card_of(app_of(ctx), by_pane(ctx.list, 104))) :: Fake.Node
 	check("open to-dos show short in the pill, whole in its tooltip", string.find(text_of(blocked), "blocked · 2 open", 1, true) ~= nil and string.find(blocked.p.title, "blocked · 2 to-dos open", 1, true) ~= nil, text_of(blocked))
@@ -724,7 +733,7 @@ do
 	local ctx, agent = classified(101, three, "Replace the old rules or keep both?")
 	local card = card_of(app_of(ctx), agent)
 	local pill = pill_of(card) :: Fake.Node
-	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "decide" and Fake.by_key(pill, "i").p.text == "⑂", text_of(pill))
+	check("the pill says the main request's group (the first of the earliest group), not asks", Fake.by_key(pill, "l").p.text == "decide" and Fake.find(Fake.by_key(pill, "i"), function(n) return n.k == "icon" and n.p.name == "flow" end) ~= nil, text_of(pill))
 	check("with two more requests the pill has a quiet +2", Fake.by_key(pill, "m") ~= nil and Fake.by_key(pill, "m").p.text == "+2" and Fake.has_class(Fake.by_key(pill, "m"), "ar-hd-rm"))
 	check("the tooltip counts the requests", string.find(pill.p.title, "3 requests", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
 	check("the signal palette: a decide request is your answer", Fake.has_class(pill, "is-t-you"))
@@ -770,7 +779,7 @@ do
 	local rules_ctx = ctx_of({ open = 101 })
 	local rules_card = card_of(app_of(rules_ctx), by_pane(rules_ctx.list, 101))
 	local rules_pill = pill_of(rules_card) :: Fake.Node
-	check("a reason from the rules keeps its label, glyph and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.by_key(rules_pill, "i").p.text == "?" and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
+	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
 	-- A reminder lists what it points back to (C.Reason.earlier): a heading
 	-- with how long ago, then the earlier requests; a closed card does not.
 	local reminder = "The decisions in my last message still need your answer."
@@ -1020,8 +1029,12 @@ do
 	Stream.pick(c.ui, "105:plan")
 	local panel = Fake.by_key(open_card_of(c), "hc")
 	local rows = {}
-	for _, row in Fake.by_key(Fake.by_key(panel, "todos"), "list").c do table.insert(rows, Fake.text(row)) end
-	check("stream: plan groups phases", table.concat(rows, "|") == "✓ Investigate 2/2|▾ Fix 0/2|▸ Change the mode|○ Add a test|○ Ship 0/1")
+	for _, row in Fake.by_key(Fake.by_key(panel, "todos"), "list").c do
+		local m = Fake.by_key(row, "m")
+		local icon = m and Fake.find(m, function(n) return n.k == "icon" end)
+		table.insert(rows, (if icon ~= nil then icon.p.name elseif m ~= nil and Fake.has_class(m, "is-dot") then "ring" else "?") .. " " .. Fake.text(row))
+	end
+	check("stream: plan groups phases, marked with icons", table.concat(rows, "|") == "check Investigate 2/2|chev Fix 0/2|chev-r Change the mode|ring Add a test|ring Ship 0/1", table.concat(rows, "|"))
 	Stream.pick(c.ui, "105:activity")
 	panel = Fake.by_key(open_card_of(c), "hc")
 	check("stream: one hovercard, closed with the segment act", Fake.by_key(panel, "todos") == nil and Fake.act(Fake.by_key(panel, "x")) == "stream-pick=105:activity")
@@ -1333,7 +1346,7 @@ do
 	local closed = lost()
 	local closed_card = card_of(app_of(closed), by_pane(closed.list, 101))
 	local chip = pill_of(closed_card)
-	check("an undrawn card's reason reads `◌ not drawn`", chip ~= nil and string.find(text_of(chip), "◌", 1, true) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
+	check("an undrawn card's reason reads `not drawn` behind an eye-off", chip ~= nil and Fake.find(chip, function(n) return n.k == "icon" and n.p.name == "eye-off" end) ~= nil and string.find(text_of(chip), "not drawn", 1, true) ~= nil, chip and text_of(chip))
 	check("a closed undrawn card has no restart yet", Fake.by_key(closed_card, "undrawn") == nil)
 	local open = lost({ open = 101 })
 	local root = app_of(open)

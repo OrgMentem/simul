@@ -166,7 +166,7 @@ local function probed(now: number, at: number): string
 end
 
 local FIX_ICONS: { [string]: string } = {
-	agent = "sparkles", ["remove-worktree"] = "trash", ["open-file"] = "file", omp = "terminal", probe = "refresh",
+	agent = "sparkle", ["remove-worktree"] = "trash", ["open-file"] = "file", omp = "terminal", probe = "refresh",
 }
 
 local function button(key: string, label: string, act: string?, class: string?, icon: string?): any

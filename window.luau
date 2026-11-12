@@ -3077,7 +3077,7 @@ tern.command({
 tern.command({
 	id = "settings",
 	title = "Agent Radar settings",
-	icon = "gear",
+	icon = "sliders",
 	run = function(cx: WindowCx)
 		request_settings()
 		show(cx)
@@ -3112,7 +3112,7 @@ tern.command({
 tern.command({
 	id = "next-idle",
 	title = "Jump to next idle agent",
-	icon = "check",
+	icon = "pause",
 	run = function(cx: WindowCx)
 		jump(cx, "idle", "No agent is idle")
 	end,

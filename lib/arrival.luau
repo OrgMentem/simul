@@ -439,7 +439,7 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	table.insert(box, U.div("ar-ld-txt", {
 		U.text("ar-ld-t", title, "t"),
 		U.el("span", { class = "ar-ld-d is-t-" .. mark.tone, key = "d" }, {
-			U.text("ar-ld-g", mark.glyph, "g"),
+			U.mark_icon(mark.icon, "ar-ld-g", "g"),
 			U.text("ar-ld-w", word, "w"),
 		}),
 	}, "txt"))

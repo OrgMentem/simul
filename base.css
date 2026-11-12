@@ -32,9 +32,7 @@
 	--ar-fg3: var(--t3);
 	--ar-line: var(--l1);
 	--ar-line2: var(--l2);
-	/* A card's fill is Tern's --tv-bg, as an omp agent block's (user, 2026-11-01:
-	   "making the card bg the same fill as omp agent block bg, and the header
-	   slightly lighter"); the header band is the text colour at 6% over it. */
+	/* Card fill is Tern's --tv-bg, as an omp block's; header band is the text at 6% (user, 2026-11-01). */
 	--ar-surface: var(--tv-bg, var(--sf-card-bg));
 	--ar-card: var(--chip-bg); /* a chip, a button or a row on a card or a sheet */
 	--ar-card2: var(--l2);
@@ -47,9 +45,7 @@
 	--ar-accent: var(--accent);
 	--ar-cursor: var(--accent);
 	--ar-sel: rgb(from var(--accent) r g b / 14%);
-	/* One radius scale (0.86.0; user, 2026-11-11: the cards' radius was "less
-	   than my newer UI elements"): lane, card, block in a card, chip, field,
-	   project tile. */
+	/* One radius scale (0.86.0; user, 2026-11-11). */
 	--ar-rl: 20px;
 	--ar-rc: 14px;
 	--ar-ri: 10px;
@@ -257,6 +253,9 @@ div:where(.sf-region[data-surface='plugin.agent-radar.roster']) button {
 	white-space: nowrap;
 }
 .ar-reason-i {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
 	color: var(--ar-warn-t);
 }
 

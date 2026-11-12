@@ -106,9 +106,7 @@
 .ar-ord-40 { order: 40; }
 
 /* Header tap folds the card (user, 2026-11-02). */
-/* The header sticks to the top of the view while its card scrolls under it, so an
-   opened agent keeps its project's name above it (user, 2026-11-05: "it would
-   be nice to see its project title above"). Its band is opaque. */
+/* The header sticks while its card scrolls under it; opaque band (user, 2026-11-05). */
 .ar-phead {
 	position: sticky;
 	top: 0;
@@ -124,7 +122,7 @@
 	background-color: var(--ar-surface);
 	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--ar-lane), var(--ar-lane));
 }
-/* Header keeps round corners when stuck. Outside them, the pane fill covers the lines below (user, 2026-11-06: "become square"). */
+/* A stuck header keeps its round corners (user, 2026-11-06). */
 .ar-phead::before {
 	content: '';
 	position: absolute;
@@ -319,10 +317,7 @@
 	flex: none;
 }
 
-/* The last line: the project's last closed session (0.22; the user: "the last line
-   of each card show the last closed session ... and a button to open older
-   sessions"). A session: the history icon where a lamp would be. A tap
-   resumes. */
+/* Last line: the last closed session (0.22), history icon for a lamp; a tap resumes. */
 .ar-ppast .ar-ptitle {
 	color: var(--ar-fg2);
 }

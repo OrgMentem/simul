@@ -120,12 +120,12 @@ local function reason_node(ctx: C.ViewCtx, agent: C.Agent): any?
 	return U.reason(agent, ctx.settings.palette)
 end
 
--- The ✎ mark of a draft that holds text.
+-- The pen mark of a draft that holds text.
 local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	if not has_text(draft_text(ctx, agent.pane)) then
 		return nil
 	end
-	return U.el("span", { class = "ar-draft", key = "draft", text = "✎", title = "draft" })
+	return U.el("span", { class = "ar-draft", key = "draft", title = "draft", attrs = { ["aria-label"] = "draft" } }, { U.icon("pen") })
 end
 
 local function title_node(agent: C.Agent): any
@@ -276,7 +276,7 @@ local function reason_pill(ctx: C.ViewCtx, agent: C.Agent, age: string): any?
 		tip ..= " · by rules"
 	end
 	local kids: { any } = {
-		U.text("ar-hd-ri", mark.glyph, "i"),
+		U.mark_icon(mark.icon, "ar-hd-ri", "i"),
 		U.text("ar-hd-rl", string.match(label, "^(.-) · ") or label, "l"),
 	}
 	-- A classified turn with more requests than its main one: a quiet `+N`.
@@ -483,7 +483,7 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 	local text: { any } = { U.text("ar-ask-label", label, "label") }
 	if note ~= nil then
-		table.insert(text, U.text("ar-ask-noted", "✎ " .. note, "note"))
+		table.insert(text, U.div("ar-ask-noted", { U.icon("pen"), U.text("ar-ask-noted-t", note, "t") }, "note"))
 	end
 	local kids: { any } = { mark(picked, answer, chosen), U.el("span", { key = "txt", class = "ar-ask-txt" }, text) }
 	if live.recommended == n then
@@ -533,7 +533,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 			table.insert(outer, option)
 		end
 		if not active then
-			table.insert(kids, 1, U.el("span", { key = "pen", class = "ar-ask-pen" .. (if preview ~= nil then " is-noted" else ""), title = placeholder }, { U.icon("pencil") }))
+			table.insert(kids, 1, U.el("span", { key = "pen", class = "ar-ask-pen" .. (if preview ~= nil then " is-noted" else ""), title = placeholder }, { U.icon("pen") }))
 		end
 		table.insert(outer, U.div("ar-note-target", kids, "target"))
 		return U.div("ar-ask-field ar-reply is-note is-" .. key .. (if active then " is-open" else " is-closed") .. (if editing then " is-active" else ""), outer, key)
@@ -738,14 +738,19 @@ local function said_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	return open_text(ctx, agent)
 end
 
--- The to-do marks of the open working card.
+-- The to-do marks of the open working card: Tern's icons, as the stream's
+-- tool calls use; pending's "" is a ring (CSS, `ar-todo-m is-dot`).
 local MARK: { [string]: string } = {
-	completed = "✓",
-	in_progress = "▸",
-	blocked = "◷",
-	abandoned = "–",
-	pending = "○",
+	completed = "check",
+	in_progress = "chev-r",
+	blocked = "slash-circle",
+	abandoned = "minus",
+	pending = "",
 }
+
+local function todo_mark(name: string): any
+	return U.mark_icon(if name ~= "" then name else nil, "ar-todo-m", "m")
+end
 
 -- The to-do list by phase (user, 2026-11-05, working cards "more useful"):
 -- a phase whose to-dos are all closed, or that has not begun, is one line
@@ -795,7 +800,7 @@ local function todo_nodes(tasks: { C.Task }): any
 		if i == work or #phases == 1 then
 			if phase.name ~= "" and #phases > 1 then
 				table.insert(rows, U.div("ar-phase is-work", {
-					U.text("ar-todo-m", "▾", "m"),
+					U.el("span", { class = "ar-todo-m", key = "m" }, { U.icon("chev") }),
 					U.text("ar-phase-t", phase.name, "t"),
 					U.text("ar-phase-n", count, "n"),
 				}, "p" .. i))
@@ -804,7 +809,7 @@ local function todo_nodes(tasks: { C.Task }): any
 				n += 1
 				local status = if MARK[task.status] ~= nil then task.status else "pending"
 				table.insert(rows, U.div("ar-todo is-" .. status .. (if phase.name ~= "" and #phases > 1 then " is-phased" else ""), {
-					U.text("ar-todo-m", MARK[status], "m"),
+					todo_mark(MARK[status]),
 					U.text("ar-todo-t", task.text, "t"),
 				}, "t" .. n))
 			end
@@ -812,7 +817,7 @@ local function todo_nodes(tasks: { C.Task }): any
 			n += #phase.tasks
 			local done = closed == #phase.tasks
 			table.insert(rows, U.div("ar-phase" .. (if done then " is-done" else " is-later"), {
-				U.text("ar-todo-m", if done then "✓" else "○", "m"),
+				todo_mark(if done then "check" else ""),
 				U.text("ar-phase-t", if phase.name ~= "" then phase.name else "to-dos", "t"),
 				U.text("ar-phase-n", count, "n"),
 			}, "p" .. i))
@@ -1013,11 +1018,11 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): any?
 				table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[flight.mode], "wait"))
 			end
 			if newest ~= nil and newest.id == flight.id then
-				table.insert(kids, U.ibutton("edit", "pencil", if taking then "taking it back" else "take it back to edit", "recall=" .. value, pencil_class))
+				table.insert(kids, U.ibutton("edit", "pen", if taking then "taking it back" else "take it back to edit", "recall=" .. value, pencil_class))
 			end
 		else
 			table.insert(kids, U.text("ar-qwait is-bad", flight.detail or "not sent", "wait"))
-			table.insert(kids, U.ibutton("edit", "pencil", if taking then "taking it back" else "back to the field", "recall=" .. value, pencil_class))
+			table.insert(kids, U.ibutton("edit", "pen", if taking then "taking it back" else "back to the field", "recall=" .. value, pencil_class))
 			table.insert(kids, U.ibutton("drop", "x", "drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
 		-- Keyed by its send, so a row omp just took is the node that drops in,
@@ -1496,7 +1501,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	local signal, kind = Steps.signal(agent.step, agent.tool, ctx.now)
 	if signal ~= nil then
 		table.insert(main_kids, U.el("span", { class = "ar-card-signal is-" .. tostring(kind), key = "signal" }, {
-			U.icon(if kind == "stuck" then "refresh" else "clock"),
+			U.icon(if kind == "stuck" then "octagon-alert" else "timer"),
 			U.text("ar-card-signal-t", signal :: string, "t"),
 		}))
 	end

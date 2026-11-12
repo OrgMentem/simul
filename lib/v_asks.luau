@@ -102,8 +102,8 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 						table.insert(marked, U.el("span", {
 							key = "badge",
 							class = "ar-mk-n" .. (if pick ~= nil then " is-done" else ""),
-							text = if pick ~= nil then "✓ " .. Asks.label(it, pick) else tostring(it.n),
-						}))
+							text = if pick ~= nil then nil else tostring(it.n),
+						}, if pick ~= nil then { U.icon("check"), U.text("ar-mk-n-t", Asks.label(it, pick), "t") } else nil))
 						local is_open = pop ~= nil and pop.pane == agent.pane and pop.n == it.n
 						table.insert(out, U.el("mark", {
 							key = "m" .. it.n,
@@ -168,7 +168,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			class = "ar-mk-pick is-on",
 			title = "take this answer back",
 			actions = { click = string.format("ask-pick=%d:%d:%s", agent.pane, it.n, pick) },
-		}, { U.text("ar-mk-pick-l", "✓ " .. Asks.label(it, pick), "l") }))
+		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick), "l") }))
 		return U.div("ar-mk-item is-done", { U.div("ar-mk-top", top, "top") }, "i" .. it.n)
 	end
 	local kids: { any } = { U.div("ar-mk-top", top, "top") }

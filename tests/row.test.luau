@@ -180,6 +180,23 @@ do
 	by_pane(warm.list, 109).cache = { deadline = os.time() + 1800, ttl = 3600 }
 	local tiers = Fake.by_key(Row.render(warm), "lane").p.actions.hold
 	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "row-open=105,row-open=109,row-open=108,lane=fleet", if tiers ~= nil then ids(tiers) else "no hold")
+	-- Working's half: Tern's spinner while agents work and you look elsewhere,
+	-- the starburst held still when none work, its word when you are on it.
+	local function working_half(ctx): any
+		return Fake.by_key(Fake.by_key(Row.render(ctx), "lane"), "working")
+	end
+	local busy = working_half(ctx_of())
+	check("off the working lane, working agents spin Tern's starburst", Fake.find(busy, function(n) return n.k == "spinner" and n.p.style == "starburst" end) ~= nil)
+	local calm_ctx = ctx_of()
+	for _, agent in calm_ctx.list.agents do
+		if agent.lane == "working" then
+			agent.lane, agent.state = "idle", "idle"
+		end
+	end
+	local still = working_half(calm_ctx)
+	check("with nothing working, the starburst holds still", Fake.find(still, function(n) return n.k == "spinner" end) == nil and Fake.text(still) == "✳ 0", Fake.text(still))
+	local on = working_half(ctx_of({ lane = "working" }))
+	check("on the working lane, its half says working, no spinner", Fake.find(on, function(n) return n.k == "spinner" end) == nil and string.sub(Fake.text(on), 1, 7) == "working", Fake.text(on))
 	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)
 	local open = ctx_of()
 	open.ui.search_open = true

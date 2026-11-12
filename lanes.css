@@ -61,12 +61,7 @@
 	flex: 0 0 220px;
 }
 
-/* A lane header: count and name, and the lane's facts when it has two or
-   more (Model.fact), as text over the cards (user, 2026-10-31: of three
-   styles he chose the caption). No band or rule: the lane body's padding
-   lines it up with the cards, and the cursor lane's name is in the accent.
-   The facts sit at the name row's right end (user, 2026-11-01: "make the
-   dividers right aligned"), so every header is one row. */
+/* Lane header: count, name, facts at the right end; one row, no band (user, 2026-10-31, 11-01). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
 	display: flex;
 	flex: none;

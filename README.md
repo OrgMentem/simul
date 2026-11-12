@@ -243,9 +243,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
     column"): the project's mark (its logo or letter tile, as on the projects
     view; the project's name in its tooltip) leads the title, after a working
     card's spinner. Before the corner icons a needs you card shows its reason
-    as a pill, a glyph and a label in the reason's tone, set by the first
+    as a pill, an icon and a label in the reason's tone, set by the first
     signal that applies (see [Why an agent needs you](#why-an-agent-needs-you)),
-    with open to-dos as `4/6` (`? asks · 4/6`); the whole label, the age and
+    with open to-dos as `4/6` (asks · 4/6); the whole label, the age and
     `by rules` are in its tooltip. Then the age as small text (`3m`). A
     working card has no pill (its lane says working): mark, title and age.
     The title takes at most two lines (the open card wraps in full).
@@ -759,15 +759,15 @@ The glimpse uses Tern's own chrome, including its translucent background.
   decide (an unknown or a cold cache) its place in the queue (see the queue
   order above). The first of these that applies sets the label:
 
-  | Order | Signal | Glyph and label |
+  | Order | Signal | Icon and label |
   | --- | --- | --- |
-  | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | ◌ `not drawn` (see **Agents Tern stops drawing**) |
-  | 2 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | ◇ `dialog`, else ⏸ `waiting` |
-  | 3 | The turn failed (Tern's `agent_finished` result `failed`) | red ✕ `failed` |
+  | 1 | Tern lists the omp with no model and its pane has no surface, for 30 s | eye-off `not drawn` (see **Agents Tern stops drawing**) |
+  | 2 | Tern reports `waiting_input`; an omp question dialog open in its pane (or in the transcript) | diamond `dialog`, else hand `waiting` |
+  | 3 | The turn failed (Tern's `agent_finished` result `failed`) | red x-circle `failed` |
   | 4 | An open handoff needs attention | `not taken` or `finished without replying` |
   | 5 | A finished turn explicitly awaits a visible receiver | waits within its crew |
-  | 6 | A to-do item is blocked with a reason | ◷ `blocked: <reason>` |
-  | 7 | The turn's text, classified, else phrase rules | ? `asks` (with its requests), `awaits`, ✓ `done`; the phrase rules also set → `offers` and ◷ `blocked` |
+  | 6 | A to-do item is blocked with a reason | slash-circle `blocked: <reason>` |
+  | 7 | The turn's text, classified, else phrase rules | help `asks` (with its requests), clock `awaits`, check `done`; the phrase rules also set arrow-right `offers` and slash-circle `blocked` |
 
   The classifier (0.71.0) is one chat-model call per finished turn, made by
   `tools/classify.sh`, which sends it to `omp auth-gateway stdio`: your omp
@@ -1218,20 +1218,21 @@ The glimpse uses Tern's own chrome, including its translucent background.
   reveal ended up to eight cards off in the sandbox).
 
   The **Palette** setting picks the colours of the rail, the card's reason
-  pill and the projects view's glyph, one function (`lib/palette.luau`):
+  pill and the projects view's icon, one function (`lib/palette.luau`). The
+  icons are Tern's (0.98.0), named here:
 
   | Reason | signal (default) | multicolour | mono |
   | --- | --- | --- | --- |
-  | failed `✕`, not drawn `◌`, blocked `◷` | stuck (failure tone) | stuck | stuck |
-  | dialog `◇`, waiting `⏸` | your answer (needs-you tone) | now (needs-you tone) | muted |
-  | asks `?`, offers `→` (phrase rules) | your answer | ask (violet, `--ansi5`) | muted |
-  | classified: decide `⑂`, tell `✎`, sign in `⚿` | your answer | ask | muted |
-  | classified: do `▷` | muted | do (blue, `--ansi4`) | muted |
-  | classified: wait `◔` | muted | muted | muted |
-  | done `✓` | muted | done (green) | muted |
-  | awaits `◷`, unsure `?`, finished `•`, not taken `!`, unanswered `?` | muted | muted | muted |
+  | failed `x-circle`, not drawn `eye-off`, blocked `slash-circle` | stuck (failure tone) | stuck | stuck |
+  | dialog `diamond`, waiting `hand` | your answer (needs-you tone) | now (needs-you tone) | muted |
+  | asks `help`, offers `arrow-right` (phrase rules) | your answer | ask (violet, `--ansi5`) | muted |
+  | classified: decide `flow`, tell `message`, sign in `key-round` | your answer | ask | muted |
+  | classified: do `play` | muted | do (blue, `--ansi4`) | muted |
+  | classified: wait `timer` | muted | muted | muted |
+  | done `check` | muted | done (green) | muted |
+  | awaits `clock`, unsure `help`, finished (a dot), not taken `warn`, unanswered `help` | muted | muted | muted |
 
-  Every palette draws the rail as bars (0.73.2); the glyphs are on the card's
+  Every palette draws the rail as bars (0.73.2); the icons are on the card's
   pill and in the projects view.
   Mono tells seen from unseen by brightness alone. A classified turn's pill
   says its main request's group (`decide`, `tell`, `sign in`, `do`, `wait`)
@@ -1296,7 +1297,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     feature allows me to add notes to response options"): tap the pencil at
     the end of the option. A transparent editor covers it, then grows into
     the note field without changing its path. ⌘⏎ or **add note** sends the note,
-    and the card shows it under its option (`✎ with oat milk`).
+    and the card shows it under its option, behind a pen (*with oat milk*).
     Then answer as usual: omp keeps one note per question and sends it only
     with its option picked, so a tap on another option drops it. On a
     multi-select question the note field also checks its option on the card.
@@ -2253,6 +2254,49 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.100.0
+
+- **Icons, one family** (user, 2026-11-12: "improve the icons ... any
+  inconsistencies or mixed semantics? and icon upgrades available for a
+  more premium look?"; then "land directly after you check the visuals").
+  Every mark that was a Unicode glyph is now one of Tern's icons, in the
+  stroke of the other controls: the reason and request-group icons on the
+  pill and the arrival banner (see the table under **Palette**), the to-do marks (check, chev-r,
+  slash-circle, minus, and a ring for pending), the draft and note pens, the
+  crew's `tree` (it was ⑂, a git branch's look) and the ask marks' checks.
+  `finished` and no reason are a dot.
+- **The lane toggle's working mark** (the user: "use the tern loader when user
+  is not on working pane and agents are working. else a static variant"):
+  Tern's starburst spinner, as a working card's lamp, while agents work;
+  the starburst held still (`✳`, muted) at none; on the working lane its
+  word, as before. The hold sheet's rows, which take an icon name only, show
+  working as `run`. Reduced motion holds the spinner on its starburst.
+- **Find on the phone is a round magnifier**, like ＋ and the view switch
+  (the user: icons "might look better than text" than `find/filter`); a kept
+  filter shows a funnel and its text with its ×. The Mac's pill leads with
+  the magnifier (or the funnel) before `find/filter`, as **＋ new agent**
+  leads with its plus.
+- **One meaning per icon:** `refresh` meant working, a stuck step and the
+  settings' Reset; now a stuck step is `octagon-alert`, a long step `timer`,
+  and Reset `revert`. `pause` is idle only (waiting is a hand); the idle
+  tiers are `sun` (warm) and `pause` (cold), not `timer` and `clock`. The
+  view switch's way to the projects is a folder, not `columns` (which drew
+  the lanes). The fleet is `stash` (`layers` was also the model option's).
+  The palette's settings command is `sliders`, as the row's, and "next idle
+  agent" is `pause`, not `check`. The project page's ask-an-agent fix is
+  `sparkle`, as the Bases page's ask-your-agent button (`sparkles` is not in
+  Tern 0.9.17's icon set). `pencil` and
+  `warning` became Tern's `pen` and `warn`.
+- Styles room for it with no visual change: some long CSS comments are
+  shorter (styles 253881 bytes).
+- Checked in a fixture sandbox at 1280 × 860 dark and light, 760 × 900,
+  390 × 844 (phone client) and 874 × 402: the `palette` scenario's pills,
+  the spinner and the still starburst (`calm`), a kept filter, an answered
+  ask mark, the lane toggle's hold, the `landing` banner's icon, and
+  `tools/shots.sh`. The reduced-motion rule's frame, applied without its
+  media query, holds the spinner on `✳`; the media query itself and the
+  iPhone were not checked.
 
 ## Changes in 0.99.0
 
@@ -6206,10 +6250,10 @@ the options need to be"). From the left, for a right thumb:
 
 | Control | A tap | A touch and hold |
 | --- | --- | --- |
-| View switch: its icon is the view it goes to, with a dot while another window has an agent that needs you | agents ⇄ projects | other windows whose agents need you, settings, the other thumb, and in the projects view the git, rumen, forge and repos layers |
-| Find: the search field, its hint `find/filter`, with the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
+| View switch: its icon is the view it goes to (the folder for projects, people for agents), with a dot while another window has an agent that needs you | agents ⇄ projects | other windows whose agents need you, settings, the other thumb, and in the projects view the git, rumen, forge and repos layers |
+| Find: the search field, a round magnifier, or a funnel and the filter's text while one is kept | raises the keyboard; typing filters, ‹ or ⏎ keeps the filter and opens the first match (in the projects view, in place), × clears it | none: a hold in a field opens the pane's menu on the iPhone |
 | ＋: the new-agent form's search field, over the button | raises the keyboard; the row becomes `←` and the project search (a new project's name, with `⟶` to the message), as find's does | none: a hold on a field focuses it too |
-| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count | needs you ⇄ working; from idle or the fleet, needs you | the agents you opened last (up to five, each with its lane, the newest lowest), less the open card and the cards above and below it, then idle (or its warm and cold tiers, each at its first card) and the fleet, nearest the thumb |
+| Lane toggle: the lane shown, lit, with the open card's place (`2/6`), then the lane a tap goes to and its count; working's mark is Tern's starburst spinner while agents work, held still at none | needs you ⇄ working; from idle or the fleet, needs you | the agents you opened last (up to five, each with its lane, the newest lowest), less the open card and the cards above and below it, then idle (or its warm and cold tiers, each at its first card) and the fleet, nearest the thumb |
 
 A hold offers only what no tap reaches as fast: the hold and a tap on its row
 are two actions, as two taps are (user, 2026-11-10: "there is little point

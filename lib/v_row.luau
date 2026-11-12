@@ -52,9 +52,11 @@ local Row = {}
 Row.KEEP = 8
 Row.SHOWN = 5
 
-local ICON: { [string]: string } = { needs = "bell", working = "refresh", idle = "pause", fleet = "layers" }
+-- A lane's icon where only a name fits (the hold sheet's rows); the lane
+-- toggle draws working as Tern's spinner instead (`lane_mark`).
+local ICON: { [string]: string } = { needs = "bell", working = "run", idle = "pause", fleet = "stash" }
 local SHORT: { [string]: string } = { needs = "needs", working = "working", idle = "idle", fleet = "fleet" }
-local TIER_ICON: { [number]: string } = { [0] = "timer", [1] = "clock" }
+local TIER_ICON: { [number]: string } = { [0] = "sun", [1] = "pause" }
 
 -- Whether a pane of this size is narrow: the narrow (640 px) and short (500
 -- px) layouts of the CSS, in cells (about 8.3 px a column and 19 px a row in
@@ -180,6 +182,20 @@ function Row.lane_rows(ctx: C.ViewCtx, counts: { [string]: number }, cur: string
 	return out
 end
 
+-- The mark of the lane a tap goes to: its icon, but working is Tern's own
+-- spinner while agents work (the lamp of a working card, U.lamp), and the
+-- same starburst held still when none do (user, 2026-11-12: "use the tern
+-- loader when user is not on working pane and agents are working. else a
+-- static variant").
+local function lane_mark(lane: string, n: number): any
+	if lane ~= "working" then
+		return U.icon(ICON[lane])
+	elseif n > 0 then
+		return U.node("spinner", { key = "i", style = "starburst", tone = "accent" })
+	end
+	return U.text("ar-row-still", "✳", "i")
+end
+
 -- Two halves: the lane shown, lit, with its word and the open card's place
 -- (`2/6`, ticking as the carousel rolls), and the lane a tap goes to, its
 -- glyph and count. A count that went up pops (keyed by the count); a card
@@ -201,7 +217,7 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		local at = if place ~= nil and list ~= nil then Model.settled_place(ctx, list, lane :: C.Lane, place) else nil
 		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
 		table.insert(kids, U.div(class, {
-			if on then U.text("ar-row-l", SHORT[lane], "l") else U.icon(ICON[lane]),
+			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, n),
 			U.text("ar-row-n" .. (if up then " is-up" else "") .. (if on then Carousel.tick(ctx, lane) else ""), (if at ~= nil then tostring(at) .. "/" else "") .. tostring(n), "n" .. (if up then tostring(n) else "")),
 		}, lane))
 	end
@@ -270,7 +286,7 @@ local function view_switch(ctx: C.ViewCtx): any
 		title = (if projects then "agents (1)" else "projects (2)") .. " · touch and hold for settings and the thumb side",
 		attrs = { ["aria-label"] = if projects then "agents" else "projects" },
 		actions = { click = if projects then "view-agents" else "view-projects", hold = Row.view_rows(ctx) },
-	}, { U.icon(if projects then "users" else "columns") })
+	}, { U.icon(if projects then "users" else "folder") })
 end
 
 -- Find ---------------------------------------------------------------------------------
@@ -283,10 +299,11 @@ local function field(text: string, cursor: number, placeholder: string, closed: 
 	}, "field")
 end
 
--- The pill: its hint names both jobs (user, 2026-11-11: "the hint text on
--- the find menu item should be find/filter"), in place of a glyph, so it fits
--- beside the widest lane toggle at 402 px; a filter shows as its text with
--- its ×. Open: the field alone, its × keeps the keyboard up.
+-- The pill: closed, a magnifier, and on the Mac the hint that names both
+-- jobs (user, 2026-11-11: "find/filter"); the phone draws the magnifier
+-- alone in a round button (0.98.0; user, 2026-11-12: icons "might look
+-- better than text"). A filter shows as a funnel and its text with its ×.
+-- Open: the field alone, its × keeps the keyboard up.
 local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local ui = ctx.ui
 	local buf = Search.buffer(ui)
@@ -294,6 +311,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local kids: { any } = {}
 	if not open then
 		table.insert(kids, U.div("ar-row-look", {
+			U.icon(if active then "funnel" else "search"),
 			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "find/filter", "t"),
 		}, "look"))
 	end
@@ -424,7 +442,8 @@ function Row.render(ctx: C.ViewCtx): any
 	table.insert(kids, plus())
 	table.insert(kids, lane_toggle(ctx))
 	table.insert(kids, U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))
-	return U.div("ar-row" .. (if open then " is-open" else ""), kids, "row")
+	local idle = not open and not Search.active(ui)
+	return U.div("ar-row" .. (if open then " is-open" else "") .. (if idle then " is-find-idle" else ""), kids, "row")
 end
 
 return Row

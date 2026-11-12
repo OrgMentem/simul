@@ -28,34 +28,36 @@ export type Mark = {
 	tone: string,
 	-- The request group of a classified `asks` (its main request's), else nil.
 	group: string?,
-	glyph: string,
+	-- Tern's icon name (U.mark_icon draws it), or nil for a plain dot.
+	icon: string?,
 }
 
 Palette.NAMES = { "signal", "multicolour", "mono" }
 
--- The glyphs of the reason kinds (the first six are plan 3.1's; ◌ is an agent
--- Tern no longer draws) and of the request groups (0.73.0). They draw in
--- Tern's fonts (checked in the sandbox, 2026-11-08).
-Palette.GLYPH = {
-	undrawn = "◌",
-	dialog = "◇",
-	waiting = "⏸",
-	failed = "✕",
-	blocked = "◷",
-	asks = "?",
-	offers = "→",
-	done = "✓",
-	unsure = "?",
-	finished = "•",
-	awaits = "◷",
-	not_taken = "!",
-	unanswered = "?",
+-- The icons of the reason kinds and of the request groups (0.73.0), from
+-- Tern's icon set, so pills draw in the same stroke as every other control
+-- (0.98.0; until then Unicode glyphs, some from fallback fonts). `finished`
+-- has none: U.mark_icon draws a dot. `pause` stays the idle lane's, so
+-- `waiting` is a raised hand.
+Palette.ICON = {
+	undrawn = "eye-off",
+	dialog = "diamond",
+	waiting = "hand",
+	failed = "x-circle",
+	blocked = "slash-circle",
+	asks = "help",
+	offers = "arrow-right",
+	done = "check",
+	unsure = "help",
+	awaits = "clock",
+	not_taken = "warn",
+	unanswered = "help",
 	-- The request groups (a classified `asks`).
-	decide = "⑂",
-	tell = "✎",
-	sign_in = "⚿",
-	step = "▷",
-	wait = "◔",
+	decide = "flow",
+	tell = "message",
+	sign_in = "key-round",
+	step = "play",
+	wait = "timer",
 } :: { [string]: string }
 
 -- `value` when it is a palette, else "signal".
@@ -144,13 +146,13 @@ end
 -- The mark of a reason (nil: an agent with no reason, drawn muted with a dot).
 function Palette.mark(palette: string?, reason: C.Reason?): Mark
 	if reason == nil then
-		return { tone = "mute", glyph = Palette.GLYPH.finished }
+		return { tone = "mute", icon = nil }
 	end
 	local group = Palette.group(reason)
 	return {
 		tone = Palette.tone(palette, reason.kind, group),
 		group = group,
-		glyph = Palette.GLYPH[group or reason.kind] or Palette.GLYPH.finished,
+		icon = Palette.ICON[group or reason.kind],
 	}
 end
 

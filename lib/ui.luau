@@ -228,13 +228,17 @@ function U.lamp(state: string): any
 	return U.el("span", { class = "ar-lamp is-" .. state })
 end
 
--- The reason glyphs of plan 3.1, and ◌ for an agent Tern no longer draws (an
--- empty place where its block was); lib/palette.luau also has the request
--- groups'.
-U.GLYPH = Palette.GLYPH
+-- A reason's mark (Palette.mark's `icon`): the icon in a span of `class`, or
+-- a plain dot (`is-dot`) when it has none.
+function U.mark_icon(name: string?, class: string, key: string?): any
+	if name == nil then
+		return U.el("span", { class = class .. " is-dot", key = key })
+	end
+	return U.el("span", { class = class, key = key }, { U.icon(name) })
+end
 
--- Why an agent is where it is: a glyph and Model.reason_label, in the tone
--- and glyph of the palette (lib/palette.luau). nil when the agent has no
+-- Why an agent is where it is: an icon and Model.reason_label, in the tone
+-- and icon of the palette (lib/palette.luau). nil when the agent has no
 -- reason.
 function U.reason(agent: C.Agent, palette: string?): any?
 	local label = Model.reason_label(agent)
@@ -243,7 +247,7 @@ function U.reason(agent: C.Agent, palette: string?): any?
 	end
 	local mark = Palette.mark(palette, agent.reason)
 	return U.el("span", { class = "ar-reason is-t-" .. mark.tone }, {
-		U.text("ar-reason-i", mark.glyph),
+		U.mark_icon(mark.icon, "ar-reason-i"),
 		U.text("ar-reason-l", label),
 	})
 end

@@ -106,40 +106,41 @@ do
 	check("the tones are stuck, you, now, ask, do, done and mute", table.concat(names, ",") == "ask,do,done,mute,now,stuck,you", table.concat(names, ","))
 end
 
--- Marks and glyphs --------------------------------------------------------------------------------
+-- Marks and icons --------------------------------------------------------------------------------
 do
 	local classified = { kind = "asks", source = "classifier", need = "Name it.", requests = { { quote = "Run it.", kind = "run" }, { quote = "Name it.", kind = "inform" } } }
 	local mark = Palette.mark("signal", classified)
-	check("a classified asks takes its main request's group, tone and glyph", mark.group == "tell" and mark.tone == "you" and mark.glyph == Palette.GLYPH.tell)
+	check("a classified asks takes its main request's group, tone and icon", mark.group == "tell" and mark.tone == "you" and mark.icon == Palette.ICON.tell)
 	mark = Palette.mark("multicolour", { kind = "asks", source = "classifier", requests = { { quote = "Run it.", kind = "run" } } })
-	check("a do request is the do tone in multicolour, muted in signal", mark.group == "step" and mark.tone == "do" and mark.glyph == Palette.GLYPH.step and Palette.mark("signal", { kind = "asks", source = "classifier", requests = { { quote = "Run it.", kind = "run" } } }).tone == "mute")
+	check("a do request is the do tone in multicolour, muted in signal", mark.group == "step" and mark.tone == "do" and mark.icon == Palette.ICON.step and Palette.mark("signal", { kind = "asks", source = "classifier", requests = { { quote = "Run it.", kind = "run" } } }).tone == "mute")
 	mark = Palette.mark("signal", { kind = "asks", source = "rules", need = "Which?" })
-	check("a reason from the rules keeps its kind's glyph and tone", mark.group == nil and mark.tone == "you" and mark.glyph == "?")
+	check("a reason from the rules keeps its kind's icon and tone", mark.group == nil and mark.tone == "you" and mark.icon == "help")
 	mark = Palette.mark("signal", nil)
-	check("no reason: muted dot", mark.tone == "mute" and mark.glyph == "•" and mark.group == nil)
+	check("no reason: muted, no icon (a dot)", mark.tone == "mute" and mark.icon == nil and mark.group == nil)
+	check("a finished turn is a dot too", Palette.mark("signal", { kind = "finished", source = "signal" }).icon == nil)
 	check("failed stays red whatever its requests", Palette.mark("mono", { kind = "failed", source = "signal", requests = { { quote = "x", kind = "decide" } } }).tone == "stuck")
-	-- Today's glyphs are kept; the groups' are new and distinct.
-	local kept = { undrawn = "◌", dialog = "◇", waiting = "⏸", failed = "✕", blocked = "◷", asks = "?", offers = "→", done = "✓", finished = "•" }
-	local same = true
-	for kind, glyph in kept do
-		same = same and Palette.GLYPH[kind] == glyph
+	-- Every group has an icon of its own that no reason kind uses, and
+	-- waiting is not the idle lane's pause.
+	local kinds = { "undrawn", "dialog", "waiting", "failed", "blocked", "asks", "offers", "done", "unsure", "awaits", "not_taken", "unanswered" }
+	local of_kind = {}
+	local all = true
+	for _, kind in kinds do
+		local icon = Palette.ICON[kind]
+		all = all and icon ~= nil
+		of_kind[icon or ""] = true
 	end
-	check("the reason kinds keep today's glyphs", same)
+	check("every reason kind but finished has an icon", all)
+	check("waiting is a hand, not the idle lane's pause", Palette.ICON.waiting == "hand")
 	local used = {}
 	local distinct = true
 	for _, group in C.REQUEST_GROUPS do
-		local glyph = Palette.GLYPH[group]
-		if glyph == nil or used[glyph] then
+		local icon = Palette.ICON[group]
+		if icon == nil or used[icon] or of_kind[icon] then
 			distinct = false
 		end
-		used[glyph] = true
-		for kind, old in kept do
-			if old == glyph then
-				distinct = false
-			end
-		end
+		used[icon or ""] = true
 	end
-	check("each group has a glyph of its own, none a kind's", distinct)
+	check("each group has an icon of its own, none a kind's", distinct)
 end
 
 if failures > 0 then

@@ -137,7 +137,7 @@ local function notes_node(key: string, notes: { Quick.Note }): any?
 	local kids: { any } = {}
 	for i, note in notes do
 		table.insert(kids, U.el("div", { key = "n" .. i, class = "ar-qa-note is-" .. note.tone }, {
-			U.icon(if note.tone == "warn" then "warning" else "info"),
+			U.icon(if note.tone == "warn" then "warn" else "info"),
 			U.text("ar-qa-note-t", note.text, "t"),
 		}))
 	end
@@ -312,7 +312,7 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 	local side: { any } = {}
 	local notes = Quick.notes(a.prompt, known(ctx))
 	if #notes > 0 and notes[1].tone == "warn" then
-		table.insert(side, U.el("span", { key = "warn", class = "ar-qa-line-warn", title = notes[1].text }, { U.icon("warning") }))
+		table.insert(side, U.el("span", { key = "warn", class = "ar-qa-line-warn", title = notes[1].text }, { U.icon("warn") }))
 	end
 	table.insert(side, state_pills(a, n))
 	table.insert(side, U.ibutton("up", "arrow-up", "move it up (earlier on the card) · ⌥↑", if n > 1 then "qa-up=" .. n else nil, "ar-qa-move" .. (if n > 1 then "" else " is-off")))

@@ -60,8 +60,8 @@ do
 	check("a long reply that asks: yes, no, continue, simplify, recap, in list order", labels(Quick.items(list, ask)) == "yes|no|continue|simplify|recap", labels(Quick.items(list, ask)))
 	check("with two or more requests, yes and no stay off; simplify (asks or long) stays", labels(Quick.items(list, ask, true)) == "continue|simplify|recap", labels(Quick.items(list, ask, true)))
 	local keys = Quick.keys(ask, Quick.items(list, ask))
-	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[4] == 3 and keys[7] == 4 and keys[8] == nil)
-	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 4 and Quick.at_key(list, ask, true, 1) == 4 and Quick.at_key(list, ask, false, 5) == nil)
+	check("⌃1..⌃4 on the first four buttons only", keys[1] == 1 and keys[2] == 2 and keys[6] == 3 and keys[9] == 4 and keys[10] == nil)
+	check("⌃n names the n-th button of the card, not the n-th action", Quick.at_key(list, ask, false, 3) == 6 and Quick.at_key(list, ask, true, 1) == 6 and Quick.at_key(list, ask, false, 5) == nil)
 	local working = agent({ state = "working", context = 0.7 })
 	check("a working card: hand off at 60 % context, then the working actions; no keys", labels(Quick.items(list, working)) == "recap|hand off|status|wrap up|then test" and next(Quick.keys(working, Quick.items(list, working))) == nil, labels(Quick.items(list, working)))
 end
@@ -80,7 +80,23 @@ do
 		{ quote = "Give the name.", kind = "inform", required = true },
 	}) })
 	local one = agent({ reason = asks("Which one?", { { quote = "Which one?", kind = "decide", required = true } }) })
-	check("two requests: several, so yes and no stay off whether or not the card is open or marked", VQuick.several(two) and not VQuick.several(one) and not VQuick.several(agent({ reason = asks("Why?", nil, "rules") })))
+	check("two requests: yes and no stay off whether or not the card is open or marked", VQuick.no_plain(two) and not VQuick.no_plain(one) and not VQuick.no_plain(agent({ reason = asks("Why?", nil, "rules") })))
+	local function one_of(answer: string?): C.Agent
+		return agent({ reason = asks("Keep it or drop it?", { { quote = "Keep it or drop it?", kind = "decide", required = true, answer = answer } }) })
+	end
+	local list = C.default_actions()
+	local function row(a: C.Agent): string
+		return labels(Quick.items(list, a, VQuick.no_plain(a)))
+	end
+	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "yes|no|continue|simplify|recap" and row(one_of(nil)) == "yes|no|continue|simplify|recap", row(one_of("yes_no")))
+	check("one pick between options: you decide and advise instead of yes and no", row(one_of("choice")) == "you decide|advise|continue|simplify|recap", row(one_of("choice")))
+	check("one open question: neither yes and no nor the pick buttons", row(one_of("open")) == "continue|simplify|recap", row(one_of("open")))
+	local pick_and_more = agent({ reason = asks("Keep it or drop it?", {
+		{ quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice" },
+		{ quote = "Give the name.", kind = "inform", required = true, answer = "open" },
+	}) })
+	check("a pick among two requests: no pick buttons, they would not say which they answer", not Quick.holds("choice", pick_and_more))
+	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), VQuick.no_plain(Quick.sample("choice", false)))) == "you decide|advise|continue|simplify|recap")
 	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
 end
 
@@ -137,8 +153,8 @@ do
 		return table.concat(out, "|")
 	end
 	check("the preview shows what a card in each state shows, in card order", mini("working") == "recap|status|wrap up|then test" and mini("failed") == "continue|retry|work through it|recap", mini("working") .. " / " .. mini("failed"))
-	check("a line per action and the add line after the last", Fake.by_key(root, "row-32") ~= nil and Fake.has_class(Fake.by_key(root, "row-33") :: Fake.Node, "is-add") and Fake.by_key(root, "row-34") == nil)
-	check("the first line moves only down, the last only up", Fake.act(Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-32") :: Fake.Node, "down") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-32") :: Fake.Node, "up") :: Fake.Node) == "qa-up=12")
+	check("a line per action and the add line after the last", Fake.by_key(root, "row-34") ~= nil and Fake.has_class(Fake.by_key(root, "row-35") :: Fake.Node, "is-add") and Fake.by_key(root, "row-36") == nil)
+	check("the first line moves only down, the last only up", Fake.act(Fake.by_key(Fake.by_key(root, "row-21") :: Fake.Node, "up") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "down") :: Fake.Node) == nil and Fake.act(Fake.by_key(Fake.by_key(root, "row-34") :: Fake.Node, "up") :: Fake.Node) == "qa-up=14")
 	local off = page(ctx_of({ classify_model = "off" }))
 	check("with the classifier off the page says the rules decide asks and offers", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 2)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))
@@ -151,7 +167,7 @@ do
 		if Fake.has_class(n, "is-primary") then table.insert(on, n.p.key) end
 	end
 	check("the edited line ticks its states", table.concat(on, ",") == "working,turn", table.concat(on, ","))
-	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "line 4 has the same button text", 1, true) ~= nil and string.find(Fake.text(line), "no omp here lists /hanfoff", 1, true) ~= nil)
+	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "line 6 has the same button text", 1, true) ~= nil and string.find(Fake.text(line), "no omp here lists /hanfoff", 1, true) ~= nil)
 	check("a command has no choice of how it goes to a working agent", Fake.by_key(line, "mode") == nil)
 	local plain = page(ctx_of(), 21, { field = "quick", edit = { label = { text = "x", cursor = 0 }, prompt = { text = "Go on.", cursor = 0 }, when = {}, mode = "after" }, part = "label" })
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node

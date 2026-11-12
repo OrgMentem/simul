@@ -63,6 +63,28 @@ function Quick.only_offers(agent: C.Agent): boolean
 	return true
 end
 
+-- The one request of a classified turn that asks one thing, or nil.
+local function single(agent: C.Agent): C.Request?
+	local r = agent.reason
+	if r == nil or r.kind ~= "asks" or r.source ~= "classifier" or r.requests == nil or #r.requests ~= 1 then
+		return nil
+	end
+	return r.requests[1]
+end
+
+-- Whether a plain "yes" or "no" would not answer the turn: it asks two or
+-- more things, or one that the classifier says is a pick between options or
+-- an open question. A request with no `answer` (the phrase rules, a turn
+-- classified before 0.96.0, a model that left it out) counts as yes or no.
+-- `count`: how many requests the card answers (Asks.items).
+function Quick.no_plain(agent: C.Agent, count: number): boolean
+	if count >= 2 then
+		return true
+	end
+	local q = single(agent)
+	return q ~= nil and (q.answer == "choice" or q.answer == "open")
+end
+
 local function reply_chars(agent: C.Agent): number
 	if agent.turn_chars ~= nil then
 		return agent.turn_chars
@@ -87,6 +109,9 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 		-- required (or no word on it), and offers holds when every request
 		-- is optional (the phrase rules still say offers).
 		return k == "unsure" or (k == "asks" and not Quick.only_offers(agent))
+	elseif when == "choice" then
+		local q = single(agent)
+		return q ~= nil and q.answer == "choice"
 	elseif when == "offers" then
 		return k == "offers" or (k == "asks" and Quick.only_offers(agent))
 	elseif when == "failed" then
@@ -123,15 +148,16 @@ end
 
 export type Item = { n: number, a: C.QuickAction }
 
--- The actions this card shows, in list order. `several`: the classifier found
--- two or more requests in the turn, so a plain "yes" or "no" would not say
--- which it answers, and an action that shows only when it asks is left out
--- (user, 2026-11-11: yes and no only when the classifier is off or the turn
--- asks one thing; the marks, lib/v_asks.luau, answer each one by name).
-function Quick.items(actions: { C.QuickAction }, agent: C.Agent, several: boolean?): { Item }
+-- The actions this card shows, in list order. `no_plain` (Quick.no_plain): a
+-- plain "yes" or "no" would not answer the turn, so an action that shows only
+-- when it asks is left out (user, 2026-11-11: yes and no only when the
+-- classifier is off or the turn asks one thing; 2026-11-12: not for a pick
+-- between options, which gets "you decide" and "advise"; the marks,
+-- lib/v_asks.luau, answer each request by name).
+function Quick.items(actions: { C.QuickAction }, agent: C.Agent, no_plain: boolean?): { Item }
 	local out: { Item } = {}
 	for n, a in actions do
-		if Quick.fits(a, agent) and not (several and asks_only(a)) then
+		if Quick.fits(a, agent) and not (no_plain and asks_only(a)) then
 			table.insert(out, { n = n, a = a })
 		end
 	end
@@ -156,8 +182,8 @@ function Quick.keys(agent: C.Agent, items: { Item }): { [number]: number }
 end
 
 -- The action that ⌃k sends on this card, or nil.
-function Quick.at_key(actions: { C.QuickAction }, agent: C.Agent, several: boolean?, k: number): number?
-	for n, key in Quick.keys(agent, Quick.items(actions, agent, several)) do
+function Quick.at_key(actions: { C.QuickAction }, agent: C.Agent, no_plain: boolean?, k: number): number?
+	for n, key in Quick.keys(agent, Quick.items(actions, agent, no_plain)) do
 		if key == k then
 			return n
 		end
@@ -265,6 +291,13 @@ function Quick.sample(when: C.When, ruled: boolean): C.Agent
 		a.context = 0.7
 	elseif when == "long" then
 		a.turn_chars = Quick.LONG
+	elseif when == "choice" then
+		a.reason = {
+			kind = "asks",
+			source = "classifier",
+			need = "the agent's question",
+			requests = { { quote = "the agent's question", kind = "decide", need = "pick one of its options", required = true, only_user = true, answer = "choice" } },
+		}
 	elseif when ~= "turn" then
 		a.reason = {
 			kind = when,

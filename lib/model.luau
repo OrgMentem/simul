@@ -91,6 +91,7 @@ local function read_requests(v: any): { C.Request }?
 				need = if need ~= nil and (utf8.len(need) or #need) <= C.LIMIT.need then need else nil,
 				required = if item ~= nil and type(item.required) == "boolean" then item.required else nil,
 				only_user = if item ~= nil and type(item.only_user) == "boolean" then item.only_user else nil,
+				answer = if item ~= nil then C.request_answer(item.answer) else nil,
 			})
 		end
 	end

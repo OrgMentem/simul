@@ -34,6 +34,7 @@ export type Item = {
 	quote: string, -- the agent's own words ("" when the classifier's were not)
 	required: boolean,
 	agent_can: boolean, -- the agent could do it itself (only_user false)
+	answer: C.RequestAnswer?, -- what answers it (C.Request)
 }
 
 -- Whether marks are on: the setting, and the classifier (with it off the
@@ -61,6 +62,7 @@ function Asks.items(agent: C.Agent): { Item }
 				quote = q.quote,
 				required = q.required ~= false,
 				agent_can = q.only_user == false,
+				answer = q.answer,
 			})
 		end
 	end

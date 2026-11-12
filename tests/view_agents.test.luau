@@ -635,7 +635,7 @@ do
 	end
 	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
 	check("an idle card that asks shows yes, no, simplify and the any-turn actions, in list order", labels == "yes|no|continue|simplify|recap", labels)
-	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:4,quick=101:7,quick=101:8", acts)
+	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:6,quick=101:9,quick=101:10", acts)
 	check("the row goes while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
@@ -1108,7 +1108,7 @@ do
 	local steer_chips = Fake.by_key(open_card, "quick")
 	check("an open working card has an editor and its working actions, with no keys", #Fake.all(open_card, function(n)
 		return n.k == "editor" and n.p.class ~= nil
-	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q8") :: Fake.Node) == "quick=105:8" and Fake.find(steer_chips, function(n)
+	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q10") :: Fake.Node) == "quick=105:10" and Fake.find(steer_chips, function(n)
 		return n.k == "kbd"
 	end) == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })

@@ -3629,7 +3629,7 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 		return
 	end
 	local actions = roster.settings.actions
-	local at = if keyed then require("./lib/quick").at_key(actions, agent, VQuick.several(agent), n) else n
+	local at = if keyed then require("./lib/quick").at_key(actions, agent, VQuick.no_plain(agent), n) else n
 	local a = if at ~= nil then actions[at] else nil
 	if at == nil or a == nil or not require("./lib/quick").fits(a, agent) then
 		return

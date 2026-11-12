@@ -318,12 +318,13 @@ do
 		and requests[1].kind == "decide" and requests[1].quote == "Which one?" and requests[2].kind == "run" and requests[2].quote == "" and requests[3].kind == "inform")
 	check("read: a request's quote is cut at LIMIT.need", requests ~= nil and utf8.len(requests[3].quote) == C.LIMIT.need)
 	local flagged = reason_of({ kind = "asks", source = "classifier", requests = {
-		{ quote = "q", kind = "decide", need = "pick one", required = false, only_user = true },
-		{ quote = "r", kind = "decide", need = long, required = "yes", only_user = 1 },
+		{ quote = "q", kind = "decide", need = "pick one", required = false, only_user = true, answer = "choice" },
+		{ quote = "r", kind = "decide", need = long, required = "yes", only_user = 1, answer = "maybe" },
 	} })
 	local f = if flagged ~= nil then flagged.requests else nil
-	check("read: a request keeps the classifier's need, required and only_user; a need over LIMIT.need or a flag of another type goes",
-		f ~= nil and f[1].need == "pick one" and f[1].required == false and f[1].only_user == true and f[2].need == nil and f[2].required == nil and f[2].only_user == nil)
+	check("read: a request keeps the classifier's need, required, only_user and answer; a need over LIMIT.need, a flag of another type or an unknown answer goes",
+		f ~= nil and f[1].need == "pick one" and f[1].required == false and f[1].only_user == true and f[1].answer == "choice"
+			and f[2].need == nil and f[2].required == nil and f[2].only_user == nil and f[2].answer == nil)
 	local many: { any } = {}
 	for i = 1, C.LIMIT.requests + 3 do
 		table.insert(many, { quote = "r" .. i, kind = "decide" })
@@ -863,7 +864,7 @@ do
 		return table.concat(parts, "|")
 	end
 	local defaults = C.read_actions(nil)
-	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 12)
+	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 14)
 	defaults[1].label = "changed"
 	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "yes" and C.ACTIONS[1].label == "yes")
 	local old_defaults = {

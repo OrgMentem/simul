@@ -359,6 +359,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | State | Holds when |
     | --- | --- |
     | asks | idle, and the classifier found a request it needs (or was unsure) |
+    | choice | idle, and the classifier found one request: to pick one of the options the agent names |
     | offers | idle, and every request is optional, or the phrase rules say it offers |
     | failed | idle, and the turn failed |
     | stuck | idle, and a to-do is blocked |
@@ -367,7 +368,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | working | the agent works |
     | any turn | the agent is idle |
 
-    The defaults are **yes** (`yes`), **no**, **keep going**
+    The defaults are **yes** (`yes`), **no**, **you decide** and
+    **advise** (choice), **keep going**
     (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
     through it** (stuck, failed), **simplify** (a `/btw` for a low-context
     reader; long reply, asks), **recap** (any turn, working), **hand off**
@@ -1043,8 +1045,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     the answers. After a pick the small card goes on to the next request
     with no answer. An answered mark turns green and its badge says the
     answer (`✓ yes`). The requests leave the top of the open card (the
-    need sentence and its list), and a tray over the bar holds the index:
-    "it asks 4 things · 1 answered", next › (the first marked request with
+    need sentence and its list). With one request that the reply marks,
+    the mark is all: the quick-reply bar answers it. With more, a tray over
+    the bar holds the index, folded until the first tap on a mark:
+    "4 questions (1 answered):", next › (the first marked request with
     no answer), your call on all, and any request whose words the reply
     does not have word for word (a quote over a line break or with
     Markdown inside it, or in a code block), each with its answers. Only
@@ -1054,8 +1058,11 @@ The glimpse uses Tern's own chrome, including its translucent background.
     a double tap on that text does not jump. The setting **mark what a
     reply asks** turns it off; it needs the classifier, and a turn the
     phrase rules read (the classifier off or failed) has no marks, since
-    their question may be the wrong one. With two or more requests, the
-    quick actions that show only when it asks leave the row.
+    their question may be the wrong one. With two or more requests, or one
+    that a plain yes or no does not answer (the classifier's `answer` is
+    `choice` or `open`), the quick actions that show only when it asks
+    leave the row; a single pick between options shows **you decide** and
+    **advise** in their place (0.96.0).
     Checked in a fixture sandbox with the classifier's answers for four
     requests (palette scenario's MAILROOM): Mac dark and light, and the
     phone client (a touch on answer raised the keyboard and the typed text
@@ -2239,6 +2246,28 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.96.0
+
+- **Yes and no only where they answer** (user, 2026-11-12, after "yes" to
+  a question that asked to keep or remove a link). The classifier now says
+  what answers each request (`answer`: `yes_no`, `choice` or `open`; a new
+  field in its schema, which keeps the categories as they were). One
+  request that is a pick between options hides **yes** and **no** and
+  shows two new defaults in the new state **choice**: **you decide** ("You
+  decide: pick the option you recommend and go ahead.") and **advise**
+  ("Which option do you recommend, and why? …"). One open question shows
+  neither. A request with no `answer` (the phrase rules, a turn classified
+  before 0.96.0) keeps **yes** and **no**. Saved action lists do not get
+  the two new actions; **defaults** in Replies adds them. Checked with the
+  default model (GLM 5.3) on 10 one-request turns written for the check:
+  10 of 10 answers as expected (4 yes or no, 4 choices, 2 open), the
+  categories unchanged. This is not the 400-turn study: the study found
+  that the kinds cannot tell a permission from a choice, so a wrong
+  `choice` on a real turn is possible.
+- **The asks tray** (0.95.1): one request marked in the reply has no tray
+  (the bar's yes answers it); with more, the tray is folded until the
+  first tap on a mark, and its head says "3 questions (1 answered):".
 
 ## Changes in 0.94.3
 

@@ -27,11 +27,10 @@ local Asks = require("./asks")
 
 local VQuick = {}
 
--- Whether the classifier found two or more requests in the turn: then "yes"
--- and "no" stay off the row, open or closed, marks on or off (lib/quick.luau
--- Quick.items).
-function VQuick.several(agent: C.Agent): boolean
-	return #Asks.items(agent) >= 2
+-- Whether a plain "yes" or "no" would not answer the turn: then they stay off
+-- the row, open or closed, marks on or off (lib/quick.luau Quick.no_plain).
+function VQuick.no_plain(agent: C.Agent): boolean
+	return Quick.no_plain(agent, #Asks.items(agent))
 end
 
 local function chip_node(chip: Quick.Chip, mini: boolean?): any
@@ -52,7 +51,7 @@ end
 function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?): any?
 	local actions = ctx.settings.actions or {}
 	local working = agent.state == "working"
-	local items = Quick.items(actions, agent, VQuick.several(agent))
+	local items = Quick.items(actions, agent, VQuick.no_plain(agent))
 	local keys = Quick.keys(agent, items)
 	local buttons: { any } = {}
 	for _, it in items do
@@ -212,7 +211,7 @@ end
 -- keys and chips; a tap on one edits its line.
 local function mini_row(actions: { C.QuickAction }, when: C.When, ruled: boolean): any
 	local agent = Quick.sample(when, ruled)
-	local items = Quick.items(actions, agent)
+	local items = Quick.items(actions, agent, VQuick.no_plain(agent))
 	local keys = Quick.keys(agent, items)
 	local kids: { any } = {}
 	for _, it in items do

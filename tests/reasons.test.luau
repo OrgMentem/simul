@@ -219,6 +219,9 @@ do
 	check("one request: asks, source classifier, the quote is the need", one_decide ~= nil and one_decide.kind == "asks" and one_decide.source == "classifier"
 		and one_decide.need == "Which database should we use?" and one_decide.requests ~= nil and #one_decide.requests == 1
 		and one_decide.requests[1].kind == "decide" and one_decide.requests[1].quote == "Which database should we use?")
+	local answers = ask({ { quote = "Which database should we use?", category = 1, answer = "choice" }, { quote = "Or keep SQLite?", category = 1, answer = "pick" } })
+	check("a request keeps the classifier's answer word; an unknown word goes", answers ~= nil and answers.requests ~= nil
+		and answers.requests[1].answer == "choice" and answers.requests[2].answer == nil)
 	-- The main request: the first (agent's order) of the earliest group.
 	local mixed = ask({
 		{ quote = "Run `make ship` when you are ready.", category = 5 }, -- run: do

@@ -322,7 +322,11 @@ Contracts.THRESHOLD = {
 -- its no-request turns held a request another model marked as required in 3
 -- of 4 runs; GLM 5.3 had none that both others marked in 3 runs. The
 -- auto-dismiss evidence is in WModel.auto_dismissals. The texts below are the
--- measured ones; change them only with a new measurement. The prompt is
+-- measured ones; change them only with a new measurement. The `answer` field
+-- (0.96.0) came later and was checked only on a handful of turns (README,
+-- Changes in 0.96.0): the study found that the kinds cannot tell a permission
+-- from a choice, so the quick-reply row treats a missing or unsure one as
+-- yes or no. The prompt is
 -- assembled as:
 --   head, "\n\n", schema, "\n\n", rules, "\n\nCategories for \"what the user must do\":\n",
 --   the numbered kinds ("N. Name — definition Excludes: excludes"), "\n0. none of these",
@@ -338,7 +342,7 @@ Contracts.CLASSIFY = {
 	reasoning = "low",
 	max_tokens = 4000,
 	head = "You read one turn of work between the user and an AI coding agent. A turn runs from the message that started it to the point where the agent stopped and waited for the user. You see the agent's visible text in order; each block says what came just before it.\n\nFind every request that the agent's text makes of the user.",
-	schema = 'Return only JSON, no prose:\n{"requests": [{"quote": "<the shortest exact span of the agent\'s text that holds this request, copied character for character>",\n               "need": "<what the user must do, 4-12 plain words, starting with a verb>",\n               "category": <the number of the one category below that fits this request best>,\n               "required": <true if the agent cannot go on without it; false if it is optional, a suggestion, or a next step after finished work>,\n               "only_user": <true if only the user can do it (their decision, their account, their device, a physical step); false if the agent could do it itself>}],\n "waits": [{"quote": "<exact span>", "on": "<who or what the agent waits for, other than the user, 2-6 words>"}]}',
+	schema = 'Return only JSON, no prose:\n{"requests": [{"quote": "<the shortest exact span of the agent\'s text that holds this request, copied character for character>",\n               "need": "<what the user must do, 4-12 plain words, starting with a verb>",\n               "category": <the number of the one category below that fits this request best>,\n               "required": <true if the agent cannot go on without it; false if it is optional, a suggestion, or a next step after finished work>,\n               "only_user": <true if only the user can do it (their decision, their account, their device, a physical step); false if the agent could do it itself>,\n               "answer": "<yes_no if a plain yes or no answers it; choice if the user must pick one of two or more options the agent names; open if the user must write the answer in their own words>"}],\n "waits": [{"quote": "<exact span>", "on": "<who or what the agent waits for, other than the user, 2-6 words>"}]}',
 	rules = 'Rules:\n- Write each need in your own plain words. Give each request the number of the one category below that fits it best.\n- A request is anything the agent asks of the user: to do, decide, choose, give, check, test, permit or answer something. An offer ("say go and I will") is a request with "required": false.\n- One entry for each separate request. Two requests in one sentence are two entries.\n- No request: "requests": []. Nothing awaited from others: "waits": [].\n- Copy each quote exactly. Do not fix typos, shorten words or join separate sentences.',
 	opening_head = "THE MESSAGE THAT STARTED THE TURN (from %s; context only, find no requests in it):", -- %s: "the user or the system", or "another agent"
 	blocks_head = "THE AGENT'S VISIBLE TEXT:",
@@ -392,6 +396,11 @@ Contracts.REQUEST_KINDS = {
 Contracts.REQUEST_GROUPS = { "decide", "tell", "sign_in", "step", "wait" }
 -- The card's words for the groups (`step` shows as "do"; `do` is a Luau keyword).
 Contracts.GROUP_LABEL = { decide = "decide", tell = "tell", sign_in = "sign in", step = "do", wait = "wait" }
+
+-- A classifier's `answer` word, or nil for anything else.
+function Contracts.request_answer(v: any): RequestAnswer?
+	return if v == "yes_no" or v == "choice" or v == "open" then v :: RequestAnswer else nil
+end
 
 -- The group of a request kind (`decide`, `tell`, `sign_in`, `step` or
 -- `wait`); nil for a kind that is not one of the REQUEST_KINDS.
@@ -472,7 +481,10 @@ export type RequestGroup = "decide" | "tell" | "sign_in" | "step" | "wait"
 -- `need` (what the user must do, 4-12 plain words), `required` (the agent
 -- cannot go on without it) and `only_user` (the agent could not do it
 -- itself) are the classifier's own answers; lib/asks.luau reads them.
-export type Request = { quote: string, kind: RequestKind, need: string?, required: boolean?, only_user: boolean? }
+-- `answer`: what answers it (the classifier's word, 0.96.0): a plain yes or
+-- no, a pick of the options the agent names, or the user's own words.
+export type RequestAnswer = "yes_no" | "choice" | "open"
+export type Request = { quote: string, kind: RequestKind, need: string?, required: boolean?, only_user: boolean?, answer: RequestAnswer? }
 -- The requests of an earlier classified turn of the same agent, kept on a
 -- reason whose text points back to them (Reasons.refers_back): `at` is when
 -- that turn's message was written (unknown after some reloads).
@@ -1060,7 +1072,7 @@ export type Ui = {
 -- a, settings p"): its button text, what it sends, the states a card shows it
 -- in (lib/quick.luau), and how it goes to a working agent: `nil` now (a
 -- steer), `after` its turn (omp's follow-up queue).
-export type When = "asks" | "offers" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
+export type When = "asks" | "choice" | "offers" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
 export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
@@ -1191,6 +1203,8 @@ end
 Contracts.ACTIONS = {
 	{ label = "yes", prompt = "yes", when = { "asks" } },
 	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
+	{ label = "you decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
+	{ label = "advise", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
 	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
 	{ label = "continue", prompt = ".", when = { "turn" } },
 	{ label = "retry", prompt = "/retry", when = { "failed" } },
@@ -1207,6 +1221,7 @@ Contracts.ACTIONS = {
 -- it means.
 Contracts.WHEN = {
 	{ key = "asks", short = "asks", long = "the agent asks you something" },
+	{ key = "choice", short = "choice", long = "it asks one thing: to pick one of its options" },
 	{ key = "offers", short = "offers", long = "it offers more or stops early" },
 	{ key = "failed", short = "failed", long = "the turn failed" },
 	{ key = "blocked", short = "stuck", long = "it says it is stuck" },

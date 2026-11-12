@@ -263,6 +263,7 @@ function Reasons.classify_reason(answer: any, input: ClassifyInput): C.Reason?
 				need = if type(item.need) == "string" and string.match(item.need, "%S") ~= nil then head(trim(item.need), C.LIMIT.need) else nil,
 				required = if type(item.required) == "boolean" then item.required else nil,
 				only_user = if type(item.only_user) == "boolean" then item.only_user else nil,
+				answer = C.request_answer(item.answer),
 			})
 		end
 	end

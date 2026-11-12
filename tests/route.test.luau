@@ -275,7 +275,7 @@ do
 	check("i interrupts a working agent", act_of(route(working, i)) == "sheet-interrupt")
 	check("i does nothing on an idle agent", route(idle, i) == nil)
 	local upper = { name = "x", text = "X", shift = true }
-	check("x closes the selected agent in every lane (0.96.0)", act_of(route(working, x)) == "sheet-close" and act_of(route(parked, x)) == "sheet-close" and act_of(route(idle, x)) == "sheet-close")
+	check("x closes the selected agent in every lane (0.97.0)", act_of(route(working, x)) == "sheet-close" and act_of(route(parked, x)) == "sheet-close" and act_of(route(idle, x)) == "sheet-close")
 	check("x with nothing selected is not the block's", route(make({ cursor = {} }), x) == nil)
 	check("shift+x is no key of the block's", route(working, upper) == nil)
 	local u = { name = "u", text = "u" }

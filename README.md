@@ -207,7 +207,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   opens (the one above when it was the last); the close goes when the 6 s
   end. Undo (the button, `u`, or ⌘Z) sends nothing and opens the card again.
   Closes in a row share one clock, which each close and undo start again, so
-  you can close five and take back five, newest first (0.96.0). The branch icon first in an open card's top right corner
+  you can close five and take back five, newest first (0.97.0). The branch icon first in an open card's top right corner
   (as `g` does, also on a selected card that is not open; 0.43.0) shows the
   agent's folder in Tern's git block, to review what it changed: see
   [The git block](#the-git-block). The arrow at the end of a parked agent's row brings it back
@@ -1406,7 +1406,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     program (`cx.agents:stop`, with no question from Tern), so a working
     agent's close goes through a sheet that names it; it starts on its
     confirm button, so `x` then `⏎` closes. Any other card's close asks
-    nothing and waits 6 s for an undo (0.96.0, see the cards above); a
+    nothing and waits 6 s for an undo (0.97.0, see the cards above); a
     background agent's close, a crew's card and the projects view keep the
     sheet. A held card is out of `j`/`k`'s order until its undo. A
     parked agent closes through `tern close` (see **Closing a parked pane**).
@@ -1647,7 +1647,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
   show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
   row (**bring back**) moves one into the current session as a new tab and
   focuses it. `x` or the row's right-click menu (**close the agent**) closes
-  one (with its undo time, 0.96.0), also one that bring back cannot reach.
+  one (with its undo time, 0.97.0), also one that bring back cannot reach.
 - **Agents Tern stops drawing** (0.35.0; user, 2026-11-04: "can you
   differentiate between agents that stopped drawing (prob a tern bug or
   upgrade flake) from user closed sessions?"): Tern can lose an omp's agent
@@ -2254,27 +2254,8 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
-## Changes in 0.96.0
+## Changes in 0.97.0
 
-- **Yes and no only where they answer** (user, 2026-11-12, after "yes" to
-  a question that asked to keep or remove a link). The classifier now says
-  what answers each request (`answer`: `yes_no`, `choice` or `open`; a new
-  field in its schema, which keeps the categories as they were). One
-  request that is a pick between options hides **yes** and **no** and
-  shows two new defaults in the new state **choice**: **you decide** ("You
-  decide: pick the option you recommend and go ahead.") and **advise**
-  ("Which option do you recommend, and why? …"). One open question shows
-  neither. A request with no `answer` (the phrase rules, a turn classified
-  before 0.96.0) keeps **yes** and **no**. Saved action lists do not get
-  the two new actions; **defaults** in Replies adds them. Checked with the
-  default model (GLM 5.3) on 10 one-request turns written for the check:
-  10 of 10 answers as expected (4 yes or no, 4 choices, 2 open), the
-  categories unchanged. This is not the 400-turn study: the study found
-  that the kinds cannot tell a permission from a choice, so a wrong
-  `choice` on a real turn is possible.
-- **The asks tray** (0.95.1): one request marked in the reply has no tray
-  (the bar's yes answers it); with more, the tray is folded until the
-  first tap on a mark, and its head says "3 questions (1 answered):".
 - **Close with an undo, not a sheet** (user, 2026-11-12: "prototype a
   version that closes without a confirmation prompt, but instead shows an
   undo toast/banner momentarily"; of the prototype's designs, "I prefer B";
@@ -2304,6 +2285,27 @@ it.
   (the sheet), and a held close sent 6 s later. Not checked on the iPhone or
   with a real omp.
 
+## Changes in 0.96.0
+
+- **Yes and no only where they answer** (user, 2026-11-12, after "yes" to
+  a question that asked to keep or remove a link). The classifier now says
+  what answers each request (`answer`: `yes_no`, `choice` or `open`; a new
+  field in its schema, which keeps the categories as they were). One
+  request that is a pick between options hides **yes** and **no** and
+  shows two new defaults in the new state **choice**: **you decide** ("You
+  decide: pick the option you recommend and go ahead.") and **advise**
+  ("Which option do you recommend, and why? …"). One open question shows
+  neither. A request with no `answer` (the phrase rules, a turn classified
+  before 0.96.0) keeps **yes** and **no**. Saved action lists do not get
+  the two new actions; **defaults** in Replies adds them. Checked with the
+  default model (GLM 5.3) on 10 one-request turns written for the check:
+  10 of 10 answers as expected (4 yes or no, 4 choices, 2 open), the
+  categories unchanged. This is not the 400-turn study: the study found
+  that the kinds cannot tell a permission from a choice, so a wrong
+  `choice` on a real turn is possible.
+- **The asks tray** (0.95.1): one request marked in the reply has no tray
+  (the bar's yes answers it); with more, the tray is folded until the
+  first tap on a mark, and its head says "3 questions (1 answered):".
 ## Changes in 0.94.3
 
 - **The rail drops a leaving card's pip at once** (user, 2026-11-12: "the

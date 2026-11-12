@@ -1,5 +1,5 @@
 --!strict
--- Closing with an undo instead of a confirmation (0.96.0; user, 2026-11-12:
+-- Closing with an undo instead of a confirmation (0.97.0; user, 2026-11-12:
 -- "prototype a version that closes without a confirmation prompt, but instead
 -- shows an undo toast/banner momentarily"; of the prototype's designs: "I
 -- prefer B"; "6s").

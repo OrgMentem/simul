@@ -111,7 +111,7 @@ do
 	local open_leaving = context(list, needs[2].pane, nil, { leaving = { [needs[2].pane] = true } })
 	check("the open card keeps its pip while it folds, so the rail stays", panes(Rail.pips(open_leaving, list, "needs") or {}) == table.concat(want, ","))
 	-- The lane's count and the open card's place drop a leaving card too
-	-- (Model.settled_count, Model.settled_place; a held close, 0.96.0).
+	-- (Model.settled_count, Model.settled_place; a held close, 0.97.0).
 	local first_leaving = context(list, needs[3].pane, nil, { leaving = { [needs[1].pane] = true } })
 	local raw = #needs
 	check("the count drops a leaving card", Model.settled_count(first_leaving, list, "needs", raw) == raw - 1)

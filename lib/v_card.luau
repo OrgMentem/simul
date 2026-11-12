@@ -167,7 +167,7 @@ end
 -- The corner icons (user, 2026-10-31). The × closes the agent (as `x`
 -- does), on every card that has one: a working agent's close sheet asks
 -- first; elsewhere the card folds to its undo line and the close waits for
--- the undo time (lib/close_undo.luau, 0.96.0). A
+-- the undo time (lib/close_undo.luau, 0.97.0). A
 -- parked agent's row ends with bring back (as `b` does): an arrow into a tab,
 -- Tern's `log-in` icon.
 -- A working agent's stop opens the interrupt sheet (as `i` does): Ctrl-C ends

@@ -374,7 +374,20 @@
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
-/* Columns dissolve; `ar-ord-<i>` orders. */
+@media (max-width: 1100px) {
+	/* Columns dissolve; `ar-ord-<i>` orders. */
+	.ar-projects {
+		flex-flow: row wrap;
+	}
+	.ar-pcol {
+		display: contents;
+	}
+	.ar-pbox {
+		flex: 0 0 calc(50% - 5px);
+		width: auto;
+	}
+}
+/* pane copy (tools/pane_css.py) */
 :where(.pw-1100) .ar-projects {
 	flex-flow: row wrap;
 }
@@ -385,54 +398,60 @@
 	flex: 0 0 calc(50% - 5px);
 	width: auto;
 }
+/* end pane copy */
 
 /* ----------------------------------------------- narrow (max-width 640px) */
 
-/* One column of boxes. */
-:where(.pw-640) .ar-pbox {
-	flex: 0 0 100%;
+@media (max-width: 640px) {
+	/* One column of boxes. */
+	.ar-pbox {
+		flex: 0 0 100%;
+	}
 }
 
 /* ------------------------------------------------ phone (max-width 520px) */
 
-:where(.pw-520) .ar-projects {
-	gap: 14px 8px;
-	padding: 8px 8px 24px;
-	scroll-padding-top: 44px;
-}
-:where(.pw-520) .ar-phead {
-	min-height: 44px;
-	padding: 4px 4px 4px 10px;
-}
-:where(.pw-520) .ar-pnew.is-closed {
-	top: 4px;
-	right: 4px;
-	width: 40px;
-	height: 36px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-prow {
-	min-height: 36px;
-}
-:where(.pw-520) .ar-pres {
-	min-height: 36px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-pold {
-	height: 30px;
-	padding: 0 12px;
-	border-radius: 15px;
-}
-/* A column grows with an opened card, so it keeps the Mac's clamp. */
-:where(.pw-520) .ar-pbox > .ar-card.is-open {
-	max-height: none;
-}
-:where(.pw-520) .ar-pbox > .ar-card .ar-card-body {
-	max-height: 260px;
-}
-:where(.pw-520) .ar-pbox > .ar-card > .ar-card-scroll {
-	max-height: 440px;
-}
-:where(.pw-520) .ar-pstate, :where(.pw-520) .ar-prow .ar-reason {
-	max-width: 50%;
+@media (max-width: 520px) {
+	.ar-projects {
+		gap: 14px 8px;
+		padding: 8px 8px 24px;
+		scroll-padding-top: 44px;
+	}
+	.ar-phead {
+		min-height: 44px;
+		padding: 4px 4px 4px 10px;
+	}
+	.ar-pnew.is-closed {
+		top: 4px;
+		right: 4px;
+		width: 40px;
+		height: 36px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prow {
+		min-height: 36px;
+	}
+	.ar-pres {
+		min-height: 36px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-pold {
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 15px;
+	}
+	/* A column grows with an opened card, so it keeps the Mac's clamp. */
+	.ar-pbox > .ar-card.is-open {
+		max-height: none;
+	}
+	.ar-pbox > .ar-card .ar-card-body {
+		max-height: 260px;
+	}
+	.ar-pbox > .ar-card > .ar-card-scroll {
+		max-height: 440px;
+	}
+	.ar-pstate,
+	.ar-prow .ar-reason {
+		max-width: 50%;
+	}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
@@ -576,11 +595,14 @@
 	color: var(--ar-fg2);
 }
 /* Tern's git API is Mac only, so no tap on iOS (user, 2026-11-04). */
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-prepo { padding-right: 4px; }
-:where(.pw-520) .ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
-:where(.pw-520) .ar-pfacts-go, :where(.pw-520) .ar-prepo { pointer-events: none; cursor: default; }
-:where(.pw-520) .ar-pfacts-go:hover { background: none; }
-:where(.pw-520) .ar-prepo .ar-ibtn { pointer-events: auto; }
+@media (max-width: 520px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
+	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }
+	.ar-pfacts-go,
+	.ar-prepo { pointer-events: none; cursor: default; }
+	.ar-pfacts-go:hover { background: none; }
+	.ar-prepo .ar-ibtn { pointer-events: auto; }
+}
 @media (max-height: 500px) {
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-prepo { padding-right: 4px; }
 	.ar-rline > .ar-pnew.is-closed { right: 4px; width: 40px; height: 36px; }

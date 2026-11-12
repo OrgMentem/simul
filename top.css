@@ -116,20 +116,22 @@
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--ar-fg3); font-size: 11px; }
 .ar-app .ar-row .ar-layers { flex: 0 1 auto; }
 /* Narrow: the phone's set at the foot. */
-.ar-app:where(.pw-640) > .ar-note { display: none; }
-.ar-app:where(.pw-640) > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
-.ar-app:has(.ar-card .sf-editor.focused):where(.pw-640) > .ar-row, .ar-app.is-replying:where(.pw-640) > .ar-row, .ar-app.has-page:where(.pw-640) > .ar-row, .ar-app.is-new-step2:where(.pw-640) > .ar-row { display: none; }
-.ar-app.is-thumb-left:where(.pw-640) .ar-row:not(.is-open) { flex-direction: row-reverse; }
-.ar-app:where(.pw-640) .ar-row .ar-row-views, .ar-app:where(.pw-640) .ar-row .ar-row-lt, .ar-app:where(.pw-640) .ar-row .ar-row-back { display: flex; }
-.ar-app:where(.pw-640) .ar-row .ar-row-tabs, .ar-app:where(.pw-640) .ar-row .ar-layers, :where(.pw-640) .ar-row-fill, .ar-app:where(.pw-640) .ar-row .ar-row-cfg, :where(.pw-640) .ar-row-wl, :where(.pw-640) .ar-row-wk, :where(.pw-640) .ar-row.is-open > .ar-row-views, :where(.pw-640) .ar-row.is-open > .ar-row-new, :where(.pw-640) .ar-row.is-open > .ar-row-lt { display: none; }
-.ar-app:where(.pw-640) .ar-row .sf-icon { width: 17px; height: 17px; }
-.ar-app:where(.pw-640) .ar-row-half .sf-icon { width: 15px; height: 15px; }
-.ar-app:where(.pw-640) .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
-.ar-app:where(.pw-640) .ar-row .ar-row-new { width: 44px; padding: 0; }
-.ar-app:where(.pw-640) .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
-.ar-app:where(.pw-640) .ar-row .ar-row-look { font-size: 14.5px; }
-.ar-app:where(.pw-640) .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
-.ar-app:where(.pw-640) .ar-row .ar-row-x { width: 40px; height: 40px; }
+@media (max-width: 640px) {
+	.ar-app > .ar-note { display: none; }
+	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
+.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-new, .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
+	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
+	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
+	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
+	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
+	.ar-app .ar-row .ar-row-look { font-size: 14.5px; }
+	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
+}
 @media (max-height: 500px) {
 	.ar-app > .ar-note { display: none; }
 	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
@@ -147,7 +149,7 @@
 	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
 }
 /* Narrow, nothing found: find is a round magnifier like ＋. */
-.ar-app:where(.pw-640) .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}
+@media (max-width: 640px) {.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}}
 @media (max-height: 500px) {.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--ar-fg)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1}}}
 @keyframes ar-count-up {
 	0% { transform: scale(1); color: var(--ar-accent); }
@@ -159,8 +161,8 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-half .sf-spin .strip { animation: none; transform: translateY(-20%); }
 }
 /* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
-@media (max-height: 500px) {
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents:where(.pw-520) .ar-lhead { display: none; }
+@media (max-width: 520px) and (max-height: 500px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-view-agents .ar-lhead { display: none; }
 }
 
 /* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer: its reset strips row padding, and its face may be mono. Restore both; hide the lifted control's bare text. */

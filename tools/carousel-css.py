@@ -9,10 +9,11 @@ copies must stay the same:
 
 - The layout (the open card fills its lane, the other cards are their headers):
   wider than 1100 px and at 640 px or narrower, not in the two stacks between.
-  The widths are the pane's (tools/pane_css.py: the roster's `pw-*` classes),
-  so LAYOUT is written for `pw-wide` (wider than 1100 px), again with the
-  phone's lengths for `pw-640`, and SHORT (no fill: the phone's keyboard is up
-  or the phone is on its side) in @media (max-height: 500px), the window's.
+  Tern's @media takes `max-width` alone (`min-width`, query lists, `not` and
+  ranges are parse errors in its log), so LAYOUT is written at the top level,
+  UNDO in @media (max-width: 1100px), LAYOUT again in @media (max-width: 640px),
+  and SHORT (no fill: the phone's keyboard is up or the phone is on its side)
+  in @media (max-height: 500px).
 - The roll: one keyframe per place a line came from, holding only `from`, so it
   ends at the line's own static transform. A keyframe per pair of places would
   pass Tern's limit: a plugin whose styles total more than 256 KiB does not
@@ -78,13 +79,13 @@ def heads(fmt):
     return ",\n".join(fmt.format(k=k, s=s) for k in ("is-needs", "is-working") for s in SIDES)
 
 
-# (comment, selector, LAYOUT, SHORT); None: the block leaves it alone.
+# (comment, selector, LAYOUT, UNDO, SHORT); None: the block leaves it alone.
 RULES = [
     ("The lane keeps a header and its gap above the card a reveal brings to\n"
      "the top (a px under the slot; 38 px in the idle lane, a row and its gap):\n"
      "the header of the card before the open one.",
-     ".ar-lane-body", "scroll-padding-top: {sp}px;", None),
-    (None, ".ar-lane:is(.is-idle, .is-fleet) .ar-lane-body", "scroll-padding-top: 38px;", None),
+     ".ar-lane-body", "scroll-padding-top: {sp}px;", "scroll-padding-top: 0;", None),
+    (None, ".ar-lane:is(.is-idle, .is-fleet) .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
      "whatever it holds (plain lengths). The lane's first card starts at the\n"
@@ -92,32 +93,34 @@ RULES = [
      "bottom edge the same way (user, 2026-11-06: \"give the same treatment\n"
      "to the bottom card, so it fills to the bottom\"); a lone card takes the\n"
      "whole lane. A parked or exited row has no open form.",
-     f"{OPEN}:not(.is-fleet)", "height: calc(100% - {mid}px);", "height: auto;"),
-    (None, IDLE_OPEN, "height: calc(100% - {imid}px);", "height: auto;"),
-    (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - {first}px);", "height: auto;"),
+     f"{OPEN}:not(.is-fleet)", "height: calc(100% - {mid}px);", "height: auto;", "height: auto;"),
+    (None, IDLE_OPEN, "height: calc(100% - {imid}px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first:not(.is-fleet)", "height: calc(100% - {first}px);", "height: auto;", "height: auto;"),
     ("Only the working lane spaces its cards with a margin (lanes.css).",
      ".ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet)",
-     "margin-top: 0;", "margin-top: 8px;"),
-    (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - {ifirst}px);", "height: auto;"),
-    (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - {last}px);", "height: auto;"),
-    (None, f"{IDLE_OPEN}.is-last", "height: calc(100% - 38px);", "height: auto;"),
-    (None, f"{OPEN}.is-first.is-last:not(.is-fleet)", "height: 100%;", "height: auto;"),
-    (None, f"{IDLE_OPEN}.is-first.is-last", "height: 100%;", "height: auto;"),
+     "margin-top: 0;", "margin-top: 8px;", "margin-top: 8px;"),
+    (None, f"{IDLE_OPEN}.is-first", "height: calc(100% - {ifirst}px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-last:not(.is-fleet)", "height: calc(100% - {last}px);", "height: auto;", "height: auto;"),
+    (None, f"{IDLE_OPEN}.is-last", "height: calc(100% - 38px);", "height: auto;", "height: auto;"),
+    (None, f"{OPEN}.is-first.is-last:not(.is-fleet)", "height: 100%;", "height: auto;", "height: auto;"),
+    (None, f"{IDLE_OPEN}.is-first.is-last", "height: 100%;", "height: auto;", "height: auto;"),
     ("A short lane (a short window; the idle lane over fleet) would leave the\n"
      "open card too little room for its header, text and reply field: it\n"
      "keeps 320 px (an idle card 226 px: its row, the text box at its 64 px\n"
      "floor, the context line, two rows of quick replies and the reply field)\n"
      "and the header after it goes below the fold.",
-     f"{OPEN}:not(.is-fleet):not(.is-idle)", "min-height: 320px;", "min-height: 0;"),
-    (None, IDLE_OPEN, "min-height: 226px;", "min-height: 0;"),
+     f"{OPEN}:not(.is-fleet):not(.is-idle)", "min-height: 320px;", "min-height: 0;", "min-height: 0;"),
+    (None, IDLE_OPEN, "min-height: 226px;", "min-height: 0;", "min-height: 0;"),
     ("The text box (a dialog's scroller) takes what the header, the context\n"
      "line, the answer area and the cache line leave, and scrolls.",
-     f"{CHILD} *", "flex: none;", None),
+     f"{CHILD} *", "flex: none;", "flex: 0 1 auto;", None),
     (None, f"{CHILD} .ar-card-body",
      "flex: 1 1 auto;\nmin-height: 64px;\nmax-height: none;",
+     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 260px;",
      "max-height: calc(100vh - 300px);"),
     (None, f"{CHILD} .ar-card-scroll",
      "flex: 1 1 auto;\nmin-height: 64px;\nmax-height: none;",
+     "flex: 0 1 auto;\nmin-height: 0;\nmax-height: 440px;",
      "max-height: calc(100vh - 300px);"),
     ("The other cards of the open card's lane, and under the `quiet` setting\n"
      "every card of the other lanes: the header alone (36 px, 50 on the\n"
@@ -126,28 +129,32 @@ RULES = [
      "card comes after it, past the card's edge, where the card (overflow\n"
      "hidden) clips it: no `display` changes, so the two stacks can undo it.\n"
      "A one-line idle or fleet row is a header already.",
-     heads(".ar-card.{k}.{s}"), "height: {head}px;", None),
+     heads(".ar-card.{k}.{s}"), "height: {head}px;", "height: auto;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main:not(.is-row)"),
-     "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);", None),
+     "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
+     "flex: 0 1 auto;\npadding-top: 9px;\npadding-bottom: 9px;\nbackground: none;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-head"),
      "flex: none;\nheight: {band}px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: {pad}px;\npadding-bottom: {pad}px;\nbackground: none;",
+     "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
     ("The compact reason pill fits the centered title row.",
-     sides(R + " .ar-card.{s} .ar-hd-reason"), "height: 16px;", None),
+     sides(R + " .ar-card.{s} .ar-hd-reason"), "height: 16px;", "height: 20px;", None),
     ("A needs-you card's cache bar stays on: its bottom edge, with its time\n"
      "(user, 2026-11-06: \"can you also show the line in the bottom edge of\n"
      "non-active cards?\").",
-     sides(R + " .ar-card.{s}"), "position: relative;", None),
+     sides(R + " .ar-card.{s}"), "position: relative;", "position: static;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-cache"),
-     "position: absolute;\nleft: 0;\nright: 0;\nbottom: 0;\nmargin: 0;", None),
+     "position: absolute;\nleft: 0;\nright: 0;\nbottom: 0;\nmargin: 0;",
+     "position: static;\nmargin-left: -10px;\nmargin-right: -10px;\nmargin-top: -4px;", None),
     (None, sides(R + " .ar-card.{s} > .ar-card-main > .ar-card-cache:last-child"),
-     "margin-bottom: 0;", None),
+     "margin-bottom: 0;", "margin-bottom: -9px;", None),
     ("The compact row is centered; its cache time remains available on the\n"
      "open card and in the meter tooltip, rather than overlapping the title.",
      R + " .ar-card:is(.cs-above, .cs-below, .cs-quiet) > .ar-card-main > .ar-card-cache .sf-mt-lbl",
-     "display: none;", None),
+     "display: none;", "display: block;", None),
     (None, heads(".ar-card.{k}.{s} .ar-card-title"),
-     "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;", None),
+     "white-space: nowrap;\noverflow: hidden;\ntext-overflow: ellipsis;",
+     "white-space: normal;\noverflow: visible;\ntext-overflow: clip;", None),
 ]
 
 
@@ -179,15 +186,6 @@ def layout(column, indent, notes=True, geo=WIDE):
         # The layout's lengths come from the header slots (WIDE, PHONE).
         out.append(rule(sel, d.format(**geo) if column == 0 else d, indent))
     return "\n".join(out)
-
-
-def wide(body):
-    """body's rules on a pane wider than 1100 px only (`pw-wide`)."""
-    kept = []
-    out = pane_css.rules(body, ":where(.pw-wide)", kept)
-    if out is None or kept:
-        sys.exit("carousel-css: wide layout rules pane_css.py cannot place: " + "; ".join(kept))
-    return out
 
 
 def media(query, note, body):
@@ -396,12 +394,11 @@ def build():
         "   copy to `--j`; the two stacks between keep none, as they keep no slim\n"
         "   headers), under the z order below, so the open card is over the cards\n"
         "   that pass behind it. */\n" + rolls() + "\n" + travel() + "\n" + TICK,
-        "/* The layout, on a pane wider than 1100 px (`pw-wide`) and, with the\n"
-        "   phone's lengths, at 640 px or less. The two stacks between keep the\n"
-        "   cards' own heights and contents (cards.css): each lane is too short\n"
-        "   for the layout (at 760 x 900 the open card's text was cut); only the\n"
-        "   zoom and the roll play there (no travel). */\n" + wide(layout(0, "")),
-        media("max-width: 1100px", "The two stacks: no travel.", rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
+        "/* The layout. */\n" + layout(0, ""),
+        media("max-width: 1100px", "The two stacks: each lane is too short for the layout (at 760 x 900 the\n"
+              "   open card's text was cut), so every card keeps its own height and\n"
+              "   contents and only the zoom and the roll play (no travel).",
+              layout(1, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
         media("max-width: 640px", "The phone: taller headers; the next card's head fades, not the lane;\n"
               "   a snoozed card keeps an idle row's slot.",
               layout(0, "\t", notes=False, geo=PHONE) + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")
@@ -414,12 +411,13 @@ def build():
         media("max-height: 500px", "A short window (the phone's keyboard is up, or the phone is on its\n"
               "   side): the open card keeps its own height and the text box is sized to\n"
               "   the window (cards.css); while a reply is typed on the phone the card\n"
-              "   takes the lane but the next card's header (cards.css `is-replying`).", layout(1, "\t")),
+              "   takes the lane but the next card's header (cards.css `is-replying`).", layout(2, "\t")),
     ]
-    # The width blocks read the pane, not the window (tools/pane_css.py).
-    text, stats = pane_css.convert("\n\n".join(parts) + "\n")
-    if stats["kept"]:
-        sys.exit("carousel-css: rules pane_css.py cannot place:\n" + "\n".join(stats["kept"]))
+    # The 1100 px block (the stacks) also applies to a pane that narrow in a
+    # wider window (tools/pane_css.py).
+    text, missing = pane_css.sync("\n\n".join(parts) + "\n")
+    if missing:
+        sys.exit("carousel-css: rules with no pane copy:\n" + "\n".join(missing))
     return text
 
 

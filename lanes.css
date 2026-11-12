@@ -247,6 +247,61 @@
 /* ---------------------------------------------- narrow (max-width 1100px) */
 /* 641-1100px: two stacks; `n-2` gives equal columns. */
 
+@media (max-width: 1100px) {
+	.ar-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+		min-height: 0;
+	}
+	.ar-stack.is-a,
+	.ar-stack.is-b {
+		flex: 1 1 0;
+	}
+	.ar-stack.is-clear {
+		flex: 0 0 220px;
+	}
+	.ar-lane.is-needs {
+		flex: 3 1 0;
+	}
+	.ar-lane.is-working {
+		flex: 2 1 0;
+	}
+	.ar-lane.is-idle {
+		flex: 3 1 0;
+	}
+	.ar-lane.is-fleet {
+		flex: 2 1 0;
+	}
+	/* Idle above fleet: fleet as tall as its content, as in the wide stack. */
+	:where(.ar-stack.is-both) .ar-lane.is-idle {
+		flex: 1 1 0;
+	}
+	:where(.ar-stack.is-both) .ar-lane.is-fleet {
+		flex: 0 1 auto;
+		max-height: 50%;
+	}
+	.ar-lane.is-empty,
+	.ar-app.is-all-clear .ar-lane.is-needs {
+		flex: 0 0 auto;
+	}
+	:where(.ar-lanes.n-2) .ar-stack.is-a,
+	:where(.ar-lanes.n-2) .ar-stack.is-b {
+		display: contents;
+	}
+	:where(.ar-lanes.n-2) .ar-lane.is-needs,
+	:where(.ar-lanes.n-2) .ar-lane.is-working,
+	:where(.ar-lanes.n-2) .ar-lane.is-idle,
+	:where(.ar-lanes.n-2) .ar-lane.is-fleet {
+		flex: 1 1 0;
+		max-height: none;
+	}
+	.ar-app.is-all-clear :where(.ar-lanes.n-2) .ar-lane.is-needs {
+		flex: 0 0 220px;
+	}
+}
+/* pane copy (tools/pane_css.py) */
 :where(.pw-1100) .ar-stack {
 	display: flex;
 	flex-direction: column;
@@ -272,7 +327,6 @@
 :where(.pw-1100) .ar-lane.is-fleet {
 	flex: 2 1 0;
 }
-/* Idle above fleet: fleet as tall as its content, as in the wide stack. */
 :where(.pw-1100) :where(.ar-stack.is-both) .ar-lane.is-idle {
 	flex: 1 1 0;
 }
@@ -293,75 +347,97 @@
 .ar-app.is-all-clear:where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-needs {
 	flex: 0 0 220px;
 }
+/* end pane copy */
 
 /* ----------------------------------------------- narrow (max-width 640px) */
 /* One lane at a time (lane toggle); root class is-lane-<lane>. */
 
-:where(.pw-640) .ar-lanes {
-	flex-direction: column;
-	gap: 0;
-	padding: 8px;
-}
-:where(.pw-640) .ar-stack {
-	flex: 1 1 0;
-	gap: 0;
-}
-/* The chosen lane fills, even when gone. */
-:where(.pw-640) .ar-stack.is-a, :where(.pw-640) .ar-stack.is-b, :where(.pw-640) .ar-stack.is-clear {
-	flex: 1 1 0;
-	gap: 0;
-}
-:where(.pw-640) .ar-stack.is-gone, :where(.pw-640) .ar-lane.is-gone, :where(.pw-640) :where(.ar-lanes.n-2) .ar-stack.is-a, :where(.pw-640) :where(.ar-lanes.n-2) .ar-stack.is-b {
-	display: flex;
-}
-.ar-app.is-lane-needs:where(.pw-640) .ar-stack.is-b, .ar-app.is-lane-working:where(.pw-640) .ar-stack.is-b, .ar-app.is-lane-idle:where(.pw-640) .ar-stack.is-a, .ar-app.is-lane-fleet:where(.pw-640) .ar-stack.is-a {
-	display: none;
-}
-.ar-app.is-lane-needs:where(.pw-640) .ar-lane.is-working, .ar-app.is-lane-working:where(.pw-640) .ar-lane.is-needs, .ar-app.is-lane-idle:where(.pw-640) .ar-lane.is-fleet, .ar-app.is-lane-fleet:where(.pw-640) .ar-lane.is-idle {
-	display: none;
-}
-:where(.pw-640) .ar-lane.is-needs, :where(.pw-640) .ar-lane.is-working, :where(.pw-640) .ar-lane.is-idle, :where(.pw-640) .ar-lane.is-fleet {
-	flex: 1 1 0;
-	max-height: none;
-}
-:where(.pw-640) .ar-lane.is-empty, .ar-app.is-all-clear:where(.pw-640) .ar-lane.is-needs {
-	flex: 0 0 auto;
-}
-/* No lane panel under the chips (user, 2026-11-06: "not in mobile mode when there are chips instead of lanes"). */
-:where(.pw-640) .ar-lane {
-	background: none;
-	border-radius: 0;
-}
-/* The toggle names the lane; header keeps only facts. */
-:where(.pw-640) .ar-lhead-n, :where(.pw-640) .ar-lhead-name {
-	display: none;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-lhead {
-	padding: 2px 2px 8px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-lhead:not(.has-fact) {
-	display: none;
+@media (max-width: 640px) {
+	.ar-lanes {
+		flex-direction: column;
+		gap: 0;
+		padding: 8px;
+	}
+	.ar-stack {
+		flex: 1 1 0;
+		gap: 0;
+	}
+	/* The chosen lane fills, even when gone. */
+	.ar-stack.is-a,
+	.ar-stack.is-b,
+	.ar-stack.is-clear {
+		flex: 1 1 0;
+		gap: 0;
+	}
+	.ar-stack.is-gone,
+	.ar-lane.is-gone,
+	:where(.ar-lanes.n-2) .ar-stack.is-a,
+	:where(.ar-lanes.n-2) .ar-stack.is-b {
+		display: flex;
+	}
+	.ar-app.is-lane-needs .ar-stack.is-b,
+	.ar-app.is-lane-working .ar-stack.is-b,
+	.ar-app.is-lane-idle .ar-stack.is-a,
+	.ar-app.is-lane-fleet .ar-stack.is-a {
+		display: none;
+	}
+	.ar-app.is-lane-needs .ar-lane.is-working,
+	.ar-app.is-lane-working .ar-lane.is-needs,
+	.ar-app.is-lane-idle .ar-lane.is-fleet,
+	.ar-app.is-lane-fleet .ar-lane.is-idle {
+		display: none;
+	}
+	.ar-lane.is-needs,
+	.ar-lane.is-working,
+	.ar-lane.is-idle,
+	.ar-lane.is-fleet {
+		flex: 1 1 0;
+		max-height: none;
+	}
+	.ar-lane.is-empty,
+	.ar-app.is-all-clear .ar-lane.is-needs {
+		flex: 0 0 auto;
+	}
+	/* No lane panel under the chips (user, 2026-11-06: "not in mobile mode when there are chips instead of lanes"). */
+	.ar-lane {
+		background: none;
+		border-radius: 0;
+	}
+	/* The toggle names the lane; header keeps only facts. */
+	.ar-lhead-n,
+	.ar-lhead-name {
+		display: none;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
+		padding: 2px 2px 8px;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead:not(.has-fact) {
+		display: none;
+	}
 }
 
 /* ------------------------------------------------ phone (max-width 520px) */
 /* The phone keeps the start-agent editor and inline form below either view. */
 
-/* No padding under lanes (user, 2026-11-01). */
-:where(.pw-520) .ar-lanes {
-	padding: 6px 0 0;
-}
-/* Cards run edge to edge (user, 2026-11-09; README); a card keeps edge and corners (flush read as cut off). */
-:where(.pw-520) .ar-lane-body {
-	padding: 0;
-	scrollbar-width: none;
-}
-/* While replying the card's header is the lane's top. */
-.ar-app.is-replying:where(.pw-520) .ar-lane-body, .ar-app.is-replying:where(.pw-520) .ar-lane.is-idle .ar-lane-body {
-	scroll-padding-top: 0;
-}
-/* The header follows the lane body's padding (see .ar-lhead). */
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-lhead {
-	margin: 0;
+@media (max-width: 520px) {
+	/* No padding under lanes (user, 2026-11-01). */
+	.ar-lanes {
+		padding: 6px 0 0;
+	}
+	/* Cards run edge to edge (user, 2026-11-09; README); a card keeps edge and corners (flush read as cut off). */
+	.ar-lane-body {
+		padding: 0;
+		scrollbar-width: none;
+	}
+	/* While replying the card's header is the lane's top. */
+	.ar-app.is-replying .ar-lane-body,
+	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body {
+		scroll-padding-top: 0;
+	}
+	/* The header follows the lane body's padding (see .ar-lhead). */
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lhead {
+		margin: 0;
+	}
 }
 
 /* ------------------------------------------------ short (max-height 500px) */
@@ -457,25 +533,34 @@
 /* ------------------- phone with the keyboard up (max-width 520px, short) */
 /* Phone width: one column, so the reply field stays under the text with the keyboard up. */
 
-@media (max-height: 500px) {
+@media (max-width: 520px) and (max-height: 500px) {
 	/* Edge to edge so a card keeps its width when the keyboard comes up. */
-	:where(.pw-520) .ar-lanes {
+	.ar-lanes {
 		padding-left: 0;
 		padding-right: 0;
 	}
-	:where(.pw-520) .ar-lane-body {
+	.ar-lane-body {
 		padding-left: 0;
 		padding-right: 0;
 	}
-	:where(.pw-520) .ar-lane.is-needs .ar-lane-body, :where(.pw-520) .ar-lane.is-idle .ar-lane-body, :where(.pw-520) .ar-lane.is-fleet .ar-lane-body {
+	.ar-lane.is-needs .ar-lane-body,
+	.ar-lane.is-idle .ar-lane-body,
+	.ar-lane.is-fleet .ar-lane-body {
 		flex-direction: column;
 		flex-wrap: nowrap;
 	}
-	:where(.pw-520) .ar-lane.is-needs .ar-card, :where(.pw-520) .ar-lane.is-idle .ar-card, :where(.pw-520) .ar-lane.is-fleet .ar-card, :where(.pw-520) .ar-lane.is-fleet .ar-care, :where(.pw-520) .ar-lane.is-needs .ar-card.is-open, :where(.pw-520) .ar-lane.is-idle .ar-card.is-open, :where(.pw-520) [data-role='ar.native-empty'], :where(.pw-520) .ar-bg-head {
+	.ar-lane.is-needs .ar-card,
+	.ar-lane.is-idle .ar-card,
+	.ar-lane.is-fleet .ar-card,
+	.ar-lane.is-fleet .ar-care,
+	.ar-lane.is-needs .ar-card.is-open,
+	.ar-lane.is-idle .ar-card.is-open,
+	[data-role='ar.native-empty'],
+	.ar-bg-head {
 		flex: none;
 	}
 	/* One column: a fleet row takes the full width again. */
-	:where(.pw-520) .ar-lane.is-fleet .ar-card {
+	.ar-lane.is-fleet .ar-card {
 		align-self: stretch;
 	}
 }
@@ -511,5 +596,7 @@
 .ar-card.is-warm > .ar-card-cache, .ar-app.is-cache-top .ar-card > .ar-card-cache { background: none; }
 .ar-app.is-cache-top .ar-card > .ar-card-cache .sf-mt-lbl, .ar-app.is-cache-top .ar-card > .ar-card-cache .sf-mt-total { display: none; }
 /* A phone's header has no room for snooze: the card's touch-and-hold menu has it. */
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-card-x.is-snooze { display: none; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-wake-chip { height: 34px; min-width: 36px; padding: 0 7px; }
+@media (max-width: 520px) {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card-x.is-snooze { display: none; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-wake-chip { height: 34px; min-width: 36px; padding: 0 7px; }
+}

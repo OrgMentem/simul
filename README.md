@@ -1605,14 +1605,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
     verb also still refuses a path outside `/tmp/`. So a link in `/tmp` to a
     real folder leads nowhere, and no sandbox run makes a folder in a real
     root; the fixture's agents still start on stubs.
-- **Responsive** (widths are the pane's, heights the window's; 0.101.0): the
-  widths below are a window's for a roster alone in its tab. Beside another
-  pane the roster lays out for its own pane's width, so in a 1728 px window
-  split with a shell (835 px each) it shows the two stacks. The roster puts
-  its pane's width classes on its roots (`pw-wide`, `pw-1100`, `pw-900`,
-  `pw-640`, `pw-520`; `lib/contracts.luau` `pane_class`) and the CSS reads
-  them in place of `@media (max-width)` (`tools/pane_css.py`); heights stay
-  `@media (max-height: 500px)`, which follows the phone's keyboard at once:
+- **Responsive** (CSS `@media` for the window; 0.101.2): the widths below are
+  the window's. A roster beside another pane also takes the 1100 px and 900
+  px layouts when its pane is that narrow, so in a 1728 px window split with
+  a shell (835 px each) it shows the two stacks: the roster puts its pane's
+  width classes on its roots (`pw-1100`, `pw-900`; `lib/contracts.luau`
+  `pane_class`), and a generated copy of each 1100 and 900 px `@media` block
+  follows it under those classes (`tools/pane_css.py`). The phone's layouts
+  (640 px, 520 px, 500 px high) follow the window alone, at once:
   - 1280 px and up: a column per lane; the needs you lane is 1.5 times wider
     (3 : 2 : 2 : 2), except when all clear. The *stack idle above fleet* setting
     (0.38.0, on by default since 0.39.2; user, 2026-11-04: "the option to
@@ -2289,6 +2289,43 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.101.2
+
+- **The phone opens in its own layout again** (user, 2026-11-13: "when i
+  first open i mobile i see a desktop view with three tiny compressed columns
+  for about 10s - a major regression"). 0.101.0 drew every width from the
+  pane's size, which the host learns from Tern, and when the iPhone takes the
+  pane the host keeps the Mac's size until its next render (in a sandbox the
+  first frame after a wide window turns into the phone client shows the wide
+  layout; on the iPhone it lasted about 10 s). The `@media` blocks are back
+  as they were in 0.100.6, so each device lays the roster out for its own
+  window at once. The pane classes now only add the 1100 and 900 px layouts
+  to a pane that narrow in a wider window (`pw-1100`, `pw-900`; a generated
+  copy of each such block, `tools/pane_css.py`, checked by
+  `tests/styles.test.sh`), so a roster beside a shell still shows the two
+  stacks. A pane narrower than 640 px in a wide window now shows the two
+  stacks, not the one row (0.101.0 gave it the one row; 0.100.6 the wide
+  layout). Styles as loaded: 227881 bytes.
+- **The carousel on the phone** (the user: "the carousel isn't doing next/prev
+  smoothly any more"): not reproduced. In a sandbox's phone client, frames of
+  pip taps (next, next, back) change the same way in 0.100.4, 0.100.6,
+  0.101.0, 0.101.1 and this release: one roll over about six frames, then
+  still. The likely link to 0.101.0 [not proven]: the Mac and the iPhone
+  share the pane and its size, so with every width read from the pane the
+  phone could get the wide layout in the middle of a step; with `@media` the
+  phone's layout cannot change that way. If a step still janks on the
+  iPhone, it is not the layout.
+- Checked in fixture sandboxes: after a 1728 px window turns into the
+  phone client (402 × 874) the first frame shows the phone layout, as in
+  0.100.6 (0.101.0's first frame was the wide layout). The rects of the
+  lanes, cards, one row, dock, rail, sheets (settings, keys), the new-agent
+  form and the projects view at 1280 × 860, 1060 × 860, 900 × 860, 760 ×
+  900, 600 × 900, 1280 × 470 and in the phone client at 390 × 844, 402 ×
+  464 and 874 × 402 are the same as 0.101.1's (379 lists); against 0.100.6
+  only the split differs (two stacks, not four columns) and the open card
+  at 1280 × 860, which 0.101.1 places 44 px lower (its reveals, not the
+  layout). Not checked on the iPhone.
 
 ## Changes in 0.101.0
 

@@ -1,25 +1,31 @@
-"""Pane-size CSS: rules that were `@media (max-width: N)` read the pane instead.
+"""Pane-width copies of the 1100 px and 900 px `@media (max-width)` blocks.
 
-Tern's `@media` sees the window, not the pane, so a block beside a shell in a
-wide window got the wide layout in half the width. The roster puts the pane's
-size classes on the root of each region (`pw-<N>`, lib/contracts.luau
-`Contracts.pane_class`); `convert(css)` rewrites every `@media (max-width: N)`
-block of a stylesheet into the same rules under `:where(.pw-N)`, which adds no
-specificity, so each rule weighs what it did and keeps its place in the
-cascade. A block that also asks for a height keeps `@media (max-height: …)`
-around the converted rules (heights stay the window's: the phone's keyboard).
+Tern's `@media` sees the window, not the pane, so a roster beside a shell in
+a wide window got the wide layout in half the width. The roster puts its
+pane's width classes on the root of each region (`pw-1100`, `pw-900`;
+lib/contracts.luau `Contracts.pane_class`, from `cx.cols`), and each
+`@media (max-width: 1100px)` or `(max-width: 900px)` block is followed by a
+copy of its rules under `:where(.pw-N)`, so they apply when the window OR the
+pane is that narrow. `:where()` adds no specificity, and the copy sits right
+after its block, so each copied rule weighs what the block's rule does.
+
+Only those two widths, and the `@media` blocks stay (0.101.2): the classes
+come from the host, which learns the pane's size late when the iPhone takes
+the pane (0.101.0 converted every width block, and a phone showed the wide
+layout for about 10 s at each open). The phone's layouts (640 px, 520 px,
+500 px high) stay `@media` alone: a phone's window decides them at once.
 
 Where the condition goes in a selector (the roots carry the classes):
-- a compound with a root class (`.ar-app`, …) takes it: `.ar-app:where(.pw-640)`;
+- a compound with a root class (`.ar-app`, …) takes it: `.ar-app:where(.pw-900)`;
 - after a leading region (`.sf-region[data-surface=…]`) it is the next
-  ancestor: `.sf-region[…] :where(.pw-640) .ar-lane`;
-- anything else gets it as an ancestor: `:where(.pw-640) .ar-lane`.
-A rule with a selector none of these fit (Tern's own nodes outside the roots,
-a child combinator after the region, a nested `&`) stays in its `@media`.
+  ancestor: `.sf-region[…] :where(.pw-900) .ar-lane`;
+- anything else gets it as an ancestor: `:where(.pw-900) .ar-lane`.
+A rule none of these fit (Tern's own nodes outside the roots, a child
+combinator after the region, a nested `&` outside a region rule) has no copy.
 
-`tools/carousel-css.py` writes its width blocks through `rules()`; the hand-
-written stylesheets were converted once with `python3 tools/pane_css.py FILE…`
-(2026-11-12).
+    python3 tools/pane_css.py FILE...           write the copies
+    python3 tools/pane_css.py --check FILE...   exit 1 when a copy is stale
+`tools/carousel-css.py` passes its output through `sync()`.
 """
 
 import re
@@ -27,7 +33,6 @@ import sys
 
 ROOTS = ("ar-app", "ar-dock", "ar-scrim", "ar-sheet-layer")
 WIDTH = re.compile(r"^\(\s*max-width:\s*(\d+)px\s*\)$")
-JOINT = re.compile(r"^\(\s*max-width:\s*(\d+)px\s*\)\s+and\s+(\(\s*max-height:\s*\d+px\s*\))$")
 
 
 def _skip(s, i):
@@ -217,51 +222,56 @@ def _dedent(text):
     return re.sub(r"(?m)^\t", "", text)
 
 
-def convert(css):
-    out, i = [], 0
-    stats = {"moved": 0, "kept": []}
+COPY = re.compile(r"\n?/\* pane copy \(tools/pane_css\.py\) \*/\n.*?/\* end pane copy \*/\n?", re.S)
+COPIED = ("1100", "900")
+
+
+def sync(css):
+    """css with a fresh copy after each 1100 and 900 px width block (the old
+    copies dropped); returns (text, rules with no copy)."""
+    css = COPY.sub("\n", css)
+    out, i, missing = [], 0, []
     for m in re.finditer(r"@media\s*([^{;]*)\{", css):
         if m.start() < i:
             continue
         q = re.sub(r"\s+", " ", m.group(1).strip())
-        if _depth(css, m.start()) != 0:
-            if WIDTH.match(q) or JOINT.match(q):
-                stats["kept"].append(f"@media {q}: inside a rule")
+        w = WIDTH.match(q)
+        if not w or w.group(1) not in COPIED:
             continue
-        w, j = WIDTH.match(q), JOINT.match(q)
-        if not (w or j):
+        if _depth(css, m.start()) != 0:
+            missing.append(f"@media {q}: inside a rule")
             continue
         end = _close(css, m.end() - 1)
-        body = css[m.end() : end]
-        px = (w or j).group(1)
         kept = []
-        moved = rules(body, f":where(.pw-{px})", kept)
+        moved = rules(css[m.end() : end], f":where(.pw-{w.group(1)})", kept)
         if moved is None:
-            stats["kept"].append(f"@media {q}: a nested at-rule")
+            missing.append(f"@media {q}: a nested at-rule")
             continue
-        out.append(css[i : m.start()])
-        if w:
-            out.append(_dedent(moved).strip("\n"))
-            if kept:
-                out.append(f"\n@media {q} {{\n\t" + "\n\t".join(kept) + "\n}")
-        else:
-            out.append(f"@media {j.group(2)} {{" + moved + "}")
-            if kept:
-                out.append(f"\n@media {q} {{\n\t" + "\n\t".join(kept) + "\n}")
-        stats["moved"] += 1
-        stats["kept"] += [f"@media {q}: {k[:120]}" for k in kept]
+        # Comments stay with the block; the copy is rules only.
+        body = re.sub(r"/\*.*?\*/", "", _dedent(moved), flags=re.S)
+        body = "\n".join(line for line in body.split("\n") if line.strip())
+        out.append(css[i : end + 1])
+        out.append("\n/* pane copy (tools/pane_css.py) */\n" + body + "\n/* end pane copy */\n\n")
+        missing += [f"@media {q}: {k.strip()[:100]}" for k in kept]
         i = end + 1
+        while i < len(css) and css[i] == "\n":
+            i += 1
     out.append(css[i:])
-    return "".join(out), stats
+    return "".join(out), missing
 
 
 if __name__ == "__main__":
-    report = "--report" in sys.argv
+    check = "--check" in sys.argv
+    stale = 0
     for f in [a for a in sys.argv[1:] if not a.startswith("--")]:
         src = open(f).read()
-        text, st = convert(src)
-        print(f"{f}: {st['moved']} blocks, {len(text) - len(src):+d} bytes")
-        for k in st["kept"]:
-            print("  kept", k)
-        if not report:
-            open(f, "w").write(text)
+        text, missing = sync(src)
+        for k in missing:
+            print(f"{f}: no copy for {k}")
+        if text != src:
+            if check:
+                print(f"{f}: its pane copies are stale: run python3 tools/pane_css.py {f}")
+                stale += 1
+            else:
+                open(f, "w").write(text)
+    sys.exit(1 if stale else 0)

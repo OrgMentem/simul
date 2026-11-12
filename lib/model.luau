@@ -772,6 +772,57 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 	end)
 end
 
+-- A card on its way out (`ctx.leaving`: a dismissal's or a close's fold, a
+-- close waiting for its undo time) no longer counts in its lane: the rail,
+-- the lane's count and the open card's place drop it at once, not when the
+-- next list moves it on (user, 2026-11-12: "drop held cards from the counts
+-- too"). The open card still counts while it folds (a dismissal hands the
+-- open card on only when the list moves it).
+local function settling(ctx: C.ViewCtx, pane: number): boolean
+	return ctx.leaving ~= nil and ctx.leaving[pane] == true and pane ~= ctx.ui.open
+end
+
+-- Model.lane without the cards on their way out.
+function Model.settled(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { C.Agent }
+	local out: { C.Agent } = {}
+	for _, agent in Model.lane(list, lane) do
+		if not settling(ctx, agent.pane) then
+			table.insert(out, agent)
+		end
+	end
+	return out
+end
+
+-- A lane's count (Top.counts: every agent of the lane, crew members by
+-- their own lane) without the agents on their way out.
+function Model.settled_count(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): number
+	if ctx.leaving == nil then
+		return count
+	end
+	for _, agent in list.agents do
+		if (agent.own_lane or agent.lane) == lane and settling(ctx, agent.pane) then
+			count -= 1
+		end
+	end
+	return math.max(count, 0)
+end
+
+-- The open card's place in its lane (Carousel.place) without the cards on
+-- their way out before it.
+function Model.settled_place(ctx: C.ViewCtx, list: C.List, lane: C.Lane, at: number): number
+	if ctx.leaving == nil then
+		return at
+	end
+	local cards = Model.lane(list, lane)
+	local place = at
+	for i = 1, math.min(at - 1, #cards) do
+		if settling(ctx, cards[i].pane) then
+			place -= 1
+		end
+	end
+	return math.max(place, 1)
+end
+
 -- Agents at or over the context threshold, in lane order: the fleet lane's
 -- context card lists them (lib/v_lanes.luau).
 function Model.hot(list: C.List): { C.Agent }

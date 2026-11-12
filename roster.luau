@@ -502,6 +502,8 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		summaries = Past.summaries(),
 		layers = Layers.view(),
 		roots_env = tern.getenv("AGENT_RADAR_ROOTS"),
+		-- Closes waiting for their undo time (lib/close_undo.luau).
+		held = require("./lib/close_undo").view(roster),
 	}
 end
 
@@ -3089,10 +3091,13 @@ end
 
 -- The confirm button (⏎ on a confirmation, ⌘⏎ in the new-agent sheet): a
 -- confirmation on Cancel closes with no action; a confirmed sheet asks the
--- window for exactly one action and closes.
-local function sheet_confirm(roster: Roster)
+-- window for exactly one action and closes. A close with an undo
+-- (lib/close_undo.luau) comes here twice: with `hold` at once, which folds
+-- the card and hands the open card on but sends nothing yet, and with `held`
+-- (the sheet it froze) when its undo time ends, which sends the close.
+local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	local ui = roster.ui
-	local sheet = ui.sheet
+	local sheet = held or ui.sheet
 	if sheet == nil or (sheet.kind == "new" and Route.extra(sheet).pending ~= nil) then
 		return
 	end
@@ -3109,9 +3114,13 @@ local function sheet_confirm(roster: Roster)
 		end
 		return
 	end
-	local record = make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
-	if record == nil then
-		-- Busy or not updating: the sheet stays, so nothing is lost.
+	local record = if hold then nil else make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
+	if record == nil and not hold then
+		-- Busy or not updating: the sheet stays, so nothing is lost. A held
+		-- close has no sheet left: its card comes back.
+		if held ~= nil and outcome.pane ~= nil then
+			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
+		end
 		return
 	end
 	local hand_to: number? = nil
@@ -3123,7 +3132,9 @@ local function sheet_confirm(roster: Roster)
 		-- disappears"); a refusal brings it back. An open card hands on to
 		-- its lane's nearest card now (0.94.1 did it at the window's answer).
 		local pane = outcome.pane
-		roster.closing[record.id] = pane
+		if record ~= nil then
+			roster.closing[record.id] = pane
+		end
 		local closed = find_agent(roster.list, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
 			roster.leaving_at[pane] = tern.now() :: number
@@ -3150,10 +3161,12 @@ local function sheet_confirm(roster: Roster)
 		-- The sheet stays open until the window answers: `done` closes it, a
 		-- failure shows its reason and keeps both fields.
 		local extra = Route.extra(sheet)
-		extra.pending, extra.error = record.id, nil
+		extra.pending, extra.error = if record ~= nil then record.id else nil, nil
 		return
 	end
-	close_sheet(roster)
+	if held == nil then
+		close_sheet(roster)
+	end
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")
 	end
@@ -4079,7 +4092,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
 			open_confirm(roster, if act == "sheet-interrupt" then "interrupt" else "close", pane)
+			-- Outside the working lane a close asks nothing: it waits for its
+			-- undo time instead (lib/close_undo.luau).
+			if act == "sheet-close" and ui.sheet ~= nil and ui.sheet.kind == "close" then
+				require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, select = select_pane })
+			end
 		end
+	elseif act == "close-undo" then
+		-- The undo line's button (`close-undo=<pane>`), or `u` (the newest).
+		require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, select = select_pane })
 	elseif act == "bg-here" or act == "bg-close" then
 		open_background(roster, if act == "bg-here" then "bring" else "close", tonumber(value))
 	elseif act == "sheet-cancel" then
@@ -5171,6 +5192,14 @@ tern.block.define("roster", {
 		-- ⎋ closes the pop-out by a marked request first (lib/v_asks.luau).
 		if roster.ui.ask_pop ~= nil and type(key) == "table" and key.name == "escape" and roster.ui.sheet == nil then
 			roster.ui.ask_pop = nil
+			cx:render()
+			return true
+		end
+		-- ⌘Z takes the newest held close back too, while no field has the keys
+		-- (a field's ⌘Z stays its own undo); `u` goes through Route.key.
+		if type(key) == "table" and key.name == "z" and key.meta == true and key.shift ~= true and key.ctrl ~= true and key.alt ~= true
+			and roster.ui.editing == nil and roster.ui.sheet == nil and roster.ui.search_open ~= true
+			and require("./lib/close_undo").undo(roster, nil, { api = tern, confirm = sheet_confirm, select = select_pane }) then
 			cx:render()
 			return true
 		end

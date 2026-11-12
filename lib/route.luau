@@ -121,6 +121,7 @@ export type State = {
 	needs: boolean,
 	snoozed: boolean, -- the selected card is snoozed (0.79.0)
 	idle_lane: boolean, -- the agents view is on the idle lane (J / K, 0.83.0)
+	held: boolean?, -- a close waits for its undo time (u takes it back; lib/close_undo.luau)
 	can_send: boolean,
 	working: boolean,
 	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
@@ -353,6 +354,7 @@ function Route.state(ctx: C.ViewCtx): State
 		needs = verbs ~= nil and verbs.lane == "needs",
 		snoozed = verbs ~= nil and verbs.snoozed == true,
 		idle_lane = ui.view == "agents" and ui.lane == "idle",
+		held = ctx.held ~= nil and next(ctx.held) ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
@@ -399,6 +401,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.snoozed
 	elseif when == "idle-lane" then
 		return state.idle_lane
+	elseif when == "held" then
+		return state.held == true
 	elseif when == "can-send" then
 		return state.can_send
 	elseif when == "can-quick" then
@@ -828,11 +832,15 @@ local function view_key(state: State, key: any): Command?
 		else
 			act = "reply"
 		end
-	-- A needs-you card's x key closes it, as its header's x does; d marks it
-	-- done (user, 2026-11-06: "make the x key match the icon, and use d for
-	-- mark as done").
-	elseif k == "x" and state.needs then
+	-- x closes the selected agent in every lane, as its header's x does
+	-- (user, 2026-11-06: "make the x key match the icon"; 2026-11-12: the
+	-- idle lane's shift+x "should be the same as the other lanes"); d marks
+	-- a needs-you card done.
+	elseif k == "x" then
 		act = "sheet-close"
+	elseif k == "u" and state.held then
+		-- Takes the newest close waiting for its undo time back.
+		act = "close-undo"
 	elseif k == "d" then
 		act = "dismiss"
 	elseif k == "s" then
@@ -847,8 +855,6 @@ local function view_key(state: State, key: any): Command?
 		act = "unpark"
 	elseif k == "i" then
 		act = "sheet-interrupt"
-	elseif k == "X" then
-		act = "sheet-close"
 	elseif k == "g" then
 		act = "git-agent"
 	elseif k == "r" then

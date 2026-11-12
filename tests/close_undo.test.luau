@@ -1,0 +1,143 @@
+--!nonstrict
+-- Run with: luau tests/close_undo.test.luau
+-- lib/close_undo.luau: a close outside the working lane waits for its undo
+-- time, several share one clock that each close and undo start again, an undo
+-- sends nothing, and when the clock runs out every held close goes.
+local timers = {}
+local clock = 0
+local api = {
+	now = function()
+		return clock
+	end,
+	timer = function(ms, fn)
+		table.insert(timers, { at = clock + ms, fn = fn })
+	end,
+}
+local CloseUndo = require("../lib/close_undo")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+-- Runs the timers due by `t` (ms), in order.
+local function advance(t: number)
+	clock = t
+	local due = {}
+	for i = #timers, 1, -1 do
+		if timers[i].at <= t then
+			table.insert(due, 1, table.remove(timers, i))
+		end
+	end
+	for _, timer in due do
+		timer.fn()
+	end
+end
+
+local function agent(pane, lane)
+	return { pane = pane, lane = lane }
+end
+
+local function roster()
+	return {
+		list = { agents = { agent(1, "needs"), agent(2, "needs"), agent(3, "idle"), agent(4, "working") } },
+		ui = { view = "agents" },
+		leaving_at = {},
+		leaving_from = {},
+		cx = { render = function() end },
+	}
+end
+
+local function sheet(pane)
+	return { kind = "close", pane = pane, sel = 1, cancel = false, title = "agent " .. pane, identity = { pane = pane } }
+end
+
+-- confirm(roster, held, hold): `hold` folds the card (a leaving mark), `held`
+-- is the send at the clock's end.
+local function hooks(sent, opened)
+	return {
+		api = api,
+		confirm = function(r, held, hold)
+			if hold then
+				local pane = r.ui.sheet.pane
+				r.leaving_at[pane] = clock
+				r.ui.sheet = nil
+			elseif held ~= nil then
+				table.insert(sent, held.pane)
+			end
+		end,
+		select = function(_r, pane)
+			table.insert(opened, pane)
+		end,
+	}
+end
+
+local function hold(r, h, pane)
+	local s = sheet(pane)
+	r.ui.sheet = s
+	return CloseUndo.hold(r, s, pane, h)
+end
+
+do
+	timers, clock = {}, 0
+	local r, sent, opened = roster(), {}, {}
+	local h = hooks(sent, opened)
+	check("a needs-you close is held", hold(r, h, 1) == true and r.ui.sheet == nil)
+	check("an idle close is held", hold(r, h, 3) == true)
+	r.ui.sheet = sheet(4)
+	check("a working close keeps its sheet", CloseUndo.hold(r, r.ui.sheet, 4, h) == false and r.ui.sheet ~= nil)
+	local held = CloseUndo.view(r)
+	check("the view lists the held cards", held ~= nil and held[1] ~= nil and held[3] ~= nil and held[4] == nil)
+	check("a held card stays folded to the clock's end", r.leaving_at[1] == clock + CloseUndo.MS)
+	advance(4000)
+	check("u takes the newest back and opens it", CloseUndo.undo(r, nil, h) == true and opened[1] == 3 and r.leaving_at[3] == nil)
+	advance(CloseUndo.MS + 1)
+	check("the first clock ran out after an undo: nothing goes yet", #sent == 0)
+	advance(4000 + CloseUndo.MS)
+	check("the clock the undo started sends the rest", #sent == 1 and sent[1] == 1, table.concat(sent, ","))
+	check("nothing is held after the send", CloseUndo.view(r) == nil)
+	check("u with nothing held does nothing", CloseUndo.undo(r, nil, h) == false)
+end
+
+-- Close five, undo five, each a moment apart: none goes.
+do
+	timers, clock = {}, 0
+	local r, sent, opened = roster(), {}, {}
+	r.list.agents = {}
+	for pane = 1, 5 do
+		table.insert(r.list.agents, agent(pane, "needs"))
+	end
+	local h = hooks(sent, opened)
+	for pane = 1, 5 do
+		advance((pane - 1) * 1000)
+		hold(r, h, pane)
+	end
+	for i = 1, 5 do
+		advance(4000 + i * 1000)
+		CloseUndo.undo(r, nil, h)
+	end
+	advance(60000)
+	check("five closes and five undos send nothing, newest back first", #sent == 0 and table.concat(opened, ",") == "5,4,3,2,1", table.concat(opened, ","))
+end
+
+-- The projects view and a background agent keep the sheet.
+do
+	timers, clock = {}, 0
+	local r = roster()
+	r.ui.view = "projects"
+	check("the projects view keeps the sheet", hold(r, hooks({}, {}), 1) == false)
+	local bg = roster()
+	local s = sheet(1)
+	s.background = { pane = 1, window = "2" }
+	bg.ui.sheet = s
+	check("a background agent keeps the sheet", CloseUndo.hold(bg, s, 1, hooks({}, {})) == false)
+end
+
+if failures > 0 then
+	error(string.format("%d check(s) failed", failures))
+end

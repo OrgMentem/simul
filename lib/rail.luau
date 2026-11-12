@@ -60,18 +60,12 @@ function Rail.pips(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { Pip }?
 	if ctx.ui.view ~= "agents" or Carousel.place(ctx, lane) == nil then
 		return nil
 	end
-	-- A card on its way out (a dismissal's or a close's fold, `ctx.leaving`)
-	-- has no pip: the rail drops it as the card folds, not when the next
-	-- list moves it on (user, 2026-11-12: "the rail pills don't update
-	-- immediately"). The open card keeps its pip while it folds (a
-	-- dismissal hands the open card on only when the list moves it), or the
-	-- rail, which shows only with an open pip, would blink out meanwhile.
-	local agents: { C.Agent } = {}
-	for _, agent in Model.lane(list, lane) do
-		if ctx.leaving == nil or not ctx.leaving[agent.pane] or agent.pane == ctx.ui.open then
-			table.insert(agents, agent)
-		end
-	end
+	-- A card on its way out (Model.settled) has no pip: the rail drops it as
+	-- the card folds, not when the next list moves it on (user, 2026-11-12:
+	-- "the rail pills don't update immediately"). The open card keeps its pip
+	-- while it folds, or the rail, which shows only with an open pip, would
+	-- blink out meanwhile.
+	local agents = Model.settled(ctx, list, lane)
 	if #agents < 2 then
 		return nil
 	end

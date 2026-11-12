@@ -297,7 +297,10 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 	for _, node in kids do
 		local key = if type(node) == "table" and node.p ~= nil then node.p.key else nil
 		local agent = if key ~= nil then agent_of[key] else nil
-		if agent ~= nil and key ~= nil then
+		-- A close waiting for its undo time is its undo line alone
+		-- (lib/close_undo.luau): no tier tag, cache line or wake tick.
+		local held = ctx.held ~= nil and agent ~= nil and ctx.held[agent.pane] ~= nil
+		if agent ~= nil and key ~= nil and not held then
 			local tier = tier_of[key]
 			local open = agent.pane == ctx.ui.open
 			if not agent.snoozed and (first_of[key] ~= nil or open) then
@@ -341,6 +344,8 @@ end
 -- The idle lane's rail, always shown in the agents view: a pip per card in
 -- lane order, a gap before each tier's first; warm pips orange, past the
 -- alert time red (no pulse); the open card's pip the accent as on every rail.
+-- A card on its way out (a held close, a fold) has no pip, as on the other
+-- rails (Model.settled).
 function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	if ctx.ui.view ~= "agents" then
 		return nil
@@ -351,18 +356,25 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	end
 	local kids: { any } = {}
 	for ti, tier in tiers do
-		for i, agent in tier.agents do
-			local near = Snooze.alert_s(ctx, agent)
-			local left = Snooze.left(agent, ctx.now)
-			local tone = if left == nil then "mute" elseif left <= near then "due" else "warm"
+		local shown = 0
+		for _, agent in tier.agents do
 			local open = agent.pane == ctx.ui.open
-			table.insert(kids, U.el("button", {
-				key = "s" .. agent.pane,
-				class = "ar-rail-pip is-t-" .. tone .. (if open then " is-open" else "") .. (if i == 1 and ti > 1 then " is-tier-start" else ""),
-				title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
-				actions = if open then nil else { click = "head=" .. agent.pane },
-			}, { U.div("ar-rail-bar", nil, "bar") }))
+			if ctx.leaving == nil or not ctx.leaving[agent.pane] or open then
+				shown += 1
+				local near = Snooze.alert_s(ctx, agent)
+				local left = Snooze.left(agent, ctx.now)
+				local tone = if left == nil then "mute" elseif left <= near then "due" else "warm"
+				table.insert(kids, U.el("button", {
+					key = "s" .. agent.pane,
+					class = "ar-rail-pip is-t-" .. tone .. (if open then " is-open" else "") .. (if shown == 1 and ti > 1 then " is-tier-start" else ""),
+					title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
+					actions = if open then nil else { click = "head=" .. agent.pane },
+				}, { U.div("ar-rail-bar", nil, "bar") }))
+			end
 		end
+	end
+	if #kids == 0 then
+		return nil
 	end
 	return U.div("ar-rail is-idle", kids, "rail")
 end

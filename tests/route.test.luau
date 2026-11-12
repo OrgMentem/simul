@@ -267,7 +267,7 @@ do
 	check("x closes a needs-you card, as its header's x does", act_of(route(needs, x)) == "sheet-close")
 	check("d marks a needs-you card done", act_of(route(needs, { name = "d", text = "d" })) == "dismiss")
 	check("d does nothing on a working card", route(working, { name = "d", text = "d" }) == nil)
-	check("x does nothing on a working card", route(working, x) == nil)
+	check("x on a working card opens the close sheet (a working agent asks first)", act_of(route(working, x)) == "sheet-close")
 	local b = { name = "b", text = "b" }
 	check("b brings a parked agent back", act_of(route(parked, b)) == "unpark")
 	check("b does nothing on an idle agent", route(idle, b) == nil)
@@ -275,9 +275,14 @@ do
 	check("i interrupts a working agent", act_of(route(working, i)) == "sheet-interrupt")
 	check("i does nothing on an idle agent", route(idle, i) == nil)
 	local upper = { name = "x", text = "X", shift = true }
-	check("X closes the selected agent", act_of(route(working, upper)) == "sheet-close" and act_of(route(parked, upper)) == "sheet-close")
-	check("X with nothing selected is not the block's", route(make({ cursor = {} }), upper) == nil)
-	check("a plain x is not X", act_of(route(parked, x)) ~= "sheet-close")
+	check("x closes the selected agent in every lane (0.96.0)", act_of(route(working, x)) == "sheet-close" and act_of(route(parked, x)) == "sheet-close" and act_of(route(idle, x)) == "sheet-close")
+	check("x with nothing selected is not the block's", route(make({ cursor = {} }), x) == nil)
+	check("shift+x is no key of the block's", route(working, upper) == nil)
+	local u = { name = "u", text = "u" }
+	local holding = make({ cursor = {} })
+	holding.held = { [101] = { title = "t", gen = 1 } }
+	check("u takes a held close back while one waits", act_of(route(holding, u)) == "close-undo")
+	check("u is not the block's with no held close", route(make({ cursor = {} }), u) == nil)
 	local r = { name = "r", text = "r" }
 	check("r reviews the restart while an agent runs an older omp", act_of(route(needs, r)) == "sheet-restart")
 	local current = table.clone(sample.list)
@@ -297,14 +302,14 @@ do
 	check("n is the plus of the cursor's project card in the projects view", act_of(route(ctx, { name = "n", text = "n" })) == "new-here")
 	check("n still opens the new-agent sheet in the agents view", act_of(route(make(), { name = "n", text = "n" })) == "sheet-new")
 	check("the lane keys are not the projects view's", route(ctx, { name = "h", text = "h" }) == nil and route(ctx, { name = "l", text = "l" }) == nil)
-	check("the card keys wait for a card open in place", route(ctx, { name = "x", text = "x" }) == nil and route(ctx, { name = "tab" }) == nil and route(ctx, { name = "escape" }) == nil)
+	check("the card keys wait for a card open in place", route(ctx, { name = "d", text = "d" }) == nil and route(ctx, { name = "tab" }) == nil and route(ctx, { name = "escape" }) == nil)
 	-- A card open in place (0.20.0): its verbs work as in the agents view, and esc closes it.
 	local strip = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
 	check("on a card open in place ⇥ replies, d marks it done and esc closes it", act_of(route(strip, { name = "tab" })) == "reply" and act_of(route(strip, { name = "d", text = "d" })) == "dismiss" and act_of(route(strip, { name = "escape" })) == "close-card")
 	check("on a card open in place ⏎ jumps and j and k still step", act_of(route(strip, { name = "enter" })) == "jump" and act_of(route(strip, { name = "j", text = "j" })) == "step-card")
 	check("the lane keys stay the agents view's", route(strip, { name = "h", text = "h" }) == nil and route(strip, { name = "right" }) == nil)
 	local working = make({ view = "projects", cursor = { projects = 105 }, open = 105, open_in_projects = true })
-	check("on a working card open in place i interrupts and X closes the agent", act_of(route(working, { name = "i", text = "i" })) == "sheet-interrupt" and act_of(route(working, { name = "x", shift = true, text = "X" })) == "sheet-close")
+	check("on a working card open in place i interrupts and x closes the agent", act_of(route(working, { name = "i", text = "i" })) == "sheet-interrupt" and act_of(route(working, { name = "x", text = "x" })) == "sheet-close")
 	check("g opens the selected agent's folder in the git block", act_of(route(working, { name = "g", text = "g" })) == "git-agent" and act_of(route(make({ cursor = { needs = 101 } }), { name = "g", text = "g" })) == "git-agent")
 	check("g needs a selected card", route(make({ view = "projects", cursor = {} }), { name = "g", text = "g" }) == nil)
 	local from_agents = make({ view = "projects", cursor = { projects = 101 }, open = 101 })
@@ -702,7 +707,7 @@ do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
-						draft = true, past = true, older = true, crew = true,
+						draft = true, past = true, older = true, crew = true, held = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
 						search = kind == "keys", page = true, page_edit = false,
 					}

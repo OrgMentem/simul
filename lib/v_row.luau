@@ -194,9 +194,11 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	local kids: { any } = {}
 	for _, lane in pair do
 		local on = cur == lane
-		local n = counts[lane]
+		-- Cards on their way out no longer count (Model.settled_count).
+		local n = if list ~= nil then Model.settled_count(ctx, list, lane :: C.Lane, counts[lane]) else counts[lane]
 		local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
-		local at = if on and list ~= nil and #(list.crews or {}) == 0 then Carousel.place(ctx, lane :: C.Lane) else nil
+		local place = if on and list ~= nil and #(list.crews or {}) == 0 then Carousel.place(ctx, lane :: C.Lane) else nil
+		local at = if place ~= nil and list ~= nil then Model.settled_place(ctx, list, lane :: C.Lane, place) else nil
 		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
 		table.insert(kids, U.div(class, {
 			if on then U.text("ar-row-l", SHORT[lane], "l") else U.icon(ICON[lane]),

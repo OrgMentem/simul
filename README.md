@@ -200,11 +200,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   pane stays open. It moves to idle (fleet when it is parked), where a check
   before its age marks it, and the dock (the bar on a phone) says
   `moved to idle until it changes`. The × at the top right of an open card, or
-  at the end of an exited agent's row, closes the agent (as `X` does), through
-  the close sheet. Once you confirm, the card slides out at once (it comes
-  back, with the reason, when the close is refused), and in the agents view
-  the next card in that lane opens (the one above when it was the last), as
-  after a dismissal (0.94.2). The branch icon first in an open card's top right corner
+  at the end of an exited agent's row, closes the agent (as `x` does). A
+  working agent's close goes through the close sheet (its turn stops with
+  it). Any other card folds at once to one line where it was, its title and
+  **Undo** over a line that drains for 6 s, and the next card in that lane
+  opens (the one above when it was the last); the close goes when the 6 s
+  end. Undo (the button, `u`, or ⌘Z) sends nothing and opens the card again.
+  Closes in a row share one clock, which each close and undo start again, so
+  you can close five and take back five, newest first (0.96.0). The branch icon first in an open card's top right corner
   (as `g` does, also on a selected card that is not open; 0.43.0) shows the
   agent's folder in Tern's git block, to review what it changed: see
   [The git block](#the-git-block). The arrow at the end of a parked agent's row brings it back
@@ -1399,10 +1402,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's menu): see
     **omp versions and restart**. The confirm button starts selected.
-  - *close* (`X`, or the × of an open card): ends the agent's program (`cx.agents:stop`, with no question
-    from Tern; a parked agent through `tern close`, see **Closing a parked
-    pane**), so it always goes through a sheet that names the agent; it
-    starts on its confirm button, so `x` then `⏎` closes.
+  - *close* (the × of a working card, or `x` on one): ends the agent's
+    program (`cx.agents:stop`, with no question from Tern), so a working
+    agent's close goes through a sheet that names it; it starts on its
+    confirm button, so `x` then `⏎` closes. Any other card's close asks
+    nothing and waits 6 s for an undo (0.96.0, see the cards above); a
+    background agent's close and the projects view keep the sheet. A
+    parked agent closes through `tern close` (see **Closing a parked pane**).
   - *interrupt* (`i` on a working card, or the stop in an open working card's
     empty reply field): stops the turn after its own
     confirmation, as omp's own interrupt does (the TSP `interrupt` action on
@@ -1639,8 +1645,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   parks a pane; closing a tab or a session can also leave its agents so). They
   show in the fleet lane with a dashed ring; `b` or the arrow at the end of the
   row (**bring back**) moves one into the current session as a new tab and
-  focuses it. `X` or the row's right-click menu (**close the agent**) closes
-  one through its confirmation sheet, also one that bring back cannot reach.
+  focuses it. `x` or the row's right-click menu (**close the agent**) closes
+  one (with its undo time, 0.96.0), also one that bring back cannot reach.
 - **Agents Tern stops drawing** (0.35.0; user, 2026-11-04: "can you
   differentiate between agents that stopped drawing (prob a tern bug or
   upgrade flake) from user closed sessions?"): Tern can lose an omp's agent
@@ -1787,14 +1793,14 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌃b` / `⌃f` | scroll the card one page |
 | open card, both views | `⇥` | reply |
 | open card, both views | `⌃1–4` | send the n-th quick action the card shows (not to a working agent) |
-| open card, both views | `x` | close the agent (a needs-you card) |
+| open card, both views | `x` | close the agent (a working one asks first; any other waits 6 s for an undo) |
+| agents view | `u` or `⌘z` | undo the newest close while it waits |
 | open card, both views | `d` | mark as done (a needs-you card) |
 | open card, both views | `s` | snooze (a needs-you card with more than 2 min of cache) |
 | open card, both views | `S` | wake a snoozed card back into needs you |
 | agents view, idle lane | `J` / `K` | the next tier's first card / this tier's first card, or the tier before's |
 | open card, both views | `b` | bring back |
 | open card, both views | `i` | interrupt |
-| open card, both views | `X` | close the agent |
 | open card, both views | `g` | its folder in the git block (also on a selected card) |
 | open card, both views | `r` | restart review (an agent runs an older omp) |
 | open card, both views | `r` | restart it (Tern stopped drawing it: its card says `not drawn`) |
@@ -2268,6 +2274,32 @@ it.
 - **The asks tray** (0.95.1): one request marked in the reply has no tray
   (the bar's yes answers it); with more, the tray is folded until the
   first tap on a mark, and its head says "3 questions (1 answered):".
+- **Close with an undo, not a sheet** (user, 2026-11-12: "prototype a
+  version that closes without a confirmation prompt, but instead shows an
+  undo toast/banner momentarily"; of the prototype's designs, "I prefer B";
+  "6s"; "maybe only the working lane should have a confirmation prompt").
+  The × (and `x`, and the menu's close) on a card in needs you, idle or
+  fleet folds the card at once to one line where it was: its title and
+  **Undo** over a line that drains for 6 s. The next card opens. Nothing goes
+  to the window until the 6 s end; Undo (the button, `u`, or ⌘Z while no
+  field has the keys) sends nothing and opens the card again. Closes in a
+  row share one clock that each close and undo start again, so five closes
+  and five undos send nothing, newest back first. A working agent, a
+  background agent and the projects view keep the close sheet. A roster
+  that reloads within the 6 s drops its held closes (the agents stay open).
+  `lib/close_undo.luau`; tests in `tests/close_undo.test.luau`.
+- **`x` closes in every lane; `X` is gone** (the user: the idle lane's shift+x
+  "should be the same as the other lanes"). `x` was the needs-you lane's
+  close and `X` every other lane's.
+- **Counts drop a card on its way out** (the user: "drop held cards from the
+  counts too"). A lane's count, the open card's `N of M`, the phone's lane
+  toggle and the idle lane's rail drop a held or folding card at once and
+  take it back on an undo (`Model.settled`).
+- Checked in a fixture sandbox at 1280 × 860 and 402 × 874 (phone shell):
+  `x` on a needs-you card (count 7 → 6, `1 of 7` → `1 of 6`, rail 7 → 6),
+  `x` in idle (idle rail 3 → 2, `u` back to 3), ⌘Z, the working card's `x`
+  (the sheet), and a held close sent 6 s later. Not checked on the iPhone or
+  with a real omp.
 
 ## Changes in 0.94.3
 

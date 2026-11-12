@@ -53,8 +53,9 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 	local at = Carousel.place(ctx, lane)
 	if at ~= nil then
 		-- The idle lane adds the open card's tier: `2 of 6 · idle` (0.83.0).
+		-- Cards on their way out no longer count (Model.settled).
 		local tag = if lane == "idle" then Snooze.open_tag(ctx, list) else nil
-		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(at) .. " of " .. tostring(#Model.lane(list, lane)) .. (if tag ~= nil then " · " .. tag else ""), "pos"))
+		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(Model.settled_place(ctx, list, lane, at)) .. " of " .. tostring(#Model.settled(ctx, list, lane)) .. (if tag ~= nil then " · " .. tag else ""), "pos"))
 	end
 	if fact ~= nil then
 		table.insert(text, U.text("ar-lhead-fact", fact, "fact"))
@@ -226,7 +227,9 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	local agents = Model.lane(list, lane)
 	-- Care cards sit at the top of the fleet lane; a filter hides them.
 	local care: { any } = if lane == "fleet" and ctx.matched_projects == nil then care_nodes(list) else {}
-	-- The fleet lane counts its background rows (Top.counts).
+	-- The fleet lane counts its background rows (Top.counts). The header
+	-- shows the count without the cards on their way out
+	-- (Model.settled_count); the lane stays while they still draw.
 	local count = Top.counts(list)[lane]
 	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
@@ -237,7 +240,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	if gone then
 		class ..= " is-gone"
 	end
-	local kids = { head(ctx, list, lane, count), lane_body(ctx, list, lane, agents, care) }
+	local kids = { head(ctx, list, lane, Model.settled_count(ctx, list, lane, count)), lane_body(ctx, list, lane, agents, care) }
 	-- The rail of the lane that holds the open card (lib/rail.luau); the idle
 	-- lane's is always shown (lib/snooze.luau). `has-rail` gives the rail its
 	-- column (rail.css); a class, as the phone did not apply `:has()` there

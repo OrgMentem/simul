@@ -1,0 +1,224 @@
+--!strict
+-- Agent Radar's widget in Tern's widget bar (Tern 0.9.17,
+-- `tern.chrome.widget`): `agent-radar/queue`, what Tern's own Agents widget
+-- cannot say. That one counts agents working and agents waiting on you (a
+-- question or an approval open in the pane). Radar's queue also holds finished
+-- turns that ask, offer or report, orders them by the prompt cache that runs
+-- out first, and knows how long that cache stays warm.
+--
+--   text   "4 need you · W3 dialog · 4m": the queue's length, its head with
+--          the head's reason, the minutes left of the head's warm cache, and
+--          "· 1 failed" for failed turns behind the head. "all clear" when
+--          nothing needs you.
+--   ring   (the default style) the head's warm-cache life left: 1 just
+--          warmed, 0 cold or unknown.
+--   tone   error while a turn in the queue failed, warn while anything else
+--          needs you, muted when clear. widget.css fills the ring by tone.
+--   click  the head agent (`attention-head`), or Agent Radar when clear.
+--
+-- The window half keeps its state here (window.luau sits at Luau's 200-local
+-- limit): `Cross.Widget`, loaded once. `init` registers the widget at load;
+-- `update` runs with each list the poll builds. `render` only returns the view
+-- built in `update` (a formatter has 4 ms and is cached per input;
+-- `tern.chrome.refresh` redraws it on a change).
+
+local cache = require("../cache")
+local radar = require("../radar")
+
+local W = {}
+
+W.ID = "queue"
+-- Queue lines in the tooltip.
+W.TOOLTIP_ROWS = 6
+
+export type View = {
+	text: string,
+	icon: string?,
+	tone: string?,
+	title: string?,
+	command: string?,
+	value: number?,
+}
+
+export type Counts = { working: number, idle: number }
+export type Commands = { head: string, open: string }
+
+-- The reason words of the cards (lib/model.luau LABELS), for a head that has a
+-- reason; without one, a wait for input "waits" and a finished turn "finished".
+local LABELS: { [string]: string } = {
+	undrawn = "not drawn",
+	dialog = "dialog",
+	waiting = "waits",
+	failed = "failed",
+	blocked = "blocked",
+	asks = "asks",
+	offers = "offers",
+	done = "done",
+	unsure = "unsure",
+	finished = "finished",
+	awaits = "awaits",
+	not_taken = "not taken",
+	unanswered = "unanswered",
+}
+
+local NAME_MAX = 14
+
+-- The agent's short name: its title's tag ("W3"), else its title, clipped.
+function W.short(agent: radar.Agent): string
+	local _, tag, rest = radar.title_parts(agent.name)
+	if tag ~= nil then
+		return tag
+	end
+	return radar.clip(rest, NAME_MAX)
+end
+
+function W.reason(agent: radar.Agent): string
+	local kind = agent.reason_kind
+	if kind ~= nil and LABELS[kind] ~= nil then
+		return LABELS[kind]
+	end
+	if agent.undrawn then
+		return LABELS.undrawn
+	end
+	return if agent.state == "waiting_input" then "waits" else "finished"
+end
+
+local function failed(agent: radar.Agent): boolean
+	return agent.result == "failed" or agent.reason_kind == "failed"
+end
+
+local function warm(state: cache.State): boolean
+	return (state.state == "warm" or state.state == "expiring") and state.left ~= nil and state.ttl ~= nil
+end
+
+-- The share of the lifetime left, to two places: 1 just warmed, 0 cold or
+-- unknown.
+function W.life(state: cache.State): number
+	if not warm(state) then
+		return 0
+	end
+	local share = (state.left :: number) / math.max(1, state.ttl :: number)
+	return math.clamp(math.floor(share * 100 + 0.5) / 100, 0, 1)
+end
+
+-- "cache 4 min left", "cache cold" or "" (nothing known).
+local function cache_words(state: cache.State): string
+	if state.state == "unknown" or state.left == nil then
+		return ""
+	end
+	if state.state == "cold" then
+		return "cache cold"
+	end
+	return string.format("cache %d min left", cache.minutes(state.left))
+end
+
+-- The widget's view. `queue` is radar.attention's order. The tooltip is
+-- `label: value` rows, which Tern's hover card draws as two columns.
+function W.view(queue: { radar.Agent }, counts: Counts, now: number, commands: Commands): View
+	local n = #queue
+	local also = string.format("Also: %d working · %d idle", counts.working, counts.idle)
+	if n == 0 then
+		return {
+			text = "all clear",
+			tone = "muted",
+			title = "Queue: nothing needs you\n" .. also .. "\nClick: show Agent Radar",
+			command = commands.open,
+			value = 0,
+		}
+	end
+	local head = queue[1]
+	local name = W.short(head)
+	local head_cache = cache.state(head.cache, now)
+	local lines: { string } = { string.format("Head: %s · %s", name, W.reason(head)) }
+	if head_cache.state == "unknown" then
+		table.insert(lines, "Cache: unknown")
+	else
+		table.insert(lines, "Cache: " .. (string.gsub(cache.describe(head_cache), "^cache ", "")))
+		if warm(head_cache) then
+			table.insert(lines, string.format("Cold: %s reads its whole context again", name))
+		end
+		table.insert(lines, "Lifetime: " .. (string.gsub(cache.basis(head.cache), "^lifetime ", "")))
+	end
+	table.insert(lines, "Order: soonest cold cache first")
+	local failures = 0
+	for i, agent in queue do
+		if failed(agent) then
+			failures += 1
+		end
+		if i <= W.TOOLTIP_ROWS then
+			local words = cache_words(cache.state(agent.cache, now))
+			table.insert(lines, string.format("%d. %s: %s%s", i, W.short(agent), W.reason(agent), if words ~= "" then " · " .. words else ""))
+		end
+	end
+	if n > W.TOOLTIP_ROWS then
+		table.insert(lines, string.format("More: %d", n - W.TOOLTIP_ROWS))
+	end
+	table.insert(lines, also)
+	table.insert(lines, string.format("Click: go to %s", name))
+	-- The head's reason already says when its own turn failed; failed turns
+	-- behind it are counted, so the error tone always says why.
+	local behind = failures - (if failed(head) then 1 else 0)
+	local text = string.format("%d %s · %s %s", n, if n == 1 then "needs you" else "need you", name, W.reason(head))
+	if warm(head_cache) then
+		text ..= string.format(" · %dm", cache.minutes(head_cache.left :: number))
+	end
+	if behind > 0 then
+		text ..= string.format(" · %d failed", behind)
+	end
+	return {
+		text = text,
+		tone = if failures > 0 then "error" else "warn",
+		title = table.concat(lines, "\n"),
+		command = commands.head,
+		value = W.life(head_cache),
+	}
+end
+
+-- Window-half state ----------------------------------------------------------------
+
+local state = {
+	api = nil :: any,
+	commands = nil :: Commands?,
+	view = nil :: View?,
+	key = "",
+}
+
+local function view_key(v: View): string
+	return string.format("%s|%s|%s|%s|%s", v.text, v.tone or "", v.title or "", v.command or "", tostring(v.value))
+end
+
+-- Offers the widget to the widget bar, once at the window half's load. Never
+-- raises: window.luau calls it at load, with no local to catch it in.
+function W.init(api: any, commands: Commands)
+	state.api, state.commands = api, commands
+	local ok, err = pcall(api.chrome.widget, W.ID, {
+		name = "Agent Radar: needs you",
+		description = "Who needs you first, why, and how long its prompt cache stays warm",
+		icon = "app-omp",
+		styles = { "ring", "text" },
+		render = function(_pane: any): any
+			return state.view
+		end,
+	})
+	if not ok then
+		pcall(api.log.warn, "agent radar widget: " .. tostring(err))
+	end
+end
+
+-- With each list the poll builds: rebuilds the view from the queue and redraws
+-- the widget when it changed.
+function W.update(queue: { radar.Agent }, counts: Counts, now: number)
+	local commands = state.commands
+	if commands == nil then
+		return
+	end
+	local view = W.view(queue, counts, now, commands)
+	local key = view_key(view)
+	state.view = view
+	if key ~= state.key then
+		state.key = key
+		state.api.chrome.refresh()
+	end
+end
+
+return W

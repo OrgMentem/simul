@@ -1,0 +1,6 @@
+/* The queue widget in Tern's widget bar (lib/widget.luau). Tern colours a
+   plugin widget's text by its tone but fills its ring from `--wg-fill`, which
+   only a built-in widget's level sets: the ring follows the tone here. */
+#widgetbar .wg[data-widget^='agent-radar/'][data-tone='warn'] { --wg-fill: var(--warn); }
+#widgetbar .wg[data-widget^='agent-radar/'][data-tone='error'] { --wg-fill: var(--bad); }
+#widgetbar .wg[data-widget^='agent-radar/'][data-tone='muted'] { --wg-fill: var(--t4); }

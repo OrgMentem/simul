@@ -489,10 +489,13 @@ local Cross: {
 	refresh_model_roles: (now: number) -> (),
 	read_omp_keys: (text: string?) -> (),
 	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
+	-- Tern 0.9.17's widget bar: Radar's queue widget (lib/widget.luau).
+	Widget: typeof(require("./lib/widget")),
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
+Cross.Widget = require("./lib/widget")
 
 -- omp's keybindings file (`~/.omp/agent/keybindings.yml`, else `.json`),
 -- parsed over omp's defaults into kv `omp_keys`, so the new-agent form cycles
@@ -765,12 +768,13 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	local now = os.time()
 	local ms = tern.now()
 	local window = cx:window_key()
+	local queue = radar.attention(agents, now)
 	local list = WModel.build({
 		window = Contracts.window_name(window),
 		gen = OWNER,
 		now = now,
 		agents = agents,
-		queue = radar.attention(agents, now),
+		queue = queue,
 		turns = turns_view,
 		latest = versions_latest,
 		others = others,
@@ -784,6 +788,11 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	list.facts.commands = require("./lib/commands").union(list.agents, turns_view)
 	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
 	refresh_segments()
+	-- The widget's view (lib/widget.luau): the queue's head and its cache clock.
+	local widget_ok, widget_err = pcall(Cross.Widget.update, queue, lanes, now)
+	if not widget_ok then
+		tern.log.warn("agent radar widget: " .. tostring(widget_err))
+	end
 	local summary = WModel.summary(list)
 	if superseded() then
 		return
@@ -4486,6 +4495,11 @@ end
 tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
 	return segments
 end)
+
+-- Radar's widget in the widget bar (lib/widget.luau), offered once; the user
+-- places it (palette › Edit widgets…). No local here: this chunk sits at
+-- Luau's 200-local limit.
+Cross.Widget.init(tern, { head = "plugin." .. ID .. ".attention-head", open = OPEN })
 
 -- The timer chains. The action loop starts a step after the poll, so the
 -- first poll, the heaviest, never shares its round.

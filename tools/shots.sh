@@ -27,6 +27,12 @@
 # and a phone on its side 874 x 402 (docs/rail-<palette>-<size>-<theme>.png),
 # then frames of a step and of a jump of four cards mid-travel
 # (docs/rail-travel-*.png, taken at about 14 a second with the Tern CLI).
+#
+# `tools/shots.sh widget` takes Tern's widget bar (Tern 0.9.17) at 1280 x 860
+# dark in the baseline scenario: Plugin segments, then the queue widget
+# (lib/widget.luau) placed twice, as a ring (its default) and as text
+# (docs/widget.png). A fresh Tern has no widget bar, so this step starts its
+# window with `tern-sandbox --widgets`.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
@@ -604,6 +610,15 @@ if [ "${1:-}" = native ]; then
 	t size 1280 860
 	t click '.ar-ses-file.is-glimpse'
 	matrix glimpse
+	t log
+	exit
+fi
+if [ "${1:-}" = widget ]; then
+	"$SB" --plugin "$here" --widgets '[{"id":"status"},{"id":"agent-radar/queue"},{"id":"agent-radar/queue","style":"text"}]' "$NAME" start
+	t size 1280 860
+	t theme dark
+	scenario baseline
+	shot widget
 	t log
 	exit
 fi

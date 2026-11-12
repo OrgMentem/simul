@@ -2255,6 +2255,14 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.100.2
+
+- **The left thumb keeps the back arrow on the left** (user, 2026-11-12:
+  "the left thumb mode moved the back arrow to the right side of the field.
+  back arrows should stay on the left"). The Thumb setting mirrors the one
+  row's closed set, but the open row (‹ and the search, and step 1 of the
+  new-agent form) keeps its order: back stays at the left of the field.
+
 ## Changes in 0.100.1
 
 - **The left rail sits hard against the edge** (user, 2026-11-12: "theres
@@ -6273,7 +6281,9 @@ its phone client, where a right-click opens it too. A Mac window as narrow
 shows the row without the holds; the keys reach everything there.
 
 The **Thumb** setting (Right or Left, also in the view switch's hold) mirrors
-the row and the lane rail. On the left the rail's bar sits hard against the
+the row and the lane rail. The open row (‹ and the search, and step 1 of the
+new-agent form) keeps its order: the back arrow stays at the left of the
+field. On the left the rail's bar sits hard against the
 block's edge, 3 px in, as it does on the right, and the card keeps the right
 thumb's width. Tern's phone shell (0.9.14 to 0.9.18) keeps the screen's left
 20 px for its back swipe (in the sandbox's phone client, taps at x 11 to 19

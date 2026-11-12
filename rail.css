@@ -223,28 +223,28 @@
 	}
 }
 
-/* Left thumb (0.84.0): mirrored. Tern 0.9.14 keeps the left 20px for back swipe, so the rail stands 10px in. */
+/* Left thumb (0.84.0): mirrored, bar at the edge. Tern keeps the screen's left 20px for back swipe, so the rail is wider: taps land at x 20 to 42. */
 @media (max-width: 640px) {
 	.ar-app.is-thumb-left .ar-rail { right: auto; left: 0; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 28px; padding-right: 8px; }
 }
 @media (max-width: 520px) {
-	.ar-app.is-thumb-left .ar-rail { left: 10px; }
+	.ar-app.is-thumb-left .ar-rail { width: 32px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] {
-		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 20px; padding-right: 0; }
-		& .ar-app.is-thumb-left .ar-rail-pip { justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
+		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
+		& .ar-app.is-thumb-left .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
 	}
 }
 @media (max-height: 500px) {
-	.ar-app.is-thumb-left .ar-rail { right: auto; left: 2px; }
+	.ar-app.is-thumb-left .ar-rail { right: auto; left: -8px; width: 26px; }
 	.sf-region[data-surface='plugin.agent-radar.roster'] {
-		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 14px; padding-right: 4px; }
-		& .ar-app.is-thumb-left .ar-rail-pip { justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
+		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 4px; }
+		& .ar-app.is-thumb-left .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
 	}
 }
 @media (max-width: 520px) and (max-height: 500px) {
-	.ar-app.is-thumb-left .ar-rail { left: 10px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 20px; padding-right: 0; }
+	.ar-app.is-thumb-left .ar-rail { left: 0; width: 32px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

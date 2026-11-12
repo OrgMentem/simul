@@ -2255,6 +2255,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.100.1
+
+- **The left rail sits hard against the edge** (user, 2026-11-12: "theres
+  a gap between the screen edge and the rail thats larger than the right
+  side gap in the opposite mode"). With the left thumb the rail's bar is
+  3 px from the block's edge, as on the right, upright, on its side and with
+  the keyboard up, and the card gets back its 10 px. Tern 0.9.18 still keeps
+  the screen's left 20 px for its back swipe, so the rail reaches 10 px
+  farther in: its taps land from x 20 to 42, as before.
+
 ## Changes in 0.100.0
 
 - **Icons, one family** (user, 2026-11-12: "improve the icons ... any
@@ -6263,10 +6273,13 @@ its phone client, where a right-click opens it too. A Mac window as narrow
 shows the row without the holds; the keys reach everything there.
 
 The **Thumb** setting (Right or Left, also in the view switch's hold) mirrors
-the row and the lane rail. On the left the rail stands 10 px in from the
-block's edge: Tern 0.9.14's phone shell keeps the screen's left 20 px for its
-back swipe (in the sandbox's phone client, taps at x 12 to 18 never reached
-the block).
+the row and the lane rail. On the left the rail's bar sits hard against the
+block's edge, 3 px in, as it does on the right, and the card keeps the right
+thumb's width. Tern's phone shell (0.9.14 to 0.9.18) keeps the screen's left
+20 px for its back swipe (in the sandbox's phone client, taps at x 11 to 19
+never reach the block), so the left rail is 10 px wider (32 px; 26 px on a
+phone on its side) and takes taps from x 20 to 42, the same 22 px as before.
+A tap on the bar itself goes to the back swipe.
 
 The closed find pill has its field transparent over it, so a tap lands on the
 field itself and raises the keyboard (Rumen's iPhone keyboard pattern); ‹

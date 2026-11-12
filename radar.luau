@@ -1510,6 +1510,43 @@ function radar.composer(tree: any): Composer?
 	return nil
 end
 
+-- The Close button of omp's BTW history sheet in a pane's surface tree, or
+-- nil when no sheet is open. Under Tern, omp 18.19 shows a /btw answer in a
+-- modal `overlay` with the role `omp.overlay.btwHistory` in the `layer`
+-- region; its Close is a button with `actions.click = "close"` (id
+-- `r.actions/close`). While the sheet is open, Tern holds a `cx.agents:ask`
+-- until it closes and omp takes no follow-up key (⌃Q), though the composer's
+-- submit still goes through (probed in a Tern 0.9.18 sandbox with a real
+-- haiku omp 18.19, 2026-11-12). Close hides the sheet and leaves a running
+-- answer running.
+function radar.btw_close(tree: any): string?
+	local layer = if type(tree) == "table" then tree.layer else nil
+	if type(layer) ~= "table" or type(layer.c) ~= "table" then
+		return nil
+	end
+	for _, overlay in layer.c do
+		local props = if type(overlay) == "table" then overlay.p else nil
+		if type(props) == "table" and props.role == "omp.overlay.btwHistory" then
+			local stack: { any } = { overlay }
+			local visited = 0
+			while #stack > 0 and visited < 800 do
+				local node = table.remove(stack) :: any
+				visited += 1
+				local p = node.p
+				if type(p) == "table" and type(p.actions) == "table" and p.actions.click == "close" and type(node.id) == "string" then
+					return node.id
+				end
+				if type(node.c) == "table" then
+					for i = #node.c, 1, -1 do
+						table.insert(stack, node.c[i])
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
 -- omp's queue in a pane's surface tree (omp 18.16 `queued-messages.ts`): the
 -- rows with the role `omp.queue.item`, oldest first, each with its text as
 -- omp shows it (line breaks as " ↵ ") and the id of its Edit (`omp.queue.edit`,

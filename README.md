@@ -1013,6 +1013,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
     on the Mac the answer scrolls past 260 px. omp's own BTW panel still opens in the pane. An open dialog does not block the roster: a steer sent while
     `/model`'s picker was open joined omp's queue. A word omp does not know as
     a command is sent like any text by omp itself.
+    Under Tern, omp 18.19 draws that panel as a modal sheet ("BTW history"),
+    and while it is open Tern holds a message to an idle agent and omp takes
+    no follow-up (⌃Q); the composer's own send still goes through. So every
+    send from the card first presses the sheet's Close, in the same call
+    (0.100.3; user, 2026-11-12: "if I check the actual pane the BTW window
+    is still open and blocking the message"). Close leaves a running answer
+    running, and the answer stays on the card. Probed in a Tern 0.9.18
+    sandbox with a real haiku omp: with the sheet open a message to the idle
+    agent stayed held until the sheet closed, and a follow-up stayed in the
+    field; with Close first both went, and a reply from the card reached the
+    agent with its `/btw` answer still on the card.
 
     **What a reply asks, marked on it** (0.90.0; user, 2026-11-11: "draw
     the questions onto the actual model response … a little affordance
@@ -2254,6 +2265,18 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.100.3
+
+- **A message after `/btw` goes through** (user, 2026-11-12: "When I use
+  /btw in Agent Radar any subsequent message gets a error saying it couldn't
+  confirm the message went through and then if I check the actual pane the
+  BTW window is still open and blocking the message"). Under Tern, omp's
+  `/btw` answer opens as a modal "BTW history" sheet in the pane; Tern held
+  a message to the idle agent until the sheet closed, so the card said
+  "delivery not confirmed". Every send from the card now presses the
+  sheet's Close first, in the same call (`radar.btw_close`, window.luau
+  `close_btw`). A running answer keeps running and stays on the card.
 
 ## Changes in 0.100.2
 

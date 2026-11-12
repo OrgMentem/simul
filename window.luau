@@ -3278,6 +3278,21 @@ local function read_composer(cx: any, pane: number): radar.Composer?
 	return if ok then radar.composer(tree) else nil
 end
 
+-- omp's BTW sheet (a /btw answer, `radar.btw_close`) holds Tern's `ask`
+-- until it closes, and it takes the keys a follow-up sends (user,
+-- 2026-11-12: "if I check the actual pane the BTW window is still open and
+-- blocking the message"): a send closes it first, in the same callback. The
+-- answer stays on the card (lib/btw.luau).
+local function close_btw(cx: any, pane: number)
+	local read, layer = pcall(function()
+		return cx.session:surface(pane, { as = "table", root = "layer", depth = 8, nodes = 600 })
+	end)
+	local close = if read and type(layer) == "table" then radar.btw_close({ layer = layer.main }) else nil
+	if close ~= nil then
+		cx.session:event(pane, { ev = "action", id = close, act = "close" })
+	end
+end
+
 -- Puts `text` in omp's composer, lets `press` send it the way omp's own key
 -- would, and puts back what was typed there, in one call: the events reach
 -- omp in order (probed 2026-11-04 with a draft in the field; an `edit`
@@ -3288,6 +3303,7 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 		return false, "its pane shows no omp composer"
 	end
 	return attempt(function()
+		close_btw(cx, pane)
 		local saved = field.text
 		local saved_len = Ask.utf16_len(saved)
 		cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = saved_len, text = text, cursor = Ask.utf16_len(text), len = saved_len })
@@ -3342,6 +3358,7 @@ end
 local real_verbs = {
 	ask = function(cx: any, pane: number, text: string): (boolean, string?)
 		return attempt(function()
+			close_btw(cx, pane)
 			cx.agents:ask(pane, text)
 		end)
 	end,

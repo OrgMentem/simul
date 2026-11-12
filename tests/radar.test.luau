@@ -614,6 +614,25 @@ do
 	check("no composer, no guess", radar.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and radar.composer("text") == nil and radar.prediction(nil, "idle") == nil)
 end
 
+-- btw_close: the Close of omp's BTW sheet in the layer region, as omp 18.19
+-- draws it under Tern 0.9.18 (probed 2026-11-12); any other sheet is left.
+do
+	local function sheet(role)
+		local actions = { id = "r.actions", k = "row", p = { role = "omp.actions" }, c = {
+			{ id = "r.actions/copy-answer", k = "button", p = { role = "omp.btn", actions = { click = "copy-answer" } } },
+			{ id = "r.actions/close", k = "button", p = { role = "omp.btn", actions = { click = "close" } } },
+		} }
+		local body = { id = "r.body", k = "row", p = { role = "omp.btw.body" }, c = {} }
+		return { id = "layer.ov-r", k = "overlay", p = { role = role, modal = true }, c = { { id = "r", k = "col", c = { body, actions } } } }
+	end
+	local function layer(kids)
+		return { layer = { id = "layer", k = "col", c = kids } }
+	end
+	check("an open BTW sheet gives its Close", radar.btw_close(layer({ sheet("omp.overlay.btwHistory") })) == "r.actions/close")
+	check("another sheet's Close is left alone", radar.btw_close(layer({ sheet("omp.overlay.hotkeys") })) == nil)
+	check("no sheet, no Close", radar.btw_close(layer({})) == nil and radar.btw_close({}) == nil and radar.btw_close("text") == nil and radar.btw_close(nil) == nil)
+end
+
 -- next_agent: waiting longest first, idle most recent first; cycles from the
 -- focused agent and wraps.
 do

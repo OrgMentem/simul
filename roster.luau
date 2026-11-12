@@ -378,10 +378,12 @@ local function sync_settings(roster: Roster, now: number): boolean
 		if now >= pending.expires then
 			roster.pending[name] = nil
 		elseif name == "actions" then
-			if actions_sig(effective.actions) == actions_sig(C.read_actions({ actions = pending.value })) then
+			-- The list just saved is at this revision: no default comes back.
+			local saved = C.read_actions({ actions = pending.value, actions_rev = C.ACTIONS_REV })
+			if actions_sig(effective.actions) == actions_sig(saved) then
 				roster.pending[name] = nil
 			else
-				effective.actions = C.read_actions({ actions = pending.value })
+				effective.actions = saved
 			end
 		elseif name == "logos" or name == "colors" or name == "pins" or name == "primary" then
 			if map_sig(values[name]) == map_sig(pending.value) then

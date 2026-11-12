@@ -884,10 +884,10 @@ do
 		{ label = "", prompt = "" },
 		{ label = 7, prompt = "x" },
 		{ label = "later", prompt = "Then test.", when = { "working" }, mode = "soon" },
-	} })
+	}, actions_rev = C.ACTIONS_REV })
 	check("actions: a list is read as typed: trimmed, a label alone sends itself, a prompt alone labels itself, states known and in the settings' order, an empty or broken entry left out, a mode only `after`",
 		shown(list) == "ok=ok@asks,working|go on=go on@/after|later=Then test.@working", shown(list))
-	check("actions: an empty list stays empty (the user removed them all)", #C.read_actions({ actions = {}, quick = old_defaults.quick }) == 0)
+	check("actions: an empty list stays empty (the user removed them all)", #C.read_actions({ actions = {}, actions_rev = C.ACTIONS_REV, quick = old_defaults.quick }) == 0)
 	local long = C.action(string.rep("é", 40), string.rep("x", 700)) :: C.QuickAction
 	check("actions: label and prompt are cut to their limits", utf8.len(long.label) == C.LIMIT.action_label and #long.prompt == C.LIMIT.action_prompt)
 	check("actions: two empty texts make no action", C.action(" ", "\n") == nil)
@@ -896,6 +896,23 @@ do
 		table.insert(many, { label = "a" .. i, prompt = "p", when = { "turn" } })
 	end
 	check("actions: at most LIMIT.actions are read", #C.read_actions({ actions = many }) == C.LIMIT.actions)
+	local function labels(l: { C.QuickAction }): string
+		local out = {}
+		for _, a in l do table.insert(out, a.label) end
+		return table.concat(out, "|")
+	end
+	local saved_095 = { actions = {
+		{ label = "Yes", prompt = "yes", when = { "asks" } },
+		{ label = "nope", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
+		{ label = "ship it", prompt = "Ship it.", when = { "turn" } },
+	} }
+	check("actions: a list saved before revision 2 gets the pick buttons once, after its no (found by its prompt), its own lines kept",
+		labels(C.read_actions(saved_095)) == "Yes|nope|you decide|advise me|ship it", labels(C.read_actions(saved_095)))
+	check("actions: a list without the defaults before them gets them at the end", labels(C.read_actions({ actions = { { label = "go", prompt = "go" } } })) == "go|you decide|advise me")
+	check("actions: a list at this revision keeps a removed default removed",
+		labels(C.read_actions({ actions = saved_095.actions, actions_rev = C.ACTIONS_REV })) == "Yes|nope|ship it")
+	check("actions: a list that has a new default's button text already gets no second one",
+		labels(C.read_actions({ actions = { { label = "You decide", prompt = "pick for me" } } })) == "You decide|advise me")
 end
 
 -- A classified reason (0.71.0): requests read with their limits, the label of its

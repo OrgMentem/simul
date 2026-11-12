@@ -372,7 +372,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | any turn | the agent is idle |
 
     The defaults are **yes** (`yes`), **no**, **you decide** and
-    **advise** (choice), **keep going**
+    **advise me** (choice), **keep going**
     (offers), **continue** (`.`, any turn), **retry** (`/retry`), **work
     through it** (stuck, failed), **simplify** (a `/btw` for a low-context
     reader; long reply, asks), **recap** (any turn, working), **hand off**
@@ -1065,7 +1065,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     that a plain yes or no does not answer (the classifier's `answer` is
     `choice` or `open`), the quick actions that show only when it asks
     leave the row; a single pick between options shows **you decide** and
-    **advise** in their place (0.96.0).
+    **advise me** in their place (0.96.0).
     Checked in a fixture sandbox with the classifier's answers for four
     requests (palette scenario's MAILROOM): Mac dark and light, and the
     phone client (a touch on answer raised the keyboard and the typed text
@@ -2285,7 +2285,7 @@ it.
   (the sheet), and a held close sent 6 s later. Not checked on the iPhone or
   with a real omp.
 
-## Changes in 0.96.0
+## Changes in 0.96.0 and 0.96.1
 
 - **Yes and no only where they answer** (user, 2026-11-12, after "yes" to
   a question that asked to keep or remove a link). The classifier now says
@@ -2293,11 +2293,15 @@ it.
   field in its schema, which keeps the categories as they were). One
   request that is a pick between options hides **yes** and **no** and
   shows two new defaults in the new state **choice**: **you decide** ("You
-  decide: pick the option you recommend and go ahead.") and **advise**
+  decide: pick the option you recommend and go ahead.") and **advise me**
   ("Which option do you recommend, and why? …"). One open question shows
   neither. A request with no `answer` (the phrase rules, a turn classified
-  before 0.96.0) keeps **yes** and **no**. Saved action lists do not get
-  the two new actions; **defaults** in Replies adds them. Checked with the
+  before 0.96.0) keeps **yes** and **no**.
+- **New default actions reach saved lists** (0.96.1). The settings now
+  record which revision of the defaults the saved list knew
+  (`actions_rev`); a list from before gets each later default once, after
+  the default before it (else at the end), unless it has that button text
+  or prompt already. A default removed after that stays removed. Checked with the
   default model (GLM 5.3) on 10 one-request turns written for the check:
   10 of 10 answers as expected (4 yes or no, 4 choices, 2 open), the
   categories unchanged. This is not the 400-turn study: the study found

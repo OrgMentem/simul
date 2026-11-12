@@ -152,7 +152,7 @@ export type Item = { n: number, a: C.QuickAction }
 -- plain "yes" or "no" would not answer the turn, so an action that shows only
 -- when it asks is left out (user, 2026-11-11: yes and no only when the
 -- classifier is off or the turn asks one thing; 2026-11-12: not for a pick
--- between options, which gets "you decide" and "advise"; the marks,
+-- between options, which gets "you decide" and "advise me"; the marks,
 -- lib/v_asks.luau, answer each request by name).
 function Quick.items(actions: { C.QuickAction }, agent: C.Agent, no_plain: boolean?): { Item }
 	local out: { Item } = {}

@@ -73,7 +73,7 @@ do
 		{ label = "yes", prompt = "Yes, go ahead: {ask}", when = { "asks" } },
 		{ label = "ok", prompt = "Fine - {ask}", when = { "asks" } },
 		{ label = "go", prompt = "go on", when = { "turn" } },
-	} })
+	}, actions_rev = C.ACTIONS_REV })
 	check("a saved 0.91.0 list: its yes sends yes, another {ask} goes with the dash before it, the rest stays", saved[1].prompt == "yes" and saved[2].prompt == "Fine" and saved[3].prompt == "go on", saved[2].prompt)
 	local two = agent({ reason = asks("Which one?", {
 		{ quote = "Which one?", kind = "decide", required = true },
@@ -89,14 +89,14 @@ do
 		return labels(Quick.items(list, a, VQuick.no_plain(a)))
 	end
 	check("one yes-or-no request, or one with no answer word: yes and no, no pick buttons", row(one_of("yes_no")) == "yes|no|continue|simplify|recap" and row(one_of(nil)) == "yes|no|continue|simplify|recap", row(one_of("yes_no")))
-	check("one pick between options: you decide and advise instead of yes and no", row(one_of("choice")) == "you decide|advise|continue|simplify|recap", row(one_of("choice")))
+	check("one pick between options: you decide and advise me instead of yes and no", row(one_of("choice")) == "you decide|advise me|continue|simplify|recap", row(one_of("choice")))
 	check("one open question: neither yes and no nor the pick buttons", row(one_of("open")) == "continue|simplify|recap", row(one_of("open")))
 	local pick_and_more = agent({ reason = asks("Keep it or drop it?", {
 		{ quote = "Keep it or drop it?", kind = "decide", required = true, answer = "choice" },
 		{ quote = "Give the name.", kind = "inform", required = true, answer = "open" },
 	}) })
 	check("a pick among two requests: no pick buttons, they would not say which they answer", not Quick.holds("choice", pick_and_more))
-	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), VQuick.no_plain(Quick.sample("choice", false)))) == "you decide|advise|continue|simplify|recap")
+	check("the settings preview of a choice card shows the pick buttons", labels(Quick.items(list, Quick.sample("choice", false), VQuick.no_plain(Quick.sample("choice", false)))) == "you decide|advise me|continue|simplify|recap")
 	check("no button carries a guess chip, rules or not", Quick.chip(C.ACTIONS[1], agent({ reason = asks("Why did it fail?", nil, "rules") })) == nil)
 end
 

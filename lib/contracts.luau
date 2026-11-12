@@ -1204,7 +1204,7 @@ Contracts.ACTIONS = {
 	{ label = "yes", prompt = "yes", when = { "asks" } },
 	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
 	{ label = "you decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
-	{ label = "advise", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
+	{ label = "advise me", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
 	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
 	{ label = "continue", prompt = ".", when = { "turn" } },
 	{ label = "retry", prompt = "/retry", when = { "failed" } },
@@ -1278,6 +1278,39 @@ function Contracts.copy_actions(list: { QuickAction }): { QuickAction }
 	return out
 end
 
+-- The revision of the default actions. A saved list records the revision it
+-- knew (`settings.actions_rev`; none: 1, the defaults of 0.91.0 to 0.95.1),
+-- and Contracts.read_actions adds each default that came later, once: a
+-- default you remove after that stays removed, since the list then saves at
+-- this revision (window.luau change_setting writes it with every setting).
+Contracts.ACTIONS_REV = 2
+local ADDED_IN: { [string]: number } = { ["you decide"] = 2, ["advise me"] = 2 }
+
+-- Adds to a saved list the defaults that came after revision `rev`, each
+-- after the default before it that the list still has (else at the end),
+-- unless the list has its button text or its prompt already.
+local function add_new_defaults(out: { QuickAction }, rev: number)
+	local function at(a: QuickAction): number?
+		for i, b in out do
+			if string.lower(b.label) == string.lower(a.label) or b.prompt == a.prompt then
+				return i
+			end
+		end
+		return nil
+	end
+	local after = 0
+	for _, d in Contracts.ACTIONS do
+		local found = at(d)
+		if found ~= nil then
+			after = found
+		elseif (ADDED_IN[d.label] or 1) > rev and #out < Contracts.LIMIT.actions then
+			local pos = if after > 0 then after + 1 else #out + 1
+			table.insert(out, pos, { label = d.label, prompt = d.prompt, when = table.clone(d.when), mode = d.mode })
+			after = pos
+		end
+	end
+end
+
 -- The slots of 0.90.0 and earlier, kept only to migrate them: four quick
 -- replies (any finished turn) and three steer chips (a working agent).
 local OLD_QUICK = {
@@ -1292,7 +1325,8 @@ local OLD_STEERS = {
 -- The quick actions from the settings value in `tern.kv` (both halves read
 -- it). `settings.actions`, a list of { label, prompt, when, mode }, each
 -- through Contracts.action, at most LIMIT.actions; an entry that is not one
--- is left out. With no list, the slots of 0.90.0 migrate: the defaults, then
+-- is left out; then the defaults added since the list's revision
+-- (Contracts.ACTIONS_REV). With no list, the slots of 0.90.0 migrate: the defaults, then
 -- each slot the user changed from its old default, a quick reply on any turn
 -- and a steer chip while the agent works, unless a default has its label.
 function Contracts.read_actions(raw: any): { QuickAction }
@@ -1318,6 +1352,10 @@ function Contracts.read_actions(raw: any): { QuickAction }
 					table.insert(out, a)
 				end
 			end
+		end
+		local rev = if type(settings.actions_rev) == "number" then settings.actions_rev else 1
+		if rev < Contracts.ACTIONS_REV then
+			add_new_defaults(out, rev)
 		end
 		return out
 	end

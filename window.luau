@@ -4156,6 +4156,8 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		project_root = settings.project_root,
 		active_card = settings.active_card,
 		actions = actions,
+		-- `actions` holds every default up to this revision (read_actions).
+		actions_rev = Contracts.ACTIONS_REV,
 		logos = logos,
 		colors = marks.colors,
 		pins = marks.pins,

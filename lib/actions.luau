@@ -103,6 +103,11 @@ export type Verbs = {
 	-- first) or as a new tab. Desktop windows only (`cx.git`). It starts the
 	-- open and returns at once; a failure later says so in a toast.
 	git: (cx: any, cwd: string, beside: number?) -> (boolean, string?),
+	-- Tern's Files pane (the file tree) for agent pane `pane`'s folder: its
+	-- session and tab come forward, it takes the focus and the pane shows,
+	-- which lists its folder (also outside a repository). The pane must be in
+	-- this window. Desktop windows only (the window half runs there).
+	files: (cx: any, pane: number) -> (boolean, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A background agent, in a session of the closed window `window`, which no
@@ -862,6 +867,25 @@ local function act_git(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", nil)
 end
 
+-- Tern's Files pane (the file tree) for the agent pane `record.payload.pane`
+-- (a card menu entry): its session and tab come forward, it takes the focus
+-- and the pane shows, which lists its folder.
+local function act_files(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local payload = record.payload
+	local pane = if payload ~= nil and type(payload.pane) == "number" then payload.pane else nil
+	if pane == nil then
+		return make_ack(ctx, "failed", "needs the agent's pane")
+	end
+	local ok, err = ctx.verbs.files(cx, pane)
+	if not ok then
+		if ctx.toast ~= nil then
+			ctx.toast(cx, "Agent Radar could not show the Files pane", err or "could not show")
+		end
+		return make_ack(ctx, "failed", err or "could not show")
+	end
+	return make_ack(ctx, "done", nil)
+end
+
 -- The checks before a verb on one agent: the record names it with the identity
 -- the block saw, and both the list and a fresh read still match it. Nil when
 -- the verb may run, else the refusal.
@@ -1091,6 +1115,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_bases_pane(cx, record, ctx)
 	elseif kind == "git" then
 		return act_git(cx, record, ctx)
+	elseif kind == "files" then
+		return act_files(cx, record, ctx)
 	elseif kind == "interrupt" then
 		local ack = act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 		if ack.status == "done" then

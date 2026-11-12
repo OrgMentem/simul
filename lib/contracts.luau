@@ -824,6 +824,7 @@ export type ActKind =
 	| "open-file" -- the file payload.path in Tern's editor, beside the roster's pane
 	| "terminal" -- a shell tab in payload.cwd (a right-click entry), shown at once
 	| "git" -- Tern's git block for payload.cwd (an open one shown, else a new one; beside agent payload.pane's pane when given)
+	| "files" -- Tern's Files pane (the file tree) for agent payload.pane's folder: its tab comes forward, it takes the focus and the pane shows
 	| "resume" -- omp resumes payload.file, a past session of payload.cwd (a project card's last line or the session explorer)
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here

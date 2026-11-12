@@ -3694,6 +3694,26 @@ local real_verbs = {
 		end
 		return true, nil
 	end,
+	-- Tern's Files pane (the file tree) for the agent pane `pane`'s folder: the
+	-- pane's session and tab come forward and it takes the focus, then the
+	-- pane shows (built-in command `files`); it lists the focused block's
+	-- folder, so it shows the agent's. A root the user pinned stays pinned
+	-- (Tern's own rule: the pane follows the focused block only unpinned).
+	files = function(cx: any, pane: number): (boolean, string?)
+		local infos = pane_infos(cx)
+		if infos[pane] == nil then
+			return false, "no pane " .. tostring(pane) .. " in this window"
+		end
+		local ok, err = pcall(function()
+			Jump.switch_to(cx, pane, nil)
+			cx.layout:focus(pane)
+			cx:command("files")
+		end)
+		if not ok then
+			return false, plain_error(err)
+		end
+		return true, nil
+	end,
 	-- Moves the pane to a new tab of `session` without switching your view.
 	move_to_new_tab = function(cx: any, pane: number, session: number?): (boolean, string?)
 		local ok, tab, err = pcall(function()

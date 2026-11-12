@@ -123,6 +123,10 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- refuses before the view moves and the roster says so.
 		if string.sub(agent.cwd, 1, 1) == "/" then
 			table.insert(out, item("git-agent=" .. pane, "open its folder in the git block", "git-agent"))
+			-- Tern's Files pane (the file tree), which also works outside a
+			-- repository: it follows the focused block, so the agent's pane
+			-- comes forward first.
+			table.insert(out, item("files-agent=" .. pane, "show its folder in the Files pane", "files-agent"))
 		end
 	end
 	if agent.text ~= nil and agent.text ~= "" then

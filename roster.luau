@@ -1537,6 +1537,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status ~= "done" then
 				notice(roster, "no git block: " .. (detail or status))
 			end
+		elseif record.act == "files" then
+			if status ~= "done" then
+				notice(roster, "no Files pane: " .. (detail or status))
+			end
 		elseif record.act == "resume" then
 			-- A past session being resumed: the agent's pane, or the session's
 			-- line back when it did not open (the window raised the toast).
@@ -4369,6 +4373,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if agent ~= nil and string.sub(agent.cwd, 1, 1) == "/" then
 			make_action(roster, "git", nil, nil, { cwd = agent.cwd, pane = agent.pane })
 		end
+	elseif act == "files-agent" then
+		-- The card menu's "show its folder in the Files pane": the agent's pane
+		-- comes forward and takes the focus, then Tern's Files pane shows.
+		local agent = find_agent(roster.list, target_pane(roster, value))
+		if agent ~= nil and string.sub(agent.cwd, 1, 1) == "/" then
+			make_action(roster, "files", nil, nil, { pane = agent.pane })
+		end
 	elseif act == "dismiss-all" then
 		-- A right-click entry on a project card (`dismiss-all=p:<name>`): the
 		-- check of every card in its needs-you lane.
@@ -5104,7 +5115,9 @@ tern.block.define("roster", {
 		local main = render_main(roster, ctx)
 		roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
 			then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
-		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, find_agent(roster.list, roster.ui.open), roster.view_state.prompt_shown, function(a: C.Agent): string
+		-- The open card's agent, not `ui.open`: a crew card's anchor belongs to
+		-- its picked member (`Contracts.open_pane`), whose body drew it.
+		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
 			return card_path(roster, a)
 		end)
 		if roster.started then roster.view_state.prompt_shown = shown end

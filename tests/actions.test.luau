@@ -206,7 +206,14 @@ local function make_verbs(world)
 				return false, world.git_error
 			end
 			return true, nil
-		end,
+	end,
+	files = function(_cx, pane)
+		log("files", pane)
+		if world.files_error ~= nil then
+			return false, world.files_error
+		end
+		return true, nil
+	end,
 		move_to_new_tab = function(_cx, pane, session)
 			log("move", pane, { session = session })
 			return true, nil
@@ -1540,6 +1547,18 @@ do
 	shells.git_error = "this window has no git block"
 	gacks = cycle(box({ rec("900.b1.40", "git", { payload = { cwd = CWD } }) }), gacks, shell_ctx)
 	check("git: a failing open gives failed and one error toast with the cause", ack_of(gacks, "900.b1.40").status == "failed" and #shell_toasts == 1 and shell_toasts[1].text == "Agent Radar could not open the git block" and shell_toasts[1].detail == "this window has no git block")
+	-- files: Tern's Files pane for the agent's pane, which comes forward and
+	-- takes the focus first.
+	local facks = cycle(box({ rec("900.b1.50", "files", { payload = { pane = 9 } }) }), nil, shell_ctx)
+	check("files: done, the agent's pane is focused", ack_of(facks, "900.b1.50").status == "done" and count(shells, "files") == 1 and last_call(shells, "files").pane == 9)
+	for i, payload in { {}, { pane = "7" } } do
+		local id = "900.b1." .. tostring(53 + i)
+		facks = cycle(box({ rec(id, "files", { payload = payload }) }), facks, shell_ctx)
+		check("files: a bad payload (" .. tostring(i) .. ") fails with no call", ack_of(facks, id).status == "failed" and count(shells, "files") == 1 and #shell_toasts == 1)
+	end
+	shells.files_error = "no pane 9 in this window"
+	facks = cycle(box({ rec("900.b1.60", "files", { payload = { pane = 9 } }) }), facks, shell_ctx)
+	check("files: a failing show gives failed and one error toast with the cause", ack_of(facks, "900.b1.60").status == "failed" and #shell_toasts == 2 and shell_toasts[2].text == "Agent Radar could not show the Files pane" and shell_toasts[2].detail == "no pane 9 in this window")
 end
 
 -- Full text: the last assistant message, cut at the limit.

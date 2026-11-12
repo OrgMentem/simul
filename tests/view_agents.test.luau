@@ -1809,7 +1809,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
-	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, unchoose = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, unchoose = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")
@@ -2106,6 +2106,18 @@ do
 	crew.needs = { 104 }
 	Crew.sync(ctx.ui, ctx.list)
 	check("answer clears explicit pick and advances", ctx.ui.crew_pick[106] == nil and ctx.ui.crew_active == 104)
+	-- The picked member's handoff prompt peeks one scroll up, as on a plain
+	-- card (lib/v_prompt.luau): the member's detail carries the turn's stream.
+	ctx.detail = { pane = 104, cut = false, unavailable = false, pending = false,
+		text = "The store review is still pending, so I cannot test the phone layout yet. Everything else is done.",
+		stream = { items = {}, omitted = 0, whole = true, started = NOW - 60,
+			prompt = '[handoff id: h1; from: 101; title: ✓ FIXER 世界; reply: yes; re: -]\nAnswer with handoff(to="101", reply_to="h1", text=...).\nRun the release tests.' } }
+	local open_crew = Fake.by_class(app_of(ctx), "ar-crew")[1]
+	local member_body = Fake.by_key(open_crew, "body")
+	check("crew: the picked member's handoff prompt peeks above its response",
+		member_body ~= nil and Fake.has_class(member_body, "ar-has-prompt")
+			and Fake.by_key(open_crew, "p-after") ~= nil
+			and Fake.text(Fake.by_key(Fake.by_key(open_crew, "p-prompt"), "meta")) == "✓ FIXER 世界 · 1m ago")
 	crew.needs = { 101, 104 }
 	ctx.ui.open = nil
 	local closed = app_of(ctx)

@@ -3586,6 +3586,16 @@ function verbs.git(cwd: string, beside: number?): (boolean, string?)
 	return true, nil
 end
 
+-- Tern's Files pane for a fixture agent: recorded with the pane it would
+-- focus, as nothing is on disk to show.
+function verbs.files(pane: number): (boolean, string?)
+	record("files", pane)
+	if not fixture.enabled then
+		return false, "the fixture is off"
+	end
+	return true, nil
+end
+
 -- `cx.layout:move_to_new_tab`: the agent's session becomes `session`.
 function verbs.move_to_new_tab(pane: number, session: number?, reveal: any?): (number?, string?)
 	record("move_to_new_tab", pane)

@@ -47,6 +47,7 @@ local ACTS: { [string]: boolean } = {
 	snooze = true,
 	wake = true,
 	["git-agent"] = true,
+	["files-agent"] = true,
 }
 
 local function agent(pane: number, lane: C.Lane, state: string, extra: { [string]: any }?): C.Agent
@@ -124,8 +125,8 @@ end
 local needs = agent(7, "needs", "idle", { reason = { kind = "asks", source = "classifier" }, text = "what do you think?", cache = { tone = "warm", deadline = NOW + 600, ttl = 3600, seen = false } })
 local menu = agent_menu(needs, "agents")
 check(
-	"needs-you card: new agent, copy path, terminal, git block, copy message, snooze, mark as done (its x closes it; no jump or reply: a click reaches them)",
-	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=a7|/work/ledger terminal=/work/ledger git-agent=7 copy-text=7 snooze=7 dismiss=7",
+	"needs-you card: new agent, copy path, terminal, git block, Files pane, copy message, snooze, mark as done (its x closes it; no jump or reply: a click reaches them)",
+	table.concat(ids(menu), " ") == "sheet-new=/work/ledger copy-path=a7|/work/ledger terminal=/work/ledger git-agent=7 files-agent=7 copy-text=7 snooze=7 dismiss=7",
 	table.concat(ids(menu), " ")
 )
 check("every entry is an act the roster runs, with its target as the value", wellformed(menu))

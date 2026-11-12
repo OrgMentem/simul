@@ -483,15 +483,9 @@ function V.form(ctx: C.ViewCtx): any
 			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting the agent" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
-	else
-		-- A button, not a field: the form opens with the keyboard down, and a
-		-- tap on the search raises it.
-		table.insert(body, U.div("ar-naf-field is-launcher", {
-			U.el("button", { key = "open", class = "ar-naf-launch", title = "start an agent (n)", actions = { click = "sheet-new" } }, {
-				U.text("ar-naf-launch-t", "start an agent…", "t"),
-			}),
-		}, "prompt"))
 	end
+	-- Closed, the panel is empty and hidden (new-agent.css): the one row's
+	-- ＋ opens the form (lib/v_row.luau, 0.93.0; the launcher bar went).
 	-- While the agent starts the form's arrow breathes (cards.css), and the
 	-- agent's card drops in where it lands (user, 2026-11-09, C11); the
 	-- cause of a failed start stays as a line, led by the failed glyph.

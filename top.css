@@ -1,75 +1,11 @@
-/* Agent Radar 0.19: the header, one row (user, 2026-11-01): view tabs left,
-   settings far right (lib/v_top.luau); no brand, count pills or banner, and
-   `?` opens the keys sheet. 0.32: the search is `.ar-tabs`'s first child.
-   Also the other-window note under the bar. 0.84.0: at 640 px wide or 500 px
-   high the one row at the roster's foot takes the header's place (below). */
-
-/* ------------------------------------------------------------------ wide */
-
-.ar-top {
-	display: flex;
-	flex: none;
-	flex-wrap: nowrap;
-	align-items: center;
-	gap: 12px;
-	min-height: 46px;
-	padding: 7px 14px;
-	box-sizing: border-box;
-	border-bottom: 1px solid var(--ar-line);
-}
-
-.ar-views {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 4px;
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab {
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-	min-height: 32px;
-	padding: 0 10px;
-	border-radius: var(--ar-rp);
-	color: var(--ar-fg2);
-	white-space: nowrap;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab:hover {
-	background: var(--ar-hover);
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-vtab.is-on {
-	background: var(--ar-sel);
-	color: var(--ar-fg);
-	font-weight: 600;
-}
-.ar-vtab-n {
-	font-weight: 400;
-	color: var(--ar-fg3);
-}
-.ar-vtab .kbds {
-	color: var(--ar-fg3);
-	font-size: 11px;
-}
+/* Agent Radar's header is the one row (lib/v_row.luau), on top of a wide
+   window and at the foot of a narrow one (0.93.0; before it, a wide window
+   had its own header and a start-an-agent bar at the foot). Also the
+   other-window note under it and the project layers. */
 
 .ar-fill {
 	flex: 1 1 0;
 	min-width: 0;
-}
-
-/* One right-hand group: Tern's flex ignores `margin-left: auto`. */
-.ar-tr {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-}
-.ar-tr .ar-ibtn:hover {
-	background: var(--ar-card2);
-	color: var(--ar-fg);
 }
 
 /* The other-window note sits under the bar, above the body. */
@@ -86,73 +22,6 @@
 }
 .ar-note-l.is-bar {
 	color: var(--ar-fg3);
-}
-
-/* The search group, before the view tabs. One stable field overlays the icon
-   while closed. */
-.ar-tabs {
-	display: flex;
-	order: -1;
-	flex: none;
-	align-items: center;
-}
-.ar-search {
-	position: relative;
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sico {
-	display: flex;
-	flex: none;
-	align-items: center;
-	justify-content: center;
-	width: 32px;
-	height: 32px;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sico.is-on {
-	color: var(--ar-cursor);
-}
-.ar-sfield {
-	display: flex;
-	align-items: center;
-	flex: none;
-	width: 220px;
-	min-width: 140px;
-	gap: 4px;
-}
-.ar-sfield .sf-input {
-	flex: 1 1 0;
-	min-width: 0;
-	height: 32px;
-	box-sizing: border-box;
-	padding: 6px 8px;
-	border-radius: var(--ar-rf);
-	background: var(--ar-card2);
-	color: var(--ar-fg);
-}
-.ar-sfield.is-closed {
-	position: absolute;
-	inset: 0;
-	width: auto;
-	min-width: 0;
-	height: auto;
-	padding: 0;
-	opacity: 0;
-	background: none;
-	cursor: pointer;
-}
-.ar-sfield.is-closed .sf-input {
-	width: 100%;
-	height: 100%;
-	padding: 0;
-	cursor: pointer;
-}
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-sx {
-	flex: none;
-	width: 28px;
-	height: 32px;
 }
 
 /* Project layers sit after the view tabs (the one row's view switch lists
@@ -192,26 +61,19 @@
 .ar-lchip .sf-icon { width: 13px; height: 13px; }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
-/* On a narrow screen the header, the note and the launcher go, and the one
-   row at the roster's foot holds the view switch, find, ＋ and the lane
-   toggle in a thumb's reach (0.84.0; user, 2026-11-10: "a single row in
-   which all the options need to be"). It gives way to a focused card field
-   (`:has()`), a reply and step 2; step 1's search is its field. The `thumb`
-   setting at `left` mirrors it. Tern's media queries take no comma lists. */
-.ar-row { display: none; flex: none; align-items: center; gap: 8px; padding: 6px 6px 8px; }
-@media (max-width: 640px) {
-	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
-	.ar-app > .ar-row { display: flex; }
-}
-@media (max-height: 500px) {
-	.ar-app > .ar-top, .ar-app > .ar-note, .ar-app > .ar-naf-panel.is-closed { display: none; }
-	.ar-app > .ar-row { display: flex; }
-}
-.ar-app.has-row-field > .ar-row { display: flex; }
-.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
-.ar-app.is-replying > .ar-row,
-.ar-app.is-new-step2 > .ar-row { display: none; }
-.ar-app.is-thumb-left .ar-row { flex-direction: row-reverse; }
+/* Wide: on top, the Mac's set (view tabs, find with its key, the layers,
+   ＋ new agent, settings) at 34 px; it gives way to the new-agent form.
+   Narrow (640 px wide or 500 px high): at the foot, the phone's set (view
+   switch, find, ＋, lane toggle) at 44 px for the thumb (0.84.0); it gives
+   way to a focused card field (`:has()`), a reply, a project's page and
+   step 2; step 1's search is its field. The `thumb` setting at `left`
+   mirrors it there. The phone's sizes are the nested rules below; the Mac's
+   override them and the narrow blocks put them back (Tern's media queries
+   take no `min-width` and no comma lists, so the two blocks repeat). */
+.ar-row { display: flex; flex: none; order: -1; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--ar-line); }
+.ar-app.has-new-form > .ar-row { display: none; }
+/* Step 1's search in the row (a narrow pane, even in a wide window). */
+.ar-app.has-new-form.has-row-field > .ar-row { display: flex; }
 .sf-region[data-surface='plugin.agent-radar.roster'] {
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box; border: 1px solid var(--ar-line2); border-radius: 22px; background: var(--ar-surface); color: var(--ar-fg); }
@@ -243,6 +105,58 @@
 	& .is-zero .ar-row-n { color: var(--ar-fg3); }
 	/* A lane's count that went up pops once (keyed by the count). */
 	& .ar-row-n.is-up { animation: ar-count-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+}
+/* The Mac's set. */
+.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: none; }
+.ar-app .ar-row .sf-icon { width: 15px; height: 15px; }
+.ar-app .ar-row .ar-row-btn { width: 34px; height: 34px; border-radius: 17px; }
+.ar-app .ar-row .ar-row-cfg { border-color: transparent; background: none; color: var(--ar-fg2); }
+.ar-app .ar-row .ar-row-cfg:hover { background: var(--ar-hover); color: var(--ar-fg); }
+.ar-app .ar-row .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
+.ar-app .ar-row .ar-row-find { flex: 9 1 0; max-width: 420px; height: 34px; border-radius: 17px; }
+.ar-app .ar-row .ar-row-look { font-size: 13px; }
+.ar-app .ar-row .ar-row-field .sf-input { padding: 7px 14px; border-radius: 17px; font-size: 13px; }
+.ar-app .ar-row .ar-row-x { width: 30px; height: 30px; }
+.ar-app .ar-row .ar-row-tabs { height: 34px; padding: 2px; border-radius: 17px; }
+.ar-app .ar-row .ar-row-tab { height: auto; gap: 7px; padding: 0 11px; border-radius: 15px; background: none; font-size: 13px; }
+.ar-app .ar-row .ar-row-tab:hover { color: var(--ar-fg); }
+.ar-app .ar-row .ar-row-tab.is-on { background: var(--ar-sel); }
+.ar-row-tab .ar-row-n { font-weight: 400; color: var(--ar-fg3); }
+.ar-row-wk { display: flex; flex: none; padding-right: 12px; }
+.ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--ar-fg3); font-size: 11px; }
+.ar-app .ar-row .ar-layers { flex: 0 1 auto; }
+/* Narrow: the phone's set at the foot. */
+@media (max-width: 640px) {
+	.ar-app > .ar-note { display: none; }
+	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
+	.ar-app.is-thumb-left .ar-row { flex-direction: row-reverse; }
+	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-new, .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
+	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
+	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
+	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
+	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
+	.ar-app .ar-row .ar-row-look { font-size: 14.5px; }
+	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
+}
+@media (max-height: 500px) {
+	.ar-app > .ar-note { display: none; }
+	.ar-app > .ar-row { order: 0; padding: 6px 6px 8px; border-bottom: 0; }
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
+	.ar-app.is-thumb-left .ar-row { flex-direction: row-reverse; }
+	.ar-app .ar-row .ar-row-views, .ar-app .ar-row .ar-row-lt, .ar-app .ar-row .ar-row-back { display: flex; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-new, .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .sf-icon { width: 17px; height: 17px; }
+	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
+	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
+	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
+	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
+	.ar-app .ar-row .ar-row-look { font-size: 14.5px; }
+	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
 }
 @keyframes ar-count-up {
 	0% { transform: scale(1); color: var(--ar-accent); }

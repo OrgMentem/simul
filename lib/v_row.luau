@@ -1,10 +1,13 @@
 --!strict
--- The one row (key `row`; CSS in top.css): on a narrow screen (640 px wide or
--- less, or 500 px high or less) it sits at the roster's foot in place of the
--- header, so one thumb reaches everything (0.84.0; user, 2026-11-10: "a Zen
--- type mode or a one-handed phone mode ... It would have the carousel and
--- under that a single row in which all the options need to be"; design V of
--- the zen prototype, then "build V").
+-- The one row (key `row`; CSS in top.css): the roster's header on every
+-- window. On a narrow screen (640 px wide or less, or 500 px high or less) it
+-- sits at the roster's foot, so one thumb reaches everything (0.84.0; user,
+-- 2026-11-10: "a single row in which all the options need to be"); on a wide
+-- window it sits on top with the Mac's set of controls (0.93.0; user,
+-- 2026-11-12, of the full-width start bar at the foot: "a waste of space",
+-- then design B of the header prototype at 34 px). Every control of both
+-- sets is drawn; CSS shows one set: the Mac's is the view tabs, find with
+-- its `/` cap, the layers, ＋ new agent and settings; the phone's is below.
 --
 --   views   a tap goes agents ⇄ projects (its icon is the view it goes to);
 --           a hold lists other windows whose agents need you (news only),
@@ -34,6 +37,7 @@
 local C = require("./contracts")
 local Carousel = require("./carousel")
 local Model = require("./model")
+local Card = require("./v_card")
 local NewFolder = require("./new_folder")
 local Route = require("./route")
 local Search = require("./search")
@@ -52,9 +56,9 @@ local ICON: { [string]: string } = { needs = "bell", working = "refresh", idle =
 local SHORT: { [string]: string } = { needs = "needs", working = "working", idle = "idle", fleet = "fleet" }
 local TIER_ICON: { [number]: string } = { [0] = "timer", [1] = "clock" }
 
--- Whether a pane of this size draws the one row: the narrow (640 px) and short
--- (500 px) layouts of the CSS, in cells (about 8.3 px a column and 19 px a row
--- in Tern's phone client).
+-- Whether a pane of this size is narrow: the narrow (640 px) and short (500
+-- px) layouts of the CSS, in cells (about 8.3 px a column and 19 px a row in
+-- Tern's phone client). The new-agent form's search goes in the row then.
 function Row.narrow(cols: number?, rows: number?): boolean
 	return (cols or 999) <= 77 or (rows or 999) <= 26
 end
@@ -223,7 +227,7 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	end
 	return U.el("button", {
 		key = "lane",
-		class = "ar-row-lane" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
+		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else "") .. (if ctx.glide_caught ~= nil then " is-glide-caught" else ""),
 		title = (if agents then "show " .. Top.LABEL[next_lane] else "back to the agents") .. (if #hold > 0 then " · touch and hold for " .. (if #left > 0 then "the agents you left and the other lanes" else "idle and the fleet") else ""),
 		attrs = { ["aria-label"] = if agents then "lanes: show " .. Top.LABEL[next_lane] else "agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
@@ -291,6 +295,11 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 			U.text("ar-row-ph" .. (if active then " is-q" else ""), if active then buf.text else "find/filter", "t"),
 		}, "look"))
 	end
+	-- The Mac's closed pill shows its key (CSS hides it on a narrow screen).
+	local cap = if not open and not active then Card.key("search", "views") else nil
+	if cap ~= nil then
+		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
+	end
 	table.insert(kids, field(buf.text, TextEdit.cursor16(buf), if open then "find/filter" else "", not open))
 	if open and buf.text ~= "" then
 		table.insert(kids, U.keep_tap(U.ibutton("x", "x", "clear the text", "row-clear", "ar-row-x"), "row-clear"))
@@ -304,14 +313,20 @@ end
 
 -- ＋, closed: the form's search field over the button (NewAgent.ROW; its
 -- focus opens the form, roster.luau `on_focus`), and no click of its own (a
--- mouse click would fire both).
+-- mouse click would fire both). The Mac shows its word and key too.
 local function plus(): any
+	local kids: { any } = { U.icon("plus"), U.text("ar-row-wl", "new agent", "wl") }
+	local cap = Card.key("sheet-new", "agents")
+	if cap ~= nil then
+		table.insert(kids, U.div("ar-row-wk", { U.keycap(cap) }, "wk"))
+	end
+	table.insert(kids, field("", 0, "", true))
 	return U.el("button", {
 		key = "new",
 		class = "ar-row-btn ar-row-new",
 		title = "start an agent (n)",
 		attrs = { ["aria-label"] = "start an agent" },
-	}, { U.icon("plus"), field("", 0, "", true) })
+	}, kids)
 end
 
 -- The form at step 1 on a narrow screen (`row`): ‹, then the same field, the
@@ -348,35 +363,65 @@ local function new_row(sheet: C.Sheet): { any }
 	return kids
 end
 
+-- The Mac's view tabs: a segmented control in the lane toggle's look, each
+-- half with its key cap, its view and its count.
+local function view_tabs(ctx: C.ViewCtx): any
+	local list = ctx.list
+	local kids: { any } = {}
+	for _, v in { { id = "agents", act = "view-agents" }, { id = "projects", act = "view-projects" } } do
+		local inner: { any } = {}
+		local cap = Card.key(v.act, "views")
+		if cap ~= nil then
+			table.insert(inner, U.keycap(cap))
+		end
+		table.insert(inner, U.text("ar-row-l", v.id, "l"))
+		if list ~= nil then
+			table.insert(inner, U.text("ar-row-n", tostring(if v.id == "agents" then #list.agents else list.facts.projects), "n"))
+		end
+		local node = U.el("button", {
+			key = v.id,
+			class = "ar-row-half ar-row-tab" .. (if ctx.ui.view == v.id then " is-on" else ""),
+			title = v.id,
+			actions = { click = v.act },
+		}, inner)
+		table.insert(kids, if ctx.ui.search_open then U.keep_tap(node, v.act) else node)
+	end
+	return U.div("ar-row-lane ar-row-tabs", kids, "tabs")
+end
+
 -- The row ----------------------------------------------------------------------------
 
--- `main.app.row`, after the new-agent form. The search open in the row makes
--- it ‹ and the field (the header's search leaves it as it is), and so does
--- the form at step 1 (`row`).
+-- `main.app.row`, after the new-agent form. Every control of both sets, in
+-- one order; top.css shows the Mac's on a wide window and the phone's on a
+-- narrow one. The search open makes the phone's row ‹ and the field (the
+-- Mac keeps its other controls), and so does the form at step 1 (`row`).
 function Row.render(ctx: C.ViewCtx): any
 	local ui = ctx.ui
 	local sheet = ui.sheet
 	if sheet ~= nil and sheet.kind == "new" and Route.extra(sheet).row == true and (Route.extra(sheet).step or 1) == 1 then
 		return U.div("ar-row is-open", new_row(sheet), "row")
 	end
-	local open = ui.search_open == true and ui.search_row == true
+	local open = ui.search_open == true
 	local kids: { any } = {}
 	if open then
 		table.insert(kids, U.el("button", {
 			key = "back",
-			class = "ar-row-btn",
+			class = "ar-row-btn ar-row-back",
 			title = "done: close the keyboard, keep the search (⏎)",
 			attrs = { ["aria-label"] = "done" },
 			actions = { click = "row-back" },
 		}, { U.icon("arrow-left") }))
-	else
-		table.insert(kids, view_switch(ctx))
 	end
+	table.insert(kids, view_switch(ctx))
+	table.insert(kids, view_tabs(ctx))
 	table.insert(kids, find_pill(ctx, open))
-	if not open then
-		table.insert(kids, plus())
-		table.insert(kids, lane_toggle(ctx))
+	if ui.view == "projects" then
+		table.insert(kids, Top.layers(ctx))
 	end
+	table.insert(kids, U.div("ar-fill ar-row-fill", {}, "fill"))
+	table.insert(kids, plus())
+	table.insert(kids, lane_toggle(ctx))
+	table.insert(kids, U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))
 	return U.div("ar-row" .. (if open then " is-open" else ""), kids, "row")
 end
 

@@ -996,8 +996,6 @@ export type Ui = {
 	view: View,
 	search: any?, -- UTF-8 text buffer; shared by both views, saved
 	search_open: boolean?, -- the search editor owns the keys
-	-- The search is in the one row's field, not the header's (lib/search.luau).
-	search_row: boolean?,
 	-- The agents opened last, newest first (lib/v_row.luau, ＋'s hold). Saved.
 	recent: { number }?,
 	lane: Lane, -- the phone's active lane and the Mac's cursor lane
@@ -1623,7 +1621,7 @@ function Contracts.root_class(ui: Ui, list: List?): string
 	-- the row shown at any window width: lib/v_row.luau `Row.narrow` reads the
 	-- pane, the CSS reads the window (a narrow split in a wide window).
 	local sheet: any = ui.sheet
-	if (ui.search_open == true and ui.search_row == true) or (sheet ~= nil and sheet.kind == "new" and sheet.row == true and (sheet.step or 1) == 1) then
+	if ui.search_open == true or (sheet ~= nil and sheet.kind == "new" and sheet.row == true and (sheet.step or 1) == 1) then
 		table.insert(parts, "has-row-field")
 	end
 	return table.concat(parts, " ")

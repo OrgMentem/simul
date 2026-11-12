@@ -132,9 +132,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
   `plugin.agent-radar.next-waiting`, it still does what it did.
 - **Roster:** one tab with two views. Press `1` or `2`, or click the two tabs
   at the top, to switch; the tabs show the agent count and the project count.
-  The wide header is one fixed row: the search icon (`/`), the two view tabs,
-  and the settings icon (`,`) at the far right. An open search field follows
-  its icon inline; the view tabs follow the field. It has no
+  The header is the one row (0.93.0), the same nodes as the phone's foot row:
+  on a wide window it sits on top and holds the view tabs (a segmented
+  control with their keys and counts), the find field (`/`), the project
+  layers in the projects view, **＋ new agent** (`n`) and the settings icon
+  (`,`) at the far right. There is no start-an-agent bar at the foot any
+  more (user, 2026-11-12: "a waste of space"; design B of the header
+  prototype). It has no
   plugin icon or name (Tern's tab title names the plugin), no count chips (each
   lane header shows its count), no sync status and no keys icon. Under it
   comes a note for each other Tern window that has an agent that needs you
@@ -146,16 +150,17 @@ The glimpse uses Tern's own chrome, including its translucent background.
   A touch screen has no dock (see
   [Phone](#phone)).
   On a screen 640 px wide or less, or 500 px high or less (the phone), the
-  header, the note and **start an agent…** give way to one row at the
-  roster's foot that one thumb reaches (0.84.0; see [Phone](#phone)).
+  note goes and the row moves to the roster's foot with the phone's set of
+  controls, in one thumb's reach (0.84.0; see [Phone](#phone)).
 
-  **Search:** tap the search icon (on a narrow screen, the one row's find
+  **Search:** click the find field (on a narrow screen, the one row's find
   pill) or press `/` in either view. Each typed key
   filters the roster. Search ignores case and splits the query into words;
   every word must occur in the card title, project name or folder. Message
   text does not match. The lane counts show matches; the agents tab keeps the
   total. A lane without matches says the filter hides its cards.
-  `⏎` leaves the field, keeps the filter and selects the first match.
+  `⏎` leaves the field, keeps the filter and opens the first match (on the
+  Mac too since 0.93.0: the search has one field at every size).
   Opening an agent or another tool leaves the field and keeps the filter.
   Lane headers, view tabs, project layer chips and project folds keep the search
   field active. Scrolling the results, including empty lanes, keeps the phone
@@ -1392,8 +1397,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
     and state right before the call (a parked agent's close checks the list
     only: the window cannot read such a pane).
   - *new agent* (0.62.0, redrawn in 0.64.0, thumb-first in 0.77.0): the
-    **start an agent…** button (on a narrow screen, **＋** in the one row) and
-    `n` in agents open **1 where**. The launcher is a button, so on a wide
+    **＋ new agent** in the one row (on a narrow screen, **＋**) and
+    `n` in agents open **1 where**. On a wide
     screen opening the form leaves the keyboard down; a tap on the search
     raises it (user, 2026-11-09: "first screen has a full width search box
     that i keep typing the prompt into (forgetting to select the project
@@ -1501,7 +1506,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     step 2 and from the list; in the name field it goes back to the list.
     The editor keeps `main.app.new.body.prompt.editor` in step 1 (the
     search, or the new project's name) and step 2 (the message); the
-    closed launcher is a button. Project cards, the two pills, the name's
+    closed form is an empty panel. Project cards, the two pills, the name's
     arrow and the options carry invisible fields so a tap keeps the phone
     keyboard open; the two `←` are plain buttons, so a tap on one drops the
     keyboard (the next tap on the search raises it again).

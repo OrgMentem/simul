@@ -182,12 +182,13 @@ do
 	check("an agent a tier's row opens is not listed twice", tiers ~= nil and ids(tiers) == "row-open=105,row-open=109,row-open=108,lane=fleet", if tiers ~= nil then ids(tiers) else "no hold")
 	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)
 	local open = ctx_of()
-	open.ui.search_open, open.ui.search_row = true, true
+	open.ui.search_open = true
 	local typing = Row.render(open)
-	check("open in the row: back and the field, nothing else", Fake.by_key(typing, "back") ~= nil and Fake.by_key(typing, "new") == nil and Fake.by_key(typing, "lane") == nil and Fake.path(U.div("", { typing }, "app"), "app.row.find.field.editor") ~= nil)
-	local head = ctx_of()
-	head.ui.search_open, head.ui.search_row = true, false
-	check("the header's search leaves the row closed", Fake.by_key(Row.render(head), "back") == nil)
+	check("open: back for the phone, and the field at the same path", Fake.by_key(typing, "back") ~= nil and Fake.has_class(typing, "is-open") and Fake.path(U.div("", { typing }, "app"), "app.row.find.field.editor") ~= nil)
+	check("closed: no back", Fake.by_key(row, "back") == nil)
+	local tabs = Fake.by_key(row, "tabs")
+	check("the Mac's view tabs go to each view, settings opens its sheet", tabs ~= nil and Fake.act(Fake.by_key(tabs, "agents")) == "view-agents" and Fake.act(Fake.by_key(tabs, "projects")) == "view-projects" and Fake.act(Fake.by_key(row, "cfg")) == "sheet-settings")
+	check("the layers sit in the row in the projects view only", Fake.by_key(row, "layers") == nil and Fake.by_key(Row.render(ctx_of({ view = "projects" })), "layers") ~= nil)
 end
 
 -- The new-agent form at step 1 on a narrow screen: its search (or a new
@@ -217,7 +218,7 @@ do
 		return string.find(" " .. C.root_class(ui, nil) .. " ", " has-row-field ", 1, true) ~= nil
 	end
 	local search = ctx_of().ui
-	search.search_open, search.search_row = true, true
+	search.search_open = true
 	local wide_ctx = form({ row = false })
 	check("a field in the row keeps the row shown at any width", shown(ctx.ui) and shown(search) and not shown(message.ui) and not shown(wide_ctx.ui) and not shown(ctx_of().ui))
 end

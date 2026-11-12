@@ -284,7 +284,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",
 			title = if filtered then "no matching agents" else "no agents running",
-			text = if filtered then "search hides the agents · clear or change the search" else "use start an agent below to begin",
+			text = if filtered then "search hides the agents · clear or change the search" else "use ＋ new agent to begin",
 			variant = "center", grow = 1,
 		}) }, "lanes", ctx.ui.search_open == true)
 	end

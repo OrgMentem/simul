@@ -334,10 +334,10 @@ if [ "${1:-}" = new-agent ]; then
 		if [ "$label" = phone ] || [ "$label" = typing ] || [ "$label" = side ]; then t ctl phone on; fi
 		t size "$width" "$height"
 		t theme dark
-		# The launcher is a button: on a wide screen the form opens with the
-		# keyboard down. On a narrow one ＋ is the search's own field in the one
-		# row (0.85.0): its tap raises the keyboard there.
-		if [ "$label" = wide ]; then t click '.ar-naf-launch'; else t click '.ar-row-new'; fi
+		# ＋ in the one row is the form's search field (0.85.0): on a narrow
+		# screen its tap raises the keyboard in the row; on a wide one the form
+		# opens with its own search (0.93.0: the launcher bar went).
+		t click '.ar-row-new'
 		case "$label" in
 			wide) shot new-agent-sheet ;;
 			phone) shot phone-new-agent ;;

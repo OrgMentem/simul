@@ -78,7 +78,7 @@ end
 
 -- The tree roster.luau builds around the lanes, with the keys the paths use.
 local function app_of(ctx)
-	local kids = { Top.render(ctx) }
+	local kids = {}
 	local note = Top.note(ctx)
 	if note ~= nil then
 		table.insert(kids, note)
@@ -1597,47 +1597,34 @@ do
 	check("a filter keeps every lane", not gone(root, "a.working") and not gone(root, "b.idle") and not gone(root, "b.fleet") and not gone(root, "b"))
 end
 
--- The bar: one row, the view tabs and the settings icon, and nothing else.
+-- The bar is the one row (0.93.0): on the Mac its view tabs, find, layers,
+-- ＋ and settings; no brand, counts pills, sync status or keys button.
 do
+	local Row = require("../lib/v_row")
 	local ctx = ctx_of()
-	local top = Top.render(ctx)
-	check("the bar is keyed top", top.p.key == "top")
-	local views = Fake.by_key(top, "views")
-	check("the bar holds the view tabs, the lane tabs, a filler and the settings group, in that order",
-		top.c[1] == views and top.c[2].p.key == "tabs" and top.c[3].p.key == "fill" and top.c[4].p.key == "tr" and #top.c == 4)
+	local top = Row.render(ctx)
 	check("the bar has no brand, count pills, sync status or keys button",
 		Fake.by_key(top, "brand") == nil and Fake.by_key(top, "counts") == nil and Fake.by_key(top, "sync") == nil and Fake.by_key(top, "keys") == nil
 			and Fake.by_key(top, "retry") == nil and #Fake.by_class(top, "ar-count") == 0)
-	local icons = {}
-	Fake.walk(top, function(n)
-		if n.k == "icon" then
-			table.insert(icons, n.p.name)
-		end
-	end)
-	check("the bar has search and settings icons", #icons == 2 and icons[1] == "search" and icons[2] == "sliders", table.concat(icons, ","))
 	local texts = text_of(top)
 	check("the bar says no plugin name and no sync words", string.find(texts, "agent radar", 1, true) == nil and string.find(texts, "synced", 1, true) == nil
 		and string.find(texts, "refresh", 1, true) == nil)
-	local agents, projects = Fake.by_key(top, "v-agents"), Fake.by_key(top, "v-projects")
-	check("the view tabs act view-agents and view-projects", Fake.act(agents) == "view-agents" and Fake.act(projects) == "view-projects")
+	local tabs = Fake.by_key(top, "tabs")
+	local agents, projects = Fake.by_key(tabs, "agents"), Fake.by_key(tabs, "projects")
 	check("the view tabs show the key caps 1 and 2 and their counts", Fake.find(agents, function(n)
 		return n.k == "kbd"
 	end).p.keys[1] == "1" and Fake.find(projects, function(n)
 		return n.k == "kbd"
 	end).p.keys[1] == "2" and Fake.by_key(agents, "n").p.text == "11" and Fake.by_key(projects, "n").p.text == "6")
 	check("the active view tab is marked", Fake.has_class(agents, "is-on") and not Fake.has_class(projects, "is-on"))
-	local other = Top.render(ctx_of({ view = "projects" }))
-	check("layer chips appear after view tabs in projects only; rumen and forge wait for a source", Fake.by_key(top, "layers") == nil and other.c[2].p.key == "layers" and #Fake.by_class(other, "ar-lchip") == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
+	local other = Row.render(ctx_of({ view = "projects" }))
+	check("layer chips appear in projects only; rumen and forge wait for a source", Fake.by_key(top, "layers") == nil and #Fake.by_class(other, "ar-lchip") == 2 and Fake.by_key(other, "rumen") == nil and Fake.by_key(other, "forge") == nil)
 	check("layer chips start off and name their actions", #Fake.by_class(Fake.by_key(other, "layers"), "is-on") == 0 and Fake.act(Fake.by_key(Fake.by_key(other, "layers"), "git")) == "layer=git")
-	check("the active mark follows the view", Fake.has_class(Fake.by_key(other, "v-projects"), "is-on") and not Fake.has_class(Fake.by_key(other, "v-agents"), "is-on"))
+	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")
-	check("the settings icon button is alone at the far right", Fake.act(cfg) == "sheet-settings" and Fake.find(cfg, function(n)
-		return n.k == "icon" and n.p.name == "sliders"
-	end) ~= nil and top.c[#top.c].p.key == "tr" and #Fake.by_key(top, "tr").c == 1 and Fake.by_key(top, "tr").c[1] == cfg)
-	check("the settings icon button is named for screen readers", cfg.p.attrs["aria-label"] ~= nil)
-
-	local loading = Top.render(ctx_of({ list = false }))
-	check("before the first list the bar shows the same controls and no sync words", Fake.by_key(loading, "cfg") ~= nil and Fake.by_key(loading, "v-agents") ~= nil
+	check("the settings button is last and named for screen readers", Fake.act(cfg) == "sheet-settings" and top.c[#top.c] == cfg and cfg.p.attrs["aria-label"] ~= nil)
+	local loading = Row.render(ctx_of({ list = false }))
+	check("before the first list the bar shows the same controls and no sync words", Fake.by_key(loading, "cfg") ~= nil and Fake.by_key(loading, "tabs") ~= nil
 		and string.find(text_of(loading), "refreshing", 1, true) == nil)
 end
 
@@ -1791,7 +1778,7 @@ do
 	empty.list.agents = {}
 	empty.list.facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
 	local none = Lanes.render(empty)
-	check("with no agents the lanes say how to start one", Fake.by_key(none, "empty").p.text == "use start an agent below to begin")
+	check("with no agents the lanes say how to start one", Fake.by_key(none, "empty").p.text == "use ＋ new agent to begin")
 	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
 end
 

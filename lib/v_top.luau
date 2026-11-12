@@ -1,17 +1,11 @@
 --!strict
--- The header (key `top`) and the note under it (CSS in top.css). A wide
--- window shows them in both views; a narrow screen (640 px wide or less, or
--- 500 px high or less) hides them for the one row at the roster's foot
--- (lib/v_row.luau, 0.84.0).
---
--- Node keys under `main.app`: `top` > `views`, `tabs` > `search` > `field` >
--- `editor` (Search.HEAD), and `tr`; then `note`.
+-- Lane counts and labels, the projects view's layers and the other-window
+-- note (key `note`; CSS in top.css). The header itself is the one row
+-- (lib/v_row.luau): since 0.93.0 the Mac and the phone draw the same row,
+-- on top of a wide window and at the foot of a narrow one.
 
 local C = require("./contracts")
 local U = require("./ui")
-local Card = require("./v_card")
-local Search = require("./search")
-local TextEdit = require("./textedit")
 
 local Top = {}
 
@@ -33,32 +27,6 @@ function Top.counts(list: C.List?): { [string]: number }
 	return out
 end
 
-local VIEWS = {
-	{ id = "agents", act = "view-agents" },
-	{ id = "projects", act = "view-projects" },
-}
-
-local function view_tab(ctx: C.ViewCtx, id: string, act: string): any
-	local list = ctx.list
-	local kids: { any } = {}
-	local cap = Card.key(act, "views")
-	if cap ~= nil then
-		table.insert(kids, U.keycap(cap))
-	end
-	table.insert(kids, U.text("ar-vtab-t", id, "t"))
-	if list ~= nil then
-		local n = if id == "agents" then #list.agents else list.facts.projects
-		table.insert(kids, U.text("ar-vtab-n", tostring(n), "n"))
-	end
-	local node = U.el("button", {
-		key = "v-" .. id,
-		class = "ar-vtab" .. (if ctx.ui.view == id then " is-on" else ""),
-		title = id,
-		actions = { click = act },
-	}, kids)
-	return if ctx.ui.search_open then U.keep_tap(node, act) else node
-end
-
 local LAYERS = {
 	{ "git", "branch", "branch, changed files, commits to push" },
 	{ "rumen", "list-checks", "open beads and their priorities" },
@@ -70,8 +38,8 @@ export type Layer = { name: string, icon: string, title: string, on: boolean }
 
 -- Layers add project facts only; each roster remembers its own choices. A
 -- layer whose source this machine lacks (no rumen; no gh, Forgejo token or
--- rumen for forge) is not offered. The header shows them as chips, the one
--- row's view switch in its hold (lib/v_row.luau).
+-- rumen for forge) is not offered. A wide row shows them as chips, the
+-- narrow row's view switch in its hold (lib/v_row.luau).
 function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	local have: any = if ctx.layers ~= nil then ctx.layers.have else nil
 	local out: { Layer } = {}
@@ -96,27 +64,6 @@ function Top.layers(ctx: C.ViewCtx): any
 		table.insert(chips, if ctx.ui.search_open then U.keep_tap(node, "layer=" .. layer.name) else node)
 	end
 	return U.div("ar-layers", chips, "layers")
-end
-
--- The keyed search stays inside tabs in every layout; CSS moves the group,
--- never its field, so a phone tap keeps its keyboard through the open.
-function Top.render(ctx: C.ViewCtx): any
-	local views: { any } = {}
-	for _, view in VIEWS do
-		table.insert(views, view_tab(ctx, view.id, view.act))
-	end
-	local searching = ctx.ui.search_open == true
-	local children: { any } = { U.div("ar-views", views, "views") }
-	if ctx.ui.view == "projects" then
-		table.insert(children, Top.layers(ctx))
-	end
-	table.insert(children, Top.tabs(ctx))
-	table.insert(children, U.div("ar-fill", {}, "fill"))
-	-- One right-hand group: Tern's flex ignores `margin-left: auto`.
-	table.insert(children, U.div("ar-tr", {
-		U.ibutton("cfg", "sliders", "settings (,)", "sheet-settings", "is-cfg"),
-	}, "tr"))
-	return U.div("ar-top" .. (if searching then " is-searching" else ""), children, "top")
 end
 
 local function need_words(needs: number): string
@@ -152,24 +99,4 @@ function Top.note(ctx: C.ViewCtx): any?
 	end
 	return U.div("ar-note", lines, "note")
 end
-
--- The search group (key `tabs`, a name kept so the field's path stays the
--- same): the icon, and the field that overlays it while closed.
-function Top.tabs(ctx: C.ViewCtx): any
-	local open = ctx.ui.search_open == true
-	local buf = Search.buffer(ctx.ui)
-	local field: { any } = {
-		U.node("input", { key = "editor", text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = if open then "search agents and projects…" else "" }),
-	}
-	if open then
-		table.insert(field, U.ibutton("close", "x", "clear search (esc)", "search-clear", "ar-sx"))
-	end
-	return U.div("ar-tabs", {
-		U.div("ar-search", {
-			U.ibutton("icon", "search", "search (/)", "search-toggle", "ar-sico" .. (if Search.active(ctx.ui) then " is-on" else "")),
-			U.div("ar-sfield" .. (if open then "" else " is-closed"), field, "field"),
-		}, "search"),
-	}, "tabs")
-end
-
 return Top

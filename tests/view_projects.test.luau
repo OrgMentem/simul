@@ -850,8 +850,8 @@ do
 end
 
 -- The search, the new project's name and the message share one field path; the search is a one-line input
--- (a wrapped editor would take ↑ and ↓ from the project rows), the message a multi-line editor. The
--- closed launcher is a button, so no keyboard rises with it.
+-- (a wrapped editor would take ↑ and ↓ from the project rows), the message a multi-line editor. Closed,
+-- the form is an empty panel with no field: the one row's ＋ opens it.
 do
 	local Sheets = require("../lib/v_sheets")
 	local New = require("../lib/new_agent")
@@ -861,9 +861,7 @@ do
 		return U.div("", { U.div("ar-app" .. NewView.app_class(ctx), { NewView.form(ctx) }, "app") }, "main")
 	end
 	local path = "main.app.new.body.prompt.editor"
-	-- Closed, the launcher is a button, not a field: opening the form leaves the phone's keyboard down.
-	local launcher = Fake.path(form_tree(), "main.app.new.body.prompt.open") :: Fake.Node
-	check("new form: its launcher is a button that opens the form, with no field", launcher ~= nil and launcher.k == "el" and Fake.act(launcher) == "sheet-new" and Fake.path(form_tree(), path) == nil and string.find(Fake.text(launcher), "start an agent…", 1, true) ~= nil)
+	check("new form: closed, an empty panel with no field", Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed") and Fake.path(form_tree(), "main.app.new.body.prompt") == nil)
 	ctx.ui.sheet = New.create(ctx)
 	local filter = Fake.path(form_tree(), path)
 	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "find a project" and NewView.app_class(ctx) == " is-new-step1")
@@ -958,7 +956,7 @@ do
 	local leaving_prompt = Fake.path(form_tree(), "main.app.new.body.prompt") :: Fake.Node
 	check("new form: a closed form slides away with its text, no field active", Fake.has_class(panel, "is-leaving") and (Fake.path(form_tree(), path) :: Fake.Node).p.text == "tidy the notes" and not Fake.has_class(leaving_prompt, "is-active"))
 	ctx.ui.leaving = nil
-	check("new form: closing restores the same launcher", Fake.act(Fake.path(form_tree(), "main.app.new.body.prompt.open") :: Fake.Node) == "sheet-new" and Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed"))
+	check("new form: closing leaves the empty closed panel", Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed") and Fake.path(form_tree(), "main.app.new.body.prompt") == nil)
 	ctx.ui.sheet = Route.sheet("settings")
 	Sheets.select_page(ctx, 2)
 	local settings = Sheets.render(ctx)

@@ -11,9 +11,9 @@ local FIELDS: { [string]: string } = {
 	editing = "number", choosing = "number", search_open = "boolean",
 	repos_all = "boolean", crew_active = "number", answer_input = "table",
 	folds = "table", checks = "table",
-	-- The one row (0.84.0, lib/v_row.luau): the search's field, and the
-	-- agents opened last, which ＋'s hold lists.
-	search_row = "boolean", recent = "table",
+	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
+	-- the lane toggle's hold lists.
+	recent = "table",
 }
 local SHEETS = { settings = true, keys = true, restart = true, close = true, interrupt = true, new = true, bring = true, sessions = true }
 

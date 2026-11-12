@@ -49,6 +49,17 @@ check "changed since the read: exit 4" $([ $rc = 4 ] && echo 0 || echo 1)
 check "changed since the read: the other program's text stays" $(cmp -s "$reg" "$tmp/seen-by-other" && echo 0 || echo 1)
 check "changed since the read: no temp file, no lock left" $([ ! -e "$t" ] && [ ! -e "$lock" ] && echo 0 || echo 1)
 
+# The lock is removed once per run, by its own writer: a second removal could
+# delete the lock another writer took after the first (review of 29c966b).
+t=$(newtmp '{"v":3}')
+removals=$(printf '%s\n' '{"v":2}' | sh -x "$SCRIPT" "$reg" "$lock" "$t" present 2>&1 | grep -c "rm -rf $lock\$")
+check "changed since the read: the lock is removed exactly once ($removals)" $([ "$removals" = 1 ] && echo 0 || echo 1)
+cp "$reg" "$tmp/now"
+t=$(newtmp '{"v":2}')
+removals=$(sh -x "$SCRIPT" "$reg" "$lock" "$t" present <"$tmp/now" 2>&1 | grep -c "rm -rf $lock\$")
+check "a write: the lock is removed exactly once ($removals)" $([ "$removals" = 1 ] && echo 0 || echo 1)
+cp "$tmp/seen-by-other" "$reg"
+
 # A file appeared where Radar saw none: exit 4.
 t=$(newtmp '{"v":4}')
 sh "$SCRIPT" "$reg" "$lock" "$t" absent </dev/null

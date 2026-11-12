@@ -2293,7 +2293,10 @@ base. Set up in two places only:
   --approval-mode always-ask`, in an empty folder of Radar's data folder, with
   an overlay that makes `/` a restricted folder (so the user's MCP tools,
   which stay listed, need an approval print mode cannot give), and ages are
-  days, so the prompt is the same all day. Capped at 120 s and $0.25. One real
+  days, so the prompt is the same all day. Your text goes after `--`, and
+  each `@` that omp would read as a file mention (at the start, or after a
+  space, a bracket or a quote) gets a word joiner before it: omp reads an
+  `@path` in a message into the prompt even with `--no-tools`. Capped at 120 s and $0.25. One real
   run on the user's home (sandbox, temp registry): 10 s, $0.058, one request, no
   tool call, the session file lists no built-in tool.
 - **Writing** follows the contract: only domain names, `paths`, `from` and

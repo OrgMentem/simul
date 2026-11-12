@@ -2952,7 +2952,7 @@ local function sheet_change(roster: Roster)
 		elseif Sheets.page(sheet) == 3 then
 			-- Settings › Bases: "save" commits the field with the typing.
 			local Bases = require("./lib/bases")
-			if Bases.S.field ~= nil and Bases.field_commit(ctx_of(roster)) then
+			if Bases.state(roster.ui).field ~= nil and Bases.field_commit(ctx_of(roster)) then
 				queue_frame(roster, nil, "main.app")
 			end
 			return
@@ -3042,8 +3042,9 @@ local function sheet_cancel(roster: Roster)
 	end
 	-- Esc in a field of settings › Bases stops the typing (lib/bases.luau).
 	local Bases = require("./lib/bases")
-	if sheet.kind == "settings" and Bases.S.field ~= nil then
-		Bases.S.field = nil
+	local bases = Bases.state(roster.ui)
+	if sheet.kind == "settings" and bases.field ~= nil then
+		bases.field = nil
 		queue_frame(roster, nil, "main.app")
 		return
 	end
@@ -4104,7 +4105,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
-			require("./lib/bases").S.field = nil
+			require("./lib/bases").state(ui).field = nil
 			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
 			Sheets.select_page(ctx_of(roster), page)
 			-- The Replies page opens at its top: its first line and what a card
@@ -4174,7 +4175,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				Bases.bind(roster)
 				local how, root = "message", extra.root or require("./lib/new_folder").DEFAULT_ROOT
 				extra.bx_base = nil
-				if Bases.adding() or Bases.on(ctx) then
+				if Bases.adding(ui) or Bases.on(ctx) then
 					local made, base = Bases.finish(ctx, sheet)
 					how, root = made, base or root
 				end
@@ -4202,7 +4203,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
 			if act == "new-project" then
-				require("./lib/bases").begin()
+				require("./lib/bases").begin(ui)
 				New.begin_name(sheet, ctx_of(roster))
 			else
 				-- The roster's own count of temp taps keeps two starts of one second apart.
@@ -4215,9 +4216,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "new-name-off" then
 		local sheet = ui.sheet
 		local Bases = require("./lib/bases")
-		if sheet ~= nil and sheet.kind == "new" and Bases.adding() then
+		if sheet ~= nil and sheet.kind == "new" and Bases.adding(ui) then
 			-- Esc (or ‹) while adding a base folder goes back to the name.
-			Bases.S.adding = false
+			Bases.state(ui).adding = false
 			TextEdit.set(Route.extra(sheet).filter, "")
 		elseif sheet ~= nil and sheet.kind == "new" then
 			New.end_name(sheet)
@@ -5324,7 +5325,7 @@ tern.block.define("roster", {
 				end
 			end
 		elseif ev.ev == "edit" then
-			if not require("./lib/bases").edit(ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
+			if not require("./lib/bases").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then

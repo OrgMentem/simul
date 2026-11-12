@@ -279,7 +279,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
-	local bases_field = page == 3 and Bases.S.field ~= nil
+	local bases_field = page == 3 and Bases.state(ctx.ui).field ~= nil
 	local editing_field = extra.field == "quick" or bases_field
 	local buttons: { any } = if editing_field
 		then {

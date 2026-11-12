@@ -251,7 +251,35 @@ function A.read_stream(stdout: string, decode: (string) -> any): any
 	return out
 end
 
+-- The user's text as omp's message. omp reads every `@path` it finds in a
+-- message into the prompt (its file mentions: a `@` at the start or after a
+-- space or an opening bracket or quote; a folder gives its listing, hidden
+-- names included), whatever `--no-tools` says: probed on omp 18.19.0, `--`
+-- before the text stops option parsing but not that. A word joiner (U+2060)
+-- before each such `@` keeps the text as the user typed it for the model and
+-- makes it no mention (probed: no `fileMention` entry, the file unread).
+A.WORD_JOINER = utf8.char(0x2060)
+
+function A.user_text(text: string): string
+	if utf8.len(text) == nil then
+		-- Not UTF-8: every `@` gets the joiner.
+		return (string.gsub(text, "@", A.WORD_JOINER .. "@"))
+	end
+	local out: { string } = {}
+	local prev = ""
+	for _, code in utf8.codes(text) do
+		local ch = utf8.char(code)
+		if ch == "@" and (prev == "" or string.match(prev, "^[%s%(%[{<\"'`]$") ~= nil) then
+			table.insert(out, A.WORD_JOINER)
+		end
+		table.insert(out, ch)
+		prev = ch
+	end
+	return table.concat(out)
+end
+
 -- The background run's argv (`root`: A.root; `script`: tools/bases-agent.sh).
+-- `--` ends omp's options, so a text that starts with `-` is the message.
 function A.argv(script: string, root: string, pidfile: string, prompt_file: string, describe: string): { string }
 	return {
 		"/bin/sh", script, "run", pidfile,
@@ -263,7 +291,7 @@ function A.argv(script: string, root: string, pidfile: string, prompt_file: stri
 		"--config", root .. "/overlay.yml",
 		"--append-system-prompt", prompt_file,
 		"--max-time", tostring(A.MAX_TIME_S), "--max-cost", string.format("%.2f", A.MAX_COST),
-		describe,
+		"--", A.user_text(describe),
 	}
 end
 
@@ -464,18 +492,17 @@ function A.pane(state: any, prompt_for_reply: (reply: string) -> string): (any?,
 end
 
 -- Follows the reply file while a pane may write it: a new text goes through
--- `apply`, then a draw. One loop per VM.
-local watching = false
+-- `apply`, then a draw. One loop per roster's state.
 function A.watch(state: any, apply: (any) -> string?, rerender: () -> ())
-	if watching then
+	if state.watching then
 		return
 	end
-	watching = true
+	state.watching = true
 	local api = t()
 	local function step()
 		local w = state.watch
 		if w == nil then
-			watching = false
+			state.watching = false
 			return
 		end
 		local ok, text = pcall(api.fs.read, w.path, 65536)

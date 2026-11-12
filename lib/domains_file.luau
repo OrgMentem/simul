@@ -116,7 +116,11 @@ function Store.seed(tree: any, entries: { any }, home: string): (any, { string }
 	local before: { [string]: boolean } = {}
 	if tree ~= nil then
 		for _, node in J.get(tree, "domains").items do
-			before[J.get(node, "name")] = true
+			-- A domain with no name (a reader skips it; the file keeps it) is no key.
+			local name = J.get(node, "name")
+			if type(name) == "string" then
+				before[name] = true
+			end
 		end
 	end
 	local merged = D.merge(tree, entries, "seed", home)
@@ -126,7 +130,7 @@ function Store.seed(tree: any, entries: { any }, home: string): (any, { string }
 	local added: { string } = {}
 	for _, node in J.get(merged, "domains").items do
 		local name = J.get(node, "name")
-		if not before[name] and J.get(node, "from") == "seed" then
+		if type(name) == "string" and not before[name] and J.get(node, "from") == "seed" then
 			table.insert(added, name)
 		end
 	end
@@ -217,15 +221,18 @@ local seq = 0
 
 -- One write. `change(tree)` changes the tree in place and returns nil, or
 -- why it refuses (then nothing is written). `done(ok, why)`.
+local attempt_safe: (io: Io, job: any, tries: number) -> ()
+
 local function attempt(io: Io, job: any, tries: number)
 	local function finish(ok: boolean, why: string?)
+		job.finished = true
 		Store.forget()
 		busy = false
 		pcall(job.done, ok, why)
 		local next_job = table.remove(queue, 1)
 		if next_job ~= nil then
 			busy = true
-			attempt(io, next_job, 1)
+			attempt_safe(io, next_job, 1)
 		end
 	end
 	local paths, off = Store.paths(io.getenv)
@@ -275,7 +282,7 @@ local function attempt(io: Io, job: any, tries: number)
 		if status == 0 then
 			finish(true, nil)
 		elseif status == 4 and tries < Store.TRIES then
-			attempt(io, job, tries + 1)
+			attempt_safe(io, job, tries + 1)
 		elseif status == 4 then
 			finish(false, "another program keeps changing the registry; try again")
 		elseif status == 3 then
@@ -293,6 +300,22 @@ local function attempt(io: Io, job: any, tries: number)
 	end
 end
 
+-- One attempt, and any error in it is a refusal: the queue never stays busy.
+function attempt_safe(io: Io, job: any, tries: number)
+	local ok, err = pcall(attempt, io, job, tries)
+	if not ok and not job.finished then
+		job.finished = true
+		Store.forget()
+		busy = false
+		pcall(job.done, false, "the write failed: " .. tostring(err))
+		local next_job = table.remove(queue, 1)
+		if next_job ~= nil then
+			busy = true
+			attempt_safe(io, next_job, 1)
+		end
+	end
+end
+
 -- Queues a change; `done(ok, why)` runs when it is written or refused.
 -- `entries`: the pending seed (Store.seed_entries).
 function Store.change(io: Io, entries: { any }, home: string, change: (tree: any) -> string?, done: (ok: boolean, why: string?) -> ())
@@ -302,7 +325,7 @@ function Store.change(io: Io, entries: { any }, home: string, change: (tree: any
 		return
 	end
 	busy = true
-	attempt(io, job, 1)
+	attempt_safe(io, job, 1)
 end
 
 -- Whether a write is in flight.

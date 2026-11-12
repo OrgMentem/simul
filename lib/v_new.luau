@@ -348,7 +348,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 			key = "editor",
 			text = extra.filter.text,
 			cursor = TextEdit.cursor16(extra.filter),
-			placeholder = if naming then (require("./bases").placeholder() or "name the new project") else "find a project",
+			placeholder = if naming then (require("./bases").placeholder(extra) or "name the new project") else "find a project",
 		}),
 	}
 	if naming then

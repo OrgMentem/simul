@@ -24,11 +24,18 @@ PATH=/usr/bin:/bin
 reg=$1 lock=$2 tmp=$3 mode=$4
 held=
 
+# The lock is removed in one place only, the EXIT trap, and only while its
+# pid is this shell's: a second removal after the first could delete the lock
+# another writer took in between.
 fail() {
 	rm -f "$tmp"
-	[ -n "$held" ] && rm -rf "$lock"
 	[ -n "$2" ] && echo "$2"
 	exit "$1"
+}
+
+release() {
+	[ -n "$held" ] && [ "$(pid_in "$lock")" = "$$" ] && rm -rf "$lock"
+	held=
 }
 
 pid_in() {
@@ -68,10 +75,10 @@ while ! mkdir "$lock" 2>/dev/null; do
 	[ "$tries" -ge 20 ] && fail 3 "${p:-?}"
 	sleep 0.1
 done
-held=1
-trap 'rm -rf "$lock"' EXIT
-trap 'exit 1' HUP INT TERM
 echo $$ >"$lock/pid"
+held=1
+trap release EXIT
+trap 'exit 1' HUP INT TERM
 
 if [ "$mode" = absent ]; then
 	[ -e "$reg" ] && fail 4 ""

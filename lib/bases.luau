@@ -46,19 +46,52 @@ B.WALK_MS = 60000
 B.FIRST = 1000
 local ROW = { note = 1000, ro = 1001, mode = 1002, ask = 1003, add = 1005, pattern = 1006, foot = 1007, list = 1010 }
 
--- What the screen holds now.
-B.S = {
-	field = nil :: any, -- { id, buf, bad? }
-	removed = nil :: any, -- { node, at, name }
-	replaced = nil :: any, -- the list before an agent's list reply: { names, tree }
-	error = nil :: any, -- the last write's refusal: { why, row }
-	saving = false,
-	sel = nil :: string?, -- the step's chosen domain
-	adding = false, -- the step's "+ folder"
-	draft = nil :: string?, -- the pattern field's text, before ⏎
-	agent = {} :: any, -- run, session, watch, from_pane, show_prompt, pane
+-- What one roster's screen holds now, by its `ui` table (each roster in the
+-- host VM has its own; only the registry and walk caches are shared). Every
+-- entry point takes the roster's `ui` (or a ctx that holds it) and makes its
+-- state the current one, `B.S`; a callback that runs later (a write's end,
+-- the agent's answer) keeps the state it started with.
+export type State = {
+	field: any, -- { id, buf, bad? }
+	removed: any, -- { node, at, name }
+	replaced: any, -- an agent's list reply, to put back: { added, order, mode, count, note }
+	error: any, -- the last write's refusal: { why, row }
+	saving: boolean,
+	sel: string?, -- the step's chosen domain
+	adding: boolean, -- the step's "+ folder"
+	draft: string?, -- the pattern field's text, before ⏎
+	agent: any, -- run, session, watch, from_pane, show_prompt, pane
+	rerender: () -> (), -- draws this roster again
 }
-B.rerender = function() end :: () -> ()
+
+local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
+-- The open sheet's roster state, for the calls that get only the sheet
+-- (a field's focus path, the name field's placeholder).
+local by_sheet: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
+
+local function fresh_state(): State
+	return { field = nil, removed = nil, replaced = nil, error = nil, saving = false, sel = nil, adding = false, draft = nil, agent = {}, rerender = function() end }
+end
+
+B.S = fresh_state()
+
+-- The state of the roster whose `ui` this is; it becomes the current one.
+function B.state(ui: any): State
+	local s = states[ui]
+	if s == nil then
+		s = fresh_state()
+		states[ui] = s
+	end
+	if ui.sheet ~= nil then
+		by_sheet[ui.sheet] = s
+	end
+	B.S = s
+	return s
+end
+
+local function cur(ctx: C.ViewCtx): State
+	return B.state(ctx.ui)
+end
 
 local walk_cache: any = nil -- { at, home, result }
 local io: any = nil
@@ -313,17 +346,18 @@ end
 
 -- Writes one change to the registry; `row` is where a refusal shows.
 function B.write(ctx: C.ViewCtx, row: number, change: (tree: any) -> string?, after: ((ok: boolean) -> ())?)
-	B.S.saving = true
-	B.S.error = nil
+	local S = cur(ctx)
+	S.saving = true
+	S.error = nil
 	Store.change(get_io(), entries(ctx), B.home(), change, function(ok: boolean, why: string?)
-		B.S.saving = Store.busy()
+		S.saving = Store.busy()
 		if not ok then
-			B.S.error = { why = why or "not saved", row = row }
+			S.error = { why = why or "not saved", row = row }
 		end
 		if after ~= nil then
 			pcall(after, ok)
 		end
-		B.rerender()
+		S.rerender()
 	end)
 end
 
@@ -359,25 +393,28 @@ end
 
 -- The new-project step -------------------------------------------------------------------
 
-function B.begin()
-	B.S.sel = nil
-	B.S.adding = false
+function B.begin(ui: any)
+	local S = B.state(ui)
+	S.sel = nil
+	S.adding = false
 end
 
-function B.adding(): boolean
-	return B.S.adding
+function B.adding(ui: any): boolean
+	return B.state(ui).adding
 end
 
 local function chosen(view: Store.View, bases: { D.Domain }): D.Domain?
-	return find(bases, B.S.sel) or default(view, bases)
+	local S = B.S
+	return find(bases, S.sel) or default(view, bases)
 end
 
 export type Resolved = { cwd: string?, name: string?, base: D.Domain?, why: string, adding: string? }
 
 function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
+	local S = cur(ctx)
 	local view = B.view(ctx)
 	local text = trim(extra.filter.text)
-	if B.S.adding then
+	if S.adding then
 		local p, why = B.valid_path(text)
 		if p == nil then
 			return { why = if text == "" then "type the folder's path" else why or "" }
@@ -415,9 +452,10 @@ end
 -- path the name goes under (the caller runs NewAgent.finish_name with it),
 -- or "nudge".
 function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
+	local S = cur(ctx)
 	local extra = sheet :: any
 	local view = B.view(ctx)
-	if B.S.adding then
+	if S.adding then
 		local r = B.resolve(ctx, extra)
 		if r.adding == nil or not view.writable then
 			return "nudge", nil
@@ -425,17 +463,17 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 		local path = r.adding :: string
 		local have = D.find_base(view.reg.tree or D.fresh(), path, B.home())
 		if have ~= nil then
-			B.S.sel = J.get(have, "name")
+			S.sel = J.get(have, "name")
 		else
 			B.write(ctx, ROW.add, function(tree: any): string?
 				local name, why = D.add(tree, path, B.home())
 				if name ~= nil then
-					B.S.sel = name
+					S.sel = name
 				end
 				return why
 			end)
 		end
-		B.S.adding = false
+		S.adding = false
 		TextEdit.set(extra.filter, "")
 		return "stay", nil
 	end
@@ -467,9 +505,10 @@ function B.started(ctx: C.ViewCtx, extra: any)
 end
 
 function B.next_base(ctx: C.ViewCtx, step: number): boolean
+	local S = cur(ctx)
 	local view = B.view(ctx)
 	local bases = B.bases(view)
-	if #bases == 0 or B.S.adding then
+	if #bases == 0 or S.adding then
 		return false
 	end
 	local cur = chosen(view, bases)
@@ -479,12 +518,13 @@ function B.next_base(ctx: C.ViewCtx, step: number): boolean
 			at = i
 		end
 	end
-	B.S.sel = bases[(at - 1 + step) % #bases + 1].name
+	S.sel = bases[(at - 1 + step) % #bases + 1].name
 	return true
 end
 
-function B.placeholder(): string?
-	return if B.S.adding then "path of the folder, e.g. ~/work/acme" else nil
+function B.placeholder(sheet: any): string?
+	local s = by_sheet[sheet]
+	return if s ~= nil and s.adding then "path of the folder, e.g. ~/work/acme" else nil
 end
 
 local function chip(key: string, label: string, act: string, class: string, title: string): any
@@ -494,16 +534,17 @@ end
 -- The step's block over the name field (lib/v_new.luau `making`), or nil
 -- when there are no bases (the step is as it was).
 function B.making(ctx: C.ViewCtx, extra: any): any?
+	local S = cur(ctx)
 	local view = B.view(ctx)
 	local bases = B.bases(view)
-	if #bases == 0 and not B.S.adding then
+	if #bases == 0 and not S.adding then
 		return nil
 	end
 	local r = B.resolve(ctx, extra)
 	local nudged = extra.nudge ~= nil and U.fresh(ctx.now, extra.nudge_at)
 	local path: string
 	local empty = false
-	if B.S.adding then
+	if S.adding then
 		path = r.adding or "~/…"
 		empty = r.adding == nil
 	elseif r.cwd ~= nil then
@@ -512,7 +553,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 		path = (if r.base ~= nil then short(norm(base_of(r.base) :: string) :: string) else "~") .. "/name"
 		empty = true
 	end
-	local sel = if B.S.adding then nil else chosen(view, bases)
+	local sel = if S.adding then nil else chosen(view, bases)
 	local kids: { any } = {}
 	for i, d in bases do
 		local base = short(norm(base_of(d) :: string) :: string)
@@ -520,16 +561,16 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", base .. " · " .. #B.held(ctx, base) .. " projects · ⇥ next"))
 	end
 	if view.mode == "list" and view.writable then
-		table.insert(kids, chip("add", "+ folder", "bx-add", "is-add" .. (if B.S.adding then " is-on" else ""), "add a base folder (settings › Bases keeps it)"))
+		table.insert(kids, chip("add", "+ folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "add a base folder (settings › Bases keeps it)"))
 	end
 	local lines: { any } = {
-		U.text("ar-naf-making-h", if B.S.adding then "add a base folder" else "new project", "h"),
+		U.text("ar-naf-making-h", if S.adding then "add a base folder" else "new project", "h"),
 		U.text("ar-naf-making-path" .. (if empty then " is-empty" else "") .. (if nudged then " is-nudge" else ""), path, if nudged then "path" .. tostring(extra.nudge) else "path"),
 		U.text("ar-set-h", r.why, "why"),
 		U.div("ar-bx-chips", kids, "chips"),
 	}
-	if B.S.error ~= nil and B.S.error.row == ROW.add then
-		table.insert(lines, U.text("ar-set-h ar-bx-bad", B.S.error.why, "err"))
+	if S.error ~= nil and S.error.row == ROW.add then
+		table.insert(lines, U.text("ar-set-h ar-bx-bad", S.error.why, "err"))
 	end
 	return U.div("ar-naf-making ar-bx-making", lines, "making")
 end
@@ -554,7 +595,8 @@ end
 
 -- The path of the field with the typing, or nil.
 function B.active_path(sheet: any): string?
-	local f = B.S.field
+	local s = by_sheet[sheet]
+	local f = if s ~= nil then s.field else nil
 	if f == nil or sheet == nil or sheet.kind ~= "settings" then
 		return nil
 	end
@@ -562,6 +604,7 @@ function B.active_path(sheet: any): string?
 end
 
 local function field_text(ctx: C.ViewCtx, id: string): string
+	local S = B.S
 	local view = B.view(ctx)
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
 	if kind ~= nil then
@@ -571,7 +614,7 @@ local function field_text(ctx: C.ViewCtx, id: string): string
 		end
 		return if kind == "name" then d.name else (base_of(d) or "")
 	elseif id == "pattern" then
-		return B.S.draft or view.pattern
+		return S.draft or view.pattern
 	elseif id == "describe" then
 		return view.describe
 	end
@@ -579,23 +622,26 @@ local function field_text(ctx: C.ViewCtx, id: string): string
 end
 
 function B.field_begin(ctx: C.ViewCtx, id: string)
-	if B.S.field ~= nil and B.S.field.id == id then
+	local S = cur(ctx)
+	if S.field ~= nil and S.field.id == id then
 		return
 	end
 	local text = field_text(ctx, id)
-	B.S.field = { id = id, buf = { text = text, cursor = utf8.len(text) or #text } }
+	S.field = { id = id, buf = { text = text, cursor = utf8.len(text) or #text } }
 end
 
 -- A key or an edit changed the field: the pattern's check follows each key.
 local function field_changed()
-	local f = B.S.field
+	local S = B.S
+	local f = S.field
 	if f ~= nil and f.id == "pattern" then
-		B.S.draft = f.buf.text
+		S.draft = f.buf.text
 	end
 end
 
 -- Writes the pattern's folders, the pattern and the mode.
 local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string })
+	local S = B.S
 	B.write(ctx, ROW.pattern, function(tree: any): string?
 		D.sync_pattern(tree, matches, B.home())
 		D.set_editor(tree, "pattern", pattern)
@@ -603,14 +649,15 @@ local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string 
 		return nil
 	end, function(ok: boolean)
 		if ok then
-			B.S.draft = nil
+			S.draft = nil
 		end
 	end)
 end
 
 -- ⏎ in a field. True when the field closes.
 function B.field_commit(ctx: C.ViewCtx): boolean
-	local f = B.S.field
+	local S = cur(ctx)
+	local f = S.field
 	if f == nil then
 		return false
 	end
@@ -619,7 +666,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 	local kind, n = string.match(f.id, "^(%a+)%-(%d+)$")
 	local home = B.home()
 	if f.id == "describe" then
-		B.S.field = nil
+		S.field = nil
 		if text ~= view.describe then
 			B.write(ctx, ROW.ask, function(tree: any): string?
 				D.set_editor(tree, "describe", if text ~= "" then text else nil)
@@ -673,7 +720,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 			end)
 		end
 	elseif f.id == "pattern" then
-		B.S.draft = f.buf.text
+		S.draft = f.buf.text
 		local c = B.check(ctx, f.buf.text, B.walk())
 		if not c.ok then
 			f.bad = c.error
@@ -681,14 +728,15 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 		end
 		write_pattern(ctx, trim(f.buf.text), c.matches)
 	end
-	B.S.field = nil
+	S.field = nil
 	return true
 end
 
 -- A key while one of the page's fields has the typing (the roster asks
 -- first). True when used.
 function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
-	local f = B.S.field
+	local S = cur(ctx)
+	local f = S.field
 	if f == nil then
 		return false
 	end
@@ -699,7 +747,7 @@ function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 			focus("main.app")
 		end
 	elseif result == "cancel" then
-		B.S.field = nil
+		S.field = nil
 		focus("main.app")
 	elseif result == "changed" or result == "cut" then
 		field_changed()
@@ -710,8 +758,9 @@ end
 -- The roster's key hook: a key for a field of settings › Bases, or ⇥ (⇧⇥)
 -- over the bases while a new project is named. True when used.
 function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string) -> ()): boolean
+	local S = cur(ctx)
 	if sheet.kind == "settings" then
-		return B.S.field ~= nil and B.key(ctx, key, focus)
+		return S.field ~= nil and B.key(ctx, key, focus)
 	end
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if sheet.kind == "new" and sheet.step == 1 and sheet.naming == true and key.name == "tab" and plain then
@@ -722,7 +771,7 @@ end
 
 -- The roster that draws next after a write or the agent's answer.
 function B.bind(roster: any)
-	B.rerender = function()
+	B.state(roster.ui).rerender = function()
 		pcall(function()
 			roster.cx:render()
 		end)
@@ -730,8 +779,9 @@ function B.bind(roster: any)
 end
 
 -- A phone keyboard's edit in the field with the typing. True when used.
-function B.edit(ev: any): boolean
-	local f = B.S.field
+function B.edit(ui: any, ev: any): boolean
+	local S = B.state(ui)
+	local f = S.field
 	if f == nil or ev.id ~= B.field_path(f.id) then
 		return false
 	end
@@ -751,10 +801,11 @@ end
 -- to focus, or nil when the id is none of them (any field of the page then
 -- stops typing).
 function B.focus(ctx: C.ViewCtx, id: string): string?
+	local S = cur(ctx)
 	local which = string.match(id, "%.bxf%-([%w%-]+)%.editor$")
 	if which == nil then
 		if string.match(id, "%.keep%-") == nil then
-			B.S.field = nil
+			S.field = nil
 		end
 		return nil
 	end
@@ -797,6 +848,7 @@ end
 -- into the field and, when it passes the check, is written. Nil, or why it
 -- was refused.
 function B.apply(ctx: C.ViewCtx, reply: any): string?
+	local S = cur(ctx)
 	if type(reply) ~= "table" then
 		return "not a JSON object"
 	end
@@ -821,18 +873,31 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 		if #good == 0 then
 			return "no folder in the list is ~/… or a full path"
 		end
-		local before = if view.reg.tree ~= nil then J.copy(view.reg.tree) else nil
-		B.S.replaced = { tree = before, note = if #bad > 0 then "left out: " .. table.concat(bad, ", ") else nil, count = #good }
 		local home = B.home()
+		local note = if #bad > 0 then "left out: " .. table.concat(bad, ", ") else nil
+		local undo: any = nil
 		B.write(ctx, ROW.ask, function(tree: any): string?
-			-- The listed folders come first, in the reply's order; other domains stay after them.
+			-- The listed folders come first, in the reply's order; other domains
+			-- stay after them. What the reply changed is kept, so "put the old
+			-- list back" undoes only that: the domains it added, the order, the mode.
 			local items = J.get(tree, "domains").items
+			local order: { string } = {}
+			for _, node in items do
+				local name = J.get(node, "name")
+				if type(name) == "string" then
+					table.insert(order, name)
+				end
+			end
+			local added: { string } = {}
 			local front: { any } = {}
 			for _, p in good do
 				local node = D.find_base(tree, p, home)
 				if node == nil then
-					D.add(tree, p, home)
+					local name = D.add(tree, p, home)
 					node = items[#items]
+					if name ~= nil then
+						table.insert(added, name)
+					end
 				end
 				table.insert(front, node)
 			end
@@ -849,15 +914,21 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 			for _, node in rest do
 				table.insert(items, node)
 			end
+			local mode = D.editor_value(tree, "mode")
 			D.set_editor(tree, "mode", "list")
+			undo = { added = added, order = order, mode = mode, count = #good, note = note }
 			return nil
+		end, function(ok: boolean)
+			if ok then
+				S.replaced = undo
+			end
 		end)
 		return nil
 	end
 	if type(reply.pattern) ~= "string" then
 		return "a pattern reply with no pattern"
 	end
-	B.S.draft = reply.pattern
+	S.draft = reply.pattern
 	local c = B.check(ctx, reply.pattern, B.walk())
 	if not c.ok then
 		return c.error
@@ -867,34 +938,36 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 end
 
 function B.ask(ctx: C.ViewCtx, describe: string)
+	local S = cur(ctx)
 	local view = B.view(ctx)
 	if trim(describe) == "" or Agent.blocked() ~= nil or not view.writable then
 		return
 	end
-	B.S.field = nil
-	B.S.agent.from_pane = nil
-	Agent.start(B.S.agent, view.mode, describe, B.prompt(ctx, view.mode, nil), function(reply: any): string?
+	S.field = nil
+	S.agent.from_pane = nil
+	Agent.start(S.agent, view.mode, describe, B.prompt(ctx, view.mode, nil), function(reply: any): string?
 		return B.apply(ctx, reply)
 	end, function()
-		B.rerender()
+		S.rerender()
 	end)
 end
 
 -- "continue in a pane": the payload of the window's `bases-pane` action, or
 -- nil and why.
 function B.pane(ctx: C.ViewCtx): (any?, string?)
-	local req, why = Agent.pane(B.S.agent, function(reply: string): string
-		local mode = if B.S.agent.session ~= nil then B.S.agent.session.mode else "list"
+	local S = cur(ctx)
+	local req, why = Agent.pane(S.agent, function(reply: string): string
+		local mode = if S.agent.session ~= nil then S.agent.session.mode else "list"
 		return B.prompt(ctx, mode, reply)
 	end)
 	if req == nil then
 		return nil, why
 	end
-	B.S.agent.pane = { at = os.time() }
-	Agent.watch(B.S.agent, function(reply: any): string?
+	S.agent.pane = { at = os.time() }
+	Agent.watch(S.agent, function(reply: any): string?
 		return B.apply(ctx, reply)
 	end, function()
-		B.rerender()
+		S.rerender()
 	end)
 	return req, nil
 end
@@ -904,15 +977,16 @@ end
 -- The page's and the step's acts (`bx-…`). True when used. `make_pane`
 -- queues the window's action for a pane (`bases-pane`).
 function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pane: (payload: any) -> boolean): boolean
+	local S = cur(ctx)
 	local view = B.view(ctx)
-	if B.S.field ~= nil and string.sub(act, 1, 3) ~= "bx-" then
-		B.S.field = nil
+	if S.field ~= nil and string.sub(act, 1, 3) ~= "bx-" then
+		S.field = nil
 	end
 	if act == "bx-pick" then
-		B.S.sel = value
-		B.S.adding = false
+		S.sel = value
+		S.adding = false
 	elseif act == "bx-add" then
-		B.S.adding = not B.S.adding
+		S.adding = not S.adding
 		if sheet ~= nil and (sheet :: any).filter ~= nil then
 			TextEdit.set((sheet :: any).filter, "")
 		end
@@ -942,36 +1016,65 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 			B.write(ctx, ROW.list, function(tree: any): string?
 				local node, at = D.remove(tree, name)
 				if node ~= nil then
-					B.S.removed = { node = node, at = at, name = name }
+					S.removed = { node = node, at = at, name = name }
 				end
 				return nil
 			end)
 		end
 	elseif act == "bx-undo" then
-		local removed = B.S.removed
+		local removed = S.removed
 		if removed ~= nil then
-			B.S.removed = nil
+			S.removed = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
 				return D.insert(tree, J.copy(removed.node), removed.at)
 			end)
 		end
 	elseif act == "bx-restore" then
-		local replaced = B.S.replaced
+		local replaced = S.replaced
 		if replaced ~= nil then
-			B.S.replaced = nil
+			S.replaced = nil
 			B.write(ctx, ROW.ask, function(tree: any): string?
-				-- Back to the old list: its domains in its order, the ones the reply
-				-- added gone; keys other tools gave meanwhile stay on what remains.
-				local old = if replaced.tree ~= nil then J.get(replaced.tree, "domains").items else {}
+				-- Undo only the reply's own changes: the domains it added (unless
+				-- another tool has given them keys since), the order of the
+				-- domains that were there before (the others keep their places),
+				-- and the mode. Keys and domains other tools wrote meanwhile stay.
 				local items = J.get(tree, "domains").items
-				local keep: { any } = {}
-				for _, o in old do
-					local node = D.find(tree, J.get(o, "name"))
-					table.insert(keep, node or J.copy(o))
+				for _, name in replaced.added do
+					local node = D.find(tree, name)
+					local own = node ~= nil
+					if node ~= nil then
+						for _, key in node.keys do
+							if key ~= "name" and key ~= "paths" then
+								own = false
+							end
+						end
+					end
+					if own and #J.get(node, "paths").items <= 1 then
+						D.remove(tree, name)
+					end
 				end
-				table.clear(items)
-				for _, node in keep do
-					table.insert(items, node)
+				local was: { [string]: boolean } = {}
+				for _, name in replaced.order do
+					was[name] = true
+				end
+				local slots: { number } = {}
+				for i, node in items do
+					if was[J.get(node, "name")] then
+						table.insert(slots, i)
+					end
+				end
+				local ordered: { any } = {}
+				for _, name in replaced.order do
+					local node = D.find(tree, name)
+					if node ~= nil then
+						table.insert(ordered, node)
+					end
+				end
+				for k, i in slots do
+					items[i] = ordered[k]
+				end
+				if D.editor_value(tree, "mode") == "list" and replaced.mode ~= "list" then
+					D.set_editor(tree, "mode", replaced.mode)
 				end
 				return nil
 			end)
@@ -979,15 +1082,15 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 	elseif act == "bx-agent" then
 		B.ask(ctx, view.describe)
 	elseif act == "bx-cancel" then
-		Agent.cancel(B.S.agent)
+		Agent.cancel(S.agent)
 	elseif act == "bx-pane" then
 		local req, why = B.pane(ctx)
 		if req ~= nil and not make_pane(req) then
 			why = "busy: try again"
 		end
-		B.S.agent.pane_error = why
+		S.agent.pane_error = why
 	elseif act == "bx-prompt" then
-		B.S.agent.show_prompt = not B.S.agent.show_prompt
+		S.agent.show_prompt = not S.agent.show_prompt
 	elseif act == "bx-walk" then
 		B.walk(true)
 	elseif act == "bx-sync" then
@@ -1010,7 +1113,8 @@ local function row(k: number, class: string, kids: { any }): any
 end
 
 local function edit_field(id: string, placeholder: string, idle: string?, mono: boolean?, off: boolean?): any
-	local f = B.S.field
+	local S = B.S
+	local f = S.field
 	local active = f ~= nil and f.id == id
 	local buf = if active then f.buf else { text = idle or "", cursor = 0 }
 	local kids: { any } = {
@@ -1023,7 +1127,8 @@ local function edit_field(id: string, placeholder: string, idle: string?, mono: 
 end
 
 local function error_line(at: number): any?
-	local e = B.S.error
+	local S = B.S
+	local e = S.error
 	if e ~= nil and e.row == at then
 		return U.text("ar-set-h ar-bx-bad", "not saved: " .. e.why, "err")
 	end
@@ -1044,14 +1149,15 @@ local function held_line(ctx: C.ViewCtx, path: string, walk: Walk.Result?): any
 end
 
 local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
-	local st = B.S.agent
+	local S = B.S
+	local st = S.agent
 	Agent.check(function()
-		B.rerender()
+		S.rerender()
 	end)
 	local run = st.run
 	local working = run ~= nil and run.state == "working"
 	local blocked = Agent.blocked()
-	local f = B.S.field
+	local f = S.field
 	local describe = if f ~= nil and f.id == "describe" then f.buf.text else view.describe
 	local can = trim(describe) ~= "" and not working and blocked == nil
 	local list = view.mode == "list"
@@ -1132,16 +1238,17 @@ local function ask_block(ctx: C.ViewCtx, view: Store.View, body: { any })
 end
 
 local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
+	local S = B.S
 	local writable = view.writable
-	if B.S.replaced ~= nil and writable then
-		local rp = B.S.replaced
+	if S.replaced ~= nil and writable then
+		local rp = S.replaced
 		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
 			U.text("ar-qa-head-t", "your agent's list: " .. rp.count .. (if rp.count == 1 then " folder" else " folders") .. " first" .. (if rp.note ~= nil then " · " .. rp.note else ""), "t"),
 			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-restore" } }, { U.text("ar-qa-link-t", "put the old list back", "t") }),
 		}))
-	elseif B.S.removed ~= nil and writable then
+	elseif S.removed ~= nil and writable then
 		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "removed " .. B.S.removed.name, "t"),
+			U.text("ar-qa-head-t", "removed " .. S.removed.name, "t"),
 			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "undo", "t") }),
 		}))
 	end
@@ -1149,7 +1256,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local def = default(view, bases)
 	local count = #view.reg.domains
 	for n, d in view.reg.domains do
-		local f = B.S.field
+		local f = S.field
 		local base = base_of(d)
 		local left: { any } = {
 			U.div("ar-set-r", {
@@ -1205,7 +1312,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	end
 	if writable then
 		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ add a base folder: ~/… or /…", nil, true) }, "w") }
-		local f = B.S.field
+		local f = S.field
 		if f ~= nil and f.id == "add" and f.bad then
 			table.insert(add_kids, U.text("ar-set-h ar-bx-bad", f.bad, "bad"))
 		end
@@ -1234,9 +1341,10 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 end
 
 local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
+	local S = B.S
 	local walk = B.walk()
-	local f = B.S.field
-	local draft = if f ~= nil and f.id == "pattern" then f.buf.text else (B.S.draft or view.pattern)
+	local f = S.field
+	local draft = if f ~= nil and f.id == "pattern" then f.buf.text else (S.draft or view.pattern)
 	local c = B.check(ctx, draft, walk)
 	local left: { any } = {
 		U.text("ar-set-l", "pattern", "l"),
@@ -1302,6 +1410,7 @@ end
 
 -- The page's rows (lib/v_sheets.luau, page 3).
 function B.settings_page(ctx: C.ViewCtx): { any }
+	local S = cur(ctx)
 	local view = B.view(ctx)
 	local body: { any } = {}
 	table.insert(body, U.el("div", { key = "note", class = "ar-qa-head" }, {
@@ -1339,7 +1448,7 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	else
 		pattern_page(ctx, view, body)
 	end
-	local foot = "the registry: " .. (if view.path ~= nil then short(view.path) else "off") .. (if not view.exists and view.path ~= nil then " (no file yet: your first change makes it)" else "") .. (if B.S.saving then " · saving…" else "")
+	local foot = "the registry: " .. (if view.path ~= nil then short(view.path) else "off") .. (if not view.exists and view.path ~= nil then " (no file yet: your first change makes it)" else "") .. (if S.saving then " · saving…" else "")
 	table.insert(body, U.text("ar-set-h", foot, "foot"))
 	return body
 end

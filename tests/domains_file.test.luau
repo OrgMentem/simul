@@ -160,6 +160,39 @@ do
 	check("the seed skips a folder a domain has as its base", v.pending.dev == nil and v.pending.code == true and #v.reg.domains == 2)
 end
 
+-- A domain with no name (registry.json's case): the seed and a write skip it
+-- as a key, keep it in the file, and the queue is free after (review of 29c966b).
+do
+	Store.reset()
+	local w = world(ENV)
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "domains": [\n    { "paths": ["~/f"] },\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'
+	local entries = Store.seed_entries("~/@dev", nil, HOME)
+	local ok_view, v = pcall(Store.view, w.io, entries, HOME)
+	check("a nameless domain: the view reads, the seed is pending", ok_view and v.pending.dev == true, tostring(v))
+	local ok, why = write(w, entries, function(t)
+		return (select(2, D.add(t, "~/@x", HOME)))
+	end)
+	local t = J.decode(w.files[REG])
+	local nameless = 0
+	for _, node in J.get(t, "domains").items do
+		if J.get(node, "name") == nil then
+			nameless += 1
+		end
+	end
+	check("a nameless domain: the write lands and keeps it", ok == true and nameless == 1 and D.find(t, "dev") ~= nil and D.find(t, "x") ~= nil, tostring(why))
+	check("a nameless domain: the queue is free after", not Store.busy())
+end
+
+-- A change that raises: refused, and the queue is free for the next write.
+do
+	Store.reset()
+	local w = world(ENV)
+	local ok, why = write(w, {}, function(_t)
+		error("boom")
+	end)
+	check("a change that raises is refused and frees the queue", ok == false and why ~= nil and not Store.busy())
+end
+
 -- owner hand: read only, nothing written, no seed.
 do
 	Store.reset()

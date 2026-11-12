@@ -142,7 +142,7 @@ end
 -- No registry, AGENT_RADAR_ROOTS=~/@dev: the step shows it as a pending base.
 local ctx = ctx_of("~/@dev")
 local sheet: any = { kind = "new", step = 1, naming = true, filter = { text = "", cursor = 0 }, form = { cwd = "", prompt = { text = "", cursor = 0 } } }
-B.begin()
+B.begin(ctx.ui)
 TextEdit.set(sheet.filter, "My App")
 local r = B.resolve(ctx, sheet)
 check("no registry: the older folder is a base, pending", B.on(ctx) and B.view(ctx).pending.dev == true and r.base ~= nil and r.base.name == "dev")
@@ -164,7 +164,7 @@ check("⏎ on a name: the message step in the chosen base", how2 == "message" an
 sheet.form.fresh = { kind = "project", name = "Site", cwd = "~/@research/site", git = true }
 B.started(ctx, sheet)
 check("a start makes that base the one used last", D.editor_value(tree(), "last") == "research")
-B.begin()
+B.begin(ctx.ui)
 TextEdit.set(sheet.filter, "x")
 check("the next new project starts in the base used last", B.resolve(ctx, sheet).base.name == "research")
 check("⇥ goes to the next base", B.next_base(ctx, 1) and B.resolve(ctx, sheet).base.name == "dev")
@@ -267,6 +267,55 @@ local function decode(text: string): any
 end
 local st = Agent.read_stream(stream, decode)
 check("the json stream gives the session, cost, tools offered and the reply", st.session == "01a1-s" and math.abs(st.cost - 0.11) < 1e-9 and type(st.offered) == "table" and #st.offered == 0 and Agent.parse(st.text, decode).list[1] == "~/@dev")
+
+-- "put the old list back" undoes only the reply's own changes: a domain or a
+-- key another tool wrote after the reply stays (review of 29c966b).
+do
+	local function names(): string
+		local out = {}
+		for _, node in J.get(tree(), "domains").items do
+			table.insert(out, J.get(node, "name"))
+		end
+		return table.concat(out, ",")
+	end
+	local before = names()
+	local mode_before = D.editor_value(tree(), "mode")
+	check("a list reply applies", B.apply(ctx, { mode = "list", list = { "~/@newone", "~/@pim" }, why = "w" }) == nil)
+	check("the reply's folders come first, the new one added, mode list", string.sub(names(), 1, 11) == "newone,pim," and D.editor_value(tree(), "mode") == "list", names())
+	-- Another tool writes after the reply.
+	local t = tree()
+	D.add(t, "~/@other", HOME)
+	J.set(D.find(t, "other"), "grants", J.arr({ "g" }))
+	J.set(D.find(t, "pim"), "limits", J.arr({ "l" }))
+	files[REG] = J.encode(t)
+	Store.forget()
+	B.act(ctx, nil, "bx-restore", nil, function() return true end)
+	local after = tree()
+	check("restore: the domain the reply added goes", D.find(after, "newone") == nil)
+	check("restore: another tool's domain and keys stay", D.find(after, "other") ~= nil and J.get(D.find(after, "other"), "grants") ~= nil and J.get(D.find(after, "pim"), "limits") ~= nil, files[REG])
+	check("restore: the old domains are back in their order, the mode too", names() == before .. ",other" and D.editor_value(after, "mode") == mode_before, names())
+end
+
+-- Each roster has its own drafts, choice and undo (review of 29c966b).
+do
+	local other = ctx_of("~/@dev")
+	B.field_begin(ctx, "add")
+	B.state(other.ui)
+	check("a field being typed in one roster is not the other's", B.state(other.ui).field == nil and B.state(ctx.ui).field ~= nil)
+	B.state(ctx.ui).field = nil
+	B.state(ctx.ui).sel = "pim"
+	check("the step's choice is per roster", B.state(other.ui).sel == nil)
+end
+
+-- The user's text cannot become an option or a file mention (review of 29c966b).
+do
+	local args = Agent.argv("/p/s.sh", "/d", "/d/1.pid", "/d/p.md", "@~/.ssh/id_ed25519")
+	check("the argv has -- right before the user's text", args[#args - 1] == "--")
+	check("a leading @ gets a word joiner, so omp reads no file", args[#args] == Agent.WORD_JOINER .. "@~/.ssh/id_ed25519")
+	local dash = Agent.argv("/p/s.sh", "/d", "/d/1.pid", "/d/p.md", "--help me")
+	check("a text that starts with - comes after --", dash[#dash - 1] == "--" and dash[#dash] == "--help me")
+	check("an @ inside a word stays as typed; one after a space or a bracket gets the joiner", Agent.user_text("~/@dev and (@x) a@b") == "~/@dev and (" .. Agent.WORD_JOINER .. "@x) a@b")
+end
 
 -- owner hand: read only, says why, offers no change.
 files[REG] = '{\n  "version": 1,\n  "owner": "hand",\n  "domains": [\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'

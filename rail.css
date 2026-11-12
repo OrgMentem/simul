@@ -168,31 +168,27 @@
 }
 
 /* 521-640px: rail at the lane top; thumb gutter. */
-@media (max-width: 640px) {
-	.ar-rail {
-		top: 0;
-		width: 22px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
-		padding-right: 28px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
-		width: 22px;
-	}
+:where(.pw-640) .ar-rail {
+	top: 0;
+	width: 22px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-lane.has-rail .ar-lane-body {
+	padding-right: 28px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-rail-pip {
+	width: 22px;
 }
 /* Phone (README): rail in the 10px padding, bar 3px in (a tap past it reaches Tern). */
-@media (max-width: 520px) {
-	.ar-rail {
-		width: 22px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
-		padding-right: 10px;
-	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-rail-pip {
-		width: 22px;
-		justify-content: flex-end;
-		padding: 1.5px 3px 1.5px 0;
-	}
+:where(.pw-520) .ar-rail {
+	width: 22px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-lane.has-rail .ar-lane-body {
+	padding-right: 10px;
+}
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-rail-pip {
+	width: 22px;
+	justify-content: flex-end;
+	padding: 1.5px 3px 1.5px 0;
 }
 /* Sideways phone: rail in the 8px side padding. */
 @media (max-height: 500px) {
@@ -214,26 +210,22 @@
 	}
 }
 /* Keyboard up: rail at the right edge. */
-@media (max-width: 520px) and (max-height: 500px) {
-	.ar-rail {
+@media (max-height: 500px) {
+	:where(.pw-520) .ar-rail {
 		right: 0;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane.has-rail .ar-lane-body {
+	.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-520) .ar-lane.has-rail .ar-lane-body {
 		padding-right: 10px;
 	}
 }
 
 /* Left thumb (0.84.0): mirrored, bar at the edge. Tern keeps the screen's left 20px for back swipe, so the rail is wider: taps land at x 20 to 42. */
-@media (max-width: 640px) {
-	.ar-app.is-thumb-left .ar-rail { right: auto; left: 0; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 28px; padding-right: 8px; }
-}
-@media (max-width: 520px) {
-	.ar-app.is-thumb-left .ar-rail { width: 32px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] {
-		& .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
-		& .ar-app.is-thumb-left .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
-	}
+.ar-app.is-thumb-left:where(.pw-640) .ar-rail { right: auto; left: 0; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left:where(.pw-640) .ar-lane.has-rail .ar-lane-body { padding-left: 28px; padding-right: 8px; }
+.ar-app.is-thumb-left:where(.pw-520) .ar-rail { width: 32px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] {
+	& .ar-app.is-thumb-left:where(.pw-520) .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
+	& .ar-app.is-thumb-left:where(.pw-520) .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
 }
 @media (max-height: 500px) {
 	.ar-app.is-thumb-left .ar-rail { right: auto; left: -8px; width: 26px; }
@@ -242,9 +234,9 @@
 		& .ar-app.is-thumb-left .ar-rail-pip { width: 100%; justify-content: flex-start; padding: 1.5px 0 1.5px 3px; }
 	}
 }
-@media (max-width: 520px) and (max-height: 500px) {
-	.ar-app.is-thumb-left .ar-rail { left: 0; width: 32px; }
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
+@media (max-height: 500px) {
+	.ar-app.is-thumb-left:where(.pw-520) .ar-rail { left: 0; width: 32px; }
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left:where(.pw-520) .ar-lane.has-rail .ar-lane-body { padding-left: 10px; padding-right: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

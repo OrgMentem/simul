@@ -1679,8 +1679,8 @@ function Contracts.root_class(ui: Ui, list: List?): string
 		table.insert(parts, "is-replying")
 	end
 	-- A field in the one row (find's, or the new-agent form's search) keeps
-	-- the row shown at any window width: lib/v_row.luau `Row.narrow` reads the
-	-- pane, the CSS reads the window (a narrow split in a wide window).
+	-- the row shown at any size: lib/v_row.luau `Row.narrow` reads the pane's
+	-- rows too, where the CSS reads the window's height (`max-height`).
 	local sheet: any = ui.sheet
 	if ui.search_open == true or (sheet ~= nil and sheet.kind == "new" and sheet.row == true and (sheet.step or 1) == 1) then
 		table.insert(parts, "has-row-field")
@@ -1688,6 +1688,30 @@ function Contracts.root_class(ui: Ui, list: List?): string
 	return table.concat(parts, " ")
 end
 
+
+-- The pane's size classes, on the root of each region (`ar-app`, the dock's
+-- bar, the layer's scrim): `pw-<N>` while the pane is at most about N px
+-- wide (`pw-wide` above the widest step), so CSS lays the roster out for its
+-- pane, not for the window
+-- (`@media` sees only the window: a block beside a shell in a 1728 px window
+-- got the four-column layout in 835 px). Cells are 7.8 x 16.1 px at Tern's
+-- default font (sandbox, 2026-11-12: 1728 x 1050 is 217 x 59, 640 px wide
+-- 77 columns, 520 px 62, 900 px 111, 1100 px 136); a cell is about 8 px, so
+-- a width within 8 px of a step may take the step on either side. CSS reads
+-- them under `:where()`, which adds no specificity, so a rule weighs what it
+-- did inside its `@media`. Heights stay `@media (max-height: 500px)`: the
+-- phone's keyboard changes them, and CSS sees that at once, before a render.
+local PANE_STEPS: { { number } } = { { 1100, 136 }, { 900, 111 }, { 640, 77 }, { 520, 62 } }
+function Contracts.pane_class(cols: number?): string
+	local c = cols or 999
+	local out = if c > PANE_STEPS[1][2] then " pw-wide" else ""
+	for _, step in PANE_STEPS do
+		if c <= step[2] then
+			out ..= " pw-" .. tostring(step[1])
+		end
+	end
+	return out
+end
 
 -- Whether a text is an omp slash command (`/name`, then a space or the end):
 -- omp runs it the moment its composer submits it, also while the agent

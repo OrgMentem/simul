@@ -5002,7 +5002,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- (lanes.css); the `thumb` setting at `left` mirrors the one row and the
 	-- rail (top.css, rail.css); `active_card` at `spot` fades every card but
 	-- the active one (cards.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "")
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. C.pane_class(ui.settings_cols)
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end

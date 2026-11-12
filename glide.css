@@ -10,21 +10,19 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-up { animation-name: ar-glide-in-up; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-wide-down { animation-name: ar-glide-out-down; }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-wide-down { animation-name: ar-glide-in-down; }
-@media (max-width: 1100px) {
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-left { animation-name: ar-glide-out-left; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-left { animation-name: ar-glide-in-left; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-right { animation-name: ar-glide-out-right; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-right { animation-name: ar-glide-in-right; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-up { animation-name: ar-glide-out-up; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-up { animation-name: ar-glide-in-up; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost.glide-narrow-down { animation-name: ar-glide-out-down; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-came.glide-narrow-down { animation-name: ar-glide-in-down; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-ghost.glide-narrow-left { animation-name: ar-glide-out-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-came.glide-narrow-left { animation-name: ar-glide-in-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-ghost.glide-narrow-right { animation-name: ar-glide-out-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-came.glide-narrow-right { animation-name: ar-glide-in-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-ghost.glide-narrow-up { animation-name: ar-glide-out-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-came.glide-narrow-up { animation-name: ar-glide-in-up; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-ghost.glide-narrow-down { animation-name: ar-glide-out-down; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) .ar-card.is-glide-came.glide-narrow-down { animation-name: ar-glide-in-down; }
 /* Two remaining lanes occupy columns, not a vertical stack. */
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-ghost.glide-flat-left { animation-name: ar-glide-out-left; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-came.glide-flat-left { animation-name: ar-glide-in-left; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-ghost.glide-flat-right { animation-name: ar-glide-out-right; }
-.sf-region[data-surface='plugin.agent-radar.roster'] :where(.ar-lanes.n-2) .ar-card.is-glide-came.glide-flat-right { animation-name: ar-glide-in-right; }
-}
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) :where(.ar-lanes.n-2) .ar-card.is-glide-ghost.glide-flat-left { animation-name: ar-glide-out-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) :where(.ar-lanes.n-2) .ar-card.is-glide-came.glide-flat-left { animation-name: ar-glide-in-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) :where(.ar-lanes.n-2) .ar-card.is-glide-ghost.glide-flat-right { animation-name: ar-glide-out-right; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-1100) :where(.ar-lanes.n-2) .ar-card.is-glide-came.glide-flat-right { animation-name: ar-glide-in-right; }
 @keyframes ar-glide-out-right {
 	from { opacity: 1; transform: none; }
 	to { opacity: 0; transform: translateX(28%); }
@@ -72,12 +70,10 @@
 	to { opacity: 1; transform: none; }
 }
 /* One-row layouts: a card leaving its lane flies to the lane toggle (0.84.0); no comma media lists. */
-@media (max-width: 640px) {
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost:is(.glide-to-needs, .glide-to-working, .glide-to-idle, .glide-to-fleet) { animation-name: ar-glide-row; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-card.is-glide-ghost:is(.glide-to-needs, .glide-to-working, .glide-to-idle, .glide-to-fleet) { animation-name: ar-glide-row-left; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-handed.glide-up { animation: ar-glide-carousel 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.sf-region[data-surface='plugin.agent-radar.roster'] .ar-row-lane.is-glide-caught { animation: ar-glide-catch 700ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-}
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-card.is-glide-ghost:is(.glide-to-needs, .glide-to-working, .glide-to-idle, .glide-to-fleet) { animation-name: ar-glide-row; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left:where(.pw-640) .ar-card.is-glide-ghost:is(.glide-to-needs, .glide-to-working, .glide-to-idle, .glide-to-fleet) { animation-name: ar-glide-row-left; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-card.is-glide-handed.glide-up { animation: ar-glide-carousel 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sf-region[data-surface='plugin.agent-radar.roster'] :where(.pw-640) .ar-row-lane.is-glide-caught { animation: ar-glide-catch 700ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
 @media (max-height: 500px) {
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.is-glide-ghost:is(.glide-to-needs, .glide-to-working, .glide-to-idle, .glide-to-fleet) { animation-name: ar-glide-row; animation-timing-function: cubic-bezier(0.55, 0, 0.75, 0.5); }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-thumb-left .ar-card.is-glide-ghost:is(.glide-to-needs, .glide-to-working, .glide-to-idle, .glide-to-fleet) { animation-name: ar-glide-row-left; }

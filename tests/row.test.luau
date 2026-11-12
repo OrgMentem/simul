@@ -162,6 +162,19 @@ do
 	check("an unknown size is not", not Row.narrow(nil, nil))
 end
 
+-- The pane's width classes the CSS reads (pane_css.py): a block beside a
+-- shell in a 1728 px window (107 columns) takes the two stacks, not the
+-- wide layout; the steps match the window widths a full tab had.
+do
+	local classes = C.pane_class
+	check("a full 1728 px tab is wide", classes(217) == " pw-wide")
+	check("1101 px is still wide, 1100 px is not", classes(137) == " pw-wide" and classes(136) == " pw-1100")
+	check("a split beside a shell is the stacks", classes(107) == " pw-1100 pw-900")
+	check("640 px takes the narrow layout too", classes(77) == " pw-1100 pw-900 pw-640")
+	check("a phone takes every step", classes(47) == " pw-1100 pw-900 pw-640 pw-520")
+	check("an unknown size is wide", classes(nil) == " pw-wide")
+end
+
 -- The row itself: the view switch goes to the other view; ＋ is the field of
 -- the new-agent form's search; the search open in the row is ‹ and the field.
 do

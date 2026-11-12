@@ -1605,8 +1605,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
     verb also still refuses a path outside `/tmp/`. So a link in `/tmp` to a
     real folder leads nowhere, and no sandbox run makes a folder in a real
     root; the fixture's agents still start on stubs.
-- **Responsive** (CSS `max-width` and `max-height`; Tern measures the window,
-  not the pane):
+- **Responsive** (widths are the pane's, heights the window's; 0.101.0): the
+  widths below are a window's for a roster alone in its tab. Beside another
+  pane the roster lays out for its own pane's width, so in a 1728 px window
+  split with a shell (835 px each) it shows the two stacks. The roster puts
+  its pane's width classes on its roots (`pw-wide`, `pw-1100`, `pw-900`,
+  `pw-640`, `pw-520`; `lib/contracts.luau` `pane_class`) and the CSS reads
+  them in place of `@media (max-width)` (`tools/pane_css.py`); heights stay
+  `@media (max-height: 500px)`, which follows the phone's keyboard at once:
   - 1280 px and up: a column per lane; the needs you lane is 1.5 times wider
     (3 : 2 : 2 : 2), except when all clear. The *stack idle above fleet* setting
     (0.38.0, on by default since 0.39.2; user, 2026-11-04: "the option to
@@ -2296,6 +2302,39 @@ it.
   pane … in this window`). Proven in a sandbox with a real omp agent: the pane
   showed with the agent's folder as its root. Not proven: the phone (the entry
   reaches the Mac's window half from there, as the git block entry does).
+- **The layout follows the roster's pane, not the window** (user,
+  2026-11-12: "isn't it correct that responsive layout should adapt to pane
+  size, not window size? test if it helps"). Tern's `@media` sees only the
+  window, so a roster beside a shell in a 1728 × 1050 window (835 px) got the
+  four columns of a wide window: the context card's text one letter a line,
+  the key hints cut. Now it gets the two stacks, as an 867 px window does,
+  and at 404 px (a third pane) the one row and one lane of a narrow window.
+  The roster puts its pane's width classes on the root of the main view, the
+  dock and the sheets (`pw-wide` over 136 columns, `pw-1100` at 136 or
+  fewer, `pw-900` 111, `pw-640` 77, `pw-520` 62: the columns a full tab has
+  at those window widths, 7.8 px a column at Tern's default font), and every
+  `@media (max-width: …)` block is now the same rules under
+  `:where(.pw-…)`, which adds no specificity, so each rule keeps its weight
+  and place (`tools/pane_css.py`; `tools/carousel-css.py` writes the
+  carousel's through it, and its wide layout now sits under `pw-wide`, so
+  the two stacks no longer undo it). Heights stay `@media (max-height:
+  500px)`: the phone's keyboard changes them, and CSS sees that before a
+  render. One rule stays on the window: the one that drops Tern's own
+  region padding on a phone. The classes change one render after the pane
+  does (a split, a closed pane and back to a full tab were checked).
+- Styles as loaded: 218777 bytes (217800 before): the class conditions cost
+  the bytes the carousel's undo saved.
+- Checked in fixture sandboxes, this release against 0.100.4: the rects of
+  the lanes, cards, one row, dock, rail, sheets (settings, keys), the
+  new-agent form and the projects view are the same at 1280 × 860, 1060 ×
+  860, 900 × 860, 760 × 900, 600 × 900, 1280 × 470 and in the phone client
+  at 390 × 844, 402 × 464 and 874 × 402 (270 rect lists, no difference);
+  `tools/shots.sh` and its steps differ from 0.100.4's run only where two
+  runs of 0.100.4 differ (scroll and animation frames). In a 1728 × 1050
+  window split with a shell the roster shows the two stacks
+  ([shot](docs/split-beside-shell.png)), with a third pane (404 px) the one
+  row, and closing the other panes gives it the wide layout again. Not
+  checked on the iPhone.
 
 ## Changes in 0.100.6
 

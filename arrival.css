@@ -63,10 +63,8 @@
 .ar-ld-txt { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .ar-ld-t { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ar-fg); font: 600 13px/16px var(--sans); }
 .ar-ld-d { display: flex; flex: none; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--pt-t, var(--ar-ld-hot-t)); font: 500 11.5px/14px var(--sans); }
-@media (max-width: 640px) {
-	.ar-ld-txt { flex-direction: column; align-items: stretch; gap: 1px; }
-	.ar-ld-txt > .ar-ld-d { flex: 0 1 auto; }
-}
+:where(.pw-640) .ar-ld-txt { flex-direction: column; align-items: stretch; gap: 1px; }
+:where(.pw-640) .ar-ld-txt > .ar-ld-d { flex: 0 1 auto; }
 .ar-ld-g { display: inline-flex; align-items: center; }
 .ar-ld-g .sf-icon { width: 12px; height: 12px; }
 .ar-ld-g.is-dot { align-self: center; width: 4px; height: 4px; border-radius: 2px; background: currentColor; }

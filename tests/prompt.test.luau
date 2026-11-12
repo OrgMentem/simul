@@ -58,6 +58,16 @@ local held, held_shown = Prompt.reveal(ctx_for(1, "Fix it."), agent(1), nil, pat
 check("a card drawn closed this render reveals nothing", held == nil and held_shown == nil)
 check("and reveals when it opens", (render(1, "Fix it.", held_shown)) == "card1.body.inner.p-after")
 
+-- A crew card: the anchor belongs to its picked member, the agent
+-- `Contracts.open_pane` names, never to the crew root under `ui.open`.
+Prompt.begin()
+local member = { pane = 3, lane = "needs", crew = 9 }
+Prompt.decorate(ctx_for(3, "Run the release tests."), member, U.el("div", { key = "body", class = "ar-card-body" }, {}))
+local root_at = Prompt.reveal(ctx_for(3, "Run the release tests."), { pane = 9, lane = "needs" }, nil, path_of)
+check("a crew root reveals nothing", root_at == nil, tostring(root_at))
+local member_at = Prompt.reveal(ctx_for(3, "Run the release tests."), member, nil, path_of)
+check("the picked member's anchor reveals", member_at == "card3.body.inner.p-after", tostring(member_at))
+
 if failures > 0 then
 	print(string.format("%d failed", failures))
 	os.exit(1)

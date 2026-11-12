@@ -5122,15 +5122,17 @@ tern.block.define("roster", {
 		end)
 		if roster.started then roster.view_state.prompt_shown = shown end
 		if prompt_at ~= nil then
-			queue_frame(roster, { prompt_at }, nil, "start")
-			-- A reveal of the anchor scrolls the lane as well when the card's
-			-- text box cannot scroll that far (a short response), and the open
-			-- card leaves its place (sandbox, 2026-11-09: a step down a long
-			-- lane ended the card up to 351 px high until the place after the
-			-- roll, and a quick next tap landed on a card further on; with no
-			-- anchor reveal every step ended in place). So in the agents view
-			-- the card's own place (or a reply's field) goes after the anchor;
-			-- the text box keeps its scroll.
+			-- The card's own place (or a reply's field) goes out FIRST, the
+			-- anchor after it. Tern 0.9.18 resets the card's text scroll when
+			-- the card moves after the anchor's reveal, so the 0.66.0 order
+			-- (anchor first, place after) stopped landing the peek (sandbox,
+			-- 2026-11-12: a long card and a crew card both opened at their
+			-- prompt; reversed, both open at the response). The place still
+			-- goes out: a step down a long lane leaves the open card up to
+			-- 351 px high until its place after the roll (sandbox,
+			-- 2026-11-09). On 0.9.18 the anchor's reveal no longer scrolls the
+			-- lane as well, so the place before it stays put (a short
+			-- response's card stayed in place, sandbox, 2026-11-12).
 			if ui.view == "agents" and ui.open_in_projects ~= true then
 				local typing = if ui.editing ~= nil then find_agent(roster.list, ui.editing) else nil
 				if typing ~= nil then
@@ -5139,6 +5141,7 @@ tern.block.define("roster", {
 					place_open(roster)
 				end
 			end
+			queue_frame(roster, { prompt_at }, nil, "start")
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,

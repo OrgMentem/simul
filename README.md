@@ -330,6 +330,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     under it; when omp's timeout submitted the form, its note and
     `timed out · 1m ago` (0.81.0).
 
+    A crew card's picked member gets the same peek (0.100.5): its
+    handoff — the prompt another agent sent — shows as the bubble, and
+    the card opens at the member's response.
+
     A pill at the bottom right opens a hovercard above it:
     - **plan N/M** appears only while a to-do remains open. Counts come from
       the agent's progress. The panel groups to-dos by phase. While the
@@ -1905,7 +1909,7 @@ replies opened the agent's menu.
 
 | Where | Entries |
 | --- | --- |
-| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp), copy the path, open a terminal here, copy the last message (when the agent has one), then for an omp at its prompt or working hand off the context, compact the context and this session on default / smol / slow (0.88.0; **Slash commands** above), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
+| An agent's card or line | new agent in this project (the agents view only: the projects view's plus is on the card's header), review the restart (an idle agent on an older omp), copy the path, open a terminal here, open its folder in the git block, show its folder in the Files pane (0.101.0), copy the last message (when the agent has one), then for an omp at its prompt or working hand off the context, compact the context and this session on default / smol / slow (0.88.0; **Slash commands** above), then close the agent (red; its confirmation sheet) on a needs-you card and a parked agent's row only: the other cards have a × |
 | A project card (its header and the space between its lines) | copy the path, open a terminal here, open in the git block, dismiss all that need you (two or more agents in its needs-you lane) |
 | A past session's line | copy the session file's path, copy the path, then copy the resume command and open a terminal here |
 
@@ -1918,6 +1922,15 @@ folder; the unknown project with fewer than two agents that need you).
 - **open in the git block** shows the project's folder in Tern's git block,
   as a tap on the card's git facts does; the menu entry also works while the
   git chip is off or the repo is clean, when the header has no facts.
+- **show its folder in the Files pane** (0.101.0) shows Tern's own Files pane,
+  the file tree, with the agent's folder: the agent's pane comes forward and
+  takes the focus, then the pane shows, and it lists the focused block's
+  folder. This works outside a repository, where the git block entry refuses.
+  A root you pinned in the Files pane stays pinned (Tern's own rule: unpinned,
+  it follows the focused block); an agent of another window has no pane here,
+  and the roster says `no Files pane: no pane … in this window`. The Files
+  pane is Tern's own surface, so it shows only on a Mac or Linux/Windows
+  desktop window, not on the phone, which runs no window half.
 - **dismiss all that need you** runs the ✓ of each needs-you card of the
   project (the agents leave the queue until their state changes; the panes
   stay open).
@@ -2267,6 +2280,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.101.0
+
+- **Show its folder in the Files pane** (user, 2026-11-12: the git block "is
+  no use for non-git projects"): a card menu entry that shows Tern's own Files
+  pane, the file tree, at the agent's folder. The agent's pane comes forward
+  and takes the focus, then the window half runs Tern's built-in `files`
+  command (`cx:command("files")`); the Files pane lists the focused block's
+  folder, so it shows the agent's. A root pinned in the pane stays pinned, and
+  an agent of another window refuses before the view moves (`no Files pane: no
+  pane … in this window`). Proven in a sandbox with a real omp agent: the pane
+  showed with the agent's folder as its root. Not proven: the phone (the entry
+  reaches the Mac's window half from there, as the git block entry does).
 
 ## Changes in 0.100.4
 

@@ -31,7 +31,9 @@ local CloseUndo = {}
 CloseUndo.MS = 6000
 
 type Held = { sheet: any, title: string, gen: number }
-export type State = { held: { [number]: Held }, order: { number }, gen: number }
+-- `hooks`: the last caller's (a hold's), for `claim`, which roster.luau's
+-- select_pane calls before its hooks exist in the file.
+export type State = { held: { [number]: Held }, order: { number }, gen: number, hooks: any? }
 
 -- What a held close needs from its caller (roster.luau is at Luau's local
 -- limit, so it comes in as arguments): `api` is `tern` (a test's fake: now
@@ -124,6 +126,7 @@ function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): bo
 	end
 	hooks.confirm(roster, nil, true)
 	local s = state_of(roster)
+	s.hooks = hooks
 	forget(s, pane)
 	s.held[pane] = { sheet = sheet, title = extra.title or "the agent", gen = 0 }
 	table.insert(s.order, pane)
@@ -152,6 +155,19 @@ end
 function CloseUndo.held(roster: any, pane: number): boolean
 	local s = roster.close_undo
 	return s ~= nil and s.held[pane] ~= nil
+end
+
+-- roster.luau select_pane: a held card selected on purpose (the one row's
+-- history or tier menu, its line in the projects view) is taken back, as
+-- its Undo does, so no path selects a card that draws only its undo line.
+function CloseUndo.claim(roster: any, pane: number)
+	local s = roster.close_undo
+	if s == nil or s.held[pane] == nil or s.hooks == nil then
+		return
+	end
+	local hooks = s.hooks
+	CloseUndo.undo(roster, pane, hooks)
+	pcall(hooks.refresh, roster)
 end
 
 -- What the view draws (ctx.held): the held cards by pane; nil with none.

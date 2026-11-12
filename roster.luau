@@ -712,6 +712,9 @@ end
 -- card's stack rolls it (lib/carousel.luau).
 local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
+	-- A card whose close waits for its undo time, selected on purpose, is
+	-- taken back first (lib/close_undo.luau claim).
+	require("./lib/close_undo").claim(roster, pane)
 	if ui.view == "agents" then
 		local agent = find_agent(roster.list, pane)
 		if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then

@@ -144,6 +144,21 @@ do
 	check("a crew's card keeps the sheet (its crew drawing replaces the undo line)", hold(crew, hooks({}, {}), 1) == false)
 end
 
+-- A held card selected on purpose (a menu, the projects view) is taken back.
+do
+	timers, clock = {}, 0
+	local r, sent, refreshed = roster(), {}, {}
+	local h = hooks(sent, refreshed)
+	hold(r, h, 1)
+	hold(r, h, 2)
+	CloseUndo.claim(r, 1)
+	check("claim takes that held card back and leaves the others held", not CloseUndo.held(r, 1) and CloseUndo.held(r, 2) and r.leaving_at[1] == nil)
+	CloseUndo.claim(r, 3)
+	check("claim of a card that is not held changes nothing", CloseUndo.held(r, 2))
+	advance(60000)
+	check("the clock still sends the rest, not the claimed card", #sent == 1 and sent[1] == 2, table.concat(sent, ","))
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

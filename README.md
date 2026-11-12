@@ -2254,6 +2254,17 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.97.1
+
+- **New default actions reach saved lists** (user, 2026-11-12: "is there
+  any way we can maintain this … with users with custom lists?"). The
+  settings now record which revision of the defaults the saved list knew
+  (`actions_rev`); a list from before gets each later default once, after
+  the default before it (else at the end), unless it has that button text
+  or prompt already. A default removed after that stays removed.
+- **advise** is now **advise me**: it reads as what you say to the agent,
+  as **you decide** does.
+
 ## Changes in 0.97.0
 
 - **Close with an undo, not a sheet** (user, 2026-11-12: "prototype a
@@ -2285,7 +2296,7 @@ it.
   (the sheet), and a held close sent 6 s later. Not checked on the iPhone or
   with a real omp.
 
-## Changes in 0.96.0 and 0.96.1
+## Changes in 0.96.0
 
 - **Yes and no only where they answer** (user, 2026-11-12, after "yes" to
   a question that asked to keep or remove a link). The classifier now says
@@ -2296,12 +2307,7 @@ it.
   decide: pick the option you recommend and go ahead.") and **advise me**
   ("Which option do you recommend, and why? …"). One open question shows
   neither. A request with no `answer` (the phrase rules, a turn classified
-  before 0.96.0) keeps **yes** and **no**.
-- **New default actions reach saved lists** (0.96.1). The settings now
-  record which revision of the defaults the saved list knew
-  (`actions_rev`); a list from before gets each later default once, after
-  the default before it (else at the end), unless it has that button text
-  or prompt already. A default removed after that stays removed. Checked with the
+  before 0.96.0) keeps **yes** and **no**. Checked with the
   default model (GLM 5.3) on 10 one-request turns written for the check:
   10 of 10 answers as expected (4 yes or no, 4 choices, 2 open), the
   categories unchanged. This is not the 400-turn study: the study found
@@ -2310,6 +2316,7 @@ it.
 - **The asks tray** (0.95.1): one request marked in the reply has no tray
   (the bar's yes answers it); with more, the tray is folded until the
   first tap on a mark, and its head says "3 questions (1 answered):".
+
 ## Changes in 0.94.3
 
 - **The rail drops a leaving card's pip at once** (user, 2026-11-12: "the

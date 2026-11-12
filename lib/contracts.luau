@@ -828,6 +828,7 @@ export type ActKind =
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
+	| "bases-pane" -- settings › Bases' "continue in a pane": omp resumes the agent button's session payload.session (payload.mode, payload.omp) in a new tab
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).

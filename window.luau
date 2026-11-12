@@ -3602,6 +3602,18 @@ local real_verbs = {
 	end,
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
+	bases_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
+		local Agent = require("./lib/bases_agent")
+		local root = Agent.root(tern.plugin.data)
+		local command = Agent.pane_command(omp, root, session, root .. "/prompts/" .. mode .. "-pane.md")
+		local ok, pane = pcall(function()
+			return cx.layout:new_tab({ cwd = root .. "/cwd", command = command })
+		end)
+		if not ok then
+			return nil, plain_error(pane)
+		end
+		return pane, if pane == nil then "Tern did not open the tab" else nil
+	end,
 	shell = function(cx: any, cwd: string): (number?, string?)
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
@@ -3872,6 +3884,9 @@ local fixture_verbs = {
 	end,
 	open_file = function(cx: any, path: string): (boolean, string?)
 		return real_verbs.open_file(cx, path)
+	end,
+	bases_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
+		return real_verbs.bases_pane(cx, session, mode, omp) -- the real session: the agent button runs the user's omp in a sandbox too
 	end,
 	shell = function(_cx: any, cwd: string): (number?, string?)
 		return fixture.verbs.shell(cwd)

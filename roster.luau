@@ -2898,71 +2898,12 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 	end
 end
 
--- The new projects folder (0.92.0): a text field in the settings sheet.
--- `begin_root` opens it at the saved value; `commit_root` checks what was
--- typed (lib/new_folder.luau `parse_root`): a refused value stays in the
--- field with the reason under the row, an empty one resets the setting.
-local function save_root(roster: Roster, folder: string): boolean
-	if make_action(roster, "settings", nil, nil, { name = "project_root", value = folder }) == nil then
-		return false
-	end
-	local value = if folder ~= "" then folder else nil
-	roster.pending.project_root = { value = value, expires = os.time() + PENDING_S }
-	roster.settings.project_root = value
-	roster.settings_sig = settings_sig(roster.settings)
-	return true
-end
-
--- The field gets (or gives up) the keys, and the whole row stays in sight:
--- its "now" line and a refusal sit under the field.
-local function root_focus(roster: Roster, sheet: C.Sheet, field: string?)
-	Route.extra(sheet).field = field
-	local path = if field ~= nil then Sheets.field_path(sheet) else nil
-	queue_frame(roster, { C.path_sheet_row(Sheets.ROOT_ROW, sheet.kind) }, path or "main.app")
-end
-
-local function begin_root(roster: Roster)
-	local sheet = roster.ui.sheet
-	if sheet == nil or sheet.kind ~= "settings" then return end
-	local extra = Route.extra(sheet)
-	sheet.sel = Sheets.ROOT_ROW
-	if extra.field ~= "root" then
-		extra.root_edit = text_buf(roster.settings.project_root or "")
-		extra.root_error = nil
-	end
-	root_focus(roster, sheet, "root")
-end
-
-local function commit_root(roster: Roster)
-	local sheet = roster.ui.sheet
-	if sheet == nil or sheet.kind ~= "settings" then return end
-	local extra = Route.extra(sheet)
-	local edit = extra.root_edit
-	if edit == nil then
-		root_focus(roster, sheet, nil)
-		return
-	end
-	local folder, why = NewFolder.parse_root(edit.text)
-	if folder == nil then
-		extra.root_error = "not saved: " .. tostring(why)
-		root_focus(roster, sheet, "root")
-		return
-	end
-	if folder ~= (roster.settings.project_root or "") and not save_root(roster, folder) then
-		return
-	end
-	extra.root_edit, extra.root_error = nil, nil
-	root_focus(roster, sheet, nil)
-end
-
 local function reset_setting(roster: Roster, row: number?)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" then return end
 	local index = row or sheet.sel
 	local field = Sheets.SETTINGS[index]
-	if field ~= nil and field.name == "project_root" then
-		if roster.settings.project_root ~= nil then save_root(roster, "") end
-	elseif field ~= nil then
+	if field ~= nil then
 		local options = C.CHOICES[field.name]
 		if options ~= nil then
 			toggle_setting(roster, field.name, options[1][1])
@@ -3008,14 +2949,16 @@ local function sheet_change(roster: Roster)
 		if field == "quick" then
 			commit_quick(roster)
 			return
-		elseif field == "root" then
-			commit_root(roster)
+		elseif Sheets.page(sheet) == 3 then
+			-- Settings › Bases: "save" commits the field with the typing.
+			local Bases = require("./lib/bases")
+			if Bases.S.field ~= nil and Bases.field_commit(ctx_of(roster)) then
+				queue_frame(roster, nil, "main.app")
+			end
 			return
 		end
 		local setting = Sheets.SETTINGS[sheet.sel]
-		if setting ~= nil and setting.name == "project_root" then
-			begin_root(roster)
-		elseif setting ~= nil then
+		if setting ~= nil then
 			toggle_setting(roster, setting.name)
 		elseif sheet.sel <= Sheets.last_row(#roster.settings.actions) then
 			begin_quick(roster, sheet.sel - #Sheets.SETTINGS)
@@ -3049,15 +2992,7 @@ local function field_key(roster: Roster, key: any)
 		return
 	end
 	local extra = Route.extra(sheet)
-	if extra.field == "root" then
-		if extra.root_edit == nil then return end
-		local result, payload = (TextEdit.key :: any)(extra.root_edit, key, false)
-		if result == "submit" then
-			commit_root(roster)
-		elseif result == "cut" then
-			copy_text(roster, payload)
-		end
-	elseif extra.field == "quick" then
+	if extra.field == "quick" then
 		local edit = extra.edit
 		local result, payload
 		if edit ~= nil then
@@ -3101,8 +3036,15 @@ local function sheet_cancel(roster: Roster)
 	end
 	if sheet.kind == "settings" and Route.extra(sheet).field ~= nil then
 		local extra = Route.extra(sheet)
-		extra.edit, extra.part, extra.root_edit, extra.root_error = nil, nil, nil, nil
+		extra.edit, extra.part = nil, nil
 		focus_field(roster, sheet, nil)
+		return
+	end
+	-- Esc in a field of settings › Bases stops the typing (lib/bases.luau).
+	local Bases = require("./lib/bases")
+	if sheet.kind == "settings" and Bases.S.field ~= nil then
+		Bases.S.field = nil
+		queue_frame(roster, nil, "main.app")
 		return
 	end
 	close_sheet(roster)
@@ -3141,6 +3083,15 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 			roster.leaving_at[outcome.pane], roster.leaving_from[outcome.pane] = nil, nil
 		end
 		return
+	end
+	if record ~= nil and sheet.kind == "new" and Route.extra(sheet).bx_base ~= nil then
+		-- A new project in a base: that base becomes the one used last (lib/bases.luau).
+		local extra = Route.extra(sheet)
+		if extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project" then
+			local Bases = require("./lib/bases")
+			Bases.bind(roster)
+			Bases.started(ctx_of(roster), extra)
+		end
 	end
 	local hand_to: number? = nil
 	if outcome.act == "close" and outcome.pane ~= nil then
@@ -3915,6 +3866,15 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if string.sub(act, 1, 3) == "bx-" then
+		-- Settings › Bases and the new-project step's bases (lib/bases.luau).
+		local Bases = require("./lib/bases")
+		Bases.bind(roster)
+		Bases.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(payload: any): boolean
+			return make_action(roster, "bases-pane", nil, nil, payload) ~= nil
+		end)
+		return
+	end
 	if string.sub(act, 1, 5) == "page-" then
 		-- A project's page (lib/v_page.luau): what it needs of this file comes in
 		-- as hooks (roster.luau is at Luau's local limit).
@@ -4144,10 +4104,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
-			if extra.field == "root" then
-				extra.root_edit, extra.root_error = nil, nil
-				extra.field = nil
-			end
+			require("./lib/bases").S.field = nil
 			local page = tonumber(value) or tonumber(string.match(act, "(%d)$")) or (Sheets.page(sheet) + (n or 1))
 			Sheets.select_page(ctx_of(roster), page)
 			-- The Replies page opens at its top: its first line and what a card
@@ -4211,7 +4168,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- ⏎, the keyboard's return or the arrow in the name field: the
 				-- message in the folder the name makes; a name that makes none
 				-- shakes its folder line.
-				if New.finish_name(sheet, extra.root or require("./lib/new_folder").DEFAULT_ROOT) then
+				-- With bases (lib/bases.luau), the chosen base is where the name
+				-- goes, and "+ folder" adds a base and stays on the name.
+				local Bases = require("./lib/bases")
+				Bases.bind(roster)
+				local how, root = "message", extra.root or require("./lib/new_folder").DEFAULT_ROOT
+				extra.bx_base = nil
+				if Bases.adding() or Bases.on(ctx) then
+					local made, base = Bases.finish(ctx, sheet)
+					how, root = made, base or root
+				end
+				if how == "stay" or (how == "message" and New.finish_name(sheet, root)) then
 					focus_field(roster, sheet, "prompt")
 				else
 					extra.nudge, extra.nudge_at = (extra.nudge or 0) + 1, os.time()
@@ -4235,6 +4202,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
 			if act == "new-project" then
+				require("./lib/bases").begin()
 				New.begin_name(sheet, ctx_of(roster))
 			else
 				-- The roster's own count of temp taps keeps two starts of one second apart.
@@ -4246,7 +4214,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "new-name-off" then
 		local sheet = ui.sheet
-		if sheet ~= nil and sheet.kind == "new" then
+		local Bases = require("./lib/bases")
+		if sheet ~= nil and sheet.kind == "new" and Bases.adding() then
+			-- Esc (or ‹) while adding a base folder goes back to the name.
+			Bases.S.adding = false
+			TextEdit.set(Route.extra(sheet).filter, "")
+		elseif sheet ~= nil and sheet.kind == "new" then
 			New.end_name(sheet)
 			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
 		end
@@ -4296,9 +4269,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "set" then
 		if value ~= nil then
 			local quick = string.match(value, "^quick:(%d+)$")
-			if value == "project_root" then
-				begin_root(roster)
-			elseif quick ~= nil then
+			if quick ~= nil then
 				begin_quick(roster, tonumber(quick) :: number)
 			else
 				toggle_setting(roster, value)
@@ -4597,6 +4568,16 @@ end
 -- A click on an editor arrives as a focus event: the editor is now active.
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
+	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == 3 then
+		-- A field of settings › Bases takes the typing (lib/bases.luau).
+		local Bases = require("./lib/bases")
+		Bases.bind(roster)
+		local path = Bases.focus(ctx_of(roster), id)
+		if path ~= nil then
+			queue_frame(roster, nil, path)
+			return
+		end
+	end
 	local keep = string.match(id, "%.keep%-([^%.]+)%.editor$")
 	if keep ~= nil then
 		keep = string.gsub(keep, "%%(%x%x)", function(byte) return string.char(tonumber(byte, 16) :: number) end)
@@ -4692,9 +4673,6 @@ local function on_focus(roster: Roster, id: string)
 				end
 			end
 			return
-		end
-		if field == "root" and sheet.kind == "settings" then
-			begin_root(roster)
 		end
 		if field == "quick" and sheet.kind == "settings" and n ~= nil then
 			if extra.field ~= "quick" or sheet.sel ~= #Sheets.SETTINGS + n then
@@ -5233,6 +5211,18 @@ tern.block.define("roster", {
 		if paste_image(roster, key) then
 			return true
 		end
+		-- Settings › Bases' fields, and ⇥ over the bases while naming a new
+		-- project (lib/bases.luau).
+		if roster.ui.sheet ~= nil and type(key) == "table" then
+			local Bases = require("./lib/bases")
+			Bases.bind(roster)
+			if Bases.roster_key(ctx_of(roster), roster.ui.sheet, key, function(path: string)
+				queue_frame(roster, nil, path)
+			end) then
+				cx:render()
+				return true
+			end
+		end
 		-- ⎋ closes the pop-out by a marked request first (lib/v_asks.luau).
 		if roster.ui.ask_pop ~= nil and type(key) == "table" and key.name == "escape" and roster.ui.sheet == nil then
 			roster.ui.ask_pop = nil
@@ -5334,7 +5324,7 @@ tern.block.define("roster", {
 				end
 			end
 		elseif ev.ev == "edit" then
-			if not require("./lib/native").event(roster, ev, native_hooks()) then
+			if not require("./lib/bases").edit(ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then

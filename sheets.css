@@ -855,9 +855,11 @@
 	}
 }
 
-/* The new projects folder's field (0.92.0), as wide as a path wants. */
-.ar-set-root-f { flex: 0 1 260px; min-width: 120px; }
-.ar-set-root-f .sf-editor { box-sizing: border-box; width: 100%; padding: 6px 10px; border: 1px solid var(--ar-line2); border-radius: 6px; background: var(--ar-bg); font: 13px/1.5 var(--sans); }
-.ar-set-root-f .ar-set-preview { min-height: 0; }
-.ar-set-root-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
-.ar-set-err { color: var(--ar-bad-t); }
+/* Bases (lib/bases.luau). */
+.ar-bx-f { flex: 1 1 0; min-width: 0; }
+.ar-bx-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
+.ar-bx-f.is-mono * { font-family: var(--mono); }
+.ar-bx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-naf-pill.is-on { border: 1px solid var(--sf-c-accent); color: var(--ar-fg); }
+.ar-bx-bad { color: var(--ar-bad-t); }
+.ar-bx-prompt { white-space: pre-wrap; font: 11px/1.4 var(--mono); }

@@ -679,7 +679,7 @@ function Route.sheet_key(state: State, key: any): Command?
 		elseif key.alt == true and not key.ctrl and not key.meta and (name == "up" or name == "down") then
 			-- ⌥↑ ⌥↓: the quick action at the cursor moves one place (lib/v_quick.luau).
 			return { act = "quick-move", n = if name == "up" then -1 else 1 }
-		elseif is_plain and (k == "1" or k == "2") then
+		elseif is_plain and (k == "1" or k == "2" or k == "3") then
 			return { act = "settings-page", value = k }
 		elseif is_plain and name == "backspace" then
 			return { act = "settings-reset" }

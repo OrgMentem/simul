@@ -459,7 +459,7 @@ do
 	check("a quick reply being edited takes ⏎", act_of(route(quick, { name = "enter" })) == "field-key")
 	check("esc still leaves a quick reply being edited", act_of(route(quick, { name = "escape" })) == "sheet-cancel")
 	check("⇥ goes to the quick reply's other field", act_of(route(quick, { name = "tab" })) == "sheet-field" and route(quick, { name = "tab", shift = true }).n == -1)
-	check("settings has no third page key", act_of(route(settings, { name = "3", text = "3" })) == "none")
+	check("3 is the Bases page", act_of(route(settings, { name = "3", text = "3" })) == "settings-page" and route(settings, { name = "3", text = "3" }).value == "3")
 
 	local keys = make({ sheet = Route.sheet("keys") })
 	check("esc and ? close the keys sheet", act_of(route(keys, { name = "escape" })) == "sheet-cancel" and act_of(route(keys, { name = "/", text = "?", shift = true })) == "sheet-cancel")

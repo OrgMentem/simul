@@ -316,6 +316,11 @@ end
 -- Step 1 while naming a new project: the folder the name makes and what the
 -- start does, over the search row whose field is the name.
 local function making(ctx: C.ViewCtx, extra: any, root: string): any
+	-- With bases (settings › Bases), their pills and the chosen base's folder.
+	local bases = require("./bases").making(ctx, extra)
+	if bases ~= nil then
+		return bases
+	end
 	local cwd = NewFolder.resolve(extra.filter.text, root)
 	-- A name that makes no folder shakes the line that shows it (keyed by the
 	-- count, so each ⏎ plays it again).
@@ -343,7 +348,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 			key = "editor",
 			text = extra.filter.text,
 			cursor = TextEdit.cursor16(extra.filter),
-			placeholder = if naming then "name the new project" else "find a project",
+			placeholder = if naming then (require("./bases").placeholder() or "name the new project") else "find a project",
 		}),
 	}
 	if naming then

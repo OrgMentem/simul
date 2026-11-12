@@ -1,0 +1,114 @@
+{
+  "contract": 1,
+  "about": "Cases for seeding the registry from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no registry file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `domains` array is not compared; names, paths and keys are.",
+  "home": "/Users/u",
+  "cases": [
+    {
+      "name": "a seed, then an import: the import gives the name and removes the mark",
+      "start": null,
+      "steps": [
+        { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] },
+        { "source": "import", "entries": [
+          { "name": "development", "paths": ["~/@dev"] },
+          { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+        ] }
+      ],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "development", "paths": ["~/@dev"] },
+        { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+      ] }
+    },
+    {
+      "name": "the same two steps in the other order give the same domains",
+      "start": null,
+      "steps": [
+        { "source": "import", "entries": [
+          { "name": "development", "paths": ["~/@dev"] },
+          { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+        ] },
+        { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }
+      ],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "development", "paths": ["~/@dev"] },
+        { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+      ] }
+    },
+    {
+      "name": "a seed alone carries the mark",
+      "start": null,
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
+      ] }
+    },
+    {
+      "name": "a domain that a person named keeps its name; the import adds what it lacks",
+      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "code", "paths": ["~/@dev"] }] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev", "~/extra"], "limits": ["x"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "code", "paths": ["~/@dev", "~/extra"], "limits": ["x"] }
+      ] }
+    },
+    {
+      "name": "a key that is there is not changed; a missing key is added",
+      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev"], "grants": ["a"] }] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"], "grants": ["b"], "remove": ["skill:x"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "dev", "paths": ["~/@dev"], "grants": ["a"], "remove": ["skill:x"] }
+      ] }
+    },
+    {
+      "name": "a new first path whose name is taken gets a number",
+      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/code"] }] },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "dev", "paths": ["~/code"] },
+        { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
+      ] }
+    },
+    {
+      "name": "the number goes up until the name is free",
+      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/code"] }, { "name": "dev-2", "paths": ["~/x"] }] },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "dev", "paths": ["~/code"] },
+        { "name": "dev-2", "paths": ["~/x"] },
+        { "name": "dev-3", "paths": ["~/@dev"], "from": "seed" }
+      ] }
+    },
+    {
+      "name": "an import cannot give a name that another domain has; the mark still goes",
+      "start": { "version": 1, "owner": "tools", "domains": [
+        { "name": "dev", "paths": ["~/code"] },
+        { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
+      ] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "dev", "paths": ["~/code"] },
+        { "name": "dev-2", "paths": ["~/@dev"] }
+      ] }
+    },
+    {
+      "name": "first paths are compared after normalization",
+      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev/"] }] },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["/Users/u/@dev"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev/"] }] }
+    },
+    {
+      "name": "keys the seeder does not know are kept",
+      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "expect": { "version": 1, "owner": "tools", "domains": [
+        { "name": "pim", "paths": ["~/@pim"], "x-note": 1 },
+        { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
+      ], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } }
+    },
+    {
+      "name": "owner hand: a program does not write",
+      "start": { "version": 1, "owner": "hand", "domains": [{ "name": "pim", "paths": ["~/@pim"] }] },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "refused": true,
+      "expect": { "version": 1, "owner": "hand", "domains": [{ "name": "pim", "paths": ["~/@pim"] }] }
+    }
+  ]
+}

@@ -411,34 +411,19 @@ do
 	check("a narrow pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
 	sctx.ui.settings_cols, sctx.ui.settings_rows = 100, 20
 	check("a short pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
-	-- The new projects folder (0.92.0): a text field, the folder in effect, Reset when set.
-	local rr = rows_by_name.project_root
-	check("the new projects folder is the last General row", rr == Sheets.ROOT_ROW and rr == #Sheets.SETTINGS and select(2, Sheets.page_bounds(sctx)) == rr)
-	local function root_node(): Fake.Node
-		return Fake.by_key(Sheets.render(sctx), "row-" .. rr) :: Fake.Node
-	end
-	local unset = root_node()
-	check("unset: the row shows the home folder, a set button, no Reset, no switch", string.find(Fake.text(unset), "now: ~ (the home folder)", 1, true) ~= nil and Fake.by_key(unset, "reset") == nil and Fake.act(Fake.by_key(unset, "edit") :: Fake.Node) == "set=project_root" and #Fake.all(unset, function(n) return n.k == "switch" end) == 0)
-	sctx.roots_env = "~/@dev:~/@pim"
-	check("AGENT_RADAR_ROOTS: the row names it", string.find(Fake.text(root_node()), "now: ~/@dev (from AGENT_RADAR_ROOTS)", 1, true) ~= nil)
-	settings.project_root = "/srv/projects"
-	local set_row = root_node()
-	check("set: the setting wins, and the row offers Reset", string.find(Fake.text(set_row), "now: /srv/projects (set here)", 1, true) ~= nil and Fake.act(Fake.by_key(set_row, "reset") :: Fake.Node) == "settings-reset=" .. rr)
-	local extra = Route.extra(sctx.ui.sheet)
-	extra.field, extra.root_edit, extra.root_error = "root", { text = "code", cursor = 4 }, "not saved: a folder starts with / or ~/"
-	local editing = root_node()
-	check("editing: the field is active and shows why a value was refused", Fake.has_class(Fake.by_key(editing, "f") :: Fake.Node, "is-active") and string.find(Fake.text(editing), "not saved: a folder starts with / or ~/", 1, true) ~= nil)
-	check("editing: the focus path is the row's editor, and its focus event names it", Sheets.field_path(sctx.ui.sheet) == C.path_sheet_row(rr, "settings") .. ".r.f.editor" and Sheets.parse_focus("main." .. C.path_sheet_row(rr, "settings") .. ".r.f.editor") == "root")
-	extra.field, extra.root_edit, extra.root_error = nil, nil, nil
-	settings.project_root, sctx.roots_env = nil, nil
+	-- The new projects folder (0.92.0) left General for settings › Bases (0.98.0).
+	check("General has no new projects folder row", rows_by_name.project_root == nil)
 	Sheets.select_page(sctx, 2)
 	local replies = Sheets.render(sctx)
 	check("Replies has a line per quick action, the add line and no switches", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
 	local first, last = Sheets.page_bounds(sctx)
 	check("Replies cursor stays within its rows, the add line last", first == #Sheets.SETTINGS + 1 and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
-	check("the settings sheet has General and Replies only", table.concat(Sheets.PAGES, ",") == "General,Replies")
+	check("the settings sheet has General, Replies and Bases", table.concat(Sheets.PAGES, ",") == "General,Replies,Bases")
 	Sheets.select_page(sctx, 3)
-	check("a third page wraps to General", Sheets.page(sctx.ui.sheet) == 1)
+	local bases = Sheets.render(sctx)
+	check("Bases: no row cursor, and with no registry it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(bases), "read only", 1, true) ~= nil)
+	Sheets.select_page(sctx, 4)
+	check("a fourth page wraps to General", Sheets.page(sctx.ui.sheet) == 1)
 end
 
 if failures > 0 then

@@ -365,11 +365,11 @@ do
 		if row.scope == "page" then hasPage = true end
 	end
 	check("keys: the page's rows are in the one table", hasPage)
-	check("keys: the settings sheet has no Logos key", (function()
+	check("keys: the settings sheet's third page is Bases (no Logos page)", (function()
 		for _, row in Keys do
-			if row.act == "settings-page-3" then return false end
+			if row.act == "settings-page-3" then return row.label == "Bases" end
 		end
-		return true
+		return false
 	end)())
 end
 

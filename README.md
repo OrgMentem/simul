@@ -672,8 +672,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   - The line shows only the chips that are on and only when something is
     open. Folding a card hides it but keeps its git facts.
   - **repos** adds a card to the masonry for git repos with no project card,
-    one level under the **New projects folder** setting, else each folder of
-    `AGENT_RADAR_ROOTS`, else the home folder. Newest commit
+    one level under every base (settings › Bases), else the old **New
+    projects folder** setting, else each folder of `AGENT_RADAR_ROOTS`, else
+    the home folder. Newest commit
     first, each line has the name, git facts, last commit age and a plus.
     Repos with a commit in the last 30 days show; `N more` reveals the rest,
     and `fewer` hides them again. A search filter hides the repos card.
@@ -1397,7 +1398,6 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | Palette (the rail, the reason pill and the projects glyph): Signal, Multicolour or Mono | Signal |
     | Thumb: on a narrow screen, the side of the one row's lane toggle and of the lane rail (Right or Left) | Right |
     | Active card: how the card with the keys stands out (Ring or Spotlight) | Ring |
-    | New projects folder: where a new project's plain name goes and the folder the repos layer reads; `~`, `~/…` or a full path (a text field: `⏎` or the row's set opens it, `⏎` or save keeps it, `esc` stops, `⌫` on the row resets; any other value is refused with its reason under the row, unsaved). The row shows the folder in effect and where it comes from | none: the first folder of `AGENT_RADAR_ROOTS`, else `~` |
 
   - *keys* (`?` or `? keys` in the dock): the table below.
   - *restart* (`r`, the older omp care card, or a card's menu): see
@@ -2253,6 +2253,79 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+## Changes in 0.98.0
+
+**Bases are domains.** User, 2026-11-12: "the new agent feature really begs
+some form of base or grouping of projects, I think, for most users. The
+current flat structure is potentially going to overwhelm or frustrate users
+that are used to having groupings in Claude and ChatGPT." A base, the folder
+a new project goes in, is now a domain of the shared agent-domains registry
+(`${XDG_CONFIG_HOME:-~/.config}/agent-domains/domains.json`, contract version
+1 with amendment 1, `~/@dev/agent-domains/CONTRACT.md` at `57d6ddb`), which
+the omp side and your own scripts read too. The first path of a domain is its
+base. Set up in two places only:
+
+- **The new-project step**: the bases are pills over the name; the one used
+  last is chosen, `⇥` (`⇧⇥`) or a tap picks another, and the folder line
+  follows the pill. In list mode a **+ folder** pill turns the name into a
+  path; `⏎` adds it as a base and chooses it. A path from `/` or `~` is used
+  as typed. With no bases at all the step is as before (one folder).
+- **Settings › Bases** (`3`): a mode switch. **a list**: one line per domain,
+  its name and its base folder as fields (a rename removes the `from` mark),
+  the projects and omp sessions it holds, its other paths and the omp side's
+  grants and limits, ↑ ↓, a trash with undo, an add line. **a pattern**: a
+  small regex dialect (`lib/rx.luau`) over Radar's own walk of the home
+  folder (breadth first, 3 levels, at most 2000 folders; no hidden folders, no
+  `~/Library`, no `node_modules`, never inside a git repository), checked and
+  previewed; `⏎` writes its folders as domains marked `"from": "pattern"`.
+  Mode, pattern, description and the base used last are Radar's keys,
+  `editors.agent-radar` in the registry.
+- **Ask your agent** (both modes) runs your own omp in the background with
+  Radar's hidden prompt and your text, and its JSON reply fills the list or
+  writes the pattern; **continue in a pane** resumes that session in a tab
+  and the page follows the reply file it writes. Round 5 of the prototype
+  sent a listing of the home folder, hidden file names included, to the model
+  provider; now the run cannot look at the disk: the prompt carries Radar's
+  walk with the omp session counts (only folders with a repository or a
+  session below them, plus the home folder's own names), omp runs with
+  `--no-tools --no-extensions --no-skills --no-rules --no-context-files
+  --approval-mode always-ask`, in an empty folder of Radar's data folder, with
+  an overlay that makes `/` a restricted folder (so the user's MCP tools,
+  which stay listed, need an approval print mode cannot give), and ages are
+  days, so the prompt is the same all day. Capped at 120 s and $0.25. One real
+  run on the user's home (sandbox, temp registry): 10 s, $0.058, one request, no
+  tool call, the session file lists no built-in tool.
+- **Writing** follows the contract: only domain names, `paths`, `from` and
+  `editors.agent-radar` change; every other key (and the key order) is
+  written back as found (`lib/ojson.luau`). `tools/domains-write.sh` takes the
+  lock (`mkdir`, its pid, 2 s of retries, a dead pid's lock removed through
+  `.lock.break`, never by age), checks the file is still the text Radar read
+  (else Radar reads and changes again), and renames a temp file from the same
+  folder over it. A held lock shows its reason under the row. `"owner":
+  "hand"`, another version or text that is not JSON: read only, with why.
+- **Seeding**: the old **New projects folder** setting and `AGENT_RADAR_ROOTS`
+  show as pending bases until your first change writes them (named after the
+  folder, `"from": "seed"`) and `editors.agent-radar.seeded = 1`; a domain you
+  delete never comes back. Radar does not import `~/.omp/agent/domains.yml`
+  (the agent-domains CLI does).
+- **The repos layer** reads every domain's folders.
+- General's **New projects folder** row is gone (Bases replaces it); a saved
+  value is now only a seed.
+- Launch does not change: omp resolves the domain itself.
+- Tests: `tests/domains.test.luau` runs every case of the vendored
+  `which.json` (25), `registry.json` (11) and `seed.json` (11)
+  (`tests/fixtures/agent-domains/`, commit in `CONTRACT_COMMIT`);
+  `tests/domains_file.test.luau` and `tests/domains_write.test.sh` cover a
+  live lock, a dead lock, a change between two reads, `owner: "hand"`, the
+  seed marker and the sandbox guard; the real
+  `~/.config/agent-domains/domains.json` is checked untouched. A sandbox
+  (`AGENT_RADAR_FIXTURE`) uses the registry only when `XDG_CONFIG_HOME` is a
+  temp folder, and `AGENT_RADAR_BASES_HOME` may give it a fake home.
+- Not proved: the phone (a Mac window in Tern's phone shell); continue in a
+  pane in this release (the verb and command are built; the pane run was
+  proven in prototype round 4); a symlinked registry (tern.fs reads it as not
+  readable, so it shows read only).
 
 ## Changes in 0.97.1
 

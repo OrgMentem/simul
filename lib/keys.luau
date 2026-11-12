@@ -124,6 +124,7 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "1" }, label = "General", act = "settings-page-1", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "2" }, label = "Replies", act = "settings-page-2", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "3" }, label = "Bases", act = "settings-page-3", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l)", when = "sheet:settings-choice" },
 	{ scope = "settings sheet", keys = { "⌫" }, label = "reset to default", act = "settings-reset", when = "sheet:settings-pages" },

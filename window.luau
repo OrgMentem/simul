@@ -1025,7 +1025,14 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 					docks[agent.pane] = if ok and type(tree) == "table" then tree else false
 				end
 			end
-			agent.context = feed_context or (if held then held.context else nil)
+			-- omp's own meter, read in the last two rounds, beats the feed: the
+			-- feed reads the context again only on an event or its 60 s
+			-- heartbeat, and `/shake` sends no event (probe, omp 18.20.0,
+			-- 2026-11-13: "Shook 3 tool results (~40600 tokens freed)", omp's
+			-- line at 31.7 % while the feed still said 72.3 %). The feed stays
+			-- the source for a pane with no fresh read.
+			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
+			agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
 			agent.prediction = if held then radar.prediction(held.composer, agent.state) else nil
 		end
 	end

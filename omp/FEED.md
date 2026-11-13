@@ -271,7 +271,7 @@ turn's plan, not this turn's progress.
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
 | `cache.reset` | S? | `"compaction"` or `"model"` when one happened after that request (`session_compact`, `auto_compaction_end`, a model change seen on `ctx.model`, or `compaction` / `model_change` entries at bind time). | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
-| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N? }` (`percent` 0–100). Refreshed after each assistant message, compaction or model change. | the window's context meter (new for the host) |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N? }` (`percent` 0–100). Refreshed after each assistant message, compaction (manual, threshold or idle: omp emits `auto_compaction_end` and `session_compact` for each) or model change, and at every heartbeat, because `/shake`, omp's per-turn pruning and a model switch rewrite the context with no event an extension sees. | the window's context meter (new for the host) |
 
 ### 4.6 Subagents (lib/subagents.luau)
 

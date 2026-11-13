@@ -293,19 +293,50 @@ function U.meter(done: number, total: number): any
 	return U.el("div", { class = "ar-meter" }, { U.el("div", { class = "ar-meter-fill " .. Model.width_class(fill) }) })
 end
 
+-- The window in tokens from omp's short form of it ("100K", "1M", "1.5M":
+-- Feed.compact, omp's formatNumber); nil for anything else.
+function U.window_tokens(total: string?): number?
+	if total == nil then
+		return nil
+	end
+	local n, unit = string.match(total, "^(%d+%.?%d*)([KMB]?)$")
+	local x = tonumber(n)
+	if x == nil then
+		return nil
+	end
+	return x * (if unit == "K" then 1e3 elseif unit == "M" then 1e6 elseif unit == "B" then 1e9 else 1)
+end
+
+-- omp's own colour steps for its composer meter (omp tui
+-- `chrome/context-thresholds.ts`, `getContextMeterThresholds`): warning from
+-- 50 % or 150K tokens, error from 90 % or 500K tokens, whichever comes first.
+-- Radar used fixed 70 % and 85 % until 0.106.0, so a 1M window stayed calm at
+-- 40 % (400K tokens) while omp's own line was already orange (user,
+-- 2026-11-13: "make sure radar shows accurate ctx indicator").
+function U.context_thresholds(total: string?): { warn: number, bad: number }
+	local window = U.window_tokens(total)
+	local function share(percent: number, tokens: number): number
+		if window == nil or window <= 0 then
+			return percent
+		end
+		return math.min(percent, tokens / window)
+	end
+	return { warn = share(0.5, 150000), bad = share(0.9, 500000) }
+end
+
 -- The context line (user, 2026-10-31 and 2026-11-01): the open card's
 -- context meter, between its text and its answer area, drawn the way omp
 -- draws the line along its composer. It fills to the share of the context
 -- window in use, with the percent above the end of the fill and the window at
--- the right ("41%", "1M"), and turns red from context_bad (omp auto-compacts
--- there). Tern's own `meter` node (style `bar`) draws it and cards.css gives
--- it omp's look; with no context it is a plain rule.
+-- the right ("41%", "1M"), and changes colour at omp's own steps
+-- (U.context_thresholds). Tern's own `meter` node (style `bar`) draws it and
+-- cards.css gives it omp's look; with no context it is a plain rule.
 function U.context_line(context: number?, total: string?): any
 	local props: { [string]: any } = {
 		key = "ctx",
 		role = "ar.context",
 		style = "bar",
-		thresholds = { warn = C.THRESHOLD.context_warn, bad = C.THRESHOLD.context_bad },
+		thresholds = U.context_thresholds(total),
 		total = total,
 	}
 	if context ~= nil then

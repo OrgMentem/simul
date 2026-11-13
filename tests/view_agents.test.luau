@@ -944,11 +944,11 @@ do
 	local opened = ctx_of({ lane = "working", open = 106, cursor = { working = 106 } })
 	local open_holder = card_of(app_of(opened), by_pane(opened.list, 106))
 	local line = Fake.by_key(open_holder, "ctx")
-	check("the open card's context line: share, percent and window", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.bad == C.THRESHOLD.context_bad)
+	check("the open card's context line: share, percent, window and omp's colour steps (150K and 500K of a 1M window)", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and math.abs(line.p.thresholds.warn - 0.15) < 1e-9 and math.abs(line.p.thresholds.bad - 0.5) < 1e-9)
 	check("an open working card ends with its reply area, after its context line and steer chips", open_holder.c[#open_holder.c].p.key == "reply" and open_holder.c[#open_holder.c - 1].p.key == "quick" and open_holder.c[#open_holder.c - 2] == line)
 	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
 	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
-	check("an agent with no window shows the line without it", plain_line ~= nil and plain_line.p.total == nil)
+	check("an agent with no window shows the line without it, at omp's percent steps", plain_line ~= nil and plain_line.p.total == nil and plain_line.p.thresholds.warn == 0.5 and plain_line.p.thresholds.bad == 0.9)
 	check("working cards do not show obsolete handoff counters", Fake.by_key(holder, "loop") == nil)
 
 	local Stream = require("../lib/v_stream")

@@ -2306,6 +2306,31 @@ it.
   still says the open card's tier (`2 of 6 · idle`). A snoozed card's
   corner is its × alone. Sandbox (baseline, 1280 × 860): the idle lane's
   first card has no tag.
+- **The context line matches omp's own line** (user, 2026-11-13: "make
+  sure radar shows accurate ctx indicator, even when the omp session may
+  auto compact on idle"). Three changes:
+  - The card reads omp's own composer meter first when Radar read the pane
+    in the last 6 s, and the feed only for a pane with no fresh read. A
+    probe (omp 18.20.0, haiku) found the gap: after `/shake` ("Shook 3 tool
+    results (~40600 tokens freed)") omp's line said 31.7 % while the feed,
+    and so the card, still said 72.3 %, because `/shake` sends no event an
+    extension sees.
+  - The feed (`omp/tern-radar-feed.ts`) reads the context again at every
+    60 s heartbeat, so a pane Radar cannot read is at most one heartbeat
+    behind. omp sessions load the new feed when they restart.
+  - The line changes colour at omp's own steps (omp tui
+    `getContextMeterThresholds`): warning from 50 % or 150K tokens, red from
+    90 % or 500K tokens, whichever comes first. It was red only from a fixed
+    85 %, so a 1M window at 40 % stayed calm while omp's line was orange.
+    The fleet lane's context care card keeps its 85 % rule.
+
+  Idle compaction needed no change: the same probe, with
+  `compaction.idleEnabled`, a 1000-token idle threshold and a 60 s idle
+  time, compacted 80K to 44K tokens after 60 s idle, and the feed said
+  44 % about 4 s later (omp emits `auto_compaction_end` and
+  `session_compact` for an idle compaction, and the feed reads the context
+  again on both). Sandbox (baseline, 1280 × 860): the working card at 72 %
+  of 1M draws its line red.
 
 ## Changes in 0.105.2
 

@@ -884,6 +884,11 @@ class Feed {
 
 	start(): void {
 		this.#heartbeat = this.ctx.setInterval?.(() => {
+			// omp rewrites the history with no event an extension sees (`/shake`,
+			// the per-turn read and useless-result pruning, a model switch's new
+			// window): read the context again each heartbeat, so the file is at
+			// most one heartbeat behind omp's own meter.
+			this.#contextDirty = true;
 			if (this.#timer === undefined) this.flush(true);
 		}, HEARTBEAT_S * 1000);
 		if (!swept) {

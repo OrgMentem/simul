@@ -14,17 +14,24 @@ type Entry = { type: string; id?: string; parentId?: string; timestamp?: string;
 let serial = 0;
 let branch: Entry[] = [];
 let snapshot = { running: [] as Record<string, unknown>[], recent: [] as Record<string, unknown>[], delivery: {} };
+const intervals = new Map<number, { callback: () => void; ms: number }>();
+let usage: { tokens: number; contextWindow: number; percent: number } | undefined;
 const ctx = {
 	mode: "tui", agent: { kind: "main" }, cwd: "/fixture",
 	isIdle: () => true,
 	getAsyncJobSnapshot: () => snapshot,
+	getContextUsage: () => usage,
 	setTimeout(callback: () => void, ms: number) {
 		const id = ++serial;
 		timers.set(id, { callback, ms });
 		return id;
 	},
-	setInterval: () => ++serial,
-	clearTimer(id: number) { timers.delete(id); },
+	setInterval(callback: () => void, ms: number) {
+		const id = ++serial;
+		intervals.set(id, { callback, ms });
+		return id;
+	},
+	clearTimer(id: number) { timers.delete(id); intervals.delete(id); },
 	sessionManager: {
 		getSessionId: () => "fixture",
 		getSessionFile: () => "/fixture/time_fixture.jsonl",
@@ -308,6 +315,19 @@ try {
 	ctx.getAsyncJobSnapshot = jobsMethod;
 	snapshot = { running: [], recent: [], delivery: {} };
 	console.log("ok   writer: jobs mapping, cap, signature-only writes, polling and older omp");
+
+	// `/shake` rewrites the context with no event: the heartbeat reads it again.
+	const contextOf = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).context;
+	usage = { tokens: 72000, contextWindow: 100000, percent: 72 };
+	message("assistant", [{ type: "text", text: "Read it." }], { stopReason: "stop", usage: { totalTokens: 72000 } });
+	flush();
+	assert.equal(record(contextOf()).percent, 72);
+	usage = { tokens: 31700, contextWindow: 100000, percent: 31.7 };
+	const beats = [...intervals.values()].filter(interval => interval.ms === 60000);
+	assert.equal(beats.length, 1, "one heartbeat");
+	beats[0].callback();
+	assert.equal(record(contextOf()).percent, 31.7, "the heartbeat writes the context omp has now");
+	console.log("ok   writer: the heartbeat reads the context again");
 
 	// A turn of several replies: a rule check made omp go on after its reply.
 	const turnOf = () => {

@@ -369,6 +369,16 @@
 	background: none;
 	border-bottom-color: var(--bad);
 }
+/* omp's composer line turns its warning tone from 50 % or 150K tokens
+   (U.context_thresholds); Radar's line does the same since 0.106.0. */
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='warn'] .sf-mt-fill {
+	background: none;
+	border-bottom-color: var(--ar-warn);
+}
+[data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'][data-level='warn'] .sf-mt-lbl {
+	color: var(--ar-warn);
+	opacity: 1;
+}
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-lbl,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.context'] .sf-mt-total,
 [data-surface^='plugin.agent-radar.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl,

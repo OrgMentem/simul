@@ -2290,6 +2290,29 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+## Changes in 0.102.0
+
+- **The peek's reveal order is 0.100.4's again, restored** (user,
+  2026-11-13: "peek was working for non-handoff responses prior to your
+  work. so something seems to have gone awry in your work. maybe you made
+  wrong inferences at an early point"). 0.100.5 flipped the order — the
+  card's place before the anchor — on a sandbox reading that was wrong:
+  the anchor first makes the peek land with the card's FIRST paint (no
+  scroll after the open), and the place one frame later returns the lane
+  within a frame, exactly as 0.100.4's comment already said it did
+  ("sandbox, 2026-11-09"). The chain 0.101.1–0.101.3 built on the wrong
+  reading — the anchor 120 ms late, a corrective place after it, a
+  content-height gate — is gone, and with it the late place that also
+  moved the open card off the carousel's own end position (the user:
+  "card position not vertically central", "cards too tall so the bottom
+  can't be read"). What stays of 0.100.5 is its real fix: the crew card's
+  anchor names the picked member, so a crew card opens at its member's
+  response too. Verified in the sandbox (2026-11-13, frame captures): the
+  peek is in the card's first frame — the prompt bubble never shows whole
+  then jumps; a step to a short card moves nothing; the open card's
+  position holds at +800 ms; four quick steps 90 ms apart end settled
+  with no jam (tern-bug-notes item 30, corrected).
+
 ## Changes in 0.101.3
 
 - **Switching cards no longer jams the open card at the lane's top**

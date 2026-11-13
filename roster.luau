@@ -5122,27 +5122,21 @@ tern.block.define("roster", {
 		end)
 		if roster.started then roster.view_state.prompt_shown = shown end
 		if prompt_at ~= nil then
-			-- Three reveals, each in its own frame: the card's own place (or
-			-- a reply's field) first, the anchor 120 ms later, the place once
-			-- more 60 ms after that. A reveal that lands in the same frame as
-			-- another replaces it (one per frame; stencil item 30), so the
-			-- 0.66.0 order (anchor first, place after) never landed the peek.
-			-- anchor needs the place after it because a "start" reveal aligns
-			-- its target at the start of EVERY scrollable ancestor (Tern
-			-- 0.9.18): the card's text scroller, which is the peek, and the
-			-- lane too, which jams the open card at the lane's top until the
-			-- place puts it back (user, 2026-11-12: "the whole card janks to
-			-- the top then back down to position"). lib/v_prompt.luau skips
-			-- the anchor on a card that shows all of its text, so the jam
-			-- only ever touches a card the peek is for, and 60 ms is one
-			-- frame of it (sandbox, 2026-11-13: a long card, a crew member
-			-- and a narrow window all kept the peek at 60 ms). Each timer
-			-- checks its turn still owns the open: a quick step arms the next
-			-- card's sequence, and a stale anchor would scroll the card the
-			-- user just left.
-			local reveal = roster :: any
-			reveal.reveal_gen = (reveal.reveal_gen or 0) + 1
-			local gen = reveal.reveal_gen
+			queue_frame(roster, { prompt_at }, nil, "start")
+			-- The anchor goes first, so the peek lands with the card's first
+			-- paint: 0.100.4's order, restored (0.100.5 flipped it on a wrong
+			-- sandbox reading, which made the peek a scroll ~120 ms after the
+			-- open — the jank the user reported 2026-11-12 and 2026-11-13 — and
+			-- the late place after it moved the card off the carousel's own
+			-- end position). A reveal of the anchor scrolls the lane as well
+			-- when the card's text box cannot scroll that far (a short
+			-- response), and the open card leaves its place (sandbox,
+			-- 2026-11-09: a step down a long lane ended the card up to 351 px
+			-- high until the place after the roll, and a quick next tap landed
+			-- on a card further on; with no anchor reveal every step ended in
+			-- place). So in the agents view the card's own place (or a reply's
+			-- field) goes after the anchor, one frame later: the text box keeps
+			-- its scroll, and the lane's walk lasts the one frame.
 			if ui.view == "agents" and ui.open_in_projects ~= true then
 				local typing = if ui.editing ~= nil then find_agent(roster.list, ui.editing) else nil
 				if typing ~= nil then
@@ -5151,22 +5145,6 @@ tern.block.define("roster", {
 					place_open(roster)
 				end
 			end
-			local function place_again()
-				if ui.view == "agents" and ui.open_in_projects ~= true and ui.editing == nil then
-					place_open(roster)
-				end
-			end
-			tern.timer(120, function()
-				if (roster :: any).reveal_gen ~= gen then
-					return
-				end
-				queue_frame(roster, { prompt_at }, nil, "start")
-				tern.timer(60, function()
-					if (roster :: any).reveal_gen == gen then
-						place_again()
-					end
-				end)
-			end)
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,

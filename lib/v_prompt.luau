@@ -60,49 +60,8 @@ local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?
 		U.text("ar-prompt-meta", (if timed_out then "timed out" else "you answered") .. ago(ctx, at), "meta"),
 	}, "p-prompt")
 end
--- The drawn height of a node list, overestimated: 31 characters a line
--- (the narrowest card; bytes, so wide glyphs count more) and 20 px a
--- line, a floor per text block, and fixed floors for fields, images,
--- icons and buttons. `Prompt.decorate` uses it to skip the anchor on a
--- card whose text box shows all of it anyway.
-local function est_px(nodes: { any }): number
-	local px = 0
-	for _, node in nodes do
-		if type(node) == "table" then
-			local p = node.p
-			if type(p) == "table" then
-				local text = p.text
-				if type(text) == "string" and #text > 0 then
-					for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
-						px += math.ceil((#line + 30) / 31) * 20 + 10
-					end
-				end
-				local class = p.class
-				if type(class) == "string" and (string.find(class, "ar-row", 1, true) ~= nil or string.find(class, "ar-btn", 1, true) ~= nil) then
-					px += 44
-				end
-				if p.actions ~= nil or p.act ~= nil then
-					px += 44
-				end
-				local kind = node.k
-				if kind == "editor" or kind == "input" or (kind == "el" and p.tag == "input") then
-					px += 200
-				elseif p.blob ~= nil or p.image ~= nil or kind == "image" then
-					px += 300
-				elseif kind == "icon" then
-					px += 20
-				elseif kind == "meter" or kind == "spinner" or kind == "kbd" then
-					px += 30
-				end
-			end
-			if node.c ~= nil then
-				px += est_px(node.c) + 8
-			end
-		end
-	end
-	return px
-end
 
+-- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
 function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local detail = ctx.detail
 	if detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
@@ -141,22 +100,9 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	child.p.class = (child.p.class or "") .. " ar-has-prompt"
 	-- The working stream keeps to its end itself (lib/v_card.luau): no
 	-- anchor reveal takes it back to the turn's start.
-	if string.find(child.p.class, "ar-s-body", 1, true) ~= nil then
-		return
+	if string.find(child.p.class, "ar-s-body", 1, true) == nil then
+		where[agent.pane] = child.p.key
 	end
-	-- A "start" reveal aligns the anchor at the start of every scrollable
-	-- ancestor (Tern 0.9.18): the card's text scroller, which is the peek,
-	-- and then the lane, which jams the open card at the lane's top with
-	-- its header cut until the roster's next reveal puts it back (0.101.1,
-	-- the user: "the whole card janks to the top then back down to position").
-	-- A card whose text box shows all of it anyway is skipped here: the
-	-- anchor could only scroll the lane there, so no anchor, no jank. The
-	-- estimate overcounts (31 characters a line, the narrowest card), so a
-	-- skipped card truly fits.
-	if est_px(kids) < 240 then
-		return
-	end
-	where[agent.pane] = child.p.key
 end
 
 -- After the roster's render: the dot path to reveal ("start") when a card

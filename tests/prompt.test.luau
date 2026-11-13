@@ -1,8 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/prompt.test.luau
 -- lib/v_prompt.luau: when the open card's text is scrolled to its response
--- (the anchor after the prompt), across card changes and two rosters; and
--- when the anchor is skipped because the card shows all of its text.
+-- (the anchor after the prompt), across card changes and two rosters.
 local Fake = require("./helpers/fake_ui")
 local Prompt = require("../lib/v_prompt")
 local U = require("../lib/ui")
@@ -49,14 +48,6 @@ check("a card with no prompt keeps nothing", none == nil)
 local back = render(1, "Fix it.", none, LONG)
 check("back on the first card it reveals again", back == "card1.body.inner.p-after", tostring(back))
 
--- A card whose text box shows all of it anyway: no anchor (its "start"
--- reveal could only scroll the lane, jamming the card at its top), and no
--- gap to size.
-local short = render(4, "Fix it.", nil, "Done.")
-check("a card that shows all of its text reveals nothing", short == nil, tostring(short))
-
--- A bigger prompt draws a bigger gap: the gap must cover the bubble the
--- anchor scrolls past.
 -- Two rosters: each keeps its own `shown`, so neither undoes the other's scroll.
 local _, a_shown = render(1, "Fix it.", nil, LONG)
 local _, b_shown = render(2, "Ship it.", nil, LONG)

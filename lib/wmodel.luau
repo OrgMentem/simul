@@ -599,7 +599,13 @@ function WModel.key(list: C.List): string
 					for i, on in f.picked do
 						marks[i] = if on then "1" else "0"
 					end
-					table.insert(fields, table.concat({ f.label, f.kind, table.concat(f.options, "\4"), table.concat(marks), field(f.other), field(f.own), field(f.value), field(f.open), field(f.error) }, "\2"))
+					-- A form option's notes (C.FormField.notes) count: a saved note is a change.
+					local notes: { string } = {}
+					for i in f.options do
+						local text = if f.notes ~= nil then f.notes[tostring(i)] else nil
+						table.insert(notes, text or "")
+					end
+					table.insert(fields, table.concat({ f.label, f.kind, table.concat(f.options, "\4"), table.concat(marks), field(f.other), field(f.own), field(f.value), field(f.open), field(f.error), table.concat(notes, "\4") }, "\2"))
 				end
 				table.insert(parts, table.concat({
 					live.step, field(live.multi), table.concat(picked), field(live.recommended), field(live.other), field(live.own),

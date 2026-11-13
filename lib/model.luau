@@ -182,6 +182,16 @@ local function read_live(v: any): C.Live?
 				table.insert(options, str((opts :: any)[j]) or "")
 				table.insert(picks, marks ~= nil and marks[j] == true)
 			end
+			-- A form option's notes, by option number as a string (C.FormField).
+			local notes: { [string]: string }? = nil
+			local held_notes = tbl(f.notes)
+			for j = 1, #options do
+				local text = if held_notes ~= nil then str(held_notes[tostring(j)]) else nil
+				if text ~= nil then
+					notes = notes or {};
+					(notes :: { [string]: string })[tostring(j)] = text
+				end
+			end
 			table.insert(out, {
 				label = str(f.label) :: string,
 				kind = kind :: "one" | "many" | "text",
@@ -192,6 +202,7 @@ local function read_live(v: any): C.Live?
 				value = str(f.value),
 				open = f.open == true,
 				error = str(f.error),
+				notes = notes,
 			})
 		end
 		fields = out

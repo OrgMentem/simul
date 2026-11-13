@@ -2312,6 +2312,17 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.10
+
+- **A form option's saved note reaches the card** (user, 2026-11-13: "no
+  note under option, and none persisted on reentry"). omp saved the notes,
+  and the window read them (0.107.7), but two steps dropped them: the
+  window's change key (`WModel.key`) left notes out, so a saved note wrote
+  no new list, and the block's list reader (`lib/model.luau`) rebuilt each
+  form field from its known keys and dropped `notes`. Both now carry them
+  (`tests/model.test.luau`). The card then shows the note under its option,
+  and the pencil or `n` opens the field holding it.
+
 ## Changes in 0.107.9
 
 - **A form's options have their note pencil, as a plain ask's do** (user,

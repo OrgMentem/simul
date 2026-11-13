@@ -273,6 +273,19 @@ do
 	check("read: an unknown step drops only the live part", d23 ~= nil and d23.live == nil and #d23.options == 1)
 	local d24 = if read ~= nil then read.agents[3].dialog else nil
 	check("read: a review keeps only whole answers", d24 ~= nil and d24.live ~= nil and d24.live.answers ~= nil and #d24.live.answers == 1)
+	-- A form option's notes reach the card (user, 2026-11-13: saved notes
+	-- did not show).
+	local noted: any = clone(sample.list)
+	noted.agents = {
+		{
+			pane = 25, lane = "needs", state = "waiting_input", since = NOW, title = "t", project = "p", cwd = "/w",
+			dialog = { question = "q", options = {}, live = { step = "question", multi = false, other = false, form = true,
+				fields = { { label = "f", kind = "one", options = { "a", "b" }, picked = { false, true }, other = false, open = false, notes = { ["2"] = "test 2" } } } } },
+		},
+	}
+	local nread = Model.read(noted)
+	local nf = if nread ~= nil and nread.agents[1].dialog ~= nil and nread.agents[1].dialog.live ~= nil then (nread.agents[1].dialog.live.fields or {})[1] else nil
+	check("read: a form option's note stays, by its option number", nf ~= nil and nf.notes ~= nil and nf.notes["2"] == "test 2" and nf.notes["1"] == nil)
 	local valid: any = clone(sample.list)
 	valid.agents = {
 		{

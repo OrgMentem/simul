@@ -1718,6 +1718,15 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	-- Keep scroll drags on a field while a reply or search owns the keyboard.
 	-- The wrappers are permanent, so editor paths do not change on focus.
 	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
+	-- While a reply is typed, the card headers are the way out (0.105.0;
+	-- user, 2026-11-13: "it needs to stay up on scroll so ... tap the header
+	-- should be the escape to drop the keyboard"): no field lies over them,
+	-- so a tap on the open card's header leaves the field (Route.tap "leave")
+	-- and a tap on another card's header opens that card, and on the phone a
+	-- touch on a non-field puts the keyboard away. The text keeps its field,
+	-- so a drag there still scrolls with the keyboard up. A search keeps the
+	-- header fields.
+	local heads_leave = ctx.ui.search_open ~= true and ctx.ui.editing ~= nil
 	local flash = (ctx :: any).card_scroll_flash
 	local bar = if open and flash ~= nil and flash.pane == agent.pane then "always" else nil
 	for i, child in kids do
@@ -1744,7 +1753,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 				wrapped.c[1] = U.node("scroll", { key = "inner", role = "ar-card-text", bar = bar }, inner.c)
 			end
 			kids[i] = wrapped
-		elseif typing and child.p ~= nil and child.p.key == "main" then
+		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
 		end
 	end

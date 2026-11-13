@@ -87,83 +87,83 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-card.cs-quiet,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-app.is-cs-quiet .ar-care {
 	transform: scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
-   1/0.72/0.5/0.35, nudged toward it by the stack's own table (see
+   1/0.85/0.85/0.85, nudged toward it by the stack's own table (see
    tools/carousel-css.py). */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n1.cs-above {
 	transform: translateY(4px) scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n2.cs-above {
 	transform: translateY(10px) scale(0.91);
-	opacity: 0.5;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n3.cs-above {
 	transform: translateY(18px) scale(0.87);
-	opacity: 0.35;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n1.cs-below {
 	transform: translateY(-4px) scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n2.cs-below {
 	transform: translateY(-10px) scale(0.91);
-	opacity: 0.5;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs-n3.cs-below {
 	transform: translateY(-18px) scale(0.87);
-	opacity: 0.35;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n1.cs-above {
 	transform: translateY(2px) scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n2.cs-above {
 	transform: translateY(5px) scale(0.91);
-	opacity: 0.5;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n3.cs-above {
 	transform: translateY(9px) scale(0.87);
-	opacity: 0.35;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n1.cs-below {
 	transform: translateY(-2px) scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n2.cs-below {
 	transform: translateY(-5px) scale(0.91);
-	opacity: 0.5;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs-n3.cs-below {
 	transform: translateY(-9px) scale(0.87);
-	opacity: 0.35;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs-n1.cs-above {
 	transform: translateY(1px) scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs-n2.cs-above {
 	transform: translateY(3px) scale(0.91);
-	opacity: 0.5;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs-n3.cs-above {
 	transform: translateY(6px) scale(0.87);
-	opacity: 0.35;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs-n1.cs-below {
 	transform: translateY(-1px) scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs-n2.cs-below {
 	transform: translateY(-3px) scale(0.91);
-	opacity: 0.5;
+	opacity: 0.85;
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs-n3.cs-below {
 	transform: translateY(-6px) scale(0.87);
-	opacity: 0.35;
+	opacity: 0.85;
 }
 
 /* The roll: a line whose level or side changed plays from where it was
@@ -183,37 +183,37 @@
 	animation: ar-cs-card-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-a1 {
-	from { opacity: 0.72; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a2.cs-roll-a {
 	animation: ar-cs-card-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-a2 {
-	from { opacity: 0.5; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a3.cs-roll-a {
 	animation: ar-cs-card-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-a3 {
-	from { opacity: 0.35; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b1.cs-roll-a {
 	animation: ar-cs-card-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-b1 {
-	from { opacity: 0.72; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b2.cs-roll-a {
 	animation: ar-cs-card-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-b2 {
-	from { opacity: 0.5; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b3.cs-roll-a {
 	animation: ar-cs-card-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-a-b3 {
-	from { opacity: 0.35; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-o0.cs-roll-b {
 	animation: ar-cs-card-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -225,37 +225,37 @@
 	animation: ar-cs-card-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-a1 {
-	from { opacity: 0.72; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a2.cs-roll-b {
 	animation: ar-cs-card-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-a2 {
-	from { opacity: 0.5; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-a3.cs-roll-b {
 	animation: ar-cs-card-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-a3 {
-	from { opacity: 0.35; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b1.cs-roll-b {
 	animation: ar-cs-card-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-b1 {
-	from { opacity: 0.72; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b2.cs-roll-b {
 	animation: ar-cs-card-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-b2 {
-	from { opacity: 0.5; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-from-b3.cs-roll-b {
 	animation: ar-cs-card-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-card-b-b3 {
-	from { opacity: 0.35; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-o0.cs-roll-a {
 	animation: ar-cs-idle-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -267,37 +267,37 @@
 	animation: ar-cs-idle-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a1 {
-	from { opacity: 0.72; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a2.cs-roll-a {
 	animation: ar-cs-idle-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a2 {
-	from { opacity: 0.5; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a3.cs-roll-a {
 	animation: ar-cs-idle-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-a3 {
-	from { opacity: 0.35; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b1.cs-roll-a {
 	animation: ar-cs-idle-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b1 {
-	from { opacity: 0.72; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b2.cs-roll-a {
 	animation: ar-cs-idle-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b2 {
-	from { opacity: 0.5; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b3.cs-roll-a {
 	animation: ar-cs-idle-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-a-b3 {
-	from { opacity: 0.35; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-o0.cs-roll-b {
 	animation: ar-cs-idle-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -309,37 +309,37 @@
 	animation: ar-cs-idle-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a1 {
-	from { opacity: 0.72; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a2.cs-roll-b {
 	animation: ar-cs-idle-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a2 {
-	from { opacity: 0.5; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-a3.cs-roll-b {
 	animation: ar-cs-idle-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-a3 {
-	from { opacity: 0.35; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b1.cs-roll-b {
 	animation: ar-cs-idle-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b1 {
-	from { opacity: 0.72; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b2.cs-roll-b {
 	animation: ar-cs-idle-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b2 {
-	from { opacity: 0.5; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane:is(.is-idle, .is-fleet) .ar-card.cs.cs-from-b3.cs-roll-b {
 	animation: ar-cs-idle-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-idle-b-b3 {
-	from { opacity: 0.35; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
+	from { opacity: 0.85; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-o0.cs-roll-a {
 	animation: ar-cs-line-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -351,37 +351,37 @@
 	animation: ar-cs-line-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-a1 {
-	from { opacity: 0.72; transform: translateY(1px) scale(0.955); }
+	from { opacity: 0.85; transform: translateY(1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a2.cs-roll-a {
 	animation: ar-cs-line-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-a2 {
-	from { opacity: 0.5; transform: translateY(3px) scale(0.91); }
+	from { opacity: 0.85; transform: translateY(3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a3.cs-roll-a {
 	animation: ar-cs-line-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-a3 {
-	from { opacity: 0.35; transform: translateY(6px) scale(0.87); }
+	from { opacity: 0.85; transform: translateY(6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b1.cs-roll-a {
 	animation: ar-cs-line-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-b1 {
-	from { opacity: 0.72; transform: translateY(-1px) scale(0.955); }
+	from { opacity: 0.85; transform: translateY(-1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b2.cs-roll-a {
 	animation: ar-cs-line-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-b2 {
-	from { opacity: 0.5; transform: translateY(-3px) scale(0.91); }
+	from { opacity: 0.85; transform: translateY(-3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b3.cs-roll-a {
 	animation: ar-cs-line-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-a-b3 {
-	from { opacity: 0.35; transform: translateY(-6px) scale(0.87); }
+	from { opacity: 0.85; transform: translateY(-6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-o0.cs-roll-b {
 	animation: ar-cs-line-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -393,37 +393,37 @@
 	animation: ar-cs-line-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-a1 {
-	from { opacity: 0.72; transform: translateY(1px) scale(0.955); }
+	from { opacity: 0.85; transform: translateY(1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a2.cs-roll-b {
 	animation: ar-cs-line-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-a2 {
-	from { opacity: 0.5; transform: translateY(3px) scale(0.91); }
+	from { opacity: 0.85; transform: translateY(3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-a3.cs-roll-b {
 	animation: ar-cs-line-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-a3 {
-	from { opacity: 0.35; transform: translateY(6px) scale(0.87); }
+	from { opacity: 0.85; transform: translateY(6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b1.cs-roll-b {
 	animation: ar-cs-line-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-b1 {
-	from { opacity: 0.72; transform: translateY(-1px) scale(0.955); }
+	from { opacity: 0.85; transform: translateY(-1px) scale(0.955); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b2.cs-roll-b {
 	animation: ar-cs-line-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-b2 {
-	from { opacity: 0.5; transform: translateY(-3px) scale(0.91); }
+	from { opacity: 0.85; transform: translateY(-3px) scale(0.91); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-pbox .cs.cs-from-b3.cs-roll-b {
 	animation: ar-cs-line-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes ar-cs-line-b-b3 {
-	from { opacity: 0.35; transform: translateY(-6px) scale(0.87); }
+	from { opacity: 0.85; transform: translateY(-6px) scale(0.87); }
 }
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q1.cs-roll-a,
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-lane .ar-card.cs.cs-q1.cs-roll-b {
@@ -982,7 +982,7 @@
 		height: calc(100% - 113px);
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0 {
-		height: calc(100% - 74px);
+		height: calc(100% - 80px);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-fleet) {
 		height: calc(100% - 56px);
@@ -991,7 +991,7 @@
 		margin-top: 0;
 	}
 	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first {
-		height: calc(100% - 36px);
+		height: calc(100% - 42px);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-fleet) {
 		height: calc(100% - 57px);
@@ -1101,7 +1101,12 @@
 		mask-image: none;
 	}
 	.ar-lane .cs-n1.cs-below {
-		mask-image: linear-gradient(180deg, #000 calc(100% - 24px), #0000);
+		-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);
+		mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);
+	}
+	.ar-lane:is(.is-idle, .is-fleet) .cs-n1.cs-below {
+		-webkit-mask-image: none;
+		mask-image: none;
 	}
 	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
 		height: 36px;

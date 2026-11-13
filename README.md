@@ -1172,9 +1172,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   size, the open card fills its lane between the header of the card before
   it and the header of the card after it (at least 320 px, an idle card
   226 px; a lane too short for that lets the next header go below the fold).
-  Every other card of its lane shows its header alone, shrunk and faded by
-  its distance from the open card (scale 0.955, 0.91, 0.87 and opacity 0.72,
-  0.5, 0.35, from one card away to three or more) and nudged toward it
+  Every other card of its lane shows its header alone, shrunk by its
+  distance from the open card (scale 0.955, 0.91, 0.87, from one card away
+  to three or more) at 85 % opacity whatever the distance (0.105.0) and
+  nudged toward it
   (idle rows less, so no scaled row reaches its neighbour). The lane header
   says where the open card is, `2 of 6` (the phone's tab `needs you 2/6`).
   A step with `j`/`k`, the arrows or a tap rolls the stack (above). Glide
@@ -2294,6 +2295,37 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.105.0
+
+- **A tap on a card header puts the phone's keyboard away** (user,
+  2026-11-13: "its difficult to escape focus", then after the
+  `prototype/card-focus` sandbox: "it needs to stay up on scroll so ... tap
+  the header should be the escape to drop the keyboard"). While a reply is
+  typed, no hidden field lies over any card header any more: a tap on the
+  open card's header leaves the field and the card stays open; a tap on
+  another card's header opens that card. Both are touches outside every
+  field, so the iPhone keyboard goes down. The text keeps its field, so a
+  drag there still scrolls with the keyboard up, and a tap on the text
+  still keeps typing. A search keeps its header fields. A drag that starts
+  on a header now drops the keyboard too, and a touch that drops it with no
+  event is caught by the resize hook: a pane at least a third taller at the
+  same width while a reply is in use leaves the field.
+- **Headers far from the open card read** ("the headers themselves are
+  darkened on inactive cards a little too much"): every header around the
+  open card, and every line of a project card in the projects view, is at
+  85 % opacity whatever its distance (was 72, 50 and 35 %); only the size
+  says how far it is.
+- **The next idle row sits whole above the one row** on the phone ("the
+  next card header is slightly blurred under the navbar"): no fade on the
+  idle and fleet lanes' next row, the open idle card 6 px shorter, and the
+  other lanes' next header fades over its last 8 px instead of 24.
+
+Checked in Tern 0.9.18's phone client (402 × 464, keyboard up): a drag and
+a tap on the text kept `softkeys.typing` true; a tap on the open card's
+header (idle card, working card, crew head, crew member) made it false and
+left the field; a tap on the next row made it false and opened that card.
+Not checked on the iPhone.
 
 ## Changes in 0.104.0
 

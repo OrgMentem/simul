@@ -137,6 +137,7 @@ type Roster = {
 	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
+	pane_size: { cols: number, rows: number }?, -- the last resize's size: a taller pane at the same width means the phone's keyboard went down
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
@@ -5178,6 +5179,20 @@ tern.block.define("roster", {
 		roster.view_state.prompt_shown = nil
 		roster.ui.return_touch = require("./lib/return_key").touch(cols, rows)
 		roster.ui.settings_cols, roster.ui.settings_rows = cols, rows
+		-- A phone-width pane (under 65 cells, return_key's touch guess) grew at
+		-- least a third taller at the same width while a reply was typed: the
+		-- phone's keyboard went down. A touch outside every field (a drag on a
+		-- header, a miss) puts it away with no event, so the field is left
+		-- here and the card takes its place again. A turn of the phone changes
+		-- the width and never counts; a Mac pane wider than a phone never
+		-- counts, so a window resize or a closed split keeps the typing
+		-- (0.105.0).
+		local last_size = roster.pane_size
+		roster.pane_size = { cols = cols, rows = rows }
+		if last_size ~= nil and cols < 65 and cols == last_size.cols and rows >= last_size.rows * 4 / 3
+			and roster.ui.editing ~= nil and not roster.ui.search_open then
+			leave_editor(roster)
+		end
 		-- The new-agent form's search sits in the one row on a narrow pane.
 		local narrow = require("./lib/v_row").narrow(cols, rows)
 		local new_sheet = roster.ui.sheet

@@ -32,7 +32,12 @@ R = ".sf-region[data-surface='plugin.agent-radar.roster']"
 SPEEDS = [220, 150, 100]
 EASE = f"{SPEEDS[0]}ms cubic-bezier(0.2, 0.8, 0.2, 1) both"
 SCALE = ["1", "0.955", "0.91", "0.87"]
-OPACITY = ["1", "0.72", "0.5", "0.35"]
+# Every header around the open card at 85 %, whatever its distance: only the
+# size steps (0.105.0; user, 2026-11-13: "the headers themselves are darkened
+# on inactive cards a little too much, so a user scrolling down ... will find
+# it difficult to read the headers of cards far from the active card";
+# 72/50/35 % before).
+OPACITY = ["1", "0.85", "0.85", "0.85"]
 PLACES = ["o0", "a1", "a2", "a3", "b1", "b2", "b3"]
 MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # Each kind of stack and its nudge toward the open card by level (px). Cards of
@@ -68,7 +73,11 @@ CHILD = ":where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 >"
 # inside the next header's own box: past its drawing (nudged 4 px up and
 # shrunk) and before the drawing of the card after it.
 WIDE = {"head": 36, "band": 34, "pad": 6, "sp": 43, "mid": 88, "first": 44, "last": 44, "imid": 76, "ifirst": 38}
-PHONE = {"head": 50, "band": 48, "pad": 13, "sp": 57, "mid": 113, "first": 56, "last": 57, "imid": 74, "ifirst": 36}
+# The phone's idle card leaves 6 px more under it than the slim row needs
+# (imid 80, ifirst 42; 0.105.0), and the next row has no fade (below), so the
+# row reads whole above the one row (user, 2026-11-13: "the next card header
+# is slightly blurred under the navbar").
+PHONE = {"head": 50, "band": 48, "pad": 13, "sp": 57, "mid": 113, "first": 56, "last": 57, "imid": 80, "ifirst": 42}
 
 
 def sides(fmt):
@@ -351,11 +360,11 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 {R} .ar-card.cs-quiet,
 {R} .ar-app.is-cs-quiet .ar-care {{
 	transform: scale(0.955);
-	opacity: 0.72;
+	opacity: 0.85;
 }}
 
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
-   1/0.72/0.5/0.35, nudged toward it by the stack's own table (see
+   1/0.85/0.85/0.85, nudged toward it by the stack's own table (see
    tools/carousel-css.py). */
 """
 
@@ -404,7 +413,8 @@ def build():
               layout(0, "\t", notes=False, geo=PHONE) + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")
               + "\n" + rule(f"{R} .ar-lane .ar-card", f"--h: {PHONE['head'] + 8}px;", "\t")
               + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;", "\t")
-              + "\n" + rule(".ar-lane .cs-n1.cs-below", "mask-image: linear-gradient(180deg, #000 calc(100% - 24px), #0000);", "\t")
+              + "\n" + rule(".ar-lane .cs-n1.cs-below", "-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);\nmask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);", "\t")
+              + "\n" + rule(".ar-lane:is(.is-idle, .is-fleet) .cs-n1.cs-below", "-webkit-mask-image: none;\nmask-image: none;", "\t")
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
               + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),

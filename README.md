@@ -1854,7 +1854,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | editor | `⌃1–4` | send the n-th quick action; the draft stays (not in a dialog answer, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
-| editor | `esc` | leave the editor; the draft stays |
+| editor | `esc` | leave the editor; the draft stays (in omp's open note or own-answer field: close it as omp's Keep does, back to the options) |
 | editor, search, new agent, settings fields | click or tap, drag, `⇧`-arrows, `⌘A`, `↑` `↓` between drawn lines, `⌘←` `⌘→` | Tern's native editing: place the caret, select, move (0.72.0); typing and deleting edit at the caret |
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |
@@ -2302,6 +2302,24 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.107.3
+
+- **`esc` closes a note without saving, as omp's own `esc` (Keep) does**
+  (user, 2026-11-13: "is there a keyboard way to exit the note without
+  saving?"). In the card's field for a note or an answer of your own, `esc`
+  closes omp's field, empties the card's field and goes back to the options;
+  with the dialog keys on, the cursor stays on the option. A reply's `esc`
+  still only leaves the editor.
+- **A note on a form option no longer flickers** (the user: "there's a lag
+  and flicker after pressing n"). The note drops the card's copy of the
+  form for omp's dialog, whose question can be worded otherwise; the card's
+  field held the copy's question, lost its key and moved. It now holds the
+  question the card shows after the swap, and the dialog keys' cursor keeps
+  its place by the form's tab number, not its words. Sandbox, `busy6`: the
+  note field showed 0.4 s after `n`; `esc` went back to the options with the
+  cursor on the noted option. A form's note waits for omp's answer as
+  before (one round trip).
 
 ## Changes in 0.107.2
 

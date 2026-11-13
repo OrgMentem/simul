@@ -1616,6 +1616,12 @@
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt.is-off {
 	opacity: 0.45;
 }
+/* The dialog keys' cursor (lib/ask_keys.luau): an option, a field of your own, or the button. */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask .is-keyed {
+	outline: 1.5px solid var(--ar-accent);
+	outline-offset: 1px;
+	border-radius: var(--ar-ri);
+}
 .ar-ask-mark {
 	display: inline-flex;
 	flex: none;

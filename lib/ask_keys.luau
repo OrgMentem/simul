@@ -1,0 +1,98 @@
+--!strict
+-- A dialog answered with the keys, as omp's own dialog takes them (user,
+-- 2026-11-13: "the same behaviour as a normal response"): ⇥ on a card that
+-- shows a dialog puts a cursor on its options; j k ↑ ↓ move it, h l ← → (and
+-- ⇥ ⇧⇥) go to the previous or next question, space picks or checks the
+-- option under it, and the Return key setting's send key sends. Pure: the
+-- roster keeps `ui.ask_keys` and turns a stop into its answer act.
+local C = require("./contracts")
+
+local AskKeys = {}
+
+-- One place the cursor stops: an option (`fi` names a form's field), or a
+-- field of your own (`other`: Other… of a plain ask; `field`: a form's text
+-- field or its choice's own answer).
+export type Stop = { kind: "option" | "other" | "field", n: number?, fi: number? }
+
+-- The stops of the dialog's step, top to bottom as the card draws them. The
+-- Review and a hidden question have none: their one key is send.
+function AskKeys.stops(dialog: C.Dialog, live: C.Live): { Stop }
+	local out: { Stop } = {}
+	if live.step ~= "question" then
+		return out
+	end
+	if live.form then
+		for fi, field in (live.fields or {}) :: { C.FormField } do
+			for n in field.options do
+				table.insert(out, { kind = "option", fi = fi, n = n } :: Stop)
+			end
+			if field.kind == "text" or field.other then
+				table.insert(out, { kind = "field", fi = fi } :: Stop)
+			end
+		end
+		return out
+	end
+	for n in dialog.options do
+		table.insert(out, { kind = "option", n = n } :: Stop)
+	end
+	if live.other then
+		table.insert(out, { kind = "other" } :: Stop)
+	end
+	return out
+end
+
+-- Where the cursor starts on a question: the recommended option, else the
+-- first one picked, else the top.
+local function start(live: C.Live): number
+	if not live.form then
+		if live.recommended ~= nil then
+			return live.recommended
+		end
+		for n, on in live.picked do
+			if on then
+				return n
+			end
+		end
+	end
+	return 1
+end
+
+-- Whether the card of `agent` takes the dialog keys now.
+function AskKeys.active(ui: C.Ui, agent: C.Agent?): boolean
+	local held = ui.ask_keys
+	return held ~= nil and agent ~= nil and held.pane == agent.pane and agent.dialog ~= nil and C.open_pane(ui) == agent.pane
+end
+
+-- The cursor's stop number on the dialog the card shows, or nil when the
+-- card does not take the dialog keys or the step has no stops. A new
+-- question (the next one, another tab) starts the cursor again.
+function AskKeys.at(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): number?
+	if not AskKeys.active(ui, agent) then
+		return nil
+	end
+	local count = #AskKeys.stops(dialog, live)
+	if count == 0 then
+		return nil
+	end
+	local held = ui.ask_keys :: C.AskKeys
+	local at = if held.question == dialog.question then held.at else start(live)
+	return math.clamp(at, 1, count)
+end
+
+-- The cursor moved by `delta` stops (it stops at the ends), kept for the
+-- question shown.
+function AskKeys.move(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live, delta: number)
+	local at = AskKeys.at(ui, agent, dialog, live)
+	if at == nil then
+		return
+	end
+	local count = #AskKeys.stops(dialog, live)
+	ui.ask_keys = { pane = agent.pane, question = dialog.question, at = math.clamp(at + delta, 1, count) }
+end
+
+-- The keys go to the dialog of `agent`, the cursor at its start.
+function AskKeys.focus(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live)
+	ui.ask_keys = { pane = agent.pane, question = dialog.question, at = start(live) }
+end
+
+return AskKeys

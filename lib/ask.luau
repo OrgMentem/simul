@@ -143,6 +143,10 @@ export type Read = {
 	note_for: string?,
 	form: boolean?,
 	fields: { Field }?,
+	-- The questions' tabs node and its item ids in order, the Review's last
+	-- (plain asks: "0".."n-1", "submit"; forms: "t0".."tn-1", "review").
+	tabs_id: string?,
+	tab_ids: { string },
 }
 
 export type Event = { [string]: any }
@@ -236,7 +240,7 @@ local function find_root(tree: any, budget: { n: number }): any?
 end
 
 local function new_read(step: C.AskStep): Read
-	return { step = step, question = "", items = {}, multi = false, tabs = {}, answers = {}, buttons = {}, labels = {} }
+	return { step = step, question = "", items = {}, multi = false, tabs = {}, tab_ids = {}, answers = {}, buttons = {}, labels = {} }
 end
 
 local function button(read: Read, node: any)
@@ -316,7 +320,11 @@ local function read_ask(root: any, budget: { n: number }): Read?
 		local role = str(p.role)
 		local kind = node.k
 		if kind == "tabs" and role == "omp.ask.questions" then
+			read.tabs_id = str(node.id)
 			for _, item in (if type(p.items) == "table" then p.items else {}) :: { any } do
+				if type(item) == "table" and str(item.id) ~= nil then
+					table.insert(read.tab_ids, item.id)
+				end
 				if type(item) == "table" and item.id ~= "submit" then
 					table.insert(read.tabs, trim(spans_text(item.label, "success")))
 				end
@@ -398,7 +406,11 @@ local function read_form(root: any, budget: { n: number }): Read?
 		local role = str(p.role) or ""
 		local kind = node.k
 		if kind == "tabs" and role == "omp.ask.questions" then
+			read.tabs_id = str(node.id)
 			for _, item in (if type(p.items) == "table" then p.items else {}) :: { any } do
+				if type(item) == "table" and str(item.id) ~= nil then
+					table.insert(read.tab_ids, item.id)
+				end
 				if type(item) == "table" and item.id ~= "review" then
 					table.insert(read.tabs, trim(spans_text(item.label, "success")))
 				end
@@ -845,6 +857,7 @@ end
 --   submit = true  the review's Submit
 --   show = true    a hidden dialog back into view
 --   back = true    omp's own field closed, back to the options
+--   tab = -1 | 1   the previous or next question's tab (the Review last)
 -- `label` names the option a pick or a note saw; a different label refuses.
 -- A form's question step takes the payloads of plan_form instead.
 function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
@@ -878,6 +891,23 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 			return nil, "omp's own field is not open"
 		end
 		return { back }, nil
+	end
+	if type(payload.tab) == "number" then
+		-- The previous or next question (`tab` -1 or 1), as omp's ← → (a
+		-- form's ⇧⇥ ⇥) move: a select on its tabs, the Review last.
+		if field_open or read.tabs_id == nil or #read.tab_ids < 2 then
+			return nil, "no other question"
+		end
+		local at = if step == "review" then #read.tab_ids else read.active
+		if at == nil then
+			return nil, "no other question"
+		end
+		local to = at + (if payload.tab < 0 then -1 else 1)
+		local item = read.tab_ids[to]
+		if item == nil then
+			return nil, "no other question"
+		end
+		return { { ev = "select", id = read.tabs_id, item = item } }, nil
 	end
 	if read.form and step == "question" then
 		return plan_form(read, payload)

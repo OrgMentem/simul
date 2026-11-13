@@ -146,6 +146,15 @@ do
 	check("the review's submit presses Submit", events == "action 1p.actions/submit submit", events)
 	_, why = plan(review, { question = d1.question, step = "question", picks = {}, count = 3 })
 	check("an answer to a question the review replaced is refused", why == "the question changed", why)
+	-- ← → (the card's h l): a select on the questions' tabs, the Review last.
+	events = plan(q1, { question = base.question, step = base.step, tab = 1 })
+	check("→ on the last question shows the Review", events == "select 1p.head/tabs submit", events)
+	events = plan(q1, { question = base.question, step = base.step, tab = -1 })
+	check("← shows the question before", events == "select 1p.head/tabs 0", events)
+	events = plan(review, { question = dr.question, step = "review", tab = -1 })
+	check("← on the Review shows the last question", events == "select 1p.head/tabs 1", events)
+	_, why = plan(q0, { question = dialog.question, step = "question", tab = -1 })
+	check("← on the first question is refused", why == "no other question", why)
 end
 
 -- omp's own field for an answer of your own.

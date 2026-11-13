@@ -996,6 +996,9 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- TIME.answer_wait_s passed. A form's tap (`form`; `pick` "f<field>:<n>")
 -- goes once done: the list shows its effect on the same question.
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean? }
+-- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
+-- stop `at` belongs to.
+export type AskKeys = { pane: number, question: string, at: number }
 -- A project's open page: its project, the logo path being edited (a text
 -- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
 -- passing checks show, and when the page last asked for a probe.
@@ -1066,6 +1069,9 @@ export type Ui = {
 	-- pane, and the pop-out open by a mark. Not saved.
 	asks: { [string]: AskUi }?,
 	ask_pop: { pane: number, n: number, turn: string }?,
+	-- The card whose dialog takes the keys (lib/ask_keys.luau): its cursor's
+	-- stop on the question it was on. Not saved.
+	ask_keys: AskKeys?,
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)
 }

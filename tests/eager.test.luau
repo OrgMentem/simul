@@ -174,6 +174,8 @@ do
 	fields = live_of(Eager.dialog(state)).fields :: { C.FormField }
 	check("text: a text field takes its text, and one editor is open", fields[1].value == "ship it\nfriday" and fields[1].open == false and fields[2].value == "14" and fields[2].open == true)
 	check("next: Next on the last tab opens the Review", Eager.apply(state, { go = true }) and state.tab == 4 and live_of(Eager.dialog(state)).step == "review" and Eager.expect(state).review == true)
+	check("tab: ← on the Review shows the last tab, → the Review again, and no further", Eager.apply(state, { tab = -1 }) and state.tab == 3
+		and Eager.apply(state, { tab = 1 }) and state.tab == 4 and not Eager.apply(state, { tab = 1 }) and state.tab == 4)
 
 	-- The copy's Review against the Review omp drew for the same answers.
 	local review = truth("review")

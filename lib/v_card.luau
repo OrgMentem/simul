@@ -38,6 +38,7 @@
 --   fleet   parked (the bring back icon) and exited (close).
 -- Untrusted agent text: never a link that runs anything (base.css hides Run).
 
+local AskKeys = require("./ask_keys")
 local Btw = require("./btw")
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -589,6 +590,23 @@ local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live:
 	return live.picked
 end
 
+-- The row under the dialog keys' cursor (lib/ask_keys.luau).
+local function cursor_on(node: any): any
+	node.p.class ..= " is-keyed"
+	return node
+end
+
+-- Whether the cursor's stop is `kind` (`n`, `fi` when they are given).
+local function at_stop(stop: AskKeys.Stop?, kind: string, n: number?, fi: number?): boolean
+	return stop ~= nil and stop.kind == kind and stop.n == n and stop.fi == fi
+end
+
+-- The dialog keys' stop on the dialog the card shows, or nil.
+local function cursor_stop(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): AskKeys.Stop?
+	local at = AskKeys.at(ctx.ui, agent, dialog, live)
+	return if at ~= nil then AskKeys.stops(dialog, live)[at] else nil
+end
+
 -- A form's tab (live.fields): each field under its label; a choice's options
 -- (a ring for one answer, a box for checks) and its own answer, a text
 -- field's text. Taps change the form in the pane; Next or Submit moves on.
@@ -597,6 +615,7 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	local fields = live.fields or {}
 	local editing = ctx.ui.editing == agent.pane and Model.answer_field(ctx.ui, agent)
 	local open_key = if editing then Model.answer_input_key(ctx.ui, agent) else nil
+	local stop = cursor_stop(ctx, agent, dialog, live)
 	for fi, field in fields do
 		local group: { any } = {}
 		if field.label ~= "" and (#fields > 1 or not string.find(dialog.question, field.label, 1, true)) then
@@ -610,13 +629,15 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			row.c[1] = mark(field.picked[n] == true, answer, chosen)
 			-- ⌃n answers a dialog's options, not a form's.
 			table.remove(row.c)
-			table.insert(group, row)
+			table.insert(group, if at_stop(stop, "option", n, fi) then cursor_on(row) else row)
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then
-			table.insert(group, dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "your answer") .. "…", open_key == key, field.value))
+			local node = dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "your answer") .. "…", open_key == key, field.value)
+			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
 		elseif field.other then
-			table.insert(group, dialog_field(ctx, agent, key, "your own answer…", open_key == key, field.own))
+			local node = dialog_field(ctx, agent, key, "your own answer…", open_key == key, field.own)
+			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
 		end
 		-- What omp found wrong with the field at Submit ("Enter a number"),
 		-- small and in the error colour (the call stream's failure class:
@@ -651,11 +672,13 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		for i, row in live.answers or {} do
 			table.insert(rows, U.div("ar-ask-ans", { U.text("ar-ask-k", row.k, "k"), U.text("ar-ask-v", row.v, "v") }, "r" .. i))
 		end
-		table.insert(rows, go_button(agent, live.submit or "submit", answer))
+		local go = go_button(agent, live.submit or "submit", answer)
+		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
 	elseif step == "hidden" then
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
 		table.insert(head, U.text("ar-card-note", "hidden in its pane", "hidden"))
-		table.insert(rows, go_button(agent, "show", answer))
+		local go = go_button(agent, "show", answer)
+		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
 	else
 		-- omp's field shows no place line, so the card's field step shows none.
 		local field_step = step == "custom" or step == "note"
@@ -683,15 +706,18 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			}))
 		else
 			local picked = if live.multi then checks_of(ctx, agent, dialog, live) else live.picked
+			local stop = cursor_stop(ctx, agent, dialog, live)
 			for n, label in dialog.options do
 				local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
-				table.insert(rows, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", false, note, option_row(agent, n, label, live, picked[n] == true, answer)))
+				local row = option_row(agent, n, label, live, picked[n] == true, answer)
+				table.insert(rows, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
 			end
 			if live.more ~= nil and live.more > 0 then
 				table.insert(rows, U.text("ar-card-note", string.format("%d more option%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
 			end
 			if live.other then
-				table.insert(rows, dialog_field(ctx, agent, "other", "your own answer…", false, live.own))
+				local other = dialog_field(ctx, agent, "other", "your own answer…", false, live.own)
+				table.insert(rows, if at_stop(stop, "other") then cursor_on(other) else other)
 			end
 			if live.multi then
 				table.insert(rows, go_button(agent, live.submit or "next", answer))

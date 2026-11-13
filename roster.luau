@@ -25,6 +25,7 @@
 local C = require("./lib/contracts")
 local Dock = require("./lib/v_dock")
 local Images = require("./lib/images")
+local AskKeys = require("./lib/ask_keys")
 local Btw = require("./lib/btw")
 local Lanes = require("./lib/v_lanes")
 local Layers = require("./lib/layers")
@@ -1187,6 +1188,13 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- anything reads them (`check_editing` below keeps a field open on them).
 	if next(roster.eager) ~= nil then
 		require("./lib/eager").sync(roster.eager, list, find_agent, now)
+	end
+	-- The dialog keys go back to the view once their card's dialog is gone.
+	if ui.ask_keys ~= nil then
+		local asked = find_agent(list, ui.ask_keys.pane)
+		if asked == nil or asked.dialog == nil then
+			ui.ask_keys = nil
+		end
 	end
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
@@ -3391,7 +3399,7 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 		return false
 	end
 	local tap = live.form == true and live.step == "question"
-	local answered = if tap then payload.go == true else payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show
+	local answered = if tap then payload.go == true else payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil
 	if answered then
 		Route.Crew.clear(roster.ui, roster.list, agent.pane)
 	end
@@ -3608,6 +3616,95 @@ local function answer_back(roster: Roster, value: string?)
 	end
 	send_answer(roster, agent, dialog, live, { back = true }, nil)
 end
+
+-- The dialog keys (lib/ask_keys.luau) ---------------------------------------------------------
+
+-- ⇥ on a card that shows a dialog (`dialog-focus`): the card opens and its
+-- dialog takes the keys, the cursor on the recommended option.
+local function ask_focus(roster: Roster)
+	local pane = target_pane(roster, nil)
+	local agent = find_agent(roster.list, pane)
+	if agent == nil then
+		return
+	end
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
+		return
+	end
+	select_pane(roster, agent.pane)
+	AskKeys.focus(roster.ui, agent, dialog, live)
+end
+
+-- The card whose dialog has the keys, its dialog, and the stop under the cursor.
+local function ask_stop(roster: Roster): (C.Agent?, C.Dialog?, C.Live?, AskKeys.Stop?)
+	local held = roster.ui.ask_keys
+	local agent = if held ~= nil then find_agent(roster.list, held.pane) else nil
+	if agent == nil then
+		return nil, nil, nil, nil
+	end
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
+		return nil, nil, nil, nil
+	end
+	local at = AskKeys.at(roster.ui, agent, dialog, live)
+	return agent, dialog, live, if at ~= nil then AskKeys.stops(dialog, live)[at] else nil
+end
+
+-- space (`dialog-pick`): the option under the cursor as a tap on it does (a
+-- single-select question's answer, a check, a form's pick), or the field of
+-- your own opens; on the review or a hidden question, its button.
+local function ask_pick(roster: Roster)
+	local agent, _, live, stop = ask_stop(roster)
+	if agent == nil or live == nil then
+		return
+	end
+	local pane = tostring(agent.pane)
+	if live.step ~= "question" then
+		answer_go(roster, pane)
+	elseif stop == nil then
+		return
+	elseif stop.kind == "other" then
+		answer_other(roster, pane)
+	elseif stop.kind == "field" then
+		answer_form_field(roster, agent, stop.fi :: number)
+	elseif live.form then
+		answer_form_option(roster, string.format("%s:%d:%d", pane, stop.fi :: number, stop.n :: number))
+	else
+		answer_option(roster, string.format("%s:%d", pane, stop.n :: number))
+	end
+end
+
+-- The Return key setting's send key (`dialog-send`): a single-select question
+-- takes the option under the cursor; checks, a form's tab, the review and a
+-- hidden question go with their button.
+local function ask_send(roster: Roster)
+	local agent, _, live = ask_stop(roster)
+	if agent == nil or live == nil then
+		return
+	end
+	if live.step == "question" and not live.multi and not live.form then
+		ask_pick(roster)
+	else
+		answer_go(roster, tostring(agent.pane))
+	end
+end
+
+-- h l ← → ⇥ ⇧⇥ (`dialog-tab`): the previous or next question, as omp's own keys.
+local function ask_tab(roster: Roster, n: number)
+	local held = roster.ui.ask_keys
+	if held == nil then
+		return
+	end
+	local agent, dialog, live = dialog_target(roster, tostring(held.pane))
+	if agent == nil or dialog == nil or live == nil then
+		return
+	end
+	if live.step ~= "review" and (live.step ~= "question" or (live.of or 0) < 2) then
+		return
+	end
+	send_answer(roster, agent, dialog, live, { tab = n }, nil)
+end
+
 
 
 local function do_reply(roster: Roster, pane: number)
@@ -4593,6 +4690,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_note(roster, value)
 	elseif act == "answer-field" then
 		answer_form_option(roster, value)
+	elseif act == "dialog-focus" then
+		ask_focus(roster)
+	elseif act == "dialog-leave" then
+		roster.ui.ask_keys = nil
+	elseif act == "dialog-move" then
+		local agent, dialog, live = ask_stop(roster)
+		if agent ~= nil and dialog ~= nil and live ~= nil then
+			AskKeys.move(roster.ui, agent, dialog, live, n or 1)
+		end
+	elseif act == "dialog-pick" then
+		ask_pick(roster)
+	elseif act == "dialog-send" then
+		ask_send(roster)
+	elseif act == "dialog-tab" then
+		ask_tab(roster, n or 1)
 	end
 	ensure_full(roster)
 end

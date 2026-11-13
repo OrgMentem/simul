@@ -35,6 +35,8 @@ local function make(over)
 		open_in_projects = over.open_in_projects,
 		answers = over.answers,
 		checks = over.checks,
+		ask_keys = over.ask_keys,
+		return_touch = over.return_touch,
 		gen = "g1",
 		counter = 1,
 	}
@@ -237,7 +239,30 @@ do
 	check("⌥⏎ submits the review", act_of(route(at(review), { name = "enter", alt = true })) == "answer-go")
 	check("⌥⏎ shows a hidden question", act_of(route(at(hidden), { name = "enter", alt = true })) == "answer-go")
 	check("⌥⏎ on a single-select question goes back to Tern", route(at(single), { name = "enter", alt = true }) == nil)
-	check("⇥ asks for your own answer", act_of(route(at(single), { name = "tab" })) == "answer-other" and act_of(route(at(custom), { name = "tab" })) == "answer-other")
+	check("⇥ gives a dialog its keys; with omp's field open, your own answer", act_of(route(at(single), { name = "tab" })) == "dialog-focus" and act_of(route(at(review), { name = "tab" })) == "dialog-focus" and act_of(route(at(custom), { name = "tab" })) == "answer-other")
+	-- The dialog keys (lib/ask_keys.luau), as omp's own dialog takes them.
+	local held = { pane = 102, question = "Push tag v2.4.0 to origin?", at = 1 }
+	local asking = at(single, { open = 102, ask_keys = held })
+	local function ask(ctx, key)
+		local command = route(ctx, key)
+		return act_of(command) .. (if command ~= nil and command.n ~= nil then ":" .. command.n else "")
+	end
+	check("j k ↑ ↓ move the cursor", ask(asking, { name = "j", text = "j" }) == "dialog-move:1" and ask(asking, { name = "up" }) == "dialog-move:-1")
+	check("h l ← → ⇥ ⇧⇥ go to the previous or next question", ask(asking, { name = "l", text = "l" }) == "dialog-tab:1" and ask(asking, { name = "left" }) == "dialog-tab:-1"
+		and ask(asking, { name = "tab" }) == "dialog-tab:1" and ask(asking, { name = "tab", shift = true }) == "dialog-tab:-1")
+	check("space picks", ask(asking, { name = "space", text = " " }) == "dialog-pick")
+	check("⏎ sends where the Return key sends", ask(asking, { name = "enter" }) == "dialog-send" and ask(asking, { name = "enter", meta = true }) == "dialog-send")
+	local touch = at(single, { open = 102, ask_keys = held, return_touch = true })
+	check("on a touch pane ⏎ picks and ⌘⏎ sends (Return key auto)", ask(touch, { name = "enter" }) == "dialog-pick" and ask(touch, { name = "enter", meta = true }) == "dialog-send")
+	check("esc gives the keys back", ask(asking, { name = "escape" }) == "dialog-leave")
+	check("⌃n still answers while the dialog has the keys", ask(asking, { name = "2", ctrl = true }) == "answer:2")
+	check("other keys stay the view's", ask(asking, { name = "x", text = "x" }) == "sheet-close")
+	check("a card that is not open takes no dialog keys", ask(at(single, { ask_keys = held }), { name = "j", text = "j" }) == "step-card:1")
+	local asking_rows = {}
+	for _, row in Route.rows(Route.state(asking)) do
+		asking_rows[row.label] = true
+	end
+	check("the dock lists the dialog keys, not the lanes'", asking_rows["send the answer"] == true and asking_rows["option (also ↑ ↓)"] == true and asking_rows["card (also ↑ ↓)"] == nil)
 	check("⌃ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", ctrl = true }) == nil)
 	-- The field for your own answer is an editor without quick replies.
 	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
@@ -252,7 +277,7 @@ do
 	for _, row in Route.rows(Route.state(at(single))) do
 		dock[row.label] = true
 	end
-	check("a dialog card's dock lists its keys", dock["answer with that option"] == true and dock["your own answer"] == true and dock["send the answers"] == nil)
+	check("a dialog card's dock lists its keys", dock["answer with that option"] == true and dock["answer with the keys"] == true and dock["send the answers"] == nil)
 end
 
 -- x, b, i, X, r, n and esc follow `when` ---------------------------------------------------
@@ -708,7 +733,7 @@ do
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, past = true, older = true, crew = true, held = true,
-						dialog = true, dialog_go = true, dialog_hidden = true, dialog_other = true, dialog_note = true,
+						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true,
 						search = kind == "keys", page = true, page_edit = false,
 					}
 					if Route.holds(full, row.when) then

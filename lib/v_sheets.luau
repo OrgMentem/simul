@@ -56,6 +56,7 @@ local SCOPE_NAMES: { [string]: string } = {
 	agents = "agents view",
 	projects = "projects view",
 	cards = "an open card (both views)",
+	answer = "a dialog with the keys (⇥ on its card)",
 	editor = "reply editor",
 	page = "a project's page",
 }

@@ -25,8 +25,10 @@
 --   sessions) ·
 --   dialog (the selected card shows the options of its agent's dialog) ·
 --   dialog-go (its button sends: a multi-select question, the review) ·
---   dialog-hidden (the question is hidden in its pane) · dialog-other (it
---   takes an answer of your own) · sheet:<kind> · sheet:settings-field (a
+--   dialog-hidden (the question is hidden in its pane) · dialog-other (omp's
+--   field is open for an answer of your own) · dialog-keys (⇥ gives the
+--   dialog the keys, lib/ask_keys.luau) · asking (it has them; scope
+--   `answer`) · sheet:<kind> · sheet:settings-field (a
 --   quick action of the settings sheet is being edited)
 --   · search (the search editor) · not-search (any other editor)
 --   · page (a project's page is open) · page-edit (its logo path is edited)
@@ -106,6 +108,13 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "show the question", act = "answer-go", when = "dialog-hidden" },
 	{ scope = "cards", keys = { "⇥" }, label = "your own answer", act = "answer-other", when = "dialog-other" },
 	{ scope = "cards", keys = { "⇥" }, label = "your note", act = "answer-other", when = "dialog-note" },
+	{ scope = "cards", keys = { "⇥" }, label = "answer with the keys", act = "dialog-focus", when = "dialog-keys" },
+	-- The dialog's keys (lib/ask_keys.luau), as omp's own dialog takes them.
+	{ scope = "answer", keys = { "j", "k" }, label = "option (also ↑ ↓)", when = "asking" },
+	{ scope = "answer", keys = { "h", "l" }, label = "previous or next question (also ← → ⇧⇥ ⇥)", when = "asking" },
+	{ scope = "answer", keys = { "space" }, label = "pick or check the option", act = "dialog-pick", when = "asking" },
+	{ scope = "answer", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "send the answer", act = "dialog-send", when = "asking" },
+	{ scope = "answer", keys = { "esc" }, label = "leave the options", act = "dialog-leave", when = "asking" },
 
 	-- LLM editors: keys resolve from the Return key setting and pane size.
 	{ scope = "editor", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "send", act = "send", when = "draft" },

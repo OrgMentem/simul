@@ -572,6 +572,15 @@ function Eager.apply(state: State, payload: { [string]: any }): boolean
 		end
 		return submit(state)
 	end
+	if type(payload.tab) == "number" then
+		-- The previous or next tab (the Review is #tabs + 1), as Ask.plan selects it.
+		local to = state.tab + (if payload.tab < 0 then -1 else 1)
+		if n < 2 or to < 1 or to > n + 1 then
+			return false
+		end
+		state.tab, state.focus = to, nil
+		return true
+	end
 	if state.tab > n then
 		return false
 	end

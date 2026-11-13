@@ -1841,8 +1841,14 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⌃1–8` | answer with that option (a check on a multi-select question; a dialog read from the pane) |
 | open card, both views | `⌥⏎` | send the answers (a multi-select question, the review) |
 | open card, both views | `⌥⏎` | show the question (a dialog hidden in its pane) |
-| open card, both views | `⇥` | your own answer (a dialog that takes one) |
+| open card, both views | `⇥` | your own answer (omp's field is open for one) |
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
+| open card, both views | `⇥` | answer with the keys (a dialog's question, review or hidden question) |
+| a dialog with the keys | `j` `k` (also `↑` `↓`) | move the cursor over the options and fields of your own |
+| a dialog with the keys | `h` `l` (also `←` `→` `⇧⇥` `⇥`) | previous or next question, the Review last |
+| a dialog with the keys | `space` | pick the option, check it, or open its field (on the review: Submit; hidden: Show) |
+| a dialog with the keys | `⏎` send when Return sends; `⌘⏎` send · `⏎` picks otherwise | send: the option under the cursor, or the checks, the form's Next or Submit, the review |
+| a dialog with the keys | `esc` | give the keys back to the view |
 | editor | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | send (to a working agent: then pick how omp takes it) |
 | editor | `⌃1–4` | send the n-th quick action; the draft stays (not in a dialog answer, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
@@ -2295,6 +2301,23 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.107.0
+
+- **A dialog answers from the keys, as omp's own does** (user,
+  2026-11-13: "the same behaviour as a normal response"). `⇥` on a card
+  that shows a dialog gives it the keys, as `⇥` opens a reply. A cursor
+  outlines one option: `j` `k` `↑` `↓` move it, `space` picks, checks, or
+  opens the field of your own, and the Return key's send key sends. The
+  setting decides that key as for a reply: `⏎` when Return sends, else
+  `⌘⏎` (the auto setting differs between a Mac pane and a touch pane).
+  `h` `l` `←` `→` (and a form's `⇥` `⇧⇥`) go to the previous or next
+  question with a select on omp's question tabs, the Review last; a form's
+  card moves at once (`lib/eager.luau`). `esc` gives the keys back. `⌃1–8`
+  and `⌥⏎` still work. The keys go back to the view when the dialog goes.
+  Tested: `tests/ask.test.luau` (the tab select against a real omp
+  dialog's tree), `tests/eager.test.luau`, `tests/route.test.luau`. Not yet
+  tried against a live omp, nor on the iPhone.
 
 ## Changes in 0.106.3
 

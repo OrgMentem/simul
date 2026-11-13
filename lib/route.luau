@@ -9,6 +9,7 @@
 -- back to Tern. A plain key that a sheet or an editor owns but does nothing
 -- with is `none` (consumed).
 
+local AskKeys = require("./ask_keys")
 local C = require("./contracts")
 local Images = require("./images")
 local Keys = require("./keys")
@@ -134,13 +135,18 @@ export type State = {
 	-- The dialog of the selected agent's pane (Model.live), with no answer to
 	-- it on its way: its options take ⌃1..⌃8 (`dialog`), its button ⌥⏎ (a
 	-- multi-select question or the review: `dialog_go`; a hidden question:
-	-- `dialog_hidden`), and ⇥ an answer of your own (`dialog_other`) or, while
-	-- omp's field is open for a note, the note (`dialog_note`).
+	-- `dialog_hidden`), and ⇥ its keys (`dialog_keys`, lib/ask_keys.luau)
+	-- or, while omp's field is open, the answer of your own (`dialog_other`)
+	-- or the note (`dialog_note`).
 	dialog: boolean,
 	dialog_go: boolean,
 	dialog_hidden: boolean,
+	dialog_keys: boolean,
 	dialog_other: boolean,
 	dialog_note: boolean,
+	-- The open card's dialog takes the keys (⇥ put them there): its cursor's
+	-- keys come before the view's.
+	asking: boolean,
 }
 
 local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true, bring = true }
@@ -328,6 +334,7 @@ function Route.state(ctx: C.ViewCtx): State
 		end
 	end
 	local step = if live ~= nil then live.step else nil
+	local asking = not editing and ui.sheet == nil and ui.page == nil and verbs ~= nil and AskKeys.active(ui, verbs)
 	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 	return {
 		view = ui.view,
@@ -368,8 +375,10 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog = step == "question" and live ~= nil and not live.form,
 		dialog_go = (step == "question" and live ~= nil and (live.multi or live.form == true)) or step == "review",
 		dialog_hidden = step == "hidden",
-		dialog_other = (step == "question" and live ~= nil and live.other) or step == "custom",
+		dialog_keys = not asking and (step == "question" or step == "review" or step == "hidden"),
+		dialog_other = step == "custom",
 		dialog_note = step == "note",
+		asking = asking,
 	}
 end
 
@@ -435,6 +444,10 @@ function Route.holds(state: State, when: string?): boolean
 		return state.dialog_other
 	elseif when == "dialog-note" then
 		return state.dialog_note
+	elseif when == "dialog-keys" then
+		return state.dialog_keys
+	elseif when == "asking" then
+		return state.asking
 	end
 	local kind = string.match(when, "^sheet:(.+)$")
 	if kind == nil or state.sheet == nil then
@@ -517,6 +530,9 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 			include = scope == "page"
 		elseif state.editing then
 			include = scope == "editor"
+		elseif state.asking then
+			-- The cursor's keys, and the dialog's ⌃n and ⌥⏎.
+			include = scope == "answer" or (scope == "cards" and string.sub(row.when or "", 1, 6) == "dialog")
 		else
 			include = scope == "views" or scope == "cards" or scope == state.view
 				or (scope == "editor" and row.act == "send" and state.can_send)
@@ -787,6 +803,43 @@ local function page_key(state: State, key: any): Command?
 	return none()
 end
 
+-- The open card's dialog keys (lib/ask_keys.luau), as omp's own dialog takes
+-- them: j k ↑ ↓ move the cursor, h l ← → ⇥ ⇧⇥ go to the previous or next
+-- question, space picks or checks, the Return key setting's send key sends
+-- (plain ⏎ picks when it makes new lines), esc gives the keys back. Any
+-- other key is the view's.
+local function ask_key(state: State, key: any): Command?
+	local name = key.name
+	if ReturnKey.submit(key, state.return_sends ~= false) then
+		return { act = "dialog-send" }
+	end
+	if name == "tab" and key.ctrl ~= true and key.alt ~= true and key.meta ~= true then
+		if state.dialog_other or state.dialog_note then
+			return { act = "answer-other" }
+		end
+		return { act = "dialog-tab", n = if key.shift == true then -1 else 1 }
+	end
+	if not plain(key) then
+		return nil
+	end
+	local k = char(key)
+	if is_escape(key) then
+		return { act = "dialog-leave" }
+	elseif k == "j" or name == "down" then
+		return { act = "dialog-move", n = 1 }
+	elseif k == "k" or name == "up" then
+		return { act = "dialog-move", n = -1 }
+	elseif k == "h" or name == "left" then
+		return { act = "dialog-tab", n = -1 }
+	elseif k == "l" or name == "right" then
+		return { act = "dialog-tab", n = 1 }
+	elseif name == "space" or k == " " or name == "enter" then
+		-- ⏎ makes no new line here: when the Return key does not send, it picks.
+		return { act = "dialog-pick" }
+	end
+	return nil
+end
+
 local function view_key(state: State, key: any): Command?
 	if not plain(key) then
 		return nil
@@ -825,10 +878,12 @@ local function view_key(state: State, key: any): Command?
 		return { act = "step-lane", n = 1 }
 	-- The verbs of a card work in both views, on the card that is open.
 	elseif name == "tab" then
-		-- A dialog's card takes an answer of your own (or the note omp's field
-		-- is open for); any other a reply.
+		-- omp's field open for an answer of your own or a note takes it; any
+		-- other dialog takes its keys (lib/ask_keys.luau); any other card a reply.
 		if state.dialog_other or state.dialog_note then
 			act = "answer-other"
+		elseif state.dialog_keys then
+			act = "dialog-focus"
 		else
 			act = "reply"
 		end
@@ -914,6 +969,12 @@ function Route.key(state: State, key: any): Command?
 			return { act = "answer-go" }
 		end
 		return nil
+	end
+	if state.asking then
+		local command = ask_key(state, key)
+		if command ~= nil then
+			return command
+		end
 	end
 	return view_key(state, key)
 end

@@ -31,6 +31,28 @@ local Arrival = require("./arrival")
 
 local Lanes = {}
 
+-- Per block, not per render or pane. Do not save a reading hold across reloads.
+type Layout = { shown: { [string]: boolean }, stack: boolean, cols: number, clear: boolean }
+local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
+
+function Lanes.prepare(ctx: C.ViewCtx)
+	local ui = ctx.ui
+	local cols = ui.settings_cols or 0
+	local state = layouts[ui]
+	if ui.view ~= "agents" or ui.open == nil or cols <= 136
+		or (ui.settings_rows or 99) <= 31 or ctx.matched_projects ~= nil
+		or (state ~= nil and (state.stack ~= ctx.settings.stack or state.cols ~= cols)) then
+		layouts[ui] = nil
+	end
+end
+
+function Lanes.root_class(ctx: C.ViewCtx, class: string): string
+	local state = layouts[ctx.ui]
+	if state == nil then return class end
+	class = string.gsub(class, " is%-all%-clear", "")
+	return class .. (if state.clear then " is-all-clear" else "")
+end
+
 -- A lane header: the count, the name, the open card's place in the lane
 -- (`2 of 6`, the carousel) and, when the lane has two or more facts, those
 -- facts at the right (Model.fact). A click moves the cursor to the lane (the
@@ -254,6 +276,13 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	local count = Top.counts(list)[lane]
 	local held = ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == lane
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and #care == 0 and not held
+	local layout = layouts[ctx.ui]
+	local wide = (ctx.ui.settings_cols or 0) >= 160 and (ctx.ui.settings_rows or 99) > 31
+	if lane == "working" and wide then gone = false end
+	if layout ~= nil then
+		if not gone then layout.shown[lane] = true end
+		if layout.shown[lane] then gone = false end
+	end
 	local class = "ar-lane is-" .. lane
 	if count == 0 and not held then
 		class ..= " is-empty"
@@ -302,6 +331,7 @@ end
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
 -- first list it says `loading agents…`; with no agent at all, how to start one.
 function Lanes.render(ctx: C.ViewCtx): any
+	Lanes.prepare(ctx)
 	local list = ctx.visible or ctx.list
 	if list == nil then
 		return U.div("ar-lanes is-loading", { U.div("ar-loading", {
@@ -317,6 +347,12 @@ function Lanes.render(ctx: C.ViewCtx): any
 			text = if filtered then "search hides the agents · clear or change the search" else "use ＋ new agent to begin",
 			variant = "center", grow = 1,
 		}) }, "lanes", ctx.ui.search_open == true)
+	end
+	if layouts[ctx.ui] == nil and ctx.ui.open ~= nil and ctx.ui.view == "agents"
+		and (ctx.ui.settings_cols or 0) > 136 and (ctx.ui.settings_rows or 99) > 31
+		and ctx.matched_projects == nil then
+		layouts[ctx.ui] = { shown = {}, stack = ctx.settings.stack,
+			cols = ctx.ui.settings_cols or 0, clear = list.facts.counts.needs == 0 }
 	end
 	local a, in_a = stack_node(ctx, list, "a", "needs", "working")
 	local b, in_b = stack_node(ctx, list, "b", "idle", "fleet")

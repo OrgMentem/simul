@@ -1616,6 +1616,36 @@ do
 	filtered.matched_projects = {}
 	root = app_of(filtered)
 	check("a filter keeps every lane", not gone(root, "a.working") and not gone(root, "b.idle") and not gone(root, "b.fleet") and not gone(root, "b"))
+
+	local reading = only({ needs = true, working = true, idle = true })
+	reading.ui.settings_cols, reading.ui.settings_rows = 150, 60
+	reading.ui.open = 102
+	app_of(reading)
+	for _, agent in reading.list.agents do
+		if agent.lane == "working" then agent.lane = "needs" end
+	end
+	root = app_of(reading)
+	check("a working lane emptied while reading retains its column", not gone(root, "a.working") and shown(root) == "3")
+	reading.ui.open = 103
+	check("moving between open cards keeps the empty column", not gone(app_of(reading), "a.working"))
+	reading.ui.open = nil
+	check("closing the card releases the empty column", gone(app_of(reading), "a.working"))
+	reading.ui.settings_cols = 180
+	check("a generous desktop keeps an empty working column without an open card", not gone(app_of(reading), "a.working"))
+	reading.ui.settings_cols = 150
+	check("a smaller desktop recovers the empty working column", gone(app_of(reading), "a.working"))
+	reading.ui.open = 102
+	for _, agent in reading.list.agents do
+		if agent.lane == "idle" then agent.lane = "working" end
+	end
+	app_of(reading)
+	reading.ui.view = "projects"
+	Lanes.prepare(reading)
+	reading.ui.view = "agents"
+	for _, agent in reading.list.agents do agent.lane = "needs" end
+	check("leaving agents releases the reading hold", gone(app_of(reading), "a.working"))
+	reading.ui.settings_cols, reading.ui.settings_rows = 48, 50
+	check("phone layout does not keep empty working lanes", gone(app_of(reading), "a.working"))
 end
 
 -- The bar is the one row (0.93.0): on the Mac its view tabs, find, layers,

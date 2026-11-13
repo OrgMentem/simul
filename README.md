@@ -1628,6 +1628,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
     column, as with the setting; four columns there left each narrow lane
     under 270 px (titles in three lines, the context card one word a line).
     With a lane gone, the other three keep a column each.
+    While a card stays open, desktop columns retain lanes that become empty.
+    Moving between cards keeps this hold. Closing the card, leaving agents,
+    changing the stack setting, resizing, or applying a filter releases it.
+    Counts and arrivals still update; the hold has no inactivity timer.
+    At 160 terminal columns or more (about 1300 px at the default font),
+    the empty working lane stays even with no card open. Narrow and short
+    layouts retain their existing empty-lane behavior.
   - 641 to 1100 px: two stacks, needs you above working and idle above fleet,
     each lane scrolling on its own. A gone lane leaves its stack to the other
     lane, and a stack with both gone leaves the window to the other one. A

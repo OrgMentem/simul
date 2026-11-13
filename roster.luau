@@ -5167,6 +5167,7 @@ end
 
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
+	Lanes.prepare(ctx)
 	-- The one row is the header on a wide window and the foot row on a
 	-- narrow one (lib/v_row.luau, 0.93.0); the CSS moves it.
 	local children: { any } = {}
@@ -5191,6 +5192,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- rail (top.css, rail.css); `active_card` at `spot` fades every card but
 	-- the active one (cards.css).
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.cache_line == "top" then " is-cache-top" else "") .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. C.pane_class(ui.settings_cols)
+	class = Lanes.root_class(ctx, class)
 	if ctx.glide_ghost ~= nil and ctx.glide_ghost.lane == "needs" then
 		class = string.gsub(class, " is%-all%-clear", "")
 	end

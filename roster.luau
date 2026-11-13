@@ -1050,6 +1050,9 @@ local function advance_resumes(roster: Roster, now: number): boolean
 	return changed
 end
 
+-- Declared here for `adopt`, which sends a waiting back (defined with the answers).
+local answer_back: (roster: Roster, value: string?) -> ()
+
 -- The dialogs' answers as the list moves on. An answer whose ack said `done`
 -- waits until the list shows its agent's dialog at another question or step
 -- (or none), or TIME.answer_wait_s passed; one still on its way goes when its
@@ -1205,6 +1208,18 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			Reply.draft(ui, agent, now)
 		elseif blank(Reply.typed(draft)) and (draft.state == "draft" or draft.state == "sent") then
 			ui.drafts[key] = nil
+		end
+	end
+	-- esc while a note or Other… was on its way (`cancel`): omp's field now
+	-- shows, so the back goes (roster.luau `answer_back`).
+	for key, answer in table.clone(ui.answers or {}) do
+		local agent = if answer.cancel == true then find_agent(list, tonumber(key)) else nil
+		if agent ~= nil then
+			local dialog, live = Model.live(agent)
+			if dialog ~= nil and live ~= nil and (live.step == "note" or live.step == "custom") and dialog.question == answer.question then
+				(ui.answers :: { [string]: C.Answering })[key] = nil
+				answer_back(roster, key)
+			end
 		end
 	end
 	advance_answers(roster, now)
@@ -3439,7 +3454,7 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	local shown = agent.dialog or dialog
-	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time(), form = if tap then true else nil }
+	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time(), form = if tap then true else nil, field = if payload.note ~= nil and type(payload.field) == "number" then payload.field else nil }
 	return true
 end
 
@@ -3628,8 +3643,21 @@ local function answer_note(roster: Roster, value: string?)
 end
 
 -- Back to the options (`answer-back=<pane>`, esc in the field): omp's own
--- field closes as its Keep does, and what the card's field held goes.
-local function answer_back(roster: Roster, value: string?)
+-- field closes as its Keep does, and what the card's field held goes. Before
+-- omp's field shows (a note or Other… on its way), the card's field closes
+-- at once and the back goes when the field shows (`cancel`, `adopt`).
+answer_back = function(roster: Roster, value: string?)
+	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
+	local waiting = find_agent(roster.list, pane)
+	local pending = if waiting ~= nil then Model.answering(roster.ui, waiting) else nil
+	if waiting ~= nil and pending ~= nil and (pending.pick == "note" or pending.pick == "other") and pending.cancel ~= true then
+		pending.cancel = true
+		if roster.ui.editing == waiting.pane then
+			leave_editor(roster)
+		end
+		TextEdit.set(Reply.draft(roster.ui, waiting, os.time()).buf, "")
+		return
+	end
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil or (live.step ~= "custom" and live.step ~= "note") then
 		return

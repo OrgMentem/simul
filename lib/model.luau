@@ -1336,7 +1336,7 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 		local held = ui.answer_input
 		local answer = Model.answering(ui, agent)
 		-- A note on a form's option (lib/ask.luau): until omp's note step shows.
-		if live.step == "question" and answer ~= nil and answer.pick == "note" then
+		if live.step == "question" and answer ~= nil and answer.pick == "note" and answer.cancel ~= true then
 			return true
 		end
 		return live.step == "question" and held ~= nil and held.pane == agent.pane and holds(held, dialog, live)
@@ -1346,7 +1346,7 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 		return true
 	end
 	local answer = Model.answering(ui, agent)
-	return live.step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note")
+	return live.step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") and answer.cancel ~= true
 end
 -- The trigger and its expanded dialog editor use the same keyed node.
 function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
@@ -1387,7 +1387,10 @@ function Model.note_for(ui: C.Ui, agent: C.Agent): string?
 	end
 	local answer = Model.answering(ui, agent)
 	if live.step == "question" and answer ~= nil and answer.pick == "note" and answer.note ~= nil then
-		return dialog.options[answer.note] or ""
+		-- A form's option, by the field the note is on (user, 2026-11-13: the
+		-- label showed "a note on …" until omp's note step came).
+		local field = if live.form and answer.field ~= nil and live.fields ~= nil then live.fields[answer.field] else nil
+		return (if field ~= nil then field.options[answer.note] else dialog.options[answer.note]) or ""
 	end
 	return nil
 end

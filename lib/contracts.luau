@@ -997,7 +997,9 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- goes once done: the list shows its effect on the same question.
 -- `back_to`: the options step a back (`pick` "back": omp's field closes)
 -- returns to, which the card shows at once (roster.luau `answer_back`).
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean?, back_to: Dialog? }
+-- `cancel`: esc while a note or Other… waits for omp's field: the back goes
+-- when the field shows. `field`: a form note's field (in the shown tab).
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean?, back_to: Dialog?, cancel: boolean?, field: number? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
 -- stop `at` belongs to.
 export type AskKeys = { pane: number, question: string, at: number }

@@ -2303,6 +2303,22 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.5
+
+- **A form note names its option at once** (user, 2026-11-13: "Add a
+  note on …" then "Add a note on Three"). Until omp's note step showed, the
+  card looked the option up in a plain ask's options, which a form has
+  none of. The answer now keeps the note's field, and the label comes from
+  that field's options.
+- **`esc` before omp's note opens closes the note, not more** (the user: "if
+  I hit esc during that pause, it escapes the card, not the note"). The
+  editor's `esc` took omp's field as open only once the list showed it.
+  Now `esc` on a note or Other… still on its way closes the card's field at
+  once, marks the answer `cancel`, and the back goes as soon as the list
+  shows omp's field (roster.luau `adopt`), with the options shown
+  meanwhile. Sandbox, `busy6`: `n` then `esc` with no pause closed the note
+  and it did not come back.
+
 ## Changes in 0.107.4
 
 - **A form note no longer flickers** (user, 2026-11-13: "a little

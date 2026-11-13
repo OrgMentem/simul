@@ -147,6 +147,9 @@ export type State = {
 	-- The open card's dialog takes the keys (⇥ put them there): its cursor's
 	-- keys come before the view's.
 	asking: boolean,
+	-- The editor is the card's field for omp's note or own answer, open or
+	-- on its way: esc closes it, back to the options.
+	field_back: boolean,
 }
 
 local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true, bring = true }
@@ -335,6 +338,9 @@ function Route.state(ctx: C.ViewCtx): State
 	end
 	local step = if live ~= nil then live.step else nil
 	local asking = not editing and ui.sheet == nil and ui.page == nil and verbs ~= nil and AskKeys.active(ui, verbs)
+	local pending = if verbs ~= nil then Model.answering(ui, verbs) else nil
+	local field_pending = pending ~= nil and (pending.pick == "note" or pending.pick == "other") and pending.cancel ~= true
+	local answer_line = replying and edited ~= nil and Model.answer_field(ui, edited)
 	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 	return {
 		view = ui.view,
@@ -379,6 +385,7 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog_other = step == "custom",
 		dialog_note = step == "note",
 		asking = asking,
+		field_back = answer_line and (step == "note" or step == "custom" or field_pending),
 	}
 end
 
@@ -399,9 +406,9 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "not-search" then
 		return state.search ~= true and not state.choosing
 	elseif when == "field-leave" then
-		return state.search ~= true and not state.choosing and not (state.answer_line and (state.dialog_note or state.dialog_other))
+		return state.search ~= true and not state.choosing and not state.field_back
 	elseif when == "field-back" then
-		return state.answer_line and (state.dialog_note or state.dialog_other)
+		return state.field_back
 	elseif when == "card" then
 		return state.card
 	elseif when == "open" then
@@ -770,7 +777,7 @@ local function editor_key(state: State, key: any): Command?
 		-- omp's own field open for a note or an answer of your own: esc closes
 		-- it as omp's esc (Keep) does, back to the options (user, 2026-11-13:
 		-- "a keyboard way to exit the note without saving").
-		if state.answer_line and (state.dialog_note or state.dialog_other) then
+		if state.field_back then
 			return { act = "answer-back" }
 		end
 		return { act = "leave-editor" }

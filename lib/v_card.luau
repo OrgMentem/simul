@@ -494,7 +494,7 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 		class ..= " is-picked"
 	end
 	-- A back (omp's field closing) leaves the options as they were.
-	if answer ~= nil and not chosen and answer.pick ~= "back" then
+	if answer ~= nil and not chosen and answer.pick ~= "back" and answer.cancel ~= true then
 		class ..= " is-off"
 	end
 	local act: string? = nil
@@ -663,7 +663,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	local head: { any } = {}
 	local rows: { any } = {}
 	local step = live.step
-	if step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") then
+	if step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") and answer.cancel ~= true then
 		step = if answer.pick == "note" then "note" else "custom"
 	end
 	if step == "review" then

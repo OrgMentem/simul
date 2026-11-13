@@ -1253,23 +1253,8 @@ do
 		local t = if node ~= nil then Fake.by_key(node, "tier") else nil
 		return if t ~= nil then t.p.text else nil
 	end
-	local function tag_after_title(card: Fake.Node?): boolean
-		local row = if card ~= nil then Fake.find(card, function(n)
-			for _, c in n.c or {} do
-				if c.p ~= nil and c.p.key == "title" then return true end
-			end
-			return false
-		end) else nil
-		local at_title, at_tag = nil, nil
-		for i, c in (if row ~= nil then row.c else {}) do
-			if c.p.key == "title" then at_title = i elseif c.p.key == "tier" then at_tag = i end
-		end
-		return at_title ~= nil and at_tag ~= nil and at_tag > at_title
-	end
-	check("the tier tag sits at the right of the header, after the title", tag_after_title(Fake.by_key(body, "a108")))
-	check("a tier's first card carries the tier's tag; the others have none", tag(Fake.by_key(body, "a108")) == "cold" and tag(Fake.by_key(body, "a109")) == nil)
+	check("idle cards carry no tier tag (0.106.0)", tag(Fake.by_key(body, "a108")) == nil and tag(Fake.by_key(body, "a109")) == nil)
 	local fleet = Fake.path(root, "main.app.body.lanes.b.fleet.body.inner")
-	check("fleet cards carry no tier tag", tag(Fake.by_key(fleet, "a110")) == nil and tag(Fake.by_key(fleet, "a111")) == nil)
 	local omp = Fake.by_key(fleet, "care-omp")
 	check("the older omp card names the agents and what can restart", string.find(text_of(omp), "1 agent on 0.69.0 · 1 idle can restart now", 1, true) ~= nil)
 	local review = Fake.by_key(omp, "restart")
@@ -1306,7 +1291,7 @@ do
 	local s_body = Fake.path(s_root, "main.app.body.lanes.b.idle.body.inner") :: Fake.Node
 	check("a snoozed card heads the warm tier", s_body.c[1].p.key == "a109")
 	local s_card = s_body.c[1]
-	check("a snoozed card is its needs-you card: its warm tag in the corner, no wake and no snooze icon (wake is in its menu)", Fake.has_class(s_card, "is-needs") and Fake.has_class(s_card, "is-snoozed") and tag(s_card) == "warm" and Fake.has_class(Fake.by_key(s_card, "tier") :: Fake.Node, "is-corner") and Fake.by_key(s_card, "wake") == nil and Fake.by_key(s_card, "snooze") == nil)
+	check("a snoozed card is its needs-you card: no tier tag, no wake and no snooze icon (wake is in its menu)", Fake.has_class(s_card, "is-needs") and Fake.has_class(s_card, "is-snoozed") and tag(s_card) == nil and Fake.by_key(s_card, "wake") == nil and Fake.by_key(s_card, "snooze") == nil)
 	check("a closed snoozed card has no wake row", Fake.by_key(s_card, "wake") == nil)
 	-- Open, with 8 minutes of cache: its wake row offers only the times ahead.
 	local open = ctx_of({ open = 109, cursor = { idle = 109 } })

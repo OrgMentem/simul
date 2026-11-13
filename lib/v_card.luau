@@ -1289,7 +1289,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	local parts = Card.head_parts(ctx, agent)
 	local main_kids: { any } = {
 		-- A needs-you card's corner: snooze (a warm cache only), then ×; a
-		-- snoozed card's: its `warm` tag, then × (lib/snooze.luau). The git block moved to the card's menu
+		-- snoozed card's: the × alone (lib/snooze.luau). The git block moved to the card's menu
 		-- (0.79.0), to lighten the header.
 		head_row(ctx.now, nil, agent, draft_mark(ctx, agent), require("./snooze").corner(agent, { close_icon(agent) }, ctx.now), parts),
 	}

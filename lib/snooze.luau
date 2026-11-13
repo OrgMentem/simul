@@ -19,11 +19,11 @@
 -- The idle lane is in tiers: warm cache first (snoozed cards and warm idle
 -- cards, the soonest to go cold first), then cold (Model.lane). Parked and
 -- exited agents, the care cards and the background rows are the fleet
--- lane's again (0.84.0). There are no caption rows, so the carousel's room
--- above and below the open card always holds a card's header: a tier tag
--- (`warm`, `cold`) leads the header of each tier's first card and of the
--- open card, and the rail leaves a gap before each tier's first pip. `J` /
--- `K` step to the next tier's first card or back to a tier's first card.
+-- lane's again (0.84.0). There are no caption rows and no tier tags (0.106.0;
+-- user, 2026-11-13: "remove the warm/cold badges from radar card headers"):
+-- the cache line and the rail say the tier, and the rail leaves a gap before
+-- each tier's first pip. `J` / `K` step to the next tier's first card or back
+-- to a tier's first card.
 
 local C = require("./contracts")
 local Model = require("./model")
@@ -95,16 +95,10 @@ end
 
 -- A needs-you card's corner: the snooze icon before its × (hidden on a phone,
 -- where the card's touch-and-hold menu has it: lanes.css), while its cache is
--- warm. A snoozed card's corner: its `warm` tag before the × (wake is in its
--- menu and on `S`; the user: "remove the up arrow from the header? it can be in
--- the hold menu only. and put the warm pill in its place").
+-- warm. A snoozed card's corner: the × alone (wake is in its menu and on `S`;
+-- its `warm` tag went in 0.106.0, the cache line says it).
 function Snooze.corner(agent: C.Agent, corner: { any }, now: number): { any }
-	if agent.crew ~= nil then
-		return corner
-	end
-	if agent.snoozed then
-		table.insert(corner, 1, U.text("ar-tier-tag is-corner is-t0", Snooze.TAG[0], "tier"))
-	elseif Snooze.can(agent, now) then
+	if agent.crew == nil and not agent.snoozed and Snooze.can(agent, now) then
 		table.insert(corner, 1, U.ibutton("snooze", "moon", "snooze (s)", "snooze=" .. agent.pane, "ar-card-x is-snooze"))
 	end
 	return corner
@@ -191,35 +185,6 @@ function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean): n
 	return if target ~= nil then target.pane else nil
 end
 
--- The tag at the right of a card's header row (the row with the first `title`
--- node), before its corner icons and its dismissed check, as a snoozed card's
--- `warm` tag sits (0.83.3; user, 2026-11-10: "change the "idle" pills to the
--- right like warm pills").
-local function insert_tag(node: any, n: number): boolean
-	local kids = node.c or {}
-	for i, child in kids do
-		if type(child) == "table" and child.p ~= nil and child.p.key == "title" then
-			local at = #kids + 1
-			for j = i + 1, #kids do
-				local after = kids[j]
-				local class = if type(after) == "table" and after.p ~= nil then after.p.class or "" else ""
-				if string.find(class, "ar-card-x", 1, true) ~= nil or (type(after) == "table" and after.p ~= nil and after.p.key == "dismissed") then
-					at = j
-					break
-				end
-			end
-			table.insert(kids, at, U.text("ar-tier-tag is-corner is-t" .. n, Snooze.TAG[n], "tier"))
-			return true
-		end
-	end
-	for _, child in node.c or {} do
-		if type(child) == "table" and insert_tag(child, n) then
-			return true
-		end
-	end
-	return false
-end
-
 -- A snoozed card's wake row (under its header, the card open): "wake [2 5 10
 -- 15] min before cold", only the times still ahead of its cache (and its
 -- own), a dot on the setting's (the user: "need some way to clarify that "5m" =
@@ -298,14 +263,11 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 		local key = if type(node) == "table" and node.p ~= nil then node.p.key else nil
 		local agent = if key ~= nil then agent_of[key] else nil
 		-- A close waiting for its undo time is its undo line alone
-		-- (lib/close_undo.luau): no tier tag, cache line or wake tick.
+		-- (lib/close_undo.luau): no cache line or wake tick.
 		local held = ctx.held ~= nil and agent ~= nil and ctx.held[agent.pane] ~= nil
 		if agent ~= nil and key ~= nil and not held then
 			local tier = tier_of[key]
 			local open = agent.pane == ctx.ui.open
-			if not agent.snoozed and (first_of[key] ~= nil or open) then
-				insert_tag(node, tier)
-			end
 			if first_of[key] ~= nil and (first_of[key] :: number) > 1 then
 				node.p.class = (node.p.class or "") .. " is-tier-start"
 			end

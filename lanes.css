@@ -570,9 +570,6 @@
 }
 
 /* The idle lane's tiers and snooze (lib/snooze.luau). */
-.ar-tier-tag { flex: none; padding: 1px 6px; border-radius: var(--ar-rp); font-size: 11px; font-weight: 500; color: var(--ar-fg3); background: color-mix(in srgb, var(--ar-fg) 8%, transparent); }
-.ar-tier-tag.is-t0 { color: var(--ar-warn-t); background: color-mix(in srgb, var(--ar-warn) 14%, transparent); }
-.ar-tier-tag.is-corner { align-self: center; margin-right: 2px; }
 .ar-card.is-tier-start { border-top-color: var(--ar-line2); }
 .ar-rail-pip.is-tier-start { margin-top: 6px; }
 .ar-wake { display: flex; flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px; padding: 6px 12px; border: 0; border-radius: 0; border-bottom: 1px solid var(--ar-line); background: none; font-size: 12px; color: var(--ar-fg3); }

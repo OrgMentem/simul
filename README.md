@@ -2310,6 +2310,25 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.7
+
+- **A form's notes show under their options, and a note opens with what
+  it holds** (user, 2026-11-13: "when i add a note, enter, then press note
+  again on the same input its blank … the notes should show below the
+  response option"). omp 18.20 writes a form option's note in its row's
+  detail ("  ✎ " and the note, or "  ✎ draft · " while the option is not
+  picked); the card now reads it (`C.FormField.notes`, by option number as
+  a string), keeps it in its copy of the form, and shows it under the
+  option as a plain ask's note. `n` (or a note's pencil) opens the card's
+  field with the option's note, as omp's own editor opens.
+- **A dialog not read yet says `loading the question…`** for its first 6 s
+  of waiting, not `answer in its pane` (the user: "i still see 'answer in
+  pane' as the ask loads"). After that, an unread dialog still says where to
+  answer it.
+- Sandbox, `busy6`: a note sent from the card showed under its option, and
+  a second `n` opened the field holding it. Form notes: tested on trees
+  built from the `choice` capture (`tests/ask.test.luau`).
+
 ## Changes in 0.107.5
 
 - **A form note names its option at once** (user, 2026-11-13: "Add a

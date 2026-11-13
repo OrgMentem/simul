@@ -1006,6 +1006,12 @@ export type Answering = { id: string, question: string, step: AskStep, pick: (nu
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
 -- stop `at` belongs to.
 export type AskKeys = { pane: number, question: string, at: number }
+-- A note sent from the card, shown under its option until omp's list shows
+-- it (lib/saving.luau): the send's record `id`, the question, option `n` (of
+-- field `group` on a form), the note as the list shows it, the last options
+-- step the list showed (`base`) and its dialog (`truth`), and when the send
+-- went and was acked done.
+export type Saving = { id: string, question: string, n: number, group: number?, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
 -- A project's open page: its project, the logo path being edited (a text
 -- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
 -- passing checks show, and when the page last asked for a probe.
@@ -1081,6 +1087,8 @@ export type Ui = {
 	-- The card whose dialog takes the keys (lib/ask_keys.luau): its cursor's
 	-- stop on the question it was on. Not saved.
 	ask_keys: AskKeys?,
+	-- Notes on their way to omp, by pane (lib/saving.luau). Not saved.
+	saving: { [string]: Saving }?,
 	gen: string, -- this block generation
 	counter: number, -- next action number (saved)
 }

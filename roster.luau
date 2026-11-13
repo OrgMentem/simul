@@ -1234,6 +1234,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			end
 		end
 	end
+	-- Notes on their way stand in with the options until omp shows them.
+	require("./lib/saving").sync(ui, list, find_agent, now)
 	Route.Crew.sync(ui, roster.list)
 	local before, lane_was = ui.cursor[ui.lane], ui.lane
 	if not roster.started then
@@ -1520,6 +1522,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- at the look's sync, and omp's own dialog shows again.
 			if record.pane ~= nil then
 				require("./lib/eager").on_ack(roster.eager, record.pane, id, status)
+				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
 			end
 			if status ~= "done" then
 				notice(roster, "not answered: " .. (detail or status))
@@ -3360,6 +3363,30 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			end
 		end
 	end
+	-- A note's text: the record that opened omp's note is done with, and the
+	-- options show the note at once until omp's list does (lib/saving.luau;
+	-- user, 2026-11-13: a fast save showed the note's field again, empty).
+	if answer ~= nil and answer.step == "note" and dialog ~= nil and live ~= nil then
+		local key = tostring(pane)
+		local answers = ui.answers
+		if answers ~= nil and answers[key] ~= nil and answers[key].pick == "note" then
+			answers[key] = nil
+		end
+		local held = ui.answer_input
+		local n = if held ~= nil and held.pane == pane then tonumber(string.match(held.key, "^note(%d+)$")) else nil
+		local base = if live.step == "question" then dialog elseif held ~= nil then held.before else nil
+		if held ~= nil and n ~= nil and base ~= nil and base.question == dialog.question then
+			local Saving = require("./lib/saving")
+			local line = Saving.line(text)
+			local shown = Saving.with_note(base, held.group, n, line)
+			if shown ~= nil then
+				local saving = ui.saving or {}
+				saving[key] = { id = record.id, question = dialog.question, n = n, group = held.group, text = line, base = base, truth = agent.dialog, at = os.time() }
+				ui.saving = saving
+				agent.dialog = shown
+			end
+		end
+	end
 	Route.Crew.clear(ui, roster.list, pane)
 	if ui.choosing == pane then
 		ui.choosing = nil
@@ -3431,6 +3458,9 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	if record == nil then
 		return false
 	end
+	-- This answer's flow takes over from the note shown on its way (the card
+	-- keeps showing it: lib/saving.luau).
+	require("./lib/saving").drop(roster.ui, roster.list, find_agent, agent.pane, true)
 	-- A note on a form's option opens omp's note step: it waits for that
 	-- step as any answer does, not only for its ack as a form's tap does (the
 	-- card's note field would go between the two: user, 2026-11-13, flicker).
@@ -3632,6 +3662,12 @@ local function answer_note(roster: Roster, value: string?)
 	local field = if fi ~= nil and live.form and live.fields ~= nil then live.fields[tonumber(fi) :: number] else nil
 	local label = if at == nil then nil elseif field ~= nil then field.options[at] elseif not live.form then dialog.options[at] else nil
 	if at == nil or label == nil then
+		return
+	end
+	-- A note whose text is still on its way: a field opened now would hold
+	-- that text, which the send's ack then clears (Reply.on_ack).
+	if Reply.in_flight(Reply.draft(roster.ui, agent, os.time())) then
+		notice(roster, "the last note is still on its way")
 		return
 	end
 	send_answer(roster, agent, dialog, live, { field = if field ~= nil then tonumber(fi) else nil, note = at, label = label }, "note", at)

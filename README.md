@@ -2312,6 +2312,26 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.12
+
+- **A saved note shows under its option at once, and its field does not
+  come back empty** (user, 2026-11-13: "occasionally get a clash if I add,
+  edit fast and save - then get a second prompt, now the note is empty").
+  The record that opened omp's note waited for the list to show omp's note
+  step; a fast save opens and saves the note between two reads, so the
+  list never showed it, and the card kept the note's field open for up to
+  `answer_wait_s` (15 s), emptied by the save's ack. In the slower order the
+  field also showed empty between the ack and omp's options. Now the save
+  ends that record, the field closes, and the options show the new note at
+  once, over lists that do not show it yet, until omp's list does (or 3 s
+  after the ack; a refused save shows the list's dialog again):
+  `lib/saving.luau`, `tests/saving.test.luau`. A note reopened while its
+  text is still on its way says so (`the last note is still on its way`):
+  its field would hold that text, which the ack clears. Sandbox, `busy6`:
+  `n`, text and `⏎` with no pause closed the field within 0.25 s, the note
+  showed under its option and stayed; `n` 0.6 s after the save opened the
+  field holding the note.
+
 ## Changes in 0.107.11
 
 - **A note sent before omp's note opens goes in, not refused** (user,

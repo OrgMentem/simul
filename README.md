@@ -2296,6 +2296,20 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.106.1
+
+- **The keyboard-down guess is gone** (user, 2026-11-13, on the iPhone:
+  "field remains active with keyboard down, and tap on card content brings
+  the keyboard back. not offensive to me"). 0.105.0's resize hook was to
+  leave the reply field when the pane grew a third taller at the same width,
+  for a drag on a row that puts the keyboard away with no event. It never
+  left the field: in the sandbox Tern called no `resize` while the phone
+  shell changed height (`cx` stayed 48 × 24), and on the iPhone the field
+  stayed in use. Nothing tells the plugin about that drag, so the behaviour
+  stays as it is, now on purpose: the field stays in use with the keyboard
+  down, a tap on the card text brings the keyboard back with the draft, and
+  a tap on the card header leaves the field. Nothing on screen changes.
+
 ## Changes in 0.106.0
 
 - **No warm or cold tags on card headers** (user, 2026-11-13: "remove the
@@ -2376,9 +2390,10 @@ left the open card in the same place. Not checked on the iPhone.
   field, so the iPhone keyboard goes down. The text keeps its field, so a
   drag there still scrolls with the keyboard up, and a tap on the text
   still keeps typing. A search keeps its header fields. A drag that starts
-  on a header now drops the keyboard too, and a touch that drops it with no
-  event is caught by the resize hook: a pane at least a third taller at the
-  same width while a reply is in use leaves the field.
+  on a header now drops the keyboard too. (This release also had the resize
+  hook leave the field when the pane grew a third taller at the same width,
+  for a touch that drops the keyboard with no event; it never fired, in the
+  sandbox or on the iPhone, and 0.106.1 removed it.)
 - **Headers far from the open card read** ("the headers themselves are
   darkened on inactive cards a little too much"): every header around the
   open card, and every line of a project card in the projects view, is at

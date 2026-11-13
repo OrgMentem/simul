@@ -188,7 +188,14 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 	-- it keep theirs. A lane without the open card is quiet (headers alone,
 	-- faded) under the `quiet` setting while another lane has it. The lane's
 	-- first and last cards are marked for the open one, which keeps a missing
-	-- neighbour's room empty, so it stays in the middle (carousel.css).
+	-- neighbour's room empty, so it stays in the middle (carousel.css). A card
+	-- on its way out (`is-leaving`, which folds to nothing) is no neighbour:
+	-- counted, it left the open card a header's room short when it went, the
+	-- lane's scroll end came up, and the card sat lower, then grew to the full
+	-- room as the list dropped the agent and ran off the lane's bottom (user,
+	-- 2026-11-13, after the undo time of a close of a lane's last card). A
+	-- close still in its undo time (ctx.held) counts: its undo line needs the
+	-- room.
 	local at: number? = nil
 	if held and ghost ~= nil then
 		at = ghost.index - 0.5
@@ -199,11 +206,22 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, agents: { C
 			end
 		end
 	end
+	local function gone(agent: C.Agent): boolean
+		return ctx.leaving ~= nil and ctx.leaving[agent.pane] == true
+			and (ctx.held == nil or ctx.held[agent.pane] == nil)
+	end
+	local first_in, last_in = 1, #agents
+	while first_in < #agents and gone(agents[first_in]) do
+		first_in += 1
+	end
+	while last_in > 1 and gone(agents[last_in]) do
+		last_in -= 1
+	end
 	local view = ctx.carousel
 	local quiet = at == nil and view ~= nil and view.quiet and view.lane ~= lane
 	for i, agent in agents do
 		local d = if at ~= nil then (if i < at then math.floor(i - at) else math.ceil(i - at)) else nil
-		local node = Card.member(ctx, agent, i == 1, i == #agents, d, quiet)
+		local node = Card.member(ctx, agent, i <= first_in, i >= last_in, d, quiet)
 		local crew = Crew.find(list, agent.pane)
 		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) end
 		-- After the crew's drawing, which replaces the card's parts.

@@ -2296,6 +2296,22 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.106.2
+
+- **A close of a lane's last card no longer leaves the next card hanging
+  off the bottom** (user, 2026-11-13, on the iPhone: "once the undo banner
+  underneath disappeared, the new active card spilled off the bottom
+  edge"). The open card's first and last marks (its height in the
+  carousel) counted the closed card while it folded away, so the card kept
+  room for a header below that was no longer there. When the fold ended, the
+  lane's scroll end came up and the card sat 38 px lower. When the list
+  dropped the agent, the card got its full last-card height and ran 56 px off
+  the lane (sandbox, phone 390 × 844, `busy6`: top 181 instead of 125). A
+  leaving card is now no neighbour for these marks, so the card takes its
+  full height in the same render that places it. A close still in its undo
+  time keeps the room for its undo line. Seen fixed in the sandbox for the
+  lane's last and first card; not yet seen on the iPhone.
+
 ## Changes in 0.106.1
 
 - **The keyboard-down guess is gone** (user, 2026-11-13, on the iPhone:

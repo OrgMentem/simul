@@ -2312,6 +2312,19 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.9
+
+- **A form's options have their note pencil, as a plain ask's do** (user,
+  2026-11-13: "i cant add a note on mobile. previously there was an
+  edit/note button on each response option?"). 0.107.2 gave form notes only
+  to the `n` key, which a phone has none of. Each form option now sits in
+  its note field, with the pencil and its saved note; a tap opens omp's
+  note on that option. While omp's note step is open the card's field stays
+  in its field's group (`ui.answer_input.group`), so the tapped editor keeps
+  its path and the phone its keyboard. Sandbox, `form` at 390 × 844: each
+  option showed its pencil, and a tap opened `your note on Beta…` (the
+  fixture takes no form note, so the note itself was not saved there).
+
 ## Changes in 0.107.7
 
 - **A form's notes show under their options, and a note opens with what

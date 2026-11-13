@@ -3636,7 +3636,7 @@ local function answer_note(roster: Roster, value: string?)
 	-- The question as the card shows it now: a form's tap drops the card's
 	-- copy for omp's dialog, whose wording the field must hold on to.
 	local shown = agent.dialog or dialog
-	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at, before = shown }
+	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at, before = shown, group = if field ~= nil then tonumber(fi) else nil }
 	if live.multi then
 		checks_for(roster, agent, dialog, live)[at] = true
 	end
@@ -4932,6 +4932,11 @@ local function on_focus(roster: Roster, id: string)
 	if dialog_pane == nil then
 		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g%d+%.(f%d+)%.editor$")
 	end
+	-- A form option's pencil, under its field's group g<n>: that field's note.
+	local note_group: string? = nil
+	if dialog_pane == nil then
+		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
+	end
 	if dialog_pane ~= nil then
 		local pane = tonumber(dialog_pane) :: number
 		if ui.view == "agents" then
@@ -4958,7 +4963,7 @@ local function on_focus(roster: Roster, id: string)
 		else
 			local note = string.match(field_key, "^note(%d+)$")
 			if note ~= nil then
-				answer_note(roster, dialog_pane .. ":" .. note)
+				answer_note(roster, dialog_pane .. ":" .. (if note_group ~= nil then note_group .. ":" else "") .. note)
 			end
 		end
 		if ui.editing ~= pane then

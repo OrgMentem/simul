@@ -1358,6 +1358,16 @@ function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
 	return "other"
 end
 
+-- The form field group a note's field sits in (`ui.answer_input.group`: a
+-- note on a form's option), or nil.
+function Model.answer_input_group(ui: C.Ui, agent: C.Agent): number?
+	local held = ui.answer_input
+	if held == nil or held.group == nil or string.match(Model.answer_input_key(ui, agent), "^note%d+$") == nil then
+		return nil
+	end
+	return held.group
+end
+
 -- The path under a card of the wrapper that holds its field's `editor` (and
 -- `send`): the reply's, or a dialog's field in the card's scroller (v_card.luau,
 -- `scroll` > `ask` > the field's key, a note's under its `target`, a form's
@@ -1371,6 +1381,10 @@ function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	local group = string.match(key, "^f(%d+)$")
 	if group ~= nil then
 		return ".scroll.inner.ask.g" .. group .. "." .. key
+	end
+	local note_group = Model.answer_input_group(ui, agent)
+	if note_group ~= nil then
+		return ".scroll.inner.ask.g" .. note_group .. "." .. key .. ".target"
 	end
 	return ".scroll.inner.ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end

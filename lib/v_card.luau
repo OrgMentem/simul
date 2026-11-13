@@ -556,7 +556,6 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 			caps = Card.key("send", "editor", ctx),
 		}))
 	end
-	if active then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	if active and draft.detail ~= nil then
 		table.insert(kids, U.text("ar-draft-state", draft.detail, "state"))
 	end
@@ -645,7 +644,12 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			row.c[1] = mark(field.picked[n] == true, answer, chosen)
 			-- ⌃n answers a dialog's options, not a form's.
 			table.remove(row.c)
-			table.insert(group, if at_stop(stop, "option", n, fi) then cursor_on(row) else row)
+			if at_stop(stop, "option", n, fi) then
+				cursor_on(row)
+			end
+			-- Each option's pencil opens its note, as a plain ask's row does
+			-- (the phone has no `n`: user, 2026-11-13).
+			table.insert(group, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", false, note, row))
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then
@@ -716,7 +720,11 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			local what = if note then "a note on " .. (if option ~= nil and option ~= "" then option else "the answer") else "your own answer"
 			table.insert(head, U.text("ar-card-note", what, "custom"))
 			local field_key = Model.answer_input_key(ctx.ui, agent)
-			table.insert(rows, dialog_field(ctx, agent, field_key, if note then "your note on " .. (option or "the answer") .. "…" else "your answer…", true))
+			local open = dialog_field(ctx, agent, field_key, if note then "your note on " .. (option or "the answer") .. "…" else "your answer…", true)
+			-- A form option's note keeps its field's group around it, so the
+			-- tapped editor keeps its path (and the phone its keyboard).
+			local group = Model.answer_input_group(ctx.ui, agent)
+			table.insert(rows, if group ~= nil then U.div("ar-ask", { open }, "g" .. group) else open)
 			table.insert(rows, U.button("back", "back to the options", if answer == nil then "answer-back=" .. agent.pane else nil, {
 				class = if answer ~= nil then "is-off" else nil,
 			}))
@@ -1188,7 +1196,6 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			table.insert(kids, U.ibutton("send", "send", "sent", nil, "ar-reply-send is-sent"))
 		end
 	end
-	if editing then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
 	local class = "ar-reply"
 	if editing then
 		class ..= " is-active"

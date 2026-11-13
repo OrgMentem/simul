@@ -1069,7 +1069,8 @@ export type Ui = {
 	-- `tab`, `label`, `chain`: a form's tab it is on (number and name) and
 	-- the card's eager copy of that form (lib/model.luau `holds`).
 	-- `before`: the options step the field opened from (a note or Other…).
-	answer_input: { pane: number, question: string, key: string, tab: number?, label: string?, chain: string?, before: Dialog? }?,
+	-- `group`: a form option's note, the field (in the shown tab) it is on.
+	answer_input: { pane: number, question: string, key: string, tab: number?, label: string?, chain: string?, before: Dialog?, group: number? }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

@@ -485,7 +485,7 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
-			U.ibutton("send", "arrow-up", if extra.pending ~= nil then "starting the agent" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
+			U.ibutton("send", "send", if extra.pending ~= nil then "starting the agent" else "start the agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
 	end

@@ -573,7 +573,7 @@ local function go_button(agent: C.Agent, label: string, answer: C.Answering?): a
 	if mine then
 		node.p.attrs = { ["aria-label"] = "sending your answer" }
 		-- At the end, so the label and the key caps keep their places.
-		table.insert(node.c, U.wait_glyph("arrow-up", "sending your answer", "wait"))
+		table.insert(node.c, U.wait_glyph("send", "sending your answer", "wait"))
 	end
 	return node
 end
@@ -911,7 +911,7 @@ local function pending_glyph(draft: C.Draft): string?
 		-- omp holds it (a steer or follow-up waits for its turn).
 		return "clock"
 	elseif draft.state == "sending" or draft.state == "confirming" then
-		return "arrow-up"
+		return "send"
 	end
 	return nil
 end
@@ -1128,7 +1128,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
 		-- space"); its key stays `send`, so the reveal still lands on it.
-		local glyph, label = "arrow-up", Route.editor_hint(ctx)
+		local glyph, label = "send", Route.editor_hint(ctx)
 		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
 			send_class ..= " is-flying"
 			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
@@ -1143,7 +1143,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 		if draft.state == "sent" and typed_send and quiet_send(draft) then
 			-- The emptied field's arrow flies off once (same key, so the node
 			-- that pulsed is the one that leaves) and stays gone until you type.
-			table.insert(kids, U.ibutton("send", "arrow-up", "sent", nil, "ar-reply-send is-sent"))
+			table.insert(kids, U.ibutton("send", "send", "sent", nil, "ar-reply-send is-sent"))
 		end
 	end
 	if editing then table.insert(kids, U.text("ar-return-hint", Route.editor_hint(ctx), "return-hint")) end
@@ -1723,7 +1723,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	for i, child in kids do
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
-			-- The turn's prompt first, one scroll up (lib/v_prompt.luau).
+			-- The turn's prompt first, above the response (lib/v_prompt.luau).
 			if open then Prompt.decorate(ctx, agent, child) end
 			local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 			if open and scroll_box ~= nil then

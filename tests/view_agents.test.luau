@@ -547,14 +547,14 @@ do
 	end
 	for _, state in { "sending", "confirming" } do
 		local arrow, line = arrow_of(state, "continue")
-		check("a plain " .. state .. " send pulses the arrow with no line", line == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil and glyph_of(arrow) == "arrow-up")
+		check("a plain " .. state .. " send pulses the send glyph with no line", line == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil and glyph_of(arrow) == "send")
 	end
 	-- A send omp holds shows a clock at the send control, breathing, no word;
 	-- a send to a working agent (a mode) breathes the arrow while it is sent.
 	local clock_arrow, clock_line = arrow_of("queued", "continue")
 	check("a send omp holds breathes a clock in the field's arrow, with no line", clock_line == nil and clock_arrow ~= nil and Fake.has_class(clock_arrow, "is-flying") and glyph_of(clock_arrow) == "clock" and Fake.act(clock_arrow) == nil)
 	local mode_arrow, mode_line = arrow_of("sending", "continue", "steer")
-	check("a send to a working agent breathes the arrow with no `sending…` line", mode_line == nil and mode_arrow ~= nil and Fake.has_class(mode_arrow, "is-flying") and glyph_of(mode_arrow) == "arrow-up")
+	check("a send to a working agent breathes the send glyph with no `sending…` line", mode_line == nil and mode_arrow ~= nil and Fake.has_class(mode_arrow, "is-flying") and glyph_of(mode_arrow) == "send")
 	do
 		local c2 = ctx_of({ open = 101 })
 		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
@@ -585,7 +585,7 @@ do
 	chip, line, arrow = quick_of("sent")
 	check("a sent quick reply flashes its chip, and no arrow flies off the empty field", chip ~= nil and Fake.has_class(chip, "is-sent") and line == nil and arrow == nil)
 	chip, line = quick_of("confirming", 101)
-	check("a quick reply sent from the field with the keys breathes the arrow in a line", chip == nil and line ~= nil and glyph_of(line) == "arrow-up" and Fake.text(line) == "")
+	check("a quick reply sent from the field with the keys breathes the send glyph in a line", chip == nil and line ~= nil and glyph_of(line) == "send" and Fake.text(line) == "")
 	local typed_arrow, typed_line = arrow_of("sent", "next")
 	check("text typed after a send brings the plain arrow back", typed_line == nil and typed_arrow ~= nil and not Fake.has_class(typed_arrow, "is-sent") and Fake.act(typed_arrow) == "send=101")
 	do
@@ -1084,14 +1084,13 @@ do
 	check("stream: a subagent's own task job is not listed or counted twice", Fake.by_key(twin_card, "jFix") == nil and Fake.by_key(twin_card, "aFix2") ~= nil
 		and Fake.by_key(twin_card, "jLone") ~= nil and Fake.text(Fake.by_key(twin_card, "s-activity")) == "3"
 		and Fake.text(Fake.by_key(Fake.by_key(twin_card, "hc"), "meta")) == "1 agent · 2 jobs running")
-	-- The prompt sits at the top of the card's text, its anchor after it.
+	-- The prompt sits at the top of the card's text, the response after it.
 	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "inner").c
-	check("prompt: first in the open card's text, then the anchor the card opens at", top[1].p.key == "p-prompt" and top[2].p.key == "p-after"
-		and Fake.text(Fake.by_key(top[1], "md")) == "Fix the totals." and Fake.text(Fake.by_key(top[1], "meta")) == "you · 1m ago"
-		and Fake.has_class(Fake.by_key(open_card_of(c), "body"), "ar-has-prompt"))
+	check("prompt: first in the open card's text", top[1].p.key == "p-prompt"
+		and Fake.text(Fake.by_key(top[1], "md")) == "Fix the totals." and Fake.text(Fake.by_key(top[1], "meta")) == "you · 1m ago")
 	local blank = open_ctx()
 	blank.detail.stream.prompt = "  "
-	check("prompt: a blank prompt draws nothing", Fake.by_key(open_card_of(blank), "p-prompt") == nil and Fake.by_key(open_card_of(blank), "p-after") == nil)
+	check("prompt: a blank prompt draws nothing", Fake.by_key(open_card_of(blank), "p-prompt") == nil)
 	local handed = open_ctx()
 	handed.detail.stream.prompt = "[LEAD session] Run the release tests."
 	local handed_prompt = Fake.by_key(open_card_of(handed), "p-prompt")
@@ -2046,10 +2045,10 @@ do
 	draft.state, draft.detail = "not_sent", "not sent: the agent changed"
 	check("a failed send shows its reason on that card", Fake.text(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state")) == "not sent: the agent changed")
 	draft.state, draft.detail = "confirming", nil
-	check("a send in flight shows on the card as its arrow", Fake.find(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state"), function(n) return n.k == "icon" and n.p.name == "arrow-up" end) ~= nil)
+	check("a send in flight shows on the card as its send glyph", Fake.find(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state"), function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
 	local closed = ctx_of()
 	Reply.draft(closed.ui, by_pane(closed.list, 101), NOW).state = "sending"
-	check("a send on its way shows as a breathing arrow on a closed needs card (it has no field)", Fake.find(Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state"), function(n) return n.k == "icon" and n.p.name == "arrow-up" end) ~= nil and Fake.text(Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state")) == "")
+	check("a send on its way shows as a breathing send glyph on a closed needs card (it has no field)", Fake.find(Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state"), function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil and Fake.text(Fake.by_key(card_of(app_of(closed), by_pane(closed.list, 101)), "state")) == "")
 	local open = ctx_of({ open = 101 })
 	local open_draft = Reply.draft(open.ui, by_pane(open.list, 101), NOW)
 	open_draft.state, open_draft.detail = "not_sent", "not sent: the agent changed"
@@ -2128,8 +2127,8 @@ do
 	crew.needs = { 104 }
 	Crew.sync(ctx.ui, ctx.list)
 	check("answer clears explicit pick and advances", ctx.ui.crew_pick[106] == nil and ctx.ui.crew_active == 104)
-	-- The picked member's handoff prompt peeks one scroll up, as on a plain
-	-- card (lib/v_prompt.luau): the member's detail carries the turn's stream.
+	-- The picked member's handoff prompt sits above its response, as on a
+	-- plain card (lib/v_prompt.luau): the member's detail carries the turn's stream.
 	ctx.detail = { pane = 104, cut = false, unavailable = false, pending = false,
 		text = "The store review is still pending, so I cannot test the phone layout yet. Everything else is done.",
 		stream = { items = {}, omitted = 0, whole = true, started = NOW - 60,
@@ -2137,8 +2136,7 @@ do
 	local open_crew = Fake.by_class(app_of(ctx), "ar-crew")[1]
 	local member_body = Fake.by_key(open_crew, "body")
 	check("crew: the picked member's handoff prompt peeks above its response",
-		member_body ~= nil and Fake.has_class(member_body, "ar-has-prompt")
-			and Fake.by_key(open_crew, "p-after") ~= nil
+		member_body ~= nil and Fake.by_key(member_body, "p-prompt") ~= nil
 			and Fake.text(Fake.by_key(Fake.by_key(open_crew, "p-prompt"), "meta")) == "✓ FIXER 世界 · 1m ago")
 	crew.needs = { 101, 104 }
 	ctx.ui.open = nil

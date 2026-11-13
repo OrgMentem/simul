@@ -314,25 +314,28 @@ The glimpse uses Tern's own chrome, including its translucent background.
     A bounded stream says `earlier: N items` before its retained items. No stream yet keeps the
     existing muted fill.
 
-    *Your prompt, one scroll up* (0.66.0): every open card with a text
-    scroller (the working stream, a finished card's message, a dialog's
-    message, question and options) starts that text with the turn's prompt,
-    as a chat bubble on the right with `you · 7m ago` under it. The card
-    opens at the response or the work (the working stream at its newest
-    item); the time line and the bubble's foot peek in at the top edge, and
-    a scroll up shows the whole prompt. Text that fits shows the prompt at
-    once. No prompt known, no bubble. Once you answered one of the agent's
-    `ask` forms in the turn, the bubble shows your newest answers instead,
-    laid out as omp's own result: each question over its answer with a
-    check (a multi-select's picks joined with `, `, typed text as
-    `Other: …`, a notes field's lines as written, a password masked),
-    `(no answer)` for a field left empty, and `you answered · 1m ago`
-    under it; when omp's timeout submitted the form, its note and
-    `timed out · 1m ago` (0.81.0).
+    *Your prompt above the response* (0.66.0; two shapes since 0.104.0):
+    every open card with a text scroller (the working stream, a finished
+    card's message, a dialog's message, question and options) starts that
+    text with the turn's prompt, as a chat bubble on the right with
+    `you · 7m ago` under it. A response of about one text box or less (16
+    lines at the phone's width) opens at the end of its text box: the whole
+    response shows, the bubble's foot peeks in at the top edge, and a scroll
+    up shows the whole prompt. A longer response opens at its top with the
+    prompt cut to three lines and a chevron after its time; a tap on the
+    bubble opens it whole, another cuts it again, as a thought opens. The
+    working stream holds its newest item. No prompt known, no bubble. Once
+    you answered one of the agent's `ask` forms in the turn, the bubble
+    shows your newest answers instead, laid out as omp's own result: each
+    question over its answer with a check (a multi-select's picks joined
+    with `, `, typed text as `Other: …`, a notes field's lines as written, a
+    password masked), `(no answer)` for a field left empty, and
+    `you answered · 1m ago` under it; when omp's timeout submitted the
+    form, its note and `timed out · 1m ago` (0.81.0).
 
-    A crew card's picked member gets the same peek (0.100.5): its
-    handoff — the prompt another agent sent — shows as the bubble, and
-    the card opens at the member's response.
+    A crew card's picked member gets the same (0.100.5): its handoff — the
+    prompt another agent sent — shows as the bubble above the member's
+    response.
 
     A pill at the bottom right opens a hovercard above it:
     - **plan N/M** appears only while a to-do remains open. Counts come from
@@ -562,8 +565,8 @@ The glimpse uses Tern's own chrome, including its translucent background.
   the tap opens the phone keyboard. Focus then moves to the shared form field
   as the form hides the roster. `n` in projects opens the same
   step for the cursor's project and focuses the form's message field.
-  No agent runs until you send the message. The form's arrow breathes while
-  the request runs (no word); a failure keeps the project and message and shows why.
+  No agent runs until you send the message. The form's send glyph breathes
+  while the request runs (no word); a failure keeps the project and message and shows why.
   The project card has no separate input or pending-start line.
 
   **Past sessions** (0.22.0; the user: "the last line of each card show the last
@@ -910,7 +913,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | --- | --- | --- |
     | **steer** | `⌃1`, or `⌘⏎` again | omp's own `⏎` while it works: the text joins its Steering queue and goes in at the next step, after the running tool (`interruptMode: wait`; with `immediate`, omp sends a running command to the background and takes it at once) |
     | **after the turn** | `⌃2` | omp's follow-up (`⌃Q`): the text waits under After yield and goes in when the turn ends |
-    | **interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send arrow turns into a breathing `stop` (title `stopping its turn, then sending`) and then the arrow, and the × cancels |
+    | **interrupt and send** | `⌃3` | stops the turn as omp's own interrupt does (the running tool is aborted), then sends the text as the next prompt once the agent is idle; the send glyph turns into a breathing `stop` (title `stopping its turn, then sending`) and then the send glyph, and the × cancels |
     | back | `esc` | the send button again; the text stays |
 
     Steer and follow-up go through omp's composer as one call: the text goes
@@ -1106,13 +1109,14 @@ The glimpse uses Tern's own chrome, including its translucent background.
   | `not delivered: …` | Tern reported a `delivery_error` |
   | `delivery not confirmed` | no match after 60 s; the draft stays and the roster offers no retry |
 
-  A plain send shows these states on the field's arrow, not as a line (0.46.1;
-  the user: "I'd rather see a quick sending animation or something other than
-  'sent' text"): while `sending` or `confirming` the dimmed arrow breathes,
-  and at `sent` it rises and fades once as the field empties. A send that
-  says more keeps its line: omp's mode for a working agent, a slash
-  command's `ran in omp`, a closed card (it has no arrow) and the failures
-  in the last three rows. Reduced motion keeps the arrow dimmed, then hides it. A quick
+  A plain send shows these states on the field's send glyph, not as a line
+  (0.46.1; the user: "I'd rather see a quick sending animation or something
+  other than 'sent' text"): while `sending` or `confirming` the dimmed send
+  glyph breathes, and at `sent` it rises and fades once as the field empties.
+  A send that says more keeps its line: omp's mode for a working agent, a
+  slash command's `ran in omp`, a closed card (it has no send glyph) and the
+  failures in the last three rows. Reduced motion keeps the send glyph
+  dimmed, then hides it. A quick
   reply shows the same on its chip (0.47.0): it breathes on its way and
   flashes once sent; sent with ⌃1–⌃4 from a field that has the keys (its
   chips are hidden) it keeps its line.
@@ -1515,13 +1519,13 @@ The glimpse uses Tern's own chrome, including its translucent background.
     this project** skip step 1. The message follows the Return key setting
     and supports pasted images.
     The composer is one box: the message, then its own bar with back and the
-    start options at the left and the round start arrow at the right (user,
+    start options at the left and the round send button at the right (user,
     2026-11-07: "the send button must be in the composer box, no new line").
     The message grows with its text up to 55 % of the form (50 % when the
     window is short) and then scrolls inside itself with the caret in view
     (0.76.2; user, 2026-11-09: "all input boxes should autoscroll on new
     lines (the composer doesnt)"). On the phone the worktree and git init
-    pills show their icons only, so back, the pills and the arrow fit 390 px.
+    pills show their icons only, so back, the pills and the send button fit 390 px.
     A new project and a temp agent have **no worktree pill** (its key does
     nothing there, and the start never requests one even if a project's
     step 2 turned it on earlier in the same form): a temp folder has no git
@@ -1557,7 +1561,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     keyboard (the next tap on the search raises it again).
     Closing returns focus to the roster, so the next tap opens it again.
     The form keeps its slide-out (`C.TIME.leave_ms`), including after a start.
-    While pending the arrow breathes; failure keeps the project and message
+    While pending the send glyph breathes; failure keeps the project and message
     and says `could not start: <why>` after an x-circle that shakes once.
     The start keeps the roster in view
     (0.22.2; the user: "keep roster in view"): omp opens in the directory in a new
@@ -2289,6 +2293,42 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 `tern plugin remove agent-radar` for an installed one. Its saved times, claims
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
+
+
+## Changes in 0.104.0
+
+- **The prompt above an open card's response takes one of two shapes**
+  (user, 2026-11-13: "peek uses old scroll up behaviour when response is
+  approx one screen height, else peek is a few lines truncated, tap to
+  expand (like thinking)"; 0.102.0 had no jank but no peek either). A
+  response of 16 lines or fewer at the phone's width opens at the end of
+  its text box, so the whole response shows with the prompt's foot at the
+  top edge, one scroll up. A longer response opens at its top with the
+  prompt cut to three lines and a chevron after its time; a tap on the
+  bubble opens it, another cuts it again (`ui.folds`, as a thought). Lines
+  are counted at the phone's width, so on the Mac's wider cards a response
+  of that length usually fits whole with its prompt above it. The roster
+  no longer reveals an anchor after the prompt: a `"start"` reveal also
+  scrolls the lane, which jammed the open card (0.100.5-0.101.3). It sends
+  one `scroll` op to `"end"` with the card's first frame, which moves that
+  text box alone. Proven in a fixture sandbox (Tern 0.9.18): on the phone
+  the bubble is already cut at the top in the card's first open frame and
+  the header never leaves the screen; on the Mac five steps 180 ms apart
+  show no jam and no content jump; a long response opens with the cut
+  bubble (71 px), and a click opens it (158 px) and cuts it again. Not
+  checked on the iPhone.
+
+## Changes in 0.103.0
+
+- **The send controls draw Tern's `send` icon** (user, 2026-11-13: "i want to
+  replace the up arrow on all send buttons with the tern send icon"). The
+  reply field's round button, the glyph that breathes while a reply goes and
+  rises at `sent`, the card-state glyph of a send on its way, the dialog
+  button's wait glyph and the new-agent form's start button all draw the
+  paper-plane `send` glyph instead of `arrow-up`, which keeps its other
+  meanings (move up, bring back, the carry line). Proven in a fixture
+  sandbox: the reply button and the start button show the paper plane
+  (shots of both); tests pin the glyph name.
 
 ## Changes in 0.102.0
 
@@ -6523,7 +6563,7 @@ iPhone.
   reply sends its prompt at once; **send** sends the typed text. The keyboard
   leaves a portrait iPhone about 390 × 460, under the 500 px of the layout on
   its side, so at 520 px wide or less the phone layout stays (one column).
-  The send button is a round arrow inside the
+  The send button is a round send glyph inside the
   field's right border and the × inside its left border, both centred on the
   field's height (0.40.1, 0.40.2), and the text keeps clear of both (0.85.0:
   from 0.83.8 the iPhone drew it under them). Quick replies are 32 px pills
@@ -6545,7 +6585,7 @@ iPhone.
 - **Starting an agent:** tap **＋** in the one row. The keyboard comes up in
   the form's project search, which takes the row's place; the projects show
   above it. Tap a project card (or type, then ⏎ for the first match), then
-  the arrow in the prompt. The project plus
+  the send button in the prompt. The project plus
   also opens the keyboard in the same tap through its transparent editor.
   A tap on the grab bar at the top of the form (or its ×) slides it away; a
   downward swipe does nothing yet (Tern does not pass swipes to blocks).

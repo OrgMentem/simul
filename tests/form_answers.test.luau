@@ -1,0 +1,199 @@
+--!strict
+-- Run with: luau tests/form_answers.test.luau
+-- lib/form_answers.luau: the card's own answers to an omp 18.18 form, against
+-- the docks a real omp drew for the same form (tests/samples/forms.luau): the
+-- store starts from what the pane shows, takes the card's changes as omp
+-- would, checks Submit as omp does, sends only what the card changed, and
+-- stands in for the pane's dialog while the pane shows that form.
+local Ask = require("../lib/ask")
+local C = require("../lib/contracts")
+local FormAnswers = require("../lib/form_answers")
+local json = require("./helpers/json")
+local forms = require("./samples/forms")
+
+local failures = 0
+local function check(name: string, ok: boolean, detail: string?)
+	if ok then
+		print("ok   " .. name)
+	else
+		failures += 1
+		print("FAIL " .. name .. (if detail then ": " .. detail else ""))
+	end
+end
+
+local function truth(name: string): C.Dialog
+	local read = Ask.read(json.decode((forms :: any)[name]))
+	assert(read ~= nil, "no dialog in " .. name)
+	return Ask.dialog(read)
+end
+
+local function option(label: string, picked: boolean?): any
+	return { label = label, value = string.lower(label), picked = picked == true, disabled = false }
+end
+
+local function field(name: string, kind: string, extra: any?): any
+	local f: any = {
+		name = name, label = "", question = name, section = "", kind = kind, select = false,
+		options = {}, other = false, value = "", multiline = false, password = false, required = false,
+	}
+	for k, v in extra or {} do
+		f[k] = v
+	end
+	return f
+end
+
+-- The form behind the samples: Store (radios) and Targets (checks) in their
+-- fieldsets, then Notes and Days (required) on a third tab.
+local function samples_spec(): any
+	return {
+		tabs = {
+			{ label = "Store", fields = { 1 }, texts = { "Testing the radar card." } },
+			{ label = "Targets", fields = { 2 }, texts = {} },
+			{ label = "Notes", fields = { 3, 4 }, texts = {} },
+		},
+		fields = {
+			field("store", "one", { question = "Store", section = "Store", options = { option("SQLite"), option("Redis") }, other = true }),
+			field("targets", "many", { question = "Targets", section = "Targets", options = { option("npm"), option("GitHub") }, other = true }),
+			field("notes", "text", { question = "Notes", label = "Notes", multiline = true }),
+			field("days", "text", { question = "Days", label = "Days", value = "30", required = true }),
+		},
+	}
+end
+
+local function live_of(dialog: C.Dialog): C.Live
+	return dialog.live :: C.Live
+end
+
+local function start(): FormAnswers.State
+	local choice = truth("choice")
+	local state = FormAnswers.start(samples_spec(), choice, live_of(choice))
+	assert(state ~= nil, "no store")
+	return state :: FormAnswers.State
+end
+
+-- Starting: the store follows the tab the pane shows, or there is none.
+do
+	local state = start()
+	check("start: on the pane's tab, with its pick (Redis)", state.tab == 1 and state.values[1].picks[2] == true and state.values[1].picks[1] == nil)
+	local other = truth("other")
+	check("start: a store needs the form's whole html", FormAnswers.start(nil, other, live_of(other)) == nil)
+	local spec = samples_spec()
+	spec.tabs[1].label = "Elsewhere"
+	local choice = truth("choice")
+	check("start: a form that is not the pane's gives none", FormAnswers.start(spec, choice, live_of(choice)) == nil)
+end
+
+-- Changes: on the card at once, as omp takes them; nothing marks the pane.
+do
+	local state = start()
+	check("pick: a radio's pick replaces the other", FormAnswers.apply(state, { field = 1, pick = 1 }) == "changed"
+		and state.values[1].picks[1] == true and state.values[1].picks[2] == nil and state.changed[1] == true)
+	check("other: Other's text takes a radio's place", FormAnswers.apply(state, { field = 1, text = "Valkey" }) == "changed"
+		and state.values[1].other and state.values[1].own == "Valkey" and next(state.values[1].picks) == nil)
+	check("pick: a radio's pick takes Other back", FormAnswers.apply(state, { field = 1, pick = 2 }) == "changed"
+		and not state.values[1].other and state.values[1].own == "")
+	check("note: a note sits on its option", FormAnswers.apply(state, { field = 1, note = 2, text = "only on arm" }) == "changed"
+		and state.values[1].notes["2"] == "only on arm")
+	local view = FormAnswers.dialog(state)
+	check("view: the card's dialog shows the pick and the note, marked as the card's", FormAnswers.mine(view)
+		and live_of(view).fields ~= nil and (live_of(view).fields :: any)[1].picked[2] == true and (live_of(view).fields :: any)[1].notes["2"] == "only on arm")
+	check("note: a blank note removes it", FormAnswers.apply(state, { field = 1, note = 2, text = "  " }) == "changed" and state.values[1].notes["2"] == nil)
+	check("note: an option the field lacks changes nothing", FormAnswers.apply(state, { field = 1, note = 9, text = "x" }) == nil)
+	check("tab: Next shows tab 2", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 2)
+	check("check: a check toggles on, then off", FormAnswers.apply(state, { field = 1, pick = 1 }) == "changed" and state.values[2].picks[1] == true
+		and FormAnswers.apply(state, { field = 1, pick = 1 }) == "changed" and state.values[2].picks[1] == nil)
+	check("tab: ← and → move one tab, and stop at the ends", FormAnswers.apply(state, { tab = -1 }) == "changed" and state.tab == 1
+		and FormAnswers.apply(state, { tab = -1 }) == nil and state.tab == 1)
+	check("field: a field the tab lacks changes nothing", FormAnswers.apply(state, { field = 3, pick = 1 }) == nil)
+end
+
+-- Submit: omp's checks first; with an error the card opens its tab.
+do
+	local state = start()
+	state.tab = 3
+	FormAnswers.apply(state, { field = 2, text = "" })
+	state.tab = 4
+	check("submit: a required field left empty stops it, and its tab shows", FormAnswers.apply(state, { submit = true }) == "errors"
+		and state.tab == 3 and state.errors[4] == "Required")
+	local view = FormAnswers.dialog(state)
+	check("submit: the field says why on the card", (live_of(view).fields :: any)[2].error == "Required")
+	FormAnswers.apply(state, { field = 2, text = "14" })
+	check("submit: a change drops its error", state.errors[4] == nil)
+	state.tab = 4
+	check("submit: with nothing wrong it may send", FormAnswers.apply(state, { submit = true }) == "ready")
+end
+
+-- Target: only what the card changed, with what the window needs to find it.
+do
+	local state = start()
+	FormAnswers.apply(state, { field = 1, pick = 1 })
+	FormAnswers.apply(state, { field = 1, note = 1, text = "for now" })
+	state.tab = 3
+	FormAnswers.apply(state, { field = 2, text = "7" })
+	local target = FormAnswers.target(state)
+	check("target: the tabs tell the form", table.concat(target.tabs, "|") == "Store|Targets|Notes")
+	check("target: only the fields the card changed", #target.fields == 2, tostring(#target.fields))
+	local store, days = target.fields[1], target.fields[2]
+	check("target: a radio by its tab, place, index, picks, note and labels", store.t == 1 and store.j == 1 and store.f == 0 and store.kind == "one"
+		and #store.picks == 1 and store.picks[1] == 1 and store.notes["1"] == "for now" and table.concat(store.labels, "|") == "SQLite|Redis")
+	check("target: a text field by its tab, place and index (omp's edit:<i>)", days.t == 3 and days.j == 2 and days.f == 3 and days.kind == "text" and days.text == "7")
+end
+
+-- Sync: the store stands in while the pane shows its form, and goes after.
+do
+	local spec = samples_spec()
+	FormAnswers.source = function(_pane: number): any
+		return spec
+	end
+	local choice = truth("choice")
+	local state = FormAnswers.start(spec, choice, live_of(choice)) :: FormAnswers.State
+	FormAnswers.apply(state, { field = 1, pick = 1 })
+	local agent: any = { pane = 5, state = "waiting_input", dialog = choice }
+	local list: any = { agents = { agent } }
+	local function find(l: any, pane: number?): C.Agent?
+		for _, a in (if l ~= nil then l.agents else {}) :: { any } do
+			if a.pane == pane then
+				return a
+			end
+		end
+		return nil
+	end
+	local states: { [number]: FormAnswers.State } = { [5] = state }
+	FormAnswers.sync(states, list, find)
+	check("sync: over the pane's form, the card's answers show", FormAnswers.mine(agent.dialog) and states[5] ~= nil)
+	-- The same html parsed again: the same form.
+	FormAnswers.source = function(_pane: number): any
+		return samples_spec()
+	end
+	agent.dialog = truth("other")
+	FormAnswers.sync(states, list, find)
+	check("sync: the same form parsed again keeps the store", states[5] ~= nil and FormAnswers.mine(agent.dialog))
+	agent.dialog = nil
+	FormAnswers.sync(states, list, find)
+	check("sync: a pane with no dialog drops it", states[5] == nil and agent.dialog == nil)
+	states[5] = state
+	agent.dialog = choice
+	FormAnswers.source = function(_pane: number): any
+		local other = samples_spec()
+		other.fields[1].options[1].label = "Postgres"
+		return other
+	end
+	FormAnswers.sync(states, list, find)
+	check("sync: a new ask's form drops it, and the pane's dialog shows", states[5] == nil and agent.dialog == choice)
+	states[5] = state
+	agent.state = "working"
+	FormAnswers.source = function(_pane: number): any
+		return spec
+	end
+	FormAnswers.sync(states, list, find)
+	check("sync: an agent that no longer asks drops it", states[5] == nil)
+	states[5] = state
+	agent.state, agent.dialog = "waiting_input", FormAnswers.dialog(state)
+	FormAnswers.drop(states, 5, agent)
+	check("drop: the card shows the pane's dialog again", states[5] == nil and not FormAnswers.mine(agent.dialog))
+end
+
+if failures > 0 then
+	error(failures .. " check(s) failed")
+end
+print("all checks passed")

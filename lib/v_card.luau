@@ -622,7 +622,8 @@ end
 
 -- A form's tab (live.fields): each field under its label; a choice's options
 -- (a ring for one answer, a box for checks) and its own answer, a text
--- field's text. Taps change the form in the pane; Next or Submit moves on.
+-- field's text. Taps change the card's own answers (lib/form_answers.luau);
+-- Submit sends them.
 local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, answer: C.Answering?): { any }
 	local rows: { any } = {}
 	local fields = live.fields or {}
@@ -648,8 +649,9 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 				cursor_on(row)
 			end
 			-- Each option's pencil opens its note, as a plain ask's row does
-			-- (the phone has no `n`: user, 2026-11-13).
-			table.insert(group, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", false, note, row))
+			-- (the phone has no `n`: user, 2026-11-13); the card keeps it.
+			local noting = open_key == "note" .. n and Model.answer_input_group(ctx.ui, agent) == fi
+			table.insert(group, dialog_field(ctx, agent, "note" .. n, "add a note on " .. label .. "…", noting, note, row))
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then

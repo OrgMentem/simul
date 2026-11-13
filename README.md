@@ -1342,20 +1342,27 @@ The glimpse uses Tern's own chrome, including its translucent background.
   pane's dialog again right after the answer went (0.87.3), and tells the
   roster at once when it stored the list or the acks (0.89.0), so the next
   question shows in well under a second, not at the next poll.
-  - *An omp HTML form answers at once* (0.89.0): the card reads the whole
+  - *An omp HTML form answers in one go* (0.108.0): the card reads the whole
     form from the ask call in the transcript (its `html`, `lib/form.luau`
-    parses it as omp does) and keeps its own copy (`lib/eager.luau`). A
-    pick, a check, Other…, a text field's text, **next** and the Review show
-    on the card the moment you tap, with no spinner, and taps never wait for
-    each other. Each tap goes to omp in order and names the tab it was made
-    on; the window waits for omp to draw that tab before it sends the tap.
-    Then the card checks omp: once every tap was taken and the pane shows
-    the same picks, text, tab and Review rows, the card shows omp's own
-    dialog again; if it shows something else 5 s after the last tap was
-    taken, omp's dialog wins and corrects the card; a refused tap drops the
-    copy at once and the dock says why. Only **submit** waits for omp, as
-    before. A form the transcript does not hold (or that reads otherwise
-    than the pane shows) is answered as before.
+    parses it as omp does) and keeps the answers itself
+    (`lib/form_answers.luau`). A pick, a check, Other…, a text field's text,
+    a note on an option (its pencil or `n`), the tabs (**next**, `h` `l`)
+    and the Review change on the card at once, and nothing goes to omp until
+    **submit**. Submit first checks the form as omp does (a required field,
+    a number, a length…), and an error shows on its field and opens its tab.
+    With no error the fields the card changed go as one record: the window
+    reads omp's form, sends the events that bring the shown tab to the
+    card's answers (picks first, then one opening: a text field, Other's
+    input, a note), reads again, moves to the next tab, and presses omp's
+    Submit (`Ask.converge`, `lib/actions.luau` `act_form`). omp's Submit is
+    the last check: if it refuses, the card shows omp's form, which holds the
+    card's answers and omp's errors, and the dock says why. Fields the card
+    did not change keep what the pane holds. A form the transcript does not
+    hold (or that reads otherwise than the pane shows) is answered in its
+    pane. Proven against a real omp 18.20 in a sandbox (2026-11-14,
+    `docs/research/ask-one-shot/`): a radio, a select, checks, a required
+    text field, a multi-line field and a note on the picked option, all
+    received; a run takes a few seconds, one read of the pane per step.
 
   Keys on the selected
   card: `⌃1` to `⌃8` answer (or check) that option, `⌥⏎` presses the button,
@@ -1863,7 +1870,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | editor | `⌃1–4` | send the n-th quick action; the draft stays (not in a dialog answer, nor to a working agent) |
 | editor | `⌃1` `⌃2` `⌃3` | steer, after the turn, interrupt and send (a working agent's send) |
 | editor | `esc` | back to the text (a working agent's send) |
-| editor | `esc` | leave the editor; the draft stays (in omp's open note or own-answer field: close it as omp's Keep does, back to the options) |
+| editor | `esc` | leave the editor; the draft stays (in omp's open note or own-answer field, or a form's field on the card: close it, back to the options) |
 | editor, search, new agent, settings fields | click or tap, drag, `⇧`-arrows, `⌘A`, `↑` `↓` between drawn lines, `⌘←` `⌘→` | Tern's native editing: place the caret, select, move (0.72.0); typing and deleting edit at the caret |
 | editor, search | `⏎` | keep the filter |
 | editor, search | `esc` | clear and close search |
@@ -2311,6 +2318,28 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.108.0
+
+- **A form answers in one go** (user, 2026-11-13: "pass the whole ask …
+  do the validation in radar, then pass responses back in one shot").
+  The card no longer sends a form's taps to omp one by one: it keeps its own
+  answers (`lib/form_answers.luau`, which takes over from `lib/eager.luau`),
+  checks them at Submit as omp does, and sends the fields it changed as one
+  record. The window brings omp's form to them step by step, reading the
+  pane between steps, and presses omp's Submit (`Ask.converge`,
+  `lib/actions.luau` `act_form`). Notes on a form's options stay on the card
+  until Submit too: no round trip, no flicker, no empty second field. The
+  per-tap form payloads, the copy's chains, settling and the Saving
+  overlay's form branch are gone. Probes 1 and 2 against a real omp 18.20
+  and the plan are in `docs/research/ask-one-shot/`.
+- Verified in a sandbox with a real omp 18.20 (haiku): from the card's
+  keys, a radio, a select, two checks, a required text field, a multi-line
+  field and a note on the picked option, sent at Submit; omp received them
+  all and the note. Tests: `tests/form_answers.test.luau`,
+  `tests/ask.test.luau` (`Ask.converge` on captured trees),
+  `tests/actions.test.luau` (`act_form`), `tests/fixture_forms.test.luau`
+  (the whole flow against the fixture's form). Not yet tried on the phone.
 
 ## Changes in 0.107.12
 

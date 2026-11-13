@@ -161,8 +161,9 @@ export type Ctx = {
 	-- An answer's events went to the dialog in this pane: the window reads
 	-- it again soon, as its next question shows there (optional).
 	answered: ((cx: any, pane: number) -> ())?,
-	-- An eager answer waits for omp to draw its step: the window reads the
-	-- pane again soon and handles the roster's records then (optional).
+	-- An answer waits for omp to draw a step (a form's answers in one go, a
+	-- field's text): the window reads the pane again soon and handles the
+	-- roster's records then (optional).
 	waiting: ((cx: any, pane: number) -> ())?,
 }
 
@@ -207,20 +208,22 @@ type Making = {
 	stage: string, result: { ok: boolean, why: string? }?, final: C.Ack?,
 }
 local making: { [string]: Making } = {}
--- When (`ctx.now`) each eager answer that waits for its step first waited.
+-- When (`ctx.now`) each answer's text that waits for omp's field first waited.
 local waits: { [string]: number } = {}
--- The card copies (`payload.chain`, lib/eager.luau) one of whose answers was
--- refused or failed, and when: their later answers are refused too, so a
--- Next or a Submit never goes without an answer made before it.
-local broken: { [string]: number } = {}
+-- How far each form answer in one go got (lib/ask.luau `Ask.Progress`, and
+-- when it started), by record id.
+local forms: { [string]: { done: { [number]: boolean }, submitted: boolean, at: number } } = {}
 
--- How long an eager answer waits for omp to draw its step, in seconds
+-- How long an answer's text waits for omp to open its field, in seconds
 -- (whole seconds of `ctx.now`: 3 to 4 s).
 Actions.WAIT_S = 4
+-- How long a form's answers in one go may take, from its first step to omp's
+-- Submit: a few reads per tab (each 40 to 300 ms), and omp's Submit check.
+Actions.FORM_S = 20
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, memo, making, waits, broken = {}, {}, {}, {}, {}, {}, {}
+	asked, dispatched, pending_text, memo, making, waits, forms = {}, {}, {}, {}, {}, {}, {}
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -983,13 +986,75 @@ end
 -- fresh read of the dialog shows the question the card showed. Its events go
 -- in order; the first that fails stops the rest.
 --
--- An eager answer (lib/eager.luau: `payload.expect` names the form's tab or
--- its Review) may come before omp drew the step an earlier answer led to,
--- and so may the text of a note or an answer of your own sent before omp's
--- field opened (`payload.text`): while its plan fails it waits (nil: no ack
--- yet, and the pane's later records wait behind it) and `ctx.waiting` reads
--- the pane again soon; after WAIT_S it is refused with the plan's reason.
+-- The text of a note or an answer of your own sent before omp's field opened
+-- (`payload.text`) may come before omp drew that field: while its plan fails
+-- it waits (nil: no ack yet, and the pane's later records wait behind it) and
+-- `ctx.waiting` reads the pane again soon; after WAIT_S it is refused with the
+-- plan's reason.
+local function send_events(cx: any, ctx: Ctx, pane: number, events: { Ask.Event }): (boolean, string?)
+	for _, ev in events do
+		local sent, err
+		if ev.ev == "keys" then
+			sent, err = ctx.verbs.keys(cx, pane, ev.text)
+		else
+			sent, err = ctx.verbs.event(cx, pane, ev)
+		end
+		if not sent then
+			return false, err
+		end
+	end
+	return true, nil
+end
+
+-- A form's answers in one go (`payload.form`, lib/form_answers.luau
+-- `target`): each call reads the pane's form and sends the events that bring
+-- it closer to the card's answers (lib/ask.luau `Ask.converge`), then waits
+-- for the next read (`ctx.waiting`), until omp took Submit (done), refused it
+-- (omp's errors), or FORM_S passed. Before Submit the record must still name
+-- the agent that asks; after it, an agent that no longer asks took it.
+local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
+	local pane = record.pane :: number
+	local progress = forms[record.id]
+	if progress == nil then
+		local refused = guard(cx, record, ctx)
+		if refused ~= nil then
+			return refused
+		end
+		if (record.identity :: C.Identity).state ~= "waiting_input" then
+			return make_ack(ctx, "refused", "the agent asks nothing")
+		end
+		progress = { done = {}, submitted = false, at = ctx.now }
+		forms[record.id] = progress
+	end
+	local agent = find_agent(ctx, pane)
+	local read = if agent ~= nil and agent.state == "waiting_input" then ctx.verbs.dialog(cx, pane) else nil
+	local events, status, why = Ask.converge(read, (record.payload :: any).form, progress)
+	if status ~= "wait" or ctx.now - progress.at > Actions.FORM_S then
+		forms[record.id] = nil
+		if status == "done" then
+			ctx.verbs.seen(cx, pane)
+			if ctx.answered ~= nil then
+				ctx.answered(cx, pane)
+			end
+			return make_ack(ctx, "done", nil)
+		end
+		return make_ack(ctx, "refused", if status == "wait" then "omp did not take the answers in time" else why)
+	end
+	local sent, err = send_events(cx, ctx, pane, events)
+	if not sent then
+		forms[record.id] = nil
+		return make_ack(ctx, "failed", err or "omp did not take the answer")
+	end
+	if ctx.waiting ~= nil then
+		ctx.waiting(cx, pane)
+	end
+	return nil
+end
+
 local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
+	if record.payload ~= nil and type(record.payload.form) == "table" then
+		return act_form(cx, record, ctx)
+	end
 	local refused = guard(cx, record, ctx)
 	if refused ~= nil then
 		return refused
@@ -998,18 +1063,13 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	if (record.identity :: C.Identity).state ~= "waiting_input" then
 		return make_ack(ctx, "refused", "the agent asks nothing")
 	end
-	local eager = record.payload ~= nil and type(record.payload.expect) == "table"
-	local chain = if eager then record.payload.chain else nil
-	if type(chain) == "string" and broken[chain] ~= nil then
-		return make_ack(ctx, "refused", "an answer before it did not go")
-	end
 	local read = ctx.verbs.dialog(cx, pane)
 	local events: { Ask.Event }?, why: string? = nil, "the question is gone"
 	if read ~= nil then
 		events, why = Ask.plan(read, record.payload)
 	end
 	if events == nil then
-		if eager or (record.payload ~= nil and type(record.payload.text) == "string") then
+		if record.payload ~= nil and type(record.payload.text) == "string" then
 			local first = waits[record.id] or ctx.now
 			waits[record.id] = first
 			if ctx.now - first < Actions.WAIT_S then
@@ -1023,16 +1083,9 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return make_ack(ctx, "refused", why)
 	end
 	waits[record.id] = nil
-	for _, ev in events do
-		local sent, err
-		if ev.ev == "keys" then
-			sent, err = ctx.verbs.keys(cx, pane, ev.text)
-		else
-			sent, err = ctx.verbs.event(cx, pane, ev)
-		end
-		if not sent then
-			return make_ack(ctx, "failed", err or "omp did not take the answer")
-		end
+	local sent, err = send_events(cx, ctx, pane, events)
+	if not sent then
+		return make_ack(ctx, "failed", err or "omp did not take the answer")
 	end
 	ctx.verbs.seen(cx, pane)
 	if ctx.answered ~= nil then
@@ -1216,17 +1269,17 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 	prune(asked, live_drafts)
 	prune(dispatched, live_drafts)
 	prune(pending_text, live_drafts)
-	-- An eager answer's wait goes with its record (ids start with the roster's
-	-- pane, so another roster's waits stay).
+	-- A waiting answer's state goes with its record (ids start with the
+	-- roster's pane, so another roster's stay).
 	local mine = tostring(ctx.roster_pane) .. "."
 	for id in waits do
 		if not live[id] and string.sub(id, 1, #mine) == mine then
 			waits[id] = nil
 		end
 	end
-	for chain, at in broken do
-		if ctx.now - at > C.TIME.action_expiry_s then
-			broken[chain] = nil
+	for id in forms do
+		if not live[id] and string.sub(id, 1, #mine) == mine then
+			forms[id] = nil
 		end
 	end
 	-- A pane whose answer waits for its step: its later records wait too.
@@ -1268,12 +1321,6 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		memo[record.id] = ack
 		changed = true
 		count += 1
-		-- An eager answer that did not go breaks its copy's chain: the
-		-- answers made after it on the card are refused (`act_answer`).
-		local chain = if record.act == "answer" and record.payload ~= nil then record.payload.chain else nil
-		if type(chain) == "string" and ack.status ~= "done" then
-			broken[chain] = ctx.now
-		end
 		-- A recalled send left omp: its receipt stops (it never shows).
 		local recalled = if record.act == "recall" and ack.status == "done" and record.payload ~= nil then record.payload.draft else nil
 		local held = if type(recalled) == "string" then map[recalled] else nil

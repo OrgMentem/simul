@@ -257,7 +257,7 @@ do
 end
 
 -- omp 18.18's HTML form (tests/samples/forms.luau): the shown tab's fields,
--- taps that change the form in the pane, and Next or Submit.
+-- and the steps that bring omp's form to the card's answers (Ask.converge).
 do
 	local forms = require("./samples/forms")
 	local function form(name: string): Ask.Read
@@ -275,30 +275,6 @@ do
 	check("a radio group: its options, the checked one (Redis, picked before the capture), and Other",
 		fields[1].kind == "one" and table.concat(fields[1].options, "|") == "SQLite|Redis" and fields[1].picked[1] == false
 			and fields[1].picked[2] == true and fields[1].other and fields[1].label == "Store")
-	local base = { question = dialog.question, step = "question" }
-	local function with(extra: { [string]: any }): { [string]: any }
-		local out = table.clone(base)
-		for k, v in extra do
-			out[k] = v
-		end
-		return out
-	end
-	local events, why = plan(choice, with({ field = 1, pick = 2, label = "Redis" }))
-	check("a pick selects that option and does not move on", events == "select v.body0/0/s1/0/f0 v.body0/0/s1/0/f0/o1", events)
-	_, why = plan(choice, with({ field = 1, pick = 2, label = "SQLite" }))
-	check("a pick whose label moved is refused", why == "the options changed", why)
-	_, why = plan(choice, with({ field = 2, pick = 1, label = "SQLite" }))
-	check("a field the tab lacks is refused", why == "the form changed", why)
-	events = plan(choice, with({ field = 1, focus = true }))
-	check("your own answer focuses Other's input", events == "select v.body0/0/s1/0/f0 v.body0/0/s1/0/f0/other", events)
-	events = plan(choice, with({ go = true }))
-	check("go is Next", events == "action v.actions/next next", events)
-	_, why = plan(choice, with({ pick = 1, label = "SQLite" }))
-	check("a dialog's payload without a field is refused", why == "the form changed", why)
-	events = plan(choice, with({ field = 1, note = 2, label = "Redis" }))
-	check("n on a form's option is omp's Note action on that row", events == "action v.body0/0/s1/0/f0/o1 note", events)
-	_, why = plan(choice, with({ field = 1, note = 2, label = "SQLite" }))
-	check("a note whose label moved is refused", why == "the options changed", why)
 	-- omp 18.20's note step as its form code draws it (`#ne`, `#Ge`): the field
 	-- gains text role omp.ask.note and the note's editor, the actions row
 	-- Keep and Save. Built from the capture; omp's source, not a capture.
@@ -331,7 +307,7 @@ do
 	check("a form's open note is the note step on the same question", noting ~= nil and noting.step == "note" and noting.note_for == "Redis"
 		and noting.field == "v.note" and noting.text == "only on arm" and Ask.dialog(noting :: Ask.Read).question == dialog.question)
 	if noting ~= nil then
-		events = plan(noting, { question = dialog.question, step = "note", text = "arm only" })
+		local events = plan(noting, { question = dialog.question, step = "note", text = "arm only" })
 		check("the note's text goes into its editor, then Save", events == "edit v.note 0-11/11 8 arm only | action v.actions/next save-note", events)
 	end
 	-- A saved note shows in its row's detail (omp's `#ne`): "  ✎ " and the
@@ -352,27 +328,16 @@ do
 	local of = (Ask.dialog(other).live :: C.Live).fields or {}
 	check("a check group with both checked and Other's input open",
 		of[1].kind == "many" and of[1].picked[1] and of[1].picked[2] and of[1].open and of[1].label == "Targets")
-	local q = Ask.dialog(other).question
-	events = plan(other, { question = q, step = "question", field = 1, text = "Docker" })
-	check("text goes into the open input", events == "edit x 0-0/0 6 Docker", events)
 
 	local text = form("text")
 	local td = Ask.dialog(text)
 	local tf = (td.live :: C.Live).fields or {}
 	check("a tab of two text fields: the open textarea and a well with its value",
 		#tf == 2 and tf[1].kind == "text" and tf[1].label == "Notes" and tf[1].open and tf[2].label == "Days" and tf[2].value == "30" and not tf[2].open)
-	events = plan(text, { question = td.question, step = "question", field = 2, focus = true })
-	check("a closed text field opens with its well's click", events == "action v.body2/0/s3/1/1 edit:3", events)
-	_, why = plan(text, { question = td.question, step = "question", field = 2, text = "14" })
-	check("text for a closed field is refused", why == "its field is not open in the pane", why)
-	events = plan(text, { question = td.question, step = "question", field = 1, text = "ship it" })
-	check("text replaces the open textarea", events == "edit w.input 0-0/0 7 ship it", events)
 	local days = form("text_days")
 	local dd = Ask.dialog(days)
 	local df = (dd.live :: C.Live).fields or {}
 	check("the written textarea shows its value; Days is open with 14", df[1].value == "ship it\nfriday" and df[2].open and df[2].value == "14")
-	events = plan(days, { question = dd.question, step = "question", field = 2, text = "7" })
-	check("text replaces the input's whole value", events == "edit y 0-2/2 1 7", events)
 	-- omp's error under a field after a Submit (role omp.ask.error, as
 	-- form-render.js `#oe` draws it): the card shows it under that field.
 	local tree = json.decode((forms :: any).text_days)
@@ -411,10 +376,79 @@ do
 	local rl = rd.live :: C.Live
 	check("Review lists every answer and its Submit", review.step == "review" and rl.submit == "Submit"
 		and #(rl.answers or {}) == 4 and (rl.answers :: any)[2].v == "npm, GitHub, Other: Docker")
-	events = plan(review, { question = rd.question, step = "review", submit = true })
+	local events = plan(review, { question = rd.question, step = "review", submit = true })
 	check("Review's Submit sends", events == "action v.actions/submit submit", events)
 	local hidden = form("hidden")
 	check("a hidden form shows its summary", hidden.step == "hidden" and hidden.question == "Store (+3 more)", hidden.question)
+
+	-- The card's answers in one go (Ask.converge): each read, the events that
+	-- bring omp's form one step closer, then Submit.
+	local function line(events: { Ask.Event }): string
+		local out = {}
+		for _, ev in events do
+			if ev.ev == "select" then
+				table.insert(out, "select " .. tostring(ev.id) .. " " .. tostring(ev.item))
+			elseif ev.ev == "edit" then
+				table.insert(out, string.format("edit %s %d-%d/%d %d %s", ev.id, ev.from, ev.to, ev.len, ev.cursor, ev.text))
+			else
+				table.insert(out, "action " .. tostring(ev.id) .. " " .. tostring(ev.act))
+			end
+		end
+		return table.concat(out, " | ")
+	end
+	local function want(t: number, j: number, extra: { [string]: any }): { [string]: any }
+		local out: { [string]: any } = { t = t, j = j, f = 0, kind = "one", multi = false, picks = {}, own = "", text = "", notes = {}, labels = {} }
+		for k, v in extra do
+			out[k] = v
+		end
+		return out
+	end
+	local tabs = choice.tabs
+	local store = { labels = { "SQLite", "Redis" } }
+	local function converge(read: Ask.Read?, fields: { any }, progress: Ask.Progress?): (string, string, string?, Ask.Progress)
+		local p = progress or { done = {}, submitted = false }
+		local ev, status, why = Ask.converge(read, { tabs = tabs, fields = fields }, p)
+		return line(ev), status, why, p
+	end
+	local ev, status, why, p = converge(choice, { want(1, 1, { picks = { 1 }, labels = store.labels }) })
+	check("converge: a radio the card picked otherwise is selected", ev == "select v.body0/0/s1/0/f0 v.body0/0/s1/0/f0/o0" and status == "wait", ev)
+	ev, status = converge(choice, { want(1, 1, { picks = { 2 }, labels = store.labels }) }, p)
+	check("converge: a tab that shows the card's answers is done; with no other tab to fill, the Review (Submit is there)",
+		ev == "select v.head/tabs review" and status == "wait" and p.done[1] == true, ev)
+	ev = converge(choice, { want(1, 1, { picks = { 2 }, notes = { ["2"] = "arm only" }, labels = store.labels }) })
+	check("converge: a note the card wrote opens omp's note on that option", ev == "action v.body0/0/s1/0/f0/o1 note", ev)
+	if noting ~= nil then
+		ev = converge(noting, { want(1, 1, { picks = { 2 }, notes = { ["2"] = "arm only" }, labels = store.labels }) })
+		check("converge: omp's open note takes the card's text, then Save", ev == "edit v.note 0-11/11 8 arm only | action v.actions/next save-note", ev)
+		ev = converge(noting, { want(1, 1, { picks = { 2 }, labels = store.labels }) })
+		check("converge: omp's note on an option the card's answer has no note for is cleared (blank removes)", ev == "edit v.note 0-11/11 0  | action v.actions/next save-note", ev)
+		ev = converge(noting, { want(1, 1, { picks = { 2 }, notes = { ["2"] = "only on arm" }, labels = store.labels }) })
+		check("converge: omp's note that already holds the card's text is kept (Keep)", ev == "action v.actions/cancel cancel", ev)
+	end
+	ev = converge(choice, { want(1, 1, { own = "Valkey", labels = store.labels }) })
+	check("converge: Other's text opens Other's input first", ev == "select v.body0/0/s1/0/f0 v.body0/0/s1/0/f0/other", ev)
+	ev = converge(choice, { want(2, 1, { kind = "many", multi = true, picks = { 1 } }) })
+	check("converge: the first tab with the card's answers shows next", ev == "select v.head/tabs t1", ev)
+	ev = converge(other, { want(2, 1, { kind = "many", multi = true, picks = { 1, 2 }, own = "Docker" }) })
+	check("converge: text for Other's open input goes into it", ev == "edit x 0-0/0 6 Docker", ev)
+	local text_at = text.active or 1
+	ev = converge(text, { want(text_at, 1, { kind = "text", text = "ship it" }), want(text_at, 2, { kind = "text", text = "14" }) })
+	check("converge: the open textarea takes its text, and the next text field's well opens",
+		ev == "edit w.input 0-0/0 7 ship it | action v.body2/0/s3/1/1 edit:3", ev)
+	ev = converge(days, { want(text_at, 1, { kind = "text", text = "ship it\nfriday" }), want(text_at, 2, { kind = "text", text = "7" }) })
+	check("converge: an open input's whole text is replaced", ev == "edit y 0-2/2 1 7", ev)
+	ev, status, why = converge(choice, { want(1, 2, { picks = { 1 } }) })
+	check("converge: a field the tab lacks refuses", status == "refused" and why == "the form changed", why)
+	local renamed = { tabs = { "Other", "Tabs", "Here" }, fields = { want(1, 1, { picks = { 1 } }) } }
+	_, status, why = Ask.converge(choice, renamed, { done = {}, submitted = false })
+	check("converge: another form's tabs refuse", status == "refused" and why == "the form changed", why)
+	local submitted = { done = { [1] = true }, submitted = true }
+	_, status = converge(nil, { want(1, 1, { picks = { 1 } }) }, submitted)
+	check("converge: after Submit, a pane with no dialog means the answers went", status == "done")
+	_, status, why = converge(Ask.read(tree), { want(text_at, 2, { kind = "text", text = "x" }) }, submitted)
+	check("converge: after Submit, omp's errors refuse it, with the field's name", status == "refused" and why == "Days: Enter a number", why)
+	_, status, why = converge(nil, { want(1, 1, { picks = { 1 } }) })
+	check("converge: before Submit, a pane with no dialog refuses", status == "refused" and why == "the question is gone", why)
 end
 
 -- No dialog, and where to look.

@@ -993,25 +993,24 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- An answer to the dialog of an agent's pane (act `answer`): its record, the
 -- question and step it answers, and what it chose (`pick`: an option number,
 -- "other", or "note" with `note` the option the note is for; nil for a
--- submit, a show, a back and an answer of your own). While its ack is not
--- final the card shows it on its way and takes no other answer; after `done`
--- it waits (`done`) until the list shows another question or step, or
--- TIME.answer_wait_s passed. A form's tap (`form`; `pick` "f<field>:<n>")
--- goes once done: the list shows its effect on the same question.
+-- submit, a show, a back, an answer of your own, and a form's answers in one
+-- go). While its ack is not final the card shows it on its way and takes no
+-- other answer; after `done` it waits (`done`) until the list shows another
+-- question or step, or TIME.answer_wait_s passed.
 -- `back_to`: the options step a back (`pick` "back": omp's field closes)
 -- returns to, which the card shows at once (roster.luau `answer_back`).
 -- `cancel`: esc while a note or Other… waits for omp's field: the back goes
--- when the field shows. `field`: a form note's field (in the shown tab).
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean?, back_to: Dialog?, cancel: boolean?, field: number? }
+-- when the field shows.
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
 -- stop `at` belongs to.
 export type AskKeys = { pane: number, question: string, at: number }
--- A note sent from the card, shown under its option until omp's list shows
--- it (lib/saving.luau): the send's record `id`, the question, option `n` (of
--- field `group` on a form), the note as the list shows it, the last options
--- step the list showed (`base`) and its dialog (`truth`), and when the send
--- went and was acked done.
-export type Saving = { id: string, question: string, n: number, group: number?, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
+-- A note sent from the card on a plain ask, shown under its option until
+-- omp's list shows it (lib/saving.luau): the send's record `id`, the
+-- question, option `n`, the note as the list shows it, the last options step
+-- the list showed (`base`) and its dialog (`truth`), and when the send went
+-- and was acked done.
+export type Saving = { id: string, question: string, n: number, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
 -- A project's open page: its project, the logo path being edited (a text
 -- buffer), the fix that asks a second tap ("<check>.<fix>"), whether the
 -- passing checks show, and when the page last asked for a probe.
@@ -1072,11 +1071,10 @@ export type Ui = {
 	answers: { [string]: Answering }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
 	-- One active field is enough: the roster has one text cursor. Saved.
-	-- `tab`, `label`, `chain`: a form's tab it is on (number and name) and
-	-- the card's eager copy of that form (lib/model.luau `holds`).
 	-- `before`: the options step the field opened from (a note or Other…).
-	-- `group`: a form option's note, the field (in the shown tab) it is on.
-	answer_input: { pane: number, question: string, key: string, tab: number?, label: string?, chain: string?, before: Dialog?, group: number? }?,
+	-- `group`: a form option's note on the card, the field (in the shown tab)
+	-- it is on (lib/form_answers.luau).
+	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number? }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

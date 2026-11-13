@@ -1,11 +1,12 @@
 --!strict
--- A note sent from the card (its text, roster.luau `do_send`) shows under its
--- option at once: the card's field closes and the options stand in, with the
--- note, until omp's list shows it (user, 2026-11-13: "occasionally get a
--- clash if I add, edit fast and save - then get a second prompt, now the
--- note is empty"). Without it the card waited for the list to show omp's
--- note step and then its options; a fast save skips the note step in the
--- list, and the card's field stayed open, emptied by the send's ack.
+-- A note sent from the card on a plain ask (its text, roster.luau `do_send`)
+-- shows under its option at once: the card's field closes and the options
+-- stand in, with the note, until omp's list shows it (user, 2026-11-13:
+-- "occasionally get a clash if I add, edit fast and save - then get a second
+-- prompt, now the note is empty"). Without it the card waited for the list
+-- to show omp's note step and then its options; a fast save skips the note
+-- step in the list, and the card's field stayed open, emptied by the send's
+-- ack. A form's notes stay in the card's own answers (lib/form_answers.luau).
 --
 -- `ui.saving` holds one note per pane; the roster's dialog (`agent.dialog`)
 -- is the list's with the note set (`with_note`), while omp has not shown it.
@@ -25,33 +26,16 @@ function Saving.line(text: string): string
 	return radar.clip(text, C.LIMIT.question)
 end
 
--- `dialog`'s options step with `text` as the note on option `n` (of field
--- `group` of a form's shown tab), or nil when it has no such option.
-function Saving.with_note(dialog: C.Dialog, group: number?, n: number, text: string): C.Dialog?
+-- `dialog`'s options step with `text` as the question's note, on option `n`
+-- (omp keeps one note per question), or nil when it has no such option.
+function Saving.with_note(dialog: C.Dialog, n: number, text: string): C.Dialog?
 	local live = dialog.live
-	if live == nil or live.step ~= "question" then
+	if live == nil or live.step ~= "question" or dialog.options[n] == nil then
 		return nil
 	end
 	local shown = table.clone(dialog)
 	local copy = table.clone(live)
-	if group ~= nil then
-		local field = if live.fields ~= nil then live.fields[group] else nil
-		if field == nil or field.options[n] == nil then
-			return nil
-		end
-		local fields = table.clone(live.fields :: { C.FormField })
-		local changed = table.clone(field)
-		local notes = if field.notes ~= nil then table.clone(field.notes) else {}
-		notes[tostring(n)] = text
-		changed.notes = notes
-		fields[group] = changed
-		copy.fields = fields
-	else
-		if dialog.options[n] == nil then
-			return nil
-		end
-		copy.note = { n = n, text = text }
-	end
+	copy.note = { n = n, text = text }
 	shown.live = copy;
 	(shown :: any).saving = true
 	return shown
@@ -62,10 +46,6 @@ local function shows(dialog: C.Dialog, saving: C.Saving): boolean
 	local live = dialog.live
 	if live == nil or live.step ~= "question" then
 		return false
-	end
-	if saving.group ~= nil then
-		local field = if live.fields ~= nil then live.fields[saving.group] else nil
-		return field ~= nil and field.notes ~= nil and field.notes[tostring(saving.n)] == saving.text
 	end
 	return live.note ~= nil and live.note.n == saving.n and live.note.text == saving.text
 end
@@ -89,9 +69,9 @@ function Saving.sync(ui: C.Ui, list: C.List, find: (C.List?, number?) -> C.Agent
 		if agent ~= nil and truth ~= nil and live ~= nil and truth.question == held.question and not late and not shows(truth, held) then
 			if live.step == "question" then
 				held.base = truth
-				shown = Saving.with_note(truth, held.group, held.n, held.text)
+				shown = Saving.with_note(truth, held.n, held.text)
 			elseif live.step == "note" then
-				shown = Saving.with_note(held.base, held.group, held.n, held.text)
+				shown = Saving.with_note(held.base, held.n, held.text)
 			end
 		end
 		if agent ~= nil and shown ~= nil then

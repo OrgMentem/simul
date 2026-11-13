@@ -697,7 +697,7 @@ function Ask.dialog(read: Read): C.Dialog
 		end
 	elseif read.step == "review" then
 		live.submit = read.labels.submit
-		-- A form's Review (lib/eager.luau answers it eagerly).
+		-- A form's Review (the card's own answers draw one: lib/form_answers.luau).
 		live.form = if read.form then true else nil
 		live.notice = if read.notice ~= nil then radar.clip(read.notice, LIMIT.answer) else nil
 		local answers: { { k: string, v: string } } = {}
@@ -729,18 +729,6 @@ function Ask.same(read: Read, question: any, step: any): boolean
 		and FAMILY[step] ~= nil
 		and FAMILY[step] == FAMILY[read.step]
 		and radar.clip(read.question, LIMIT.question) == question
-end
-
--- Whether the pane shows the step an eager answer was made on
--- (lib/eager.luau `Eager.expect`): the form's tab `tab`, or its Review.
-function Ask.at(read: Read, expect: any): boolean
-	if type(expect) ~= "table" or read.form ~= true then
-		return false
-	end
-	if expect.review == true then
-		return read.step == "review"
-	end
-	return read.step == "question" and type(expect.tab) == "number" and (read.active or 1) == expect.tab
 end
 
 -- `text`'s length in UTF-16 code units, as TSP counts the offsets of an edit.
@@ -815,75 +803,186 @@ local function note_keys(read: Read, item: Item): Event?
 	return { ev = "keys", text = string.rep(UP, #read.items) .. string.rep(DOWN, at - 1) .. NOTE }
 end
 
--- The events for an omp 18.18 form's question step (the header), with
--- `field` (1-based, in the shown tab):
---   pick = n       picks option n of that field (a check toggles)
---   focus = true   puts omp's live editor on that text field, or on its
---                  choice's Other input
---   text           replaces what the open editor holds
---   go = true      Next, or Submit on the last question
---   note = n       opens omp's note on option n of that field (omp 18.20)
-local function plan_form(read: Read, payload: any): ({ Event }?, string?)
-	if payload.go == true then
-		local go = action(read, "next") or action(read, "submit")
-		if go == nil then
-			return nil, "the form has no button"
-		end
-		return { go }, nil
-	end
-	local fields = read.fields or {}
-	local field = if type(payload.field) == "number" then fields[payload.field] else nil
-	if field == nil then
-		return nil, "the form changed"
-	end
-	if type(payload.text) == "string" then
-		if field.editor == nil then
-			return nil, "its field is not open in the pane"
-		end
-		local len = Ask.utf16_len(field.text or "")
-		return { { ev = "edit", id = field.editor, from = 0, to = len, text = payload.text, cursor = Ask.utf16_len(payload.text), len = len } }, nil
-	end
-	if payload.focus == true then
-		if field.editor ~= nil then
-			return nil, "its field is open already"
-		end
-		if field.kind == "text" then
-			if field.well == nil or field.act == nil then
-				return nil, "the form changed"
-			end
-			return { { ev = "action", id = field.well, act = field.act } }, nil
-		end
-		for _, item in field.items do
-			if item.kind == "other" then
-				return { { ev = "select", id = field.list, item = item.id } }, nil
+-- `text`'s edit into the editor `id` that holds `was` (TSP counts the
+-- offsets in UTF-16 units).
+local function edit(id: string, was: string, text: string): Event
+	local len = Ask.utf16_len(was)
+	return { ev = "edit", id = id, from = 0, to = len, text = text, cursor = Ask.utf16_len(text), len = len }
+end
+
+-- How far one form answer (lib/form_answers.luau `target`) got in the pane
+-- (lib/actions.luau keeps one per record): the tabs whose fields omp shows as
+-- the card has them, whether Submit went, and what omp said is wrong.
+export type Progress = { done: { [number]: boolean }, submitted: boolean }
+
+-- The events that bring field `want` of the shown tab (`have`, as read) one
+-- step closer to the card's answer, added to `out`: an edit of the editor omp
+-- has open on it first (a pick moves omp's focus away), then picks and
+-- checks, which need nothing open; then at most one opening (a text field's
+-- well, Other's input, a note), which the next read sees (an edit in the
+-- same batch as the opening did nothing in omp 18.20). Returns whether it
+-- added an opening.
+local function field_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? })
+	if want.kind == "text" then
+		local text = if type(want.text) == "string" then want.text else ""
+		if (have.value or "") ~= text then
+			if have.editor ~= nil then
+				table.insert(out.edits, edit(have.editor, have.text or "", text))
+			elseif out.open == nil and have.well ~= nil and have.act ~= nil then
+				out.open = { ev = "action", id = have.well, act = have.act }
 			end
 		end
-		return nil, "the question takes no answer of your own"
+		return
 	end
-	if type(payload.note) == "number" and field.kind == "choice" then
-		-- omp 18.20's Note on that option (its `n`): the action names the row.
-		for _, item in field.items do
-			if item.kind == "option" and item.n == payload.note then
-				if radar.clip(item.label, LIMIT.option) ~= payload.label then
-					return nil, "the options changed"
+	local picks: { [number]: boolean } = {}
+	for _, n in want.picks or {} do
+		picks[n] = true
+	end
+	local own = if type(want.own) == "string" then want.own else ""
+	local other: Item? = nil
+	for _, item in have.items do
+		if item.kind == "other" then
+			other = item
+		elseif item.n ~= nil and (picks[item.n] == true) ~= item.picked then
+			-- A radio's pick replaces the others; a check toggles.
+			if want.multi or picks[item.n] then
+				table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
+			end
+		end
+	end
+	if other ~= nil then
+		local typed = if other.picked then other.detail or "" else ""
+		if typed ~= own then
+			if have.editor ~= nil then
+				-- Other's input is open: its text (blank takes Other back).
+				table.insert(out.edits, edit(have.editor, have.text or "", own))
+			elseif own ~= "" and out.open == nil then
+				out.open = { ev = "select", id = have.list, item = other.id } :: Event
+			elseif own == "" and want.multi and other.picked then
+				table.insert(out.picks, { ev = "select", id = have.list, item = other.id } :: Event)
+			end
+		end
+	end
+	for _, item in have.items do
+		if item.kind == "option" and item.n ~= nil and out.open == nil then
+			local note = if type(want.notes) == "table" then want.notes[tostring(item.n)] else nil
+			if (item.note or "") ~= trim(string.gsub(note or "", "%s+", " ")) then
+				out.open = { ev = "action", id = item.id, act = "note" }
+			end
+		end
+	end
+end
+
+-- One step of a form's one-shot answer (user, 2026-11-13; docs/research/
+-- ask-one-shot/PLAN.md): the events that bring the pane's form (`read`, nil
+-- when it shows none) closer to the card's answers (`target`, lib/
+-- form_answers.luau), and whether to wait for the next read ("wait"), the
+-- answer went ("done"), or it cannot ("refused", and why). Each read
+-- decides afresh, so a slow redraw or a field the pane changed only costs a
+-- step: on the shown tab, the fields that differ from the card's (edits,
+-- picks, one opening); a tab whose fields all agree is done; then the next
+-- tab that is not; then Submit (on the last tab, or the Review). omp's note
+-- editor, once open, takes its text and Save (Keep for a note the card does
+-- not change). After Submit, a pane with no dialog means the answer went;
+-- omp's errors refuse it.
+function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event }, string, string?)
+	if read == nil then
+		if progress.submitted then
+			return {}, "done", nil
+		end
+		return {}, "refused", "the question is gone"
+	end
+	if type(target) ~= "table" or type(target.fields) ~= "table" or type(target.tabs) ~= "table" then
+		return {}, "refused", "nothing to answer"
+	end
+	if read.form ~= true and read.step ~= "note" then
+		return {}, "refused", if progress.submitted then "omp did not take the form" else "the pane shows no form"
+	end
+	local tabs: { string } = target.tabs
+	if #tabs > 1 and table.concat(read.tabs, "\1") ~= table.concat(tabs, "\1") then
+		return {}, "refused", "the form changed"
+	end
+	local at = if read.step == "review" then #tabs + 1 else read.active or 1
+	local mine: { any } = {}
+	for _, want in target.fields do
+		if type(want) == "table" and want.t == at then
+			table.insert(mine, want)
+		end
+	end
+	if read.step == "note" then
+		-- omp's note editor: the card's note on that option, then Save.
+		for _, want in mine do
+			for n, label in want.labels or {} do
+				if label == read.note_for and read.field ~= nil then
+					local note = if type(want.notes) == "table" then want.notes[tostring(n)] or "" else ""
+					local save = action(read, "save-note")
+					if (read.text or "") ~= note and save ~= nil then
+						return { edit(read.field, read.text or "", note), save }, "wait", nil
+					end
 				end
-				return { { ev = "action", id = item.id, act = "note" } }, nil
 			end
 		end
-		return nil, "the options changed"
+		local keep = action(read, "cancel")
+		return if keep ~= nil then { keep } else {}, "wait", nil
 	end
-	if type(payload.pick) == "number" and field.kind == "choice" then
-		for _, item in field.items do
-			if item.kind == "option" and item.n == payload.pick then
-				if radar.clip(item.label, LIMIT.option) ~= payload.label then
-					return nil, "the options changed"
-				end
-				return { { ev = "select", id = field.list, item = item.id } }, nil
+	if progress.submitted then
+		local said: { string } = {}
+		for _, field in read.fields or {} do
+			if field.error ~= nil then
+				table.insert(said, (if field.label ~= "" then field.label .. ": " else "") .. field.error)
 			end
 		end
-		return nil, "the options changed"
+		if #said > 0 then
+			return {}, "refused", table.concat(said, "; ")
+		end
+		return {}, "wait", nil
 	end
-	return nil, "nothing to answer"
+	if read.step == "question" and #mine > 0 and not progress.done[at] then
+		local out: { edits: { Event }, picks: { Event }, open: Event? } = { edits = {}, picks = {}, open = nil }
+		for _, want in mine do
+			local have = if read.fields ~= nil then read.fields[want.j] else nil
+			if have == nil or (have.kind == "text") ~= (want.kind == "text") then
+				return {}, "refused", "the form changed"
+			end
+			field_steps(have, want, out)
+		end
+		local events: { Event } = table.clone(out.edits)
+		table.move(out.picks, 1, #out.picks, #events + 1, events)
+		if out.open ~= nil then
+			table.insert(events, out.open)
+		end
+		if #events > 0 then
+			return events, "wait", nil
+		end
+		progress.done[at] = true
+	end
+	-- The next tab with the card's answers that omp does not show yet.
+	for t = 1, math.max(#tabs, 1) do
+		local waits = false
+		for _, want in target.fields do
+			if type(want) == "table" and want.t == t then
+				waits = true
+			end
+		end
+		if waits and not progress.done[t] then
+			local item = read.tab_ids[t]
+			if read.tabs_id == nil or item == nil then
+				return {}, "refused", "the form changed"
+			end
+			return { { ev = "select", id = read.tabs_id, item = item } }, "wait", nil
+		end
+	end
+	local submit = action(read, "submit")
+	if submit ~= nil then
+		progress.submitted = true
+		return { submit }, "wait", nil
+	end
+	-- Submit is on the last tab and the Review: the Review.
+	local review = read.tab_ids[#read.tab_ids]
+	if read.tabs_id == nil or review == nil then
+		return {}, "refused", "the form has no Submit"
+	end
+	return { { ev = "select", id = read.tabs_id, item = review } }, "wait", nil
 end
 
 -- The events that answer the dialog of `read` as the card asked, or nil and
@@ -902,18 +1001,13 @@ end
 --   back = true    omp's own field closed, back to the options
 --   tab = -1 | 1   the previous or next question's tab (the Review last)
 -- `label` names the option a pick or a note saw; a different label refuses.
--- A form's question step takes the payloads of plan_form instead.
+-- A form's question step takes no answer here: the card holds a form's
+-- answers and sends them at Submit (`Ask.converge`).
 function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
 	end
-	if type(payload.expect) == "table" then
-		-- An eager answer names its step, not the question as the card
-		-- showed it: the card's copy guessed the question's words.
-		if not Ask.at(read, payload.expect) then
-			return nil, "the form moved on"
-		end
-	elseif not Ask.same(read, payload.question, payload.step) then
+	if not Ask.same(read, payload.question, payload.step) then
 		return nil, "the question changed"
 	end
 	local step = read.step
@@ -953,7 +1047,7 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 		return { { ev = "select", id = read.tabs_id, item = item } }, nil
 	end
 	if read.form and step == "question" then
-		return plan_form(read, payload)
+		return nil, "the card sends a form's answers at Submit"
 	end
 	if type(payload.text) == "string" then
 		if not field_open or read.field == nil then

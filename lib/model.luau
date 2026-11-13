@@ -1321,37 +1321,34 @@ function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 end
 
 -- Whether `held` (ui.answer_input) is for the dialog the card shows: the same
--- question, or the same tab (number and name) of the same form while the card
--- keeps an eager copy of it (lib/eager.luau marks the copy's dialog and the
--- pane's with the copy's `chain`): the copy may word a tab's question
--- otherwise than omp.
-local function holds(held: { question: string, tab: number?, label: string?, chain: string? }, dialog: C.Dialog, live: C.Live): boolean
-	if held.question == dialog.question then
-		return true
+-- question (a form's, as the card's own answers word it: lib/form_answers.luau).
+local function holds(held: { question: string }, dialog: C.Dialog): boolean
+	return held.question == dialog.question
+end
+
+-- Whether the card's own field of a form is open: a text field's or Other's
+-- (`ui.answer_input` key f<n>), or a note on an option (key note<n>, with
+-- its field's `group`). Its text stays in the card's answers until Submit.
+function Model.form_field_open(ui: C.Ui, agent: C.Agent): boolean
+	local dialog, live = Model.live(agent)
+	local held = ui.answer_input
+	if dialog == nil or live == nil or live.form ~= true or live.step ~= "question" or held == nil or held.pane ~= agent.pane or not holds(held, dialog) then
+		return false
 	end
-	local chain = (dialog :: any).chain
-	return held.chain ~= nil and held.chain == chain and live.form == true and live.step == "question"
-		and live.at ~= nil and held.tab == live.at and held.label == live.tab
+	return string.match(held.key, "^f%d+$") ~= nil or (held.group ~= nil and string.match(held.key, "^note%d+$") ~= nil)
 end
 
 -- Whether the card's field takes an answer of your own or a note for the
 -- agent's dialog: omp's own field is open, or Other… or a note was just chosen
--- and the list has not shown the field open yet. On a form, a text field (or
--- Other's) the card opened (`ui.answer_input` key f<n>).
+-- and the list has not shown the field open yet; on a form, the card's own
+-- field (`Model.form_field_open`).
 function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil then
 		return false
 	end
 	if live.form then
-		local held = ui.answer_input
-		local answer = Model.answering(ui, agent)
-		-- A note on a form's option (lib/ask.luau): until omp's note step shows.
-		if live.step == "question" and answer ~= nil and answer.pick == "note" and answer.cancel ~= true then
-			return true
-		end
-		return live.step == "question" and held ~= nil and held.pane == agent.pane and holds(held, dialog, live)
-			and string.match(held.key, "^f%d+$") ~= nil
+		return Model.form_field_open(ui, agent)
 	end
 	if live.step == "custom" or live.step == "note" then
 		return true
@@ -1363,7 +1360,7 @@ end
 function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
 	local held = ui.answer_input
 	local dialog, live = Model.live(agent)
-	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and holds(held, dialog, live) then
+	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and holds(held, dialog) then
 		return held.key
 	end
 	return "other"
@@ -1410,12 +1407,16 @@ function Model.note_for(ui: C.Ui, agent: C.Agent): string?
 	if live.step == "note" then
 		return live.note_for or ""
 	end
+	-- A form's note on the card: the option of the field it is on.
+	local group = Model.answer_input_group(ui, agent)
+	local n = tonumber(string.match(Model.answer_input_key(ui, agent), "^note(%d+)$"))
+	if live.form and group ~= nil and n ~= nil then
+		local field = if live.fields ~= nil then live.fields[group] else nil
+		return if field ~= nil then field.options[n] or "" else ""
+	end
 	local answer = Model.answering(ui, agent)
 	if live.step == "question" and answer ~= nil and answer.pick == "note" and answer.note ~= nil then
-		-- A form's option, by the field the note is on (user, 2026-11-13: the
-		-- label showed "a note on …" until omp's note step came).
-		local field = if live.form and answer.field ~= nil and live.fields ~= nil then live.fields[answer.field] else nil
-		return (if field ~= nil then field.options[answer.note] else dialog.options[answer.note]) or ""
+		return dialog.options[answer.note] or ""
 	end
 	return nil
 end

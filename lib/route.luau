@@ -385,7 +385,7 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog_other = step == "custom",
 		dialog_note = step == "note",
 		asking = asking,
-		field_back = answer_line and (step == "note" or step == "custom" or field_pending),
+		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
 	}
 end
 

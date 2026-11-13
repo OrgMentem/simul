@@ -148,8 +148,8 @@ type Roster = {
 	past_rev: number, -- the Past revision last rendered
 	layers_rev: number, -- the Layers revision last rendered
 	view_state: ViewState.State,
-	-- The eager copies of the forms the cards answer, by pane (lib/eager.luau).
-	eager: { [number]: any },
+	-- The cards' own answers to the forms they show, by pane (lib/form_answers.luau).
+	forms: { [number]: any },
 }
 
 local rosters: { [number]: Roster } = {}
@@ -1188,10 +1188,11 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	require("./lib/fx").listed(roster, list)
 	local moving = Glide.note(roster.glide, roster.list, list, prev, ui, roster.leaving_at, tern.now())
 	roster.list = list
-	-- The cards' eager copies stand in for the new list's dialogs before
-	-- anything reads them (`check_editing` below keeps a field open on them).
-	if next(roster.eager) ~= nil then
-		require("./lib/eager").sync(roster.eager, list, find_agent, now)
+	-- The cards' own answers to their forms stand in for the new list's
+	-- dialogs before anything reads them (`check_editing` below keeps a field
+	-- open on them).
+	if next(roster.forms) ~= nil then
+		require("./lib/form_answers").sync(roster.forms, list, find_agent)
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
@@ -1512,17 +1513,19 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local key = tostring(record.pane)
 			local answer = if answers ~= nil then answers[key] else nil
 			if answers ~= nil and answer ~= nil and answer.id == id then
-				if status == "done" and not answer.form then
+				if status == "done" then
 					answer.done, answer.at = true, os.time()
 				else
 					answers[key] = nil
 				end
 			end
-			-- An eager tap's ack: a refusal drops the card's copy of the form
-			-- at the look's sync, and omp's own dialog shows again.
 			if record.pane ~= nil then
-				require("./lib/eager").on_ack(roster.eager, record.pane, id, status)
 				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
+				-- A form's answers that omp did not take: the card shows omp's
+				-- form, which holds them with omp's errors.
+				if status ~= "done" and record.payload ~= nil and record.payload.form ~= nil then
+					require("./lib/form_answers").drop(roster.forms, record.pane, find_agent(roster.list, record.pane))
+				end
 			end
 			if status ~= "done" then
 				notice(roster, "not answered: " .. (detail or status))
@@ -1883,11 +1886,6 @@ local function look(roster: Roster): boolean
 	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes
 	if resumes ~= nil and next(resumes) ~= nil and advance_resumes(roster, now) then
-		due = true
-	end
-	-- The cards' eager copies of their forms: those omp caught up with go,
-	-- the others stand in for the dialog the list read (lib/eager.luau).
-	if next(roster.eager) ~= nil and require("./lib/eager").sync(roster.eager, roster.list, find_agent, now) then
 		due = true
 	end
 	-- An answered dialog whose list did not move may have waited long enough.
@@ -3206,13 +3204,103 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	end
 end
 
+-- The card's own answers to its agent's form (lib/form_answers.luau): the
+-- store, made at the first change from the form the pane shows.
+local function form_store(roster: Roster, agent: C.Agent): any?
+	local FormAnswers = require("./lib/form_answers")
+	local held = roster.forms[agent.pane]
+	if held ~= nil then
+		return held
+	end
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil or live.form ~= true then
+		return nil
+	end
+	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
+	if state ~= nil then
+		roster.forms[agent.pane] = state
+	end
+	return state
+end
+
+-- Submit with no error the card can see: the fields the card changed go as
+-- one `answer` record (`payload.form`), which the window brings into omp's
+-- form before it presses Submit (lib/actions.luau `act_form`). The card shows
+-- them on their way until omp's form goes, or a refusal drops the store.
+local function form_submit(roster: Roster, agent: C.Agent, state: any)
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil then
+		return
+	end
+	local target = require("./lib/form_answers").target(state)
+	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), { form = target, question = dialog.question, step = live.step })
+	if record == nil then
+		return
+	end
+	Route.Crew.clear(roster.ui, roster.list, agent.pane)
+	local answers = roster.ui.answers or {}
+	roster.ui.answers = answers
+	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, done = false, at = os.time() }
+end
+
+-- One change to the card's answers (lib/form_answers.luau `apply`), shown at
+-- once; a Submit with no error sends them. Returns what `apply` said, or nil
+-- (no store, or the answers are already on their way).
+local function form_change(roster: Roster, agent: C.Agent, change: { [string]: any }): string?
+	if Model.answering(roster.ui, agent) ~= nil then
+		notice(roster, "the answers are on their way")
+		return nil
+	end
+	local state = form_store(roster, agent)
+	if state == nil then
+		notice(roster, "answer this form in its pane")
+		return nil
+	end
+	local FormAnswers = require("./lib/form_answers")
+	local said = FormAnswers.apply(state, change)
+	FormAnswers.show(state, agent)
+	if said == "ready" then
+		form_submit(roster, agent, state)
+	end
+	return said
+end
+
+-- The card's field of a form (a text field's, Other's, or a note's) takes
+-- its text into the card's answers and closes. False when the field is not
+-- a form's.
+local function form_text(roster: Roster, agent: C.Agent): boolean
+	local ui = roster.ui
+	local dialog, live = Model.live(agent)
+	if dialog == nil or live == nil or live.form ~= true or not Model.answer_field(ui, agent) then
+		return false
+	end
+	local key = Model.answer_input_key(ui, agent)
+	local field = tonumber(string.match(key, "^f(%d+)$"))
+	local note = tonumber(string.match(key, "^note(%d+)$"))
+	local group = Model.answer_input_group(ui, agent)
+	local draft = Reply.draft(ui, agent, os.time())
+	local change = if field ~= nil then { field = field, text = draft.buf.text }
+		elseif note ~= nil and group ~= nil then { field = group, note = note, text = draft.buf.text }
+		else nil
+	if change == nil then
+		return false
+	end
+	if form_change(roster, agent, change) ~= nil then
+		TextEdit.set(draft.buf, "")
+		ui.answer_input = nil
+		leave_editor(roster)
+	end
+	return true
+end
+
 -- Sends to an agent through its draft: the typed text (⌘⏎, the send button)
 -- or, with `prompt`, a quick reply's prompt, which leaves the typed text in
 -- the editor. A resend of the typed text, or any send after one that may
 -- already have arrived, asks once more; a quick reply may repeat ("continue"
 -- again after the next turn). For an agent whose dialog takes an answer of
 -- your own (Model.answer_field) the typed text goes as that answer (act
--- `answer`), with no resend check: omp's field takes it.
+-- `answer`), with no resend check: omp's field takes it. A form's field
+-- keeps its text in the card's answers until Submit (`form_text`).
 -- A send to a working agent (Model.steers) needs `mode`: without one, its card
 -- shows the modes first (`ui.choosing`), and the pick sends.
 local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?)
@@ -3230,6 +3318,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	if stale_now(roster) then
 		notice(roster, "not updating, try again later")
+		return
+	end
+	if prompt == nil and form_text(roster, agent) then
 		return
 	end
 	local dialog, live = Model.live(agent)
@@ -3332,10 +3423,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
-	-- A form's field text goes eager (lib/eager.luau), as its taps do; not a
-	-- note's (the copy cannot show omp's note step).
-	local eager = if answer ~= nil and opening == nil and dialog ~= nil and live ~= nil
-		then require("./lib/eager").prepare(roster.eager, agent, dialog, live, record.payload :: any) else nil
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
@@ -3349,19 +3436,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- sent beside it leaves the hold on the field's text).
 	if prompt == nil then
 		draft.after_turn = nil
-	end
-	if eager ~= nil then
-		local Eager = require("./lib/eager")
-		if Eager.tap(eager, record.id, record.payload :: any) then
-			roster.eager[pane] = eager
-			Eager.show(eager, agent)
-		else
-			-- The copy cannot tell what omp does with it: it goes.
-			roster.eager[pane] = nil
-			if agent.dialog ~= nil and (agent.dialog :: any).eager == true then
-				agent.dialog = eager.truth
-			end
-		end
 	end
 	-- A note's text: the record that opened omp's note is done with, and the
 	-- options show the note at once until omp's list does (lib/saving.luau;
@@ -3378,10 +3452,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if held ~= nil and n ~= nil and base ~= nil and base.question == dialog.question then
 			local Saving = require("./lib/saving")
 			local line = Saving.line(text)
-			local shown = Saving.with_note(base, held.group, n, line)
+			local shown = Saving.with_note(base, n, line)
 			if shown ~= nil then
 				local saving = ui.saving or {}
-				saving[key] = { id = record.id, question = dialog.question, n = n, group = held.group, text = line, base = base, truth = agent.dialog, at = os.time() }
+				saving[key] = { id = record.id, question = dialog.question, n = n, text = line, base = base, truth = agent.dialog, at = os.time() }
 				ui.saving = saving
 				agent.dialog = shown
 			end
@@ -3446,14 +3520,11 @@ local function dialog_target(roster: Roster, value: string?): (C.Agent?, C.Dialo
 end
 
 -- One answer for the window (act `answer`): the payload names the question
--- and step the card shows, and the card marks it on its way. A tap on an omp
--- 18.18 form goes eager (lib/eager.luau): the card's copy of the form takes
--- it at once and nothing waits for omp, except the Submit that sends it.
+-- and step the card shows, and the card marks it on its way. A form's
+-- answers do not come here: the card holds them until Submit (`form_change`).
 -- False when no record went.
 local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?, note: number?): boolean
 	payload.question, payload.step = dialog.question, live.step
-	local Eager = require("./lib/eager")
-	local state = Eager.prepare(roster.eager, agent, dialog, live, payload)
 	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload)
 	if record == nil then
 		return false
@@ -3461,36 +3532,13 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	-- This answer's flow takes over from the note shown on its way (the card
 	-- keeps showing it: lib/saving.luau).
 	require("./lib/saving").drop(roster.ui, roster.list, find_agent, agent.pane, true)
-	-- A note on a form's option opens omp's note step: it waits for that
-	-- step as any answer does, not only for its ack as a form's tap does (the
-	-- card's note field would go between the two: user, 2026-11-13, flicker).
-	local tap = live.form == true and live.step == "question" and payload.note == nil
-	local answered = if tap then payload.go == true else payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil
-	if answered then
+	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil then
 		Route.Crew.clear(roster.ui, roster.list, agent.pane)
-	end
-	if state ~= nil then
-		if Eager.tap(state, record.id, payload) then
-			roster.eager[agent.pane] = state
-			Eager.show(state, agent)
-			if not state.sent then
-				return true
-			end
-			-- The Submit that sends the form waits for omp, as any answer.
-			tap = false
-		else
-			-- The copy cannot tell what omp does with it: the copy goes, the
-			-- card shows the pane's dialog, and the answer waits for omp.
-			roster.eager[agent.pane] = nil
-			if agent.dialog ~= nil and (agent.dialog :: any).eager == true then
-				agent.dialog = state.truth
-			end
-		end
 	end
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	local shown = agent.dialog or dialog
-	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time(), form = if tap then true else nil, field = if payload.note ~= nil and type(payload.field) == "number" then payload.field else nil }
+	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time() }
 	return true
 end
 
@@ -3529,16 +3577,23 @@ local function answer_option(roster: Roster, value: string?, n: number?)
 end
 
 -- The dialog's button (`answer-go=<pane>`, ⌥⏎): a multi-select question's
--- checks with its Next or Submit, a form's Next or Submit, the review's
--- Submit, a hidden question's Show.
+-- checks with its Next or Submit, the review's Submit, a hidden question's
+-- Show; a form's Next or Submit changes the card's own answers, and a Submit
+-- with no error sends them (`form_change`).
 local function answer_go(roster: Roster, value: string?)
+	local held = find_agent(roster.list, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
+	if held ~= nil then
+		local _, shown = Model.live(held)
+		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
+			form_change(roster, held, if shown.step == "review" then { submit = true } else { go = true })
+			return
+		end
+	end
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil then
 		return
 	end
-	if live.step == "question" and live.form then
-		send_answer(roster, agent, dialog, live, { go = true }, nil)
-	elseif live.step == "question" and live.multi then
+	if live.step == "question" and live.multi then
 		local picked = checks_for(roster, agent, dialog, live)
 		local picks: { number } = {}
 		for n = 1, #dialog.options do
@@ -3564,48 +3619,36 @@ local function open_field(roster: Roster, agent: C.Agent)
 	queue_frame(roster, { editor }, editor)
 end
 
--- A form's option (`answer-field=<pane>:<field>:<n>`): picks it in the pane
--- (a check toggles); the form stays open until Next or Submit.
+-- A form's option (`answer-field=<pane>:<field>:<n>`): the card's answer
+-- picks it (a check toggles); nothing goes until Submit.
 local function answer_form_option(roster: Roster, value: string?)
-	local agent, dialog, live = dialog_target(roster, value)
-	if agent == nil or dialog == nil or live == nil or live.step ~= "question" or not live.form then
+	local pane, fi, n = string.match(value or "", "^(%d+):(%d+):(%d+)$")
+	local agent = find_agent(roster.list, tonumber(pane))
+	if agent == nil or fi == nil or n == nil then
 		return
 	end
-	local fi, n = string.match(value or "", "^%d+:(%d+):(%d+)$")
-	local field = if fi ~= nil and live.fields ~= nil then live.fields[tonumber(fi) :: number] else nil
-	local label = if field ~= nil and n ~= nil then field.options[tonumber(n) :: number] else nil
-	if label == nil then
-		return
-	end
-	send_answer(roster, agent, dialog, live, { field = tonumber(fi), pick = tonumber(n), label = label }, "f" .. fi .. ":" .. n)
+	form_change(roster, agent, { field = tonumber(fi), pick = tonumber(n) })
 end
 
 -- A tap on a form's text field, or its choice's own answer (field key
--- f<n>): omp puts its live editor there, and the card's field opens with what
--- the pane's holds; its send replaces that text (Ask.plan).
+-- f<n>): the card's field opens with what the card's answer holds; its send
+-- keeps the text there (`form_text`).
 local function answer_form_field(roster: Roster, agent: C.Agent, fi: number)
+	local state = form_store(roster, agent)
+	if state == nil then
+		notice(roster, "answer this form in its pane")
+		return
+	end
+	require("./lib/form_answers").show(state, agent)
 	local dialog, live = Model.live(agent)
-	if dialog == nil or live == nil or live.step ~= "question" or not live.form then
+	local field = if live ~= nil and live.step == "question" and live.fields ~= nil then live.fields[fi] else nil
+	if dialog == nil or field == nil or (field.kind ~= "text" and not field.other) then
 		return
 	end
-	local field = if live.fields ~= nil then live.fields[fi] else nil
-	if field == nil or (field.kind ~= "text" and not field.other) then
-		return
-	end
-	if not field.open then
-		local target, d, l = dialog_target(roster, tostring(agent.pane))
-		if target == nil or d == nil or l == nil then
-			return
-		end
-		if not send_answer(roster, target, d, l, { field = fi, focus = true }, "f" .. fi .. ":focus") then
-			return
-		end
-	end
-	-- The card's field starts from what this field holds in the pane (also
-	-- when it was on another field).
+	-- The card's field starts from the card's answer (also when it was on
+	-- another field).
 	local moved = Model.answer_input_key(roster.ui, agent) ~= "f" .. fi or not Model.answer_field(roster.ui, agent)
-	local shown: any = agent.dialog or dialog
-	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "f" .. fi, tab = live.at, label = live.tab, chain = shown.chain }
+	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "f" .. fi }
 	local draft = Reply.draft(roster.ui, agent, os.time())
 	if moved or draft.buf.text == "" then
 		TextEdit.set(draft.buf, if field.kind == "text" then field.value or "" else field.own or "")
@@ -3647,20 +3690,40 @@ local function answer_other(roster: Roster, value: string?)
 	open_field(roster, agent)
 end
 
--- A note on an option (`answer-note=<pane>:<n>`, its note field; a form's
--- `<pane>:<field>:<n>`, from `n`): omp opens its field for the note on that
--- option, and the card opens with its field in focus for it. omp sends a
--- note only with its option picked, so a note on a multi-select question
--- also checks the option on the card.
+-- A note on an option (`answer-note=<pane>:<n>`, its note field): omp opens
+-- its field for the note on that option, and the card opens with its field in
+-- focus for it. omp sends a note only with its option picked, so a note on a
+-- multi-select question also checks the option on the card. A form's
+-- (`<pane>:<field>:<n>`) opens the card's own field: the note stays in the
+-- card's answers until Submit (`form_text`).
 local function answer_note(roster: Roster, value: string?)
+	local form_pane, fi, on = string.match(value or "", "^(%d+):(%d+):(%d+)$")
+	if form_pane ~= nil then
+		local agent = find_agent(roster.list, tonumber(form_pane))
+		local state = if agent ~= nil then form_store(roster, agent) else nil
+		if agent == nil or state == nil then
+			notice(roster, "answer this form in its pane")
+			return
+		end
+		require("./lib/form_answers").show(state, agent)
+		local dialog, live = Model.live(agent)
+		local group, at = tonumber(fi) :: number, tonumber(on) :: number
+		local field = if live ~= nil and live.fields ~= nil then live.fields[group] else nil
+		if dialog == nil or field == nil or field.options[at] == nil then
+			return
+		end
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at, group = group }
+		-- The field opens with the option's note, as omp's own note editor does.
+		TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, if field.notes ~= nil then field.notes[tostring(at)] or "" else "")
+		open_field(roster, agent)
+		return
+	end
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil or live.step ~= "question" then
 		return
 	end
-	local fi, on = string.match(value or "", "^%d+:(%d+):(%d+)$")
-	local at = tonumber(on or string.match(value or "", "^%d+:(%d+)$"))
-	local field = if fi ~= nil and live.form and live.fields ~= nil then live.fields[tonumber(fi) :: number] else nil
-	local label = if at == nil then nil elseif field ~= nil then field.options[at] elseif not live.form then dialog.options[at] else nil
+	local at = tonumber(string.match(value or "", "^%d+:(%d+)$"))
+	local label = if at ~= nil then dialog.options[at] else nil
 	if at == nil or label == nil then
 		return
 	end
@@ -3670,22 +3733,18 @@ local function answer_note(roster: Roster, value: string?)
 		notice(roster, "the last note is still on its way")
 		return
 	end
-	send_answer(roster, agent, dialog, live, { field = if field ~= nil then tonumber(fi) else nil, note = at, label = label }, "note", at)
+	send_answer(roster, agent, dialog, live, { note = at, label = label }, "note", at)
 	if Model.answering(roster.ui, agent) == nil then
 		return
 	end
-	-- The question as the card shows it now: a form's tap drops the card's
-	-- copy for omp's dialog, whose wording the field must hold on to.
 	local shown = agent.dialog or dialog
-	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at, before = shown, group = if field ~= nil then tonumber(fi) else nil }
+	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at, before = shown }
 	if live.multi then
 		checks_for(roster, agent, dialog, live)[at] = true
 	end
 	-- The field opens with the option's note, as omp's own note editor does
 	-- (user, 2026-11-13: a second note on the same option opened blank).
-	local prior = if field ~= nil and field.notes ~= nil then field.notes[tostring(at)]
-		elseif live.note ~= nil and live.note.n == at then live.note.text else nil
-	TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, prior or "")
+	TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, if live.note ~= nil and live.note.n == at then live.note.text else "")
 	open_field(roster, agent)
 end
 
@@ -3695,7 +3754,17 @@ end
 -- at once and the back goes when the field shows (`cancel`, `adopt`).
 answer_back = function(roster: Roster, value: string?)
 	local pane = tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil)
+	-- The card's own field of a form (a note, a text field): it closes, and
+	-- the card's answer stays as it was.
 	local waiting = find_agent(roster.list, pane)
+	if waiting ~= nil and Model.form_field_open(roster.ui, waiting) then
+		roster.ui.answer_input = nil
+		if roster.ui.editing == waiting.pane then
+			leave_editor(roster)
+		end
+		TextEdit.set(Reply.draft(roster.ui, waiting, os.time()).buf, "")
+		return
+	end
 	local pending = if waiting ~= nil then Model.answering(roster.ui, waiting) else nil
 	if waiting ~= nil and pending ~= nil and (pending.pick == "note" or pending.pick == "other") and pending.cancel ~= true then
 		pending.cancel = true
@@ -3800,11 +3869,20 @@ local function ask_send(roster: Roster)
 	end
 end
 
--- h l ← → ⇥ ⇧⇥ (`dialog-tab`): the previous or next question, as omp's own keys.
+-- h l ← → ⇥ ⇧⇥ (`dialog-tab`): the previous or next question, as omp's own
+-- keys; a form's tab is the card's own (`form_change`).
 local function ask_tab(roster: Roster, n: number)
 	local held = roster.ui.ask_keys
 	if held == nil then
 		return
+	end
+	local form_agent = find_agent(roster.list, held.pane)
+	if form_agent ~= nil then
+		local _, shown = Model.live(form_agent)
+		if shown ~= nil and shown.form == true then
+			form_change(roster, form_agent, { tab = n })
+			return
+		end
 	end
 	local agent, dialog, live = dialog_target(roster, tostring(held.pane))
 	if agent == nil or dialog == nil or live == nil then
@@ -4990,11 +5068,17 @@ local function on_focus(roster: Roster, id: string)
 			return
 		end
 		if form_field ~= nil then
-			-- A form's field: another one moves omp's editor there.
+			-- A form's field: the card's own field opens there.
 			if ui.editing == pane and Model.answer_input_key(ui, agent) == field_key then
 				return
 			end
 			answer_form_field(roster, agent, form_field)
+		elseif note_group ~= nil then
+			-- A form option's note: the card's own field opens there.
+			if ui.editing == pane and Model.answer_input_key(ui, agent) == field_key and Model.answer_input_group(ui, agent) == tonumber(note_group) then
+				return
+			end
+			answer_note(roster, dialog_pane .. ":" .. note_group .. ":" .. (string.match(field_key, "^note(%d+)$") or ""))
 		elseif ui.editing == pane then
 			return
 		elseif Model.answer_field(ui, agent) then
@@ -5004,7 +5088,7 @@ local function on_focus(roster: Roster, id: string)
 		else
 			local note = string.match(field_key, "^note(%d+)$")
 			if note ~= nil then
-				answer_note(roster, dialog_pane .. ":" .. (if note_group ~= nil then note_group .. ":" else "") .. note)
+				answer_note(roster, dialog_pane .. ":" .. note)
 			end
 		end
 		if ui.editing ~= pane then
@@ -5219,7 +5303,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		past_rev = -1,
 		layers_rev = -1,
 		view_state = view_state,
-		eager = {},
+		forms = {},
 	}
 end
 
@@ -5257,10 +5341,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	return U.node("col", nil, { U.div(class, children, "app") })
 end
 
--- The whole form of a pane's open ask, which the cards' eager copies of its
--- form come from (lib/eager.luau): the transcript's ask call, or the
+-- The whole form of a pane's open ask, which the cards' own answers to it
+-- start from (lib/form_answers.luau): the transcript's ask call, or the
 -- fixture's.
-require("./lib/eager").source = function(pane: number): any
+require("./lib/form_answers").source = function(pane: number): any
 	if fixture.enabled then
 		return fixture.ask_form(pane)
 	end

@@ -1044,17 +1044,35 @@ do
 	)
 end
 
--- Eager answers (lib/eager.luau): each names the form's step it was made on,
--- and one that comes before omp drew that step waits (no ack, no event, the
--- pane's later records behind it) until the pane shows it, or is refused
--- after WAIT_S.
+-- A form's answers in one go (`payload.form`, lib/form_answers.luau
+-- `target`): each cycle reads the pane and sends one step (Ask.converge);
+-- the record has no ack, and the pane's later records wait, until omp took
+-- Submit (the dialog goes: done), refused it (its errors), or FORM_S passed.
 do
 	local forms = require("./samples/forms")
-	local function form(name: string)
-		return Ask.read(json.decode((forms :: any)[name]))
+	local function tree(name: string): any
+		return json.decode((forms :: any)[name])
 	end
-	local function answer_rec(id: string, payload)
-		return rec(id, "answer", { pane = 5, identity = identity(5, "waiting_input"), payload = payload })
+	local function form(name: string)
+		return Ask.read(tree(name))
+	end
+	local function each(node: any, visit: (any) -> ())
+		if type(node) ~= "table" then
+			return
+		end
+		visit(node)
+		for _, kid in node.c or {} do
+			each(kid, visit)
+		end
+		if node.main ~= nil then
+			each(node.main, visit)
+		end
+		for _, kid in node.dock or {} do
+			each(kid, visit)
+		end
+	end
+	local function answer_rec(id: string, payload, state: string?)
+		return rec(id, "answer", { pane = 5, identity = identity(5, state or "waiting_input"), payload = payload })
 	end
 	local function events(world): string
 		local out = {}
@@ -1065,16 +1083,15 @@ do
 		end
 		return table.concat(out, " | ")
 	end
-	local records = {
-		answer_rec("900.b1.1", { expect = { tab = 1 }, field = 1, pick = 1, label = "SQLite" }),
-		answer_rec("900.b1.2", { expect = { tab = 1 }, go = true }),
-		answer_rec("900.b1.3", { expect = { tab = 2 }, field = 1, pick = 1, label = "npm" }),
-		answer_rec("900.b1.4", { expect = { tab = 2 }, go = true }),
-	}
+	local choice = form("choice") :: Ask.Read
+	local function target(fields)
+		return { form = { tabs = choice.tabs, fields = fields }, question = "q", step = "question" }
+	end
+	local sqlite = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 1 }, own = "", text = "", notes = {}, labels = { "SQLite", "Redis" } }
 
 	Actions.reset()
 	local world = new_world()
-	world.dialogs[5] = form("choice")
+	world.dialogs[5] = choice
 	local ctx = make_ctx(world, { row(5, "waiting_input"), row(6) })
 	local waited = 0
 	ctx.waiting = function(_cx, pane)
@@ -1082,34 +1099,75 @@ do
 			waited += 1
 		end
 	end
+	local records = { answer_rec("900.b1.1", target({ sqlite })), rec("900.b1.2", "dismiss", { pane = 5, identity = identity(5, "waiting_input") }) }
 	local acks = cycle(box(records), nil, ctx)
-	check("eager: the answers made on the shown tab go in order", ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2").status == "done", events(world))
-	check("eager: one made on the next tab waits while the pane still shows this one, and the pane's later ones wait behind it",
-		ack_of(acks, "900.b1.3") == nil and ack_of(acks, "900.b1.4") == nil and count(world, "event") == 2 and waited == 1, events(world))
-
-	world.dialogs[5] = form("other")
+	check("form: the first step picks SQLite; no ack yet, and the pane's later record waits",
+		ack_of(acks, "900.b1.1") == nil and ack_of(acks, "900.b1.2") == nil and events(world) == "select v.body0/0/s1/0/f0/o0" and waited == 1, events(world))
+	-- omp picked it: the tab is as the card has it; Submit is on the Review.
+	local picked = tree("choice")
+	each(picked, function(node: any)
+		if type(node.id) == "string" and string.match(node.id, "/f0/o0$") then
+			node.p.tone = "accent"
+		elseif type(node.id) == "string" and string.match(node.id, "/f0/o1$") then
+			node.p.tone = nil
+		end
+	end)
+	world.dialogs[5] = Ask.read(picked)
 	acks = cycle(box(records), acks, ctx)
-	check("eager: once the pane shows its tab, the waiting answers go in order",
-		ack_of(acks, "900.b1.3").status == "done" and ack_of(acks, "900.b1.4").status == "done"
-			and events(world) == "select v.body0/0/s1/0/f0/o0 | action next | select v.body1/0/s2/0/f1/o0 | action next", events(world))
+	check("form: with its tab as the card has it, the Review shows next", ack_of(acks, "900.b1.1") == nil
+		and events(world) == "select v.body0/0/s1/0/f0/o0 | select review", events(world))
+	world.dialogs[5] = form("review")
+	acks = cycle(box(records), acks, ctx)
+	check("form: the Review's Submit goes", ack_of(acks, "900.b1.1") == nil and string.find(events(world), "action submit$") ~= nil, events(world))
+	world.dialogs[5] = nil
+	acks = cycle(box(records), acks, ctx)
+	check("form: the form gone after Submit is done, and the pane's later record goes",
+		ack_of(acks, "900.b1.1") ~= nil and ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2") ~= nil, show(ack_of(acks, "900.b1.1")))
 
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = form("choice")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ records[3] }), nil, ctx)
-	check("eager: a wait gives no ack", ack_of(acks, "900.b1.3") == nil)
-	ctx.now = NOW + Actions.WAIT_S
-	acks = cycle(box({ records[3] }), acks, ctx)
-	check("eager: after WAIT_S the answer is refused with why, and nothing went", ack_of(acks, "900.b1.3").status == "refused"
-		and ack_of(acks, "900.b1.3").detail == "the form moved on" and count(world, "event") == 0, tostring(ack_of(acks, "900.b1.3")))
-
+	-- omp's errors after Submit refuse it, with each field's.
 	Actions.reset()
 	world = new_world()
 	world.dialogs[5] = form("review")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.5", { expect = { review = true }, submit = true }) }), nil, ctx)
-	check("eager: the Review's Submit goes when the pane shows the Review", ack_of(acks, "900.b1.5").status == "done" and events(world) == "action submit", events(world))
+	local plain = { answer_rec("900.b1.3", target({})) }
+	acks = cycle(box(plain), nil, ctx)
+	local erred = tree("text_days")
+	each(erred, function(node: any)
+		if node.p ~= nil and node.p.role == "omp.ask.field" then
+			for _, kid in node.c or {} do
+				local first = if kid.p ~= nil and type(kid.p.spans) == "table" and kid.p.spans[1] ~= nil then kid.p.spans[1].t else nil
+				if kid.p ~= nil and kid.p.role == "omp.ask.label" and first == "Days" then
+					table.insert(node.c, { id = "err", k = "text", p = { role = "omp.ask.error", spans = { { t = "Enter a number", s = "error" } } } })
+					break
+				end
+			end
+		end
+	end)
+	world.dialogs[5] = Ask.read(erred)
+	acks = cycle(box(plain), acks, ctx)
+	check("form: omp's errors after Submit refuse it", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "refused"
+		and ack_of(acks, "900.b1.3").detail == "Days: Enter a number", show(ack_of(acks, "900.b1.3")))
+
+	-- A pane that never moves: refused after FORM_S, with why.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = choice
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	local stuck = { answer_rec("900.b1.4", target({ sqlite })) }
+	acks = cycle(box(stuck), nil, ctx)
+	ctx.now = NOW + Actions.FORM_S + 1
+	acks = cycle(box(stuck), acks, ctx)
+	check("form: a pane that never takes the answers refuses them after FORM_S", ack_of(acks, "900.b1.4") ~= nil and ack_of(acks, "900.b1.4").status == "refused"
+		and ack_of(acks, "900.b1.4").detail == "omp did not take the answers in time", show(ack_of(acks, "900.b1.4")))
+
+	-- An agent that no longer asks: nothing goes.
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = choice
+	ctx = make_ctx(world, { row(5, "working") })
+	acks = cycle(box({ answer_rec("900.b1.5", target({ sqlite }), "working") }), nil, ctx)
+	check("form: an agent that asks nothing refuses it, and nothing went", ack_of(acks, "900.b1.5") ~= nil and ack_of(acks, "900.b1.5").status == "refused"
+		and count(world, "event") == 0, show(ack_of(acks, "900.b1.5")))
 
 	-- A note's text sent before omp's note step opened (user, 2026-11-13:
 	-- "not sent: the agent changed"): it waits, then goes into the note.
@@ -1152,26 +1210,6 @@ do
 	check("note: once omp's note opens, the text goes in and saves", ack_of(acks, "900.b1.6") ~= nil and ack_of(acks, "900.b1.6").status == "done"
 		and events(world) == "edit nil | action save-note", events(world))
 
-	-- One answer of a chain that does not go stops the rest of the chain: a
-	-- Next after a refused pick never goes.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = form("choice")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({
-		answer_rec("900.b1.6", { expect = { tab = 1 }, chain = "c1", field = 1, pick = 1, label = "Postgres" }),
-		answer_rec("900.b1.7", { expect = { tab = 1 }, chain = "c1", go = true }),
-		answer_rec("900.b1.8", { expect = { tab = 1 }, chain = "c2", field = 1, pick = 1, label = "SQLite" }),
-	}), nil, ctx)
-	ctx.now = NOW + Actions.WAIT_S
-	acks = cycle(box({
-		answer_rec("900.b1.6", { expect = { tab = 1 }, chain = "c1", field = 1, pick = 1, label = "Postgres" }),
-		answer_rec("900.b1.7", { expect = { tab = 1 }, chain = "c1", go = true }),
-		answer_rec("900.b1.8", { expect = { tab = 1 }, chain = "c2", field = 1, pick = 1, label = "SQLite" }),
-	}), acks, ctx)
-	check("eager: a refused answer refuses the rest of its chain, and nothing of it went", ack_of(acks, "900.b1.6").status == "refused"
-		and ack_of(acks, "900.b1.7").status == "refused" and ack_of(acks, "900.b1.7").detail == "an answer before it did not go", events(world))
-	check("eager: another chain goes", ack_of(acks, "900.b1.8").status == "done" and events(world) == "select v.body0/0/s1/0/f0/o0", events(world))
 end
 
 -- Start (the new-agent sheet, a project card's line on the send): omp in a

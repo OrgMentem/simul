@@ -473,9 +473,9 @@ local Cross: {
 	-- when (`tern.now()`) it stored a dialog, and `done` once it stopped.
 	chase_dialog: (pane: number) -> (),
 	chased: { [number]: { at: number, done: boolean } },
-	-- By pane, the roster whose eager answer to it waits for omp to draw its
-	-- step (lib/actions.luau `act_answer`), and whether it is another
-	-- window's; the pane's chase hands its records on.
+	-- By pane, the roster whose answer to it waits for omp to draw a step (a
+	-- form's answers in one go, a field's text: lib/actions.luau `act_answer`),
+	-- and whether it is another window's; the pane's chase hands its records on.
 	waiting: { [number]: { roster: number, remote: boolean } },
 	-- `act_for` for another window's roster (its records that name agents here).
 	act_remote: (cx: WindowCx, pane: number) -> (),
@@ -1446,10 +1446,10 @@ end
 -- `TIME.write_min_ms` goes out as soon as that allows). The reads go on
 -- after the first change: omp may draw an answer's change, or two answers
 -- sent back to back, over several frames, and a list that stopped at the
--- first one held a card's eager copy against an older dialog until the
--- next poll (user, 2026-11-11: "sometimes i toggle a box and it switches
--- back"). While an eager answer to the pane waits for omp to draw its step
--- (`Cross.waiting`, lib/actions.luau `act_answer`), each read hands the
+-- first one held a card against an older dialog until the next poll (user,
+-- 2026-11-11: "sometimes i toggle a box and it switches back"). While an
+-- answer to the pane waits for omp to draw a step (a form's answers in one
+-- go: `Cross.waiting`, lib/actions.luau `act_answer`), each read hands the
 -- roster's records to it again, and the reads go on. A dialog that is gone
 -- (the last answer sent it) is left to the poll of the agent's
 -- `agent_state` event. A new answer to the pane starts a new chase, which
@@ -1491,7 +1491,7 @@ function Cross.chase_dialog(pane: number)
 					end)
 				end
 			end
-			-- The roster whose eager answer waits for this pane: its records
+			-- The roster whose answer waits for this pane: its records
 			-- now (a record that goes starts a new chase of its own).
 			local held = Cross.waiting[pane]
 			if held ~= nil then
@@ -4251,7 +4251,7 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		answered = function(_answered_cx: any, answered_pane: number)
 			pcall(Cross.chase_dialog, answered_pane)
 		end,
-		-- An eager answer waits for omp to draw its step: the pane's chase
+		-- An answer waits for omp to draw a step: the pane's chase
 		-- hands this roster's records on to it (`Cross.chase_dialog`), also
 		-- those of another window's roster (`remote`).
 		waiting = function(_waiting_cx: any, waiting_pane: number)
@@ -4519,7 +4519,7 @@ function Cross.act_now(cx: WindowCx, pane: number)
 end
 
 -- Another window's roster: its records that name agents here, now (an
--- eager answer that waited for this window's pane), as the action loop does
+-- answer that waited for this window's pane), as the action loop does
 -- (`act_step`, with the `all_windows` setting).
 function Cross.act_remote(cx: WindowCx, pane: number)
 	Cross.serving[pane] = true

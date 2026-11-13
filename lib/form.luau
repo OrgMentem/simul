@@ -58,7 +58,7 @@ export type Field = {
 	required: boolean,
 	-- A text field's checks, as omp reads them (`type` lower case, "textarea"
 	-- for a textarea; the numbers from `min`, `max`, `minlength`,
-	-- `maxlength`; `pattern` as written). lib/eager.luau checks with them.
+	-- `maxlength`; `pattern` as written). lib/form_answers.luau checks with them.
 	type: string,
 	min: number?,
 	max: number?,

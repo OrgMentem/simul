@@ -1014,8 +1014,8 @@ end
 
 -- The whole form of `pane`'s newest ask call that has no answer yet (its
 -- `html`, lib/form.luau), parsed once; nil when there is none or it does not
--- parse. The roster's cards answer omp's form eagerly from it
--- (lib/eager.luau, which checks it against the form the pane shows).
+-- parse. The roster's cards keep their own answers to the form from it
+-- (lib/form_answers.luau, which checks it against the form the pane shows).
 function Transcript.ask_form(pane: number): any?
 	local seen = asked[pane]
 	if seen == nil or seen.html == nil then

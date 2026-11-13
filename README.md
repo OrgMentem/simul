@@ -2296,6 +2296,18 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.106.3
+
+- **The open card no longer moves at the end of an undo time** (user,
+  2026-11-13: "yes do it"). The undo line was shorter than the header slot
+  that the needs-you lane keeps under an open card that is not the last
+  (38 px against 48 px on the phone, 34 px against 36 px wide). The lane's
+  scroll end was short by the difference, so the open card sat that much
+  lower through the undo time, then jumped up when the line went. The undo
+  line is now as tall as that slot (`cards.css`, `.ar-card.is-held`), so the
+  card stays in its place: sandbox, `busy6`, close of the last card, top 125
+  on the phone and 197 wide at every sample. Not yet seen on the iPhone.
+
 ## Changes in 0.106.2
 
 - **A close of a lane's last card no longer leaves the next card hanging

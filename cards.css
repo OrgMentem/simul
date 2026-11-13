@@ -2095,6 +2095,17 @@
 .ar-held-drain { display: block; height: 2px; background: var(--ar-accent); transform-origin: left; animation: ar-drain 6s linear both; }
 @keyframes ar-drain { to { transform: scaleX(0); } }
 
+/* An undo line is as tall as the header slot the needs-you lane keeps under
+   an open card that is not the last (carousel.css: the open card's height
+   leaves the slot above, a gap and that header). A shorter line left the
+   lane's scroll end short: the open card sat low through the undo time, then
+   jumped up when the line went (sandbox, 2026-11-13: phone 10 px, top 135
+   then 125; wide 2 px). Measured slots: 36 px wide, 48 px on the phone. */
+.ar-lane.is-needs .ar-card.is-held { min-height: 36px; justify-content: center; }
+@media (max-width: 640px) {
+	.ar-lane.is-needs .ar-card.is-held { min-height: 48px; }
+}
+
 /* A send omp took drops into its row above the field. */
 .sf-region[data-surface='plugin.agent-radar.roster'] .ar-qitem.is-new {
 	animation: ar-drop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;

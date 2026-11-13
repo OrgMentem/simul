@@ -1,19 +1,31 @@
 --!strict
--- The turn's prompt, one scroll up (user, 2026-11-07: "default the card
+-- The turn's prompt above the response (user, 2026-11-07: "default the card
 -- content scrollback starts at the response/work, but the user can scroll up
--- to see their prompt chat-style"; design A of prototype/prompt-scroll, with
--- the peek). The open card's text scroller (`body`: the working stream or a
--- finished card's message; `scroll`: a dialog's message, question and rows)
--- starts with the prompt as a chat bubble on the right, `you · 7m ago` under
--- it, then a zero-height anchor `p-after`. When a card opens, the roster
--- reveals the anchor at the scroller's top ("start"): the response shows
--- first, and the time line and the bubble's foot peek in at the top edge
--- (cards.css `.ar-has-prompt` scroll-padding-top). The working stream is
--- the exception: Tern's scroller holds it at its newest item (lib/v_card.luau),
--- so it draws the bubble and anchor but asks for no reveal. Once the user
--- answered an omp `ask` form in the turn, the bubble shows their newest
--- answers instead, laid out as omp's own result: that is the last thing
--- they said.
+-- to see their prompt chat-style"; 2026-11-13: "peek uses old scroll up
+-- behaviour when response is approx one screen height, else peek is a few
+-- lines truncated, tap to expand (like thinking)"). The open card's text
+-- scroller (`body`: the working stream or a finished card's message;
+-- `scroll`: a dialog's message, question and rows) starts with the prompt as
+-- a chat bubble on the right, `you · 7m ago` under it. Two shapes:
+--
+--   about a box   the response (and a dialog's rows) is at most LONG_LINES
+--                 lines: the roster scrolls the text box to its end when the
+--                 card opens (Prompt.peek), so the response shows whole and
+--                 the bubble's foot peeks in at the top edge, one scroll up.
+--   longer        the bubble is cut to CLAMP_LINES lines, a chevron under
+--                 it, and nothing scrolls: the card opens at its top. A tap
+--                 on the bubble opens it whole, another cuts it again
+--                 (`stream-toggle=<pane>:p<turn>`, as a thought opens).
+--
+-- No `reveal`: a "start" reveal aligns its target in every scrollable
+-- ancestor, so an anchor in the card scrolled the lane as well and jammed
+-- the open card at the lane's top (0.100.5-0.101.3). A `scroll` op to
+-- "end" moves the one scroller it names (sandbox, Tern 0.9.18, 2026-11-13).
+-- The working stream is the exception: Tern's scroller holds it at its
+-- newest item (lib/v_card.luau), so it draws the bubble and asks for no
+-- scroll. Once the user answered an omp `ask` form in the turn, the bubble
+-- shows their newest answers instead, laid out as omp's own result: that is
+-- the last thing they said.
 
 local C = require("./contracts")
 local U = require("./ui")
@@ -22,10 +34,54 @@ local Transcript = require("./transcript")
 
 local Prompt = {}
 
--- Which scroller of each pane got the prompt in the render under way: a
--- roster calls Prompt.begin before its render and Prompt.reveal right after
--- it, in the same call, so two rosters never see each other's anchors. What
--- was revealed lives on each roster (`roster.prompt_shown`).
+-- A response this many lines or fewer counts as about one text box: the
+-- phone's box shows about 16 to 21 lines, the Mac's 17 to 19. Lines are
+-- counted at the phone's width (LINE_CHARS), so a Mac card, wider, is
+-- shorter than counted and never loses its first line to the scroll.
+Prompt.LONG_LINES = 16
+-- The cut bubble's lines (cards.css `.ar-prompt.is-cut`), at the bubble's
+-- width on the phone (BUBBLE_CHARS).
+Prompt.CLAMP_LINES = 3
+local LINE_CHARS = 48
+local BUBBLE_CHARS = 40
+
+-- The lines a text takes at `width` characters a line: each of its lines
+-- wraps, and an empty line (a paragraph's gap) counts half.
+local function text_lines(text: string, width: number): number
+	local n = 0
+	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+		local len = utf8.len(line) or #line
+		n += if len == 0 then 0.5 else math.ceil(len / width)
+	end
+	return n
+end
+
+-- The lines a list of nodes takes at `width` characters a line: their
+-- texts, and two lines for each button (a dialog's row, a quick reply) and
+-- field.
+local function lines_of(nodes: { any }, width: number): number
+	local n = 0
+	for _, node in nodes do
+		if type(node) == "table" and type(node.p) == "table" then
+			local p = node.p
+			if type(p.text) == "string" and p.text ~= "" then
+				n += text_lines(p.text, width)
+			end
+			if p.tag == "button" or node.k == "button" or node.k == "editor" or node.k == "input" then
+				n += 2
+			end
+			if node.c ~= nil then
+				n += lines_of(node.c, width)
+			end
+		end
+	end
+	return n
+end
+
+-- Which scroller of each pane is to open at its end in the render under
+-- way: a roster calls Prompt.begin before its render and Prompt.peek right
+-- after it, in the same call, so two rosters never see each other's. What
+-- was scrolled lives on each roster (`view_state.prompt_shown`).
 local where: { [number]: string } = {}
 
 function Prompt.begin()
@@ -70,8 +126,10 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local stream = detail.stream
 	local answers = stream.answers
 	local kids = child.c or {}
+	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
+	local bubble: any
 	if answers ~= nil and #answers > 0 then
-		table.insert(kids, 1, answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true))
+		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
 	else
 		local prompt = stream.prompt
 		if prompt == nil or string.find(prompt, "%S") == nil then
@@ -90,27 +148,39 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		elseif from ~= nil then
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end
-		table.insert(kids, 1, U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
+		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 			U.div("ar-prompt-b", { U.md(prompt, "md") }, "b"),
 			U.text("ar-prompt-meta", (from or "you") .. ago(ctx, stream.started), "meta"),
-		}, "p-prompt"))
+		}, "p-prompt")
 	end
-	table.insert(kids, 2, U.el("span", { key = "p-after", class = "ar-prompt-after" }))
+	-- A long response: a bubble of more than CLAMP_LINES lines is cut, and a
+	-- tap opens or cuts it; a chevron after its time says which.
+	if long and lines_of(bubble.c[1].c or {}, BUBBLE_CHARS) > Prompt.CLAMP_LINES then
+		local id = "p" .. tostring(stream.answers_at or stream.started or 0)
+		local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
+		bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
+		bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
+		local meta = bubble.c[2]
+		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, {
+			U.text("ar-prompt-when", meta.p.text, "t"),
+			U.icon(if opened then "chev" else "chev-r"),
+		})
+	end
+	table.insert(kids, 1, bubble)
 	child.c = kids
-	child.p.class = (child.p.class or "") .. " ar-has-prompt"
-	-- The working stream keeps to its end itself (lib/v_card.luau): no
-	-- anchor reveal takes it back to the turn's start.
-	if string.find(child.p.class, "ar-s-body", 1, true) == nil then
+	-- About a box of response opens at its end, the prompt one scroll up.
+	-- The working stream keeps to its end itself (lib/v_card.luau).
+	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil then
 		where[agent.pane] = child.p.key
 	end
 end
 
--- After the roster's render: the dot path to reveal ("start") when a card
--- opened, its turn or lane changed, the view changed or the window resized
--- (the roster clears `shown`), and the key to keep as `shown`. Only an
--- anchor this render drew counts; a card without one (no prompt, held
--- closed by a lane move) keeps nothing, so it reveals once it draws one.
-function Prompt.reveal(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?)
+-- After the roster's render: the dot path of the open card's text box to
+-- scroll to its end when the card opened, its turn or lane changed, the view
+-- changed or the window resized (the roster clears `shown`), and the key to
+-- keep as `shown`. Only a box this render marked counts; a card without one
+-- (no prompt, a long response, held closed by a lane move) keeps nothing.
+function Prompt.peek(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?)
 	local detail = ctx.detail
 	local box = if agent ~= nil then where[agent.pane] else nil
 	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
@@ -120,7 +190,7 @@ function Prompt.reveal(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of:
 	if key == shown then
 		return nil, shown
 	end
-	return path_of(agent) .. "." .. box .. ".inner.p-after", key
+	return path_of(agent) .. "." .. box .. ".inner", key
 end
 
 return Prompt

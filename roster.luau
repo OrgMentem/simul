@@ -90,7 +90,7 @@ local MODE_SET: { [string]: boolean } = { steer = true, follow_up = true, interr
 
 -- Reveals scroll a node into its scroller: "nearest" (as little as needed) or
 -- "start" (its top to the scroller's top, for a tapped card).
-type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())? }
+type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())?, scroll_end: string? }
 
 type Roster = {
 	cx: BlockCx,
@@ -450,6 +450,12 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 		local reveal = table.remove(roster.frame.reveals, 1)
 		if reveal ~= nil then
 			table.insert(ops, { "reveal", reveal.path, reveal.align })
+		end
+		-- A text box to open at its end (lib/v_prompt.luau): a `scroll` op
+		-- moves only that scroller, so it rides with the first frame.
+		if roster.frame.scroll_end ~= nil then
+			table.insert(ops, { "scroll", roster.frame.scroll_end, "end" })
+			roster.frame.scroll_end = nil
 		end
 		local focus = ViewState.frame_focus(roster.frame)
 		if focus ~= nil then
@@ -5109,42 +5115,21 @@ tern.block.define("roster", {
 		local now = tern.now()
 		Glide.decorate(roster.glide, ctx, now)
 		Carousel.decorate(roster.carousel, ctx, now)
-		-- A card that opened shows its response first, its prompt one
-		-- scroll up (lib/v_prompt.luau): this render's anchors only.
+		-- A card that opened shows its response first, its prompt above it
+		-- (lib/v_prompt.luau): this render's text boxes only.
 		require("./lib/v_prompt").begin()
 		local main = render_main(roster, ctx)
 		roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
 			then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
-		-- The open card's agent, not `ui.open`: a crew card's anchor belongs to
-		-- its picked member (`Contracts.open_pane`), whose body drew it.
-		local prompt_at, shown = require("./lib/v_prompt").reveal(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
+		-- The open card's agent, not `ui.open`: a crew card's text box belongs
+		-- to its picked member (`Contracts.open_pane`), whose body drew it.
+		local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
 			return card_path(roster, a)
 		end)
 		if roster.started then roster.view_state.prompt_shown = shown end
 		if prompt_at ~= nil then
-			queue_frame(roster, { prompt_at }, nil, "start")
-			-- The anchor goes first, so the peek lands with the card's first
-			-- paint: 0.100.4's order, restored (0.100.5 flipped it on a wrong
-			-- sandbox reading, which made the peek a scroll ~120 ms after the
-			-- open — the jank the user reported 2026-11-12 and 2026-11-13 — and
-			-- the late place after it moved the card off the carousel's own
-			-- end position). A reveal of the anchor scrolls the lane as well
-			-- when the card's text box cannot scroll that far (a short
-			-- response), and the open card leaves its place (sandbox,
-			-- 2026-11-09: a step down a long lane ended the card up to 351 px
-			-- high until the place after the roll, and a quick next tap landed
-			-- on a card further on; with no anchor reveal every step ended in
-			-- place). So in the agents view the card's own place (or a reply's
-			-- field) goes after the anchor, one frame later: the text box keeps
-			-- its scroll, and the lane's walk lasts the one frame.
-			if ui.view == "agents" and ui.open_in_projects ~= true then
-				local typing = if ui.editing ~= nil then find_agent(roster.list, ui.editing) else nil
-				if typing ~= nil then
-					reveal_reply(roster, typing, true)
-				else
-					place_open(roster)
-				end
-			end
+			roster.frame.scroll_end = prompt_at
+			queue_frame(roster, nil, nil)
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,

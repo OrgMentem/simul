@@ -1,7 +1,9 @@
 --!nonstrict
 -- Run with: luau tests/prompt.test.luau
--- lib/v_prompt.luau: when the open card's text is scrolled to its response
--- (the anchor after the prompt), across card changes and two rosters.
+-- lib/v_prompt.luau: when the open card's text box opens at its end (the
+-- prompt one scroll up), across card changes, two rosters and crews; and
+-- when a long response leaves the box at its top, its prompt cut to three
+-- lines that a tap opens.
 local Fake = require("./helpers/fake_ui")
 local Prompt = require("../lib/v_prompt")
 local U = require("../lib/ui")
@@ -18,12 +20,14 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local NOW = 1000
-local LONG = string.rep("word ", 80) -- enough text to need the peek
+local MID = string.rep("word ", 80) -- about nine lines: opens at its end
+local LONG = string.rep("word ", 400) -- far past one text box
+local BIG_PROMPT = string.rep("Check the release notes. ", 12) -- past three lines
 local function agent(pane: number): any
 	return { pane = pane, lane = "needs" }
 end
-local function ctx_for(pane: number, prompt: string?): any
-	return { now = NOW, ui = { view = "agents" }, detail = { pane = pane, stream = { items = {}, omitted = 0, whole = true, prompt = prompt, started = NOW - 120 } } }
+local function ctx_for(pane: number, prompt: string?, folds: any?): any
+	return { now = NOW, ui = { view = "agents", folds = folds }, detail = { pane = pane, stream = { items = {}, omitted = 0, whole = true, prompt = prompt, started = NOW - 120 } } }
 end
 local function path_of(a: any): string
 	return "card" .. tostring(a.pane)
@@ -36,40 +40,61 @@ local function render(pane: number, prompt: string?, shown: string?, response: s
 	Prompt.begin()
 	local ctx = ctx_for(pane, prompt)
 	Prompt.decorate(ctx, agent(pane), body_of(response))
-	return Prompt.reveal(ctx, agent(pane), shown, path_of)
+	return Prompt.peek(ctx, agent(pane), shown, path_of)
 end
 
-local at, shown1 = render(1, "Fix it.", nil, LONG)
-check("an opened card reveals its anchor", at == "card1.body.inner.p-after", tostring(at))
-local again = render(1, "Fix it.", shown1, LONG)
+local at, shown1 = render(1, "Fix it.", nil, MID)
+check("an opened card scrolls its text box to the end", at == "card1.body.inner", tostring(at))
+local again = render(1, "Fix it.", shown1, MID)
 check("the next render leaves the scroll alone", again == nil, tostring(again))
 local _, none = render(2, nil, nil)
 check("a card with no prompt keeps nothing", none == nil)
-local back = render(1, "Fix it.", none, LONG)
-check("back on the first card it reveals again", back == "card1.body.inner.p-after", tostring(back))
+local back = render(1, "Fix it.", none, MID)
+check("back on the first card it scrolls again", back == "card1.body.inner", tostring(back))
 
 -- Two rosters: each keeps its own `shown`, so neither undoes the other's scroll.
-local _, a_shown = render(1, "Fix it.", nil, LONG)
-local _, b_shown = render(2, "Ship it.", nil, LONG)
-check("roster A stays put after roster B rendered", (render(1, "Fix it.", a_shown, LONG)) == nil)
-check("roster B stays put after roster A rendered", (render(2, "Ship it.", b_shown, LONG)) == nil)
+local _, a_shown = render(1, "Fix it.", nil, MID)
+local _, b_shown = render(2, "Ship it.", nil, MID)
+check("roster A stays put after roster B rendered", (render(1, "Fix it.", a_shown, MID)) == nil)
+check("roster B stays put after roster A rendered", (render(2, "Ship it.", b_shown, MID)) == nil)
 
--- An anchor from an earlier render never counts: a card held closed this
--- render (a lane move) draws none, keeps nothing, and reveals once it opens.
+-- A box from an earlier render never counts: a card held closed this
+-- render (a lane move) marks none, keeps nothing, and scrolls once it opens.
 Prompt.begin()
-local held, held_shown = Prompt.reveal(ctx_for(1, "Fix it."), agent(1), nil, path_of)
-check("a card drawn closed this render reveals nothing", held == nil and held_shown == nil)
-check("and reveals when it opens", (render(1, "Fix it.", held_shown, LONG)) == "card1.body.inner.p-after")
+local held, held_shown = Prompt.peek(ctx_for(1, "Fix it."), agent(1), nil, path_of)
+check("a card drawn closed this render scrolls nothing", held == nil and held_shown == nil)
+check("and scrolls when it opens", (render(1, "Fix it.", held_shown, MID)) == "card1.body.inner")
 
--- A crew card: the anchor belongs to its picked member, the agent
+-- A crew card: the box belongs to its picked member, the agent
 -- `Contracts.open_pane` names, never to the crew root under `ui.open`.
 Prompt.begin()
 local member = { pane = 3, lane = "needs", crew = 9 }
-Prompt.decorate(ctx_for(3, "Run the release tests."), member, body_of(LONG))
-local root_at = Prompt.reveal(ctx_for(3, "Run the release tests."), { pane = 9, lane = "needs" }, nil, path_of)
-check("a crew root reveals nothing", root_at == nil, tostring(root_at))
-local member_at = Prompt.reveal(ctx_for(3, "Run the release tests."), member, nil, path_of)
-check("the picked member's anchor reveals", member_at == "card3.body.inner.p-after", tostring(member_at))
+Prompt.decorate(ctx_for(3, "Run the release tests."), member, body_of(MID))
+local root_at = Prompt.peek(ctx_for(3, "Run the release tests."), { pane = 9, lane = "needs" }, nil, path_of)
+check("a crew root scrolls nothing", root_at == nil, tostring(root_at))
+local member_at = Prompt.peek(ctx_for(3, "Run the release tests."), member, nil, path_of)
+check("the picked member's box scrolls", member_at == "card3.body.inner", tostring(member_at))
+
+-- A response longer than a text box: nothing scrolls, the card opens at
+-- its top; a prompt past three lines is cut, and its tap opens it.
+check("a long response scrolls nothing", render(4, "Fix it.", nil, LONG) == nil)
+local function bubble_of(prompt: string, response: string, folds: any?): any
+	Prompt.begin()
+	local body = body_of(response)
+	Prompt.decorate(ctx_for(5, prompt, folds), agent(5), body)
+	return Fake.by_key(body, "p-prompt")
+end
+local short_cut = bubble_of("Fix it.", LONG)
+check("a short prompt over a long response is whole, with no tap", not Fake.has_class(short_cut, "is-cuttable") and Fake.act(short_cut) == nil)
+local cut = bubble_of(BIG_PROMPT, LONG)
+check("a long prompt over a long response is cut, and a tap opens it",
+	Fake.has_class(cut, "is-cut") and Fake.act(cut) == "stream-toggle=5:p880"
+		and string.find(Fake.text(Fake.by_key(cut, "meta")), "you", 1, true) ~= nil, Fake.act(cut))
+local opened = bubble_of(BIG_PROMPT, LONG, { ["5:p880"] = true })
+check("once opened it shows whole, and the next tap cuts it", Fake.has_class(opened, "is-open") and not Fake.has_class(opened, "is-cut")
+	and Fake.act(opened) == "stream-toggle=5:p880")
+local mid = bubble_of(BIG_PROMPT, MID)
+check("a long prompt over about a box of response is whole", not Fake.has_class(mid, "is-cuttable"))
 
 if failures > 0 then
 	print(string.format("%d failed", failures))

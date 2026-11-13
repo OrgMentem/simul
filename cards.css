@@ -2233,12 +2233,8 @@
 	}
 }
 
-/* ------------------------------------- the turn's prompt, one scroll up */
+/* ------------------------------------- the turn's prompt, above the response */
 /* Prompt bubble (lib/v_prompt.luau). */
-.ar-has-prompt > [data-role=ar-card-text] > .sf-scroll-view {
-	scroll-padding-top: 22px;
-}
-.ar-card-scroll.ar-has-prompt > [data-role=ar-card-text] > .sf-scroll-view { scroll-padding-top:32px; }
 .ar-prompt {
 	display: flex;
 	flex-direction: column;
@@ -2279,11 +2275,15 @@
 	line-height: 14px;
 	color: var(--t3);
 }
-.ar-prompt-after {
-	display: block;
-	flex: none;
-	height: 0;
+/* A long response's prompt: three lines, a tap opens it (like a thought). */
+.ar-prompt.is-cuttable { cursor: pointer; }
+.ar-prompt.is-cut > .ar-prompt-b {
+	box-sizing: border-box;
+	max-height: 71px;
+	overflow: hidden;
+	mask-image: linear-gradient(180deg, #000 60%, transparent);
 }
+.ar-prompt-meta > .sf-icon { width: 11px; height: 11px; margin-left: 4px; vertical-align: -1px; }
 /* Another agent's prompt: left, neutral, with their name. */
 .ar-prompt.is-agent {
 	align-items: flex-start;

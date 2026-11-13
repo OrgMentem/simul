@@ -3581,20 +3581,24 @@ local function answer_other(roster: Roster, value: string?)
 	open_field(roster, agent)
 end
 
--- A note on an option (`answer-note=<pane>:<n>`, its note field): omp
--- opens its field for the note on that option, and the card opens with its
--- field in focus for it. omp sends a note only with its option picked, so a
--- note on a multi-select question also checks the option on the card.
+-- A note on an option (`answer-note=<pane>:<n>`, its note field; a form's
+-- `<pane>:<field>:<n>`, from `n`): omp opens its field for the note on that
+-- option, and the card opens with its field in focus for it. omp sends a
+-- note only with its option picked, so a note on a multi-select question
+-- also checks the option on the card.
 local function answer_note(roster: Roster, value: string?)
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil or live.step ~= "question" then
 		return
 	end
-	local at = tonumber(string.match(value or "", "^%d+:(%d+)$"))
-	if at == nil or dialog.options[at] == nil then
+	local fi, on = string.match(value or "", "^%d+:(%d+):(%d+)$")
+	local at = tonumber(on or string.match(value or "", "^%d+:(%d+)$"))
+	local field = if fi ~= nil and live.form and live.fields ~= nil then live.fields[tonumber(fi) :: number] else nil
+	local label = if at == nil then nil elseif field ~= nil then field.options[at] elseif not live.form then dialog.options[at] else nil
+	if at == nil or label == nil then
 		return
 	end
-	send_answer(roster, agent, dialog, live, { note = at, label = dialog.options[at] }, "note", at)
+	send_answer(roster, agent, dialog, live, { field = if field ~= nil then tonumber(fi) else nil, note = at, label = label }, "note", at)
 	if Model.answering(roster.ui, agent) == nil then
 		return
 	end
@@ -4708,8 +4712,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "dialog-note" then
 		-- n: the note on the option under the cursor, as omp's own `n`.
 		local agent, _, live, stop = ask_stop(roster)
-		if agent ~= nil and live ~= nil and live.step == "question" and not live.form and stop ~= nil and stop.kind == "option" then
-			answer_note(roster, string.format("%d:%d", agent.pane, stop.n :: number))
+		if agent ~= nil and live ~= nil and live.step == "question" and stop ~= nil and stop.kind == "option" then
+			answer_note(roster, if live.form then string.format("%d:%d:%d", agent.pane, stop.fi :: number, stop.n :: number) else string.format("%d:%d", agent.pane, stop.n :: number))
 		end
 	end
 	ensure_full(roster)

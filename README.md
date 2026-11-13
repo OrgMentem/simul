@@ -2303,6 +2303,20 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.2
+
+- **`n` notes a form's option too** (user, 2026-11-13: "`n` for note
+  didn't do anything", on an ask with radios and checkboxes). omp 18.20's
+  HTML form takes a note per option (its `n` and Note button), which
+  0.107.1 only sent for a plain ask. Now `n` sends omp's Note action on the
+  row under the cursor (`lib/ask.luau` `plan_form`, payload `note`), and the
+  card reads the form's open note (text role `omp.ask.note` "Note for …",
+  its editor, Keep and Save) as the note step: the card's note field opens,
+  its send fills the editor and presses Save, `back to the options` presses
+  Keep. Tested on a tree built from the `choice` capture and omp 18.20's
+  form code (`tests/ask.test.luau`); not yet tried against a live omp. The
+  card does not yet show a saved note on a form's option.
+
 ## Changes in 0.107.1
 
 - **`n` in a dialog with the keys notes the option, as in omp** (user,

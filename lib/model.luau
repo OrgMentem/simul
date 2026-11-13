@@ -1334,6 +1334,11 @@ function Model.answer_field(ui: C.Ui, agent: C.Agent): boolean
 	end
 	if live.form then
 		local held = ui.answer_input
+		local answer = Model.answering(ui, agent)
+		-- A note on a form's option (lib/ask.luau): until omp's note step shows.
+		if live.step == "question" and answer ~= nil and answer.pick == "note" then
+			return true
+		end
 		return live.step == "question" and held ~= nil and held.pane == agent.pane and holds(held, dialog, live)
 			and string.match(held.key, "^f%d+$") ~= nil
 	end

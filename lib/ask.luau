@@ -397,6 +397,10 @@ local function read_form(root: any, budget: { n: number }): Read?
 	local fields: { Field } = {}
 	local intro: { string } = {}
 	local is_form, review = false, false
+	-- omp 18.20's note on a form's option (`n`, or the Note button): the
+	-- field shows text role omp.ask.note "Note for <label>" and the note's
+	-- editor under its options, and the actions row only Keep and Save.
+	local noting = false
 	local function walk(node: any, head: string?, field: Field?)
 		if type(node) ~= "table" or budget.n <= 0 then
 			return
@@ -454,6 +458,14 @@ local function read_form(root: any, budget: { n: number }): Read?
 			field.well = str(node.id)
 			field.act = if type(actions) == "table" then str(actions.click) else nil
 			field.value = spans_text(p.spans, "dim")
+		elseif field ~= nil and role == "omp.ask.note" then
+			local said = trim(spans_text(p.spans))
+			local label = string.match(if said ~= "" then said else str(p.text) or "", "^Note for (.+)$")
+			if label ~= nil then
+				noting, read.note_for = true, label
+			end
+		elseif field ~= nil and (kind == "editor" or kind == "input") and noting and read.field == nil then
+			read.field, read.text = str(node.id), str(p.text) or ""
 		elseif field ~= nil and (kind == "editor" or kind == "input") then
 			field.editor, field.text = str(node.id), str(p.text) or ""
 			if field.kind == "text" then
@@ -494,13 +506,24 @@ local function read_form(root: any, budget: { n: number }): Read?
 			table.insert(kept, field)
 		end
 	end
+	local title = if read.active ~= nil then read.tabs[read.active] else nil
+	if noting then
+		-- The note's own step, as a plain ask's note: the same question (the
+		-- card's field holds on to it), its editor, Save and Keep.
+		if read.field == nil or read.buttons["save-note"] == nil or (title == nil and kept[1] == nil) then
+			return nil
+		end
+		table.insert(intro, if title ~= nil and title ~= "" then title else kept[1].label)
+		read.question = table.concat(intro, "\n")
+		read.step, read.form = "note", nil
+		return read
+	end
 	if #kept == 0 or (read.buttons.next == nil and read.buttons.submit == nil) then
 		return nil
 	end
 	read.fields = kept
 	-- The tab's name, else the first field's legend or label; the context
 	-- before it leads.
-	local title = if read.active ~= nil then read.tabs[read.active] else nil
 	if title == nil or title == "" then
 		title = kept[1].label
 	end
@@ -792,6 +815,7 @@ end
 --                  choice's Other input
 --   text           replaces what the open editor holds
 --   go = true      Next, or Submit on the last question
+--   note = n       opens omp's note on option n of that field (omp 18.20)
 local function plan_form(read: Read, payload: any): ({ Event }?, string?)
 	if payload.go == true then
 		local go = action(read, "next") or action(read, "submit")
@@ -828,6 +852,18 @@ local function plan_form(read: Read, payload: any): ({ Event }?, string?)
 			end
 		end
 		return nil, "the question takes no answer of your own"
+	end
+	if type(payload.note) == "number" and field.kind == "choice" then
+		-- omp 18.20's Note on that option (its `n`): the action names the row.
+		for _, item in field.items do
+			if item.kind == "option" and item.n == payload.note then
+				if radar.clip(item.label, LIMIT.option) ~= payload.label then
+					return nil, "the options changed"
+				end
+				return { { ev = "action", id = item.id, act = "note" } }, nil
+			end
+		end
+		return nil, "the options changed"
 	end
 	if type(payload.pick) == "number" and field.kind == "choice" then
 		for _, item in field.items do
@@ -919,7 +955,8 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 		if string.find(payload.text, "%S") == nil then
 			return nil, "nothing to send"
 		end
-		local submit = action(read, "submit")
+		-- A form's note saves with Save (`save-note`), a plain ask's field with Submit.
+		local submit = action(read, "submit") or action(read, "save-note")
 		if submit == nil then
 			return nil, "omp's field has no submit"
 		end

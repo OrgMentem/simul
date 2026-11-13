@@ -295,6 +295,45 @@ do
 	check("go is Next", events == "action v.actions/next next", events)
 	_, why = plan(choice, with({ pick = 1, label = "SQLite" }))
 	check("a dialog's payload without a field is refused", why == "the form changed", why)
+	events = plan(choice, with({ field = 1, note = 2, label = "Redis" }))
+	check("n on a form's option is omp's Note action on that row", events == "action v.body0/0/s1/0/f0/o1 note", events)
+	_, why = plan(choice, with({ field = 1, note = 2, label = "SQLite" }))
+	check("a note whose label moved is refused", why == "the options changed", why)
+	-- omp 18.20's note step as its form code draws it (`#ne`, `#Ge`): the field
+	-- gains text role omp.ask.note and the note's editor, the actions row
+	-- Keep and Save. Built from the capture; omp's source, not a capture.
+	local tree = json.decode((forms :: any).choice)
+	local function each(node: any, visit: (any) -> ())
+		if type(node) ~= "table" then
+			return
+		end
+		visit(node)
+		for _, kid in node.c or {} do
+			each(kid, visit)
+		end
+		if node.main ~= nil then
+			each(node.main, visit)
+		end
+		for _, kid in node.dock or {} do
+			each(kid, visit)
+		end
+	end
+	each(tree, function(node: any)
+		local p = node.p
+		if type(p) == "table" and p.role == "omp.ask.field" then
+			table.insert(node.c, { id = "v.notefor", k = "text", p = { role = "omp.ask.note", spans = { { t = "Note for Redis" } } } })
+			table.insert(node.c, { id = "v.note", k = "editor", p = { text = "only on arm" } })
+		elseif node.k == "button" and type(p) == "table" and type(p.actions) == "table" and p.actions.click == "next" then
+			p.actions.click, p.text = "save-note", "Save"
+		end
+	end)
+	local noting = Ask.read(tree)
+	check("a form's open note is the note step on the same question", noting ~= nil and noting.step == "note" and noting.note_for == "Redis"
+		and noting.field == "v.note" and noting.text == "only on arm" and Ask.dialog(noting :: Ask.Read).question == dialog.question)
+	if noting ~= nil then
+		events = plan(noting, { question = dialog.question, step = "note", text = "arm only" })
+		check("the note's text goes into its editor, then Save", events == "edit v.note 0-11/11 8 arm only | action v.actions/next save-note", events)
+	end
 
 	local other = form("other")
 	local of = (Ask.dialog(other).live :: C.Live).fields or {}

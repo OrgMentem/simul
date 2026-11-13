@@ -294,12 +294,13 @@ function U.meter(done: number, total: number): any
 end
 
 -- The window in tokens from omp's short form of it ("100K", "1M", "1.5M":
--- Feed.compact, omp's formatNumber); nil for anything else.
+-- Feed.compact, omp's formatNumber; the fixture writes "200k"); nil for
+-- anything else.
 function U.window_tokens(total: string?): number?
 	if total == nil then
 		return nil
 	end
-	local n, unit = string.match(total, "^(%d+%.?%d*)([KMB]?)$")
+	local n, unit = string.match(string.upper(total), "^(%d+%.?%d*)([KMB]?)$")
 	local x = tonumber(n)
 	if x == nil then
 		return nil

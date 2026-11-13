@@ -569,6 +569,9 @@ export type FormField = {
 	value: string?,
 	open: boolean,
 	error: string?,
+	-- omp 18.20's note on each option that has one, by option number as a
+	-- string (the list goes through JSON, where a sparse array loses keys).
+	notes: { [string]: string }?,
 }
 
 -- The prompt cache clock, with the bar's colour rule; `seen` fades it.

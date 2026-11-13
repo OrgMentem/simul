@@ -457,7 +457,19 @@ end
 -- its pane` (not for an agent Tern no longer draws: its pane looks blank, and
 -- its card offers the restart instead).
 
-local function dialog_nodes(agent: C.Agent): { any }
+-- How long after an agent starts to wait the card takes a dialog it has not
+-- read yet as loading: the window reads the pane's dialog within a look or
+-- two (user, 2026-11-13: "answer in pane" showed as the ask loads).
+local DIALOG_LOAD_S = 6
+
+-- The line for a waiting agent whose dialog the card cannot show: loading
+-- while the read may still come, else where to answer it.
+local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
+	local loading = ctx.now - agent.since < DIALOG_LOAD_S
+	return U.text("ar-card-note", if loading then "loading the question…" else "answer in its pane", "answer")
+end
+
+local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent): { any }
 	local out: { any } = {}
 	local dialog = agent.dialog
 	local question = if dialog ~= nil then dialog.question else agent.text
@@ -468,7 +480,7 @@ local function dialog_nodes(agent: C.Agent): { any }
 		table.insert(out, U.text("ar-card-opts", "options: " .. table.concat(dialog.options, " · "), "options"))
 	end
 	if agent.undrawn ~= true then
-		table.insert(out, U.text("ar-card-note", "answer in its pane", "answer"))
+		table.insert(out, pane_line(ctx, agent))
 	end
 	return out
 end
@@ -623,8 +635,10 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		if field.label ~= "" and (#fields > 1 or not string.find(dialog.question, field.label, 1, true)) then
 			table.insert(group, U.text("ar-ask-of", field.label, "label"))
 		end
-		local one = { multi = field.kind == "many" } :: any
 		for n, label in field.options do
+			-- The option's note shows under its label, as a plain ask's does.
+			local note = if field.notes ~= nil then field.notes[tostring(n)] else nil
+			local one = { multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
 			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
 			local row = option_row(agent, n, label, one, field.picked[n] == true, answer)
 			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) } else nil
@@ -1347,7 +1361,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		if now_dialog ~= nil and live ~= nil then
 			head, ask = live_nodes(ctx, agent, now_dialog, live)
 		else
-			head = dialog_nodes(agent)
+			head = dialog_nodes(ctx, agent)
 		end
 		if open then
 			body = said_text(ctx, agent)
@@ -1400,7 +1414,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 				table.insert(body, U.text("ar-card-text", said, "text"))
 			end
 			if agent.state == "waiting_input" and agent.undrawn ~= true then
-				table.insert(body, U.text("ar-card-note", "answer in its pane", "answer"))
+				table.insert(body, pane_line(ctx, agent))
 			end
 			-- A reminder ("the decisions in my last message still need your
 			-- answer") lists what it points to after the message, in the

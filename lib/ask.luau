@@ -266,7 +266,7 @@ local function detail_and_note(spans: any): (string?, string?)
 		if type(span) ~= "table" or type(span.t) ~= "string" then
 			continue
 		end
-		if after == nil and span.s == "dim" and trim(span.t) == "✎" then
+		if after == nil and span.s == "dim" and string.sub(trim(span.t), 1, 3) == "✎" then
 			after = {}
 		elseif after ~= nil then
 			table.insert(after, span.t)
@@ -387,6 +387,9 @@ local function form_item(node: any): Item?
 		picked = p.tone == "accent" or p.icon == "check",
 		recommended = false,
 		detail = if typed ~= "" then typed else nil,
+		-- omp 18.20's note on the option: "  ✎ " (or "  ✎ draft · " while
+		-- the option is not picked) and the note, in its detail.
+		note = if n ~= nil then select(2, detail_and_note(p.detail)) else nil,
 	}
 end
 
@@ -682,6 +685,10 @@ function Ask.dialog(read: Read): C.Dialog
 					elseif #shown.options < LIMIT.options then
 						table.insert(shown.options, radar.clip(item.label, LIMIT.option))
 						table.insert(shown.picked, item.picked)
+						if item.note ~= nil then
+							shown.notes = shown.notes or {};
+							(shown.notes :: { [string]: string })[tostring(#shown.options)] = radar.clip(item.note, LIMIT.question)
+						end
 					end
 				end
 				table.insert(fields, shown)

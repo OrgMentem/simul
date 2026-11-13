@@ -42,7 +42,9 @@ Eager.SETTLE_S = 5
 
 -- What a field holds in the copy: the picked options (by number), Other's
 -- typed answer and whether Other is picked, a text field's text.
-export type Value = { picks: { [number]: boolean }, other: boolean, own: string, text: string }
+-- `notes`: omp's note on each option, as the pane last showed them (by
+-- option number as a string, as C.FormField's).
+export type Value = { picks: { [number]: boolean }, other: boolean, own: string, text: string, notes: { [string]: string }? }
 
 export type State = {
 	spec: Form.Spec,
@@ -294,6 +296,7 @@ local function read_of(state: State): Ask.Read
 					label = option.label,
 					picked = value.picks[i] == true,
 					recommended = false,
+					note = if value.notes ~= nil then value.notes[tostring(i)] else nil,
 				})
 			end
 			if field.other then
@@ -448,6 +451,7 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 			end
 			value.own = seen.own or ""
 			value.other = value.own ~= ""
+			value.notes = if seen.notes ~= nil then table.clone(seen.notes) else nil
 		end
 		if seen.open then
 			state.focus = fi

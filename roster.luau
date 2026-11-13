@@ -3639,6 +3639,11 @@ local function answer_note(roster: Roster, value: string?)
 	if live.multi then
 		checks_for(roster, agent, dialog, live)[at] = true
 	end
+	-- The field opens with the option's note, as omp's own note editor does
+	-- (user, 2026-11-13: a second note on the same option opened blank).
+	local prior = if field ~= nil and field.notes ~= nil then field.notes[tostring(at)]
+		elseif live.note ~= nil and live.note.n == at then live.note.text else nil
+	TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, prior or "")
 	open_field(roster, agent)
 end
 

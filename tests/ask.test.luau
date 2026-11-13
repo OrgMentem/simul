@@ -334,6 +334,19 @@ do
 		events = plan(noting, { question = dialog.question, step = "note", text = "arm only" })
 		check("the note's text goes into its editor, then Save", events == "edit v.note 0-11/11 8 arm only | action v.actions/next save-note", events)
 	end
+	-- A saved note shows in its row's detail (omp's `#ne`): "  ✎ " and the
+	-- note while the option is picked, "  ✎ draft · " while it is not.
+	local noted = json.decode((forms :: any).choice)
+	each(noted, function(node: any)
+		if type(node.id) == "string" and string.match(node.id, "/f0/o1$") then
+			node.p.detail = { { s = "dim", t = "  ✎ " }, { s = "em", t = "only on arm" } }
+		elseif type(node.id) == "string" and string.match(node.id, "/f0/o0$") then
+			node.p.detail = { { s = "dim", t = "  ✎ draft · " }, { s = "em", t = "maybe" } }
+		end
+	end)
+	local nf = ((Ask.dialog(Ask.read(noted) :: Ask.Read).live :: C.Live).fields or {})[1]
+	local notes = if nf ~= nil then nf.notes or {} else {}
+	check("a form option's note and draft note reach the card by option number", notes["2"] == "only on arm" and notes["1"] == "maybe", tostring(notes["2"]))
 
 	local other = form("other")
 	local of = (Ask.dialog(other).live :: C.Live).fields or {}

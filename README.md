@@ -2296,6 +2296,17 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.105.1
+
+- **A crew card follows the Cache line setting** (user, 2026-11-13: "on a
+  crew card the cache line is under the header, even though my setting is
+  above - it should be like the others"). At `Top edge` the crew's cache
+  line is the card's top edge, open or closed, as on every other card; it
+  was always drawn under the crew's title row. The picked member's own line
+  draws no second one. Sandbox (`crew-asks`, 1280 × 860 and phone 390 ×
+  844): the bar sits on the crew card's top edge, one line per card. Not
+  checked on the iPhone.
+
 ## Changes in 0.105.0
 
 - **A tap on a card header puts the phone's keyboard away** (user,

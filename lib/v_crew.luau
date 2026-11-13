@@ -78,7 +78,10 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		}, "title"),
 		U.text("ar-crew-count", "crew of " .. #crew.members, "count"),
 	}, "head") }
-	if cache ~= nil then table.insert(head, cache) end
+	-- The `cache_line` setting places the crew's line as it does every card's:
+	-- under the title row, or at `top` the card's top edge (v_card.luau).
+	local top = cache ~= nil and ctx.settings.cache_line == "top"
+	if cache ~= nil and not top then table.insert(head, cache) end
 	if not open and crew.needs[1] ~= nil then
 		local need = Crew.agent(ctx.list, crew.needs[1])
 		if need ~= nil then
@@ -88,6 +91,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			table.insert(head, U.div("ar-crew-preview", preview, "preview"))
 		end
 	end
+	if top then table.insert(kids, cache) end
 	table.insert(kids, U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head))
 	if open and picked ~= nil then
 		local items = {}
@@ -106,10 +110,13 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		member_ctx.ui = table.clone(ctx.ui)
 		member_ctx.ui.open, member_ctx.ui.crew_active = picked.pane, nil
 		local body = render(member_ctx, picked)
-		for _, child in body.c or {} do table.insert(kids, child) end
-		-- The member's header must not share the crew header's key.
-		for i = 3, #kids do
-			if kids[i].p ~= nil and kids[i].p.key == "main" then kids[i].p.key = "member-main" end
+		for _, child in body.c or {} do
+			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
+			-- The member's own top-edge cache line: the crew's line stands for it.
+			if key == "cache" then continue end
+			-- The member's header must not share the crew header's key.
+			if key == "main" then child.p.key = "member-main" end
+			table.insert(kids, child)
 		end
 	end
 	shell.c = U.menu_around_fields(kids, Menus.agent(picked or root, ctx.ui.view, ctx.now, ctx.model_roles))

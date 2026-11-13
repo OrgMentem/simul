@@ -2157,6 +2157,18 @@ do
 	local second_key = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-copied")[1].p.key
 	check("a second copy on the same row gets a new mark key", first_key ~= second_key)
 	ctx.copied = nil
+	-- At the `top` cache line setting the crew's line is the card's top edge,
+	-- as on every other card, open or closed, and the member's own line does
+	-- not draw a second one.
+	ctx.settings.cache_line = "top"
+	for _, open in { 106, 0 } do
+		ctx.ui.open = if open > 0 then open else nil
+		local card = Fake.by_class(app_of(ctx), "ar-crew")[1]
+		local lines = Fake.by_class(card, "ar-card-cache")
+		check("crew at top: one cache line, the card's first child (" .. (if open > 0 then "open" else "closed") .. ")",
+			#lines == 1 and card.c[1] == lines[1] and #Fake.by_class(Fake.by_key(card, "main"), "ar-card-cache") == 0)
+	end
+	ctx.settings.cache_line = nil
 end
 
 if failures > 0 then

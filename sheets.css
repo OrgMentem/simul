@@ -392,11 +392,6 @@
 	font: 12.5px var(--sans);
 }
 
-.ar-return-hint {
-	font: 11px/1.4 var(--sans);
-	color: var(--ar-fg3);
-	flex-basis: 100%;
-}
 .ar-choice-segments {
 	display: flex;
 	gap: 2px;
@@ -720,7 +715,6 @@
 	}
 	/* The footer key notes and the key caps go. */
 	.ar-sheet-note,
-	.ar-return-hint,
 	.ar-sheet .kbds {
 		display: none;
 	}
@@ -831,7 +825,6 @@
 		padding: 8px 14px 10px;
 	}
 	.ar-sheet-note,
-	.ar-return-hint,
 	.ar-sheet .kbds {
 		display: none;
 	}

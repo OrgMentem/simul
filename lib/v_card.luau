@@ -493,7 +493,8 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	if picked then
 		class ..= " is-picked"
 	end
-	if answer ~= nil and not chosen then
+	-- A back (omp's field closing) leaves the options as they were.
+	if answer ~= nil and not chosen and answer.pick ~= "back" then
 		class ..= " is-off"
 	end
 	local act: string? = nil
@@ -568,7 +569,7 @@ end
 local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
 	local node = U.button("go", string.lower(label), if answer ~= nil then nil else "answer-go=" .. agent.pane, {
-		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
+		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
 		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "sending your answer" else nil,
 	})

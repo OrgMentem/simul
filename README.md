@@ -2303,6 +2303,21 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.4
+
+- **A form note no longer flickers** (user, 2026-11-13: "a little
+  flicker", after 0.107.3). The card recorded a note on a form's option
+  as a form tap, which ends at its ack, so the card's note field went
+  between the ack and the list that shows omp's note: field, options,
+  field. A note now waits for omp's note step, as a plain ask's note does.
+- **`esc` closes the note at once** (the user: "esc has a delay"). The card
+  kept omp's note until the next list. It now shows the options the note
+  opened from as soon as the back goes (`back_to` on the answer), and keeps
+  them over a list that still shows the note, until omp shows its options.
+  Sandbox, `busy6`: the open note was gone within 0.1 s of `esc`, the
+  dialog keys' cursor in place. A form note was not tried in the sandbox
+  (the fixture has none).
+
 ## Changes in 0.107.3
 
 - **`esc` closes a note without saving, as omp's own `esc` (Keep) does**

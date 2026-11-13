@@ -1069,7 +1069,8 @@ local function advance_answers(roster: Roster, now: number): boolean
 			if agent ~= nil then
 				dialog, live = Model.live(agent)
 			end
-			local moved = dialog == nil or live == nil or dialog.question ~= answer.question or live.step ~= answer.step
+			-- The options a back stands in with (`back_to`) are not omp's move.
+			local moved = dialog == nil or live == nil or ((dialog :: any).back ~= true and (dialog.question ~= answer.question or live.step ~= answer.step))
 			local gone = if answer.done
 				then moved or now - answer.at > C.TIME.answer_wait_s
 				else dialog == nil or now - answer.at > C.TIME.receipt_timeout_s
@@ -1207,6 +1208,17 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		end
 	end
 	advance_answers(roster, now)
+	-- A back on its way: the options it returns to stand in for omp's field
+	-- until the list shows them (roster.luau `answer_back`).
+	for key, answer in ui.answers or {} do
+		local agent = if answer.back_to ~= nil then find_agent(list, tonumber(key)) else nil
+		if agent ~= nil then
+			local dialog, live = Model.live(agent)
+			if dialog ~= nil and live ~= nil and (live.step == "note" or live.step == "custom") and dialog.question == (answer.back_to :: C.Dialog).question then
+				agent.dialog = answer.back_to
+			end
+		end
+	end
 	Route.Crew.sync(ui, roster.list)
 	local before, lane_was = ui.cursor[ui.lane], ui.lane
 	if not roster.started then
@@ -3398,7 +3410,10 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	if record == nil then
 		return false
 	end
-	local tap = live.form == true and live.step == "question"
+	-- A note on a form's option opens omp's note step: it waits for that
+	-- step as any answer does, not only for its ack as a form's tap does (the
+	-- card's note field would go between the two: user, 2026-11-13, flicker).
+	local tap = live.form == true and live.step == "question" and payload.note == nil
 	local answered = if tap then payload.go == true else payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil
 	if answered then
 		Route.Crew.clear(roster.ui, roster.list, agent.pane)
@@ -3574,7 +3589,7 @@ local function answer_other(roster: Roster, value: string?)
 		if Model.answering(roster.ui, agent) == nil then
 			return
 		end
-		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "other" }
+		roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "other", before = dialog }
 	elseif live.step ~= "custom" and live.step ~= "note" then
 		return
 	end
@@ -3605,7 +3620,7 @@ local function answer_note(roster: Roster, value: string?)
 	-- The question as the card shows it now: a form's tap drops the card's
 	-- copy for omp's dialog, whose wording the field must hold on to.
 	local shown = agent.dialog or dialog
-	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at }
+	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at, before = shown }
 	if live.multi then
 		checks_for(roster, agent, dialog, live)[at] = true
 	end
@@ -3622,8 +3637,19 @@ local function answer_back(roster: Roster, value: string?)
 	if roster.ui.editing == agent.pane then
 		leave_editor(roster)
 	end
-	if send_answer(roster, agent, dialog, live, { back = true }, nil) then
+	-- The options the field opened from show at once (`back_to`), until the
+	-- list shows omp's (user, 2026-11-13: "esc has a delay").
+	local held = roster.ui.answer_input
+	local before = if held ~= nil and held.pane == agent.pane and held.before ~= nil and held.before.question == dialog.question then held.before else nil
+	if send_answer(roster, agent, dialog, live, { back = true }, "back") then
 		TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, "")
+		local answer = if roster.ui.answers ~= nil then roster.ui.answers[tostring(agent.pane)] else nil
+		if before ~= nil and answer ~= nil then
+			local shown = table.clone(before);
+			(shown :: any).back = true
+			answer.back_to = shown
+			agent.dialog = shown
+		end
 	end
 end
 

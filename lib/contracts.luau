@@ -995,7 +995,9 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- it waits (`done`) until the list shows another question or step, or
 -- TIME.answer_wait_s passed. A form's tap (`form`; `pick` "f<field>:<n>")
 -- goes once done: the list shows its effect on the same question.
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean? }
+-- `back_to`: the options step a back (`pick` "back": omp's field closes)
+-- returns to, which the card shows at once (roster.luau `answer_back`).
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, form: boolean?, back_to: Dialog? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
 -- stop `at` belongs to.
 export type AskKeys = { pane: number, question: string, at: number }
@@ -1061,7 +1063,8 @@ export type Ui = {
 	-- One active field is enough: the roster has one text cursor. Saved.
 	-- `tab`, `label`, `chain`: a form's tab it is on (number and name) and
 	-- the card's eager copy of that form (lib/model.luau `holds`).
-	answer_input: { pane: number, question: string, key: string, tab: number?, label: string?, chain: string? }?,
+	-- `before`: the options step the field opened from (a note or Other…).
+	answer_input: { pane: number, question: string, key: string, tab: number?, label: string?, chain: string?, before: Dialog? }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

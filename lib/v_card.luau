@@ -563,12 +563,13 @@ end
 
 -- The dialog's button (Next, Submit, Show): it sends the checks, the review,
 -- or shows a hidden question. While its own answer is on its way it keeps its
--- label and an arrow in it breathes (user, 2026-11-09, C11).
-local function go_button(agent: C.Agent, label: string, answer: C.Answering?): any
+-- label and an arrow in it breathes (user, 2026-11-09, C11). Its caps show
+-- ⌥⏎, or the Return key setting's send key while the dialog has the keys.
+local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
 	local node = U.button("go", string.lower(label), if answer ~= nil then nil else "answer-go=" .. agent.pane, {
 		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
-		caps = Card.key("answer-go", "cards"),
+		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "sending your answer" else nil,
 	})
 	if mine then
@@ -650,7 +651,7 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	if live.more ~= nil and live.more > 0 then
 		table.insert(rows, U.text("ar-card-note", string.format("%d more field%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
 	end
-	table.insert(rows, go_button(agent, live.submit or "next", answer))
+	table.insert(rows, go_button(ctx, agent, live.submit or "next", answer))
 	return rows
 end
 
@@ -672,12 +673,12 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		for i, row in live.answers or {} do
 			table.insert(rows, U.div("ar-ask-ans", { U.text("ar-ask-k", row.k, "k"), U.text("ar-ask-v", row.v, "v") }, "r" .. i))
 		end
-		local go = go_button(agent, live.submit or "submit", answer)
+		local go = go_button(ctx, agent, live.submit or "submit", answer)
 		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
 	elseif step == "hidden" then
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
 		table.insert(head, U.text("ar-card-note", "hidden in its pane", "hidden"))
-		local go = go_button(agent, "show", answer)
+		local go = go_button(ctx, agent, "show", answer)
 		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
 	else
 		-- omp's field shows no place line, so the card's field step shows none.
@@ -720,7 +721,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 				table.insert(rows, if at_stop(stop, "other") then cursor_on(other) else other)
 			end
 			if live.multi then
-				table.insert(rows, go_button(agent, live.submit or "next", answer))
+				table.insert(rows, go_button(ctx, agent, live.submit or "next", answer))
 			end
 		end
 	end

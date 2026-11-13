@@ -4705,6 +4705,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		ask_send(roster)
 	elseif act == "dialog-tab" then
 		ask_tab(roster, n or 1)
+	elseif act == "dialog-note" then
+		-- n: the note on the option under the cursor, as omp's own `n`.
+		local agent, _, live, stop = ask_stop(roster)
+		if agent ~= nil and live ~= nil and live.step == "question" and not live.form and stop ~= nil and stop.kind == "option" then
+			answer_note(roster, string.format("%d:%d", agent.pane, stop.n :: number))
+		end
 	end
 	ensure_full(roster)
 end

@@ -1847,6 +1847,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | a dialog with the keys | `j` `k` (also `↑` `↓`) | move the cursor over the options and fields of your own |
 | a dialog with the keys | `h` `l` (also `←` `→` `⇧⇥` `⇥`) | previous or next question, the Review last |
 | a dialog with the keys | `space` | pick the option, check it, or open its field (on the review: Submit; hidden: Show) |
+| a dialog with the keys | `n` | a note on the option under the cursor, as omp's own `n`; every other letter does nothing |
 | a dialog with the keys | `⏎` send when Return sends; `⌘⏎` send · `⏎` picks otherwise | send: the option under the cursor, or the checks, the form's Next or Submit, the review |
 | a dialog with the keys | `esc` | give the keys back to the view |
 | editor | `⏎` send · `⇧⏎` new line when Return sends; `⌘⏎` send · `⏎` new line otherwise | send (to a working agent: then pick how omp takes it) |
@@ -2301,6 +2302,16 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.107.1
+
+- **`n` in a dialog with the keys notes the option, as in omp** (user,
+  2026-11-13: "`n` opened the new agent pane"). Every other letter does
+  nothing while the dialog has the keys; `1` `2` `/` `,` `?` stay the
+  view's. The dialog's button (Next, Submit, Show) shows the Return key
+  setting's send key (`⏎`, or `⌘⏎`) while the dialog has the keys, not
+  `⌥⏎`. Sandbox, `busy6`: `n` opened the note on Beta; the Review's
+  button read `submit ⏎`.
 
 ## Changes in 0.107.0
 

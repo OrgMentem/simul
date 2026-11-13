@@ -113,6 +113,7 @@ local KEYS: { Key } = {
 	{ scope = "answer", keys = { "j", "k" }, label = "option (also ↑ ↓)", when = "asking" },
 	{ scope = "answer", keys = { "h", "l" }, label = "previous or next question (also ← → ⇧⇥ ⇥)", when = "asking" },
 	{ scope = "answer", keys = { "space" }, label = "pick or check the option", act = "dialog-pick", when = "asking" },
+	{ scope = "answer", keys = { "n" }, label = "a note on the option", act = "dialog-note", when = "asking" },
 	{ scope = "answer", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "send the answer", act = "dialog-send", when = "asking" },
 	{ scope = "answer", keys = { "esc" }, label = "leave the options", act = "dialog-leave", when = "asking" },
 

@@ -805,9 +805,11 @@ end
 
 -- The open card's dialog keys (lib/ask_keys.luau), as omp's own dialog takes
 -- them: j k ↑ ↓ move the cursor, h l ← → ⇥ ⇧⇥ go to the previous or next
--- question, space picks or checks, the Return key setting's send key sends
--- (plain ⏎ picks when it makes new lines), esc gives the keys back. Any
--- other key is the view's.
+-- question, space picks or checks, n opens the note on the option, the
+-- Return key setting's send key sends (plain ⏎ picks when it makes new
+-- lines), esc gives the keys back. Every other letter does nothing, as in
+-- omp's dialog (user, 2026-11-13: `n` opened the new-agent sheet); the
+-- rest (1 2 / , ?) stay the view's.
 local function ask_key(state: State, key: any): Command?
 	local name = key.name
 	if ReturnKey.submit(key, state.return_sends ~= false) then
@@ -836,6 +838,10 @@ local function ask_key(state: State, key: any): Command?
 	elseif name == "space" or k == " " or name == "enter" then
 		-- ⏎ makes no new line here: when the Return key does not send, it picks.
 		return { act = "dialog-pick" }
+	elseif k == "n" then
+		return { act = "dialog-note" }
+	elseif k ~= nil and string.match(k, "^%a$") ~= nil then
+		return none()
 	end
 	return nil
 end

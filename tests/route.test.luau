@@ -256,7 +256,8 @@ do
 	check("on a touch pane ⏎ picks and ⌘⏎ sends (Return key auto)", ask(touch, { name = "enter" }) == "dialog-pick" and ask(touch, { name = "enter", meta = true }) == "dialog-send")
 	check("esc gives the keys back", ask(asking, { name = "escape" }) == "dialog-leave")
 	check("⌃n still answers while the dialog has the keys", ask(asking, { name = "2", ctrl = true }) == "answer:2")
-	check("other keys stay the view's", ask(asking, { name = "x", text = "x" }) == "sheet-close")
+	check("n opens a note, not the new-agent sheet", ask(asking, { name = "n", text = "n" }) == "dialog-note")
+	check("other letters do nothing; digits stay the view's", ask(asking, { name = "x", text = "x" }) == "none" and ask(asking, { name = "2", text = "2" }) == "view-projects")
 	check("a card that is not open takes no dialog keys", ask(at(single, { ask_keys = held }), { name = "j", text = "j" }) == "step-card:1")
 	local asking_rows = {}
 	for _, row in Route.rows(Route.state(asking)) do

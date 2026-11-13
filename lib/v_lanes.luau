@@ -35,12 +35,23 @@ local Lanes = {}
 type Layout = { shown: { [string]: boolean }, stack: boolean, cols: number, clear: boolean }
 local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
 
+function Lanes.release(ui: C.Ui)
+	layouts[ui] = nil
+end
+
+-- A dismissal/close may hand on to another card before its list update.
+-- Do not capture the departing lane again during that interval.
+local function leaving(ctx: C.ViewCtx): boolean
+	return ctx.leaving ~= nil and next(ctx.leaving) ~= nil
+end
+
 function Lanes.prepare(ctx: C.ViewCtx)
 	local ui = ctx.ui
 	local cols = ui.settings_cols or 0
 	local state = layouts[ui]
 	if ui.view ~= "agents" or ui.open == nil or cols <= 136
 		or (ui.settings_rows or 99) <= 31 or ctx.matched_projects ~= nil
+		or leaving(ctx)
 		or (state ~= nil and (state.stack ~= ctx.settings.stack or state.cols ~= cols)) then
 		layouts[ui] = nil
 	end
@@ -350,7 +361,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 	end
 	if layouts[ctx.ui] == nil and ctx.ui.open ~= nil and ctx.ui.view == "agents"
 		and (ctx.ui.settings_cols or 0) > 136 and (ctx.ui.settings_rows or 99) > 31
-		and ctx.matched_projects == nil then
+		and ctx.matched_projects == nil and not leaving(ctx) then
 		layouts[ctx.ui] = { shown = {}, stack = ctx.settings.stack,
 			cols = ctx.ui.settings_cols or 0, clear = list.facts.counts.needs == 0 }
 	end

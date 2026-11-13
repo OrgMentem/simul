@@ -3155,6 +3155,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	end
 	local hand_to: number? = nil
 	if outcome.act == "close" and outcome.pane ~= nil then
+		Lanes.release(ui)
 		-- The draft goes only when the window says the agent is closed. The
 		-- card leaves at once (`is-leaving`, as a dismissal's does) rather
 		-- than when omp has exited and the next list drops it (user,
@@ -4033,17 +4034,23 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	local agent = find_agent(roster.list, pane)
 	if agent ~= nil and agent.crew ~= nil then
 		if mode ~= nil then return end -- a crew card is not snoozed
-		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then Route.Crew.clear(roster.ui, roster.list, pane) end
+		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then
+			Lanes.release(roster.ui)
+			Route.Crew.clear(roster.ui, roster.list, pane)
+		end
 		return
 	end
 	if agent == nil or agent.lane ~= "needs" then
-		make_action(roster, "dismiss", pane, nil, payload)
+		if make_action(roster, "dismiss", pane, nil, payload) ~= nil then
+			Lanes.release(roster.ui)
+		end
 		return
 	end
 	if roster.leaving_at[pane] ~= nil then
 		return
 	end
 	roster.leaving_at[pane] = tern.now() :: number
+	Lanes.release(roster.ui)
 	tern.timer(LEAVE_MS, function()
 		if make_action(roster, "dismiss", pane, nil, payload) == nil then
 			roster.leaving_at[pane] = nil

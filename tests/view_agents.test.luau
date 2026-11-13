@@ -1628,6 +1628,19 @@ do
 	check("a working lane emptied while reading retains its column", not gone(root, "a.working") and shown(root) == "3")
 	reading.ui.open = 103
 	check("moving between open cards keeps the empty column", not gone(app_of(reading), "a.working"))
+	reading.leaving = { [102] = true }
+	check("dismissal or close recovers space with a successor open", gone(app_of(reading), "a.working") and reading.ui.open == 103)
+	reading.leaving = nil
+	check("the successor does not restore a recovered empty column", gone(app_of(reading), "a.working"))
+	for _, agent in reading.list.agents do
+		if agent.lane == "idle" then agent.lane = "working" end
+	end
+	app_of(reading)
+	for _, agent in reading.list.agents do
+		if agent.lane == "working" then agent.lane = "idle" end
+	end
+	Lanes.release(reading.ui)
+	check("an accepted dismissal without a leave animation releases space", gone(app_of(reading), "a.working") and reading.ui.open == 103)
 	reading.ui.open = nil
 	check("closing the card releases the empty column", gone(app_of(reading), "a.working"))
 	reading.ui.settings_cols = 180

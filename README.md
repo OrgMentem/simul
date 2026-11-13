@@ -1629,8 +1629,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     under 270 px (titles in three lines, the context card one word a line).
     With a lane gone, the other three keep a column each.
     While a card stays open, desktop columns retain lanes that become empty.
-    Moving between cards keeps this hold. Closing the card, leaving agents,
-    changing the stack setting, resizing, or applying a filter releases it.
+    Moving between cards keeps this hold. Dismissing or snoozing a card and
+    closing an agent release it, even when another card opens. Folding the
+    open card, leaving agents, changing the stack setting, resizing, or
+    applying a filter also releases it.
     Counts and arrivals still update; the hold has no inactivity timer.
     At 160 terminal columns or more (about 1300 px at the default font),
     the empty working lane stays even with no card open. Narrow and short

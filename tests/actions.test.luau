@@ -1111,6 +1111,47 @@ do
 	acks = cycle(box({ answer_rec("900.b1.5", { expect = { review = true }, submit = true }) }), nil, ctx)
 	check("eager: the Review's Submit goes when the pane shows the Review", ack_of(acks, "900.b1.5").status == "done" and events(world) == "action submit", events(world))
 
+	-- A note's text sent before omp's note step opened (user, 2026-11-13:
+	-- "not sent: the agent changed"): it waits, then goes into the note.
+	local function noting()
+		local tree = json.decode((forms :: any).choice)
+		local function each(node: any)
+			if type(node) ~= "table" then
+				return
+			end
+			local p = node.p
+			if type(p) == "table" and p.role == "omp.ask.field" then
+				table.insert(node.c, { id = "v.notefor", k = "text", p = { role = "omp.ask.note", spans = { { t = "Note for Redis" } } } })
+				table.insert(node.c, { id = "v.note", k = "editor", p = { text = "" } })
+			elseif node.k == "button" and type(p) == "table" and type(p.actions) == "table" and p.actions.click == "next" then
+				p.actions.click = "save-note"
+			end
+			for _, kid in node.c or {} do
+				each(kid)
+			end
+			if node.main ~= nil then
+				each(node.main)
+			end
+			for _, kid in node.dock or {} do
+				each(kid)
+			end
+		end
+		each(tree)
+		return Ask.read(tree)
+	end
+	local question = Ask.dialog(form("choice") :: Ask.Read).question
+	local note_rec = answer_rec("900.b1.6", { question = question, step = "note", text = "on arm" })
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = form("choice")
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box({ note_rec }), nil, ctx)
+	check("note: its text waits while omp's note has not opened", ack_of(acks, "900.b1.6") == nil and count(world, "event") == 0)
+	world.dialogs[5] = noting()
+	acks = cycle(box({ note_rec }), acks, ctx)
+	check("note: once omp's note opens, the text goes in and saves", ack_of(acks, "900.b1.6") ~= nil and ack_of(acks, "900.b1.6").status == "done"
+		and events(world) == "edit nil | action save-note", events(world))
+
 	-- One answer of a chain that does not go stops the rest of the chain: a
 	-- Next after a refused pick never goes.
 	Actions.reset()

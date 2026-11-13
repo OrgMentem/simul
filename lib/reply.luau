@@ -273,7 +273,7 @@ local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ac
 		flight.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
 	elseif KEPT[status] then
 		flight.state = status
-		flight.detail = if status == "failed" and ack.detail then ack.detail else KEPT[status]
+		flight.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "not sent: " .. ack.detail else KEPT[status]
 		if status ~= "unconfirmed" then
 			flight.failed_at = os.time()
 		end
@@ -318,7 +318,9 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		draft.detail = if ack.detail then "not delivered: " .. ack.detail else "not delivered"
 	elseif KEPT[status] then
 		draft.state = status
-		draft.detail = if status == "failed" and ack.detail then ack.detail else KEPT[status]
+		-- A refusal says why (an answer's: "the question changed", …), not
+		-- the generic line (user, 2026-11-13: "not sent: the agent changed").
+		draft.detail = if status == "failed" and ack.detail then ack.detail elseif status == "refused" and ack.detail then "not sent: " .. ack.detail else KEPT[status]
 		if status ~= "unconfirmed" then
 			draft.failed_at = os.time()
 		end

@@ -2312,6 +2312,20 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.107.11
+
+- **A note sent before omp's note opens goes in, not refused** (user,
+  2026-11-13: "on one occasion i got 'not sent: the agent changed'").
+  Typed fast after `n` or the pencil, a form note's text went as a form
+  tap: the card's copy named the tab it was on (`expect`), and the window
+  refused it once omp showed its note step. Now the text of a note or an
+  answer of your own still on its way names the step it is for (`note`,
+  `custom`), skips the copy, and waits in the window until omp's field
+  opens (`lib/actions.luau`, as an eager tap waits; WAIT_S, 4 s).
+- **A refused answer says why**: the draft shows `not sent:` and the
+  window's reason (`the question changed`, `omp's own field is not open`, …),
+  not the generic `not sent: the agent changed`.
+
 ## Changes in 0.107.10
 
 - **A form option's saved note reaches the card** (user, 2026-11-13: "no

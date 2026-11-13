@@ -3231,10 +3231,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	local dialog, live = Model.live(agent)
 	local answer: { question: string, step: string, field: number? }? = nil
+	-- A note or Other… still on its way to omp: the text is for the field it
+	-- opens, and waits in the window until omp shows it (lib/actions.luau).
+	local pending = Model.answering(ui, agent)
+	local opening = if pending ~= nil and (pending.pick == "note" or pending.pick == "other") then pending.pick else nil
 	if prompt == nil and dialog ~= nil and live ~= nil and Model.answer_field(ui, agent) then
 		-- A form's field: the one the card opened (Model.answer_input_key f<n>).
 		local field = if live.form then tonumber(string.match(Model.answer_input_key(ui, agent), "^f(%d+)$")) else nil
-		answer = { question = dialog.question, step = live.step :: string, field = field }
+		answer = { question = dialog.question, step = if opening == "note" then "note" elseif opening == "other" then "custom" else live.step :: string, field = field }
 	elseif not Model.can_send(agent) then
 		notice(roster, "cannot take a reply now")
 		return
@@ -3325,8 +3329,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
-	-- A form's field text goes eager (lib/eager.luau), as its taps do.
-	local eager = if answer ~= nil and dialog ~= nil and live ~= nil
+	-- A form's field text goes eager (lib/eager.luau), as its taps do; not a
+	-- note's (the copy cannot show omp's note step).
+	local eager = if answer ~= nil and opening == nil and dialog ~= nil and live ~= nil
 		then require("./lib/eager").prepare(roster.eager, agent, dialog, live, record.payload :: any) else nil
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.

@@ -984,10 +984,11 @@ end
 -- in order; the first that fails stops the rest.
 --
 -- An eager answer (lib/eager.luau: `payload.expect` names the form's tab or
--- its Review) may come before omp drew the step an earlier answer led to:
--- while its plan fails it waits (nil: no ack yet, and the pane's later
--- records wait behind it) and `ctx.waiting` reads the pane again soon; after
--- WAIT_S it is refused with the plan's reason.
+-- its Review) may come before omp drew the step an earlier answer led to,
+-- and so may the text of a note or an answer of your own sent before omp's
+-- field opened (`payload.text`): while its plan fails it waits (nil: no ack
+-- yet, and the pane's later records wait behind it) and `ctx.waiting` reads
+-- the pane again soon; after WAIT_S it is refused with the plan's reason.
 local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local refused = guard(cx, record, ctx)
 	if refused ~= nil then
@@ -1008,7 +1009,7 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		events, why = Ask.plan(read, record.payload)
 	end
 	if events == nil then
-		if eager then
+		if eager or (record.payload ~= nil and type(record.payload.text) == "string") then
 			local first = waits[record.id] or ctx.now
 			waits[record.id] = first
 			if ctx.now - first < Actions.WAIT_S then

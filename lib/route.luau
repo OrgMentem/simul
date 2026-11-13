@@ -398,6 +398,10 @@ function Route.holds(state: State, when: string?): boolean
 		return state.search == true
 	elseif when == "not-search" then
 		return state.search ~= true and not state.choosing
+	elseif when == "field-leave" then
+		return state.search ~= true and not state.choosing and not (state.answer_line and (state.dialog_note or state.dialog_other))
+	elseif when == "field-back" then
+		return state.answer_line and (state.dialog_note or state.dialog_other)
 	elseif when == "card" then
 		return state.card
 	elseif when == "open" then
@@ -763,6 +767,12 @@ local function editor_key(state: State, key: any): Command?
 		end
 	end
 	if is_escape(key) then
+		-- omp's own field open for a note or an answer of your own: esc closes
+		-- it as omp's esc (Keep) does, back to the options (user, 2026-11-13:
+		-- "a keyboard way to exit the note without saving").
+		if state.answer_line and (state.dialog_note or state.dialog_other) then
+			return { act = "answer-back" }
+		end
 		return { act = "leave-editor" }
 	end
 	if ReturnKey.submit(key, state.return_sends ~= false) then

@@ -3602,14 +3602,18 @@ local function answer_note(roster: Roster, value: string?)
 	if Model.answering(roster.ui, agent) == nil then
 		return
 	end
-	roster.ui.answer_input = { pane = agent.pane, question = dialog.question, key = "note" .. at }
+	-- The question as the card shows it now: a form's tap drops the card's
+	-- copy for omp's dialog, whose wording the field must hold on to.
+	local shown = agent.dialog or dialog
+	roster.ui.answer_input = { pane = agent.pane, question = shown.question, key = "note" .. at }
 	if live.multi then
 		checks_for(roster, agent, dialog, live)[at] = true
 	end
 	open_field(roster, agent)
 end
 
--- Back to the options (`answer-back=<pane>`): omp's own field closes.
+-- Back to the options (`answer-back=<pane>`, esc in the field): omp's own
+-- field closes as its Keep does, and what the card's field held goes.
 local function answer_back(roster: Roster, value: string?)
 	local agent, dialog, live = dialog_target(roster, value)
 	if agent == nil or dialog == nil or live == nil or (live.step ~= "custom" and live.step ~= "note") then
@@ -3618,7 +3622,9 @@ local function answer_back(roster: Roster, value: string?)
 	if roster.ui.editing == agent.pane then
 		leave_editor(roster)
 	end
-	send_answer(roster, agent, dialog, live, { back = true }, nil)
+	if send_answer(roster, agent, dialog, live, { back = true }, nil) then
+		TextEdit.set(Reply.draft(roster.ui, agent, os.time()).buf, "")
+	end
 end
 
 -- The dialog keys (lib/ask_keys.luau) ---------------------------------------------------------

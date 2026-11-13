@@ -63,6 +63,13 @@ function AskKeys.active(ui: C.Ui, agent: C.Agent?): boolean
 	return held ~= nil and agent ~= nil and held.pane == agent.pane and agent.dialog ~= nil and C.open_pane(ui) == agent.pane
 end
 
+-- What the cursor's stop belongs to: a form's tab by its number (the card's
+-- copy of a form may word its question otherwise than omp, and a note on it
+-- swaps the copy for omp's dialog), else the question.
+local function place(dialog: C.Dialog, live: C.Live): string
+	return if live.form and live.at ~= nil then "tab " .. live.at else dialog.question
+end
+
 -- The cursor's stop number on the dialog the card shows, or nil when the
 -- card does not take the dialog keys or the step has no stops. A new
 -- question (the next one, another tab) starts the cursor again.
@@ -75,7 +82,7 @@ function AskKeys.at(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): n
 		return nil
 	end
 	local held = ui.ask_keys :: C.AskKeys
-	local at = if held.question == dialog.question then held.at else start(live)
+	local at = if held.question == place(dialog, live) then held.at else start(live)
 	return math.clamp(at, 1, count)
 end
 
@@ -87,12 +94,12 @@ function AskKeys.move(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live, 
 		return
 	end
 	local count = #AskKeys.stops(dialog, live)
-	ui.ask_keys = { pane = agent.pane, question = dialog.question, at = math.clamp(at + delta, 1, count) }
+	ui.ask_keys = { pane = agent.pane, question = place(dialog, live), at = math.clamp(at + delta, 1, count) }
 end
 
 -- The keys go to the dialog of `agent`, the cursor at its start.
 function AskKeys.focus(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live)
-	ui.ask_keys = { pane = agent.pane, question = dialog.question, at = start(live) }
+	ui.ask_keys = { pane = agent.pane, question = place(dialog, live), at = start(live) }
 end
 
 return AskKeys

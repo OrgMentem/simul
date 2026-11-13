@@ -269,6 +269,8 @@ do
 	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
 	local state = Route.state(typing)
 	check("your own answer's field takes the keys", state.editing and state.answer_line and act_of(Route.key(state, { name = "enter", meta = true })) == "send")
+	check("esc in omp's open field closes it, back to the options", act_of(Route.key(state, { name = "escape" })) == "answer-back")
+	check("esc in a reply still only leaves the editor", act_of(route(make({ cursor = { needs = 101 }, open = 101, editing = 101, drafts = { ["101"] = draft(101, "hi") } }), { name = "escape" })) == "leave-editor")
 	local acts = {}
 	for _, row in Route.rows(state) do
 		acts[row.label] = true
@@ -734,7 +736,7 @@ do
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, past = true, older = true, crew = true, held = true,
-						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true,
+						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true,
 						search = kind == "keys", page = true, page_edit = false,
 					}
 					if Route.holds(full, row.when) then
@@ -750,6 +752,8 @@ do
 					full.new_made = true
 					if Route.holds(full, row.when) then seen = true end
 					full.new_step, full.new_naming = 1, true
+					if Route.holds(full, row.when) then seen = true end
+					full.answer_line = false
 					if Route.holds(full, row.when) then seen = true end
 				end
 			end

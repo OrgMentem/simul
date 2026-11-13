@@ -126,7 +126,8 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "⌃", "2" }, label = "after the turn", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "3" }, label = "interrupt and send", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "back to the text", act = "unchoose", when = "choosing" },
-	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "not-search" },
+	{ scope = "editor", keys = { "esc" }, label = "leave the editor; the draft stays", act = "leave-editor", when = "field-leave" },
+	{ scope = "editor", keys = { "esc" }, label = "close omp's field, back to the options", act = "answer-back", when = "field-back" },
 	{ scope = "editor", keys = { "⏎" }, label = "keep the filter", act = "search-keep", when = "search" },
 	{ scope = "editor", keys = { "esc" }, label = "clear and close search", act = "search-clear", when = "search" },
 

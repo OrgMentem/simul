@@ -2296,6 +2296,27 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.105.2
+
+- **The lane holds still while a reply is typed on the phone** (user,
+  2026-11-13, the two faults left after 0.105.0). With the keyboard up, a
+  drag on card text that does not scroll moved the whole lane and could take
+  the open card's header, the way out of the field, off the screen; the lane
+  no longer scrolls by touch while a reply is in use (cards.css), and the
+  text keeps its own scroll.
+- **A card alone in its lane fits it with the keyboard up.** carousel.css's
+  short-window `height: auto` for a first-and-last card beat the reply
+  rule, so a lone working card grew 7 px past the lane and the reveal of the
+  field put its header 11 px over the lane's top; it now takes the lane
+  exactly.
+
+Checked in Tern's phone client (402 × 464, keyboard up): drags on the text
+of three idle cards and the lone working card left the header at the lane's
+top (was moved to -94 and -150 px) with `softkeys.typing` still true; the
+working stream still scrolled inside its card; the lone working card is
+382 px in a 388 px lane (was 395); two keyboard up, drag, header-tap cycles
+left the open card in the same place. Not checked on the iPhone.
+
 ## Changes in 0.105.1
 
 - **A crew card follows the Cache line setting** (user, 2026-11-13: "on a

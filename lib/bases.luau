@@ -199,6 +199,12 @@ function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	if ctx == nil then
 		return {}
 	end
+	-- Registry checks and agent prompts describe all known projects, not the lens.
+	if ctx.raw_list ~= nil then
+		local raw = table.clone(ctx)
+		raw.list = ctx.raw_list
+		ctx = raw
+	end
 	local ok, list = pcall(function()
 		return require("./new_agent").projects(ctx)
 	end)
@@ -392,10 +398,24 @@ end
 
 -- The new-project step -------------------------------------------------------------------
 
-function B.begin(ui: any)
+function B.begin(ui: any, ctx: C.ViewCtx?)
 	local S = B.state(ui)
 	S.sel = nil
 	S.adding = false
+	-- Capture once on entry. Later polls must not change a draft's base.
+	if ctx ~= nil and ctx.settings.domain_focus then
+		local focus = ctx.list and ctx.list.focus
+		local names = focus and focus.view
+		if names ~= nil and #names == 1 then
+			local d = find(B.bases(B.view(ctx)), names[1])
+			if d ~= nil then S.sel = d.name end
+		end
+		if S.sel == nil then
+			local view = B.view(ctx)
+			local d = default(view, B.bases(view))
+			if d ~= nil then S.sel = d.name end
+		end
+	end
 end
 
 function B.adding(ui: any): boolean

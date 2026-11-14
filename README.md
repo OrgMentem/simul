@@ -2265,9 +2265,9 @@ This conservative envelope includes C's unused menu and shared settings
 selectors. This brief can add at most **13,310 bytes**. Every existing
 stylesheet stays in `plugin.toml`.
 
-The finished structure loads **235,307 bytes**: **6,836** more than the baseline.
-It leaves **18,645 bytes** under the gate: the full **12,171-byte** reserve for
-2b2b plus **6,474 bytes** for other changes.
+The finished structure loads **235,317 bytes**: **6,846** more than the baseline.
+It leaves **18,635 bytes** under the gate: the full **12,171-byte** reserve for
+2b2b plus **6,464 bytes** for other changes.
 
 Settings › Focus writes only the chosen domain's `modes` through the registry
 writer. Hand-owned registries remain read only. Settings › Bases explains a

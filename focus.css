@@ -18,7 +18,7 @@
 /* Matrix: plain domain names stay fixed while the mode columns scroll.
    The 44px cell is the hit target; only its 20px rounded square is filled. */
 .ar-focus-settings { font-family: var(--sans); color: var(--t1); }
-.ar-fmap-status { font: 400 12px/1.4 var(--sans); color: var(--t3); }
+.ar-fmap-status { display: block; font: 400 12px/1.4 var(--sans); color: var(--t3); }
 .ar-fmap-corner { display: flex; box-sizing: border-box; align-items: flex-start; padding-top: 0; }
 .ar-fmap-corner .ar-fmap-info { flex: none; width: 44px; height: 44px; }
 .ar-fmap-note { display: block; padding: 8px 0 12px; color: var(--t2); font: 400 13px/1.4 var(--sans); }
@@ -27,11 +27,11 @@
 .ar-fmap-corner, .ar-fmap-head { height: var(--fm-head); }
 .ar-fmap-name { display: flex; align-items: center; height: 44px; color: var(--t1); font: 400 14px/1 var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-fmap-scroll { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
-.ar-fmap-cols { display: flex; flex-flow: row nowrap; gap: 2px; width: max-content; }
-.ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 82px; border-radius: var(--ar-ri); }
+.ar-fmap-cols { display: flex; flex-flow: row nowrap; gap: 0; width: max-content; }
+.ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 76px; border-radius: var(--ar-ri); }
 .ar-fmap-col.is-current { background: rgb(from var(--ar-ft) r g b / 9%); }
 .ar-fmap-head { display: flex; flex-direction: column; align-items: center; gap: 5px; box-sizing: border-box; padding-top: 10px; }
-.ar-fmap-mode { max-width: 100%; height: 45px; padding: 0 4px; color: var(--t2); font: 500 12px/15px var(--sans); text-align: center; overflow: hidden; overflow-wrap: anywhere; }
+.ar-fmap-mode { max-width: 100%; height: 45px; padding: 0; color: var(--t2); font: 500 12px/15px var(--sans); text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .ar-fmap-marks { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; color: var(--t3); }
 .ar-fmap-marks .sf-icon, .ar-fmap-check .sf-icon { width: 14px; height: 14px; }
 .ar-fmap-col .ar-fmap-cell.ar-fmap-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; }

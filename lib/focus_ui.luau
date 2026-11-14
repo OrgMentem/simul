@@ -122,11 +122,14 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		elseif #columns == 0 then "no modes" else ""
 	local info = "A check maps a mode to a domain. The active mode has a tint wash. An eye means that mode shows everything."
 	info ..= " A dim badge with an alert names a registry mode missing from the focus writer's modes list; it may have been renamed or deleted."
-	if not view.writable then info ..= " " .. (view.readonly or view.off or "the registry is read only") .. "."
+	if not view.writable then info ..= ' Edit the registry yourself, or give it "owner": "tools" to let Radar change it.'
 	elseif not view.exists then info ..= " Add a base in settings › Bases to create the registry."
 	elseif #columns == 0 then info ..= " The focus file and the registry name no modes yet." end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
+	if not view.writable then
+		table.insert(body, U.text("ar-fmap-status", view.readonly or view.off or "the registry is read only", "readonly-reason"))
+	end
 	if ex.focus_info then table.insert(body, U.text("ar-fmap-note", info, "info")) end
 	local names: { any } = { U.div("ar-fmap-corner", {
 		U.ibutton("info", "info", info, "focus-info", "ar-fmap-info"),

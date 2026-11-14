@@ -72,9 +72,10 @@ F.act(ctx,"focus-map","dev|Work");assert(runs==1,"hand writes nothing")
 assert(ctx.ui.sheet.focus_target==nil,"readonly action leaves no pending target")
 tree=render()
 assert(string.find(Fake.text(tree),"read only",1,true))
+assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==Bases.view(ctx).readonly,"readonly reason shows without info")
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
 F.act(ctx,"focus-info",nil)
-assert(string.find(Fake.text(render()),"owner",1,true),"readonly reason behind info")
+assert(string.find(Fake.text(render()),'Edit the registry yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
 ctx.ui.sheet.focus_info=false
 files[path]=text;Store.forget();ctx.list.focus=nil
 ctx.raw_list={focus=focus}

@@ -874,9 +874,10 @@ function WModel.summary(list: C.List): C.Summary
 		local rows: { { domains: { string }, lane: C.Lane } } = {}
 		summary.needs, summary.working, summary.idle = 0, 0, 0
 		for _, agent in list.agents do
-			table.insert(rows, { domains = agent.domains or {}, lane = agent.lane })
-			if C.in_view(agent.domains, list.focus.view) and agent.lane ~= "fleet" then
-				(summary :: any)[agent.lane] += 1
+			local lane = agent.own_lane or agent.lane
+			table.insert(rows, { domains = agent.domains or {}, lane = lane })
+			if C.in_view(agent.domains, list.focus.view) and lane ~= "fleet" then
+				(summary :: any)[lane] += 1
 			end
 		end
 		summary.focus_agents = rows

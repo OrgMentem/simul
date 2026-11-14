@@ -1,12 +1,12 @@
 --!strict
--- Radar's own look at the home folder for settings › Bases: the folders a
+-- Radar's own look at the home folder for settings › Areas: the folders a
 -- pattern can match (pattern mode's check and preview) and the folder list
 -- the agent button's hidden prompt carries, so the agent needs no tool to
--- look at the disk (bases prototype, round 5, NOTES.md "the walk"):
+-- look at the disk (areas prototype, round 5, NOTES.md "the walk"):
 -- breadth first from the home folder, 3 levels, at most 2000 folders; hidden
 -- folders, ~/Library and node_modules are left out, and a git repository (a
 -- folder with `.git`) is listed but not walked into (a project's inside holds
--- no base). Each folder also gets its omp session count and the day the
+-- no projects folder). Each folder also gets its omp session count and the day the
 -- newest one started, from the names in omp's session folder (no file is
 -- opened). tern.fs has no lstat, so a link to a folder is walked like a
 -- folder; the 3 levels bound it.

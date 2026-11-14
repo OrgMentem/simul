@@ -55,7 +55,7 @@ local function tbl(v: any): { [any]: any }?
 	return nil
 end
 
-local function read_domains(v: any): { string }?
+local function read_areas(v: any): { string }?
 	if type(v) ~= "table" then return nil end
 	local out: { string } = {}
 	for _, name in ipairs(v) do
@@ -390,7 +390,7 @@ local function read_agent(v: any): C.Agent?
 		title = title,
 		project = project,
 		home = str(t.home),
-		areas = if t.areas ~= nil then read_domains(t.areas) else nil,
+		areas = if t.areas ~= nil then read_areas(t.areas) else nil,
 		cwd = cwd,
 		session = num(t.session),
 		model = str(t.model),
@@ -434,17 +434,17 @@ function Model.read_focus_agents(raw: any): { { areas: { string }, lane: C.Lane 
 	local out: { { areas: { string }, lane: C.Lane } } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { areas = read_domains(row.areas) or {}, lane = row.lane :: C.Lane })
+			table.insert(out, { areas = read_areas(row.areas) or {}, lane = row.lane :: C.Lane })
 		end
 	end
 	return out
 end
 
-local function read_folder_domains(raw: any): { [string]: { string } }?
+local function read_folder_areas(raw: any): { [string]: { string } }?
 	if type(raw) ~= "table" then return nil end
 	local out = {}
 	for folder, names in raw do
-		if type(folder) == "string" then out[folder] = read_domains(names) end
+		if type(folder) == "string" then out[folder] = read_areas(names) end
 	end
 	return out
 end
@@ -612,7 +612,7 @@ function Model.read(raw: any): C.List?
 		focus = if t.focus ~= nil then C.read_focus(t.focus) else nil,
 		focus_areas_file = if t.focus ~= nil then str(t.focus_areas_file) else nil,
 		focus_home = if t.focus ~= nil then str(t.focus_home) else nil,
-		folder_areas = if t.focus ~= nil then read_folder_domains(t.folder_areas) else nil,
+		folder_areas = if t.focus ~= nil then read_folder_areas(t.folder_areas) else nil,
 		facts = {
 			counts = counts,
 			in_crews = in_crews,

@@ -1,38 +1,38 @@
 --!strict
--- The agent-domains registry (`~/@dev/agent-domains/CONTRACT.md`, version 1,
+-- The agent-areas areas file (`~/@dev/agent-areas/CONTRACT.md`, version 1,
 -- amendments 1–5): reading it, `which` for a path, the seed merge, and the
 -- changes Agent Radar's editor makes. Pure: the file and the lock are
 -- lib/areas_file.luau's; the tests run every case of the contract's
 -- fixtures (tests/fixtures/agent-areas/) under the plain `luau` CLI.
 --
--- A domain is a name and its folders; the first folder is its base, where
--- Radar puts a new project of that domain (Radar's "base" is a domain). The
--- registry is a file Radar, the omp side and a user's scripts share, so a
+-- An area is a name and its folders; the first folder is its projects folder, where
+-- Radar puts a new project of that area. The
+-- areas file is a file Radar, the omp side and a user's scripts share, so a
 -- change keeps every key Radar does not own as it found it: Radar changes
--- only domain names, `paths`, `from`, `modes` and `editors.agent-radar` (§5).
+-- only area names, `paths`, `from`, `modes` and `editors.agent-radar` (§5).
 
 local J = require("./ojson")
 
-local D = {}
+local Areas = {}
 
-D.VERSION = 1
-D.EDITOR = "agent-radar"
+Areas.VERSION = 1
+Areas.EDITOR = "agent-radar"
 
-export type Domain = {
+export type Area = {
 	name: string,
 	paths: { string }, -- the valid ones, as written (`~/…` or `/…`)
 	grants: { string },
 	limits: { string },
 	from: string?,
 	modes: { string },
-	nobase: boolean,
+	no_projects_folder: boolean,
 }
 
-export type Reg = {
+export type AreasFile = {
 	present: boolean, -- false: read as absent (`why` says why when a file was there)
 	why: string?,
 	owner: string, -- "tools" | "hand"
-	domains: { Domain },
+	areas: { Area },
 	tree: any, -- the whole file (lib/ojson.luau), nil when absent
 }
 
@@ -41,7 +41,7 @@ export type Reg = {
 -- The normal form: `~` and a leading `~/` become `home`; repeated `/`, `.`
 -- segments and a trailing `/` go; `..` removes the segment before it. Nil for
 -- a path that is not absolute after this.
-function D.norm(path: any, home: string): string?
+function Areas.norm(path: any, home: string): string?
 	if type(path) ~= "string" or path == "" then
 		return nil
 	end
@@ -67,14 +67,14 @@ end
 
 -- A normal path is under a normal folder when it is equal to it or continues
 -- it after a `/`.
-function D.under(path: string, folder: string): boolean
+function Areas.under(path: string, folder: string): boolean
 	if folder == "/" then
 		return true
 	end
 	return path == folder or string.sub(path, 1, #folder + 1) == folder .. "/"
 end
 
-function D.depth(path: string): number
+function Areas.depth(path: string): number
 	if path == "/" then
 		return 0
 	end
@@ -83,7 +83,7 @@ function D.depth(path: string): number
 end
 
 -- `path` as `~/…` when it is under `home`.
-function D.short(path: string, home: string): string
+function Areas.short(path: string, home: string): string
 	if path == home then
 		return "~"
 	elseif home ~= "" and string.sub(path, 1, #home + 1) == home .. "/" then
@@ -93,14 +93,14 @@ function D.short(path: string, home: string): string
 end
 
 -- Names (§2): 1 to 32 of a-z 0-9 - _, starting with a letter or a digit.
-function D.valid_name(name: any): boolean
+function Areas.valid_name(name: any): boolean
 	return type(name) == "string" and #name >= 1 and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") ~= nil
 end
 
--- A domain name made from a folder's last name: `~/@dev` is `dev`,
+-- A area name made from a folder's last name: `~/@dev` is `dev`,
 -- `~/@pim/Notes.vault` is `notes-vault`; "home" for the home folder itself.
-function D.name_for(path: string, home: string?): string
-	local p = D.norm(path, home or "") or path
+function Areas.name_for(path: string, home: string?): string
+	local p = Areas.norm(path, home or "") or path
 	if home ~= nil and p == home then
 		return "home"
 	end
@@ -113,7 +113,7 @@ function D.name_for(path: string, home: string?): string
 end
 
 -- `name`, else `name-2`, `name-3`, … the first that `taken` lacks (§6).
-function D.free_name(name: string, taken: { [string]: boolean }): string
+function Areas.free_name(name: string, taken: { [string]: boolean }): string
 	if not taken[name] then
 		return name
 	end
@@ -142,15 +142,15 @@ local function strings(v: any): { string }
 	return out
 end
 
-local function absent(why: string?): Reg
-	return { present = false, why = why, owner = "hand", domains = {}, tree = nil }
+local function absent(why: string?): AreasFile
+	return { present = false, why = why, owner = "hand", areas = {}, tree = nil }
 end
 
--- A registry from the file's text (nil: no file). A file that is not JSON,
--- whose `version` is not 1, or whose `domains` is not an array reads as
--- absent, with why. A domain whose name is not valid, or repeats an earlier
+-- An areas file from the file's text (nil: no file). A file that is not JSON,
+-- whose `version` is not 1, or whose `areas` is not an array reads as
+-- absent, with why. A area whose name is not valid, or repeats an earlier
 -- one, is skipped; a path that is not valid is left out.
-function D.read(text: string?): Reg
+function Areas.read(text: string?): AreasFile
 	if text == nil then
 		return absent(nil)
 	end
@@ -162,7 +162,7 @@ function D.read(text: string?): Reg
 		return absent("not a JSON object")
 	end
 	local version = J.number(J.get(tree, "version"))
-	if version ~= D.VERSION then
+	if version ~= Areas.VERSION then
 		return absent("version " .. (if J.is_num(J.get(tree, "version")) then J.get(tree, "version").raw else "missing") .. ", not 1")
 	end
 	local list = J.get(tree, "areas")
@@ -171,14 +171,14 @@ function D.read(text: string?): Reg
 	end
 	local owner = if J.get(tree, "owner") == "tools" then "tools" else "hand"
 	local seen: { [string]: boolean } = {}
-	local domains: { Domain } = {}
+	local areas: { Area } = {}
 	for _, node in list.items do
 		local name = J.get(node, "name")
-		if J.is_obj(node) and D.valid_name(name) and not seen[name] then
+		if J.is_obj(node) and Areas.valid_name(name) and not seen[name] then
 			seen[name] = true
 			local paths: { string } = {}
 			for _, p in strings(J.get(node, "paths")) do
-				if D.norm(p, "/h") ~= nil then
+				if Areas.norm(p, "/h") ~= nil then
 					table.insert(paths, p)
 				end
 			end
@@ -189,23 +189,23 @@ function D.read(text: string?): Reg
 					table.insert(modes, mode)
 				end
 			end
-			table.insert(domains, {
+			table.insert(areas, {
 				name = name,
 				paths = paths,
 				modes = modes,
-				nobase = J.get(node, "projects_folder") == false,
+				no_projects_folder = J.get(node, "projects_folder") == false,
 				grants = strings(J.get(node, "allow")),
 				limits = strings(J.get(node, "deny")),
 				from = if from == "seed" or from == "pattern" then from else nil,
 			})
 		end
 	end
-	return { present = true, why = nil, owner = owner, domains = domains, tree = tree }
+	return { present = true, why = nil, owner = owner, areas = areas, tree = tree }
 end
 
--- The base (§2 amendment 2), or none for a set of folders.
-function D.base(d: Domain, home: string): string?
-	return if d.nobase then nil else D.norm(d.paths[1], home)
+-- The projects folder (§2 amendment 2), or none for a set of folders.
+function Areas.projects_folder(d: Area, home: string): string?
+	return if d.no_projects_folder then nil else Areas.norm(d.paths[1], home)
 end
 
 export type Focus = { view: { string }?, how: string, mode: string? }
@@ -217,7 +217,7 @@ local function focus_file(text: string?): any
 end
 
 -- §4: a direct list decides alone, else the exact mode; no match means all.
-function D.focus(text: string?, reg: Reg): Focus
+function Areas.focus(text: string?, reg: AreasFile): Focus
 	local raw = focus_file(text)
 	local mode = J.get(raw, "mode")
 	mode = if type(mode) == "string" and mode ~= "" then mode else nil
@@ -228,19 +228,19 @@ function D.focus(text: string?, reg: Reg): Focus
 		for _, name in direct.items do
 			if type(name) == "string" then want[name] = true end
 		end
-		for _, d in reg.domains do
+		for _, d in reg.areas do
 			if want[d.name] then table.insert(out, d.name) end
 		end
 		return { view = if #out > 0 then out else nil, how = "domains", mode = mode }
 	end
 	if mode == nil then return { how = "none" } end
-	for _, d in reg.domains do
+	for _, d in reg.areas do
 		if table.find(d.modes, mode) ~= nil then table.insert(out, d.name) end
 	end
 	return { view = if #out > 0 then out else nil, how = if #out > 0 then "mode" else "unmapped", mode = mode }
 end
 
-function D.known(text: string?): { string }
+function Areas.known(text: string?): { string }
 	local out: { string } = {}
 	for _, mode in strings(J.get(focus_file(text), "modes")) do
 		if mode ~= "" and table.find(out, mode) == nil then table.insert(out, mode) end
@@ -248,7 +248,7 @@ function D.known(text: string?): { string }
 	return out
 end
 
-function D.looks(text: string?): { [string]: Look }
+function Areas.looks(text: string?): { [string]: Look }
 	local out: { [string]: Look } = {}
 	local looks = J.get(focus_file(text), "looks")
 	if not J.is_obj(looks) then return out end
@@ -264,10 +264,10 @@ function D.looks(text: string?): { [string]: Look }
 	return out
 end
 
--- Every mode some domain lists, in the order they first appear.
-function D.modes(reg: Reg): { string }
+-- Every mode some area lists, in the order they first appear.
+function Areas.modes(reg: AreasFile): { string }
 	local out: { string } = {}
-	for _, d in reg.domains do
+	for _, d in reg.areas do
 		for _, mode in d.modes do
 			if table.find(out, mode) == nil then
 				table.insert(out, mode)
@@ -279,8 +279,8 @@ end
 
 -- Every editor may change `modes` (§2). Keep the ordered tree and every
 -- other key intact; removing the last mode removes the optional key.
-function D.toggle_mode(tree: any, name: string, mode: string): string?
-	local node = D.find(tree, name)
+function Areas.toggle_mode(tree: any, name: string, mode: string): string?
+	local node = Areas.find(tree, name)
 	if node == nil then
 		return "no area " .. name
 	end
@@ -324,23 +324,23 @@ end
 
 -- What a place on disk is. `anchors`: the path, then (for a path inside a
 -- linked git worktree) the same place in the primary checkout.
-function D.which(anchors: { string }, reg: Reg, home: string): Which
+function Areas.which(anchors: { string }, reg: AreasFile, home: string): Which
 	local norm: { string } = {}
 	for _, a in anchors do
-		local n = D.norm(a, home)
+		local n = Areas.norm(a, home)
 		if n ~= nil then
 			table.insert(norm, n)
 		end
 	end
-	local hits: { { d: Domain, depth: number, at: number } } = {}
-	for at, d in reg.domains do
+	local hits: { { d: Area, depth: number, at: number } } = {}
+	for at, d in reg.areas do
 		local best = -1
 		for _, p in d.paths do
-			local folder = D.norm(p, home)
+			local folder = Areas.norm(p, home)
 			if folder ~= nil then
 				for _, a in norm do
-					if D.under(a, folder) then
-						best = math.max(best, D.depth(folder))
+					if Areas.under(a, folder) then
+						best = math.max(best, Areas.depth(folder))
 					end
 				end
 			end
@@ -349,7 +349,7 @@ function D.which(anchors: { string }, reg: Reg, home: string): Which
 			table.insert(hits, { d = d, depth = best, at = at })
 		end
 	end
-	type Hit = { d: Domain, depth: number, at: number }
+	type Hit = { d: Area, depth: number, at: number }
 	table.sort(hits, function(a: Hit, b: Hit): boolean
 		if a.depth ~= b.depth then
 			return a.depth > b.depth
@@ -371,8 +371,8 @@ end
 
 -- The tree ------------------------------------------------------------------------------
 
--- A new registry: `"owner": "tools"`, no domains (§5).
-function D.fresh(): any
+-- A new areas file: `"owner": "tools"`, no areas (§5).
+function Areas.fresh(): any
 	local tree = J.obj()
 	J.set(tree, "version", J.num(1))
 	J.set(tree, "owner", "tools")
@@ -381,13 +381,13 @@ function D.fresh(): any
 end
 
 -- Whether a program may write the file whose text is `text` (nil: no file,
--- which a program may create): only a version 1 registry with
+-- which a program may create): only a version 1 areas file with
 -- `"owner": "tools"`. Else false and why, for the person.
-function D.writable(text: string?): (boolean, string?)
+function Areas.writable(text: string?): (boolean, string?)
 	if text == nil then
 		return true, nil
 	end
-	local reg = D.read(text)
+	local reg = Areas.read(text)
 	if not reg.present then
 		return false, "the file is " .. (reg.why or "not an areas file") .. ": Radar reads it as no areas file and does not write it"
 	end
@@ -397,7 +397,7 @@ function D.writable(text: string?): (boolean, string?)
 	return true, nil
 end
 
-local function domain_nodes(tree: any): { any }
+local function area_nodes(tree: any): { any }
 	local list = J.get(tree, "areas")
 	return if J.is_arr(list) then list.items else {}
 end
@@ -407,12 +407,12 @@ local function first_path(node: any, home: string): string?
 	if not J.is_arr(paths) then
 		return nil
 	end
-	return D.norm(paths.items[1], home)
+	return Areas.norm(paths.items[1], home)
 end
 
 local function taken_names(tree: any, except: any?): { [string]: boolean }
 	local taken: { [string]: boolean } = {}
-	for _, node in domain_nodes(tree) do
+	for _, node in area_nodes(tree) do
 		local name = J.get(node, "name")
 		if type(name) == "string" and node ~= except then
 			taken[name] = true
@@ -421,9 +421,9 @@ local function taken_names(tree: any, except: any?): { [string]: boolean }
 	return taken
 end
 
--- The domain node named `name` and its index, or nil.
-function D.find(tree: any, name: string): (any, number?)
-	for i, node in domain_nodes(tree) do
+-- The area node named `name` and its index, or nil.
+function Areas.find(tree: any, name: string): (any, number?)
+	for i, node in area_nodes(tree) do
 		if J.get(node, "name") == name then
 			return node, i
 		end
@@ -431,13 +431,13 @@ function D.find(tree: any, name: string): (any, number?)
 	return nil, nil
 end
 
--- The domain node whose first path is `path` (normal form compared), or nil.
-function D.find_base(tree: any, path: string, home: string): any
-	local want = D.norm(path, home)
+-- The area node whose first path is `path` (normal form compared), or nil.
+function Areas.find_projects_folder(tree: any, path: string, home: string): any
+	local want = Areas.norm(path, home)
 	if want == nil then
 		return nil
 	end
-	for _, node in domain_nodes(tree) do
+	for _, node in area_nodes(tree) do
 		if first_path(node, home) == want then
 			return node
 		end
@@ -447,14 +447,14 @@ end
 
 -- Seeding (§6) -----------------------------------------------------------------------------
 
--- Merges `entries` (domain objects) into `tree` (nil: no registry) by first
--- path: an entry whose first path no domain has is added (its name made free
--- with -2, -3, …; a `seed` marks it `"from": "seed"`); a domain that has it
--- gets the entry's paths and keys it lacks. An `import` gives a domain
--- marked `seed` the imported name when no other domain has it, and removes
+-- Merges `entries` (area objects) into `tree` (nil: no areas file) by first
+-- path: an entry whose first path no area has is added (its name made free
+-- with -2, -3, …; a `seed` marks it `"from": "seed"`); an area that has it
+-- gets the entry's paths and keys it lacks. An `import` gives an area
+-- marked `seed` the imported name when no other area has it, and removes
 -- the mark. Returns the tree, or nil and why when the owner is not tools.
-function D.merge(tree: any, entries: { any }, source: string, home: string): (any, string?)
-	local out = if tree ~= nil then J.copy(tree) else D.fresh()
+function Areas.merge(tree: any, entries: { any }, source: string, home: string): (any, string?)
+	local out = if tree ~= nil then J.copy(tree) else Areas.fresh()
 	if J.get(out, "owner") ~= "tools" then
 		return nil, "owner is not tools"
 	end
@@ -463,12 +463,12 @@ function D.merge(tree: any, entries: { any }, source: string, home: string): (an
 	end
 	local list = J.get(out, "areas")
 	for _, entry in entries do
-		local base = first_path(entry, home)
-		local found = if base ~= nil then D.find_base(out, base, home) else nil
+		local projects_folder = first_path(entry, home)
+		local found = if projects_folder ~= nil then Areas.find_projects_folder(out, projects_folder, home) else nil
 		if found == nil then
 			local node = J.copy(entry)
 			local name = J.get(node, "name")
-			J.set(node, "name", D.free_name(if type(name) == "string" then name else "area", taken_names(out)))
+			J.set(node, "name", Areas.free_name(if type(name) == "string" then name else "area", taken_names(out)))
 			if source == "seed" then
 				J.set(node, "from", "seed")
 			end
@@ -481,13 +481,13 @@ function D.merge(tree: any, entries: { any }, source: string, home: string): (an
 			end
 			local seen: { [string]: boolean } = {}
 			for _, p in have.items do
-				local n = D.norm(p, home)
+				local n = Areas.norm(p, home)
 				if n ~= nil then
 					seen[n] = true
 				end
 			end
 			for _, p in strings(J.get(entry, "paths")) do
-				local n = D.norm(p, home)
+				local n = Areas.norm(p, home)
 				if n ~= nil and not seen[n] then
 					seen[n] = true
 					table.insert(have.items, p)
@@ -500,7 +500,7 @@ function D.merge(tree: any, entries: { any }, source: string, home: string): (an
 			end
 			if source == "import" and J.get(found, "from") == "seed" then
 				local name = J.get(entry, "name")
-				if D.valid_name(name) and not taken_names(out, found)[name] then
+				if Areas.valid_name(name) and not taken_names(out, found)[name] then
 					J.set(found, "name", name)
 				end
 				J.del(found, "from")
@@ -513,23 +513,23 @@ end
 -- The editor's changes -------------------------------------------------------------------
 
 -- `editors.agent-radar`, made when absent.
-function D.editor(tree: any): any
+function Areas.editor(tree: any): any
 	local editors = J.get(tree, "editors")
 	if not J.is_obj(editors) then
 		editors = J.obj()
 		J.set(tree, "editors", editors)
 	end
-	local mine = J.get(editors, D.EDITOR)
+	local mine = J.get(editors, Areas.EDITOR)
 	if not J.is_obj(mine) then
 		mine = J.obj()
-		J.set(editors, D.EDITOR, mine)
+		J.set(editors, Areas.EDITOR, mine)
 	end
 	return mine
 end
 
 -- A value of `editors.agent-radar` as Lua (a string, a number or a boolean), or nil.
-function D.editor_value(tree: any, key: string): any
-	local mine = J.get(J.get(tree, "editors"), D.EDITOR)
+function Areas.editor_value(tree: any, key: string): any
+	local mine = J.get(J.get(tree, "editors"), Areas.EDITOR)
 	local v = J.get(mine, key)
 	if J.is_num(v) then
 		return tonumber(v.raw)
@@ -540,8 +540,8 @@ function D.editor_value(tree: any, key: string): any
 end
 
 -- Sets a key of `editors.agent-radar` (nil removes it).
-function D.set_editor(tree: any, key: string, value: any)
-	local mine = D.editor(tree)
+function Areas.set_editor(tree: any, key: string, value: any)
+	local mine = Areas.editor(tree)
 	if value == nil then
 		J.del(mine, key)
 	else
@@ -549,83 +549,83 @@ function D.set_editor(tree: any, key: string, value: any)
 	end
 end
 
--- A new domain at the end: `{ "name", "paths": [path] }` (plus `from`). Its
+-- A new area at the end: `{ "name", "paths": [path] }` (plus `from`). Its
 -- name is `name` or the folder's, made free. Returns the name, or nil and why.
-function D.add(tree: any, path: string, home: string, name: string?, from: string?): (string?, string?)
-	if D.find_base(tree, path, home) ~= nil then
+function Areas.add(tree: any, path: string, home: string, name: string?, from: string?): (string?, string?)
+	if Areas.find_projects_folder(tree, path, home) ~= nil then
 		return nil, "an area has this projects folder already"
 	end
 	local node = J.obj()
-	local wanted = name or D.name_for(path, home)
-	if name ~= nil and not D.valid_name(name) then
+	local wanted = name or Areas.name_for(path, home)
+	if name ~= nil and not Areas.valid_name(name) then
 		return nil, "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
 	end
-	local free = D.free_name(wanted, taken_names(tree))
+	local free = Areas.free_name(wanted, taken_names(tree))
 	J.set(node, "name", free)
 	J.set(node, "paths", J.arr({ path }))
 	if from ~= nil then
 		J.set(node, "from", from)
 	end
-	table.insert(domain_nodes(tree), node)
+	table.insert(area_nodes(tree), node)
 	return free, nil
 end
 
--- Removes the domain `name`: its node and where it was, for an undo.
-function D.remove(tree: any, name: string): (any, number?)
-	local node, i = D.find(tree, name)
+-- Removes the area `name`: its node and where it was, for an undo.
+function Areas.remove(tree: any, name: string): (any, number?)
+	local node, i = Areas.find(tree, name)
 	if node == nil or i == nil then
 		return nil, nil
 	end
-	table.remove(domain_nodes(tree), i)
-	if D.editor_value(tree, "pattern-kept:" .. name) ~= nil then
-		D.set_editor(tree, "pattern-kept:" .. name, nil)
+	table.remove(area_nodes(tree), i)
+	if Areas.editor_value(tree, "pattern-kept:" .. name) ~= nil then
+		Areas.set_editor(tree, "pattern-kept:" .. name, nil)
 	end
 	return node, i
 end
 
--- Puts a removed domain back at `at` (or the end). Nil, or why not: its name
--- or its base is another domain's now.
-function D.insert(tree: any, node: any, at: number?): string?
-	if D.find(tree, J.get(node, "name")) ~= nil then
+-- Puts a removed area back at `at` (or the end). Nil, or why not: its name
+-- or its projects folder is another area's now.
+function Areas.insert(tree: any, node: any, at: number?): string?
+	if Areas.find(tree, J.get(node, "name")) ~= nil then
 		return "another area has its name now"
 	end
-	local items = domain_nodes(tree)
+	local items = area_nodes(tree)
 	table.insert(items, math.clamp(at or (#items + 1), 1, #items + 1), node)
 	return nil
 end
 
--- A person renames a domain: the `from` mark goes (§6). Nil, or why not.
-function D.rename(tree: any, old: string, new: string): string?
-	local node = D.find(tree, old)
+-- A person renames an area: the `from` mark goes (§6). Nil, or why not.
+function Areas.rename(tree: any, old: string, new: string): string?
+	local node = Areas.find(tree, old)
 	if node == nil then
 		return "no area " .. old
 	end
 	if old == new then
 		return nil
 	end
-	if not D.valid_name(new) then
+	if not Areas.valid_name(new) then
 		return "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
 	end
-	if D.find(tree, new) ~= nil then
+	if Areas.find(tree, new) ~= nil then
 		return "another area is called " .. new
 	end
 	J.set(node, "name", new)
 	J.del(node, "from")
-	local retained = D.editor_value(tree, "pattern-kept:" .. old)
+	local retained = Areas.editor_value(tree, "pattern-kept:" .. old)
 	if retained ~= nil then
-		D.set_editor(tree, "pattern-kept:" .. old, nil)
-		D.set_editor(tree, "pattern-kept:" .. new, retained)
+		Areas.set_editor(tree, "pattern-kept:" .. old, nil)
+		Areas.set_editor(tree, "pattern-kept:" .. new, retained)
 	end
 	return nil
 end
 
--- The base (first path) of `name` becomes `path`; its other paths stay.
-function D.set_base(tree: any, name: string, path: string, home: string): string?
-	local node = D.find(tree, name)
+-- The projects folder (first path) of `name` becomes `path`; its other paths stay.
+function Areas.set_projects_folder(tree: any, name: string, path: string, home: string): string?
+	local node = Areas.find(tree, name)
 	if node == nil then
 		return "no area " .. name
 	end
-	local other = D.find_base(tree, path, home)
+	local other = Areas.find_projects_folder(tree, path, home)
 	if other ~= nil and other ~= node then
 		return "area " .. tostring(J.get(other, "name")) .. " has this projects folder"
 	end
@@ -637,16 +637,16 @@ function D.set_base(tree: any, name: string, path: string, home: string): string
 	else
 		paths.items[1] = path
 	end
-	if D.editor_value(tree, "pattern-kept:" .. name) ~= nil then
-		D.set_editor(tree, "pattern-kept:" .. name, nil)
+	if Areas.editor_value(tree, "pattern-kept:" .. name) ~= nil then
+		Areas.set_editor(tree, "pattern-kept:" .. name, nil)
 	end
 	return nil
 end
 
--- Moves the domain `name` by `delta` places in the list.
-function D.move(tree: any, name: string, delta: number): boolean
-	local _, i = D.find(tree, name)
-	local items = domain_nodes(tree)
+-- Moves the area `name` by `delta` places in the list.
+function Areas.move(tree: any, name: string, delta: number): boolean
+	local _, i = Areas.find(tree, name)
+	local items = area_nodes(tree)
 	if i == nil then
 		return false
 	end
@@ -658,31 +658,31 @@ function D.move(tree: any, name: string, delta: number): boolean
 	return true
 end
 
--- A pattern's folders into the registry: each folder that is no domain's
--- base becomes a domain marked `"from": "pattern"`; a domain the pattern
+-- A pattern's folders into the areas file: each folder that is no area's
+-- projects folder becomes an area marked `"from": "pattern"`; an area the pattern
 -- made earlier whose folder it no longer matches goes, unless it holds other
 -- keys or folders (then only its mark goes, and it stays). Record that reason
--- in editors.agent-radar, not in the domain. Returns added, removed and kept.
-function D.sync_pattern(tree: any, folders: { string }, home: string): ({ string }, { string }, { string })
+-- in editors.agent-radar, not in the area. Returns added, removed and kept.
+function Areas.sync_pattern(tree: any, folders: { string }, home: string): ({ string }, { string }, { string })
 	local want: { [string]: boolean } = {}
 	for _, f in folders do
-		local n = D.norm(f, home)
+		local n = Areas.norm(f, home)
 		if n ~= nil then
 			want[n] = true
 		end
 	end
 	local added, removed, kept = {}, {}, {}
-	local items = domain_nodes(tree)
+	local items = area_nodes(tree)
 	local i = 1
 	while i <= #items do
 		local node = items[i]
-		local base = first_path(node, home)
+		local projects_folder = first_path(node, home)
 		local name = J.get(node, "name")
-		local note = if D.valid_name(name) then "pattern-kept:" .. name else nil
-		if note ~= nil and base ~= nil and want[base] and D.editor_value(tree, note) ~= nil then
-			D.set_editor(tree, note, nil)
+		local note = if Areas.valid_name(name) then "pattern-kept:" .. name else nil
+		if note ~= nil and projects_folder ~= nil and want[projects_folder] and Areas.editor_value(tree, note) ~= nil then
+			Areas.set_editor(tree, note, nil)
 		end
-		if J.get(node, "from") == "pattern" and (base == nil or not want[base]) then
+		if J.get(node, "from") == "pattern" and (projects_folder == nil or not want[projects_folder]) then
 			local own = true
 			for _, key in node.keys do
 				if key ~= "name" and key ~= "paths" and key ~= "from" then
@@ -696,15 +696,15 @@ function D.sync_pattern(tree: any, folders: { string }, home: string): ({ string
 			end
 			J.del(node, "from")
 			if note ~= nil then
-				D.set_editor(tree, note, true)
+				Areas.set_editor(tree, note, true)
 			end
 			table.insert(kept, J.get(node, "name"))
 		end
 		i += 1
 	end
 	for _, f in folders do
-		if D.find_base(tree, f, home) == nil then
-			local name = D.add(tree, f, home, nil, "pattern")
+		if Areas.find_projects_folder(tree, f, home) == nil then
+			local name = Areas.add(tree, f, home, nil, "pattern")
 			if name ~= nil then
 				table.insert(added, name)
 			end
@@ -713,4 +713,4 @@ function D.sync_pattern(tree: any, folders: { string }, home: string): ({ string
 	return added, removed, kept
 end
 
-return D
+return Areas

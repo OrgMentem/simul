@@ -416,7 +416,7 @@ do
 	check("a narrow pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
 	sctx.ui.settings_cols, sctx.ui.settings_rows = 100, 20
 	check("a short pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
-	-- The new projects folder (0.92.0) left General for settings › Bases (0.98.0).
+	-- The new projects folder (0.92.0) left General for settings › Areas (0.98.0).
 	check("General has no new projects folder row", rows_by_name.project_root == nil)
 	Sheets.select_page(sctx, 2)
 	local replies = Sheets.render(sctx)
@@ -425,10 +425,10 @@ do
 	check("Replies cursor stays within its rows, the add line last", first == #Sheets.SETTINGS + 1 and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
 	check("the settings sheet has General, Replies and Areas", table.concat(Sheets.PAGES, ",") == "General,Replies,Areas")
 	Sheets.select_page(sctx, 3)
-	local bases = Sheets.render(sctx)
-	check("Bases: no row cursor, and with no registry it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(bases), "read only", 1, true) ~= nil)
+	local areas = Sheets.render(sctx)
+	check("Areas: no row cursor, and with no areas file it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(areas), "read only", 1, true) ~= nil)
 	Sheets.select_page(sctx, 4)
-	check("a hidden fourth page leaves Bases unchanged", Sheets.page(sctx.ui.sheet) == 3)
+	check("a hidden fourth page leaves Areas unchanged", Sheets.page(sctx.ui.sheet) == 3)
 end
 
 if failures > 0 then

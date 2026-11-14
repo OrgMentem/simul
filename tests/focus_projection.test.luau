@@ -1,6 +1,6 @@
 --!nonstrict
 local C=require("../lib/contracts")
-local D=require("../lib/areas")
+local Areas=require("../lib/areas")
 local V=require("../lib/focus_view")
 local Search=require("../lib/search")
 local Model=require("../lib/model")
@@ -10,8 +10,8 @@ local function check(name,ok) assert(ok,name); print("ok projection: "..name) en
 local function copy(v) if type(v)~="table" then return v end local t={} for k,x in v do t[k]=copy(x) end return t end
 check("nil matches unknown",C.in_view(nil,nil))
 check("empty focus excludes unknown",not C.in_view(nil,{}))
-check("one shared domain matches",C.in_view({"oss","dev"},{"dev"}))
-check("disjoint domains hide",not C.in_view({"pim"},{"dev"}))
+check("one shared area matches",C.in_view({"oss","dev"},{"dev"}))
+check("disjoint areas hide",not C.in_view({"pim"},{"dev"}))
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"}}
 list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"]}]}'
@@ -30,8 +30,8 @@ check("raw rows remain unchanged",#list.agents==11 and #list.places==2)
 local past={["/work/old"]={{file="dev.jsonl",title="dev",at=1}},["/personal/old"]={{file="pim.jsonl",title="pim",at=1}}}
 local layers={repos={{n="repo-dev",c="/work/repo"},{n="repo-pim",c="/personal/repo"}}}
 local roster={list=list,ui=ui}
-local which=D.which; local calls=0
-D.which=function(...) calls+=1; return which(...) end
+local which=Areas.which; local calls=0
+Areas.which=function(...) calls+=1; return which(...) end
 Search.refresh(roster,past,layers,1,true)
 check("four unique new folder lookups",calls==4)
 check("past sessions match",roster.focus_past["/work/old"]~=nil and roster.focus_past["/personal/old"]==nil)
@@ -39,7 +39,7 @@ check("repo cards match",#roster.focus_layers.repos==1 and roster.focus_layers.r
 Search.refresh(roster,past,layers,1,true)
 check("unchanged folders do not recompute",calls==4)
 for _=1,20 do Search.current(roster,1); Model.projects(roster.focus_scope,1) end
-check("renders do not call D.which",calls==4)
+check("renders do not call Areas.which",calls==4)
 ui.sheet=Sessions.open({ui=ui,past=past},"/personal/old")
 Search.current(roster,1)
 check("engaged sessions sheet keeps its folder",roster.focus_past["/personal/old"]~=nil)
@@ -53,7 +53,7 @@ list.focus_areas_file=string.gsub(list.focus_areas_file,"/work","/elsewhere")
 Search.refresh(roster,past,layers,1,true)
 check("registry change recomputes five folders",calls==10)
 check("changed registry hides old repos",#roster.focus_layers.repos==0)
-D.which=which
+Areas.which=which
 -- Crew reconstruction must not retain a hidden member or its inherited lane.
 list.crews={{root=101,members={101,102},edges={{from=101,to=102}},lane="needs",needs={102}}}
 list.agents[2].crew=101; list.agents[2].own_lane="working"; list.agents[2].lane="needs"

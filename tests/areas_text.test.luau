@@ -7,7 +7,7 @@ local Keys = require("../lib/keys")
 local F = require("../lib/focus_controls")
 local Matrix = require("../lib/focus_ui")
 local B = require("../lib/areas_editor")
-local D = require("../lib/areas")
+local Areas = require("../lib/areas")
 local J = require("../lib/ojson")
 local Store = require("../lib/areas_file")
 local Agent = require("../lib/areas_agent")
@@ -66,7 +66,7 @@ for _, pair in {{"open areas","open focus"},{"change shown areas","change the le
 end
 label(help,"areas","focus")
 -- Scope, panel, empty states, direct-file names and each option.
-local counts={hidden=1,need=0,domains={{name="dev",in_view=true,once_need=0,projects={}},{name="oss",in_view=true,once_need=0,projects={}}},no_domain={agents=1,projects={},in_view=false,once_need=0}}
+local counts={hidden=1,need=0,areas={{name="dev",in_view=true,once_need=0,projects={}},{name="oss",in_view=true,once_need=0,projects={}}},no_area={agents=1,projects={},in_view=false,once_need=0}}
 ctx.ui={search_open=true,focus_panel=true,focus_info=true,cursor={},drafts={}}
 ctx.focus_counts=counts
 ctx.focus_view={kind="follow",how="mode",file={mode="Work",view={"dev","oss"}}}
@@ -94,7 +94,7 @@ ctx.focus_view={kind="follow",how="domains",unknown={"missing"},file={direct={"m
 changed(F.panel(ctx),"The focus file names no known area. Every agent shows.","The focus names")
 ctx.focus_view={kind="follow",how="absent",file={}}
 changed(F.panel(ctx),'No Focus is set. "all" shows every agent, including those in no area.',"No mode is set")
-ctx.focus_view.kind="choose"; for _,r in counts.domains do r.in_view=false end
+ctx.focus_view.kind="choose"; for _,r in counts.areas do r.in_view=false end
 changed(F.scope(ctx),"choose","Choose")
 ctx.focus_view.kind="all"; changed(F.scope(ctx),"all","All")
 -- Real areas-file reader and settings renderers, with injected disk IO only.
@@ -117,7 +117,7 @@ local sheet={kind="new",step=1,naming=true,filter={text="app",cursor=3},form={cw
 B.begin(ctx.ui)
 changed(B.making(ctx,sheet),"the first area","the first base")
 B.S.sel="oss";changed(B.making(ctx,sheet),"the area you picked","the base you picked")
-J.set(D.editor(tree),"last","oss");content=J.encode(tree);Store.forget();B.begin(ctx.ui)
+J.set(Areas.editor(tree),"last","oss");content=J.encode(tree);Store.forget();B.begin(ctx.ui)
 changed(B.making(ctx,sheet),"the area you used last","the base you used last")
 B.S.adding=true;sheet.filter.text="~/new"
 changed(B.making(ctx,sheet),"add an area","add a base folder")
@@ -131,22 +131,22 @@ local function error_text(why,new,old)
  changed(page(),new,old)
  B.S.field=nil
 end
-error_text(D.toggle_mode(tree,"missing","Work"),"no area missing","no domain missing")
-error_text(D.toggle_mode(tree,"dev",""),"a Focus has a name","a mode has a name")
-error_text(select(2,D.add(tree,"~/dev","/u")),"an area has this projects folder already","a domain has")
-error_text(D.insert(tree,J.copy(D.find(tree,"dev"))),"another area has its name now","another domain")
-error_text(D.rename(tree,"missing","x"),"no area missing","no domain")
-error_text(D.rename(tree,"dev","oss"),"another area is called oss","another domain")
-error_text(D.set_base(tree,"missing","~/new","/u"),"no area missing","no domain")
-error_text(D.set_base(tree,"oss","~/dev","/u"),"area dev has this projects folder","has this folder as its base")
+error_text(Areas.toggle_mode(tree,"missing","Work"),"no area missing","no domain missing")
+error_text(Areas.toggle_mode(tree,"dev",""),"a Focus has a name","a mode has a name")
+error_text(select(2,Areas.add(tree,"~/dev","/u")),"an area has this projects folder already","a domain has")
+error_text(Areas.insert(tree,J.copy(Areas.find(tree,"dev"))),"another area has its name now","another domain")
+error_text(Areas.rename(tree,"missing","x"),"no area missing","no domain")
+error_text(Areas.rename(tree,"dev","oss"),"another area is called oss","another domain")
+error_text(Areas.set_projects_folder(tree,"missing","~/new","/u"),"no area missing","no domain")
+error_text(Areas.set_projects_folder(tree,"oss","~/dev","/u"),"area dev has this projects folder","has this folder as its base")
 B.field_begin(ctx,"name-1");B.S.field.buf.text="oss";B.field_commit(ctx)
 changed(page(),"another area is called oss","another domain is called oss");B.S.field=nil
-error_text(D.read('{"version":1,"areas":{}}').why,"its areas is not a list","its domains is not a list")
-error_text(select(2,D.writable('{"version":1,"areas":{}}')),"reads it as no areas file","reads it as no registry")
-local original_read=D.read
-D.read=function() return {present=false} end
-local _,fallback=D.writable("invalid")
-D.read=original_read
+error_text(Areas.read('{"version":1,"areas":{}}').why,"its areas is not a list","its domains is not a list")
+error_text(select(2,Areas.writable('{"version":1,"areas":{}}')),"reads it as no areas file","reads it as no registry")
+local original_read=Areas.read
+Areas.read=function() return {present=false} end
+local _,fallback=Areas.writable("invalid")
+Areas.read=original_read
 error_text(fallback,"not an areas file","not a registry")
 for _,status in {3,4} do
  local why
@@ -164,7 +164,7 @@ local pattern_walk={folders={{path="/u/dev",depth=1,kids={},repo=false,sessions=
 for _,f in pattern_walk.folders do pattern_walk.by_path[f.path]=f end
 local old_walk=B.walk
 B.walk=function() return pattern_walk end
-D.set_editor(tree,"mode","pattern");D.set_editor(tree,"pattern","~/(dev|next)")
+Areas.set_editor(tree,"mode","pattern");Areas.set_editor(tree,"pattern","~/(dev|next)")
 content=J.encode(tree);Store.forget();B.begin(ctx.ui)
 local preview=page()
 for _,pair in {{" · area dev"," · domain dev"},{" · not in the areas file yet","not in the registry yet"},{"in colour: an area already","a base already"},{"of these are not areas yet: write them","not domains yet"},{"also areas, not from the pattern","also bases"},{"written as areas on ⏎","written as bases"}} do changed(preview,pair[1],pair[2]) end
@@ -174,18 +174,18 @@ table.insert(pattern_walk.folders,skipped);pattern_walk.by_path[skipped.path]=sk
 B.S.draft="~/repo";changed(page(),"never projects folders","never bases")
 B.S.draft="~/(dev|repo)";changed(page(),"cannot be a projects folder","cannot be a base")
 B.walk=old_walk;B.S.draft=nil
-D.set_editor(tree,"mode","list");content=J.encode(tree);Store.forget()
+Areas.set_editor(tree,"mode","list");content=J.encode(tree);Store.forget()
 B.S.adding=true;sheet.filter.text="~";changed(B.making(ctx,sheet),"this area","this domain");B.S.adding=false
-J.set(D.find(tree,"dev"),"projects_folder",false);content=J.encode(tree);Store.forget();B.begin(ctx.ui)
+J.set(Areas.find(tree,"dev"),"projects_folder",false);content=J.encode(tree);Store.forget();B.begin(ctx.ui)
 B.S.adding=true;sheet.filter.text="~/dev";B.finish(ctx,sheet)
 changed(B.making(ctx,sheet),"this area has no projects folder","this domain has no base")
-B.S.adding=false;J.del(D.find(tree,"dev"),"projects_folder");content=J.encode(tree);Store.forget()
+B.S.adding=false;J.del(Areas.find(tree,"dev"),"projects_folder");content=J.encode(tree);Store.forget()
 local view=B.view(ctx);local original_view=B.view
 B.view=function() local v=table.clone(view);v.path=nil;v.writable=false;v.readonly=nil;v.off=nil;return v end
 changed(page(),"the areas file is off","the registry is off")
 changed(page(),'edit the areas file yourself, or give it "owner": "tools"',"edit the registry")
 B.view=original_view
-local empty=D.fresh();content=J.encode(empty);Store.forget();B.begin(ctx.ui);sheet.filter.text="app"
+local empty=Areas.fresh();content=J.encode(empty);Store.forget();B.begin(ctx.ui);sheet.filter.text="app"
 local empty_result=B.resolve(ctx,sheet)
 content=J.encode(tree);Store.forget();B.begin(ctx.ui)
 -- The normal empty-state guard omits the whole block. Inject its resolver
@@ -228,14 +228,14 @@ changed(matrix(),"Neither the focus file nor the areas file names a Focus yet.",
 content=nil;Store.forget()
 changed(matrix(),"Add an area in settings › Areas to create the areas file.","Add a base")
 -- Fallback names use the same slug and free-name rules.
-assert(D.name_for("/---","/u")=="area")
-local fresh=D.fresh();local a=D.add(fresh,"/---","/u");local b=D.add(fresh,"/___","/u")
+assert(Areas.name_for("/---","/u")=="area")
+local fresh=Areas.fresh();local a=Areas.add(fresh,"/---","/u");local b=Areas.add(fresh,"/___","/u")
 assert(a=="area" and b=="area-2")
 content=J.encode(fresh);Store.forget();B.begin(ctx.ui)
 changed(page(),"area","domain")
 sheet.filter.text="app";changed(B.making(ctx,sheet),"area","domain")
 ctx.focus_view={kind="all",how="absent",file={}}
-ctx.focus_counts={hidden=0,need=0,domains={{name="area",in_view=true,once_need=0,projects={}}},no_domain={agents=0,projects={},in_view=false,once_need=0}}
+ctx.focus_counts={hidden=0,need=0,areas={{name="area",in_view=true,once_need=0,projects={}}},no_area={agents=0,projects={},in_view=false,once_need=0}}
 ctx.ui.sheet=nil;ctx.ui.search_open=true;ctx.ui.focus_panel=true
 label(F.panel(ctx),"area","domain")
 print("ok fallback area name and collision suffix")

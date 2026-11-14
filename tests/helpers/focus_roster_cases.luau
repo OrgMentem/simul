@@ -58,7 +58,7 @@ function Cases.run(R)
 	end
 	do
 		local FocusUi=require("../../lib/focus_ui")
-		local Bases=require("../../lib/areas_editor")
+		local AreasEditor=require("../../lib/areas_editor")
 		local action=FocusUi.act
 		local calls=0
 		local r=R.init(H.cx,nil)
@@ -79,9 +79,9 @@ function Cases.run(R)
 		check("off roster never dispatches matrix tap",calls==1)
 		FocusUi.act=action
 		Route.extra(r.ui.sheet).page=3
-		Bases.state(r.ui).field={kind="name",name="dev"}
+		AreasEditor.state(r.ui).field={kind="name",name="dev"}
 		R.perform(r,"settings-page","4",nil,nil)
-		check("off stale page action preserves Bases editor",Bases.state(r.ui).field~=nil and Route.extra(r.ui.sheet).page==3)
+		check("off stale page action preserves Areas editor",AreasEditor.state(r.ui).field~=nil and Route.extra(r.ui.sheet).page==3)
 	end
 	local roster=R.init(H.cx,nil)
 	local list=scene("Work")
@@ -413,14 +413,14 @@ function Cases.override_actions(R)
 	local ctx=act("focus-all")
 	check("roster All action restores exact raw list",ctx.list==list and r.focus_view.kind=="all")
 	check("second roster remains follow",R.ctx(second).list~=list and second.focus_override==nil)
-	ctx=act("focus-domain","dev")
-	check("domain toggle from All starts all registry domains",r.focus_view.kind=="choose" and table.concat(r.focus_view.domains,",")=="pim")
-	ctx=act("focus-domain","pim")
-	check("last domain off keeps empty Choose",#ctx.list.agents==0 and r.focus_view.kind=="choose")
-	ctx=act("focus-domain","dev")
-	check("domain on enters Choose",#ctx.list.agents==2 and r.focus_view.domains[1]=="dev")
+	ctx=act("focus-area","dev")
+	check("area toggle from All starts all areas file areas",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="pim")
+	ctx=act("focus-area","pim")
+	check("last area off keeps empty Choose",#ctx.list.agents==0 and r.focus_view.kind=="choose")
+	ctx=act("focus-area","dev")
+	check("area on enters Choose",#ctx.list.agents==2 and r.focus_view.areas[1]=="dev")
 	local kept=r.focus_override
-	act("focus-domain",""); act("focus-domain","missing")
+	act("focus-area",""); act("focus-area","missing")
 	check("no area and unknown names never join Choose",r.focus_override==kept)
 	act("focus-toggle-all")
 	check("toggle All from Choose",r.focus_view.kind=="all")
@@ -428,7 +428,7 @@ function Cases.override_actions(R)
 	check("toggle All returns to follow",r.focus_override==nil and r.focus_view.kind=="follow")
 	act("focus-all"); act("focus-follow")
 	check("follow ends override",r.focus_override==nil and #R.ctx(r).list.agents==2)
-	act("focus-domain","pim")
+	act("focus-area","pim")
 	local release=Lanes.release; local releases=0
 	Lanes.release=function(...) releases+=1; return release(...) end
 	local mapped=copy(list); mapped.focus.view={"pim"}
@@ -445,7 +445,7 @@ function Cases.override_actions(R)
 	H.block.event(r,{ev="action",act="focus-follow"},H.cx)
 	ctx=R.ctx(r)
 	check("override change while editor open retains target",r.ui.editing==102 and contains(ctx.list,102) and r.focus_override==nil)
-	act("focus-domain","dev")
+	act("focus-area","dev")
 	check("empty Choose retains editor",contains(R.ctx(r).list,102) and #R.ctx(r).list.agents==1)
 	act("focus-all")
 	check("All retains editor and draft",r.ui.editing==102 and r.ui.drafts["102"]==draft and draft.buf.text=="held")
@@ -461,7 +461,7 @@ function Cases.override_actions(R)
 	local reloaded=R.init(H.cx,saved)
 	check("reload does not restore override",reloaded.focus_override==nil and reloaded.focus_view==nil)
 	r.settings.domain_focus=false
-	for _,name in {"focus-all","focus-domain","focus-follow","focus-toggle-all"} do act(name,"pim") end
+	for _,name in {"focus-all","focus-area","focus-follow","focus-toggle-all"} do act(name,"pim") end
 	check("off actions keep no override or counts",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
 	H.tern.fs=fs
@@ -475,13 +475,13 @@ function Cases.override_actions(R)
 end
 
 function Cases.override_surfaces(R)
-	local Bases=require("../../lib/areas_editor")
+	local AreasEditor=require("../../lib/areas_editor")
 	local Store=require("../../lib/areas_file")
 	local list=scene("Work")
-	local registry=list.focus_areas_file
-	Bases.use({
+	local areas_file=list.focus_areas_file
+	AreasEditor.use({
 		getenv=function(k) return ({HOME="/test",XDG_CONFIG_HOME="/tmp/focus-override"})[k] end,
-		fs={exists=function() return true end,read=function() return registry end},
+		fs={exists=function() return true end,read=function() return areas_file end},
 		now=function() return 0 end,run=function() error("no registry writes") end,plugin_dir=".",
 	})
 	Store.reset()
@@ -493,7 +493,7 @@ function Cases.override_surfaces(R)
 		local r=R.init(H.cx,nil); R.adopt(r,copy(list),os.time())
 		if kind=="all" then R.perform(r,"focus-all",nil,nil,nil)
 		elseif kind=="choose" then
-			R.perform(r,"focus-all",nil,nil,nil); R.perform(r,"focus-domain","dev",nil,nil)
+			R.perform(r,"focus-all",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)
 		end
 		local ctx=R.ctx(r)
 		local n=if kind=="follow" then 2 elseif kind=="all" then 11 else 9
@@ -518,9 +518,9 @@ function Cases.override_surfaces(R)
 		end
 		r.ui.page={name="papyrus"}; ctx=R.ctx(r)
 		check(kind.." project page",(Page.render(ctx)~=nil)==(kind~="follow")); r.ui.page=nil
-		Bases.begin(r.ui,ctx)
-		check(kind.." new-project default",Bases.state(r.ui).sel==(if kind=="choose" then "pim" else "dev"))
-		local names={}; for _,p in Bases.projects(ctx) do names[p.name]=true end
+		AreasEditor.begin(r.ui,ctx)
+		check(kind.." new-project default",AreasEditor.state(r.ui).sel==(if kind=="choose" then "pim" else "dev"))
+		local names={}; for _,p in AreasEditor.projects(ctx) do names[p.name]=true end
 		check(kind.." Bases editor retains raw projects",names.papyrus and names["empty-dev"] and names["empty-pim"])
 		r.ui.view="agents"
 		TextEdit.set(Search.buffer(r.ui),"Publish"); R.refilter(r)
@@ -550,7 +550,7 @@ function Cases.override_surfaces(R)
 		quiet.facts.counts={needs=0,working=0,idle=11,fleet=0}
 		R.adopt(r,quiet,os.time()); r.ui.view="agents"; ctx=R.ctx(r)
 		check(kind.." all-clear follows roster counts",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="all clear" end)~=nil)
-		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-domain","dev",nil,nil)
+		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)
 		r.ui.open=nil; r.ui.cursor={}; r.ui.lane="needs"
 		ctx=R.ctx(r)
 		check(kind.." empty Choose all-clear counts",Top.counts(ctx.list).needs==0 and #ctx.list.agents==0)

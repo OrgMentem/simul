@@ -16,7 +16,7 @@ list.agents[1].areas={}
 local r={list=list,settings={domain_focus=true},ui={view="agents",lane="needs",cursor={},drafts={}}}
 local function refresh() Search.refresh(r,{},{},sample.now,true); return {settings=r.settings,ui=r.ui,focus_view=r.focus_view,focus_counts=r.focus_counts,logos={}} end
 local ctx=refresh()
-check("empty no-domain row stays absent",not F.no_domain({no_domain={agents=0,projects={}}}))
+check("empty no-area row stays absent",not F.no_area({no_area={agents=0,projects={}}}))
 local function action(node) return node.p.actions and node.p.actions.click end
 local function keep(node,act)
 	return Fake.by_key(node,"keep-"..act)~=nil
@@ -41,9 +41,9 @@ act("fc-open")
 check("open selects lens without a second view",F.open(ctx) and r.ui.focus_cursor==0 and r.ui.focus_override==nil)
 local tree=F.panel(ctx)
 for _,name in {"focus-follow","focus-all","focus-choose","fc-info","fc-map"} do check("field control "..name,keep(tree,name)) end
-for i,row in r.focus_counts.domains do
+for i,row in r.focus_counts.areas do
 	local drawn=Fake.by_key(tree,"r"..i)
-	check("row from counts "..row.name,drawn~=nil and keep(drawn,"focus-domain="..row.name))
+	check("row from counts "..row.name,drawn~=nil and keep(drawn,"focus-area="..row.name))
 	check("row count "..row.name,Fake.text(Fake.by_key(drawn,"count"))==(if row.once_need>0 then tostring(row.once_need) else ""))
 	check("project stack from counts "..row.name,#Fake.by_class(drawn,"ar-fc-tile")==math.min(3,#row.projects))
 end
@@ -57,12 +57,12 @@ act("fc-info")
 act("fc-lens",nil,-1); check("lens arrow calls follow",calls[#calls][1]=="focus-follow")
 act("fc-lens","1"); check("dock lens direction calls All",calls[#calls][1]=="focus-all")
 act("fc-lens","1"); check("lens arrow calls Choose",calls[#calls][1]=="focus-choose")
-act("fc-move","1"); check("down moves into first domain",r.ui.focus_cursor==1 and string.find(focuses[#focuses],".r1",1,true)~=nil)
-act("fc-activate"); check("space calls domain and stays",calls[#calls][1]=="focus-domain" and calls[#calls][2]=="dev" and F.open(ctx))
-act("fc-activate","close"); check("enter calls domain and closes",calls[#calls][1]=="focus-domain" and not F.open(ctx) and focuses[#focuses]=="field")
+act("fc-move","1"); check("down moves into first area",r.ui.focus_cursor==1 and string.find(focuses[#focuses],".r1",1,true)~=nil)
+act("fc-activate"); check("space calls area and stays",calls[#calls][1]=="focus-area" and calls[#calls][2]=="dev" and F.open(ctx))
+act("fc-activate","close"); check("enter calls area and closes",calls[#calls][1]=="focus-area" and not F.open(ctx) and focuses[#focuses]=="field")
 act("fc-open"); act("fc-close"); check("close returns field",not F.open(ctx) and r.ui.search_open and focuses[#focuses]=="field")
 act("fc-open"); check("second open resets lens cursor",F.open(ctx) and r.ui.focus_cursor==0)
-act("fc-move",nil,-1); check("up wraps to footer",r.ui.focus_cursor==#r.focus_counts.domains+2)
+act("fc-move",nil,-1); check("up wraps to footer",r.ui.focus_cursor==#r.focus_counts.areas+2)
 act("fc-move",nil,-1); act("fc-activate")
 check("no area keyboard toggles All",calls[#calls][1]=="focus-toggle-all")
 act("fc-type",nil,nil,{name="x",text="x"})
@@ -76,10 +76,10 @@ for _,bad in {"unmapped","domains"} do
 	r.ui.search_open=true; r.ui.focus_panel=true
 	check(bad.." scope warns without count",#Fake.by_class(F.scope(ctx),"ar-fc-warning")==1 and #Fake.by_class(F.scope(ctx),"ar-fc-need")==0)
 	check(bad.." lens warns",#Fake.by_class(F.panel(ctx),"ar-fc-warning")==1)
-	for _,row in r.focus_counts.domains do check(bad.." row in view",row.in_view) end
+	for _,row in r.focus_counts.areas do check(bad.." row in view",row.in_view) end
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
-check("no registry has no area rows",#r.focus_counts.domains==0)
+check("no areas file has no area rows",#r.focus_counts.areas==0)
 check("no mode lens has All and Choose",#Fake.by_class(F.panel(ctx),"ar-fc-seg")==2)
 for _,block in {"sheet","page","closed","off"} do
 	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.settings.domain_focus=true

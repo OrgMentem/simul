@@ -61,7 +61,7 @@ local PARTS: { [string]: { colour: number, label: string } } = {
 
 -- The distinct folders a project knows, most used first: where its agents run
 -- (a linked worktree counts as its main checkout), its card's folder, and the
--- folders of the Tern sessions named for it. The unordered base of
+-- folders of the Tern sessions named for it. The unordered projects folder of
 -- `Page.folders`. One spelling per folder (`Probe.canon`): Tern gives a shell's
 -- folder as `/private/tmp/…` and omp's as `/tmp/…` (seen 2026-11-09).
 local function known(ctx: C.ViewCtx, project: Model.Project): { string }
@@ -418,7 +418,7 @@ function Page.render(ctx: C.ViewCtx): any?
 		return nil
 	end
 	local project = Page.project(ctx, page.name)
-	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.domains ~= nil then return nil end
+	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.areas ~= nil then return nil end
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
 	local cwd = folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil

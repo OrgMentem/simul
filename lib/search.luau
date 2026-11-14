@@ -113,8 +113,8 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	return { list = visible, projects = projects, past = sessions }
 end
 
--- Data refreshes prepare directory domains; a change of engagement only
--- rebuilds the pure projection, keeping D.which out of every render.
+-- Data refreshes prepare directory areas; a change of engagement only
+-- rebuilds the pure projection, keeping Areas.which out of every render.
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
 	local list, ui = roster.list, roster.ui
 	Search.Focus.resolve(roster)

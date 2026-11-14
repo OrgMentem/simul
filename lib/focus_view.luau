@@ -1,42 +1,42 @@
 --!strict
 -- Roster projection. Stored lists, drafts and timers remain raw. The caller
--- prepares folder domains on data changes; rendering only reads the cache.
+-- prepares folder areas on data changes; rendering only reads the cache.
 --
 -- Focus override decisions (brief 2b2b).
 -- 1. Roster.focus_override is memory-only: nil follows, {all=true} shows all,
---    {domains={...}} chooses. Mac and phone share one record; another roster
+--    {areas={...}} chooses. Mac and phone share one record; another roster
 --    has its own. Reload rebuilds the records and returns to follow. Nothing
 --    writes the override to ui, kv, the focus file, or a window half.
 --    Search.refresh resolves Roster.focus_view before ANY projection. It holds
---    kind, domains (nil means all), file, how, and unknown names separately
+--    kind, areas (nil means all), file, how, and unknown names separately
 --    from the raw list. All returns that exact list, without copying it.
--- 2. A changed mode name (including none), or a changed direct domains list,
---    ends the override. Registry mode-map edits do not: Choose must survive
+-- 2. A changed mode name (including none), or a changed direct areas list,
+--    ends the override. Areas file mode-map edits do not: Choose must survive
 --    editing the matrix. Direct names use the file's order, including unknown
 --    names; metadata and looks do not change identity. Off clears everything;
 --    on starts at follow. Follow explicitly ends the override.
--- 3. A domain toggle starts from the current view; plain All starts from every
---    registry domain, then applies the toggle. No-domain agents leave Choose.
---    An empty Choose set shows nothing, not All: unchecking the last domain
---    must not bring every agent back. No domain is never a selectable domain.
+-- 3. A area toggle starts from the current view; plain All starts from every
+--    areas file area, then applies the toggle. No-area agents leave Choose.
+--    An empty Choose set shows nothing, not All: unchecking the last area
+--    must not bring every agent back. No area is never a selectable area.
 -- 4. Counts use this roster's raw list, including all_windows' pane-deduped
 --    merged list. Each hidden need counts once under its first out-of-view
---    registry domain, else no domain. Engagement keeps drawing its target but
---    does not change domain membership or counts. Export elsewhere stays the
+--    areas file area, else no area. Engagement keeps drawing its target but
+--    does not change area membership or counts. Export elsewhere stays the
 --    lease holder's own hidden needs under the file's view.
 -- 5. An unmapped mode and a direct list with no known names both show all.
---    The resolved view keeps the file, how ("unmapped" or "domains"), and the
+--    The resolved view keeps the file, how ("unmapped" or "areas"), and the
 --    unknown direct names for the later panel. Unknown names need poll metadata:
 --    the resolved file view alone cannot distinguish two unknown direct lists.
 -- Jumps within a roster read its resolved view; window/head jumps keep the
 -- file's view. No jump changes the override. No controls or CSS in this brief.
--- 2b2c extends these actions with focus-choose: D.key's lens arrows pass
--- through All. All remembers the previous domain set on focus_override;
--- Choose restores it, or takes every registry domain when none was saved.
+-- 2b2c extends these actions with focus-choose: FocusControls.key's lens arrows pass
+-- through All. All remembers the previous area set on focus_override;
+-- Choose restores it, or takes every areas file area when none was saved.
 -- The override's existing lifetime clears this memory too. Never keep a
--- second view in ui, and never include no-domain or stale registry names.
+-- second view in ui, and never include no-area or stale areas file names.
 local C = require("./contracts")
-local D = require("./areas")
+local Areas = require("./areas")
 local Links = require("./links")
 local V = {}
 
@@ -56,12 +56,12 @@ function V.resolve(roster: any)
 	if previous ~= nil and previous.identity ~= identity then roster.focus_override = nil end
 	local override = roster.focus_override
 	local kind = if override == nil then "follow" elseif override.all then "all" else "choose"
-	local domains = if override == nil then file.view elseif override.all then nil else override.domains
-	roster.focus_view = { kind = kind, domains = domains, file = file, how = file.how, unknown = file.unknown, identity = identity }
+	local areas = if override == nil then file.view elseif override.all then nil else override.areas
+	roster.focus_view = { kind = kind, areas = areas, file = file, how = file.how, unknown = file.unknown, identity = identity }
 end
 
 function V.view(roster: any): { string }?
-	return if roster.focus_view ~= nil then roster.focus_view.domains else nil
+	return if roster.focus_view ~= nil then roster.focus_view.areas else nil
 end
 
 function V.same(a: { string }?, b: { string }?): boolean
@@ -85,25 +85,25 @@ function V.change(roster: any, act: string, name: string?): boolean
 		local cache = roster.focus_folders
 		if cache == nil then return false end
 		local current = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
-		local domains = {}
-		for _, domain in cache.reg.domains do
-			if current == nil or table.find(current, domain.name) ~= nil then table.insert(domains, domain.name) end
+		local areas = {}
+		for _, area in cache.reg.areas do
+			if current == nil or table.find(current, area.name) ~= nil then table.insert(areas, area.name) end
 		end
-		roster.focus_override = { domains = domains }
-	elseif act == "focus-domain" then
+		roster.focus_override = { areas = areas }
+	elseif act == "focus-area" then
 		local cache = roster.focus_folders
 		if cache == nil then return false end
 		local known = false
-		for _, domain in cache.reg.domains do if domain.name == name then known = true; break end end
-		if not known then return false end -- no-domain and stale names are not Choose members
+		for _, area in cache.reg.areas do if area.name == name then known = true; break end end
+		if not known then return false end -- no-area and stale names are not Choose members
 		local current = V.view(roster)
-		local domains = {}
-		for _, domain in cache.reg.domains do
-			local on = current == nil or table.find(current, domain.name) ~= nil
-			if domain.name == name then on = not on end
-			if on then table.insert(domains, domain.name) end
+		local areas = {}
+		for _, area in cache.reg.areas do
+			local on = current == nil or table.find(current, area.name) ~= nil
+			if area.name == name then on = not on end
+			if on then table.insert(areas, area.name) end
 		end
-		roster.focus_override = { domains = domains }
+		roster.focus_override = { areas = areas }
 	else
 		return false
 	end
@@ -202,35 +202,35 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 end
 
 -- Called by derive_search at list/past/layer changes, never ctx_of/render.
--- The registry travels with the list: a render cannot mix two registry reads.
+-- The areas file travels with the list: a render cannot mix two areas file reads.
 function V.prepare(roster: any, past: any, layers: any)
 	local list = roster.list
 	if list == nil or roster.focus_view == nil then roster.focus_folders = nil; return end
 	local cache = roster.focus_folders
 	if cache == nil or cache.text ~= list.focus_areas_file or cache.home ~= list.focus_home then
-		cache = { text = list.focus_areas_file, home = list.focus_home, reg = D.read(list.focus_areas_file), domains = {} }
+		cache = { text = list.focus_areas_file, home = list.focus_home, reg = Areas.read(list.focus_areas_file), areas = {} }
 		roster.focus_folders = cache
 	end
-	local domains = table.clone(list.folder_areas or {})
+	local areas = table.clone(list.folder_areas or {})
 	local function folder(cwd: string, anchor: string?)
-		if domains[cwd] ~= nil then return end
+		if areas[cwd] ~= nil then return end
 		local key = cwd .. "\0" .. (anchor or "")
-		local hit = cache.domains[key]
+		local hit = cache.areas[key]
 		if hit == nil then
-			hit = D.which(if anchor ~= nil then { cwd, anchor } else { cwd }, cache.reg, cache.home or "").areas
-			cache.domains[key] = hit
+			hit = Areas.which(if anchor ~= nil then { cwd, anchor } else { cwd }, cache.reg, cache.home or "").areas
+			cache.areas[key] = hit
 		end
-		domains[cwd] = hit
+		areas[cwd] = hit
 	end
 	for _, a in list.agents do
 		-- Agent anchors already came from the window's project_of. Do not infer
-		-- domains for remote agents whose window explicitly sent no domains.
-		if a.cwd ~= "" then domains[a.cwd] = a.areas or {} end
+		-- areas for remote agents whose window explicitly sent no areas.
+		if a.cwd ~= "" then areas[a.cwd] = a.areas or {} end
 		if a.home ~= nil then folder(a.home, nil) end
 	end
 	for cwd in past do folder(cwd, nil) end
 	for _, repo in if layers ~= nil then layers.repos or {} else {} do folder(repo.c, nil) end
-	cache.folders = domains
+	cache.folders = areas
 end
 
 function V.past(past: any, folders: any, view: { string }?, ui: C.Ui?): any

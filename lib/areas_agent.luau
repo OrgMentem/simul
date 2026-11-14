@@ -1,9 +1,9 @@
 --!strict
--- The agent button of settings › Bases: the user's own omp, run in the
+-- The agent button of settings › Areas: the user's own omp, run in the
 -- background with Radar's hidden prompt and the user's description, answers
 -- with one JSON object that fills the list or writes the pattern; "continue
 -- in a pane" opens the same session in a Tern tab, and the page follows the
--- reply file it writes (bases prototype, rounds 4 and 5).
+-- reply file it writes (areas prototype, rounds 4 and 5).
 --
 -- Round 5's run sent a listing of the home folder, hidden file names
 -- included, to the model provider: the agent's own `read .` of $HOME. The run
@@ -42,7 +42,7 @@ function A.root(data: string): string
 	return data .. "/bases-agent"
 end
 
-A.OVERLAY = [[# Agent Radar's agent button (settings › Bases): no memory recall, no
+A.OVERLAY = [[# Agent Radar's agent button (settings › Areas): no memory recall, no
 # autolearn, and every folder is a restricted folder, so a tool call
 # anywhere needs an approval that print mode cannot give.
 memory:
@@ -81,7 +81,7 @@ end
 
 -- The walk as prompt lines: the home folder's line, then one line per folder
 -- that holds folders and has a git repository or an omp session in it or
--- below it (the rest of the home folder is no place for a base: its names
+-- below it (the rest of the home folder is no place for a projects folder: its names
 -- would only cost tokens); `*` marks a git repository, `[N, day]` a folder's
 -- sessions. Past A.WALK_TEXT_MAX, the deepest lines go first and the text
 -- says so.
@@ -468,7 +468,7 @@ function A.cancel(state: any)
 end
 
 -- The pane: writes its prompt file and names the reply file it writes; the
--- payload of the window's `bases-pane` action (the window opens the tab).
+-- payload of the window's `areas-pane` action (the window opens the tab).
 -- Nil and why when it cannot.
 function A.pane(state: any, prompt_for_reply: (reply: string) -> string): (any?, string?)
 	local sess = state.session

@@ -18,8 +18,8 @@ for _, on in {false, true} do
 	local sheet = {filter={text="App", cursor=3}}
 	B.begin(ctx.ui)
 	B.state(ctx.ui).sel = "oss"
-	local bases = B.bases(B.view(ctx))
-	assert(#bases == 1 and bases[1].name == "dev", "no non-base choice")
+	local areas = B.areas(B.view(ctx))
+	assert(#areas == 1 and areas[1].name == "dev", "no non-base choice")
 	local page = B.making(ctx, sheet)
 	assert(Fake.by_key(page, "b2") == nil and Fake.by_key(page, "b1") ~= nil, "no oss pill")
 	assert(not string.find(Fake.text(page), "oss", 1, true), "no non-base in new-project step")

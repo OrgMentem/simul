@@ -4,32 +4,32 @@
 --    without a safe point between the snapshot and that assignment. Real
 --    and fixture polls call the same step. Other publishes and exports reuse
 --    this matching pair, even during a yielded poll. WModel.build carries
---    list.focus and each agent's cached domains; renders never read a file.
+--    list.focus and each agent's cached areas; renders never read a file.
 --    No new poll starts across a safe point. The existing switch-off call
 --    order stays unchanged. No filter or visual change here.
 --    An off poll clears the snapshot before committing its agents. The keys
 --    appear with the first poll after the switch goes on, within one poll.
 -- 2. Each window reads independently. Normally their focus differs by at most
---    one 3 s poll; registry changes can add Store.CACHE_MS (1.5 s). A paused
+--    one 3 s poll; areas file changes can add Store.CACHE_MS (1.5 s). A paused
 --    or sleeping window has no finite bound. The lease holder's snapshot is
---    the export's; merged rows keep their originating window's domains.
+--    the export's; merged rows keep their originating window's areas.
 -- 3. The host needs no focus. Its stale export has no focus key. Its repos
---    roots respect base:false regardless of the switch.
--- 4. Only an enabled poll calls D.which, cached by cwd + the main-checkout
---    anchor from project_of/radar.repo. Registry content changes clear the
+--    roots respect projects_folder:false regardless of the switch.
+-- 4. Only an enabled poll calls Areas.which, cached by cwd + the main-checkout
+--    anchor from project_of/radar.repo. Areas file content changes clear the
 --    cache. A quiet poll and a render make zero calls. Remote agents have
---    no domains: registry paths describe this Mac, not another host's disk.
+--    no areas: areas file paths describe this Mac, not another host's disk.
 -- 5. Live schema 2 adds focus:{mode:string|null,view:[names]|null}; nil view
---    means everything. Every queue row adds domains:[names], deepest first,
+--    means everything. Every queue row adds areas:[names], deepest first,
 --    including [] for no match. Off or live:false adds no keys. Semantic
---    keys include focus/domains only when enabled; there is no timer write
+--    keys include focus/areas only when enabled; there is no timer write
 --    beyond the existing heartbeat. The readers remain unchanged.
--- On-route: radar.settings({domain_focus=true}); no Sheets.SETTINGS row.
+-- On-route: radar.settings({domain_focus=true}); the existing Sheets.SETTINGS row.
 -- Tests inject file IO into the poll boundary. The fixture-only sandbox
 -- route uses AGENT_RADAR_DOMAIN_FOCUS=1 and AGENT_RADAR_FIXTURE_EXPORT=1,
 -- temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a sketchybar stub first on PATH.
 -- Radar never writes focus.json. prototype/focus/run owns manual fixture
--- writes. The default path performs no focus IO or domain computation.
+-- writes. The default path performs no focus IO or area computation.
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
 -- function names remain the anchors when implementation moves the lines.
@@ -42,10 +42,10 @@
 -- | 4 | Top.counts/lane headers, lib/v_top.luau:19; lib/v_lanes.luau:287 | view | Counts describe drawn agents. |
 -- | 5 | Row.lane_rows/lane_toggle, lib/v_row.luau:166,203 | view | Toggle and hold counts agree. |
 -- | 6 | Projects.layout/summary/order, lib/v_projects.luau:220,345,697 | view | Project cards, folded counts and navigation agree. |
--- | 7 | Projects.repos_of, lib/v_projects.luau:289 | view | Repos without agents also have domains. |
+-- | 7 | Projects.repos_of, lib/v_projects.luau:289 | view | Repos without agents also have areas. |
 -- | 8 | NewAgent.projects/rows, lib/new_agent.luau:29,79 | view | New-agent choices hide excluded projects. |
 -- | 9 | Page.project/folders/primary, lib/v_page.luau:102,114,125,137 | view | A project page cannot expose hidden folders. |
--- | 10 | Sessions.list/selected, lib/v_sessions.luau:40,69 | view | Past sessions inherit their folder's domains. |
+-- | 10 | Sessions.list/selected, lib/v_sessions.luau:40,69 | view | Past sessions inherit their folder's areas. |
 -- | 11 | Arrival.lane_node, lib/arrival.luau:186 | view | Recent arrival cards cannot leak hidden agents. |
 -- | 12 | Row.recent rows, lib/v_row.luau:147 | view | Recent-agent hold lists only visible agents. |
 -- | 13 | Crew.render/rows, lib/v_crew.luau:69,143 | view | Hidden crew members cannot leak through roots or tabs. |
@@ -58,8 +58,8 @@
 -- | 20 | Route.selected/project_cwd/context, lib/route.luau:198,217,319 | view | Keys and dock actions cannot target a hidden selection. |
 -- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view + engaged pin | Keep an engaged agent sheet drawn until the user leaves. |
 -- | 22 | project-wide dismiss/restart choices, roster.luau:2727,4696; window.luau:3037 | view | A bulk action only offers the visible scope. |
--- | 23 | Bases.held/projects, lib/areas_editor.luau:198,220 | raw | Registry editor labels retain all known projects. |
--- | 24 | new-project default, lib/areas_editor.luau:405 | view | One domain with a base overrides last-used only on entry. |
+-- | 23 | AreasEditor.held/projects, lib/areas_editor.luau:198,220 | raw | Areas file editor labels retain all known projects. |
+-- | 24 | new-project default, lib/areas_editor.luau:405 | view | One area with a projects folder overrides last-used only on entry. |
 -- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
 -- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
 -- | 27 | WModel.summary/read_others, lib/wmodel.luau:840; window.luau:1561 | view | Summary needs count matches the file's view. |
@@ -125,10 +125,10 @@
 -- list, then applies existing search. Brief 2b2b resolves roster.focus_view
 -- before every roster projection; the window still uses F.current.
 -- Contracts.in_view is the only match rule: nil view matches all; otherwise
--- intersect domains, with no domains (remote included) matching nothing.
--- Directory domains are cached by registry text and anchors on data changes:
+-- intersect areas, with no areas (remote included) matching nothing.
+-- Directory areas are cached by areas file text and anchors on data changes:
 -- poll-owned places/background use the window snapshot; roster-only repos
--- and past directories use its registry snapshot. No render calls D.which.
+-- and past directories use its areas file snapshot. No render calls Areas.which.
 -- Q4. Six retained states: ui.cursor (selection), ui.drafts (reply buffers),
 -- roster.forms/ui.checks/ui.answers (form choices), roster.close_undo (close
 -- and timer), ui.open/open_in_projects/folded (card state), roster.tap and
@@ -143,14 +143,14 @@
 -- it in queue_key. It counts the lease holder's OWN hidden needs, not all
 -- windows or background sessions. Schema stays 2; readers stay unchanged.
 
-local D = require("./areas")
+local Areas = require("./areas")
 local J = require("./ojson")
 local Store = require("./areas_file")
 local C = require("./contracts")
 local F = {}
 
 F.current = nil :: any
-local registry_key: string? = nil
+local areas_file_key: string? = nil
 local which_cache: { [string]: { string } } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
@@ -172,7 +172,7 @@ function F.path(getenv: (string) -> string?): string?
 	return state .. "/agent-areas/focus.json"
 end
 
--- The only production entry point that computes domains. Tests inject IO;
+-- The only production entry point that computes areas. Tests inject IO;
 -- the runtime creates it only on the first enabled poll, never on a render.
 function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: boolean }?)
 	if not on then
@@ -186,26 +186,26 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 	local home = io.getenv("HOME") or ""
 	local view = Store.view(io, {}, home)
 	local reg, key = view.reg, view.text
-	local registry_changed = key ~= registry_key
-	if key ~= registry_key then
-		registry_key = key
+	local areas_file_changed = key ~= areas_file_key
+	if key ~= areas_file_key then
+		areas_file_key = key
 		which_cache = {}
 		folder_cache = {}
 	end
-	local domains: { [number]: { string } } = {}
+	local areas: { [number]: { string } } = {}
 	local used: { [string]: { string } } = {}
 	for _, agent in agents do
 		if locals ~= nil and locals[agent.pane] ~= true then
-			domains[agent.pane] = {}
+			areas[agent.pane] = {}
 		else
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
 			local hit = which_cache[anchor]
 			if hit == nil then
 				local anchors = { agent.cwd or "" }
 				if agent.home ~= nil then table.insert(anchors, agent.home) end
-				hit = D.which(anchors, reg, home).areas
+				hit = Areas.which(anchors, reg, home).areas
 			end
-			domains[agent.pane] = hit
+			areas[agent.pane] = hit
 			used[anchor] = hit
 		end
 	end
@@ -214,9 +214,9 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 	local ok, text = false, nil
 	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
 	text = if ok and type(text) == "string" then text else nil
-	if focus_value == nil or registry_changed or text ~= focus_text then
+	if focus_value == nil or areas_file_changed or text ~= focus_text then
 		focus_text = text
-		local focus = D.focus(text, reg)
+		local focus = Areas.focus(text, reg)
 		local raw = if text ~= nil then J.decode(text) else nil
 		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw = nil end
 		local by, at = J.get(raw, "by"), J.number(J.get(raw, "at"))
@@ -225,7 +225,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		if J.is_arr(names) then
 			direct = {}
 			local known = {}
-			for _, domain in reg.domains do known[domain.name] = true end
+			for _, area in reg.areas do known[area.name] = true end
 			for _, name in names.items do
 				if type(name) == "string" and name ~= "" then
 					table.insert(direct, name)
@@ -235,13 +235,13 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		end
 		focus_value = {
 			mode = focus.mode, view = focus.view, how = focus.how,
-			known = D.known(text), looks = D.looks(text),
+			known = Areas.known(text), looks = Areas.looks(text),
 			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,
 			direct = direct, unknown = unknown,
 		}
 	end
-	F.current = { areas = domains, focus = focus_value, registry = key, home = home, reg = reg }
+	F.current = { areas = areas, focus = focus_value, areas_file = key, home = home, reg = reg }
 end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
@@ -264,7 +264,7 @@ function F.matches(on: boolean, pane: number): boolean
 	return snapshot == nil or C.in_view(snapshot.areas[pane], snapshot.focus.view)
 end
 
--- Poll-owned directories use the exact registry already read by poll.
+-- Poll-owned directories use the exact areas file already read by poll.
 function F.folders(places: { any }, background: { any }, anchor: (string) -> string?)
 	local snapshot = F.current
 	if snapshot == nil then return end
@@ -276,7 +276,7 @@ function F.folders(places: { any }, background: { any }, anchor: (string) -> str
 				local hit = folder_cache[cwd]
 				if hit == nil then
 					local home = anchor(cwd)
-					hit = D.which(if home ~= nil then { cwd, home } else { cwd }, snapshot.reg, snapshot.home).areas
+					hit = Areas.which(if home ~= nil then { cwd, home } else { cwd }, snapshot.reg, snapshot.home).areas
 				end
 				out[cwd], used[cwd] = hit, hit
 			end

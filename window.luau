@@ -607,7 +607,7 @@ function Cross.refresh_model_roles(now: number)
 	end
 end
 
--- The overlay only changes onStart; omp retains the user's worktree base.
+-- The overlay only changes onStart; omp retains the user's worktree projects folder.
 -- Reuse the file across starts and reloads. A write failure must fail the
 -- start, not silently start in the original checkout.
 function Cross.start_command(options: { worktree: boolean?, model: string?, thinking: string? }?): (string?, string?)
@@ -810,7 +810,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		background = background,
 		areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas else nil,
 		focus = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
-		focus_areas_file = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.registry else nil,
+		focus_areas_file = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas_file else nil,
 		focus_home = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
 		folder_areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
 	})
@@ -3673,7 +3673,7 @@ local real_verbs = {
 	end,
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
-	bases_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
+	areas_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
 		local Agent = require("./lib/areas_agent")
 		local root = Agent.root(tern.plugin.data)
 		local command = Agent.pane_command(omp, root, session, root .. "/prompts/" .. mode .. "-pane.md")
@@ -3976,8 +3976,8 @@ local fixture_verbs = {
 	open_file = function(cx: any, path: string): (boolean, string?)
 		return real_verbs.open_file(cx, path)
 	end,
-	bases_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
-		return real_verbs.bases_pane(cx, session, mode, omp) -- the real session: the agent button runs the user's omp in a sandbox too
+	areas_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
+		return real_verbs.areas_pane(cx, session, mode, omp) -- the real session: the agent button runs the user's omp in a sandbox too
 	end,
 	shell = function(_cx: any, cwd: string): (number?, string?)
 		return fixture.verbs.shell(cwd)

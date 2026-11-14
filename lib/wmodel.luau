@@ -564,7 +564,7 @@ function WModel.key(list: C.List): string
 	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
 	if list.focus ~= nil then table.insert(lines, "focus:" .. C.focus_key(list.focus, true)) end
 	if list.focus ~= nil then
-		table.insert(lines, "registry:" .. (list.focus_areas_file or "") .. "\0" .. (list.focus_home or ""))
+		table.insert(lines, "areas-file:" .. (list.focus_areas_file or "") .. "\0" .. (list.focus_home or ""))
 		local dirs = {}
 		for cwd in list.folder_areas or {} do table.insert(dirs, cwd) end
 		table.sort(dirs)

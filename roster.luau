@@ -103,7 +103,7 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
-	focus_override: { all: boolean?, domains: { string }?, before: { string }? }?, -- memory only, never saved
+	focus_override: { all: boolean?, areas: { string }?, before: { string }? }?, -- memory only, never saved
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
 	focus_view: C.RosterFocus?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
@@ -3084,9 +3084,9 @@ local function sheet_change(roster: Roster)
 			commit_quick(roster)
 			return
 		elseif Sheets.page(sheet) == 3 then
-			-- Settings › Bases: "save" commits the field with the typing.
-			local Bases = require("./lib/areas_editor")
-			if Bases.state(roster.ui).field ~= nil and Bases.field_commit(ctx_of(roster)) then
+			-- Settings › Areas: "save" commits the field with the typing.
+			local AreasEditor = require("./lib/areas_editor")
+			if AreasEditor.state(roster.ui).field ~= nil and AreasEditor.field_commit(ctx_of(roster)) then
 				queue_frame(roster, nil, "main.app")
 			end
 			return
@@ -3176,11 +3176,11 @@ local function sheet_cancel(roster: Roster)
 		focus_field(roster, sheet, nil)
 		return
 	end
-	-- Esc in a field of settings › Bases stops the typing (lib/areas_editor.luau).
-	local Bases = require("./lib/areas_editor")
-	local bases = Bases.state(roster.ui)
-	if sheet.kind == "settings" and bases.field ~= nil then
-		bases.field = nil
+	-- Esc in a field of settings › Areas stops the typing (lib/areas_editor.luau).
+	local AreasEditor = require("./lib/areas_editor")
+	local areas = AreasEditor.state(roster.ui)
+	if sheet.kind == "settings" and areas.field ~= nil then
+		areas.field = nil
 		queue_frame(roster, nil, "main.app")
 		return
 	end
@@ -3270,12 +3270,12 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		return
 	end
 	if record ~= nil and sheet.kind == "new" and Route.extra(sheet).bx_base ~= nil then
-		-- A new project in a base: that base becomes the one used last (lib/areas_editor.luau).
+		-- A new project in an area: that area becomes the one used last (lib/areas_editor.luau).
 		local extra = Route.extra(sheet)
 		if extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project" then
-			local Bases = require("./lib/areas_editor")
-			Bases.bind(roster)
-			Bases.started(ctx_of(roster), extra)
+			local AreasEditor = require("./lib/areas_editor")
+			AreasEditor.bind(roster)
+			AreasEditor.started(ctx_of(roster), extra)
 		end
 	end
 	local hand_to: number? = nil
@@ -4311,7 +4311,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			function(path) queue_frame(roster, if path ~= nil then { path } else nil, Search.ROW) end)
 		return
 	end
-	if act == "focus-follow" or act == "focus-all" or act == "focus-domain" or act == "focus-toggle-all" or act == "focus-choose" then
+	if act == "focus-follow" or act == "focus-all" or act == "focus-area" or act == "focus-toggle-all" or act == "focus-choose" then
 		Search.current(roster, os.time())
 		if Search.Focus.change(roster, act, value) then
 			Lanes.release(ui)
@@ -4327,10 +4327,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if string.sub(act, 1, 3) == "bx-" then
-		-- Settings › Bases and the new-project step's bases (lib/areas_editor.luau).
-		local Bases = require("./lib/areas_editor")
-		Bases.bind(roster)
-		Bases.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(payload: any): boolean
+		-- Settings › Areas and the new-project step's areas (lib/areas_editor.luau).
+		local AreasEditor = require("./lib/areas_editor")
+		AreasEditor.bind(roster)
+		AreasEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(payload: any): boolean
 			return make_action(roster, "bases-pane", nil, nil, payload) ~= nil
 		end)
 		return
@@ -4633,15 +4633,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- ⏎, the keyboard's return or the arrow in the name field: the
 				-- message in the folder the name makes; a name that makes none
 				-- shakes its folder line.
-				-- With bases (lib/areas_editor.luau), the chosen base is where the name
-				-- goes, and "+ folder" adds a base and stays on the name.
-				local Bases = require("./lib/areas_editor")
-				Bases.bind(roster)
+				-- With areas (lib/areas_editor.luau), the chosen projects folder is where the name
+				-- goes, and "+ folder" adds a projects folder and stays on the name.
+				local AreasEditor = require("./lib/areas_editor")
+				AreasEditor.bind(roster)
 				local how, root = "message", extra.root or require("./lib/new_folder").DEFAULT_ROOT
 				extra.bx_base = nil
-				if Bases.adding(ui) or Bases.on(ctx) then
-					local made, base = Bases.finish(ctx, sheet)
-					how, root = made, base or root
+				if AreasEditor.adding(ui) or AreasEditor.on(ctx) then
+					local made, projects_folder = AreasEditor.finish(ctx, sheet)
+					how, root = made, projects_folder or root
 				end
 				if how == "stay" or (how == "message" and New.finish_name(sheet, root)) then
 					focus_field(roster, sheet, "prompt")
@@ -4679,10 +4679,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "new-name-off" then
 		local sheet = ui.sheet
-		local Bases = require("./lib/areas_editor")
-		if sheet ~= nil and sheet.kind == "new" and Bases.adding(ui) then
-			-- Esc (or ‹) while adding a base folder goes back to the name.
-			Bases.state(ui).adding = false
+		local AreasEditor = require("./lib/areas_editor")
+		if sheet ~= nil and sheet.kind == "new" and AreasEditor.adding(ui) then
+			-- Esc (or ‹) while adding a projects folder goes back to the name.
+			AreasEditor.state(ui).adding = false
 			TextEdit.set(Route.extra(sheet).filter, "")
 		elseif sheet ~= nil and sheet.kind == "new" then
 			New.end_name(sheet)
@@ -5068,10 +5068,10 @@ end
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == 3 then
-		-- A field of settings › Bases takes the typing (lib/areas_editor.luau).
-		local Bases = require("./lib/areas_editor")
-		Bases.bind(roster)
-		local path = Bases.focus(ctx_of(roster), id)
+		-- A field of settings › Areas takes the typing (lib/areas_editor.luau).
+		local AreasEditor = require("./lib/areas_editor")
+		AreasEditor.bind(roster)
+		local path = AreasEditor.focus(ctx_of(roster), id)
 		if path ~= nil then
 			queue_frame(roster, nil, path)
 			return
@@ -5718,12 +5718,12 @@ tern.block.define("roster", {
 		if paste_image(roster, key) then
 			return true
 		end
-		-- Settings › Bases' fields, and ⇥ over the bases while naming a new
+		-- Settings › Areas' fields, and ⇥ over the areas while naming a new
 		-- project (lib/areas_editor.luau).
 		if roster.ui.sheet ~= nil and type(key) == "table" then
-			local Bases = require("./lib/areas_editor")
-			Bases.bind(roster)
-			if Bases.roster_key(ctx_of(roster), roster.ui.sheet, key, function(path: string)
+			local AreasEditor = require("./lib/areas_editor")
+			AreasEditor.bind(roster)
+			if AreasEditor.roster_key(ctx_of(roster), roster.ui.sheet, key, function(path: string)
 				queue_frame(roster, nil, path)
 			end) then
 				cx:render()

@@ -22,7 +22,7 @@ local Route = require("./route")
 local Sessions = require("./v_sessions")
 local U = require("./ui")
 local VQuick = require("./v_quick")
-local Bases = require("./areas_editor")
+local AreasEditor = require("./areas_editor")
 
 local Sheets = {}
 
@@ -83,8 +83,8 @@ function Sheets.last_row(count: number): number
 	return #Sheets.SETTINGS + count + (if count < C.LIMIT.actions then 1 else 0)
 end
 
--- Bases (0.98.0) is settings › Bases: the folders new projects go in, kept as
--- the domains of the agent-domains registry (lib/areas_editor.luau draws it).
+-- Areas (0.98.0) is settings › Areas: the folders new projects go in, kept as
+-- the areas of the agent-areas areas file (lib/areas_editor.luau draws it).
 Sheets.PAGES = { "General", "Replies", "Areas" }
 local FOCUS_PAGES = { "General", "Replies", "Areas", "Focus" }
 
@@ -100,8 +100,8 @@ function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
 	local sheet = ctx.ui.sheet
 	local page = if sheet ~= nil then Sheets.page(sheet) else 1
 	if page == 2 then return #Sheets.SETTINGS + 1, Sheets.last_row(#(ctx.settings.actions or {})) end
-	-- Bases and Focus have no row cursor: their controls take taps.
-	if page == 3 or page == 4 then return Bases.FIRST, Bases.FIRST end
+	-- Areas and Focus have no row cursor: their controls take taps.
+	if page == 3 or page == 4 then return AreasEditor.FIRST, AreasEditor.FIRST end
 	return 1, #Sheets.SETTINGS
 end
 
@@ -150,7 +150,7 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	if field == "quick" then
 		return C.path_sheet_row(sheet.sel, sheet.kind) .. ".r." .. (extra.part or "label") .. ".editor"
 	elseif sheet.kind == "settings" and Sheets.page(sheet) == 3 then
-		return Bases.active_path(sheet)
+		return AreasEditor.active_path(sheet)
 	end
 	return nil
 end
@@ -282,7 +282,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			table.insert(body, node)
 		end
 	elseif page == 3 then
-		for _, node in Bases.settings_page(ctx) do
+		for _, node in AreasEditor.settings_page(ctx) do
 			table.insert(body, node)
 		end
 	elseif page == 4 and ctx.settings.domain_focus == true then
@@ -292,8 +292,8 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
-	local bases_field = page == 3 and Bases.state(ctx.ui).field ~= nil
-	local editing_field = extra.field == "quick" or bases_field
+	local areas_field = page == 3 and AreasEditor.state(ctx.ui).field ~= nil
+	local editing_field = extra.field == "quick" or areas_field
 	local buttons: { any } = if editing_field
 		then {
 			U.button("cancel", "cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
@@ -303,7 +303,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		else { U.button("close", "close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
 	local note = if extra.field == "quick"
 		then "⏎ saves · ⇥ next field · esc stops editing"
-		elseif bases_field then "⏎ saves · esc stops editing"
+		elseif areas_field then "⏎ saves · esc stops editing"
 		elseif page == 3 then "a tap edits a line · esc closes"
 		elseif page == 4 then "esc closes"
 		else "↑↓ choose · ⏎ changes · esc closes"

@@ -1,6 +1,6 @@
 --!nonstrict
 local F = require("../lib/focus")
-local D = require("../lib/areas")
+local Areas = require("../lib/areas")
 local W = require("../lib/wmodel")
 local R = require("../radar")
 local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }
@@ -16,13 +16,13 @@ T.tern = {
  process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
  fs={exists=function() return false end},
 }
-local registry='{"version":1,"areas":[{"name":"work","paths":["/work"],"modes":["Work"]},{"name":"home","paths":["/home"]}]}'
+local areas_file='{"version":1,"areas":[{"name":"work","paths":["/work"],"modes":["Work"]},{"name":"home","paths":["/home"]}]}'
 local mode='{"version":1,"mode":"Work"}'
 local reads, calls, anchors = 0, 0, 0
-local which=D.which
-D.which=function(...) calls+=1 return which(...) end
+local which=Areas.which
+Areas.which=function(...) calls+=1 return which(...) end
 local io={getenv=function(k) return ({HOME="/u",XDG_CONFIG_HOME="/tmp/focus-window/config",XDG_STATE_HOME="/tmp/focus-window/state"})[k] end, now=function() return 100000 end,
- fs={exists=function() return true end,read=function(path) reads+=1 return if string.find(path,"focus.json",1,true) then mode else registry end}}
+ fs={exists=function() return true end,read=function(path) reads+=1 return if string.find(path,"focus.json",1,true) then mode else areas_file end}}
 T.agents={}
 for i,cwd in {"/home/a","/work/b","/work/c","/none"} do
  T.agents[i]={pane=i,cwd=cwd,name="agent"..i,project="p"..i,program="omp",state="waiting_input",since=i,alert=false,focused=false}
@@ -41,12 +41,12 @@ F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
 assert(calls==n and anchors==2,"quiet folder poll does no area or anchor work")
 local snapshot=F.current
 local other={window="other",needs=99,working=99,idle=99,focus_agents={{areas={"home"},lane="needs"},{areas={"work"},lane="idle"}}}
-local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,areas=snapshot.areas,focus_areas_file=snapshot.registry,focus_home=snapshot.home,folder_areas=snapshot.folder_areas})
+local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,areas=snapshot.areas,focus_areas_file=snapshot.areas_file,focus_home=snapshot.home,folder_areas=snapshot.folder_areas})
 assert(#list.agents==4 and list.facts.counts.needs==4,"transport stays raw")
 assert(list.facts.others[1].needs==0 and list.facts.others[1].idle==1,"local view, not remote totals")
 local summary=W.summary(list)
 assert(summary.needs==2 and #summary.focus_agents==4)
-assert(list.focus==snapshot.focus and list.focus_areas_file==registry)
+assert(list.focus==snapshot.focus and list.focus_areas_file==areas_file)
 local queue=R.queue_entries(F.visible(true,T.agents),100,snapshot.areas)
 local wire=R.attention_json(R.attention_file(queue,true,100,nil,snapshot.focus,2),T.tern.json)
 assert(wire.elsewhere==2 and #wire.queue==2)
@@ -58,7 +58,7 @@ assert(R.lease_step(nil,"g",100,0,0)=="yield")
 local held={owner="other",at=100,dir="/tmp",n=0,rev=1,merged_at=100,merged_until=120}
 assert(R.lease_step(held,"g",101,2,4)=="take","visible queue wins independently of merged freshness")
 assert(R.lease_merged_fresh(held,101) and not R.lease_merged_fresh(held,121),"merged read freshness fence stays intact")
-D.which=which
+Areas.which=which
 function T.run(api)
  api.setup(T.agents,F)
  local focus = F.current.focus
@@ -75,7 +75,7 @@ function T.run(api)
  api.publish(cx)
  -- Fresh 0.117.1 records can survive the reload in the unchanged kv keys.
  local C = require("../lib/contracts")
- local legacy = W.build({window="2",gen="legacy",now=100,agents=T.agents,queue={},others={},focus=focus,areas=snapshot.areas,focus_areas_file=registry,folder_areas=snapshot.folder_areas})
+ local legacy = W.build({window="2",gen="legacy",now=100,agents=T.agents,queue={},others={},focus=focus,areas=snapshot.areas,focus_areas_file=areas_file,folder_areas=snapshot.folder_areas})
  for _, row in legacy.agents do row.domains=row.areas; row.areas=nil end
  legacy.focus_registry=legacy.focus_areas_file; legacy.focus_areas_file=nil
  legacy.folder_domains=legacy.folder_areas; legacy.folder_areas=nil

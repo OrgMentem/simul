@@ -1,9 +1,9 @@
 --!strict
--- The pattern dialect of settings › Bases (pattern mode): a small regular
+-- The pattern dialect of settings › Areas (pattern mode): a small regular
 -- expression subset. Tern's API has no regex and Luau has only Lua patterns,
 -- which an agent (or a user) would write wrong as often as right. Carried
--- over from the bases prototype (branch prototype/bases). Only Agent Radar
--- reads this dialect: the registry holds the plain folders it matched. The
+-- over from the areas prototype (branch prototype/areas). Only Agent Radar
+-- reads this dialect: the areas file holds the plain folders it matched. The
 -- dialect, as the hidden prompt of the agent button states it:
 --   literal characters; \ escapes the next one (\. is a dot)
 --   .            any one character

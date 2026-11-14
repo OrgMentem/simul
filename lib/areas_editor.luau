@@ -1,29 +1,29 @@
 --!strict
--- Bases: the folders new projects go in, kept as the domains of the shared
--- agent-domains registry (lib/areas.luau, lib/areas_file.luau). The user,
+-- Areas: the folders new projects go in, kept as the areas of the shared
+-- agent-areas areas file (lib/areas.luau, lib/areas_file.luau). The user,
 -- 2026-11-12: "the new agent feature really begs some form of base or
 -- grouping of projects, I think, for most users. The current flat structure
 -- is potentially going to overwhelm or frustrate users that are used to
--- having groupings in Claude and ChatGPT." Two places only (bases prototype,
+-- having groupings in Claude and ChatGPT." Two places only (areas prototype,
 -- rounds 3 to 5):
---   the new-project step, basic: the domains as pills, the one used last
+--   the new-project step, basic: the areas as pills, the one used last
 --     chosen, the folder line following the pill, ⇥ the next one; in list
---     mode a small "+ folder" adds a domain
---   settings › Bases: a mode switch,
---     list     one line per domain: its name and its base folder (its first
+--     mode a small "+ folder" adds an area
+--   settings › Areas: a mode switch,
+--     list     one line per area: its name and its projects folder (its first
 --              path), the projects it holds, ↑ ↓ to order, a trash with undo,
 --              an add line
 --     pattern  one pattern (lib/rx.luau) over Radar's own walk of the home
 --              folder (lib/walk.luau), checked and previewed; ⏎ writes the
---              folders it matches as domains marked `"from": "pattern"`
+--              folders it matches as areas marked `"from": "pattern"`
 --   and in both modes "ask your agent" (lib/areas_agent.luau).
--- The pattern, its description, retained-domain reasons, the mode and the
--- domain used last are Radar's own keys in the registry (`editors.agent-radar`).
--- A registry that is not Radar's to write (`"owner": "hand"`, another version, not JSON)
--- shows read only, with why. With no domains at all (no registry and no
+-- The pattern, its description, retained-area reasons, the mode and the
+-- area used last are Radar's own keys in the areas file (`editors.agent-radar`).
+-- An areas file that is not Radar's to write (`"owner": "hand"`, another version, not JSON)
+-- shows read only, with why. With no areas at all (no areas file and no
 -- older folder to seed), the step stays as it was (one folder).
 --
--- State: the registry is the file; this module keeps only what is on the
+-- State: the areas file is the file; this module keeps only what is on the
 -- screen now (the field with the typing, an undo, the last write's error,
 -- the agent's run), in the host VM that draws the rosters.
 
@@ -32,7 +32,7 @@ local U = require("./ui")
 local TextEdit = require("./textedit")
 local NewFolder = require("./new_folder")
 local J = require("./ojson")
-local D = require("./areas")
+local Areas = require("./areas")
 local Store = require("./areas_file")
 local Rx = require("./rx")
 local Walk = require("./walk")
@@ -47,7 +47,7 @@ B.FIRST = 1000
 local ROW = { note = 1000, ro = 1001, mode = 1002, ask = 1003, add = 1005, pattern = 1006, foot = 1007, list = 1010 }
 
 -- What one roster's screen holds now, by its `ui` table (each roster in the
--- host VM has its own; only the registry and walk caches are shared). Every
+-- host VM has its own; only the areas file and walk caches are shared). Every
 -- entry point takes the roster's `ui` (or a ctx that holds it) and makes its
 -- state the current one, `B.S`; a callback that runs later (a write's end,
 -- the agent's answer) keeps the state it started with.
@@ -57,7 +57,7 @@ export type State = {
 	replaced: any, -- an agent's list reply, to put back: { added, order, mode, count, note }
 	error: any, -- the last write's refusal: { why, row }
 	saving: boolean,
-	sel: string?, -- the step's chosen domain
+	sel: string?, -- the step's chosen area
 	adding: boolean, -- the step's "+ folder"
 	draft: string?, -- the pattern field's text, before ⏎
 	agent: any, -- run, session, watch, from_pane, show_prompt, pane
@@ -100,7 +100,7 @@ local function t(): any
 	return tern
 end
 
--- Without `tern` (the tests' plain `luau`), or after B.use: no registry,
+-- Without `tern` (the tests' plain `luau`), or after B.use: no areas file,
 -- no disk; the views draw the "off" state.
 local NO_IO = {
 	getenv = function(_name: string): string?
@@ -119,13 +119,13 @@ local function trim(text: string): string
 end
 
 -- The home folder Radar resolves `~` against. A sandbox may give it a fake
--- one under /tmp (AGENT_RADAR_BASES_HOME), so its shots show no real folder.
+-- one under /tmp (AGENT_RADAR_AREAS_HOME), so its shots show no real folder.
 function B.home(): string
 	local api = t()
 	if api == nil then
 		return io and io.getenv("HOME") or ""
 	end
-	local fake = api.getenv("AGENT_RADAR_BASES_HOME")
+	local fake = api.getenv("AGENT_RADAR_AREAS_HOME")
 	if fake ~= nil and api.getenv("AGENT_RADAR_FIXTURE") ~= nil and string.match(fake, "^/tmp/.") ~= nil then
 		return fake
 	end
@@ -139,7 +139,7 @@ local function get_io(): any
 	return io
 end
 
--- For the tests: the registry's io (lib/areas_file.luau Io).
+-- For the tests: the areas file's io (lib/areas_file.luau Io).
 function B.use(test_io: any)
 	io = test_io
 	Store.forget()
@@ -154,18 +154,18 @@ function B.view(ctx: C.ViewCtx): Store.View
 end
 
 local function short(path: string): string
-	return D.short(path, B.home())
+	return Areas.short(path, B.home())
 end
 
 local function norm(path: string): string?
-	return D.norm(path, B.home())
+	return Areas.norm(path, B.home())
 end
 
-local function base_of(d: D.Domain): string?
+local function projects_folder_of(d: Areas.Area): string?
 	return d.paths[1]
 end
 
--- A folder as a base takes it: `~/…` or a full path, not `~` or `/` itself,
+-- A folder as a projects folder takes it: `~/…` or a full path, not `~` or `/` itself,
 -- no `.` or `..`. Returns it as written (trailing slashes gone), or nil and why.
 function B.valid_path(text: string): (string?, string?)
 	local typed = trim(text)
@@ -199,7 +199,7 @@ function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	if ctx == nil then
 		return {}
 	end
-	-- Registry checks and agent prompts describe all known projects, not the lens.
+	-- Areas file checks and agent prompts describe all known projects, not the lens.
 	if ctx.raw_list ~= nil then
 		local raw = table.clone(ctx)
 		raw.list = ctx.raw_list
@@ -215,7 +215,7 @@ function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	local out = {}
 	for _, pr in list do
 		local cwd = norm(pr.cwd)
-		if cwd ~= nil and cwd ~= home and not D.under(home, cwd) then
+		if cwd ~= nil and cwd ~= home and not Areas.under(home, cwd) then
 			table.insert(out, { name = pr.name, cwd = cwd })
 		end
 	end
@@ -230,7 +230,7 @@ function B.held(ctx: C.ViewCtx?, path: string): { string }
 		return names
 	end
 	for _, pr in B.projects(ctx) do
-		if pr.cwd ~= p and D.under(pr.cwd, p) then
+		if pr.cwd ~= p and Areas.under(pr.cwd, p) then
 			table.insert(names, pr.name)
 		end
 	end
@@ -291,7 +291,7 @@ export type Check = { ok: boolean, error: string?, warns: { string }, matches: {
 
 -- What `pattern` matches in the walk and whether it may be used: it
 -- compiles, it is not empty, it matches 1 to 8 folders; a git repository it
--- matches is skipped (a project is never a base), and so is the home folder.
+-- matches is skipped (a project is never a projects folder), and so is the home folder.
 function B.check(ctx: C.ViewCtx?, pattern: string, walk: Walk.Result): Check
 	local out: Check = { ok = false, warns = {}, matches = {}, skipped = {}, outside = {} }
 	local p = trim(pattern)
@@ -336,7 +336,7 @@ function B.check(ctx: C.ViewCtx?, pattern: string, walk: Walk.Result): Check
 		local inside = false
 		for _, m in out.matches do
 			local mp = norm(m)
-			if mp ~= nil and pr.cwd ~= mp and D.under(pr.cwd, mp) then
+			if mp ~= nil and pr.cwd ~= mp and Areas.under(pr.cwd, mp) then
 				inside = true
 			end
 		end
@@ -350,7 +350,7 @@ end
 
 -- Writing ----------------------------------------------------------------------------------
 
--- Writes one change to the registry; `row` is where a refusal shows.
+-- Writes one change to the areas file; `row` is where a refusal shows.
 function B.write(ctx: C.ViewCtx, row: number, change: (tree: any) -> string?, after: ((ok: boolean) -> ())?)
 	local S = cur(ctx)
 	S.saving = true
@@ -367,14 +367,14 @@ function B.write(ctx: C.ViewCtx, row: number, change: (tree: any) -> string?, af
 	end)
 end
 
--- The domains --------------------------------------------------------------------------
+-- The areas --------------------------------------------------------------------------
 
--- The domains a new project can go in: each with a base that is not ~.
-function B.bases(view: Store.View): { D.Domain }
-	local out: { D.Domain } = {}
+-- The areas a new project can go in: each with a projects folder that is not ~.
+function B.areas(view: Store.View): { Areas.Area }
+	local out: { Areas.Area } = {}
 	local home = B.home()
-	for _, d in view.reg.domains do
-		local n = D.base(d, home)
+	for _, d in view.reg.areas do
+		local n = Areas.projects_folder(d, home)
 		if n ~= nil and n ~= home and n ~= "/" then
 			table.insert(out, d)
 		end
@@ -382,7 +382,7 @@ function B.bases(view: Store.View): { D.Domain }
 	return out
 end
 
-local function find(list: { D.Domain }, name: string?): D.Domain?
+local function find(list: { Areas.Area }, name: string?): Areas.Area?
 	for _, d in list do
 		if d.name == name then
 			return d
@@ -391,9 +391,9 @@ local function find(list: { D.Domain }, name: string?): D.Domain?
 	return nil
 end
 
--- The step's default: the domain used last, else the first.
-local function default(view: Store.View, bases: { D.Domain }): D.Domain?
-	return find(bases, view.last) or bases[1]
+-- The step's default: the area used last, else the first.
+local function default(view: Store.View, areas: { Areas.Area }): Areas.Area?
+	return find(areas, view.last) or areas[1]
 end
 
 -- The new-project step -------------------------------------------------------------------
@@ -402,21 +402,21 @@ function B.begin(ui: any, ctx: C.ViewCtx?)
 	local S = B.state(ui)
 	S.sel = nil
 	S.adding = false
-	-- Capture once on entry. Later polls must not change a draft's base.
+	-- Capture once on entry. Later polls must not change a draft's projects folder.
 	if ctx ~= nil and ctx.settings.domain_focus then
-		local names = if ctx.focus_view ~= nil then ctx.focus_view.domains else nil
+		local names = if ctx.focus_view ~= nil then ctx.focus_view.areas else nil
 		local view = B.view(ctx)
-		local bases = B.bases(view)
-		local focused: D.Domain? = nil
+		local areas = B.areas(view)
+		local focused: Areas.Area? = nil
 		if names ~= nil then
-			for _, domain in bases do
-				if table.find(names, domain.name) ~= nil then
+			for _, area in areas do
+				if table.find(names, area.name) ~= nil then
 					if focused ~= nil then focused = nil; break end
-					focused = domain
+					focused = area
 				end
 			end
 		end
-		local chosen = focused or default(view, bases)
+		local chosen = focused or default(view, areas)
 		if chosen ~= nil then S.sel = chosen.name end
 	end
 end
@@ -425,12 +425,12 @@ function B.adding(ui: any): boolean
 	return B.state(ui).adding
 end
 
-local function chosen(view: Store.View, bases: { D.Domain }): D.Domain?
+local function chosen(view: Store.View, areas: { Areas.Area }): Areas.Area?
 	local S = B.S
-	return find(bases, S.sel) or default(view, bases)
+	return find(areas, S.sel) or default(view, areas)
 end
 
-export type Resolved = { cwd: string?, name: string?, base: D.Domain?, why: string, adding: string? }
+export type Resolved = { cwd: string?, name: string?, area: Areas.Area?, why: string, adding: string? }
 
 function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	local S = cur(ctx)
@@ -447,30 +447,30 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 		local cwd, name = NewFolder.resolve(text, "~")
 		return { cwd = cwd, name = name, why = "a path from / or ~ is used as typed" }
 	end
-	local bases = B.bases(view)
-	local d = chosen(view, bases)
+	local areas = B.areas(view)
+	local d = chosen(view, areas)
 	if d == nil then
 		return { why = "no areas" }
 	end
 	local why = if d.name == view.last then "the area you used last"
-		elseif d == bases[1] then "the first area"
+		elseif d == areas[1] then "the first area"
 		else "the area you picked"
 	local name = NewFolder.slug(text)
-	local root = short(norm(base_of(d) :: string) :: string)
+	local root = short(norm(projects_folder_of(d) :: string) :: string)
 	if name == "" then
-		return { base = d, why = why }
+		return { area = d, why = why }
 	end
-	return { cwd = root .. "/" .. name, name = name, base = d, why = why }
+	return { cwd = root .. "/" .. name, name = name, area = d, why = why }
 end
 
--- Whether the step shows bases: some domain can take a new project, or the
--- registry may be written (so "+ folder" can add the first).
+-- Whether the step shows areas: some area can take a new project, or the
+-- areas file may be written (so "+ folder" can add the first).
 function B.on(ctx: C.ViewCtx): boolean
 	local view = B.view(ctx)
-	return #B.bases(view) > 0
+	return #B.areas(view) > 0
 end
 
--- ⏎ in the name field. "stay" (a folder was added: still naming), the base
+-- ⏎ in the name field. "stay" (a folder was added: still naming), the projects folder
 -- path the name goes under (the caller runs NewAgent.finish_name with it),
 -- or "nudge".
 function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
@@ -483,7 +483,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 			return "nudge", nil
 		end
 		local path = r.adding :: string
-		local have = D.find_base(view.reg.tree or D.fresh(), path, B.home())
+		local have = Areas.find_projects_folder(view.reg.tree or Areas.fresh(), path, B.home())
 		if have ~= nil and J.get(have, "projects_folder") == false then
 			S.error = { row = ROW.add, why = "this area has no projects folder" }
 			return "nudge", nil
@@ -492,7 +492,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 			S.sel = J.get(have, "name")
 		else
 			B.write(ctx, ROW.add, function(tree: any): string?
-				local name, why = D.add(tree, path, B.home())
+				local name, why = Areas.add(tree, path, B.home())
 				if name ~= nil then
 					S.sel = name
 				end
@@ -503,15 +503,15 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 		TextEdit.set(extra.filter, "")
 		return "stay", nil
 	end
-	local d = chosen(view, B.bases(view))
+	local d = chosen(view, B.areas(view))
 	if d == nil then
 		return "nudge", nil
 	end
 	extra.bx_base = d.name
-	return "message", short(norm(base_of(d) :: string) :: string)
+	return "message", short(norm(projects_folder_of(d) :: string) :: string)
 end
 
--- A new project started in a domain: it becomes the one used last.
+-- A new project started in an area: it becomes the one used last.
 function B.started(ctx: C.ViewCtx, extra: any)
 	local name = extra.bx_base
 	if type(name) ~= "string" or NewFolder.is_path(trim(extra.form and extra.form.fresh and extra.form.fresh.name or "")) then
@@ -522,29 +522,29 @@ function B.started(ctx: C.ViewCtx, extra: any)
 		return
 	end
 	B.write(ctx, ROW.note, function(tree: any): string?
-		if D.find(tree, name) == nil then
+		if Areas.find(tree, name) == nil then
 			return nil
 		end
-		D.set_editor(tree, "last", name)
+		Areas.set_editor(tree, "last", name)
 		return nil
 	end)
 end
 
-function B.next_base(ctx: C.ViewCtx, step: number): boolean
+function B.next_area(ctx: C.ViewCtx, step: number): boolean
 	local S = cur(ctx)
 	local view = B.view(ctx)
-	local bases = B.bases(view)
-	if #bases == 0 or S.adding then
+	local areas = B.areas(view)
+	if #areas == 0 or S.adding then
 		return false
 	end
-	local cur = chosen(view, bases)
+	local cur = chosen(view, areas)
 	local at = 1
-	for i, d in bases do
+	for i, d in areas do
 		if d == cur then
 			at = i
 		end
 	end
-	S.sel = bases[(at - 1 + step) % #bases + 1].name
+	S.sel = areas[(at - 1 + step) % #areas + 1].name
 	return true
 end
 
@@ -558,12 +558,12 @@ local function chip(key: string, label: string, act: string, class: string, titl
 end
 
 -- The step's block over the name field (lib/v_new.luau `making`), or nil
--- when there are no bases (the step is as it was).
+-- when there are no areas (the step is as it was).
 function B.making(ctx: C.ViewCtx, extra: any): any?
 	local S = cur(ctx)
 	local view = B.view(ctx)
-	local bases = B.bases(view)
-	if #bases == 0 and not S.adding then
+	local areas = B.areas(view)
+	if #areas == 0 and not S.adding then
 		return nil
 	end
 	local r = B.resolve(ctx, extra)
@@ -576,15 +576,15 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	elseif r.cwd ~= nil then
 		path = short(norm(r.cwd :: string) or (r.cwd :: string))
 	else
-		path = (if r.base ~= nil then short(norm(base_of(r.base) :: string) :: string) else "~") .. "/name"
+		path = (if r.area ~= nil then short(norm(projects_folder_of(r.area) :: string) :: string) else "~") .. "/name"
 		empty = true
 	end
-	local sel = if S.adding then nil else chosen(view, bases)
+	local sel = if S.adding then nil else chosen(view, areas)
 	local kids: { any } = {}
-	for i, d in bases do
-		local base = short(norm(base_of(d) :: string) :: string)
+	for i, d in areas do
+		local projects_folder = short(norm(projects_folder_of(d) :: string) :: string)
 		local on = sel ~= nil and d.name == sel.name
-		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", base .. " · " .. #B.held(ctx, base) .. " projects · ⇥ next"))
+		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
 	end
 	if view.mode == "list" and view.writable then
 		table.insert(kids, chip("add", "+ folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "add an area (settings › Areas keeps it)"))
@@ -601,7 +601,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	return U.div("ar-naf-making ar-bx-making", lines, "making")
 end
 
--- Fields (settings › Bases) ------------------------------------------------------------------
+-- Fields (settings › Areas) ------------------------------------------------------------------
 
 local function field_row(id: string): (number, string)
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
@@ -634,11 +634,11 @@ local function field_text(ctx: C.ViewCtx, id: string): string
 	local view = B.view(ctx)
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
 	if kind ~= nil then
-		local d = view.reg.domains[tonumber(n) :: number]
+		local d = view.reg.areas[tonumber(n) :: number]
 		if d == nil then
 			return ""
 		end
-		return if kind == "name" then d.name else (base_of(d) or "")
+		return if kind == "name" then d.name else (projects_folder_of(d) or "")
 	elseif id == "pattern" then
 		return S.draft or view.pattern
 	elseif id == "describe" then
@@ -669,9 +669,9 @@ end
 local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string })
 	local S = B.S
 	B.write(ctx, ROW.pattern, function(tree: any): string?
-		D.sync_pattern(tree, matches, B.home())
-		D.set_editor(tree, "pattern", pattern)
-		D.set_editor(tree, "mode", "pattern")
+		Areas.sync_pattern(tree, matches, B.home())
+		Areas.set_editor(tree, "pattern", pattern)
+		Areas.set_editor(tree, "mode", "pattern")
 		return nil
 	end, function(ok: boolean)
 		if ok then
@@ -695,7 +695,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 		S.field = nil
 		if text ~= view.describe then
 			B.write(ctx, ROW.ask, function(tree: any): string?
-				D.set_editor(tree, "describe", if text ~= "" then text else nil)
+				Areas.set_editor(tree, "describe", if text ~= "" then text else nil)
 				return nil
 			end)
 		end
@@ -709,32 +709,32 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 				return false
 			end
 			B.write(ctx, ROW.add, function(tree: any): string?
-				return (select(2, D.add(tree, p :: string, home)))
+				return (select(2, Areas.add(tree, p :: string, home)))
 			end)
 		end
 	elseif kind == "name" then
-		local d = view.reg.domains[tonumber(n) :: number]
+		local d = view.reg.areas[tonumber(n) :: number]
 		if d ~= nil and text ~= d.name then
-			if not D.valid_name(text) then
+			if not Areas.valid_name(text) then
 				f.bad = "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
 				return false
 			end
-			if find(view.reg.domains, text) ~= nil then
+			if find(view.reg.areas, text) ~= nil then
 				f.bad = "another area is called " .. text
 				return false
 			end
 			local old = d.name
 			B.write(ctx, ROW.list + (tonumber(n) :: number), function(tree: any): string?
-				local why = D.rename(tree, old, text)
-				if why == nil and D.editor_value(tree, "last") == old then
-					D.set_editor(tree, "last", text)
+				local why = Areas.rename(tree, old, text)
+				if why == nil and Areas.editor_value(tree, "last") == old then
+					Areas.set_editor(tree, "last", text)
 				end
 				return why
 			end)
 		end
 	elseif kind == "path" then
-		local d = view.reg.domains[tonumber(n) :: number]
-		if d ~= nil and text ~= (base_of(d) or "") then
+		local d = view.reg.areas[tonumber(n) :: number]
+		if d ~= nil and text ~= (projects_folder_of(d) or "") then
 			local p, why = B.valid_path(text)
 			if p == nil then
 				f.bad = why
@@ -742,7 +742,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 			end
 			local name = d.name
 			B.write(ctx, ROW.list + (tonumber(n) :: number), function(tree: any): string?
-				return D.set_base(tree, name, p :: string, home)
+				return Areas.set_projects_folder(tree, name, p :: string, home)
 			end)
 		end
 	elseif f.id == "pattern" then
@@ -781,8 +781,8 @@ function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 	return true
 end
 
--- The roster's key hook: a key for a field of settings › Bases, or ⇥ (⇧⇥)
--- over the bases while a new project is named. True when used.
+-- The roster's key hook: a key for a field of settings › Areas, or ⇥ (⇧⇥)
+-- over the areas while a new project is named. True when used.
 function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string) -> ()): boolean
 	local S = cur(ctx)
 	if sheet.kind == "settings" then
@@ -790,7 +790,7 @@ function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string
 	end
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if sheet.kind == "new" and sheet.step == 1 and sheet.naming == true and key.name == "tab" and plain then
-		return B.next_base(ctx, if key.shift then -1 else 1)
+		return B.next_area(ctx, if key.shift then -1 else 1)
 	end
 	return false
 end
@@ -869,7 +869,7 @@ function B.prompt(ctx: C.ViewCtx?, mode: string, reply: string?): string
 	return Agent.prompt(mode, walk, known_extra(ctx, walk), reply)
 end
 
--- A reply into the registry: a list replaces the domains' order and adds the
+-- A reply into the areas file: a list replaces the areas' order and adds the
 -- folders it names (the old list is kept for "put it back"); a pattern goes
 -- into the field and, when it passes the check, is written. Nil, or why it
 -- was refused.
@@ -903,9 +903,9 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 		local note = if #bad > 0 then "left out: " .. table.concat(bad, ", ") else nil
 		local undo: any = nil
 		B.write(ctx, ROW.ask, function(tree: any): string?
-			-- The listed folders come first, in the reply's order; other domains
+			-- The listed folders come first, in the reply's order; other areas
 			-- stay after them. What the reply changed is kept, so "put the old
-			-- list back" undoes only that: the domains it added, the order, the mode.
+			-- list back" undoes only that: the areas it added, the order, the mode.
 			local items = J.get(tree, "areas").items
 			local order: { string } = {}
 			for _, node in items do
@@ -917,9 +917,9 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 			local added: { string } = {}
 			local front: { any } = {}
 			for _, p in good do
-				local node = D.find_base(tree, p, home)
+				local node = Areas.find_projects_folder(tree, p, home)
 				if node == nil then
-					local name = D.add(tree, p, home)
+					local name = Areas.add(tree, p, home)
 					node = items[#items]
 					if name ~= nil then
 						table.insert(added, name)
@@ -940,8 +940,8 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 			for _, node in rest do
 				table.insert(items, node)
 			end
-			local mode = D.editor_value(tree, "mode")
-			D.set_editor(tree, "mode", "list")
+			local mode = Areas.editor_value(tree, "mode")
+			Areas.set_editor(tree, "mode", "list")
 			undo = { added = added, order = order, mode = mode, count = #good, note = note }
 			return nil
 		end, function(ok: boolean)
@@ -978,7 +978,7 @@ function B.ask(ctx: C.ViewCtx, describe: string)
 	end)
 end
 
--- "continue in a pane": the payload of the window's `bases-pane` action, or
+-- "continue in a pane": the payload of the window's `areas-pane` action, or
 -- nil and why.
 function B.pane(ctx: C.ViewCtx): (any?, string?)
 	local S = cur(ctx)
@@ -1001,7 +1001,7 @@ end
 -- Acts --------------------------------------------------------------------------------------
 
 -- The page's and the step's acts (`bx-…`). True when used. `make_pane`
--- queues the window's action for a pane (`bases-pane`).
+-- queues the window's action for a pane (`areas-pane`).
 function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pane: (payload: any) -> boolean): boolean
 	local S = cur(ctx)
 	local view = B.view(ctx)
@@ -1022,26 +1022,26 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 		local mode = if value == "pattern" then "pattern" else "list"
 		if mode ~= view.mode then
 			B.write(ctx, ROW.mode, function(tree: any): string?
-				D.set_editor(tree, "mode", mode)
+				Areas.set_editor(tree, "mode", mode)
 				return nil
 			end)
 		end
 	elseif act == "bx-up" or act == "bx-down" then
-		local d = view.reg.domains[tonumber(value or "") or 0]
+		local d = view.reg.areas[tonumber(value or "") or 0]
 		if d ~= nil then
 			local name = d.name
 			B.write(ctx, ROW.list, function(tree: any): string?
-				D.move(tree, name, if act == "bx-up" then -1 else 1)
+				Areas.move(tree, name, if act == "bx-up" then -1 else 1)
 				return nil
 			end)
 		end
 	elseif act == "bx-del" then
-		local d = view.reg.domains[tonumber(value or "") or 0]
+		local d = view.reg.areas[tonumber(value or "") or 0]
 		if d ~= nil then
 			local name = d.name
 			B.write(ctx, ROW.list, function(tree: any): string?
-				local retained = D.editor_value(tree, "pattern-kept:" .. name)
-				local node, at = D.remove(tree, name)
+				local retained = Areas.editor_value(tree, "pattern-kept:" .. name)
+				local node, at = Areas.remove(tree, name)
 				if node ~= nil then
 					S.removed = { node = node, at = at, name = name, retained = retained }
 				end
@@ -1053,9 +1053,9 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 		if removed ~= nil then
 			S.removed = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
-				local why = D.insert(tree, J.copy(removed.node), removed.at)
+				local why = Areas.insert(tree, J.copy(removed.node), removed.at)
 				if why == nil and removed.retained ~= nil then
-					D.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
+					Areas.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
 				end
 				return why
 			end)
@@ -1065,13 +1065,13 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 		if replaced ~= nil then
 			S.replaced = nil
 			B.write(ctx, ROW.ask, function(tree: any): string?
-				-- Undo only the reply's own changes: the domains it added (unless
+				-- Undo only the reply's own changes: the areas it added (unless
 				-- another tool has given them keys since), the order of the
-				-- domains that were there before (the others keep their places),
-				-- and the mode. Keys and domains other tools wrote meanwhile stay.
+				-- areas that were there before (the others keep their places),
+				-- and the mode. Keys and areas other tools wrote meanwhile stay.
 				local items = J.get(tree, "areas").items
 				for _, name in replaced.added do
-					local node = D.find(tree, name)
+					local node = Areas.find(tree, name)
 					local own = node ~= nil
 					if node ~= nil then
 						for _, key in node.keys do
@@ -1081,7 +1081,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 						end
 					end
 					if own and #J.get(node, "paths").items <= 1 then
-						D.remove(tree, name)
+						Areas.remove(tree, name)
 					end
 				end
 				local was: { [string]: boolean } = {}
@@ -1096,7 +1096,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 				end
 				local ordered: { any } = {}
 				for _, name in replaced.order do
-					local node = D.find(tree, name)
+					local node = Areas.find(tree, name)
 					if node ~= nil then
 						table.insert(ordered, node)
 					end
@@ -1104,8 +1104,8 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 				for k, i in slots do
 					items[i] = ordered[k]
 				end
-				if D.editor_value(tree, "mode") == "list" and replaced.mode ~= "list" then
-					D.set_editor(tree, "mode", replaced.mode)
+				if Areas.editor_value(tree, "mode") == "list" and replaced.mode ~= "list" then
+					Areas.set_editor(tree, "mode", replaced.mode)
 				end
 				return nil
 			end)
@@ -1135,7 +1135,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 	return true
 end
 
--- Settings › Bases -----------------------------------------------------------------------------
+-- Settings › Areas -----------------------------------------------------------------------------
 
 B.PAGE = "Areas"
 
@@ -1287,24 +1287,24 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "undo", "t") }),
 		}))
 	end
-	local bases = B.bases(view)
-	local def = default(view, bases)
-	local count = #view.reg.domains
-	for n, d in view.reg.domains do
+	local areas = B.areas(view)
+	local def = default(view, areas)
+	local count = #view.reg.areas
+	for n, d in view.reg.areas do
 		local f = S.field
-		local base = base_of(d)
+		local projects_folder = projects_folder_of(d)
 		local left: { any } = {
 			U.div("ar-set-r", {
 				edit_field("name-" .. n, "name", d.name, true, not writable),
-				edit_field("path-" .. n, "~/…", base or "", true, not writable),
+				edit_field("path-" .. n, "~/…", projects_folder or "", true, not writable),
 			}, "pair"),
 		}
 		if f ~= nil and (f.id == "name-" .. n or f.id == "path-" .. n) and f.bad then
 			table.insert(left, U.text("ar-set-h ar-bx-bad", f.bad, "bad"))
-		elseif base == nil then
+		elseif projects_folder == nil then
 			table.insert(left, U.text("ar-set-h ar-bx-bad", "no valid folder: it matches nothing", "bad"))
 		else
-			table.insert(left, held_line(ctx, base, walk_cache and walk_cache.result))
+			table.insert(left, held_line(ctx, projects_folder, walk_cache and walk_cache.result))
 		end
 		local notes: { string } = {}
 		if view.pending[d.name] then
@@ -1328,7 +1328,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(left, err)
 		end
 		local side: { any } = {}
-		if D.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
+		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
 			table.insert(side, retained_info())
 		end
 		if def ~= nil and def.name == d.name then
@@ -1363,9 +1363,9 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local outside: { string } = {}
 	for _, pr in B.projects(ctx) do
 		local inside = false
-		for _, d in bases do
-			local b = norm(base_of(d) :: string)
-			if b ~= nil and pr.cwd ~= b and D.under(pr.cwd, b) then
+		for _, d in areas do
+			local b = norm(projects_folder_of(d) :: string)
+			if b ~= nil and pr.cwd ~= b and Areas.under(pr.cwd, b) then
 				inside = true
 			end
 		end
@@ -1402,7 +1402,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		local have = 0
 		local chips: { any } = {}
 		for j, m in c.matches do
-			local d = if view.reg.tree ~= nil then D.find_base(view.reg.tree, m, B.home()) else nil
+			local d = if view.reg.tree ~= nil then Areas.find_projects_folder(view.reg.tree, m, B.home()) else nil
 			if d ~= nil then
 				have += 1
 			end
@@ -1431,8 +1431,8 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		table.insert(left, err)
 	end
 	local others: { string } = {}
-	for _, d in view.reg.domains do
-		if D.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
+	for _, d in view.reg.areas do
+		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
 			table.insert(left, U.div("ar-set-r", {
 				U.text("ar-set-l", d.name, "name"),
 				retained_info(),
@@ -1498,14 +1498,14 @@ end
 
 -- The repos layer ---------------------------------------------------------------------------
 
--- Every base domain's folders, `~` expanded, colon-separated (tools/layers.sh).
--- With no base folders, return nil so the host uses the older roots, as the new-project step does.
+-- Every area's folders, when it has a projects folder, `~` expanded, colon-separated (tools/layers.sh).
+-- With no projects folders, return nil so the host uses the older roots, as the new-project step does.
 function B.layer_roots(project_root: string?, roots: string?): string?
 	local view = Store.view(get_io(), Store.seed_entries(project_root, roots, B.home()), B.home())
 	local out: { string } = {}
 	local seen: { [string]: boolean } = {}
-	for _, d in view.reg.domains do
-		if d.nobase then continue end
+	for _, d in view.reg.areas do
+		if d.no_projects_folder then continue end
 		for _, p in d.paths do
 			local n = norm(p)
 			if n ~= nil and n ~= "/" and not seen[n] then

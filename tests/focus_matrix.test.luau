@@ -1,27 +1,27 @@
 --!nonstrict
 local F = require("../lib/focus_ui")
-local D = require("../lib/areas")
+local Areas = require("../lib/areas")
 local J = require("../lib/ojson")
-local Bases = require("../lib/areas_editor")
+local AreasEditor = require("../lib/areas_editor")
 local Store = require("../lib/areas_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 U.use(Fake.ui)
 local text = [[{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"modes":["Old","Work"]},{"name":"pim","paths":["~/pim"],"modes":["Personal","Old"]}],"editors":{"agent-radar":{"seeded":1}}}]]
 local focus = {mode="Current",known={"Work","Sleep","Work"},known_present=true,looks={Work={symbol="person.lanyardcard.fill",tint="systemTealColor"}}}
-local cols = F.columns(D.read(text),focus)
+local cols = F.columns(Areas.read(text),focus)
 local names = {}
 for _, col in cols do table.insert(names,col.mode.name) end
 assert(table.concat(names,",") == "Work,Sleep,Current,Old,Personal", "writer, current, registry ordering and deduplication")
 assert(cols[4].missing and cols[5].missing and not cols[1].missing and not cols[3].missing)
 assert(cols[2].empty and cols[3].empty and not cols[4].empty)
 assert(cols[3].current and not cols[1].current)
-assert(cols[4].domains.dev and cols[4].domains.pim)
+assert(cols[4].areas.dev and cols[4].areas.pim)
 print("ok columns, ordering, stale mark, eye, current mode")
-assert(not F.columns(D.read(text),{known={},known_present=false})[1].missing)
-assert(F.columns(D.read(text),{known={},known_present=true})[1].missing)
-assert(not F.columns(D.read(text),{known={}})[1].missing)
-assert(not F.columns(D.read(text),nil)[1].missing)
+assert(not F.columns(Areas.read(text),{known={},known_present=false})[1].missing)
+assert(F.columns(Areas.read(text),{known={},known_present=true})[1].missing)
+assert(not F.columns(Areas.read(text),{known={}})[1].missing)
+assert(not F.columns(Areas.read(text),nil)[1].missing)
 print("ok absent versus empty modes list")
 local path = "/tmp/focus-matrix/agent-areas/areas.json"
 local files, runs, callback, argv_saved = {[path]=text}, 0, nil, nil
@@ -32,7 +32,7 @@ local io = {
  write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},
  run=function(argv,opts,cb) runs+=1;argv_saved=argv;callback=cb;assert(opts.stdin==files[path]) end,
 }
-Bases.use(io)
+AreasEditor.use(io)
 local ctx={settings={domain_focus=true},ui={sheet={kind="settings",page=4}},list={focus=focus}}
 local function render() return U.div("test",F.settings_page(ctx),"root") end
 local tree = render()
@@ -53,14 +53,14 @@ assert(#Fake.by_class(render(),"is-pending")==1)
 F.act(ctx,act,value);assert(runs==1,"pending guard")
 for _, pending_cell in Fake.by_class(render(),"ar-fmap-cell") do assert(Fake.act(pending_cell)==nil,"pending cells have no action") end
 files[path]=files[argv_saved[5]];callback({status=0})
-assert(not table.find(D.read(files[path]).domains[1].modes,"Work"))
+assert(not table.find(Areas.read(files[path]).areas[1].modes,"Work"))
 assert(#Fake.by_class(render(),"is-pending")==0)
 print("ok actual cell action, pending lock, writer completion and feedback")
 F.act(ctx,"focus-map","dev|Unlisted");assert(runs==1,"unlisted mode guard")
-local original_view = Bases.view
-Bases.view = function() error("malformed action must not read the registry") end
+local original_view = AreasEditor.view
+AreasEditor.view = function() error("malformed action must not read the registry") end
 F.act(ctx,"focus-map","garbage");assert(runs==1,"malformed action guard")
-Bases.view = original_view
+AreasEditor.view = original_view
 ctx.settings.domain_focus=false
 F.act(ctx,"focus-map","dev|Work");assert(runs==1 and #F.settings_page(ctx)==0,"switch off")
 ctx.settings.domain_focus=true;ctx.ui.sheet.page=3
@@ -72,7 +72,7 @@ F.act(ctx,"focus-map","dev|Work");assert(runs==1,"hand writes nothing")
 assert(ctx.ui.sheet.focus_target==nil,"readonly action leaves no pending target")
 tree=render()
 assert(string.find(Fake.text(tree),"read only",1,true))
-assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==Bases.view(ctx).readonly,"readonly reason shows without info")
+assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==AreasEditor.view(ctx).readonly,"readonly reason shows without info")
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
 F.act(ctx,"focus-info",nil)
 assert(string.find(Fake.text(render()),'Edit the areas file yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
@@ -107,5 +107,5 @@ callback({status=5,stderr="fixture failure"})
 tree=render()
 assert(#Fake.by_class(tree,"is-failed")==1 and #Fake.by_class(tree,"ar-fmap-error")==1,"failed write marks its cell and cause")
 assert(#Fake.by_class(tree,"is-pending")==0,"failed write clears pending")
-assert(table.find(D.read(files[path]).domains[1].modes,"Work"),"failed write preserves mapping")
-print("ok no focus, no modes, no registry, readonly, stale actions and off")
+assert(table.find(Areas.read(files[path]).areas[1].modes,"Work"),"failed write preserves mapping")
+print("ok no focus, no modes, no areas file, readonly, stale actions and off")

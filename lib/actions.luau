@@ -88,9 +88,9 @@ export type Verbs = {
 	-- A shell tab in `cwd` (a full path to a folder), shown: the focus moves to
 	-- it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
-	-- Settings › Bases' "continue in a pane": omp resumes the agent button's
+	-- Settings › Areas' "continue in a pane": omp resumes the agent button's
 	-- session `session` (its `mode`, the omp at `omp`) in a new tab, shown.
-	bases_pane: (cx: any, session: string, mode: string, omp: string) -> (number?, string?),
+	areas_pane: (cx: any, session: string, mode: string, omp: string) -> (number?, string?),
 	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
 	-- "settings") in a new tab in `cwd`, shown. Fails when `cwd` is not a
 	-- folder or `screen` is not a lowercase word.
@@ -830,10 +830,10 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
--- Settings › Bases' "continue in a pane" (lib/areas_editor.luau): the window builds
+-- Settings › Areas' "continue in a pane" (lib/areas_editor.luau): the window builds
 -- the command (lib/areas_agent.luau `pane_command`) from a session id, a
 -- mode and an omp path it checks, so the record carries no shell text.
-local function act_bases_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
+local function act_areas_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local session = if payload ~= nil then payload.session else nil
 	local mode = if payload ~= nil then payload.mode else nil
@@ -842,7 +842,7 @@ local function act_bases_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if not require("./areas_agent").safe_id(session) or (mode ~= "list" and mode ~= "pattern") or not safe_omp then
 		return make_ack(ctx, "failed", "needs a session, a mode and omp")
 	end
-	local pane, err = ctx.verbs.bases_pane(cx, session, mode, omp)
+	local pane, err = ctx.verbs.areas_pane(cx, session, mode, omp)
 	if pane == nil then
 		if ctx.toast ~= nil then
 			ctx.toast(cx, "Agent Radar could not open your agent's session", err or "could not start")
@@ -1167,7 +1167,7 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "terminal" then
 		return act_terminal(cx, record, ctx)
 	elseif kind == "bases-pane" then
-		return act_bases_pane(cx, record, ctx)
+		return act_areas_pane(cx, record, ctx)
 	elseif kind == "git" then
 		return act_git(cx, record, ctx)
 	elseif kind == "files" then

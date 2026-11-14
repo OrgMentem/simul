@@ -2,7 +2,7 @@
 -- Run with: luau tests/focus_groups.test.luau
 -- Production grouping and paths through the same projection/cache as the roster.
 local C = require("../lib/contracts")
-local D = require("../lib/areas")
+local Areas = require("../lib/areas")
 local Fake = require("./helpers/fake_ui")
 local Layers = require("../lib/layers")
 local Model = require("../lib/model")
@@ -32,9 +32,9 @@ local REG = [[{"version":1,"areas":[
 {"name":"pim","paths":["/personal"]},
 {"name":"empty","paths":["/empty"]}
 ]}]]
-local function agent(pane, name, cwd, domains)
+local function agent(pane, name, cwd, areas)
 	return { pane = pane, lane = "idle", state = "idle", since = NOW - 60,
-		title = "agent " .. pane, project = name, cwd = cwd, areas = domains,
+		title = "agent " .. pane, project = name, cwd = cwd, areas = areas,
 		seen = false, dismissed = false, alert = false }
 end
 local function fixture(view)
@@ -156,24 +156,24 @@ end
 
 local overridden = fixture({"dev"})
 overridden.context()
-overridden.roster.focus_override = {domains={"oss"}}
+overridden.roster.focus_override = {areas={"oss"}}
 local chosen_tree = inspect("Choose oss",overridden.context())
 check("Choose group ignores file view",placement(chosen_tree,"shared")=="oss")
 overridden.roster.focus_override = {all=true}
 local all_tree = inspect("All override",overridden.context())
-check("All group restores first registry domain",placement(all_tree,"shared")=="dev")
-check("All group restores no-domain project",placement(all_tree,"scratch")=="no area")
+check("All group restores first areas file area",placement(all_tree,"shared")=="dev")
+check("All group restores no-area project",placement(all_tree,"scratch")=="no area")
 
 local all = fixture(nil)
 local ctx = all.context()
 local root, repos = inspect("no focus", ctx)
-check("registry order then no area", names(root) == "dev,oss,pim,empty,no area")
+check("areas file order then no area", names(root) == "dev,oss,pim,empty,no area")
 check("area header rejects old public text", string.find(names(root), "no domain", 1, true) == nil)
-check("two domains choose registry not deepest order", placement(root, "shared") == "dev")
+check("two areas choose areas file not deepest order", placement(root, "shared") == "dev")
 check("union of agent memberships", placement(root, "union") == "dev")
 check("past-only uses folder", placement(root, "past-only") == "dev")
 check("worktree uses poll membership", placement(root, "worktree") == "dev")
-check("no-domain and remote are last", placement(root, "scratch") == "no area" and placement(root, "remote") == "no area")
+check("no-area and remote are last", placement(root, "scratch") == "no area" and placement(root, "remote") == "no area")
 check("repo excludes existing project", not repos["/work/shared"])
 check("all repo groups present", repos["/work/repo"] and repos["/oss/repo"] and repos["/personal/repo"] and repos["/unlisted"])
 local function repo_group(root, cwd)
@@ -184,8 +184,8 @@ local function repo_group(root, cwd)
 	end
 	return nil
 end
-check("repo shared membership follows registry order", repo_group(root, "/work/shared/repo") == "dev")
-check("repo own domain", repo_group(root, "/oss/repo") == "oss")
+check("repo shared membership follows areas file order", repo_group(root, "/work/shared/repo") == "dev")
+check("repo own area", repo_group(root, "/oss/repo") == "oss")
 check("repo no area", repo_group(root, "/unlisted") == "no area")
 local empty = Fake.by_key(root, "g-empty")
 check("old-only repo group has a real more card", Fake.by_key(empty, "more").p.text == "1 more")
@@ -202,9 +202,9 @@ for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 	if #view == 0 then
 		check("empty view has no headers", #Fake.by_class(focused, "ar-pgroup") == 0)
 	elseif view[1] == "oss" then
-		check("first matching registry domain in view", placement(focused, "shared") == (if #view == 1 then "oss" else "dev"))
+		check("first matching areas file area in view", placement(focused, "shared") == (if #view == 1 then "oss" else "dev"))
 		check("past folder follows view", placement(focused, "past-only") == (if #view == 1 then "oss" else "dev"))
-		check("focused no-domain cards hide", placement(focused, "scratch") == nil and placement(focused, "remote") == nil)
+		check("focused no-area cards hide", placement(focused, "scratch") == nil and placement(focused, "remote") == nil)
 		check("focused repo outside view hides", not shown["/personal/repo"] and not shown["/unlisted"])
 	else
 		check("only personal group", names(focused) == "pim" and placement(focused, "shared") == nil)
@@ -216,7 +216,7 @@ engaged.ui.open, engaged.ui.open_in_projects, engaged.ui.editing = 3, true, 3
 engaged.ui.drafts[3] = { text = "keep this draft", cursor = 15 }
 engaged.ui.cursor.projects = 3
 local held = inspect("engaged outside view", engaged.context())
-check("engaged target uses first own domain", placement(held, "personal") == "pim")
+check("engaged target uses first own area", placement(held, "personal") == "pim")
 for _, entry in Projects.order(engaged.context()) do
 	if entry.pane == 3 then check("engaged reply path resolves", Fake.path(held, entry.path .. ".reply.editor") ~= nil) end
 end
@@ -236,7 +236,7 @@ check("engaged unknown stays in no area", placement(inspect("engaged no area", e
 local filtered = fixture(nil)
 filtered.ui.search = { text = "past-only", cursor = 9 }
 local searched = inspect("search", filtered.context())
-check("search omits empty domain headers and repo cards", names(searched) == "dev" and #Fake.by_class(searched, "is-repos") == 0)
+check("search omits empty area headers and repo cards", names(searched) == "dev" and #Fake.by_class(searched, "is-repos") == 0)
 filtered.ui.search.text = "nothing-matches"
 local no_match = inspect("empty search", filtered.context())
 check("empty search retains existing empty state", string.find(Fake.text(no_match), "the filter hides projects", 1, true) ~= nil)
@@ -245,7 +245,7 @@ local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }
 pinned.ui.folded = { shared = true }
 local pinned_root = inspect("pinned and folded", pinned.context())
-check("pins do not reorder domains", names(pinned_root) == "dev,oss,pim,empty,no area")
+check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,empty,no area")
 check("fold keeps same grouping", placement(pinned_root, "shared") == "dev")
 for _, entry in Projects.order(pinned.context()) do check("fold removes navigation line", entry.pane ~= 1) end
 
@@ -254,15 +254,15 @@ local before = fixture(nil)
 before.list.focus, before.list.focus_areas_file, before.list.folder_areas = nil, nil, nil
 for _, a in before.list.agents do a.areas = nil end
 local before_root = inspect("before first poll", before.context())
-check("absent registry has only no-domain header", names(before_root) == "no area")
+check("absent areas file has only no-area header", names(before_root) == "no area")
 
--- Cached registry/folders must suffice: all rendering/navigation calls reject D.which.
-local original_read, original_which = D.read, D.which
+-- Cached areas file/folders must suffice: all rendering/navigation calls reject Areas.which.
+local original_read, original_which = Areas.read, Areas.which
 local reads, which = 0, 0
-D.read = function(...) reads += 1; return original_read(...) end
-D.which = function(...) which += 1; error("D.which during render") end
+Areas.read = function(...) reads += 1; return original_read(...) end
+Areas.which = function(...) which += 1; error("D.which during render") end
 inspect("cached render", ctx)
-check("cached render never reads or computes domains", reads == 0 and which == 0)
+check("cached render never reads or computes areas", reads == 0 and which == 0)
 -- The optional cache fallback parses snapshot text once, then retains it.
 local fallback = table.clone(ctx)
 fallback.focus_areas_file = nil
@@ -270,22 +270,22 @@ inspect("snapshot fallback", fallback)
 local first_reads = reads
 inspect("snapshot cache", fallback)
 check("snapshot parse cached", reads == first_reads)
-D.read, D.which = original_read, original_which
+Areas.read, Areas.which = original_read, original_which
 
--- Reordered registry changes ownership without changing membership or duplicating cards.
+-- Reordered areas file changes ownership without changing membership or duplicating cards.
 local reordered = fixture(nil)
 reordered.list.focus_areas_file = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
-check("registry reorder changes first match", placement(inspect("registry reorder", reordered.context()), "shared") == "oss")
+check("areas file reorder changes first match", placement(inspect("registry reorder", reordered.context()), "shared") == "oss")
 
 -- A repeated layer row cannot duplicate a repo, its key or its plus editor.
 local duplicates = fixture(nil)
 table.insert(duplicates.layers.repos, copy(duplicates.layers.repos[2]))
 inspect("duplicate repo input", duplicates.context())
 
--- Registry domains without cards never acquire a header just by existing.
+-- Areas file areas without cards never acquire a header just by existing.
 local cards_only = fixture(nil)
 cards_only.ui.layers.repos = nil
-check("empty registry domain omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,no area")
+check("empty areas file area omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,no area")
 
 -- Group ownership comes from all the live rows, not the project's folder.
 -- Repos and past-only cards use the prepared folder cache, not the poll's
@@ -326,8 +326,8 @@ baseline.focus_areas_file, baseline.focus_folders = nil, nil
 local old_tree, old_order = tree(baseline), Projects.order(baseline)
 off_ctx.list.focus.view = { "pim" }
 reads, which = 0, 0
-D.read = function(...) reads += 1; return original_read(...) end
-D.which = function(...) which += 1; error("D.which with switch off") end
+Areas.read = function(...) reads += 1; return original_read(...) end
+Areas.which = function(...) which += 1; error("D.which with switch off") end
 local off_tree = tree(off_ctx)
 check("off exact node class and action parity", equal(old_tree, off_tree))
 check("off exact navigation parity", equal(old_order, Projects.order(off_ctx)))
@@ -341,14 +341,14 @@ for _, row in Fake.by_class(off_tree, "ar-rline") do
 	check("off repo rejects extended path", Projects.repo_cwd_of_path(off_ctx, path .. ".other") == nil)
 end
 check("off no headers", #Fake.by_class(off_tree, "ar-pgroup") == 0)
-check("off no registry read or lookup", reads == 0 and which == 0)
-D.read, D.which = original_read, original_which
+check("off no areas file read or lookup", reads == 0 and which == 0)
+Areas.read, Areas.which = original_read, original_which
 
 -- One source switch removes the entire grouped layout, not the focus projection.
 local flat = fixture({ "dev", "pim" })
 flat.settings.pins = { personal = true }
 local flat_ctx = flat.context()
-check("domain grouping defaults on", Projects.GROUP_BY_DOMAIN == true)
+check("area grouping defaults on", Projects.GROUP_BY_AREA == true)
 local grouped_tree = tree(flat_ctx)
 local grouped_repo = Fake.by_class(grouped_tree, "ar-rline")[1]
 local grouped_repo_path = node_path(grouped_tree, Fake.by_key(grouped_repo, "editor"))
@@ -356,7 +356,7 @@ local flat_baseline = table.clone(flat_ctx)
 flat_baseline.settings = table.clone(flat_ctx.settings)
 flat_baseline.settings.domain_focus = false
 local expected_flat, expected_order = tree(flat_baseline), Projects.order(flat_baseline)
-Projects.GROUP_BY_DOMAIN = false
+Projects.GROUP_BY_AREA = false
 local flat_tree, flat_order = tree(flat_ctx), Projects.order(flat_ctx)
 check("group switch preserves enabled focus", flat_ctx.settings.domain_focus and flat_ctx.focus_view ~= nil)
 check("group switch restores exact flat tree and masonry", equal(flat_tree, expected_flat))
@@ -385,7 +385,7 @@ end
 check("flat repos retain focused members", flat_repos["/work/repo"] and flat_repos["/work/shared/repo"] and flat_repos["/personal/repo"])
 check("flat repos hide nonmembers", not flat_repos["/oss/repo"] and not flat_repos["/unlisted"])
 check("flat repos reject obsolete grouped paths", Projects.repo_cwd_of_path(flat_ctx, grouped_repo_path) == nil)
-Projects.GROUP_BY_DOMAIN = true
+Projects.GROUP_BY_AREA = true
 check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))
 
 print("all focus group checks passed")

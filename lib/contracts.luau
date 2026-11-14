@@ -19,10 +19,10 @@ local Contracts = {}
 Contracts.SCHEMA = 2
 
 -- The one focus match rule, shared by both VMs. A nil view is everything;
--- a focused view excludes items with no domains, including remote agents.
-function Contracts.in_view(domains: { string }?, view: { string }?): boolean
+-- a focused view excludes items with no areas, including remote agents.
+function Contracts.in_view(areas: { string }?, view: { string }?): boolean
 	if view == nil then return true end
-	for _, name in domains or {} do
+	for _, name in areas or {} do
 		if table.find(view, name) ~= nil then return true end
 	end
 	return false
@@ -33,12 +33,12 @@ export type Focus = {
 	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
 	known_present: boolean?,
 	by: string?, at: number?,
-	direct: { string }?, -- direct file names before registry resolution; nil means no list
-	unknown: { string }?, -- direct names absent from this poll's registry
+	direct: { string }?, -- direct file names before areas file resolution; nil means no list
+	unknown: { string }?, -- direct names absent from this poll's areas file
 }
 
 export type RosterFocus = {
-	kind: "follow" | "all" | "choose", domains: { string }?,
+	kind: "follow" | "all" | "choose", areas: { string }?,
 	file: Focus, how: string?, unknown: { string }?,
 }
 
@@ -883,8 +883,8 @@ export type List = {
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
 	focus: Focus?, -- snapshot from the window's enabled poll
-	focus_areas_file: string?, -- exact registry text from this poll, for roster-only folders
-	focus_home: string?, -- expansion home of that registry snapshot
+	focus_areas_file: string?, -- exact areas file text from this poll, for roster-only folders
+	focus_home: string?, -- expansion home of that areas file snapshot
 	folder_areas: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
 }
@@ -925,7 +925,7 @@ export type ActKind =
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
-	| "bases-pane" -- settings › Bases' "continue in a pane": omp resumes the agent button's session payload.session (payload.mode, payload.omp) in a new tab
+	| "bases-pane" -- settings › Areas' "continue in a pane": omp resumes the agent button's session payload.session (payload.mode, payload.omp) in a new tab
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept
 -- in the block's save result, so a reused pane never repeats an id).
@@ -1686,10 +1686,10 @@ export type CarouselView = {
 -- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
 export type ViewCtx = {
 	list: List?,
-	raw_list: List?, -- correctness work and registry editing never use the focus projection
+	raw_list: List?, -- correctness work and areas file editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts
 	focus_folders: { [string]: { string } }?,
-	focus_areas_file: any?, -- the roster's cached domains Reg; avoids a contracts/domains cycle
+	focus_areas_file: any?, -- the roster's cached areas Reg; avoids a contracts/areas cycle
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
 	focus_counts: any?, -- lib/focus_counts.State; no contracts/model cycle

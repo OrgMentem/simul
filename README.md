@@ -2320,7 +2320,7 @@ The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
 Roster navigation uses the roster's view. Window jumps and the outside head
 chord keep the file's view. No jump changes an override.
 The scope and areas panel call `focus-follow`, `focus-all`,
-`focus-domain=<name>`, `focus-toggle-all` and `focus-choose`.
+`focus-area=<name>`, `focus-toggle-all` and `focus-choose`.
 They preserve the engaged editor and never write the focus file.
 `roster.focus_counts` holds `hidden`, `need`, `hidden_agents`, `needs_agents`,
 ordered `domains` rows and `no_domain`. Each row holds its project tiles,

@@ -1694,7 +1694,7 @@ end
 
 -- The queue at `now` as the file carries it. The project falls back to the
 -- agent's name when its directory is unknown.
-function radar.queue_entries(agents: { Agent }, now: number, domains: { [number]: { string } }?): { Entry }
+function radar.queue_entries(agents: { Agent }, now: number, areas: { [number]: { string } }?): { Entry }
 	local out: { Entry } = {}
 	for _, agent in radar.attention(agents, now) do
 		local state = cache.state(agent.cache, now)
@@ -1708,7 +1708,7 @@ function radar.queue_entries(agents: { Agent }, now: number, domains: { [number]
 			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
 			since = agent.since,
 			seen = radar.seen(agent),
-			areas = if domains ~= nil then domains[agent.pane] or {} else nil,
+			areas = if areas ~= nil then areas[agent.pane] or {} else nil,
 		})
 	end
 	return out
@@ -1762,12 +1762,12 @@ function radar.file_key(raw: any): string?
 		if type(entry) ~= "table" or type(entry.pane) ~= "number" or type(entry.project) ~= "string" or type(entry.state) ~= "string" or type(entry.since) ~= "number" then
 			return nil
 		end
-		local domains: { string }? = nil
+		local areas: { string }? = nil
 		if focus ~= nil then
-			domains = {}
+			areas = {}
 			if type(entry.areas) == "table" then
 				for _, name in ipairs(entry.areas) do
-					if type(name) == "string" then table.insert(domains :: { string }, name) end
+					if type(name) == "string" then table.insert(areas :: { string }, name) end
 				end
 			end
 		end
@@ -1780,7 +1780,7 @@ function radar.file_key(raw: any): string?
 			ttl = if type(entry.ttl) == "number" then entry.ttl else nil,
 			since = entry.since,
 			seen = entry.seen == true,
-			areas = domains,
+			areas = areas,
 		})
 	end
 	return radar.queue_key(out, active, focus, elsewhere)

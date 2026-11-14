@@ -1,11 +1,11 @@
 #!/bin/bash
-# tools/areas-write.sh, the lock and rename of the agent-domains registry
-# (CONTRACT.md §5), on a temp registry: a free lock, a lock held by a live
+# tools/areas-write.sh, the lock and rename of the agent-areas areas_file
+# (CONTRACT.md §5), on a temp areas_file: a free lock, a lock held by a live
 # pid (refused after about 2 s, exit 3, the file unchanged), a lock whose pid
 # is dead (removed, the write goes through), a file another program changed
 # after Radar's read (exit 4, nothing written), no file yet, and the vendored
 # fixtures' wrapper. XDG_CONFIG_HOME and XDG_STATE_HOME point at the temp
-# folder, and the real ~/.config/agent-domains/domains.json must be exactly
+# folder, and the real ~/.config/agent-areas/areas.json must be exactly
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
@@ -14,7 +14,7 @@ fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 
-tmp=$(mktemp -d /tmp/ar-domains-test.XXXXXX)
+tmp=$(mktemp -d /tmp/ar-areas-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state
 dir=$XDG_CONFIG_HOME/agent-areas
@@ -106,7 +106,7 @@ mkdir -p "$tmp/lib"
 cp lib/areas.luau lib/areas_file.luau lib/ojson.luau "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
-local D = require("./lib/areas")
+local Areas = require("./lib/areas")
 local Store = require("./lib/areas_file")
 local path = "/tmp/focus-writer/agent-areas/areas.json"
 local initial = J.encode(J.decode([[{
@@ -145,7 +145,7 @@ local io = {
 for _ = 1, 2 do
 	local done = false
 	Store.change(io, {}, "/Users/u", function(tree)
-		return D.toggle_mode(tree, "dev", "Work")
+		return Areas.toggle_mode(tree, "dev", "Work")
 	end, function(ok, why) assert(ok, why); done = true end)
 	assert(done)
 end
@@ -155,7 +155,7 @@ local hand = files[path]
 local refused = false
 Store.change(io, {}, "/Users/u", function(tree)
 	changed += 1
-	return D.toggle_mode(tree, "dev", "Work")
+	return Areas.toggle_mode(tree, "dev", "Work")
 end, function(ok, why) refused = not ok and why ~= nil end)
 assert(refused and changed == 0 and runs == 2 and writes == 2 and files[path] == hand, "hand must write nothing")
 print(J.encode(J.arr(requests)))
@@ -180,7 +180,7 @@ for i, request in enumerate(requests):
     (root / f"mode-{i}.before").write_text(request["before"])
     (root / f"mode-{i}.after").write_text(request["after"])
 PY
-check "mode taps: grants, limits, base, from, unknown keys and domain/key order survive" $?
+check "mode taps: grants, limits, projects folder, from, unknown keys and area/key order survive" $?
 cp "$tmp/mode-0.before" "$reg"
 for i in 0 1; do
 	t=$(newtmp "")

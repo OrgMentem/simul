@@ -35,15 +35,15 @@ function F.parts(view: any): ({ string }, string)
 		if view.kind == "follow" and not follow_present(view) then "all" else view.kind
 end
 
-function F.no_domain(counts: any): boolean
-	return counts.no_domain.agents > 0 or #counts.no_domain.projects > 0
+function F.no_area(counts: any): boolean
+	return counts.no_area.agents > 0 or #counts.no_area.projects > 0
 end
 
 local function words(view: any, counts: any): string
 	if view.kind == "all" or (view.kind == "follow" and not follow_present(view)) then return "all" end
 	if view.kind == "follow" then return mode(view).name end
 	local names = {}
-	for _, row in counts.domains do if row.in_view then table.insert(names, row.name) end end
+	for _, row in counts.areas do if row.in_view then table.insert(names, row.name) end end
 	if #names == 0 then return "choose" end
 	if #names > 3 then return names[1] .. ", " .. names[2] .. " +" .. tostring(#names - 2) end
 	return table.concat(names, ", ")
@@ -126,14 +126,14 @@ function F.panel(ctx: any): any?
 	local function row(data: any, index: number, none: boolean)
 		local name = if none then "no area" else data.name
 		table.insert(rows, control("r" .. tostring(index), "ar-fc-row" .. (if data.in_view then " is-on" else "") .. (if none then " is-none" else "") .. (if cur == index then " is-cur" else ""), name,
-			if none then "focus-toggle-all" else "focus-domain=" .. name, {
+			if none then "focus-toggle-all" else "focus-area=" .. name, {
 				U.div("ar-fc-check", if data.in_view then { U.icon("check") } else {}, "check"),
 				U.text("ar-fc-domain", name, "name"), stack(data.projects, ctx.logos),
 				U.text("ar-fc-count", if data.once_need > 0 then tostring(data.once_need) else "", "count"),
 			}, data.in_view))
 	end
-	for i, data in counts.domains do row(data, i, false) end
-	if F.no_domain(counts) then row(counts.no_domain, #rows + 1, true) end
+	for i, data in counts.areas do row(data, i, false) end
+	if F.no_area(counts) then row(counts.no_area, #rows + 1, true) end
 	local body = {}
 	if ui.focus_info then table.insert(body, U.text("ar-fc-note", info(view), "info")) end
 	for _, node in rows do table.insert(body, node) end
@@ -166,7 +166,7 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	end
 	if not F.open(ctx) then return true end
 	local counts = ctx.focus_counts
-	local last = #counts.domains + (if F.no_domain(counts) then 1 else 0) + 1
+	local last = #counts.areas + (if F.no_area(counts) then 1 else 0) + 1
 	local cur = math.clamp(ui.focus_cursor or 0, 0, last)
 	local function close()
 		ui.focus_panel, ui.focus_info, ui.focus_cursor = nil, nil, nil
@@ -188,8 +188,8 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 		if cur == last then
 			close(); run("sheet-settings", nil, nil, nil); run("settings-page", "4", nil, nil)
 			return true
-		elseif cur > #counts.domains then run("focus-toggle-all", nil, nil, nil)
-		elseif cur > 0 then run("focus-domain", counts.domains[cur].name, nil, nil) end
+		elseif cur > #counts.areas then run("focus-toggle-all", nil, nil, nil)
+		elseif cur > 0 then run("focus-area", counts.areas[cur].name, nil, nil) end
 		if value == "close" then close() end
 	elseif act == "fc-type" then
 		close(); run("search-edit", nil, nil, key)

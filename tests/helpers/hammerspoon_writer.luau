@@ -1,6 +1,6 @@
 local H = require("./hammerspoon_parser")
 local J = require("./json")
-local D = require("../../lib/areas")
+local Areas = require("../../lib/areas")
 return function(source)
 	local M, eq = H.load(source), H.eq
 	local value = M.focus_parse(H.assertions("mode.a"), H.config())
@@ -79,8 +79,8 @@ return function(source)
 	eq(f.writes, 0, "writer: no clearing before confirmed failed read")
 	M.focus_sample(state, f.api, true)
 	eq(J.decode(f.file).mode, nil, "writer: confirmed read failure clears own mode")
-	eq(table.concat(D.known(f.file), ","), table.concat(value.modes, ","), "writer: failed read preserves modes")
-	eq(D.looks(f.file).Atlas.symbol, "globe", "writer: failed read preserves looks")
+	eq(table.concat(Areas.known(f.file), ","), table.concat(value.modes, ","), "writer: failed read preserves modes")
+	eq(Areas.looks(f.file).Atlas.symbol, "globe", "writer: failed read preserves looks")
 	-- A source failure is not a macOS change. Keep the last successful value.
 	f, state = fixture(M.focus_text(value, 1)), {}
 	M.focus_sample(state, f.api, false)

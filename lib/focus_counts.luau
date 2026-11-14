@@ -12,7 +12,7 @@ export type Row = {
 }
 export type State = {
 	hidden: number, need: number, hidden_agents: { C.Agent }, needs_agents: { C.Agent },
-	domains: { Row }, no_domain: Row,
+	areas: { Row }, no_area: Row,
 }
 
 local function row(name: string, view: { string }?): Row
@@ -23,31 +23,31 @@ end
 -- Search.refresh calls this only with an enabled, resolved roster view.
 function Counts.build(roster: any, now: number): State
 	local list, focus, cache = roster.list, roster.focus_view, roster.focus_folders
-	local view = focus.domains
-	local out: State = { hidden = 0, need = 0, hidden_agents = {}, needs_agents = {}, domains = {}, no_domain = row("", view) }
-	for _, domain in cache.reg.domains do table.insert(out.domains, row(domain.name, view)) end
+	local view = focus.areas
+	local out: State = { hidden = 0, need = 0, hidden_agents = {}, needs_agents = {}, areas = {}, no_area = row("", view) }
+	for _, area in cache.reg.areas do table.insert(out.areas, row(area.name, view)) end
 	for _, agent in list.agents do
 		local hidden = not C.in_view(agent.areas, view)
 		local need = (agent.own_lane or agent.lane) == "needs"
 		local first: Row? = nil
 		local matched = false
-		for _, domain in out.domains do
-			if table.find(agent.areas or {}, domain.name) == nil then continue end
+		for _, area in out.areas do
+			if table.find(agent.areas or {}, area.name) == nil then continue end
 			matched = true
-			domain.agents += 1
-			if need then domain.need += 1 end
+			area.agents += 1
+			if need then area.need += 1 end
 			if hidden then
-				domain.hidden += 1
-				if need then domain.hidden_need += 1 end
-				if first == nil and not domain.in_view then first = domain end
+				area.hidden += 1
+				if need then area.hidden_need += 1 end
+				if first == nil and not area.in_view then first = area end
 			end
 		end
 		if not matched then
-			out.no_domain.agents += 1
-			if need then out.no_domain.need += 1 end
+			out.no_area.agents += 1
+			if need then out.no_area.need += 1 end
 			if hidden then
-				out.no_domain.hidden += 1
-				if need then out.no_domain.hidden_need += 1 end
+				out.no_area.hidden += 1
+				if need then out.no_area.hidden_need += 1 end
 			end
 		end
 		if hidden then
@@ -56,7 +56,7 @@ function Counts.build(roster: any, now: number): State
 			if need then
 				out.need += 1
 				table.insert(out.needs_agents, agent)
-				local once = first or out.no_domain
+				local once = first or out.no_area
 				once.once_need += 1
 			end
 		end
@@ -73,10 +73,10 @@ function Counts.build(roster: any, now: number): State
 		end
 		local tile = { name = project.name, color = project.color }
 		local matched = false
-		for _, domain in out.domains do
-			if names[domain.name] then table.insert(domain.projects, tile); matched = true end
+		for _, area in out.areas do
+			if names[area.name] then table.insert(area.projects, tile); matched = true end
 		end
-		if not matched then table.insert(out.no_domain.projects, tile) end
+		if not matched then table.insert(out.no_area.projects, tile) end
 	end
 	return out
 end

@@ -1,7 +1,7 @@
 --!nonstrict
 -- Contract 2b9e8c9 through production functions. No prototype writer or UI.
 local J = require("../lib/ojson")
-local D = require("../lib/areas")
+local Areas = require("../lib/areas")
 local Fixtures = require("./fixtures/agent-areas/fixtures")
 local count = 0
 local function check(name, ok)
@@ -17,17 +17,17 @@ local function names(list)
 end
 for _, file in { "focus", "focus-modes", "focus-looks" } do
 	local doc = J.decode(Fixtures[file])
-	local reg = D.read(J.encode(J.get(doc, "areas_file")))
+	local reg = Areas.read(J.encode(J.get(doc, "areas_file")))
 	for _, case in J.get(doc, "resolve").items do
 		local want = J.get(case, "expect")
-		check(file .. " resolve: " .. J.get(case, "name"), names(D.focus(text(J.get(case, "file")), reg).view) == names(if J.is_arr(want) then want.items else nil))
+		check(file .. " resolve: " .. J.get(case, "name"), names(Areas.focus(text(J.get(case, "file")), reg).view) == names(if J.is_arr(want) then want.items else nil))
 	end
 end
 for _, case in J.get(J.decode(Fixtures["focus-modes"]), "known").items do
-	check("known: " .. J.get(case, "name"), names(D.known(text(J.get(case, "file")))) == names(J.get(case, "expect").items))
+	check("known: " .. J.get(case, "name"), names(Areas.known(text(J.get(case, "file")))) == names(J.get(case, "expect").items))
 end
 for _, case in J.get(J.decode(Fixtures["focus-looks"]), "looks").items do
-	local got = D.looks(text(J.get(case, "file")))
+	local got = Areas.looks(text(J.get(case, "file")))
 	local want = J.get(case, "expect")
 	local n = 0
 	for name, look in got do
@@ -37,30 +37,30 @@ for _, case in J.get(J.decode(Fixtures["focus-looks"]), "looks").items do
 	end
 	check("looks: " .. J.get(case, "name"), n == #want.keys)
 end
-local base = J.decode(Fixtures["projects-folder"])
-for _, case in J.get(base, "cases").items do
+local projects_folder = J.decode(Fixtures["projects-folder"])
+for _, case in J.get(projects_folder, "cases").items do
 	local tree = J.obj()
 	J.set(tree, "version", J.num(1))
 	J.set(tree, "areas", J.arr({ J.get(case, "area") }))
-	local reg = D.read(J.encode(tree))
+	local reg = Areas.read(J.encode(tree))
 	local want = J.get(J.get(case, "expect"), "projects_folder")
-	check("base: " .. J.get(case, "name"), D.base(reg.domains[1], J.get(base, "home")) == (if want == J.null then nil else want))
+	check("projects folder: " .. J.get(case, "name"), Areas.projects_folder(reg.areas[1], J.get(projects_folder, "home")) == (if want == J.null then nil else want))
 end
--- The five matching cases exercise the resolved view and which domains.
+-- The five matching cases exercise the resolved view and which areas.
 -- This brief does not add a filter; matching here is the contract's set rule.
 local doc = J.decode(Fixtures.focus)
-local reg = D.read(J.encode(J.get(doc, "areas_file")))
+local reg = Areas.read(J.encode(J.get(doc, "areas_file")))
 for _, case in J.get(doc, "matches").items do
 	local file = J.obj()
 	J.set(file, "version", J.num(1))
 	J.set(file, "areas", J.get(case, "view"))
-	local view = D.focus(J.encode(file), reg).view
+	local view = Areas.focus(J.encode(file), reg).view
 	local matched = view == nil
 	for _, name in J.get(case, "areas").items do
 		if view ~= nil and table.find(view, name) then matched = true end
 	end
 	check("match: " .. J.get(case, "name"), matched == J.get(case, "expect"))
 end
-check("invalid JSON means everything", D.focus("{", reg).view == nil)
-check("invalid JSON has no known modes or looks", #D.known("{") == 0 and next(D.looks("{")) == nil)
+check("invalid JSON means everything", Areas.focus("{", reg).view == nil)
+check("invalid JSON has no known modes or looks", #Areas.known("{") == 0 and next(Areas.looks("{")) == nil)
 print("focus contract: " .. count .. " cases (69 fixture cases + 2 malformed JSON checks)")

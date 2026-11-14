@@ -1,22 +1,22 @@
 --!strict
 -- Focus data fixture (contract 2b9e8c9). The
--- fixture's `focus` scenario: five domains in a registry, agents in every
--- lane spread over them, agents in no domain, a project in two domains, an
+-- fixture's `focus` scenario: five areas in a areas file, agents in every
+-- lane spread over them, agents in no area, a project in two areas, an
 -- agent in a linked worktree (its second anchor is the main checkout, from
 -- radar.repo), and an agent in `pim` that comes to need you 12 s after the
 -- scenario starts (a hidden agent that comes to need you).
 --
 -- Callers: prototype/fixture.luau (`dir`, `sessions`, `specs`, `adjust`),
--- prototype/focus/run (the registry).
+-- prototype/focus/run (the areas file).
 
 local radar = require("../../radar")
 
 local Cases = {}
 
--- The fixture's home folder (fixture.luau FIXTURE_HOME): `~` in the registry.
+-- The fixture's home folder (fixture.luau FIXTURE_HOME): `~` in the areas file.
 Cases.HOME = "/Users/fixture"
 
--- The registry is prototype/focus/run's (it writes it at the start): dev
+-- The areas file is prototype/focus/run's (it writes it at the start): dev
 -- ~/@dev, oss ~/@dev/rumen (rumen is in oss and dev), research ~/@research
 -- and ~/@dev/zotio (zotio is in research and dev), pim ~/@pim, clients
 -- ~/@clients.
@@ -83,7 +83,7 @@ function Cases.background(): { any }
 end
 
 -- The agent in a linked worktree: omp's `worktree.onStart` puts it outside
--- ~/@dev, so its cwd is in no domain; its second anchor is.
+-- ~/@dev, so its cwd is in no area; its second anchor is.
 local WORKTREE = "~/.omp/wt/radar-kit-focus"
 local WORKTREE_GIT = "gitdir: " .. Cases.HOME .. "/@dev/radar-kit/.git/worktrees/radar-kit-focus\n"
 
@@ -156,7 +156,7 @@ function Cases.specs(): { any }
 			tool = { name = "read", target = "samples/12.md" },
 		},
 		idle(9514, "Write the review note", "client-essays", 21600, "The note is in review.md."),
-		-- no domain
+		-- no area
 		{
 			pane = 9515, state = "waiting_input", title = "Try the new parser", project = "scratch", age = 360,
 			model = "Sonnet 5.5", alert = true, session = 15, version = "0.70.0", context = 0.12,

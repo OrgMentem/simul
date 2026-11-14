@@ -1,10 +1,10 @@
 #!/bin/sh
-# The agent button of settings › Bases (lib/areas_agent.luau) runs this
+# The agent button of settings › Areas (lib/areas_agent.luau) runs this
 # through tern.process.run.
 #
-#   bases-agent.sh check            prints "ok <version> <path>", "old <version> <path> <missing flags>"
+#   areas-agent.sh check            prints "ok <version> <path>", "old <version> <path> <missing flags>"
 #                             or "missing"; then the default model on a line of its own
-#   bases-agent.sh run PIDFILE ARGS  writes its pid to PIDFILE and execs omp with ARGS
+#   areas-agent.sh run PIDFILE ARGS  writes its pid to PIDFILE and execs omp with ARGS
 #                             (so the pid is omp's, and a cancel can kill it)
 #
 # omp is found on the PATH, else in the usual install folders: the app that
@@ -43,7 +43,7 @@ run)
 	exec "$omp" "$@"
 	;;
 *)
-	echo "usage: bases-agent.sh check | run PIDFILE ARGS" >&2
+	echo "usage: areas-agent.sh check | run PIDFILE ARGS" >&2
 	exit 2
 	;;
 esac

@@ -1,13 +1,13 @@
 --!nonstrict
--- The real poll's domain/focus step, with injected files, then its consumers.
+-- The real poll's area/focus step, with injected files, then its consumers.
 local F = require("../lib/focus")
-local D = require("../lib/areas")
+local Areas = require("../lib/areas")
 local radar = require("../radar")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")
 local json = { null = newproxy(), array = function(t) return t or {} end }
 local home = "/Users/u"
-local registry = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
+local areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 local reads, calls, clock = 0, 0, 0
 local focus_reads = 0
 local focus_text = '{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill"}},"by":"test","at":42}'
@@ -20,12 +20,12 @@ local io = {
 		end
 		assert(path == "/tmp/focus-test/config/agent-areas/areas.json", path)
 		reads += 1
-		return registry
+		return areas_file
 	end },
 	now = function() return clock end,
 }
-local which = D.which
-D.which = function(...)
+local which = Areas.which
+Areas.which = function(...)
 	calls += 1
 	return which(...)
 end
@@ -83,7 +83,7 @@ do
 	local raw = table.clone(first)
 	raw.agents = {table.clone(first.agents[1])}
 	raw.agents[1].domains, raw.agents[1].areas = {"old"}, nil
-	raw.focus_registry, raw.focus_areas_file = registry, nil
+	raw.focus_registry, raw.focus_areas_file = areas_file, nil
 	raw.folder_domains, raw.folder_areas = {["/old"]={"old"}}, nil
 	raw.facts = table.clone(first.facts)
 	raw.facts.others = {{window="old",needs=1,working=0,idle=0,focus_agents={{lane="needs",domains={"old"}}}}}
@@ -116,7 +116,7 @@ locals[2] = nil
 F.poll(true, agents, io, locals)
 assert(#F.current.areas[2] == 0, "remote path cannot match this Mac's registry")
 clock += 3000
-registry = '{"version":1,"areas":[]}'
+areas_file = '{"version":1,"areas":[]}'
 F.poll(true, agents, io, locals)
 assert(calls == 59 and #F.current.areas[1] == 0, "registry change clears all local anchor results")
 local remote = table.clone(first)
@@ -144,7 +144,7 @@ F.poll(false, agents, io, locals)
 assert(reads == last_reads and calls == last_calls and focus_reads == 6)
 assert(radar.queue_key(radar.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
 assert(F.path(function(k) return ({HOME="/Users/real", AGENT_RADAR_FIXTURE="1"})[k] end) == nil)
-registry = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
+areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 clock += 3000
 F.poll(true, agents, io, locals)
 local read_before, focus_before, which_before = reads, focus_reads, calls
@@ -157,14 +157,14 @@ local elapsed = os.clock() - began
 assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
 print(string.format("ok   unchanged poll cost: 1 registry + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
 local before_text_change = calls
-registry ..= "\n"
+areas_file ..= "\n"
 clock += 3000
 F.poll(true, agents, io, locals)
 assert(calls == before_text_change + 29, "changed registry file text clears the cache even when decoded content matches")
 clock += 3000
 F.poll(true, agents, io, locals)
 assert(calls == before_text_change + 29, "a rebuilt view with unchanged text keeps the cache")
-print("ok   registry text changes invalidate lookup results; unchanged text retains them")
+print("ok   areas file text changes invalidate lookup results; unchanged text retains them")
 -- Switching back on before a poll must not pair new agents with the old snapshot.
 assert(F.current.focus.mode == "Personal")
 local next_agents = table.clone(agents)
@@ -214,5 +214,5 @@ assert(wire.focus.direct == nil and wire.focus.unknown == nil and wire.focus.how
 local fields = 0; for _ in wire.focus do fields += 1 end
 assert(fields == 2, "export focus remains exactly mode and view")
 print("ok   poll retains direct identity and unknown names only in roster transport")
-D.which = which
-print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")
+Areas.which = which
+print("ok   area poll: first 30, quiet 0, render 0; linked worktree, remote host, areas file invalidation and merged rows")

@@ -1,10 +1,10 @@
 --!strict
--- The agent-domains registry on disk (CONTRACT.md §1, §5, §6): where it is,
+-- The agent-areas areas file on disk (CONTRACT.md §1, §5, §6): where it is,
 -- reading it (cached for a moment in the VM that asks: the file is the one
 -- truth, and another program may change it at any time), and Radar's writes.
 --
 -- A write: read the file, check that a program may write it (a version 1
--- registry with `"owner": "tools"`, or no file), seed it once (below), apply
+-- areas file with `"owner": "tools"`, or no file), seed it once (below), apply
 -- the editor's change to the tree (lib/areas.luau keeps every key Radar
 -- does not own), write the new text to a temp file in the same folder, then
 -- tools/areas-write.sh takes the lock, checks under it that the file is
@@ -16,19 +16,19 @@
 --
 -- Seeding (§6): Radar's older store is the new-projects folder setting
 -- (`project_root`) and AGENT_RADAR_ROOTS. Until `editors.agent-radar.seeded`
--- is set, each of their folders that is no domain's base shows as a pending
--- domain (named after the folder, `"from": "seed"`), and the first write
--- (always a person's act in settings › Bases or the new-project step) adds
--- them under the same lock and sets `seeded` to 1. A domain deleted after that
--- never comes back. A registry no program may write is never seeded.
+-- is set, each of their folders that is no area's projects folder shows as a pending
+-- area (named after the folder, `"from": "seed"`), and the first write
+-- (always a person's act in settings › Areas or the new-project step) adds
+-- them under the same lock and sets `seeded` to 1. A area deleted after that
+-- never comes back. A areas file no program may write is never seeded.
 --
--- The real file: a sandbox (AGENT_RADAR_FIXTURE) uses the registry only when
+-- The real file: a sandbox (AGENT_RADAR_FIXTURE) uses the areas file only when
 -- XDG_CONFIG_HOME names a folder under /tmp or /private/tmp or /var/folders;
--- otherwise the registry is off there, so no fixture run can reach
--- ~/.config/agent-domains/domains.json.
+-- otherwise the areas file is off there, so no fixture run can reach
+-- ~/.config/agent-areas/areas.json.
 
 local J = require("./ojson")
-local D = require("./areas")
+local Areas = require("./areas")
 
 local Store = {}
 
@@ -45,9 +45,9 @@ export type Io = {
 	plugin_dir: string,
 }
 
-export type Paths = { registry: string, lock: string, dir: string }
+export type Paths = { areas_file: string, lock: string, dir: string }
 
--- The registry's path from the environment (§1), or nil and why it is off.
+-- The areas file's path from the environment (§1), or nil and why it is off.
 function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 	local home = getenv("HOME") or ""
 	local config = getenv("XDG_CONFIG_HOME")
@@ -64,8 +64,8 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 		config = home .. "/.config"
 	end
 	local dir = (config :: string) .. "/agent-areas"
-	local registry = dir .. "/areas.json"
-	return { registry = registry, lock = registry .. ".lock", dir = dir }, nil
+	local areas_file = dir .. "/areas.json"
+	return { areas_file = areas_file, lock = areas_file .. ".lock", dir = dir }, nil
 end
 
 -- The file's text: nil when there is none; raises when it is there but
@@ -81,7 +81,7 @@ end
 
 -- The older store's folders, as seed entries (§6): the new-projects folder
 -- setting, then each AGENT_RADAR_ROOTS entry; the home folder itself and
--- repeats are left out (a domain at ~ would hold every folder).
+-- repeats are left out (a area at ~ would hold every folder).
 function Store.seed_entries(project_root: string?, roots: string?, home: string): { any }
 	local out: { any } = {}
 	local seen: { [string]: boolean } = {}
@@ -90,13 +90,13 @@ function Store.seed_entries(project_root: string?, roots: string?, home: string)
 			return
 		end
 		local trimmed = string.gsub(path, "/+$", "")
-		local n = D.norm(trimmed, home)
+		local n = Areas.norm(trimmed, home)
 		if n == nil or n == home or n == "/" or seen[n] then
 			return
 		end
 		seen[n] = true
 		local entry = J.obj()
-		J.set(entry, "name", D.name_for(trimmed, home))
+		J.set(entry, "name", Areas.name_for(trimmed, home))
 		J.set(entry, "paths", J.arr({ trimmed }))
 		table.insert(out, entry)
 	end
@@ -110,20 +110,20 @@ end
 -- `tree` with the pending seed applied and `seeded` set; the names it added.
 -- A tree that is seeded already comes back as it is.
 function Store.seed(tree: any, entries: { any }, home: string): (any, { string })
-	if tree ~= nil and D.editor_value(tree, "seeded") ~= nil then
+	if tree ~= nil and Areas.editor_value(tree, "seeded") ~= nil then
 		return tree, {}
 	end
 	local before: { [string]: boolean } = {}
 	if tree ~= nil then
 		for _, node in J.get(tree, "areas").items do
-			-- A domain with no name (a reader skips it; the file keeps it) is no key.
+			-- A area with no name (a reader skips it; the file keeps it) is no key.
 			local name = J.get(node, "name")
 			if type(name) == "string" then
 				before[name] = true
 			end
 		end
 	end
-	local merged = D.merge(tree, entries, "seed", home)
+	local merged = Areas.merge(tree, entries, "seed", home)
 	if merged == nil then
 		return tree, {}
 	end
@@ -134,21 +134,21 @@ function Store.seed(tree: any, entries: { any }, home: string): (any, { string }
 			table.insert(added, name)
 		end
 	end
-	D.set_editor(merged, "seeded", 1)
+	Areas.set_editor(merged, "seeded", 1)
 	return merged, added
 end
 
 -- Reading ---------------------------------------------------------------------------------
 
 export type View = {
-	path: string?, -- the registry file, nil when off
-	off: string?, -- why the registry is off (a sandbox without a temp XDG_CONFIG_HOME)
+	path: string?, -- the areas file file, nil when off
+	off: string?, -- why the areas file is off (a sandbox without a temp XDG_CONFIG_HOME)
 	exists: boolean,
 	text: string?, -- the file text before any pending seed; nil when absent or unreadable
-	reg: D.Reg, -- what the editor shows: the file, plus the pending seed when it may be written
+	reg: Areas.AreasFile, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
-	pending: { [string]: boolean }, -- domains the first write adds (the seed)
+	pending: { [string]: boolean }, -- areas the first write adds (the seed)
 	seeded: boolean,
 	mode: string, -- editors.agent-radar.mode: "list" | "pattern"
 	pattern: string,
@@ -163,7 +163,7 @@ function Store.forget()
 	cache = nil
 end
 
--- What the registry holds now, for the editor, the pills and the repos
+-- What the areas file holds now, for the editor, the pills and the repos
 -- layer. Read again after Store.CACHE_MS, so a change another program made
 -- shows within a moment.
 function Store.view(io: Io, entries: { any }, home: string): View
@@ -174,36 +174,36 @@ function Store.view(io: Io, entries: { any }, home: string): View
 	end
 	local paths, off = Store.paths(io.getenv)
 	local view: View = {
-		path = if paths ~= nil then paths.registry else nil, off = off, exists = false, reg = D.read(nil),
+		path = if paths ~= nil then paths.areas_file else nil, off = off, exists = false, reg = Areas.read(nil),
 		writable = false, readonly = off, pending = {}, seeded = false, mode = "list", pattern = "", describe = "", last = nil,
 	}
 	if paths ~= nil then
-		local ok, text = pcall(Store.read_text, io.fs, paths.registry)
+		local ok, text = pcall(Store.read_text, io.fs, paths.areas_file)
 		if not ok then
 			view.exists = true
 			view.readonly = "Radar cannot read the file (" .. tostring(text) .. ")"
-			view.reg = D.read(nil)
+			view.reg = Areas.read(nil)
 			view.reg.why = view.readonly
 		else
 			view.exists = text ~= nil
 			view.text = text
-			view.reg = D.read(text)
-			local writable, why = D.writable(text)
+			view.reg = Areas.read(text)
+			local writable, why = Areas.writable(text)
 			view.writable, view.readonly = writable, why
 			local tree = view.reg.tree
 			if tree ~= nil then
-				view.seeded = D.editor_value(tree, "seeded") ~= nil
-				local mode = D.editor_value(tree, "mode")
+				view.seeded = Areas.editor_value(tree, "seeded") ~= nil
+				local mode = Areas.editor_value(tree, "mode")
 				view.mode = if mode == "pattern" then "pattern" else "list"
-				view.pattern = D.editor_value(tree, "pattern") or ""
-				view.describe = D.editor_value(tree, "describe") or ""
-				local last = D.editor_value(tree, "last")
+				view.pattern = Areas.editor_value(tree, "pattern") or ""
+				view.describe = Areas.editor_value(tree, "describe") or ""
+				local last = Areas.editor_value(tree, "last")
 				view.last = if type(last) == "string" then last else nil
 			end
 			if writable and not view.seeded and #entries > 0 then
 				local merged, added = Store.seed(tree, entries, home)
 				if #added > 0 then
-					view.reg = D.read(J.encode(merged))
+					view.reg = Areas.read(J.encode(merged))
 					for _, name in added do
 						view.pending[name] = true
 					end
@@ -242,12 +242,12 @@ local function attempt(io: Io, job: any, tries: number)
 		finish(false, off)
 		return
 	end
-	local ok_read, text = pcall(Store.read_text, io.fs, paths.registry)
+	local ok_read, text = pcall(Store.read_text, io.fs, paths.areas_file)
 	if not ok_read then
 		finish(false, "Radar cannot read the file: " .. tostring(text))
 		return
 	end
-	local writable, why = D.writable(text)
+	local writable, why = Areas.writable(text)
 	if not writable then
 		finish(false, why)
 		return
@@ -255,7 +255,7 @@ local function attempt(io: Io, job: any, tries: number)
 	local tree = if text ~= nil then J.decode(text :: string) else nil
 	tree = Store.seed(tree, job.entries, job.home)
 	if tree == nil then
-		tree = D.fresh()
+		tree = Areas.fresh()
 	end
 	local ok_change, refused = pcall(job.change, tree)
 	if not ok_change or refused ~= nil then
@@ -278,7 +278,7 @@ local function attempt(io: Io, job: any, tries: number)
 		finish(false, "Radar cannot write in " .. paths.dir .. ": " .. tostring(err))
 		return
 	end
-	local argv = { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, paths.registry, paths.lock, tmp, if text == nil then "absent" else "present" }
+	local argv = { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, paths.areas_file, paths.lock, tmp, if text == nil then "absent" else "present" }
 	local started, start_err = pcall(io.run, argv, { stdin = text or "", timeout_ms = 10000 }, function(result: any)
 		local status = result.status
 		if status == 0 then

@@ -1,23 +1,23 @@
 --!strict
 -- Focus structure decisions (brief 2b2a, 2026-11-14).
 -- 1. Roster badges and the matrix read list.focus.known/looks, never files.
---    Before the first enabled poll they show registry modes with the neutral
+--    Before the first enabled poll they show areas file modes with the neutral
 --    compass fallback. The next list supplies the looks. known_present records
 --    whether the usable focus file has a modes array (including an empty one).
--- 2. Columns: known modes in writer order; current mode if absent; registry
---    modes in first-appearance order. A registry name missing from a present
+-- 2. Columns: known modes in writer order; current mode if absent; areas file
+--    modes in first-appearance order. A areas file name missing from a present
 --    modes array has a dim fallback badge and a quiet alert mark. Only info
 --    explains it. An absent array never implies that a name became stale.
--- 3. Without a focus file, show registry modes. With no mode names, retain
---    domain rows, no columns, one quiet state line and info. With no registry,
---    match Bases' pending-file state, not its pending seed domains as real data.
+-- 3. Without a focus file, show areas file modes. With no mode names, retain
+--    area rows, no columns, one quiet state line and info. With no areas file,
+--    match Areas' pending-file state, not its pending seed areas as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
 --    mode badge. Radar snooze remains a bare outline moon, never a filled badge.
 --    Compare both in one sandbox shot before accepting the distinction.
--- 5. Every project card appears once, under the first matching registry domain
---    in the resolved roster view (all domains when nil). A past-only card uses its folder.
+-- 5. Every project card appears once, under the first matching areas file area
+--    in the resolved roster view (all areas when nil). A past-only card uses its folder.
 --    Each group has its own repos card AFTER its project cards, containing only
---    its repos. Unmatched cards use no domain; no card means no header.
+--    its repos. Unmatched cards use no area; no card means no header.
 --    Keep the engaged-target rule: a retained out-of-view card needs a group
 --    until its editor/sheet releases the keys; do not drop it during grouping.
 -- Off: no page 4 (key 4 does nothing), badges, headers, new nodes or classes.
@@ -29,10 +29,10 @@
 -- Under the 253952-byte gate, 2b2a may add at most 13310 bytes. No style removed.
 --
 -- Focus controls decisions (brief 2b2c).
--- Q1. Unmapped modes and direct names with no known domain show everything.
+-- Q1. Unmapped modes and direct names with no known area show everything.
 -- The scope stays absent at rest; open search shows the mode (neutral Focus
 -- for direct names), a muted warn mark and no count. The follow lens has the
--- same mark; all domain rows are checked. Only info explains the reason.
+-- same mark; all area rows are checked. Only info explains the reason.
 -- Q2. On touch layouts the scope drops its name when the needs count shows.
 -- The badge preserves identity without squeezing the find field. The panel
 -- is a bottom sheet, calc(100% - 12px), above the foot row; no keyboard notes.
@@ -46,14 +46,14 @@
 -- before search; closed-panel Tab applies only to search, never to a reply
 -- or card. Closed-panel e is a view key only: search and every editor type it.
 -- Arrow, space, Enter, Escape and Tab panel keys never reach card routing.
--- Other text closes the panel and edits search, as prototype D.key does.
+-- Other text closes the panel and edits search, as prototype Areas.key does.
 -- ui holds only panel open/cursor/info. The roster owns the view and every
 -- override transition; Choose initialization belongs in focus_view, not UI.
 
 local U = require("./ui")
 local C = require("./contracts")
-local D = require("./areas")
-local Bases = require("./areas_editor")
+local Areas = require("./areas")
+local AreasEditor = require("./areas_editor")
 
 local F = {}
 
@@ -94,17 +94,17 @@ function F.badge(mode: Mode, class: string?): any
 	}, { U.icon(mode.icon) })
 end
 
-export type Column = { mode: Mode, domains: { [string]: boolean }, missing: boolean, empty: boolean, current: boolean }
+export type Column = { mode: Mode, areas: { [string]: boolean }, missing: boolean, empty: boolean, current: boolean }
 
--- Registry order is display order. The file's optional modes array is not
+-- Areas file order is display order. The file's optional modes array is not
 -- interchangeable with an empty array: only the latter can mark old names.
-function F.columns(reg: D.Reg, focus: C.Focus?): { Column }
+function F.columns(reg: Areas.AreasFile, focus: C.Focus?): { Column }
 	local out: { Column } = {}
 	local by: { [string]: Column } = {}
 	local known: { [string]: boolean } = {}
 	local function add(name: string)
 		if by[name] ~= nil then return end
-		local col = { mode = F.mode_of(name, focus), domains = {}, missing = false, empty = true, current = focus ~= nil and focus.mode == name }
+		local col = { mode = F.mode_of(name, focus), areas = {}, missing = false, empty = true, current = focus ~= nil and focus.mode == name }
 		by[name] = col
 		table.insert(out, col)
 	end
@@ -113,11 +113,11 @@ function F.columns(reg: D.Reg, focus: C.Focus?): { Column }
 		add(name)
 	end
 	if focus ~= nil and focus.mode ~= nil then add(focus.mode) end
-	for _, name in D.modes(reg) do add(name) end
-	for _, domain in reg.domains do
-		for _, name in domain.modes do
+	for _, name in Areas.modes(reg) do add(name) end
+	for _, area in reg.areas do
+		for _, name in area.modes do
 			local col = by[name]
-			col.domains[domain.name], col.empty = true, false
+			col.areas[area.name], col.empty = true, false
 			col.missing = focus ~= nil and focus.known_present == true and known[name] ~= true
 		end
 	end
@@ -133,11 +133,11 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	if not ctx.settings.domain_focus then return {} end
 	local list = ctx.raw_list or ctx.list
 	local focus = if list ~= nil then list.focus else nil
-	local view = Bases.view(ctx)
-	-- The editor's pending seeds are not registry domains yet.
-	local reg = if view.exists then view.reg else D.read(nil)
+	local view = AreasEditor.view(ctx)
+	-- The editor's pending seeds are not areas file areas yet.
+	local reg = if view.exists then view.reg else Areas.read(nil)
 	local columns = F.columns(reg, focus)
-	local state = Bases.state(ctx.ui)
+	local state = AreasEditor.state(ctx.ui)
 	local ex = extra(ctx)
 	local status = if not view.writable then "read only"
 		elseif not view.exists then "no file yet: your first change makes it"
@@ -156,8 +156,8 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local names: { any } = { U.div("ar-fmap-corner", {
 		U.ibutton("info", "info", info, "focus-info", "ar-fmap-info"),
 	}, "corner") }
-	for _, domain in reg.domains do
-		table.insert(names, U.text("ar-fmap-name", domain.name, "d-" .. domain.name))
+	for _, area in reg.areas do
+		table.insert(names, U.text("ar-fmap-name", area.name, "d-" .. area.name))
 	end
 	local cols: { any } = {}
 	for i, col in columns do
@@ -170,17 +170,17 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 			U.text("ar-fmap-mode", col.mode.name, "name"),
 			U.div("ar-fmap-marks", marks, "marks"),
 		}, "head") }
-		for _, domain in reg.domains do
-			local on = col.domains[domain.name] == true
-			local pending = ex.focus_pending == domain.name .. "|" .. col.mode.name and state.saving
-			local failed = ex.focus_target == domain.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
-			local label = (if on then "stop " else "start ") .. col.mode.name .. " showing " .. domain.name
+		for _, area in reg.areas do
+			local on = col.areas[area.name] == true
+			local pending = ex.focus_pending == area.name .. "|" .. col.mode.name and state.saving
+			local failed = ex.focus_target == area.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
+			local label = (if on then "stop " else "start ") .. col.mode.name .. " showing " .. area.name
 			table.insert(cells, U.el("button", {
-				key = "d-" .. domain.name,
+				key = "d-" .. area.name,
 				class = "ar-fmap-cell" .. (if on then " is-on" else "") .. (if not view.writable then " is-readonly" else "") .. (if pending then " is-pending" else "") .. (if failed then " is-failed" else ""),
 				title = label,
 				attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on), ["aria-disabled"] = tostring(not view.writable or state.saving) },
-				actions = if not view.writable or state.saving then nil else { click = "focus-map=" .. domain.name .. "|" .. col.mode.name },
+				actions = if not view.writable or state.saving then nil else { click = "focus-map=" .. area.name .. "|" .. col.mode.name },
 			}, { U.div("ar-fmap-check", if failed then { U.icon("x-circle") } elseif on then { U.icon("check") } else {}, "check") }))
 		end
 		table.insert(cols, U.div("ar-fmap-col ar-ft-" .. col.mode.tone .. (if col.current then " is-current" else "") .. (if col.missing then " is-missing" else ""), cells, "m" .. tostring(i)))
@@ -203,10 +203,10 @@ function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
 		or (sheet :: any).page ~= 4 then return true end
 	local ex = extra(ctx)
 	if act == "focus-info" then ex.focus_info = not ex.focus_info; return true end
-	local domain, mode = string.match(value or "", "^([^|]+)|(.+)$")
-	if domain == nil or mode == nil then return true end
-	local view = Bases.view(ctx)
-	if not view.exists or not view.writable or Bases.state(ctx.ui).saving then return true end
+	local area, mode = string.match(value or "", "^([^|]+)|(.+)$")
+	if area == nil or mode == nil then return true end
+	local view = AreasEditor.view(ctx)
+	if not view.exists or not view.writable or AreasEditor.state(ctx.ui).saving then return true end
 	local list = ctx.raw_list or ctx.list
 	local found = false
 	for _, col in F.columns(view.reg, if list ~= nil then list.focus else nil) do
@@ -214,8 +214,8 @@ function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
 	end
 	if not found then return true end
 	ex.focus_pending, ex.focus_target = value, value
-	Bases.write(ctx, 1000, function(tree: any): string?
-		return D.toggle_mode(tree, domain, mode)
+	AreasEditor.write(ctx, 1000, function(tree: any): string?
+		return Areas.toggle_mode(tree, area, mode)
 	end, function()
 		ex.focus_pending = nil
 	end)

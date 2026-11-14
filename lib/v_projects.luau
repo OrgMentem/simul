@@ -51,13 +51,13 @@
 -- (lib/v_card.luau). Needs-you agents come first among the lines, as in the
 -- agents view's lanes.
 --
--- With domain_focus and GROUP_BY_DOMAIN on, the poll registry orders groups.
--- Each card occurs once. Past-only cards use the cached folder domains; live cards use their
--- agents' domains. Each group owns its masonry and then its repos card.
--- Grouped paths insert `g-<domain>.body.cols` before a project's column;
--- repos live at `g-<domain>.body.repos`. `g--` names the no-domain group.
+-- With domain_focus and GROUP_BY_AREA on, the poll areas file orders groups.
+-- Each card occurs once. Past-only cards use the cached folder areas; live cards use their
+-- agents' areas. Each group owns its masonry and then its repos card.
+-- Grouped paths insert `g-<area>.body.cols` before a project's column;
+-- repos live at `g-<area>.body.repos`. `g--` names the no-area group.
 -- The projection already retains engaged targets: an out-of-view target
--- stays under its first own registry domain, never an unrelated domain.
+-- stays under its first own areas file area, never an unrelated area.
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -68,13 +68,13 @@ local U = require("./ui")
 local Layers = require("./layers")
 local Page = require("./v_page")
 local Search = require("./search")
-local D = require("./areas")
+local Areas = require("./areas")
 
 local Projects = {}
-Projects.GROUP_BY_DOMAIN = true
+Projects.GROUP_BY_AREA = true
 
 local function grouped(ctx: C.ViewCtx): boolean
-	return Projects.GROUP_BY_DOMAIN and ctx.settings.domain_focus == true
+	return Projects.GROUP_BY_AREA and ctx.settings.domain_focus == true
 end
 
 local UNKNOWN = "unknown project"
@@ -85,49 +85,49 @@ type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent
 type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
 type Group = { name: string, boxes: { Box }, repos: RepoCard? }
 
--- Registry order belongs to the poll snapshot, not the order of D.which's
+-- Areas file order belongs to the poll snapshot, not the order of Areas.which's
 -- deepest-first membership. Reuse the roster cache when it is available.
-local registry_text: string? = nil
-local registry: D.Reg? = nil
-local function group_registry(ctx: C.ViewCtx): D.Reg
+local areas_file_text: string? = nil
+local areas_file: Areas.AreasFile? = nil
+local function group_areas_file(ctx: C.ViewCtx): Areas.AreasFile
 	if ctx.focus_areas_file ~= nil then return ctx.focus_areas_file end
 	local text = if ctx.list ~= nil then ctx.list.focus_areas_file else nil
-	if registry == nil or registry_text ~= text then
-		registry_text, registry = text, D.read(text)
+	if areas_file == nil or areas_file_text ~= text then
+		areas_file_text, areas_file = text, Areas.read(text)
 	end
-	return registry :: D.Reg
+	return areas_file :: Areas.AreasFile
 end
 
-local function group_of(ctx: C.ViewCtx, reg: D.Reg, domains: { [string]: boolean }): string
-	local view = if ctx.focus_view ~= nil then ctx.focus_view.domains else nil
+local function group_of(ctx: C.ViewCtx, reg: Areas.AreasFile, areas: { [string]: boolean }): string
+	local view = if ctx.focus_view ~= nil then ctx.focus_view.areas else nil
 	local first: string? = nil
-	for _, domain in reg.domains do
-		if domains[domain.name] then
-			if first == nil then first = domain.name end
-			if view == nil or table.find(view, domain.name) ~= nil then return domain.name end
+	for _, area in reg.areas do
+		if areas[area.name] then
+			if first == nil then first = area.name end
+			if view == nil or table.find(view, area.name) ~= nil then return area.name end
 		end
 	end
 	-- The upstream projection retains an engaged target outside the view.
-	-- Keep it under its first own registry domain until it releases the keys.
+	-- Keep it under its first own areas file area until it releases the keys.
 	return first or ""
 end
 
-local function folder_group(ctx: C.ViewCtx, reg: D.Reg, cwd: string?): string
+local function folder_group(ctx: C.ViewCtx, reg: Areas.AreasFile, cwd: string?): string
 	local folders = ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_areas else nil)
-	local domains: { [string]: boolean } = {}
-	for _, name in if folders ~= nil and cwd ~= nil then folders[cwd] or {} else {} do domains[name] = true end
-	return group_of(ctx, reg, domains)
+	local areas: { [string]: boolean } = {}
+	for _, name in if folders ~= nil and cwd ~= nil then folders[cwd] or {} else {} do areas[name] = true end
+	return group_of(ctx, reg, areas)
 end
 
-local function project_group(ctx: C.ViewCtx, reg: D.Reg, box: Box): string
+local function project_group(ctx: C.ViewCtx, reg: Areas.AreasFile, box: Box): string
 	-- Only a card with no live agents takes its folder's membership. In
 	-- particular, a remote agent's empty membership must not become local.
 	if #box.project.agents == 0 then return folder_group(ctx, reg, box.project.cwd) end
-	local domains: { [string]: boolean } = {}
+	local areas: { [string]: boolean } = {}
 	for _, agent in box.project.agents do
-		for _, name in agent.areas or {} do domains[name] = true end
+		for _, name in agent.areas or {} do areas[name] = true end
 	end
-	return group_of(ctx, reg, domains)
+	return group_of(ctx, reg, areas)
 end
 
 -- Cards go into COLUMNS columns, each into the shortest so far (user,
@@ -321,7 +321,7 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 		end
 	end
 	if grouped(ctx) then
-		local reg = group_registry(ctx)
+		local reg = group_areas_file(ctx)
 		local by: { [string]: { Box } } = {}
 		for _, box in boxes do
 			local name = project_group(ctx, reg, box)
@@ -330,8 +330,8 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 			table.insert(by[name], box)
 		end
 		boxes = {}
-		for _, domain in reg.domains do
-			for _, box in by[domain.name] or {} do table.insert(boxes, box) end
+		for _, area in reg.areas do
+			for _, box in by[area.name] or {} do table.insert(boxes, box) end
 		end
 		for _, box in by[""] or {} do table.insert(boxes, box) end
 	end
@@ -397,7 +397,7 @@ end
 -- Split the already-projected repo list once. Keep the existing recent/fewer
 -- behavior per group, and put the repos card after that group's project grid.
 local function groups_of(ctx: C.ViewCtx, boxes: { Box }): { Group }
-	local reg = group_registry(ctx)
+	local reg = group_areas_file(ctx)
 	local by: { [string]: Group } = {}
 	local function group(name: string): Group
 		if by[name] == nil then by[name] = { name = name, boxes = {} } end
@@ -421,8 +421,8 @@ local function groups_of(ctx: C.ViewCtx, boxes: { Box }): { Group }
 		end
 	end
 	local out: { Group } = {}
-	for _, domain in reg.domains do
-		if by[domain.name] ~= nil then table.insert(out, by[domain.name]) end
+	for _, area in reg.areas do
+		if by[area.name] ~= nil then table.insert(out, by[area.name]) end
 	end
 	if by[""] ~= nil then table.insert(out, by[""]) end
 	return out

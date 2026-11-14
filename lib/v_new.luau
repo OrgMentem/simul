@@ -316,10 +316,10 @@ end
 -- Step 1 while naming a new project: the folder the name makes and what the
 -- start does, over the search row whose field is the name.
 local function making(ctx: C.ViewCtx, extra: any, root: string): any
-	-- With bases (settings › Bases), their pills and the chosen base's folder.
-	local bases = require("./areas_editor").making(ctx, extra)
-	if bases ~= nil then
-		return bases
+	-- With areas (settings › Areas), their pills and the chosen projects folder's folder.
+	local areas = require("./areas_editor").making(ctx, extra)
+	if areas ~= nil then
+		return areas
 	end
 	local cwd = NewFolder.resolve(extra.filter.text, root)
 	-- A name that makes no folder shakes the line that shows it (keyed by the

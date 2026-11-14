@@ -1868,6 +1868,8 @@ local function poll_fixture(cx: WindowCx)
 	if settings.domain_focus then
 		Cross.Focus = Cross.Focus or require("./lib/focus")
 		Cross.Focus.poll(true, list)
+	elseif Cross.Focus ~= nil then
+		Cross.Focus.poll(false, list)
 	end
 	agents = list
 	project_sessions = sessions_by_project(list)
@@ -2084,6 +2086,8 @@ local function poll(cx: WindowCx)
 		end
 		Cross.Focus = Cross.Focus or require("./lib/focus")
 		Cross.Focus.poll(true, list, nil, locals)
+	elseif Cross.Focus ~= nil then
+		Cross.Focus.poll(false, list)
 	end
 	agents = list
 	turns_view = view

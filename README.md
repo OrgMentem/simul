@@ -2157,6 +2157,9 @@ The decisions for brief 2b1a also live in `lib/focus.luau`:
    `WModel.build` carries `focus` on the list and `domains` on each agent row.
    Other publishes and exports reuse that snapshot, including pane-focus changes and dismissals.
    The switch-off call order stays unchanged.
+   An off poll clears the snapshot before it commits its agents.
+   The keys appear with the first poll after the switch goes on, within one poll.
+   Until that poll, exports and lists carry no focus data.
 2. Each window reads for itself. Normally the values can differ for one
    3-second poll. A registry change can add its 1.5-second cache interval.
    Paused or sleeping windows have no finite bound.

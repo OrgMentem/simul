@@ -7,6 +7,8 @@
 --    list.focus and each agent's cached domains; renders never read a file.
 --    No new poll starts across a safe point. The existing switch-off call
 --    order stays unchanged. No filter or visual change here.
+--    An off poll clears the snapshot before committing its agents. The keys
+--    appear with the first poll after the switch goes on, within one poll.
 -- 2. Each window reads independently. Normally their focus differs by at most
 --    one 3 s poll; registry changes can add Store.CACHE_MS (1.5 s). A paused
 --    or sleeping window has no finite bound. The lease holder's snapshot is
@@ -59,7 +61,10 @@ end
 -- The only production entry point that computes domains. Tests inject IO;
 -- the runtime creates it only on the first enabled poll, never on a render.
 function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: boolean }?)
-	if not on then return end
+	if not on then
+		F.current = nil
+		return
+	end
 	if io == nil then
 		if runtime_io == nil then runtime_io = Store.io() end
 		io = runtime_io

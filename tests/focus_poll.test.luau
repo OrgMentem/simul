@@ -42,7 +42,8 @@ assert(project == "rumen" and main == home .. "/@dev/rumen")
 agents[1].cwd, agents[1].home = wt, main
 local function build(on)
 	radar.place(agents, 100)
-	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, domains=if on then F.current.domains else nil, focus=if on then F.current.focus else nil})
+	local snapshot = if on then F.current else nil
+	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, domains=if snapshot ~= nil then snapshot.domains else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
 end
 F.poll(false, agents, io, locals)
 assert(reads == 0 and calls == 0 and F.current == nil)
@@ -136,5 +137,30 @@ end
 local elapsed = os.clock() - began
 assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
 print(string.format("ok   unchanged poll cost: 1 registry + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
+-- Switching back on before a poll must not pair new agents with the old snapshot.
+assert(F.current.focus.mode == "Personal")
+local next_agents = table.clone(agents)
+next_agents[1] = table.clone(agents[1])
+next_agents[1].cwd, next_agents[1].home = "/outside", nil
+focus_text = '{"version":1,"mode":"Work"}'
+local before_off_reads, before_off_calls = focus_reads, calls
+F.poll(false, next_agents, io, locals)
+agents = next_agents
+assert(F.current == nil and focus_reads == before_off_reads and calls == before_off_calls)
+local function export_on()
+	local current = F.current
+	local entries = radar.queue_entries(agents, 100, if current ~= nil then current.domains else nil)
+	return radar.attention_json(radar.attention_file(entries, true, 100, nil, if current ~= nil then current.focus else nil), json)
+end
+local pending_list, pending_export = build(true), export_on()
+assert(pending_list.focus == nil and pending_export.focus == nil, "on without a poll: no focus keys")
+for _, row in pending_list.agents do assert(row.domains == nil) end
+for _, row in pending_export.queue do assert(row.domains == nil) end
+F.poll(true, agents, io, locals)
+local resumed_list, resumed_export = build(true), export_on()
+assert(resumed_list.focus.mode == "Work" and resumed_export.focus.mode == "Work")
+assert(#resumed_list.agents[1].domains == 0 and #F.current.domains[1] == 0, "next enabled poll uses the new agents")
+assert(focus_reads == before_off_reads + 1)
+print("ok   on/off/on: no stale snapshot before the next enabled poll")
 D.which = which
 print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")

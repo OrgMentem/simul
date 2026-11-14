@@ -1824,7 +1824,7 @@ end
 -- a poll that cannot write the file still counts, toasts and draws, and a jump
 -- still moves the focus.
 local function export(now: number, focused: number?)
-	if fixture.enabled then return end
+	if fixture.enabled and not fixture.export_ready() then return end
 	local exported, failure = pcall(export_step, now, focused)
 	if not exported and not export_warned then
 		export_warned = true
@@ -1886,6 +1886,7 @@ local function poll_fixture(cx: WindowCx)
 		Cross.Focus = Cross.Focus or require("./lib/focus")
 		Cross.Focus.poll(true, agents)
 	end
+	export(now, cx.session:focused())
 	publish_rosters(cx)
 	if tern.kv.get("fixture_stall") == true then
 		-- A stall of the app while this hook runs: Tern turns the hook off.

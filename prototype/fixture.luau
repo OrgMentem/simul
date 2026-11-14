@@ -40,6 +40,23 @@ local function live(): boolean
 		and string.sub(config, 1, #"/tmp/tern-sandbox/agent-radar/") == "/tmp/tern-sandbox/agent-radar/"
 end
 fixture.enabled = live()
+
+-- An explicit fixture export can reach only its temp state and its own bar
+-- stub. Seed the existing publisher overrides before its first send.
+local export_ready = false
+function fixture.export_ready(): boolean
+	if not fixture.enabled or tern.getenv("AGENT_RADAR_FIXTURE_EXPORT") ~= "1" then return false end
+	if export_ready then return true end
+	local state = tern.getenv("XDG_STATE_HOME") or ""
+	if not (string.match(state, "^/tmp/.") or string.match(state, "^/private/tmp/.")
+		or string.match(state, "^/var/folders/.") or string.match(state, "^/private/var/folders/.")) then return false end
+	local stub = state .. "/bin/sketchybar"
+	if not tern.fs.exists(stub) then return false end
+	require("../lib/kv").set(tern, "sketchybar", stub)
+	require("../lib/kv").set(tern, "export_dir", state .. "/agent-radar")
+	export_ready = true
+	return true
+end
 fixture.model_roles = {
 	default = "anthropic/claude-sonnet-5-5",
 	slow = "anthropic/claude-opus-5-5:max",
@@ -51,6 +68,10 @@ fixture.model_roles = {
 fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"
 
 local function project_dir(project: string): string
+	if fixture.enabled and fixture.scenario() == "focus" then
+		local dir = require("./focus/cases").dir(project)
+		if dir ~= nil then return dir end
+	end
 	local root = tern.getenv("AGENT_RADAR_FIXTURE_ROOT")
 	return (root or "/work") .. "/" .. project
 end
@@ -62,6 +83,7 @@ type Message = { role: string, text: string }
 
 fixture.SCENARIOS = {
 	"baseline",
+	"focus",
 	"crew-asks",
 	"crew-both",
 	"empty",
@@ -661,6 +683,7 @@ function fixture.sessions(): { Places.Session }
 	if not fixture.enabled or fixture.scenario() == "empty" then
 		return {}
 	end
+	if fixture.scenario() == "focus" then return require("./focus/cases").sessions() end
 	return {
 		{ id = 4, name = "Default", cwds = { FIXTURE_HOME } },
 		{ id = 5, name = "ledger-app", cwds = { "/work/ledger-app", "/work/ledger-app" } },
@@ -1654,6 +1677,8 @@ local function specs_of(name: string): { Spec }
 	local built: { Spec }
 	if name == "empty" then
 		built = {}
+	elseif name == "focus" then
+		built = require("./focus/cases").specs()
 	elseif name == "crew-asks" then
 		built = baseline()
 		for _, spec in built do
@@ -1903,7 +1928,9 @@ function fixture.agents(now: number): { radar.Agent }
 	end
 	local t0 = epoch(now)
 	for _, view in views(now) do
-		table.insert(out, agent_of(view, t0))
+		local agent = agent_of(view, t0)
+		if fixture.scenario() == "focus" then require("./focus/cases").adjust(view.spec, agent, t0, now) end
+		table.insert(out, agent)
 	end
 	return out
 end

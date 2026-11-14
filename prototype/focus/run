@@ -1,0 +1,62 @@
+#!/bin/bash
+# Focus-data sandbox only. No prototype UI, real agent or real bar call.
+# start [on|off] opens it; stop closes it. focus [MODE] writes the test file
+# atomically; absent removes that test file. No command touches home config.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd)
+SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
+NAME=${AR_FOCUS_NAME:-focus-data}
+case "$NAME" in focus-data|focus-data-[a-zA-Z0-9_-]*) ;; *) echo 'Use focus-data or focus-data-SUFFIX' >&2; exit 2;; esac
+[[ "$NAME" =~ ^focus-data(-[a-zA-Z0-9_-]+)?$ ]] || exit 2
+XDG=/tmp/agent-radar-focus-data-$NAME
+export AGENT_RADAR_FIXTURE=1 AGENT_RADAR_FIXTURE_SCENARIO=focus
+export AGENT_RADAR_DOMAIN_FOCUS=${AGENT_RADAR_DOMAIN_FOCUS:-1}
+export AGENT_RADAR_FIXTURE_EXPORT=1
+export XDG_CONFIG_HOME=$XDG/config XDG_STATE_HOME=$XDG/state
+export PATH=$XDG_STATE_HOME/bin:$PATH
+FOCUS=$XDG_STATE_HOME/agent-domains/focus.json
+t() { "$SB" --front --plugin "$here" "$NAME" "$@"; }
+setup() {
+  mkdir -p "$XDG_CONFIG_HOME/agent-domains" "$XDG_STATE_HOME/bin"
+  cat >"$XDG_STATE_HOME/bin/sketchybar" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >>"${0%/bin/sketchybar}/sketchybar.calls"
+SH
+  chmod +x "$XDG_STATE_HOME/bin/sketchybar"
+  cat >"$XDG_CONFIG_HOME/agent-domains/domains.json" <<'JSON'
+{
+  "version": 1,
+  "owner": "tools",
+  "domains": [
+    { "name": "dev", "paths": ["/Users/fixture/@dev"], "modes": ["Work"] },
+    { "name": "oss", "paths": ["/Users/fixture/@dev/rumen"], "base": false, "modes": ["Work"] },
+    { "name": "research", "paths": ["/Users/fixture/@research", "/Users/fixture/@dev/zotio"], "modes": ["Work", "Study"] },
+    { "name": "pim", "paths": ["/Users/fixture/@pim"], "modes": ["Personal"] },
+    { "name": "clients", "paths": ["/Users/fixture/@clients"], "modes": ["Study"] }
+  ],
+  "editors": { "agent-radar": { "seeded": 1 } }
+}
+JSON
+}
+case ${1:-start} in
+  start)
+    case ${2:-on} in on) export AGENT_RADAR_DOMAIN_FOCUS=1;; off) export AGENT_RADAR_DOMAIN_FOCUS=0;; *) exit 2;; esac
+    setup
+    t start
+    printf 'Sandbox: %s\nExport: %s/agent-radar/attention.json\nFocus: %s\nStop: prototype/focus/run stop\n' "$NAME" "$XDG_STATE_HOME" "$FOCUS"
+    ;;
+  stop) t stop;;
+  sync) t sync;;
+  focus)
+    shift
+    mkdir -p "${FOCUS%/*}"
+    tmp=$(mktemp "${FOCUS%/*}/.focus.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    jq -n --arg mode "$*" --argjson at "$(date +%s)" '{version:1,mode:(if $mode == "" then null else $mode end),modes:["Work","Personal","Study","Sleep","Do Not Disturb"],looks:{Work:{symbol:"person.lanyardcard.fill",tint:"systemTealColor"},Personal:{symbol:"person.fill",tint:"systemPurpleColor"}},at:$at,by:"fixture"}' >"$tmp"
+    mv "$tmp" "$FOCUS"
+    cat "$FOCUS"
+    ;;
+  absent) rm -f "$FOCUS";;
+  file) printf '%s\n' "$FOCUS"; if [ -f "$FOCUS" ]; then cat "$FOCUS"; else echo '(absent: everything)'; fi;;
+  *) echo 'Usage: prototype/focus/run [start [on|off]|stop|sync|focus [MODE]|absent|file]' >&2; exit 2;;
+esac

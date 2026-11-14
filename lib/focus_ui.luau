@@ -40,8 +40,8 @@
 -- All controls and scroll gaps keep typing through U.keep_tap/keep_scroll;
 -- the final queued frame returns focus to Search.ROW. Close/reopen and text
 -- after taps need phone-shell proof; physical keyboard behaviour needs iPhone.
--- Q3. Keep the 18px radius and blur, but make the modal token fully opaque.
--- Cards must not show through the domain rows, including in glass themes.
+-- Q3. Keep the 18px radius and use an opaque modal surface. Omit backdrop
+-- blur: Tern's glass exposes card colours. Card text never crosses the rows.
 -- Q4. Sheets and project pages keep priority. The panel owns all its keys
 -- before search; closed-panel Tab applies only to search, never to a reply
 -- or card. Closed-panel e is a view key only: search and every editor type it.

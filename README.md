@@ -1430,6 +1430,7 @@ The glimpse uses Tern's own chrome, including its translucent background.
     | list the agents of every Tern window (see **Several windows**) | off |
     | quiet carousel: other lanes show headers only while a card is open | off |
     | dismiss reports by themselves (experimental; see **Why an agent needs you**) | off |
+    | Experimental: focus (`domain_focus`) | off |
     | mark what a reply asks (needs the classifier; see **What a reply asks, marked on it**) | on |
     | classifier model: GLM 5.3, GLM 5.3 Flash, `@smol` or off (see **Why an agent needs you**) | GLM 5.3 (`mistral/zai-glm-5-3`) |
     | Return key | Auto |
@@ -1831,6 +1832,14 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | views | `/` | search |
 | views | `,` | settings |
 | views | `?` | keys |
+| focus on, open find field | `⇥` | open the lens panel on its lens |
+| focus on, at rest or in the panel | `e` | switch All and follow; in find with the panel closed, type `e` |
+| focus panel | `↑` `↓` | walk the lens, domains, no domain and Edit mapping |
+| focus panel | `←` `→` | change the lens from any row |
+| focus panel | `space` | activate the row and stay |
+| focus panel | `⏎` | activate the row and close |
+| focus panel | `⇥` `esc` | close and return to find |
+| focus panel | other text, including `?` | close and type into find; the dock's keys button still opens help |
 | agents | `h` `l` | lane (also ← →) |
 | agents | `j` `k` | card (also ↑ ↓) |
 | agents | `;` `'` | previous / next member of the open crew |
@@ -2145,10 +2154,10 @@ the fixture. Not proven: the Edit widgets flow itself (the sandbox places the
 widget with `tern-sandbox --widgets`), real agents (only the fixture fed it),
 and the iPhone, whose shell draws no widget bar.
 
-## Domain focus data (hidden switch)
+## Domain focus
 
-`radar.settings` has a hidden boolean, `domain_focus`, off by default.
-It has no settings row. With it on, the focus view hides agents and projects.
+Settings › General has **Experimental: focus** (`domain_focus`), off by default.
+With it on, the focus view hides agents and projects.
 The bases rule stands alone: `"base": false` removes a domain from new-project
 places, `+ folder` targets and repos roots, with either switch value.
 When no domain gives a base, both the new-project step and the repos layer
@@ -2205,7 +2214,8 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    fields; the final queued frame returns focus to the find field.
    Phone-shell checks cover taps, text arrival, scrolling and close/reopen.
    The physical iPhone must still prove its keyboard and touch behaviour.
-3. The panel keeps its 18px radius and blur, with a fully opaque modal token.
+3. The panel keeps its 18px radius, with a fully opaque modal token.
+   It omits backdrop blur because Tern's glass exposes card colours.
    Card text must not show through its rows, even with window glass.
 4. Sheets and project pages keep priority. The open panel owns its keys
    before search. Tab opens it only from search, never from a card or reply.
@@ -2215,6 +2225,40 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
 
 The controls own only panel open/cursor/info state in `ui`.
 The roster owns every override transition, including Choose initialization.
+
+The lens adds `focus-choose` to 2b2b's roster actions because design D's
+arrows pass through All. All remembers the previous set in `focus_override`.
+Choose restores that set, including an empty set; without one, it selects
+every registry domain. No domain never joins it. A mode change, direct-focus
+change, follow, switch off or reload clears both the override and its memory.
+
+### First use without focus files
+
+1. Turn on **Experimental: focus** in settings › General.
+   With no registry or focus file, every agent stays visible.
+   The scope stays absent until you open find.
+2. Open find, then tap its **All** scope or press Tab.
+   The panel has **All**, **Choose**, `info` and **Edit mapping**.
+   It has no domain rows. A dim **no domain** row appears if agents or
+   projects exist. Its tap switches All and follow.
+3. Open settings › Bases and save your first change.
+   Bases writes the registry with your bases. Returning to the panel now
+   shows those domain rows. Choose lets you set this roster's view by hand.
+   No mode badge appears until a focus writer supplies a mode; brief 2b3
+   adds that writer. Radar never changes the Mac's mode.
+4. Open the projects view (`2`). Domain names label the groups that have
+   cards, beside them on wide panes and above them on narrow panes.
+   Unmatched cards appear under **no domain**.
+   To hide only these labels while keeping focus, add
+   `.ar-pghead { display: none; }` to `projects.css`.
+   This hides the header, not the grouping, order or focus controls.
+
+On the phone the panel spans the block above the foot row. Its rows,
+lens parts, info, footer, scrim and gaps keep the find field active.
+The list scrolls when the keyboard or landscape height leaves less room.
+Only a physical iPhone can prove its software keyboard, native selection,
+touch timing, safe areas and performance; the sandbox checks layout and
+event dispatch with the phone shell.
 
 ### Roster focus decisions (brief 2b2b)
 
@@ -2251,15 +2295,14 @@ The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).
 
 Roster navigation uses the roster's view. Window jumps and the outside head
 chord keep the file's view. No jump changes an override.
-No control sets the override yet; roster actions and tests do.
-
-The unbound actions are `focus-follow`, `focus-all`, `focus-domain=<name>`
-and `focus-toggle-all`. They preserve the engaged editor and never write files.
+The scope and lens panel call `focus-follow`, `focus-all`,
+`focus-domain=<name>`, `focus-toggle-all` and `focus-choose`.
+They preserve the engaged editor and never write the focus file.
 `roster.focus_counts` holds `hidden`, `need`, `hidden_agents`, `needs_agents`,
 ordered `domains` rows and `no_domain`. Each row holds its project tiles,
 agent count, need count, hidden count, hidden need count and `once_need`.
 Only `once_need` adds across rows; membership counts can overlap.
-The view context carries these counts and the resolved view for the later panel.
+The view context carries these counts and the resolved view for the panel.
 It also carries `focus_others`: All needs raw domain rows to rebuild other-window
 totals without changing `roster.list` or the window's published summary.
 
@@ -2268,7 +2311,7 @@ override lifetime, raw identity, file-write counters, merged counts and engaged 
 Window-entry tests keep All active in a roster while they check the export,
 widget, lease, chrome, notices, sound calls and outside jumps.
 No physical iPhone, live focus writer, real sound output or runtime timing is
-proved by these tests. This release adds no controls, styles or window-half code.
+proved by these tests. Brief 2b2b added no controls, styles or window-half code.
 
 ### Focus reach decisions (brief 2b1b)
 
@@ -2339,8 +2382,8 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    cards. Unmatched cards belong to “no domain”. Empty groups have no header.
    An engaged out-of-view card remains drawn until it releases the keyboard.
 
-The switch remains hidden. Off means no page 4, badge or domain header;
-`4` does nothing. Groups use the roster's resolved view.
+The General row turns the feature on. Off means no page 4, scope, panel,
+badge or domain header; `4` does nothing. Groups use the roster's resolved view.
 
 **CSS budget before implementation:** 228,471 loaded bytes; the gate is
 253,952 bytes. Brief 2b2b reserves **12,171 stripped bytes**: prototype
@@ -2574,9 +2617,9 @@ it.
 
 ## Changes in 0.112.0
 
-Agent Radar 0.112.0: roster-local focus views and counts behind the hidden switch.
+Agent Radar 0.112.0 added roster-local focus views and counts behind `domain_focus`.
 
-- Each roster can follow the file, show All, or Choose domains through unbound actions.
+- Each roster can follow the file, show All, or Choose domains through roster actions.
   One resolved view supplies its lists, search, groups, defaults, counts and navigation.
   All returns the raw list itself, including agents that the file hides.
 - Overrides live only in the roster's memory. A mode or direct-domain change,
@@ -2588,8 +2631,8 @@ Agent Radar 0.112.0: roster-local focus views and counts behind the hidden switc
 - Everything outside a roster keeps the file's view.
   The export still uses `focus {mode, view}` and `elsewhere`.
   The focus file, raw list and raw focus record never receive an override.
-- The switch remains hidden and off by default. This release adds no control
-  or CSS and makes no change to the window half.
+- The setting defaults off. This version added no control or CSS and made
+  no change to the window half; 0.114.0 adds the General row and controls.
 
 ## Changes in 0.111.0
 
@@ -2608,8 +2651,8 @@ Agent Radar 0.112.0: roster-local focus views and counts behind the hidden switc
   Empty groups have no header. An engaged card stays until its editor closes.
 - **Bases explains retained pattern domains.** A domain with other keys stays
   when the pattern no longer matches. Its info note says why it stays.
-- **The switch remains hidden.** With it off, Radar draws no Focus page,
-  mode badge or domain header, and the key `4` does nothing.
+- **The setting defaults off.** Off draws no Focus page, mode badge or domain
+  header, and the key `4` does nothing. The General row arrives in 0.114.0.
 
 ## Changes in 0.110.2
 
@@ -2677,7 +2720,7 @@ Agent Radar 0.112.0: roster-local focus views and counts behind the hidden switc
 
 ## Changes in 0.110.0
 
-- **The hidden focus switch now hides agents and projects.** With
+- **The focus setting now hides agents and projects.** With
   `domain_focus` on, rosters apply the agent-domains view before search.
   This includes crews, background agents, past sessions, repo cards,
   project pages, new-agent choices, counts and keyboard navigation.
@@ -2700,7 +2743,7 @@ Agent Radar 0.112.0: roster-local focus views and counts behind the hidden switc
 
 ## Changes in 0.109.0
 
-- **Focus data behind a hidden switch.** `domain_focus` defaults to false.
+- **Focus data behind `domain_focus`.** The setting defaults to false.
   With it on, each window reads the agent-domains focus once per poll.
   The roster carries that snapshot and each agent's domains.
   Live `attention.json` adds `focus` and queue-row `domains`, with schema 2 unchanged.

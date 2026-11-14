@@ -1,0 +1,83 @@
+--!nonstrict
+local F = require("../lib/focus_ui")
+local D = require("../lib/domains")
+local J = require("../lib/ojson")
+local Bases = require("../lib/bases")
+local Store = require("../lib/domains_file")
+local U = require("../lib/ui")
+local Fake = require("./helpers/fake_ui")
+U.use(Fake.ui)
+local text = [[{"version":1,"owner":"tools","domains":[{"name":"dev","paths":["~/dev"],"modes":["Old","Work"]},{"name":"pim","paths":["~/pim"],"modes":["Personal","Old"]}],"editors":{"agent-radar":{"seeded":1}}}]]
+local focus = {mode="Current",known={"Work","Sleep","Work"},known_present=true,looks={Work={symbol="person.lanyardcard.fill",tint="systemTealColor"}}}
+local cols = F.columns(D.read(text),focus)
+local names = {}
+for _, col in cols do table.insert(names,col.mode.name) end
+assert(table.concat(names,",") == "Work,Sleep,Current,Old,Personal", "writer, current, registry ordering and deduplication")
+assert(cols[4].missing and cols[5].missing and not cols[1].missing and not cols[3].missing)
+assert(cols[2].empty and cols[3].empty and not cols[4].empty)
+assert(cols[3].current and not cols[1].current)
+assert(cols[4].domains.dev and cols[4].domains.pim)
+print("ok columns, ordering, stale mark, eye, current mode")
+assert(not F.columns(D.read(text),{known={},known_present=false})[1].missing)
+assert(F.columns(D.read(text),{known={},known_present=true})[1].missing)
+assert(not F.columns(D.read(text),{known={}})[1].missing)
+assert(not F.columns(D.read(text),nil)[1].missing)
+print("ok absent versus empty modes list")
+local path = "/tmp/focus-matrix/agent-domains/domains.json"
+local files, runs, callback, argv_saved = {[path]=text}, 0, nil, nil
+local io = {
+ getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME="/tmp/focus-matrix",AGENT_RADAR_FIXTURE="1"})[k] end,
+ now=function() return 100 end, plugin_dir="/plugin",
+ fs={exists=function(p) return files[p] ~= nil end,read=function(p) assert(p == path,"render reads only registry, never focus");return files[p] end,
+ write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},
+ run=function(argv,opts,cb) runs+=1;argv_saved=argv;callback=cb;assert(opts.stdin==files[path]) end,
+}
+Bases.use(io)
+local ctx={settings={domain_focus=true},ui={sheet={kind="settings",page=4}},list={focus=focus}}
+local function render() return U.div("test",F.settings_page(ctx),"root") end
+local tree = render()
+assert(#Fake.by_class(tree,"ar-fmap-col") == 5 and #Fake.by_class(tree,"ar-fmap-name") == 2)
+assert(#Fake.by_class(tree,"is-missing") == 4)
+local eyes=Fake.all(tree,function(n) return n.k=="icon" and n.p.name=="eye" end)
+assert(#eyes==2)
+assert(not string.find(Fake.text(tree),"A check",1,true),"prose only behind info")
+assert(F.act(ctx,"focus-info",nil) and string.find(Fake.text(render()),"A check",1,true))
+F.act(ctx,"focus-info",nil)
+local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
+local action=Fake.act(cell)
+assert(action=="focus-map=dev|Work")
+local act,value=string.match(action,"^([^=]+)=(.*)$")
+assert(F.act(ctx,act,value) and runs==1)
+assert(#Fake.by_class(render(),"is-pending")==1)
+F.act(ctx,act,value);assert(runs==1,"pending guard")
+files[path]=files[argv_saved[5]];callback({status=0})
+assert(not table.find(D.read(files[path]).domains[1].modes,"Work"))
+assert(#Fake.by_class(render(),"is-pending")==0)
+print("ok actual cell action, pending lock, writer completion and feedback")
+F.act(ctx,"focus-map","dev|Unlisted");assert(runs==1,"unlisted mode guard")
+F.act(ctx,"focus-map","garbage");assert(runs==1,"malformed action guard")
+ctx.settings.domain_focus=false
+F.act(ctx,"focus-map","dev|Work");assert(runs==1 and #F.settings_page(ctx)==0,"switch off")
+ctx.settings.domain_focus=true;ctx.ui.sheet.page=3
+F.act(ctx,"focus-map","dev|Work");assert(runs==1,"page guard")
+ctx.ui.sheet.page=4
+files[path]=string.gsub(text,'"tools"','"hand"');Store.forget()
+F.act(ctx,"focus-map","dev|Work");assert(runs==1,"hand writes nothing")
+tree=render()
+assert(string.find(Fake.text(tree),"read only",1,true))
+for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
+F.act(ctx,"focus-info",nil)
+assert(string.find(Fake.text(render()),"owner",1,true),"readonly reason behind info")
+ctx.ui.sheet.focus_info=false
+files[path]=text;Store.forget();ctx.list.focus=nil
+tree=render()
+assert(#Fake.by_class(tree,"ar-fmap-col")==3 and #Fake.by_class(tree,"is-missing")==0)
+assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
+files[path]='{"version":1,"owner":"tools","domains":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
+tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
+assert(string.find(Fake.text(tree),"no modes",1,true))
+files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
+tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
+assert(string.find(Fake.text(tree),"no file yet: your first change makes it",1,true))
+F.act(ctx,"focus-map","dev|Work");assert(runs==1,"no registry write")
+print("ok no focus, no modes, no registry, readonly, stale actions and off")

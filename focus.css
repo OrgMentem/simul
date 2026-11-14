@@ -14,3 +14,49 @@
 .ar-fbadge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ar-ft); color: var(--page); }
 .ar-fbadge .sf-icon { width: 60%; height: 60%; color: inherit; }
 .ar-fbadge.is-missing { opacity: 0.55; }
+
+/* Matrix: plain domain names stay fixed while the mode columns scroll.
+   The 44px cell is the hit target; only its 20px rounded square is filled. */
+.ar-focus-settings { font-family: var(--sans); color: var(--t1); }
+.ar-fmap-state { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
+.ar-fmap-status { font: 400 12px/1.4 var(--sans); color: var(--t3); }
+.ar-fmap-state .ar-fmap-info { flex: none; width: 36px; height: 36px; }
+.ar-fmap-note { display: block; padding: 8px 0 12px; color: var(--t2); font: 400 13px/1.4 var(--sans); }
+.ar-fmap { --fm-head: 112px; display: flex; flex-flow: row nowrap; align-items: flex-start; padding: 4px 0 8px; }
+.ar-fmap-names { display: flex; flex: none; flex-direction: column; padding-right: 12px; max-width: 40%; }
+.ar-fmap-corner, .ar-fmap-head { height: var(--fm-head); }
+.ar-fmap-name { display: flex; align-items: center; height: 44px; color: var(--t1); font: 400 14px/1 var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ar-fmap-scroll { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
+.ar-fmap-cols { display: flex; flex-flow: row nowrap; gap: 2px; width: max-content; }
+.ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 82px; border-radius: var(--ar-ri); }
+.ar-fmap-col.is-current { background: rgb(from var(--ar-ft) r g b / 9%); }
+.ar-fmap-head { display: flex; flex-direction: column; align-items: center; gap: 5px; box-sizing: border-box; padding-top: 10px; }
+.ar-fmap-mode { max-width: 100%; height: 45px; padding: 0 4px; color: var(--t2); font: 500 12px/15px var(--sans); text-align: center; overflow: hidden; }
+.ar-fmap-marks { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; color: var(--t3); }
+.ar-fmap-marks .sf-icon, .ar-fmap-check .sf-icon { width: 14px; height: 14px; }
+.ar-fmap-col .ar-fmap-cell.ar-fmap-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; }
+.ar-fmap-check { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--l3); color: var(--page); }
+.ar-fmap-cell.is-on .ar-fmap-check { background: var(--accent); box-shadow: none; }
+.ar-fmap-cell:not(.is-readonly):hover .ar-fmap-check { box-shadow: inset 0 0 0 1.5px var(--t3); }
+.ar-fmap-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.ar-fmap-cell.is-readonly { cursor: default; opacity: 0.55; }
+.ar-fmap-cell.is-pending { pointer-events: none; }
+.ar-fmap-cell.is-pending .ar-fmap-check { animation: ar-fmap-wait 900ms ease-in-out infinite alternate; }
+.ar-fmap-cell.is-failed .ar-fmap-check { color: var(--bad); background: none; box-shadow: none; }
+.ar-fmap-error { display: block; margin-top: 8px; color: var(--bad); font: 400 13px/1.4 var(--sans); }
+@keyframes ar-fmap-wait { to { opacity: 0.55; transform: translateY(-3px); } }
+@media (max-width: 640px) {
+	.ar-fmap { --fm-head: 62px; }
+	.ar-fmap-col { width: 56px; }
+	.ar-fmap-mode { display: none; }
+	.ar-fmap-check { width: 22px; height: 22px; }
+}
+@media (max-height: 500px) {
+	.ar-fmap { --fm-head: 62px; }
+	.ar-fmap-col { width: 56px; }
+	.ar-fmap-mode { display: none; }
+	.ar-fmap-check { width: 22px; height: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.ar-fmap-cell.is-pending .ar-fmap-check { animation: none; opacity: 0.55; }
+}

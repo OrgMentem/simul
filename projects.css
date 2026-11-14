@@ -631,11 +631,22 @@
 	.ar-pgcols { flex-flow: column nowrap; align-items: stretch; }
 	.ar-pgcols .ar-pbox { flex: none; width: 100%; }
 }
+/* pane copy (tools/pane_css.py) */
+:where(.pw-1100) .ar-pgcols { flex-flow: column nowrap; align-items: stretch; }
+:where(.pw-1100) .ar-pgcols .ar-pbox { flex: none; width: 100%; }
+/* end pane copy */
+
 @media (max-width: 900px) {
 	.ar-pgroup { flex-direction: column; align-items: stretch; }
 	.ar-pghead { position: static; flex-direction: row; align-items: baseline; width: auto; gap: 8px; padding: 0 2px; }
 	.ar-pgbody { flex: none; }
 }
+/* pane copy (tools/pane_css.py) */
+:where(.pw-900) .ar-pgroup { flex-direction: column; align-items: stretch; }
+:where(.pw-900) .ar-pghead { position: static; flex-direction: row; align-items: baseline; width: auto; gap: 8px; padding: 0 2px; }
+:where(.pw-900) .ar-pgbody { flex: none; }
+/* end pane copy */
+
 @media (max-height: 500px) {
 	.ar-pgroup { flex-direction: column; align-items: stretch; }
 	.ar-pghead { position: static; flex-direction: row; align-items: baseline; width: auto; gap: 8px; padding: 0 2px; }

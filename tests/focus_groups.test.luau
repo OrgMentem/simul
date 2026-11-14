@@ -273,7 +273,7 @@ inspect("duplicate repo input", duplicates.context())
 -- Registry domains without cards never acquire a header just by existing.
 local cards_only = fixture(nil)
 cards_only.ui.layers.repos = nil
-check("empty registry domain omitted", names(inspect("repos layer off", cards_only.context())) == "dev,oss,pim,no domain")
+check("empty registry domain omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,no domain")
 
 -- Group ownership comes from all the live rows, not the project's folder.
 -- Repos and past-only cards use the prepared folder cache, not the poll's

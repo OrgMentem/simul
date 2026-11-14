@@ -72,4 +72,131 @@ function F.badge(mode: Mode, class: string?): any
 	}, { U.icon(mode.icon) })
 end
 
+export type Column = { mode: Mode, domains: { [string]: boolean }, missing: boolean, empty: boolean, current: boolean }
+
+-- Registry order is display order. The file's optional modes array is not
+-- interchangeable with an empty array: only the latter can mark old names.
+function F.columns(reg: D.Reg, focus: C.Focus?): { Column }
+	local out: { Column } = {}
+	local by: { [string]: Column } = {}
+	local known: { [string]: boolean } = {}
+	local function add(name: string)
+		if by[name] ~= nil then return end
+		local col = { mode = F.mode_of(name, focus), domains = {}, missing = false, empty = true, current = focus ~= nil and focus.mode == name }
+		by[name] = col
+		table.insert(out, col)
+	end
+	for _, name in if focus ~= nil then focus.known or {} else {} do
+		known[name] = true
+		add(name)
+	end
+	if focus ~= nil and focus.mode ~= nil then add(focus.mode) end
+	for _, domain in reg.domains do
+		for _, name in domain.modes do
+			add(name)
+			local col = by[name]
+			col.domains[domain.name], col.empty = true, false
+			col.missing = focus ~= nil and focus.known_present == true and known[name] ~= true
+		end
+	end
+	return out
+end
+
+-- All state is sheet-local. A closed/reopened sheet starts without a note.
+local function extra(ctx: C.ViewCtx): any
+	return ctx.ui.sheet :: any
+end
+
+function F.settings_page(ctx: C.ViewCtx): { any }
+	if not ctx.settings.domain_focus then return {} end
+	local list = ctx.raw_list or ctx.list
+	local focus = if list ~= nil then list.focus else nil
+	local view = Bases.view(ctx)
+	-- The editor's pending seeds are not registry domains yet.
+	local reg = if view.exists then view.reg else D.read(nil)
+	local columns = F.columns(reg, focus)
+	local state = Bases.state(ctx.ui)
+	local ex = extra(ctx)
+	local status = if not view.writable then "read only"
+		elseif not view.exists then "no file yet: your first change makes it"
+		elseif #columns == 0 then "no modes" else ""
+	local info = "A check maps a mode to a domain. The active mode has a tint wash. An eye means that mode shows everything."
+	info ..= " A dim badge with an alert names a registry mode missing from the focus writer's modes list; it may have been renamed or deleted."
+	if not view.writable then info ..= " " .. (view.readonly or view.off or "the registry is read only") .. "."
+	elseif not view.exists then info ..= " Add a base in settings › Bases to create the registry."
+	elseif #columns == 0 then info ..= " The focus file and the registry name no modes yet." end
+	local body: { any } = {
+		U.div("ar-fmap-state", {
+			U.text("ar-fmap-status", status, "status"),
+			U.ibutton("info", "info", info, "focus-info", "ar-fmap-info"),
+		}, "state"),
+	}
+	if ex.focus_info then table.insert(body, U.text("ar-fmap-note", info, "info")) end
+	local names: { any } = { U.div("ar-fmap-corner", {}, "corner") }
+	for _, domain in reg.domains do
+		table.insert(names, U.text("ar-fmap-name", domain.name, "d-" .. domain.name))
+	end
+	local cols: { any } = {}
+	for i, col in columns do
+		local badge = if col.missing then F.mode_of(col.mode.name, nil) else col.mode
+		local marks: { any } = {}
+		if col.missing then table.insert(marks, U.icon("alert")) end
+		if col.empty then table.insert(marks, U.icon("eye")) end
+		local cells: { any } = { U.div("ar-fmap-head", {
+			F.badge(badge, if col.missing then "is-missing" else nil),
+			U.text("ar-fmap-mode", col.mode.name, "name"),
+			U.div("ar-fmap-marks", marks, "marks"),
+		}, "head") }
+		for _, domain in reg.domains do
+			local on = col.domains[domain.name] == true
+			local pending = ex.focus_pending == domain.name .. "|" .. col.mode.name and state.saving
+			local failed = ex.focus_target == domain.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
+			local label = (if on then "stop " else "start ") .. col.mode.name .. " showing " .. domain.name
+			table.insert(cells, U.el("button", {
+				key = "d-" .. domain.name,
+				class = "ar-fmap-cell" .. (if on then " is-on" else "") .. (if not view.writable then " is-readonly" else "") .. (if pending then " is-pending" else "") .. (if failed then " is-failed" else ""),
+				title = label,
+				attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on), ["aria-disabled"] = tostring(not view.writable or state.saving) },
+				actions = if not view.writable or state.saving then nil else { click = "focus-map=" .. domain.name .. "|" .. col.mode.name },
+			}, { U.div("ar-fmap-check", if failed then { U.icon("x-circle") } elseif on then { U.icon("check") } else {}, "check") }))
+		end
+		table.insert(cols, U.div("ar-fmap-col ar-ft-" .. col.mode.tone .. (if col.current then " is-current" else "") .. (if col.missing then " is-missing" else ""), cells, "m" .. tostring(i)))
+	end
+	table.insert(body, U.div("ar-fmap", {
+		U.div("ar-fmap-names", names, "names"),
+		U.div("ar-fmap-scroll", { U.div("ar-fmap-cols", cols, "cols") }, "scroll"),
+	}, "matrix"))
+	if state.error ~= nil and state.error.row == 1000 then
+		-- A cause is necessary feedback, not success prose (C11).
+		table.insert(body, U.text("ar-fmap-error", state.error.why, "error"))
+	end
+	return { U.div("ar-focus-settings", body, "focus") }
+end
+
+function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
+	if act ~= "focus-map" and act ~= "focus-info" then return false end
+	local sheet = ctx.ui.sheet
+	if not ctx.settings.domain_focus or sheet == nil or sheet.kind ~= "settings"
+		or (sheet :: any).page ~= 4 then return true end
+	local ex = extra(ctx)
+	if act == "focus-info" then ex.focus_info = not ex.focus_info; return true end
+	local domain, mode = string.match(value or "", "^([^|]+)|(.+)$")
+	if domain == nil or mode == nil then return true end
+	local view = Bases.view(ctx)
+	if not view.exists or not view.writable or Bases.state(ctx.ui).saving then return true end
+	local list = ctx.raw_list or ctx.list
+	local found = false
+	for _, col in F.columns(view.reg, if list ~= nil then list.focus else nil) do
+		if col.mode.name == mode then found = true; break end
+	end
+	if not found then return true end
+	ex.focus_pending, ex.focus_target = value, value
+	Bases.write(ctx, 1000, function(tree: any): string?
+		return D.toggle_mode(tree, domain, mode)
+	end, function()
+		ex.focus_pending = nil
+	end)
+	return true
+end
+
 return F

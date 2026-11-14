@@ -171,5 +171,19 @@ assert(resumed_list.focus.mode == "Work" and resumed_export.focus.mode == "Work"
 assert(#resumed_list.agents[1].domains == 0 and #F.current.domains[1] == 0, "next enabled poll uses the new agents")
 assert(focus_reads == before_off_reads + 1)
 print("ok   on/off/on: no stale snapshot before the next enabled poll")
+for _, case in {
+	{ '{"version":1,"modes":[]}', true },
+	{ '{"version":1,"modes":["Work"]}', true },
+	{ '{"version":1}', false },
+	{ '{"version":1,"modes":{}}', false },
+	{ '{"version":2,"modes":[]}', false },
+	{ 'broken', false },
+} do
+	focus_text = case[1]
+	F.poll(true, agents, io, locals)
+	assert(F.current.focus.known_present == case[2], "poll preserves only a usable modes array")
+	assert(Model.read(build(true)).focus.known_present == case[2], "roster preserves array presence")
+end
+print("ok   known modes presence: empty, populated, absent, malformed and unsupported version")
 D.which = which
 print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")

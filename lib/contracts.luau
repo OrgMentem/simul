@@ -1673,6 +1673,8 @@ export type ViewCtx = {
 	list: List?,
 	raw_list: List?, -- correctness work and registry editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts
+	focus_folders: { [string]: { string } }?,
+	focus_registry: any?, -- the roster's cached domains Reg; avoids a contracts/domains cycle
 	matched_projects: { [string]: { Agent } }?, -- nil means no search filter
 	ui: Ui,
 	settings: Settings,

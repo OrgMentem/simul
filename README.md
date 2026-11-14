@@ -2585,6 +2585,28 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.115.0
+
+- **Experimental: focus** in settings › General turns the feature on.
+  It defaults off. Off removes the scope, panel, Focus page, domain headers
+  and focus reads.
+- The scope lives at the start of find. It appears at rest only while
+  focus hides agents, and always while find is open. Its warning count
+  counts hidden agents that need you; an unresolved mode uses a quiet mark.
+- The lens panel offers follow, All and Choose, with plain domain rows,
+  project tiles and unique hidden-needs counts. Its no-domain row toggles
+  All/follow. Edit mapping opens settings › Focus; info holds the explanation.
+- Tab opens the panel from find. Its arrows, space, Return, Escape and `e`
+  stay within it. Card Tab still replies; `e` types in find when the panel
+  is closed. Native edits follow the same panel rules.
+- Choose remembers its previous set through All. The existing override
+  lifetime clears that memory too. Each roster owns its view; the controls
+  never write a focus file or change the Mac's mode.
+- On the phone, a bounded bottom sheet stays above find. Its controls and
+  scroll gaps keep typing active. The rows use an opaque theme surface.
+  Phone-shell checks cover controls, text arrival, scrolling and reopen;
+  the physical iPhone's keyboard, selection and touch timing remain unproved.
+
 ## Changes in 0.114.2
 
 - **The Review's rows stack, with new class names** (user, 2026-11-14: "the
@@ -2635,7 +2657,7 @@ Agent Radar 0.112.0 added roster-local focus views and counts behind `domain_foc
   The export still uses `focus {mode, view}` and `elsewhere`.
   The focus file, raw list and raw focus record never receive an override.
 - The setting defaults off. This version added no control or CSS and made
-  no change to the window half; 0.114.0 adds the General row and controls.
+  no change to the window half; 0.115.0 adds the General row and controls.
 
 ## Changes in 0.111.0
 
@@ -2655,7 +2677,7 @@ Agent Radar 0.112.0 added roster-local focus views and counts behind `domain_foc
 - **Bases explains retained pattern domains.** A domain with other keys stays
   when the pattern no longer matches. Its info note says why it stays.
 - **The setting defaults off.** Off draws no Focus page, mode badge or domain
-  header, and the key `4` does nothing. The General row arrives in 0.114.0.
+  header, and the key `4` does nothing. The General row arrives in 0.115.0.
 
 ## Changes in 0.110.2
 

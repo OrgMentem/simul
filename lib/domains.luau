@@ -1,6 +1,6 @@
 --!strict
 -- The agent-domains registry (`~/@dev/agent-domains/CONTRACT.md`, version 1,
--- amendment 1): reading it, `which` for a path, the seed merge, and the
+-- amendments 1–5): reading it, `which` for a path, the seed merge, and the
 -- changes Agent Radar's editor makes. Pure: the file and the lock are
 -- lib/domains_file.luau's; the tests run every case of the contract's
 -- fixtures (tests/fixtures/agent-domains/) under the plain `luau` CLI.
@@ -24,6 +24,8 @@ export type Domain = {
 	grants: { string },
 	limits: { string },
 	from: string?,
+	modes: { string },
+	nobase: boolean,
 }
 
 export type Reg = {
@@ -182,9 +184,17 @@ function D.read(text: string?): Reg
 				end
 			end
 			local from = J.get(node, "from")
+			local modes: { string } = {}
+			for _, mode in strings(J.get(node, "modes")) do
+				if mode ~= "" and table.find(modes, mode) == nil then
+					table.insert(modes, mode)
+				end
+			end
 			table.insert(domains, {
 				name = name,
 				paths = paths,
+				modes = modes,
+				nobase = J.get(node, "base") == false,
 				grants = strings(J.get(node, "grants")),
 				limits = strings(J.get(node, "limits")),
 				from = if from == "seed" or from == "pattern" then from else nil,
@@ -192,6 +202,67 @@ function D.read(text: string?): Reg
 		end
 	end
 	return { present = true, why = nil, owner = owner, domains = domains, neutral = strings(J.get(tree, "neutral")), tree = tree }
+end
+
+-- The base (§2 amendment 2), or none for a set of folders.
+function D.base(d: Domain, home: string): string?
+	return if d.nobase then nil else D.norm(d.paths[1], home)
+end
+
+export type Focus = { view: { string }?, how: string, mode: string? }
+export type Look = { symbol: string?, tint: string? }
+
+local function focus_file(text: string?): any
+	local raw = if text ~= nil then J.decode(text) else nil
+	return if J.is_obj(raw) and J.number(J.get(raw, "version")) == 1 then raw else nil
+end
+
+-- §4: a direct list decides alone, else the exact mode; no match means all.
+function D.focus(text: string?, reg: Reg): Focus
+	local raw = focus_file(text)
+	local mode = J.get(raw, "mode")
+	mode = if type(mode) == "string" and mode ~= "" then mode else nil
+	local direct = J.get(raw, "domains")
+	local out: { string } = {}
+	if J.is_arr(direct) then
+		local want: { [string]: boolean } = {}
+		for _, name in direct.items do
+			if type(name) == "string" then want[name] = true end
+		end
+		for _, d in reg.domains do
+			if want[d.name] then table.insert(out, d.name) end
+		end
+		return { view = if #out > 0 then out else nil, how = "domains", mode = mode }
+	end
+	if mode == nil then return { how = "none" } end
+	for _, d in reg.domains do
+		if table.find(d.modes, mode) ~= nil then table.insert(out, d.name) end
+	end
+	return { view = if #out > 0 then out else nil, how = if #out > 0 then "mode" else "unmapped", mode = mode }
+end
+
+function D.known(text: string?): { string }
+	local out: { string } = {}
+	for _, mode in strings(J.get(focus_file(text), "modes")) do
+		if mode ~= "" and table.find(out, mode) == nil then table.insert(out, mode) end
+	end
+	return out
+end
+
+function D.looks(text: string?): { [string]: Look }
+	local out: { [string]: Look } = {}
+	local looks = J.get(focus_file(text), "looks")
+	if not J.is_obj(looks) then return out end
+	for _, name in looks.keys do
+		local look = looks.map[name]
+		if name ~= "" and J.is_obj(look) then
+			local symbol, tint = J.get(look, "symbol"), J.get(look, "tint")
+			symbol = if type(symbol) == "string" and symbol ~= "" then symbol else nil
+			tint = if type(tint) == "string" and tint ~= "" then tint else nil
+			if symbol ~= nil or tint ~= nil then out[name] = { symbol = symbol, tint = tint } end
+		end
+	end
+	return out
 end
 
 -- `which` (§3) -----------------------------------------------------------------------------

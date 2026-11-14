@@ -109,7 +109,7 @@ repo=${AGENT_DOMAINS_REPO:-$HOME/@dev/agent-domains}
 commit=$(cat tests/fixtures/agent-domains/CONTRACT_COMMIT)
 if git -C "$repo" cat-file -e "$commit" 2>/dev/null; then
 	same=0
-	for f in which registry focus seed; do
+	for f in which registry focus focus-modes focus-looks seed base; do
 		git -C "$repo" show "$commit:fixtures/$f.json" | cmp -s - "tests/fixtures/agent-domains/$f.json" || same=1
 	done
 	check "the vendored fixtures are the contract's at $commit" $same

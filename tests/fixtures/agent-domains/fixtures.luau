@@ -1,7 +1,7 @@
 -- Written by wrap.sh from the JSON files beside it; do not edit.
--- Contract commit: 57d6ddb
+-- Contract commit: 2b9e8c9
 return {
-	which = [==[
+	["which"] = [==[
 {
   "contract": 1,
   "about": "Cases for which(anchors, registry). CONTRACT.md section 3 defines the rules. Every implementation runs every case.",
@@ -81,7 +81,7 @@ return {
   ]
 }
 ]==],
-	registry = [==[
+	["registry"] = [==[
 {
   "contract": 1,
   "about": "Cases for reading the registry file. CONTRACT.md section 2 defines the rules. `file: null` means the file does not exist; a string is the raw text of a file that is not JSON. `expect.present: false` means the reader behaves as with no registry. `names` lists the domains the reader keeps, in order.",
@@ -127,7 +127,7 @@ return {
   ]
 }
 ]==],
-	focus = [==[
+	["focus"] = [==[
 {
   "contract": 1,
   "about": "Cases for the focus view. CONTRACT.md section 4 defines the rules. `file: null` means the focus file does not exist.",
@@ -161,7 +161,128 @@ return {
   ]
 }
 ]==],
-	seed = [==[
+	["focus-modes"] = [==[
+{
+  "contract": 1,
+  "about": "Cases for the focus file when it names a mode. CONTRACT.md section 4 defines the rules, and section 2 defines `modes` on a domain. In `resolve`, `expect` is the view; null means everything. In `known`, `expect` is the list of modes that the writer knows, for an editor; `file: null` means the focus file does not exist. The cases of focus.json hold too.",
+  "registry": {
+    "version": 1,
+    "domains": [
+      { "name": "dev", "paths": ["~/@dev"], "modes": ["Work"] },
+      { "name": "oss", "paths": ["~/@dev/rumen"], "base": false, "modes": ["Work", "Personal"] },
+      { "name": "pim", "paths": ["~/@pim"], "modes": ["Personal", "", 7, "Sleep"] },
+      { "name": "research", "paths": ["~/@research"], "modes": ["Work", "Work"] },
+      { "name": "clients", "paths": ["~/@clients"], "modes": "Work" },
+      { "name": "av", "paths": ["~/@av"], "modes": ["Do Not Disturb"] },
+      { "name": "quiet", "paths": ["~/@quiet"] },
+      { "name": "Not Valid", "paths": ["~/@x"], "modes": ["Work"] },
+      { "name": "dev", "paths": ["~/@other"], "modes": ["Personal"] },
+      { "name": "nopath", "paths": ["relative/x"], "modes": ["Night"] }
+    ]
+  },
+  "resolve": [
+    { "name": "a mode gives the domains that list it, in registry order, each once", "file": { "version": 1, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
+    { "name": "a second mode; a domain that the reader skips gives nothing", "file": { "version": 1, "mode": "Personal", "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "entries of a domain's list that are not names are ignored", "file": { "version": 1, "mode": "Sleep", "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a mode name may hold spaces", "file": { "version": 1, "mode": "Do Not Disturb", "at": 1794450000, "by": "test" }, "expect": ["av"] },
+    { "name": "a domain with no valid path is still a name", "file": { "version": 1, "mode": "Night", "at": 1794450000, "by": "test" }, "expect": ["nopath"] },
+    { "name": "a mode that no domain lists means everything", "file": { "version": 1, "mode": "Driving", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "names compare exactly: another letter case is another mode", "file": { "version": 1, "mode": "work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "names compare exactly: a space at the start is not removed", "file": { "version": 1, "mode": " Work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "an empty mode is no mode, also when a domain lists an empty string", "file": { "version": 1, "mode": "", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a mode that is not a string is no mode, also when a domain lists that value", "file": { "version": 1, "mode": 7, "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a null mode means everything", "file": { "version": 1, "mode": null, "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a list of domains wins over the mode", "file": { "version": 1, "mode": "Work", "domains": ["pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a list with no known name does not fall back to the mode", "file": { "version": 1, "mode": "Work", "domains": ["nope"], "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "an empty list is a direct focus on everything, also with a mode", "file": { "version": 1, "mode": "Work", "domains": [], "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a null list leaves the mode to decide", "file": { "version": 1, "mode": "Work", "domains": null, "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
+    { "name": "a list of the wrong type leaves the mode to decide", "file": { "version": 1, "mode": "Personal", "domains": "pim", "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "another version is read as no focus", "file": { "version": 2, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "no version is read as no focus", "file": { "mode": "Work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "the list of known modes does not change the view", "file": { "version": 1, "mode": "Personal", "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "a list of known modes with no mode means everything", "file": { "version": 1, "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": null }
+  ],
+  "known": [
+    { "name": "the list of the writer, in its order", "file": { "version": 1, "mode": "Work", "modes": ["Work", "Personal", "Do Not Disturb", "Sleep"], "at": 1794450000, "by": "test" }, "expect": ["Work", "Personal", "Do Not Disturb", "Sleep"] },
+    { "name": "entries that are not names are ignored, and a name counts once", "file": { "version": 1, "mode": "Work", "modes": ["Work", "", 7, "Work", "Sleep"], "at": 1794450000, "by": "test" }, "expect": ["Work", "Sleep"] },
+    { "name": "the list does not need a mode", "file": { "version": 1, "mode": null, "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": ["Work"] },
+    { "name": "the mode now is not added to the list", "file": { "version": 1, "mode": "Reading", "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": ["Work"] },
+    { "name": "a value that is not a list means none", "file": { "version": 1, "mode": "Work", "modes": "Work", "at": 1794450000, "by": "test" }, "expect": [] },
+    { "name": "no key means none", "file": { "version": 1, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": [] },
+    { "name": "another version is read as no focus, so none", "file": { "version": 2, "mode": "Work", "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": [] },
+    { "name": "no file means none", "file": null, "expect": [] }
+  ]
+}
+]==],
+	["focus-looks"] = [==[
+{
+  "contract": 1,
+  "about": "Cases for `looks` in the focus file. CONTRACT.md section 4 defines the rules. In `looks`, `expect` is the map from a mode name to its look, with only the keys that count; `file: null` means the focus file does not exist. In `resolve`, `expect` is the view; null means everything. The cases of focus.json and focus-modes.json hold too.",
+  "registry": {
+    "version": 1,
+    "domains": [
+      { "name": "dev", "paths": ["~/@dev"], "modes": ["Work"] },
+      { "name": "pim", "paths": ["~/@pim"], "modes": ["Personal"] }
+    ]
+  },
+  "looks": [
+    { "name": "a look for each mode, as the writer gives it",
+      "file": { "version": 1, "mode": "Work", "modes": ["Work", "Personal"], "looks": { "Work": { "symbol": "person.lanyardcard.fill", "tint": "systemTealColor" }, "Personal": { "symbol": "person.fill", "tint": "systemPurpleColor" } }, "at": 1794450000, "by": "test" },
+      "expect": { "Work": { "symbol": "person.lanyardcard.fill", "tint": "systemTealColor" }, "Personal": { "symbol": "person.fill", "tint": "systemPurpleColor" } } },
+    { "name": "a symbol alone, and a tint alone",
+      "file": { "version": 1, "mode": "Work", "looks": { "Work": { "symbol": "briefcase.fill" }, "Sleep": { "tint": "systemIndigoColor" } }, "at": 1794450000, "by": "test" },
+      "expect": { "Work": { "symbol": "briefcase.fill" }, "Sleep": { "tint": "systemIndigoColor" } } },
+    { "name": "an entry that is not a map is ignored",
+      "file": { "version": 1, "mode": "Work", "looks": { "Work": "briefcase.fill", "Personal": ["person.fill"], "Sleep": null, "Study": 7, "Reading": { "symbol": "book.fill" } }, "at": 1794450000, "by": "test" },
+      "expect": { "Reading": { "symbol": "book.fill" } } },
+    { "name": "a value that is not a string, or that is empty, is absent; an entry with neither is ignored",
+      "file": { "version": 1, "mode": "Work", "looks": { "Work": { "symbol": 7, "tint": "systemTealColor" }, "Personal": { "symbol": "", "tint": "" }, "Sleep": { "symbol": "bed.double.fill", "tint": null }, "Study": {} }, "at": 1794450000, "by": "test" },
+      "expect": { "Work": { "tint": "systemTealColor" }, "Sleep": { "symbol": "bed.double.fill" } } },
+    { "name": "other keys of an entry are ignored",
+      "file": { "version": 1, "mode": "Work", "looks": { "Work": { "symbol": "briefcase.fill", "tint": "systemTealColor", "style": "hierarchical", "name": "Job" } }, "at": 1794450000, "by": "test" },
+      "expect": { "Work": { "symbol": "briefcase.fill", "tint": "systemTealColor" } } },
+    { "name": "names are exact strings: no change of letter case, no trimming",
+      "file": { "version": 1, "mode": "Work", "looks": { "work": { "symbol": "a" }, "Work": { "symbol": "b" }, " Work": { "symbol": "c" } }, "at": 1794450000, "by": "test" },
+      "expect": { "work": { "symbol": "a" }, "Work": { "symbol": "b" }, " Work": { "symbol": "c" } } },
+    { "name": "an empty name is ignored",
+      "file": { "version": 1, "mode": "Work", "looks": { "": { "symbol": "a" }, "Work": { "symbol": "b" } }, "at": 1794450000, "by": "test" },
+      "expect": { "Work": { "symbol": "b" } } },
+    { "name": "a look needs its name neither in `modes` nor as the `mode`",
+      "file": { "version": 1, "mode": "Work", "modes": ["Work"], "looks": { "Gone": { "symbol": "moon.fill", "tint": "systemIndigoColor" } }, "at": 1794450000, "by": "test" },
+      "expect": { "Gone": { "symbol": "moon.fill", "tint": "systemIndigoColor" } } },
+    { "name": "a list is not a map: none",
+      "file": { "version": 1, "mode": "Work", "looks": [{ "symbol": "briefcase.fill" }], "at": 1794450000, "by": "test" },
+      "expect": {} },
+    { "name": "a string is not a map: none",
+      "file": { "version": 1, "mode": "Work", "looks": "briefcase.fill", "at": 1794450000, "by": "test" },
+      "expect": {} },
+    { "name": "no `looks` key means none",
+      "file": { "version": 1, "mode": "Work", "modes": ["Work"], "at": 1794450000, "by": "test" },
+      "expect": {} },
+    { "name": "another version is read as no focus, so none",
+      "file": { "version": 2, "mode": "Work", "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
+      "expect": {} },
+    { "name": "a file that is not a map means none",
+      "file": [{ "looks": { "Work": { "symbol": "briefcase.fill" } } }],
+      "expect": {} },
+    { "name": "no file means none",
+      "file": null,
+      "expect": {} }
+  ],
+  "resolve": [
+    { "name": "a look does not change the view: the mode decides",
+      "file": { "version": 1, "mode": "Work", "looks": { "Personal": { "symbol": "person.fill" } }, "at": 1794450000, "by": "test" },
+      "expect": ["dev"] },
+    { "name": "a look is not a focus: with no mode and no domains the view is everything",
+      "file": { "version": 1, "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
+      "expect": null },
+    { "name": "a direct focus decides alone, also beside looks",
+      "file": { "version": 1, "domains": ["pim"], "mode": "Work", "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
+      "expect": ["pim"] }
+  ]
+}
+]==],
+	["seed"] = [==[
 {
   "contract": 1,
   "about": "Cases for seeding the registry from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no registry file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `domains` array is not compared; names, paths and keys are.",
@@ -274,6 +395,23 @@ return {
       "refused": true,
       "expect": { "version": 1, "owner": "hand", "domains": [{ "name": "pim", "paths": ["~/@pim"] }] }
     }
+  ]
+}
+]==],
+	["base"] = [==[
+{
+  "contract": 1,
+  "about": "Cases for the base of a domain. CONTRACT.md section 2 defines the rules. `expect.base` is the base in normal form, or null when the domain has none.",
+  "home": "/Users/u",
+  "cases": [
+    { "name": "the first path is the base", "domain": { "name": "dev", "paths": ["~/@dev", "~/extra"] }, "expect": { "base": "/Users/u/@dev" } },
+    { "name": "the base is in normal form", "domain": { "name": "dev", "paths": ["~/@dev//x/"] }, "expect": { "base": "/Users/u/@dev/x" } },
+    { "name": "a first path that is not valid is skipped", "domain": { "name": "dev", "paths": ["relative/x", "/srv/code"] }, "expect": { "base": "/srv/code" } },
+    { "name": "base false: no base", "domain": { "name": "oss", "paths": ["~/@dev/zotio", "~/@dev/papio"], "base": false }, "expect": { "base": null } },
+    { "name": "base true changes nothing", "domain": { "name": "dev", "paths": ["~/@dev"], "base": true }, "expect": { "base": "/Users/u/@dev" } },
+    { "name": "only the value false removes the base", "domain": { "name": "dev", "paths": ["~/@dev"], "base": 0 }, "expect": { "base": "/Users/u/@dev" } },
+    { "name": "a text value changes nothing", "domain": { "name": "dev", "paths": ["~/@dev"], "base": "false" }, "expect": { "base": "/Users/u/@dev" } },
+    { "name": "no valid path: no base", "domain": { "name": "broken", "paths": ["relative/x"] }, "expect": { "base": null } }
   ]
 }
 ]==],

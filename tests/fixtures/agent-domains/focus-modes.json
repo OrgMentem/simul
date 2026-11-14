@@ -1,0 +1,51 @@
+{
+  "contract": 1,
+  "about": "Cases for the focus file when it names a mode. CONTRACT.md section 4 defines the rules, and section 2 defines `modes` on a domain. In `resolve`, `expect` is the view; null means everything. In `known`, `expect` is the list of modes that the writer knows, for an editor; `file: null` means the focus file does not exist. The cases of focus.json hold too.",
+  "registry": {
+    "version": 1,
+    "domains": [
+      { "name": "dev", "paths": ["~/@dev"], "modes": ["Work"] },
+      { "name": "oss", "paths": ["~/@dev/rumen"], "base": false, "modes": ["Work", "Personal"] },
+      { "name": "pim", "paths": ["~/@pim"], "modes": ["Personal", "", 7, "Sleep"] },
+      { "name": "research", "paths": ["~/@research"], "modes": ["Work", "Work"] },
+      { "name": "clients", "paths": ["~/@clients"], "modes": "Work" },
+      { "name": "av", "paths": ["~/@av"], "modes": ["Do Not Disturb"] },
+      { "name": "quiet", "paths": ["~/@quiet"] },
+      { "name": "Not Valid", "paths": ["~/@x"], "modes": ["Work"] },
+      { "name": "dev", "paths": ["~/@other"], "modes": ["Personal"] },
+      { "name": "nopath", "paths": ["relative/x"], "modes": ["Night"] }
+    ]
+  },
+  "resolve": [
+    { "name": "a mode gives the domains that list it, in registry order, each once", "file": { "version": 1, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
+    { "name": "a second mode; a domain that the reader skips gives nothing", "file": { "version": 1, "mode": "Personal", "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "entries of a domain's list that are not names are ignored", "file": { "version": 1, "mode": "Sleep", "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a mode name may hold spaces", "file": { "version": 1, "mode": "Do Not Disturb", "at": 1794450000, "by": "test" }, "expect": ["av"] },
+    { "name": "a domain with no valid path is still a name", "file": { "version": 1, "mode": "Night", "at": 1794450000, "by": "test" }, "expect": ["nopath"] },
+    { "name": "a mode that no domain lists means everything", "file": { "version": 1, "mode": "Driving", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "names compare exactly: another letter case is another mode", "file": { "version": 1, "mode": "work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "names compare exactly: a space at the start is not removed", "file": { "version": 1, "mode": " Work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "an empty mode is no mode, also when a domain lists an empty string", "file": { "version": 1, "mode": "", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a mode that is not a string is no mode, also when a domain lists that value", "file": { "version": 1, "mode": 7, "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a null mode means everything", "file": { "version": 1, "mode": null, "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a list of domains wins over the mode", "file": { "version": 1, "mode": "Work", "domains": ["pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a list with no known name does not fall back to the mode", "file": { "version": 1, "mode": "Work", "domains": ["nope"], "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "an empty list is a direct focus on everything, also with a mode", "file": { "version": 1, "mode": "Work", "domains": [], "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a null list leaves the mode to decide", "file": { "version": 1, "mode": "Work", "domains": null, "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
+    { "name": "a list of the wrong type leaves the mode to decide", "file": { "version": 1, "mode": "Personal", "domains": "pim", "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "another version is read as no focus", "file": { "version": 2, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "no version is read as no focus", "file": { "mode": "Work", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "the list of known modes does not change the view", "file": { "version": 1, "mode": "Personal", "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "a list of known modes with no mode means everything", "file": { "version": 1, "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": null }
+  ],
+  "known": [
+    { "name": "the list of the writer, in its order", "file": { "version": 1, "mode": "Work", "modes": ["Work", "Personal", "Do Not Disturb", "Sleep"], "at": 1794450000, "by": "test" }, "expect": ["Work", "Personal", "Do Not Disturb", "Sleep"] },
+    { "name": "entries that are not names are ignored, and a name counts once", "file": { "version": 1, "mode": "Work", "modes": ["Work", "", 7, "Work", "Sleep"], "at": 1794450000, "by": "test" }, "expect": ["Work", "Sleep"] },
+    { "name": "the list does not need a mode", "file": { "version": 1, "mode": null, "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": ["Work"] },
+    { "name": "the mode now is not added to the list", "file": { "version": 1, "mode": "Reading", "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": ["Work"] },
+    { "name": "a value that is not a list means none", "file": { "version": 1, "mode": "Work", "modes": "Work", "at": 1794450000, "by": "test" }, "expect": [] },
+    { "name": "no key means none", "file": { "version": 1, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": [] },
+    { "name": "another version is read as no focus, so none", "file": { "version": 2, "mode": "Work", "modes": ["Work"], "at": 1794450000, "by": "test" }, "expect": [] },
+    { "name": "no file means none", "file": null, "expect": [] }
+  ]
+}

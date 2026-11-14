@@ -2151,12 +2151,12 @@ places, `+ folder` targets and repos roots, with either switch value.
 
 The decisions for brief 2b1a also live in `lib/focus.luau`:
 
-1. The window reads the focus once per poll in `publish_rosters`, for real
-   and fixture polls. Other publishes reuse its last snapshot.
+1. The window reads the focus once per poll, immediately before its existing
+   export call. The fixture calls the same step immediately before `publish_rosters`.
+   Other publishes reuse the last snapshot. No new poll starts across a safe point.
    `WModel.build` carries `focus` on the list and `domains` on each agent row.
    The export uses that snapshot, also on a pane-focus change or a dismiss.
-   The old poll exports before publishing. The new poll exports within the
-   publish, before its first safe point, after it reads the focus.
+   The switch-off call order stays unchanged.
 2. Each window reads for itself. Normally the values can differ for one
    3-second poll. A registry change can add its 1.5-second cache interval.
    Paused or sleeping windows have no finite bound.

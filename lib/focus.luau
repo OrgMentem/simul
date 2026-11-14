@@ -1,12 +1,12 @@
 --!strict
 -- Focus data decision (brief 2b1a, contract 2b9e8c9).
--- 1. The window reads once per completed poll, in publish_rosters, shared by
---    real and fixture polls. Other publishes reuse the last snapshot. This
---    module owns that snapshot; WModel.build puts it in list.focus and each
---    agent's cached domains in its row. The export uses the same snapshot,
---    including between polls. No filter, widget change or toast change here.
---    The existing export precedes publish_rosters: move the poll export into
---    that publish, before its first safe point, so it cannot use older focus.
+-- 1. The window reads once per poll, immediately before the existing export;
+--    the fixture reads immediately before publish_rosters. Both call the
+--    same poll step. Other publishes reuse the last snapshot. This module
+--    owns it; WModel.build puts it in list.focus and each agent's cached
+--    domains in its row. No new poll starts across a safe point, so export
+--    and roster share the value. Between-poll exports reuse it. The existing
+--    switch-off call order stays unchanged. No filter or visual change here.
 -- 2. Each window reads independently. Normally their focus differs by at most
 --    one 3 s poll; registry changes can add Store.CACHE_MS (1.5 s). A paused
 --    or sleeping window has no finite bound. The lease holder's snapshot is

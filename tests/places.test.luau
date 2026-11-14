@@ -114,6 +114,15 @@ do
 
 	local renumbered = Places.derive({ session(9, "chezmoi", {}) }, first, IO)
 	check("memory: a session with a new id finds its project by its name", show(renumbered) == "chezmoi@9:" .. HOME .. "/.local/share/chezmoi", show(renumbered))
+	local named = Places.derive(
+		{ session(9, "agent-radar", {}) },
+		{ ["1"] = { name = "agent-radar", project = "agent-radar", cwd = DEV .. "/agent-radar" } },
+		IO
+	)
+	check("daemon restart: a renamed session with a new id finds its memo", show(named) == "agent-radar@9:" .. DEV .. "/agent-radar", show(named))
+	check("only Tern's exact repeated default name is excluded", Places.default_named("Default")
+		and not Places.default_named("default") and not Places.default_named("silver yarrow")
+		and not Places.default_named("falling kestrel"))
 	local twice: Places.Memory = {
 		["1"] = { name = "same", project = "zotio", cwd = DEV .. "/zotio" },
 		["2"] = { name = "same", project = "courier-kit", cwd = DEV .. "/courier-kit" },
@@ -122,6 +131,16 @@ do
 	check("memory: a name two gone sessions had finds nothing", #ambiguous == 0, show(ambiguous))
 	local listed = Places.derive({ session(1, "same", { DEV .. "/zotio" }), session(9, "same", {}) }, { ["1"] = twice["1"] }, IO)
 	check("memory: a listed session's memo is never taken by a new id", show(listed) == "zotio@1:" .. DEV .. "/zotio", show(listed))
+
+	-- Tern 0.9.19 reuses window 2. Its new Default session has only a shell
+	-- in HOME, but places_v1:2 still holds the closed window's Default.
+	local _, old = Places.derive({ session(8589934593, "Default", { DEV .. "/zotio" }) }, {}, IO)
+	local stored = Places.read_memory(Places.memory_value(old))
+	local fresh, cleaned = Places.derive({ session(12884901889, "Default", { HOME }) }, stored, IO)
+	check("window reuse: the new Default has no stale project card", #fresh == 0, show(fresh))
+	check("window reuse: the old session leaves the stored memory", next(cleaned) == nil)
+	local restored = Places.derive({ session(8589934593, "Default", {}) }, stored, IO)
+	check("window reopen or plugin reload: the same session id keeps its empty project's card", show(restored) == "zotio@8589934593:" .. DEV .. "/zotio", show(restored))
 end
 
 -- The guess -----------------------------------------------------------------------------

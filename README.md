@@ -625,8 +625,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
   and agents (not its plugin blocks, the home folder or `/`): the project named
   like the session, else the one most of its panes are in, at the directory
   most of those panes are in. Agent Radar remembers each session's project, so
-  a session whose last pane closed keeps its card, also after a reload. A
-  session that never showed a pane in a project takes the folder named like it
+  a session whose last pane closed keeps its card, also after a reload.
+  A new session id can recover a uniquely named session after a daemon restart.
+  The automatic name `Default` never matches an old session by name, so reused window numbers cannot inherit its project.
+  A session that never showed a pane in a project takes the folder named like it
   beside a known project's folder, when that folder holds `.git` (a session
   `orbit-maps-www` finds `~/@dev/orbit-maps-www` beside `~/@dev/orbit-maps`).
   `Default` names no folder, so it has no card. The plus and a resume on such
@@ -2318,6 +2320,19 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.108.1
+
+- **A new window no longer takes a closed window's project.** Tern 0.9.19
+  reuses the numbers of closed windows, and Agent Radar keeps each window's
+  session projects under that number (`places_v1:<window>`). A new window's
+  fresh `Default` session matched the closed window's `Default` session by
+  name and showed its project card. `lib/places.luau` now never matches a
+  session called `Default` by name; a session with any other name still finds
+  its project again after a daemon restart changes its id. Proven in a sandbox
+  (Tern 0.9.20): window 2 closed, a new window took number 2 and its `Default`
+  session showed the old project; first sessions are named `Default`, later
+  ones get random two-word names. Tests: `tests/places.test.luau`.
 
 ## Changes in 0.108.0
 

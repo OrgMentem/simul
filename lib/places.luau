@@ -109,12 +109,24 @@ local function guess(name: string, parents: { string }, io: Io): Pick?
 	return nil
 end
 
+-- Tern 0.9.20 sandbox, 2026-11-14: a fresh window starts with "Default";
+-- New session produced random names ("silver yarrow", "falling kestrel").
+-- Only the repeated default name can routinely match a closed window's
+-- session when Tern reuses its window number. Preserve named-session recovery
+-- across a daemon restart, but never adopt an old Default by name alone.
+function Places.default_named(name: string): boolean
+	return name == "Default"
+end
+
 -- The memo of a session: by its id, else the memo of one session no longer
 -- listed that had the same name.
 local function memo_of(session: Session, memory: Memory, listed: { [string]: boolean }): Memo?
 	local memo = memory[tostring(session.id)]
 	if memo ~= nil then
 		return memo
+	end
+	if Places.default_named(session.name) then
+		return nil
 	end
 	local found: Memo? = nil
 	for id, other in memory do

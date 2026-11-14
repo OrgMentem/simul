@@ -2265,6 +2265,16 @@ This conservative envelope includes C's unused menu and shared settings
 selectors. This brief can add at most **13,310 bytes**. Every existing
 stylesheet stays in `plugin.toml`.
 
+The finished structure loads **235,307 bytes**: **6,836** more than the baseline.
+It leaves **18,645 bytes** under the gate: the full **12,171-byte** reserve for
+2b2b plus **6,474 bytes** for other changes.
+
+Settings › Focus writes only the chosen domain's `modes` through the registry
+writer. Hand-owned registries remain read only. Settings › Bases explains a
+pattern domain that stays for its other keys behind `info`. Its reason uses
+`editors.agent-radar["pattern-kept:<domain>"]`; rename moves it, remove clears
+it, undo restores it, and a base change or matching pattern clears it.
+
 ## The bar item and the hotkey
 
 Turn on **Write attention.json for the SketchyBar item and the hotkey** in the
@@ -2443,6 +2453,26 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.111.0
+
+- **Focus has a mapping page behind `domain_focus`.** Settings › Focus shows
+  modes as columns and domains as plain rows. Mode badges use the focus
+  snapshot's symbol and tint, with independent fallbacks for unknown values.
+  The current mode has a tint wash. Unmapped modes show an eye; names absent
+  from the OS mode list show a quiet alert. Details stay behind one info icon.
+- **A matrix tap edits the registry.** It adds or removes that domain's mode
+  through the registry writer, preserving other keys and domain order.
+  Hand-owned registries stay read only. The phone keeps domain names fixed
+  while badge columns scroll sideways.
+- **Projects use domain groups.** Wide views put plain labels in the margin;
+  narrow views put them above each group. Each card belongs to one group.
+  Past-only projects follow their folder, and each group ends with its repos.
+  Empty groups have no header. An engaged card stays until its editor closes.
+- **Bases explains retained pattern domains.** A domain with other keys stays
+  when the pattern no longer matches. Its info note says why it stays.
+- **The switch remains hidden.** With it off, Radar draws no Focus page,
+  mode badge or domain header, and the key `4` does nothing.
 
 ## Changes in 0.110.2
 

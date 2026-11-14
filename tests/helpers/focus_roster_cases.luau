@@ -275,7 +275,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -395,6 +395,62 @@ function Cases.form_states(R)
 	R.answer(r,agent,agent.dialog,agent.dialog.live,{pick=1},1,nil)
 	check("accepted dialog answer preserves hidden crew pick",r.ui.crew_pick[101]==104 and r.outbox[#r.outbox].pane==104)
 	F.source=source
+end
+
+function Cases.override_actions(R)
+	local r, second = R.init(H.cx,nil), R.init(H.cx,nil)
+	local list = scene("Work")
+	R.adopt(r,list,os.time()); R.adopt(second,list,os.time())
+	local writes, reads = 0, 0
+	local fs = H.tern.fs
+	H.tern.fs = {
+		read=function() reads+=1; error("no file reads in roster focus actions") end,
+		exists=function() reads+=1; return false end,
+		write=function() writes+=1 end, rename=function() writes+=1 end,
+		remove=function() writes+=1 end, mkdir=function() writes+=1 end,
+	}
+	local function act(name,value) R.perform(r,name,value,nil,nil); return R.ctx(r) end
+	local ctx=act("focus-all")
+	check("roster All action restores exact raw list",ctx.list==list and r.focus_view.kind=="all")
+	check("second roster remains follow",R.ctx(second).list~=list and second.focus_override==nil)
+	ctx=act("focus-domain","dev")
+	check("domain toggle from All starts all registry domains",r.focus_view.kind=="choose" and table.concat(r.focus_view.domains,",")=="pim")
+	ctx=act("focus-domain","pim")
+	check("last domain off keeps empty Choose",#ctx.list.agents==0 and r.focus_view.kind=="choose")
+	ctx=act("focus-domain","dev")
+	check("domain on enters Choose",#ctx.list.agents==2 and r.focus_view.domains[1]=="dev")
+	local kept=r.focus_override
+	act("focus-domain",""); act("focus-domain","missing")
+	check("no domain and unknown names never join Choose",r.focus_override==kept)
+	act("focus-toggle-all")
+	check("toggle All from Choose",r.focus_view.kind=="all")
+	act("focus-toggle-all")
+	check("toggle All returns to follow",r.focus_override==nil and r.focus_view.kind=="follow")
+	act("focus-all"); act("focus-follow")
+	check("follow ends override",r.focus_override==nil and #R.ctx(r).list.agents==2)
+	-- Real event dispatch must retain the editor, not only direct perform().
+	act("focus-all")
+	r.ui.open=102; r.ui.cursor.needs=102; r.ui.editing=102
+	local draft=Reply.draft(r.ui,list.agents[1],os.time()); TextEdit.set(draft.buf,"held")
+	H.block.event(r,{ev="action",act="focus-follow"},H.cx)
+	ctx=R.ctx(r)
+	check("override change while editor open retains target",r.ui.editing==102 and contains(ctx.list,102) and r.focus_override==nil)
+	act("focus-domain","dev")
+	check("empty Choose retains editor",contains(R.ctx(r).list,102) and #R.ctx(r).list.agents==1)
+	act("focus-all")
+	check("All retains editor and draft",r.ui.editing==102 and r.ui.drafts["102"]==draft and draft.buf.text=="held")
+	act("focus-follow")
+	H.block.key(r,{name="escape"},H.cx)
+	check("escape after override releases target",not contains(R.ctx(r).list,102) and r.ui.editing==nil)
+	act("focus-all")
+	local saved=H.block.save(r)
+	local reloaded=R.init(H.cx,saved)
+	check("reload does not restore override",reloaded.focus_override==nil and reloaded.focus_view==nil)
+	r.settings.domain_focus=false
+	for _,name in {"focus-all","focus-domain","focus-follow","focus-toggle-all"} do act(name,"pim") end
+	check("off actions keep no override or counts",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
+	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
+	H.tern.fs=fs
 end
 
 return Cases

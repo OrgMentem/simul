@@ -84,6 +84,7 @@ local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true,
+	["focus-follow"] = true, ["focus-all"] = true, ["focus-domain"] = true, ["focus-toggle-all"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -420,6 +421,12 @@ local function sync_settings(roster: Roster, now: number): boolean
 		return false
 	end
 	roster.settings, roster.settings_sig = effective, sig
+	if effective.domain_focus ~= true and (roster.focus_view ~= nil or roster.focus_override ~= nil) then
+		roster.focus_override, roster.focus_view = nil, nil
+		(roster :: any).focus_counts = nil
+		Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), false)
+		(roster :: any).focus_order = true
+	end
 	return true
 end
 
@@ -4227,6 +4234,14 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if act == "focus-follow" or act == "focus-all" or act == "focus-domain" or act == "focus-toggle-all" then
+		Search.current(roster, os.time())
+		if Search.Focus.change(roster, act, value) then
+			Lanes.release(ui)
+			refilter(roster)
+		end
+		return
+	end
 	if act == "focus-map" or act == "focus-info" then
 		if roster.settings.domain_focus == true then
 			require("./lib/bases").bind(roster)

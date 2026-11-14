@@ -58,6 +58,35 @@ function V.view(roster: any): { string }?
 	return if roster.focus_view ~= nil then roster.focus_view.domains else nil
 end
 
+-- No IO and no UI bindings. The roster refreshes once after a successful act.
+function V.change(roster: any, act: string, name: string?): boolean
+	if roster.settings.domain_focus ~= true or roster.focus_view == nil then return false end
+	if act == "focus-follow" then
+		roster.focus_override = nil
+	elseif act == "focus-all" then
+		roster.focus_override = { all = true }
+	elseif act == "focus-toggle-all" then
+		roster.focus_override = if roster.focus_view.kind == "all" then nil else { all = true }
+	elseif act == "focus-domain" then
+		local cache = roster.focus_folders
+		if cache == nil then return false end
+		local known = false
+		for _, domain in cache.reg.domains do if domain.name == name then known = true; break end end
+		if not known then return false end -- no-domain and stale names are not Choose members
+		local current = V.view(roster)
+		local domains = {}
+		for _, domain in cache.reg.domains do
+			local on = current == nil or table.find(current, domain.name) ~= nil
+			if domain.name == name then on = not on end
+			if on then table.insert(domains, domain.name) end
+		end
+		roster.focus_override = { domains = domains }
+	else
+		return false
+	end
+	return true
+end
+
 function V.hidden(roster: any, pane: number?): boolean
 	local list, view = roster.list, V.view(roster)
 	if view == nil or pane == nil or list == nil then return false end

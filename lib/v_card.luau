@@ -1310,22 +1310,25 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- The quick replies go while the field has the keys (user, 2026-11-04:
 	-- "when the input field is active, hide the quick response buttons");
 	-- ⌃1–⌃4 still send them.
-	-- What the turn asks, over the bar and the field (lib/v_asks.luau).
-	local tray = VAsks.tray(ctx, agent)
-	if tray ~= nil then
-		table.insert(out, tray)
-	end
-	local chips = false
+	-- What the turn asks, over the bar and the field (lib/v_asks.luau). The
+	-- quick row ends with an ask button that counts the open requests; a
+	-- phone shows it in place of the folded tray's row (quick.css).
+	local asks = VAsks.open_count(ctx, agent)
+	local quick: any? = nil
 	if ctx.ui.editing ~= agent.pane then
 		-- The quick actions whose states hold (lib/v_quick.luau).
 		local draft = ctx.ui.drafts[tostring(agent.pane)]
 		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) then draft.quick else nil
-		local quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil)
-		if quick ~= nil then
-			table.insert(out, quick)
-			chips = true
-		end
+		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, asks)
 	end
+	local tray = VAsks.tray(ctx, agent, quick ~= nil and asks ~= nil)
+	if tray ~= nil then
+		table.insert(out, tray)
+	end
+	if quick ~= nil then
+		table.insert(out, quick)
+	end
+	local chips = quick ~= nil
 	table.insert(out, reply_area(ctx, agent, chips))
 end
 

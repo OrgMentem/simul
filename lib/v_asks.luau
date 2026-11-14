@@ -179,23 +179,19 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 	return U.div("ar-mk-item", kids, "i" .. it.n)
 end
 
--- The tray over the bar and the field: what the turn asks and how much is
--- answered, "next" (the first marked request with no answer), "your call
--- on all", and the requests the reply does not mark. Folded until the first
--- tap on a mark. Nil when the turn asks nothing, when its one request is
--- marked in the reply, or when the marks are off.
-function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
+-- The requests a card's tray lists and how many are answered; no items
+-- when the card has no tray (the turn asks nothing, its one request is
+-- marked in the reply, or the marks are off).
+local function tray_items(ctx: C.ViewCtx, agent: C.Agent): (any?, { Asks.Item }, number, { [number]: boolean }, { [number]: string })
 	if not VAsks.active(ctx, agent) then
-		return nil
+		return nil, {}, 0, {}, {}
 	end
 	local layout, items = layout_of(ctx, agent)
 	-- One request marked in the reply: the mark is enough, and the bar's yes
 	-- answers it.
 	if #items == 1 and layout ~= nil and layout.paths[items[1].n] ~= nil then
-		return nil
+		return nil, {}, 0, {}, {}
 	end
-	local st = Asks.state(ctx.ui, agent, items)
-	local folded = Asks.folded(st)
 	local picks, typed = Asks.read(items, field_of(ctx, agent))
 	local answered = Asks.answered(picks, typed)
 	local done = 0
@@ -204,6 +200,29 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 			done += 1
 		end
 	end
+	return layout, items, done, answered, picks
+end
+
+-- The requests not answered yet, for the quick row's ask button (a phone
+-- shows it in place of the folded tray's row; user, 2026-11-14); nil when
+-- the card has no tray.
+function VAsks.open_count(ctx: C.ViewCtx, agent: C.Agent): number?
+	local _, items, done = tray_items(ctx, agent)
+	return if #items > 0 then #items - done else nil
+end
+
+-- The tray over the bar and the field: what the turn asks and how much is
+-- answered, "next" (the first marked request with no answer), "your call
+-- on all", and the requests the reply does not mark. Folded until the first
+-- tap on a mark. Nil when the card has no tray. `badged`: the quick row
+-- holds the ask button, so a phone hides the folded tray (quick.css).
+function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent, badged: boolean?): any?
+	local layout, items, done, answered, picks = tray_items(ctx, agent)
+	if #items == 0 then
+		return nil
+	end
+	local st = Asks.state(ctx.ui, agent, items)
+	local folded = Asks.folded(st)
 	local head: { any } = {
 		U.el("button", {
 			key = "fold",
@@ -235,7 +254,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 			table.insert(kids, U.text("ar-mk-sub", "each one is marked in the reply: a tap on it answers it", "sub"))
 		end
 	end
-	return U.div("ar-mk-tray" .. (if folded then " is-folded" else ""), kids, "asks")
+	return U.div("ar-mk-tray" .. (if folded then " is-folded" else "") .. (if badged then " is-badged" else ""), kids, "asks")
 end
 
 -- The pop-out under the mark that is open, for the roster's layer: the

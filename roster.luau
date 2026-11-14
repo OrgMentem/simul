@@ -116,7 +116,7 @@ type Roster = {
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
 	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
-	answered_out: { [string]: { pane: number, at: number } }, -- a final answer's action id -> its folded card (`fold_answered`)
+	sent_out: { [string]: { pane: number, at: number } }, -- a send's action id -> its card folded at the send (`fold_sent`)
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
@@ -1188,12 +1188,12 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	ctx.arrived = keep(roster.arrived_at, ARRIVED_MS)
 	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
-	-- A final answer's card stays folded while its record waits for the
+	-- A card folded at its send stays folded while the record waits for the
 	-- window's ack (a form's Submit takes up to Actions.FORM_S); 30 s at most.
 	local now_s = os.time()
-	for id, out in roster.answered_out do
+	for id, out in roster.sent_out do
 		if now_s - out.at > 30 then
-			roster.answered_out[id] = nil
+			roster.sent_out[id] = nil
 		elseif roster.leaving_at[out.pane] ~= nil then
 			roster.leaving_at[out.pane] = now
 		end
@@ -1563,22 +1563,23 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				draft.stopping = nil
 			end
 		end
-		if record.act == "answer" then
-			-- A final answer's folded card: `done` keeps it folded until the
-			-- list moves the agent on (LEAVING_MS more); a refusal brings it
-			-- back, with the notice below.
-			local out = roster.answered_out[id]
-			if out ~= nil then
-				roster.answered_out[id] = nil
-				if status == "done" then
-					if roster.leaving_at[out.pane] ~= nil then
-						roster.leaving_at[out.pane] = tern.now() :: number
-						require("./lib/fx").render_later(roster, LEAVING_MS + 50)
-					end
-				else
-					roster.leaving_at[out.pane], roster.leaving_from[out.pane] = nil, nil
+		-- A card folded at its send (`fold_sent`: a final answer or a reply):
+		-- `done` or `sent` keeps it folded until the list moves the agent on
+		-- (LEAVING_MS more); a refusal or a failed delivery brings it back,
+		-- with the notice or the draft's reason and text.
+		local out = roster.sent_out[id]
+		if out ~= nil then
+			roster.sent_out[id] = nil
+			if status == "done" or status == "sent" then
+				if roster.leaving_at[out.pane] ~= nil then
+					roster.leaving_at[out.pane] = tern.now() :: number
+					require("./lib/fx").render_later(roster, LEAVING_MS + 50)
 				end
+			else
+				roster.leaving_at[out.pane], roster.leaving_from[out.pane] = nil, nil
 			end
+		end
+		if record.act == "answer" then
 			-- The card marks the answer as gone through until the list shows the
 			-- next question or step; a refusal frees the card again and says why.
 			local answers = ui.answers
@@ -3214,18 +3215,20 @@ local function fold_out(roster: Roster, agent: C.Agent): number?
 	return hand_to
 end
 
--- A final answer (a form's Submit, the Review's Submit, the only question's
--- pick or checks) is taken at once: the needs-you card folds out and the open
--- card hands on, as a close does, while the record goes to omp (user,
--- 2026-11-14: "eagerly accept the final send ... i want radar to feel
--- snappy"). It stays folded until the ack (`answered_out`); a refusal brings
--- it back with the notice.
-local function fold_answered(roster: Roster, agent: C.Agent, id: string)
+-- A send that ends the agent's wait is taken at once: the needs-you card
+-- folds out and the open card hands on, as a close does, while the record
+-- goes to omp. A final answer (a form's Submit, the Review's Submit, the only
+-- question's pick or checks: user, 2026-11-14, "eagerly accept the final
+-- send ... i want radar to feel snappy"), and a plain reply or quick reply
+-- (the same day: "are regular responses sent eagerly?" "yes do it"). It
+-- stays folded until the ack (`sent_out`); a refusal or a failed delivery
+-- brings it back with its reason (and a reply's text in its field).
+local function fold_sent(roster: Roster, agent: C.Agent, id: string)
 	if agent.lane ~= "needs" or agent.crew ~= nil or roster.leaving_at[agent.pane] ~= nil then
 		return
 	end
 	Lanes.release(roster.ui)
-	roster.answered_out[id] = { pane = agent.pane, at = os.time() }
+	roster.sent_out[id] = { pane = agent.pane, at = os.time() }
 	local hand_to = fold_out(roster, agent)
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")
@@ -3344,7 +3347,7 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, done = false, at = os.time() }
-	fold_answered(roster, agent, record.id)
+	fold_sent(roster, agent, record.id)
 end
 
 -- One change to the card's answers (lib/form_answers.luau `apply`), shown at
@@ -3574,6 +3577,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if prompt == nil and mode == nil then
 		leave_editor(roster)
 	end
+	-- A plain reply (not an answer, a steer or a slash command, which may
+	-- leave the agent waiting) ends the wait: its card folds out now.
+	if answer == nil and mode == nil and not C.is_command(text) then
+		fold_sent(roster, agent, record.id)
+	end
 end
 
 send_stopped = function(roster: Roster)
@@ -3646,7 +3654,7 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	-- The Review's Submit, or the pick or checks of an ask's only question.
 	local only = live.step == "question" and (live.of or 1) <= 1
 	if payload.submit == true or (only and (type(payload.pick) == "number" or payload.picks ~= nil)) then
-		fold_answered(roster, agent, record.id)
+		fold_sent(roster, agent, record.id)
 	end
 	return true
 end
@@ -5425,7 +5433,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		outbox = {},
 		out_dirty = false,
 		closing = {},
-		answered_out = {},
+		sent_out = {},
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,

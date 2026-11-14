@@ -1351,7 +1351,9 @@ The glimpse uses Tern's own chrome, including its translucent background.
   only question) does not wait (0.116.0): the needs-you card folds out at once
   and the open card hands on to the next one, as a close does. It stays
   folded while the window brings the answer to omp; a refusal brings it back
-  with the notice.
+  with the notice. A plain reply or a quick reply to a needs-you agent does
+  the same (0.117.0); a refused or undelivered reply comes back with its text
+  in the field and the reason.
   - *An omp HTML form answers in one go* (0.108.0): the card reads the whole
     form from the ask call in the transcript (its `html`, `lib/form.luau`
     parses it as omp does) and keeps the answers itself
@@ -2591,6 +2593,22 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.117.0
+
+- **A reply is taken at once** (user, 2026-11-14: "are regular responses
+  sent eagerly?" "yes do it"). A typed reply or a quick reply to a needs-you
+  agent folds its card out at once and hands the open card on, as 0.116.0's
+  final answers do (`fold_sent`; `sent_out` holds the card folded until the
+  ack, at most 30 s). An ack of `done` or `sent` keeps it folded until the
+  list moves the agent on; any other final ack (not sent, not delivered,
+  unconfirmed) brings it back with the draft's text and reason. A steer, a
+  follow-up, a slash command and your own answer to a dialog keep the old
+  flow. Sandbox, `busy6`: a typed reply and `⌃1` each folded their card
+  within 0.3 s and opened the next needs-you card, and each agent went on to
+  the working lane; with the send outcome `changed` the card folded and the
+  agent's card then showed "the agent changed". Not tried: a refusal while
+  the agent stays in needs-you (no fixture does that).
 
 ## Changes in 0.116.0
 

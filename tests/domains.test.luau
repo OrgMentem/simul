@@ -219,7 +219,7 @@ do
 end
 
 -- Names from folders.
-for _, case in { { "~/@dev", "dev" }, { "~/@pim/Notes.vault", "notes-vault" }, { "~/@dev/+forks", "forks" }, { "/Users/u", "home" }, { "~/___", "domain" } } do
+for _, case in { { "~/@dev", "dev" }, { "~/@pim/Notes.vault", "notes-vault" }, { "~/@dev/+forks", "forks" }, { "/Users/u", "home" }, { "~/___", "area" } } do
 	check("name_for " .. case[1] .. " is " .. case[2], D.name_for(case[1], "/Users/u") == case[2], D.name_for(case[1], "/Users/u"))
 end
 check("free_name counts up", D.free_name("dev", { dev = true, ["dev-2"] = true }) == "dev-3")

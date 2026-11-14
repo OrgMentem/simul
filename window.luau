@@ -1620,7 +1620,7 @@ local function read_others(window: string, now: number): { Contracts.Other }
 					needs = raw.needs,
 					working = raw.working,
 					idle = raw.idle,
-					focus_agents = raw.focus_agents,
+					focus_agents = require("./lib/model").read_focus_agents(raw.focus_agents),
 					bar = holder ~= nil and raw.gen == holder,
 				})
 			end

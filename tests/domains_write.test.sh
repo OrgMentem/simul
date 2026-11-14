@@ -170,10 +170,10 @@ assert len(requests) == 2
 for i, request in enumerate(requests):
     before, after = json.loads(request["before"]), json.loads(request["after"])
     assert request["mode"] == "present"
-    assert [d["name"] for d in after["domains"]] == ["dev", "pim"]
-    assert after["domains"][0].get("modes") == (["Work"] if i == 0 else None)
+    assert [d["name"] for d in after["areas"]] == ["dev", "pim"]
+    assert after["areas"][0].get("modes") == (["Work"] if i == 0 else None)
     for value in (before, after):
-        value["domains"][0].pop("modes", None)
+        value["areas"][0].pop("modes", None)
     assert before == after, "a mode tap changes no other value"
     # The ordered encoding also preserves every object's key order.
     assert json.dumps(before) == json.dumps(after), "a mode tap reorders no key"

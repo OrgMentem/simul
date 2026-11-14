@@ -67,10 +67,10 @@ from collections import OrderedDict
 path,original,action=sys.argv[1:]
 a=json.load(open(path),object_pairs_hook=OrderedDict)
 b=json.load(open(original),object_pairs_hook=OrderedDict)
-if action=='add': assert a['domains'][0].pop('modes')==['Work']
-else: assert 'modes' not in a['domains'][0]
+if action=='add': assert a['areas'][0].pop('modes')==['Work']
+else: assert 'modes' not in a['areas'][0]
 assert a==b, 'tap must preserve every other key and its order'
-assert list(a)==list(b) and list(a['domains'][0])==list(b['domains'][0])
+assert list(a)==list(b) and list(a['areas'][0])==list(b['areas'][0])
 print('ok real matrix tap '+action)
 PY
 done

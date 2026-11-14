@@ -12,6 +12,7 @@ local J = require("../lib/ojson")
 local Store = require("../lib/domains_file")
 local Agent = require("../lib/bases_agent")
 local radar = require("../radar")
+local Dock = require("../lib/v_dock")
 local sample = require("./samples/model")
 U.use(Fake.ui)
 local function text(node)
@@ -30,26 +31,44 @@ local function changed(node, new, old)
  if old then assert(not string.find(s, old, 1, true), "old public text: " .. old) end
  print("ok public text: " .. new)
 end
+local function label(root, new, old)
+ local node = Fake.find(root, function(n) return n.p.text == new end)
+ assert(node ~= nil, "missing exact label: " .. new)
+ assert(node.p.text ~= old, "old exact label: " .. old)
+ print("ok exact public label: " .. new .. " (not " .. old .. ")")
+end
 local ctx = {list=sample.list,raw_list=sample.list,now=sample.now,settings=radar.settings({domain_focus=true}),ui={view="agents",lane="needs",cursor={},drafts={},sheet={kind="settings",page=1}}}
 local general = Sheets.render(ctx)
 changed(general, "show areas (experimental)", "Experimental: focus")
 changed(general, "find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", "filter agents by the current focus")
 changed(general, "Active card", "active card\n")
 changed(general, "Areas", "Bases")
+assert(B.PAGE=="Areas" and B.PAGE~="Bases","Areas editor page name")
 ctx.ui.sheet={kind="keys"}
 local help = Sheets.render(ctx)
 changed(help, "the keys that work on your active card or open sheet are marked now", "your current focus")
-for _, pair in {{"open areas","open focus"},{"change shown areas","change the lens"},{"close areas","close focus"},{"all or follow Focus",nil},{"choose a row",nil},{"activate and stay",nil},{"activate and close",nil}} do changed(help,pair[1],pair[2]) end
-changed(help,"areas",nil)
+for _, pair in {{"open areas","open focus"},{"change shown areas","change the lens"},{"close areas","close focus"},{"all or follow Focus","all or follow"},{"choose a row","choose a row"},{"activate and stay","activate and stay"},{"activate and close","activate and close"}} do
+ if pair[1]==pair[2] then changed(help,pair[1],nil) else label(help,pair[1],pair[2]) end
+end
+label(help,"areas","focus")
 -- Scope, panel, empty states, direct-file names and each option.
 local counts={hidden=1,need=0,domains={{name="dev",in_view=true,once_need=0,projects={}},{name="oss",in_view=true,once_need=0,projects={}}},no_domain={agents=1,projects={},in_view=false,once_need=0}}
 ctx.ui={search_open=true,focus_panel=true,focus_info=true,cursor={},drafts={}}
 ctx.focus_counts=counts
 ctx.focus_view={kind="follow",how="mode",file={mode="Work",view={"dev","oss"}}}
 local panel=F.panel(ctx)
-for _,pair in {{"follow Focus",nil},{"all",nil},{"choose",nil},{"about shown areas","about this focus"},{"no area","no domain"},{"edit mapping","Edit mapping"},{"The checks show the areas that this roster shows.","domains in this roster"},{'With "choose" you pick this roster\'s areas by hand.',"Choose sets"},{'when you turn off "show areas (experimental)"',"turn focus off"}} do changed(panel,pair[1],pair[2]) end
+for _,pair in {{"about shown areas","about this focus"},{"no area","no domain"},{"edit mapping","Edit mapping"},{"The checks show the areas that this roster shows.","domains in this roster"},{'With "choose" you pick this roster\'s areas by hand.',"Choose sets"},{'when you turn off "show areas (experimental)"',"turn focus off"},{'"no area" is never part of a choice. Add an area in settings › Areas to get area rows.',"No domain is never part of Choose."}} do changed(panel,pair[1],pair[2]) end
+for _,pair in {{"follow","follow Focus","Work"},{"all","all","All"},{"choose","choose","Choose"}} do
+ local option=Fake.by_key(panel,pair[1]);label(option,pair[2],pair[3])
+ assert(option.p.title==pair[2] and option.p.title~=pair[3] and option.p.attrs["aria-label"]==pair[2],"option title and accessible name follow the label")
+end
+assert(Fake.by_key(panel,"focus-panel").p.attrs["aria-label"]=="areas" and Fake.by_key(panel,"focus-panel").p.attrs["aria-label"]~="focus","panel accessibility name")
+local dock=Dock.render(ctx)
+for _,pair in {{"change shown areas","change the lens"},{"close areas","close focus"},{"all or follow Focus","all or follow"}} do label(dock,pair[1],pair[2]) end
+ctx.ui.focus_panel=false;label(Dock.render(ctx),"open areas","open focus");ctx.ui.focus_panel=true
 changed(F.scrim(ctx),"close areas","close focus")
 changed(F.scope(ctx),"areas: Work","focus: Work")
+assert(F.scope(ctx).p.attrs["aria-label"]=="areas: Work" and F.scope(ctx).p.attrs["aria-label"]~="focus: Work","scope accessible name")
 ctx.focus_view={kind="follow",how="domains",file={view={"dev","oss"},direct={"dev","oss"}}}
 local direct=F.scope(ctx)
 changed(direct,"dev, oss","Focus")
@@ -85,6 +104,7 @@ changed(B.making(ctx,sheet),"the area you used last","the base you used last")
 B.S.adding=true;sheet.filter.text="~/new"
 changed(B.making(ctx,sheet),"add an area","add a base folder")
 changed(B.making(ctx,sheet),"adds an area with this projects folder (settings › Areas keeps it)","adds it as a base")
+changed(B.making(ctx,sheet),"add an area (settings › Areas keeps it)","add a base folder (settings › Bases keeps it)")
 -- Errors use the actual domain operations and the page's field-error renderer.
 B.S.adding=false
 local function error_text(why,new,old)
@@ -101,6 +121,24 @@ error_text(D.rename(tree,"missing","x"),"no area missing","no domain")
 error_text(D.rename(tree,"dev","oss"),"another area is called oss","another domain")
 error_text(D.set_base(tree,"missing","~/new","/u"),"no area missing","no domain")
 error_text(D.set_base(tree,"oss","~/dev","/u"),"area dev has this projects folder","has this folder as its base")
+B.field_begin(ctx,"name-1");B.S.field.buf.text="oss";B.field_commit(ctx)
+changed(page(),"another area is called oss","another domain is called oss");B.S.field=nil
+error_text(D.read('{"version":1,"areas":{}}').why,"its areas is not a list","its domains is not a list")
+error_text(select(2,D.writable('{"version":1,"areas":{}}')),"reads it as no areas file","reads it as no registry")
+local original_read=D.read
+D.read=function() return {present=false} end
+local _,fallback=D.writable("invalid")
+D.read=original_read
+error_text(fallback,"not an areas file","not a registry")
+for _,status in {3,4} do
+ local why
+ Store.reset()
+ Store.change({getenv=function(k) return ({HOME="/u",XDG_CONFIG_HOME="/tmp/areas-text"})[k] end,now=function() return 10000 end,plugin_dir="/plugin",
+  fs={exists=function() return true end,read=function() return content end,mkdir=function() end,write=function() end,remove=function() end},
+  run=function(_,_,done) done({status=status,stdout="123"});return true end},{},"/u",function(t) J.set(t,"test",true) end,function(_,err) why=err end)
+ error_text(why,if status==3 then "the areas file is locked by process 123" else "another program keeps changing the areas file",
+  if status==3 then "the registry is locked" else "changing the registry")
+end
 local _,guard=Store.paths(function(k) return ({HOME="/u",AGENT_RADAR_FIXTURE="1"})[k] end)
 error_text(guard,"a sandbox uses the areas file only when XDG_CONFIG_HOME is a temp folder","uses the registry")
 -- Pattern preview renders the same words for written and not-yet-written areas.
@@ -113,15 +151,38 @@ content=J.encode(tree);Store.forget();B.begin(ctx.ui)
 local preview=page()
 for _,pair in {{" · area dev"," · domain dev"},{" · not in the areas file yet","not in the registry yet"},{"in colour: an area already","a base already"},{"of these are not areas yet: write them","not domains yet"},{"also areas, not from the pattern","also bases"},{"written as areas on ⏎","written as bases"}} do changed(preview,pair[1],pair[2]) end
 B.S.draft="~/dev";changed(page(),"⏎ writes them as areas","writes them as bases")
+local skipped={path="/u/repo",depth=1,kids={},repo=true,sessions=0}
+table.insert(pattern_walk.folders,skipped);pattern_walk.by_path[skipped.path]=skipped
+B.S.draft="~/repo";changed(page(),"never projects folders","never bases")
+B.S.draft="~/(dev|repo)";changed(page(),"cannot be a projects folder","cannot be a base")
 B.walk=old_walk;B.S.draft=nil
 D.set_editor(tree,"mode","list");content=J.encode(tree);Store.forget()
-local _,bad=B.valid_path("~");changed(bad,"this area","this domain")
+B.S.adding=true;sheet.filter.text="~";changed(B.making(ctx,sheet),"this area","this domain");B.S.adding=false
+J.set(D.find(tree,"dev"),"projects_folder",false);content=J.encode(tree);Store.forget();B.begin(ctx.ui)
+B.S.adding=true;sheet.filter.text="~/dev";B.finish(ctx,sheet)
+changed(B.making(ctx,sheet),"this area has no projects folder","this domain has no base")
+B.S.adding=false;J.del(D.find(tree,"dev"),"projects_folder");content=J.encode(tree);Store.forget()
+local view=B.view(ctx);local original_view=B.view
+B.view=function() local v=table.clone(view);v.path=nil;v.writable=false;v.readonly=nil;v.off=nil;return v end
+changed(page(),"the areas file is off","the registry is off")
+changed(page(),'edit the areas file yourself, or give it "owner": "tools"',"edit the registry")
+B.view=original_view
+local empty=D.fresh();content=J.encode(empty);Store.forget();B.begin(ctx.ui);sheet.filter.text="app"
+local empty_result=B.resolve(ctx,sheet)
+content=J.encode(tree);Store.forget();B.begin(ctx.ui)
+-- The normal empty-state guard omits the whole block. Inject its resolver
+-- result into the real renderer to pin this otherwise unreachable fallback.
+local original_resolve=B.resolve;B.resolve=function() return empty_result end
+changed(B.making(ctx,sheet),"no areas","no bases")
+B.resolve=original_resolve
 -- Both prompt modes retain their reply keys and use the public words.
 local walk={folders={},by_path={},cut=false}
 for _,m in {"list","pattern"} do
  local prompt=Agent.prompt(m,walk,{},nil)
  changed(prompt,"projects folders for areas","base folders")
  changed(prompt,"set up the user's areas and their projects folders", "user's base folders")
+ changed(prompt,"never an area's projects folder; its parent is.","never a base; its parent is.")
+ changed(prompt,"The home folder itself is never an area's projects folder.","The home folder itself is never a base.")
  assert(string.find(prompt,'"mode": "'..m..'"',1,true),"reply mode key stays")
  if m=="pattern" then changed(prompt,"a new area","a new domain") end
 end
@@ -132,7 +193,14 @@ changed(matrix(),"A check maps a Focus to an area.","maps a mode to a domain")
 changed(matrix(),"names a Focus in the areas file that the focus file no longer lists; it may have been renamed or deleted.","registry mode")
 J.set(tree,"owner","hand");content=J.encode(tree);Store.forget()
 changed(matrix(),'Edit the areas file yourself, or give it "owner": "tools"',"Edit the registry")
-J.set(tree,"owner","tools");for _,a in J.get(tree,"areas").items do J.del(a,"modes") end
+local hand_view=B.view(ctx)
+B.view=function() local v=table.clone(hand_view);v.readonly=nil;v.off=nil;return v end
+changed(matrix(),"the areas file is read only","the registry is read only")
+local refused=B.apply(ctx,{mode="list",list={}})
+B.view=original_view
+J.set(tree,"owner","tools");content=J.encode(tree);Store.forget()
+error_text(refused,"the areas file is read only","the registry is read only")
+for _,a in J.get(tree,"areas").items do J.del(a,"modes") end
 content=J.encode(tree);Store.forget();ctx.list.focus=nil
 changed(matrix(),"no Focus known","no modes")
 changed(matrix(),"Neither the focus file nor the areas file names a Focus yet.","registry name no modes")
@@ -142,4 +210,11 @@ changed(matrix(),"Add an area in settings › Areas to create the areas file.","
 assert(D.name_for("/---","/u")=="area")
 local fresh=D.fresh();local a=D.add(fresh,"/---","/u");local b=D.add(fresh,"/___","/u")
 assert(a=="area" and b=="area-2")
+content=J.encode(fresh);Store.forget();B.begin(ctx.ui)
+changed(page(),"area","domain")
+sheet.filter.text="app";changed(B.making(ctx,sheet),"area","domain")
+ctx.focus_view={kind="all",how="absent",file={}}
+ctx.focus_counts={hidden=0,need=0,domains={{name="area",in_view=true,once_need=0,projects={}}},no_domain={agents=0,projects={},in_view=false,once_need=0}}
+ctx.ui.sheet=nil;ctx.ui.search_open=true;ctx.ui.focus_panel=true
+label(F.panel(ctx),"area","domain")
 print("ok fallback area name and collision suffix")

@@ -423,7 +423,7 @@ do
 	check("Replies has a line per quick action, the add line and no switches", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == 0)
 	local first, last = Sheets.page_bounds(sctx)
 	check("Replies cursor stays within its rows, the add line last", first == #Sheets.SETTINGS + 1 and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
-	check("the settings sheet has General, Replies and Bases", table.concat(Sheets.PAGES, ",") == "General,Replies,Bases")
+	check("the settings sheet has General, Replies and Areas", table.concat(Sheets.PAGES, ",") == "General,Replies,Areas")
 	Sheets.select_page(sctx, 3)
 	local bases = Sheets.render(sctx)
 	check("Bases: no row cursor, and with no registry it says so", Sheets.page(sctx.ui.sheet) == 3 and sctx.ui.sheet.sel == select(2, Sheets.page_bounds(sctx)) and string.find(Fake.text(bases), "read only", 1, true) ~= nil)

@@ -429,7 +429,7 @@ local function read_agent(v: any): C.Agent?
 	}
 end
 
-local function read_focus_agents(raw: any): { { areas: { string }, lane: C.Lane } }?
+function Model.read_focus_agents(raw: any): { { areas: { string }, lane: C.Lane } }?
 	if type(raw) ~= "table" then return nil end
 	local out: { { areas: { string }, lane: C.Lane } } = {}
 	for _, row in raw do
@@ -465,7 +465,7 @@ local function read_others(v: any): { C.Other }
 				working = num(t.working) or 0,
 				idle = num(t.idle) or 0,
 				bar = bool(t.bar) == true,
-				focus_agents = read_focus_agents(t.focus_agents),
+				focus_agents = Model.read_focus_agents(t.focus_agents),
 			})
 		end
 	end

@@ -10,6 +10,7 @@ local native_require = require
 local function entry(tern)
 local function require(path)
  if path == "./publish" then return {channel=function() return {send=function(_,payload) table.insert(T.writes,payload) end} end,dir=function() return "/tmp/focus-window" end,read=function() return T.writes[#T.writes] end} end
+ if path == "./lib/store" then return {get=function(_,key) return T.store[key] end} end
  return native_require(path)
 end
 LUA
@@ -30,13 +31,15 @@ return {
   local_panes=function() return nil end
   make_agent=function(_,item,_,began) local a=table.clone(item); a.since=began; a.state="idle"; a.alert=true; return a end
   home_rosters=function() return {} end
-  Cross.publish=function() end
+  Cross.publish=function(list) T.published=list; WModel.key(list) end
   Cross.Slice.check=function(_,cx) return cx,false end
   Cross.Widget.update=function(queue,counts) T.widget={queue=queue,counts=counts} end
  end,
  head=jump_head,next=jump_attention,prev=jump_prev,marker=jump_marker,state=jump,recent=jump_recent,back=jump_back,
  back_pane=function() return back and back.pane end,
  announce=announce,export=export_step,
+ cached=function(cx,now) others=read_others("main",now); publish_rosters(cx) end,
+ read=Cross.read,
  publish=publish_rosters,status=function() return status_segments(lanes) end,
  dismiss=dismiss,restart_outdated=restart_outdated,
  finished=T.events.agent_finished,

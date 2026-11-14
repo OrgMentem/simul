@@ -73,6 +73,28 @@ function T.run(api)
  assert(F.current.focus==focus and #F.visible(true,T.agents)==2,"roster All never reaches the window snapshot")
  assert(W.summary(list).needs==summary.needs,"roster All never reaches WModel.summary")
  api.publish(cx)
+ -- Fresh 0.117.1 records can survive the reload in the unchanged kv keys.
+ local C = require("../lib/contracts")
+ local legacy = W.build({window="2",gen="legacy",now=100,agents=T.agents,queue={},others={},focus=focus,areas=snapshot.areas,focus_areas_file=registry,folder_areas=snapshot.folder_areas})
+ for _, row in legacy.agents do row.domains=row.areas; row.areas=nil end
+ legacy.focus_registry=legacy.focus_areas_file; legacy.focus_areas_file=nil
+ legacy.folder_domains=legacy.folder_areas; legacy.folder_areas=nil
+ legacy.facts.others={{window="3",needs=1,working=0,idle=0,bar=false,focus_agents={{domains={"work"},lane="needs"}}}}
+ local legacy_summary={schema=C.SCHEMA,gen="legacy",at=100,needs=1,working=0,idle=0,focus_agents={{domains={"work"},lane="needs"}}}
+ T.store[C.win_key("2")]=legacy_summary
+ T.store[C.win_list_key("2")]=legacy
+ api.cached(cx,100)
+ local rows=T.published.facts.others[1].focus_agents
+ assert(#rows==1 and #rows[1].areas==0 and rows[1].domains==nil,"old summary publishes without aliasing domains")
+ local cached=api.read("main",100)
+ assert(#cached==1 and cached[1].agents[1].areas==nil,"old list has no agent areas")
+ assert(cached[1].focus_areas_file==nil and cached[1].folder_areas==nil,"old list has no renamed caches")
+ assert(#cached[1].facts.others[1].focus_agents[1].areas==0,"old nested summary has no areas")
+ assert(type(W.key(cached[1]))=="string" and type(W.key(W.merge(T.published,cached,100,nil)))=="string","old cached list reaches publication")
+ assert(legacy.agents[1].domains~=nil and legacy_summary.focus_agents[1].areas==nil,"read boundaries do not mutate old records")
+ T.store[C.win_key("2")]=nil;T.store[C.win_list_key("2")]=nil
+ api.cached(cx,100)
+ print("ok cached 0.117.1 summary and list publish without old-field aliases")
  assert(#T.widget.queue==2 and T.widget.queue[1].pane==2 and T.widget.counts.needs==2,"widget queue and counts take the view")
  assert(string.find(api.status()[1].text,"2",1,true),"chrome status counts take the view")
  T.jumps={}; T.commands["attention-head"](cx)

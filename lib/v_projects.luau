@@ -51,8 +51,8 @@
 -- (lib/v_card.luau). Needs-you agents come first among the lines, as in the
 -- agents view's lanes.
 --
--- With domain_focus on, the poll registry orders groups and each card occurs
--- once. Past-only cards use the cached folder domains; live cards use their
+-- With domain_focus and GROUP_BY_DOMAIN on, the poll registry orders groups.
+-- Each card occurs once. Past-only cards use the cached folder domains; live cards use their
 -- agents' domains. Each group owns its masonry and then its repos card.
 -- Grouped paths insert `g-<domain>.body.cols` before a project's column;
 -- repos live at `g-<domain>.body.repos`. `g--` names the no-domain group.
@@ -71,6 +71,11 @@ local Search = require("./search")
 local D = require("./domains")
 
 local Projects = {}
+Projects.GROUP_BY_DOMAIN = true
+
+local function grouped(ctx: C.ViewCtx): boolean
+	return Projects.GROUP_BY_DOMAIN and ctx.settings.domain_focus == true
+end
 
 local UNKNOWN = "unknown project"
 
@@ -315,7 +320,7 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 			boxes = first
 		end
 	end
-	if ctx.settings.domain_focus then
+	if grouped(ctx) then
 		local reg = group_registry(ctx)
 		local by: { [string]: { Box } } = {}
 		for _, box in boxes do
@@ -830,7 +835,7 @@ function Projects.render(ctx: C.ViewCtx): any
 	local list = ctx.list
 	local boxes, heights = layout(ctx)
 	local repos: RepoCard? = nil
-	if ctx.settings.domain_focus and list ~= nil then
+	if grouped(ctx) and list ~= nil then
 		local groups = groups_of(ctx, boxes)
 		if #groups > 0 then return grouped_render(ctx, groups) end
 	else
@@ -884,7 +889,7 @@ end
 -- Resolve a repo's hidden plus editor from its rendered placement.
 function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
 	local boxes, heights = layout(ctx)
-	if ctx.settings.domain_focus then
+	if grouped(ctx) then
 		for _, group in groups_of(ctx, boxes) do
 			local extra = group.repos
 			if extra == nil then continue end

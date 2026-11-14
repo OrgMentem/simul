@@ -342,4 +342,49 @@ end
 check("off no headers", #Fake.by_class(off_tree, "ar-pgroup") == 0)
 check("off no registry read or lookup", reads == 0 and which == 0)
 D.read, D.which = original_read, original_which
+
+-- One source switch removes the entire grouped layout, not the focus projection.
+local flat = fixture({ "dev", "pim" })
+flat.settings.pins = { personal = true }
+local flat_ctx = flat.context()
+check("domain grouping defaults on", Projects.GROUP_BY_DOMAIN == true)
+local grouped_tree = tree(flat_ctx)
+local grouped_repo = Fake.by_class(grouped_tree, "ar-rline")[1]
+local grouped_repo_path = node_path(grouped_tree, Fake.by_key(grouped_repo, "editor"))
+local flat_baseline = table.clone(flat_ctx)
+flat_baseline.settings = table.clone(flat_ctx.settings)
+flat_baseline.settings.domain_focus = false
+local expected_flat, expected_order = tree(flat_baseline), Projects.order(flat_baseline)
+Projects.GROUP_BY_DOMAIN = false
+local flat_tree, flat_order = tree(flat_ctx), Projects.order(flat_ctx)
+check("group switch preserves enabled focus", flat_ctx.settings.domain_focus and flat_ctx.focus_view ~= nil)
+check("group switch restores exact flat tree and masonry", equal(flat_tree, expected_flat))
+check("group switch removes groups and headers", #Fake.by_class(flat_tree, "ar-pgroup") == 0
+	and #Fake.by_class(flat_tree, "ar-pghead") == 0 and #Fake.by_class(flat_tree, "is-grouped") == 0)
+check("group switch restores flat keyboard order", equal(flat_order, expected_order) and flat_order[1].pane == 3)
+local shown = {}
+for _, entry in flat_order do
+	check("flat keyboard path resolves", Fake.path(flat_tree, entry.path) ~= nil)
+	if entry.pane ~= nil then shown[entry.pane] = true end
+end
+for _, pane in { 1, 2, 3, 6, 8 } do check("flat focus keeps member " .. pane, shown[pane] == true) end
+for _, pane in { 4, 5, 7 } do check("flat focus hides nonmember " .. pane, shown[pane] == nil) end
+check("flat repos share one ordinary card", #Fake.all(flat_tree, function(node)
+	return Fake.has_class(node, "ar-pbox") and Fake.has_class(node, "is-repos")
+end) == 1)
+local flat_repos = {}
+for _, row in Fake.by_class(flat_tree, "ar-rline") do
+	local path = node_path(flat_tree, Fake.by_key(row, "editor"))
+	local cwd = string.sub(Fake.act(Fake.by_key(row, "row")), 5)
+	flat_repos[cwd] = true
+	check("flat repo uses ordinary column path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.repos%.") ~= nil)
+	check("flat repo editor resolves exact folder", Projects.repo_cwd_of_path(flat_ctx, path) == cwd)
+	check("flat repo rejects extended path", Projects.repo_cwd_of_path(flat_ctx, path .. ".other") == nil)
+end
+check("flat repos retain focused members", flat_repos["/work/repo"] and flat_repos["/work/shared/repo"] and flat_repos["/personal/repo"])
+check("flat repos hide nonmembers", not flat_repos["/oss/repo"] and not flat_repos["/unlisted"])
+check("flat repos reject obsolete grouped paths", Projects.repo_cwd_of_path(flat_ctx, grouped_repo_path) == nil)
+Projects.GROUP_BY_DOMAIN = true
+check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))
+
 print("all focus group checks passed")

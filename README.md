@@ -2252,9 +2252,11 @@ change, follow, switch off or reload clears both the override and its memory.
 4. Open the projects view (`2`). Domain names label the groups that have
    cards, beside them on wide panes and above them on narrow panes.
    Unmatched cards appear under **no domain**.
-   To hide only these labels while keeping focus, add
-   `.ar-pghead { display: none; }` to `projects.css`.
-   This hides the header, not the grouping, order or focus controls.
+5. To restore the flat projects view while keeping focus, change
+   `Projects.GROUP_BY_DOMAIN = true` to `Projects.GROUP_BY_DOMAIN = false`
+   in `lib/v_projects.luau`.
+   This removes the groups, headers, separators and gutter, restores the
+   flat order and repos card, and keeps focus filtering and its controls.
 
 On the phone the panel spans the block above the foot row. Its rows,
 lens parts, info, footer, scrim and gaps keep the find field active.

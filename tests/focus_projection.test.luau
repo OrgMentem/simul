@@ -51,8 +51,8 @@ Search.refresh(roster,past,layers,1,true)
 check("one new folder costs one lookup",calls==5)
 list.focus_areas_file=string.gsub(list.focus_areas_file,"/work","/elsewhere")
 Search.refresh(roster,past,layers,1,true)
-check("registry change recomputes five folders",calls==10)
-check("changed registry hides old repos",#roster.focus_layers.repos==0)
+check("areas file change recomputes five folders",calls==10)
+check("changed areas file hides old repos",#roster.focus_layers.repos==0)
 Areas.which=which
 -- Crew reconstruction must not retain a hidden member or its inherited lane.
 list.crews={{root=101,members={101,102},edges={{from=101,to=102}},lane="needs",needs={102}}}
@@ -69,4 +69,4 @@ ui.search.text=""
 list.focus=nil
 Search.refresh(roster,past,layers,1,true)
 check("off clears projections",roster.focus_scope==nil and Search.current(roster,1)==list)
-print("ok D.which counts: first=4 repeated=0 render=0 new-folder=1 registry-change=5")
+print("ok Areas.which counts: first=4 repeated=0 render=0 new-folder=1 areas file-change=5")

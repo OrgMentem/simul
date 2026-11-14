@@ -145,10 +145,10 @@ local sheet: any = { kind = "new", step = 1, naming = true, filter = { text = ""
 B.begin(ctx.ui)
 TextEdit.set(sheet.filter, "My App")
 local r = B.resolve(ctx, sheet)
-check("no registry: the older folder is a base, pending", B.on(ctx) and B.view(ctx).pending.dev == true and r.area ~= nil and r.area.name == "dev")
+check("no areas file: the older folder is a projects folder, pending", B.on(ctx) and B.view(ctx).pending.dev == true and r.area ~= nil and r.area.name == "dev")
 check("a plain name goes under the chosen projects folder", r.cwd == "~/@dev/my-app", tostring(r.cwd))
 local making = B.making(ctx, sheet)
-check("the step shows the bases as pills, the chosen one on, and + folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
+check("the step shows the areas as pills, the chosen one on, and + folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
 check("viewing writes nothing", files[REG] == nil and runs == 0)
 
 -- "+ folder": the name field takes a path; ⏎ adds it (with the seed) and chooses it.
@@ -156,8 +156,8 @@ B.S.adding = true
 TextEdit.set(sheet.filter, "~/@research")
 local how = B.finish(ctx, sheet)
 local t1 = tree()
-check("+ folder: ⏎ writes the registry with the seed, the marker and the new base", how == "stay" and t1 ~= nil and Areas.find(t1, "dev") ~= nil and Areas.find(t1, "research") ~= nil and Areas.editor_value(t1, "seeded") == 1)
-check("+ folder: the new base is chosen", B.S.sel == "research" and not B.S.adding)
+check("+ folder: ⏎ writes the areas file with the seed, the marker and the new projects folder", how == "stay" and t1 ~= nil and Areas.find(t1, "dev") ~= nil and Areas.find(t1, "research") ~= nil and Areas.editor_value(t1, "seeded") == 1)
+check("+ folder: the new projects folder is chosen", B.S.sel == "research" and not B.S.adding)
 TextEdit.set(sheet.filter, "Site")
 local how2, root = B.finish(ctx, sheet)
 check("⏎ on a name: the message step in the chosen projects folder", how2 == "message" and root == "~/@research" and sheet.bx_base == "research")
@@ -172,7 +172,7 @@ check("a typed path is used as typed", (function()
 	TextEdit.set(sheet.filter, "/srv/x")
 	return B.resolve(ctx, sheet).cwd == "/srv/x"
 end)())
-check("the home folder and / are never a base", B.valid_path("~") == nil and B.valid_path("/") == nil and B.valid_path("~/@x/../y") == nil and B.valid_path("~/code/") == "~/code")
+check("the home folder and / are never a projects folder", B.valid_path("~") == nil and B.valid_path("/") == nil and B.valid_path("~/@x/../y") == nil and B.valid_path("~/code/") == "~/code")
 
 -- Settings › Areas, list mode.
 local body = page(ctx)
@@ -234,13 +234,13 @@ B.field_begin(ctx, "pattern")
 TextEdit.set(B.S.field.buf, "~/@[^/]+")
 check("⏎ on a pattern that passes writes it", B.field_commit(ctx))
 local t3 = tree()
-check("the pattern's folders become domains marked from pattern; the pattern is stored", J.get(Areas.find(t3, "dev"), "from") == "pattern" and J.get(Areas.find(t3, "pim"), "from") == nil and Areas.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
+check("the pattern's folders become areas marked from pattern; the pattern is stored", J.get(Areas.find(t3, "dev"), "from") == "pattern" and J.get(Areas.find(t3, "pim"), "from") == nil and Areas.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
 local pbody = page(ctx)
 check("pattern mode: the pattern field's path names its editor", has_path(pbody, "pattern"))
 check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "valid: 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
 
 -- The repos layer reads every projects folder.
-check("the repos layer reads every domain's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
+check("the repos layer reads every area's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
 
 -- The agent's prompt and command.
 local prompt = B.prompt(ctx, "list", nil)
@@ -293,7 +293,7 @@ do
 	local after = tree()
 	check("restore: the area the reply added goes", Areas.find(after, "newone") == nil)
 	check("restore: another tool's area and keys stay", Areas.find(after, "other") ~= nil and J.get(Areas.find(after, "other"), "allow") ~= nil and J.get(Areas.find(after, "pim"), "deny") ~= nil, files[REG])
-	check("restore: the old domains are back in their order, the mode too", names() == before .. ",other" and Areas.editor_value(after, "mode") == mode_before, names())
+	check("restore: the old areas are back in their order, the mode too", names() == before .. ",other" and Areas.editor_value(after, "mode") == mode_before, names())
 end
 
 -- Each roster has its own drafts, choice and undo (review of 29c966b).

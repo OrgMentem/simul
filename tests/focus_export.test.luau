@@ -16,7 +16,7 @@ end
 assert(equal(wire(nil), old), "switch off: complete schema 2 wire shape is unchanged")
 local off_key = radar.queue_key(queue)
 queue[1].areas = {"oss","dev"}
-assert(radar.queue_key(queue) == off_key and equal(wire(nil), old), "off ignores cached domains")
+assert(radar.queue_key(queue) == off_key and equal(wire(nil), old), "off ignores cached areas")
 local all = {how="none",known={},looks={}}
 local work = {mode="Work",view={"dev"},by="writer",at=42,known={"Work"},looks={Work={symbol="briefcase.fill"}}}
 local on = wire(all)
@@ -31,7 +31,7 @@ meta.at, meta.by, meta.known, meta.looks = 43, "other", {"Work","Personal"}, {Wo
 assert(radar.queue_key(queue,nil,meta) == key, "export writes only its own data changes")
 assert(C.focus_key(meta,true) ~= C.focus_key(work,true), "roster key includes the metadata it carries")
 queue[1].areas = {}
-assert(radar.queue_key(queue,nil,work) ~= key, "domain-only change writes")
+assert(radar.queue_key(queue,nil,work) ~= key, "area-only change writes")
 assert(#wire(work).queue[1].areas == 0)
 assert(wire(work,false).focus == nil and wire(work,false).queue == json.null, "live false has no focus")
 assert(radar.attention_file(queue,false,100,nil,work).focus == nil, "host stale writer has no focus")

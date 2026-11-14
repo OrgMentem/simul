@@ -12,7 +12,7 @@ local focus = {mode="Current",known={"Work","Sleep","Work"},known_present=true,l
 local cols = F.columns(Areas.read(text),focus)
 local names = {}
 for _, col in cols do table.insert(names,col.mode.name) end
-assert(table.concat(names,",") == "Work,Sleep,Current,Old,Personal", "writer, current, registry ordering and deduplication")
+assert(table.concat(names,",") == "Work,Sleep,Current,Old,Personal", "writer, current, areas file ordering and deduplication")
 assert(cols[4].missing and cols[5].missing and not cols[1].missing and not cols[3].missing)
 assert(cols[2].empty and cols[3].empty and not cols[4].empty)
 assert(cols[3].current and not cols[1].current)
@@ -28,7 +28,7 @@ local files, runs, callback, argv_saved = {[path]=text}, 0, nil, nil
 local io = {
  getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME="/tmp/focus-matrix",AGENT_RADAR_FIXTURE="1"})[k] end,
  now=function() return 100 end, plugin_dir="/plugin",
- fs={exists=function(p) return files[p] ~= nil end,read=function(p) assert(p == path,"render reads only registry, never focus");return files[p] end,
+ fs={exists=function(p) return files[p] ~= nil end,read=function(p) assert(p == path,"render reads only areas file, never focus");return files[p] end,
  write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},
  run=function(argv,opts,cb) runs+=1;argv_saved=argv;callback=cb;assert(opts.stdin==files[path]) end,
 }
@@ -58,7 +58,7 @@ assert(#Fake.by_class(render(),"is-pending")==0)
 print("ok actual cell action, pending lock, writer completion and feedback")
 F.act(ctx,"focus-map","dev|Unlisted");assert(runs==1,"unlisted mode guard")
 local original_view = AreasEditor.view
-AreasEditor.view = function() error("malformed action must not read the registry") end
+AreasEditor.view = function() error("malformed action must not read the areas file") end
 F.act(ctx,"focus-map","garbage");assert(runs==1,"malformed action guard")
 AreasEditor.view = original_view
 ctx.settings.domain_focus=false
@@ -92,8 +92,8 @@ tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
 ctx.list.focus=focus
 ctx.ui.sheet.focus_target=nil
 assert(string.find(Fake.text(tree),"no file yet: your first change makes it",1,true))
-F.act(ctx,"focus-map","dev|Work");assert(runs==1,"no registry write")
-assert(ctx.ui.sheet.focus_target==nil,"absent registry action leaves no pending target")
+F.act(ctx,"focus-map","dev|Work");assert(runs==1,"no areas file write")
+assert(ctx.ui.sheet.focus_target==nil,"absent areas file action leaves no pending target")
 assert(not F.act(ctx,"unrelated",nil),"unrelated action belongs to its caller")
 files[path]=text;Store.forget()
 ctx.ui.sheet=nil

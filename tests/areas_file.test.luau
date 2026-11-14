@@ -105,7 +105,7 @@ do
 	local off2 = Store.paths(function(n: string): string?
 		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1", XDG_CONFIG_HOME = HOME .. "/.config" }) [n]
 	end)
-	check("a sandbox whose XDG_CONFIG_HOME is the real folder has no registry", off2 == nil)
+	check("a sandbox whose XDG_CONFIG_HOME is the real folder has no areas file", off2 == nil)
 	local temp = Store.paths(function(n: string): string?
 		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1", XDG_CONFIG_HOME = "/tmp/ar-x/config" }) [n]
 	end)
@@ -157,7 +157,7 @@ do
 	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [\n    { "name": "development", "paths": ["~/@dev"] }\n  ]\n}\n'
 	local entries = Store.seed_entries("~/@dev", "~/code", HOME)
 	local v = Store.view(w.io, entries, HOME)
-	check("the seed skips a folder a domain has as its base", v.pending.dev == nil and v.pending.code == true and #v.reg.areas == 2)
+	check("the seed skips a folder a area has as its projects folder", v.pending.dev == nil and v.pending.code == true and #v.reg.areas == 2)
 end
 
 -- A area with no name (areas-file.json's case): the seed and a write skip it
@@ -465,7 +465,7 @@ do
 		and J.get(Areas.find(tree, "renamed"), "from") == nil)
 	check("retained: matching another area leaves unmatched reasons intact", Areas.editor_value(tree, "pattern-kept:folders") == true and Areas.editor_value(tree, "pattern-kept:invalid-path") == true)
 	write(w, {}, function(t) return Areas.set_projects_folder(t, "folders", "~/new-folder", HOME) end)
-	check("retained: a manual base change clears the old reason", Areas.editor_value(J.decode(w.files[REG]), "pattern-kept:folders") == nil)
+	check("retained: a manual projects folder change clears the old reason", Areas.editor_value(J.decode(w.files[REG]), "pattern-kept:folders") == nil)
 	B.act(ctx, nil, "bx-del", "1", function() return false end)
 	B.act(ctx, nil, "bx-undo", nil, function() return false end)
 	check("retained: undo of an ordinary area adds no reason", Areas.find(J.decode(w.files[REG]), "renamed") ~= nil

@@ -275,7 +275,7 @@ Areas.read, Areas.which = original_read, original_which
 -- Reordered areas file changes ownership without changing membership or duplicating cards.
 local reordered = fixture(nil)
 reordered.list.focus_areas_file = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
-check("areas file reorder changes first match", placement(inspect("registry reorder", reordered.context()), "shared") == "oss")
+check("areas file reorder changes first match", placement(inspect("areas file reorder", reordered.context()), "shared") == "oss")
 
 -- A repeated layer row cannot duplicate a repo, its key or its plus editor.
 local duplicates = fixture(nil)

@@ -114,11 +114,11 @@ assert(rendered ~= nil and focus_reads == 2 and calls == 30, "one real lane rend
 assert(calls == 30, "render model: zero which calls")
 locals[2] = nil
 F.poll(true, agents, io, locals)
-assert(#F.current.areas[2] == 0, "remote path cannot match this Mac's registry")
+assert(#F.current.areas[2] == 0, "remote path cannot match this Mac's areas file")
 clock += 3000
 areas_file = '{"version":1,"areas":[]}'
 F.poll(true, agents, io, locals)
-assert(calls == 59 and #F.current.areas[1] == 0, "registry change clears all local anchor results")
+assert(calls == 59 and #F.current.areas[1] == 0, "areas file change clears all local anchor results")
 local remote = table.clone(first)
 remote.window = "other"
 remote.agents = {table.clone(first.agents[1])}
@@ -128,7 +128,7 @@ for _, a in merged.agents do
 	if a.pane == 99 then assert(table.concat(a.areas, ",") == "oss,dev") end
 end
 local off_merged = W.merge(build(false), {remote}, 100)
-for _, a in off_merged.agents do assert(a.areas == nil, "off drops another window's old domain data") end
+for _, a in off_merged.agents do assert(a.areas == nil, "off drops another window's old area data") end
 assert(off_merged.focus == nil)
 assert(focus_reads == 4)
 focus_text = "not JSON"
@@ -155,12 +155,12 @@ for _ = 1, 1000 do
 end
 local elapsed = os.clock() - began
 assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
-print(string.format("ok   unchanged poll cost: 1 registry + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
+print(string.format("ok   unchanged poll cost: 1 areas file + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
 local before_text_change = calls
 areas_file ..= "\n"
 clock += 3000
 F.poll(true, agents, io, locals)
-assert(calls == before_text_change + 29, "changed registry file text clears the cache even when decoded content matches")
+assert(calls == before_text_change + 29, "changed areas file file text clears the cache even when decoded content matches")
 clock += 3000
 F.poll(true, agents, io, locals)
 assert(calls == before_text_change + 29, "a rebuilt view with unchanged text keeps the cache")

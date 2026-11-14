@@ -482,7 +482,7 @@ function Cases.override_surfaces(R)
 	AreasEditor.use({
 		getenv=function(k) return ({HOME="/test",XDG_CONFIG_HOME="/tmp/focus-override"})[k] end,
 		fs={exists=function() return true end,read=function() return areas_file end},
-		now=function() return 0 end,run=function() error("no registry writes") end,plugin_dir=".",
+		now=function() return 0 end,run=function() error("no areas file writes") end,plugin_dir=".",
 	})
 	Store.reset()
 	Past.set({["/work/empty-dev"]={{file="dev.jsonl",title="dev history",at=os.time()}},

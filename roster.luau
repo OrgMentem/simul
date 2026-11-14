@@ -84,7 +84,6 @@ local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
 	["stream-toggle"] = true, ["stream-pick"] = true,
-	["focus-follow"] = true, ["focus-all"] = true, ["focus-domain"] = true, ["focus-toggle-all"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -1217,13 +1216,13 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
-	local previous = roster.list
+	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	roster.list = list
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
 	local before_visible = Search.Focus.list(previous, view, ui)
 	local after_visible = Search.current(roster, now)
-	if list.focus ~= nil and (previous == nil or previous.focus == nil or C.focus_key(list.focus) ~= C.focus_key(previous.focus)) then
+	if not Search.Focus.same(previous_view, view) then
 		Lanes.release(ui)
 	end
 	-- A dismissed card leaves the lane in front of the user: the dock (the bar on

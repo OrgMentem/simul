@@ -428,6 +428,16 @@ function Cases.override_actions(R)
 	check("toggle All returns to follow",r.focus_override==nil and r.focus_view.kind=="follow")
 	act("focus-all"); act("focus-follow")
 	check("follow ends override",r.focus_override==nil and #R.ctx(r).list.agents==2)
+	act("focus-domain","pim")
+	local release=Lanes.release; local releases=0
+	Lanes.release=function(...) releases+=1; return release(...) end
+	local mapped=copy(list); mapped.focus.view={"pim"}
+	R.adopt(r,mapped,os.time())
+	check("mapping edit keeps Choose and its lane hold",r.focus_view.kind=="choose" and releases==0)
+	act("focus-follow")
+	check("following changed mapping releases lane hold",releases>0 and r.focus_override==nil)
+	Lanes.release=release
+	R.adopt(r,list,os.time())
 	-- Real event dispatch must retain the editor, not only direct perform().
 	act("focus-all")
 	r.ui.open=102; r.ui.cursor.needs=102; r.ui.editing=102
@@ -451,6 +461,13 @@ function Cases.override_actions(R)
 	check("off actions keep no override or counts",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
 	H.tern.fs=fs
+	local settings=H.values.settings
+	H.values.settings={domain_focus=true}; R.sync(r,os.time()); act("focus-all")
+	H.values.settings={domain_focus=false}; R.sync(r,os.time())
+	check("settings sync clears override before another render",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
+	H.values.settings={domain_focus=true}; R.sync(r,os.time())
+	check("settings off/on starts follow",R.ctx(r).focus_view.kind=="follow")
+	H.values.settings=settings
 end
 
 function Cases.override_surfaces(R)

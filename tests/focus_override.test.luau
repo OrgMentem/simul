@@ -66,3 +66,15 @@ check("transport keeps direct and unknown names",table.concat(transported.direct
 local changed=copy(transported); changed.direct={"b","a"}
 check("roster key sees direct identity",C.focus_key(transported,true)~=C.focus_key(changed,true))
 check("export key ignores direct identity",C.focus_key(transported)==C.focus_key(changed))
+local stale=roster(); refresh(stale); stale.settings.domain_focus=false
+check("action rejects an off roster with stale focus",not Search.Focus.change(stale,"focus-all") and stale.focus_override==nil)
+stale.settings.domain_focus=true; stale.focus_view=nil
+check("action waits for the first focus snapshot",not Search.Focus.change(stale,"focus-all"))
+r.list.focus={mode="Work",view={"dev"},direct={"dev","pim"},how="domains"}
+refresh(); r.focus_override={all=true}
+r.list.focus={mode="Work",view={"dev"},direct={"pim","dev"},how="domains"}; refresh()
+check("direct list reorder ends override",r.focus_override==nil)
+r.focus_override={all=true}; r.list.focus={mode="Work",view=nil,direct={},how="domains"}; refresh()
+check("empty direct list ends override and follows everything",r.focus_override==nil and r.focus_scope==list)
+check("view equality distinguishes All and empty Choose",not Search.Focus.same(nil,{}) and not Search.Focus.same({},nil))
+check("view equality compares names and lengths",Search.Focus.same({"dev"},{"dev"}) and not Search.Focus.same({"dev"},{"pim"}) and not Search.Focus.same({"dev"},{"dev","pim"}))

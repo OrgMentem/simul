@@ -58,6 +58,13 @@ function V.view(roster: any): { string }?
 	return if roster.focus_view ~= nil then roster.focus_view.domains else nil
 end
 
+function V.same(a: { string }?, b: { string }?): boolean
+	if a == b then return true end
+	if a == nil or b == nil or #a ~= #b then return false end
+	for i, name in a do if b[i] ~= name then return false end end
+	return true
+end
+
 -- No IO and no UI bindings. The roster refreshes once after a successful act.
 function V.change(roster: any, act: string, name: string?): boolean
 	if roster.settings.domain_focus ~= true or roster.focus_view == nil then return false end

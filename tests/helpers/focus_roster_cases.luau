@@ -16,6 +16,9 @@ local Route = require("../../lib/route")
 local Close = require("../../lib/close_undo")
 local Snooze = require("../../lib/snooze")
 local sample = require("../samples/model")
+local Past = require("../../lib/past")
+local Layers = require("../../lib/layers")
+local Sessions = require("../../lib/v_sessions")
 local Cases = {}
 local function check(name,ok,detail)
 	assert(ok,name .. (if detail then ": "..detail else "")); print("ok focus roster: "..name)
@@ -92,10 +95,14 @@ function Cases.run(R)
 	check("first tap survives",roster.tap==tap)
 	R.adopt(roster,scene(nil),os.time()); ctx=R.ctx(roster)
 	check("same selection and draft return",contains(ctx.list,102) and ui.open==102 and ui.drafts["102"]==draft)
+	check("form choices return unchanged",ui.checks["104"].picked[2] and ui.answers["104"].question=="choice")
+	check("open and folded state return unchanged",ui.open==102 and ui.folded.papyrus==true)
+	check("first tap returns unchanged",roster.tap==tap)
 	-- A native field keeps its original key route while the mode changes.
 	ui.editing=102
 	R.adopt(roster,scene("Work"),os.time()); ctx=R.ctx(roster)
 	check("engaged editor stays drawn",contains(ctx.list,102) and ui.editing==102)
+	check("engaged order excludes unrelated hidden agents",#roster.order.needs==3)
 	R.flush(roster)
 	for _,key in {"y","e","s","j"} do H.block.key(roster,{name=key,text=key},H.cx) end
 	local safe=true
@@ -105,7 +112,7 @@ function Cases.run(R)
 	ctx=R.ctx(roster)
 	check("escape releases editor then focus hides it",ui.editing==nil and not contains(ctx.list,102))
 	-- An explicit agent sheet keeps its original target.
-	ui.sheet={kind="close",pane=102,sel=1,extra={title="held target"}}
+	ui.sheet={kind="close",pane=102,sel=1,title="held target"}
 	check("open sheet retains target",contains(R.ctx(roster).list,102) and ui.sheet.pane==102)
 	R.perform(roster,"sheet-cancel",nil,nil,nil)
 	check("leaving sheet hides target",not contains(R.ctx(roster).list,102))
@@ -113,12 +120,16 @@ function Cases.run(R)
 	R.adopt(roster,scene(nil),os.time()); ui.view="agents"
 	local sent={}
 	local hooks={api=H.tern,confirm=function(_,sheet,holding) if not holding then table.insert(sent,sheet.pane) end end,refresh=R.refilter}
-	local sheet={kind="close",pane=102,extra={title="close later"}}
+	local sheet={kind="close",pane=102,title="close later"}
 	check("close holds",Close.hold(roster,sheet,102,hooks))
 	local held=roster.close_undo.held[102]
 	R.adopt(roster,scene("Work"),os.time())
 	check("hidden close retains undo",roster.close_undo.held[102]==held)
-	local timer=H.timers[#H.timers]; H.clock+=7000; timer.fn()
+	local timer=H.timers[#H.timers]
+	R.adopt(roster,scene(nil),os.time())
+	check("return restores same close undo",roster.close_undo.held[102]==held and #sent==0)
+	R.adopt(roster,scene("Work"),os.time())
+	H.clock+=7000; timer.fn()
 	check("hidden close delivers on own timer",#sent==1 and sent[1]==102)
 	local raw=roster.list; local hidden=raw.agents[1]
 	hidden.lane="idle"; hidden.dismissed=true; hidden.snoozed=true; hidden.snooze_until=os.time()-1
@@ -127,5 +138,214 @@ function Cases.run(R)
 	local off=scene("Work"); off.focus=nil
 	R.adopt(roster,off,os.time()); ctx=R.ctx(roster)
 	check("switch off keeps raw identity",ctx.list==off and ctx.raw_list==off and #ctx.list.agents==11)
+	Cases.boundaries(R)
 end
+function Cases.boundaries(R)
+	local function fresh(list)
+		local r=R.init(H.cx,nil)
+		R.adopt(r,list or scene("Work"),os.time())
+		r.ui.open=nil; r.ui.sheet=nil; r.ui.editing=nil
+		return r,r.ui
+	end
+	local function act(r,name,value) R.perform(r,name,value,nil,nil) end
+	Past.set({["/work/empty-dev"]={{file="visible.jsonl",title="visible history",at=1}},
+		["/personal/empty-pim"]={{file="hidden.jsonl",title="hidden history",at=1}}})
+	Layers.set({git={},rumen={},forge={},have={},repos={
+		{n="visible-repo",c="/work/repo",t=os.time()},{n="hidden-repo",c="/personal/repo",t=os.time()}}})
+	local r,u=fresh()
+	u.editing=102; R.ctx(r)
+	check("engagement refresh rebuilds scoped keyboard order",#r.order.needs==3)
+	u.editing=nil
+	local ctx=R.ctx(r)
+	check("ctx past hides excluded folder",ctx.past["/personal/empty-pim"]==nil and ctx.past["/work/empty-dev"]~=nil)
+	u.view="projects"; u.layers={repos=true}
+	local text=Fake.text(Projects.render(ctx))
+	check("repo consumer hides excluded card",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true))
+	u.sheet=Sessions.open({ui=u,past=Past.view(os.time())},"/personal/empty-pim")
+	check("sessions consumer keeps engaged folder",#Sessions.list(R.ctx(r),u.sheet)==1)
+	u.sheet=nil
+	check("sessions consumer hides folder after close",R.ctx(r).past["/personal/empty-pim"]==nil)
+	u.cursor.projects=102; u.open=102; u.open_in_projects=true
+	R.refilter(r)
+	check("project cursor survives hidden agent",u.cursor.projects==102)
+	u.cursor.projects=nil; u.cursor_file="hidden.jsonl"
+	R.refilter(r)
+	check("project cursor survives hidden session",u.cursor_file=="hidden.jsonl")
+
+	r,u=fresh(); u.open=102; u.cursor.needs=102
+	TextEdit.set(Search.buffer(u),"Pick")
+	R.refilter(r)
+	check("refilter retains focus-hidden open card during search",u.open==102)
+	R.adopt(r,scene("Work"),os.time())
+	check("adopt retains focus-hidden open card during search",u.open==102)
+	r,u=fresh(); u.open=101; u.cursor.needs=101
+	TextEdit.set(Search.buffer(u),"Pick"); R.refilter(r)
+	u.resumes={["resumed.jsonl"]={pane=102,at=os.time()}}
+	R.resumes(r,os.time())
+	check("hidden resume does not select target",u.open==101 and u.resumes["resumed.jsonl"]==nil)
+	check("hidden resume keeps search",Search.buffer(u).text=="Pick")
+	r,u=fresh(); u.open=102; u.view="agents"; r.frame.reveals={}
+	R.frame(r,{C.path_card("needs",102)},nil,"nearest")
+	check("hidden reveal keeps requested alignment",r.frame.reveals[1].align=="nearest")
+	r,u=fresh(); u.open=101
+	local opened=#H.opened
+	act(r,"jump","102")
+	local jumped=false
+	for i=opened+1,#H.opened do if H.opened[i]==C.jump_url(102,7) then jumped=true end end
+	check("hidden jump sends no jump URL",not jumped)
+	u.view="projects"
+	act(r,"row-open","102")
+	check("hidden row-open leaves selected card and view",u.open==101 and u.view=="projects")
+
+	r,u=fresh(); act(r,"sheet-restart")
+	check("restart review excludes hidden outdated agent",#Route.extra(u.sheet).targets==0)
+	r,u=fresh(); act(r,"fold","p:papyrus")
+	check("fold cannot target excluded project",not u.folded or not u.folded.papyrus)
+	r,u=fresh(); u.view="projects"
+	for index,p in Model.projects(R.ctx(r).list,os.time()) do
+		u.sheet=nil
+		R.focus(r,"main.app.body.projects.inner.c1.p"..index..".new.editor")
+		check("project plus resolves visible index "..index,u.sheet~=nil and Route.extra(u.sheet).form.cwd==p.cwd)
+	end
+
+	local mixed=scene("Work")
+	mixed.agents[1].project="ledger-app"
+	r,u=fresh(mixed)
+	act(r,"dismiss-all","p:ledger-app")
+	check("project dismiss leaves hidden member",r.leaving_at[102]==nil and r.leaving_at[101]~=nil)
+	r,u=fresh()
+	u.lane="idle"; u.cursor.idle=nil; u.open=nil
+	act(r,"tier-next")
+	check("idle tier navigation cannot select hidden card",u.open==nil)
+	local idle=scene("Work"); idle.agents[8].snoozed=true; idle.agents[9].domains={"dev"}
+	r,u=fresh(idle); u.lane="idle"; u.cursor.idle=nil; u.open=nil
+	act(r,"tier-next")
+	check("idle navigation skips hidden earlier tier",u.open==109)
+
+	r,u=fresh(scene(nil)); u.open=101
+	local hooks={api=H.tern,confirm=function() end,refresh=R.refilter}
+	check("undo fixture holds hidden target",Close.hold(r,{kind="close",pane=102,title="held"},102,hooks))
+	R.adopt(r,scene("Work"),os.time()); u.open=101
+	act(r,"close-undo","102")
+	check("undo retains hidden target without selecting it",u.open==101 and not Close.held(r,102))
+
+	local before=scene("Work")
+	before.agents[1].lane="working"
+	r,u=fresh(before); r.arrived_at={}
+	R.adopt(r,scene("Work"),os.time())
+	check("hidden arrival creates no animation",r.arrived_at[102]==nil)
+	-- Both refresh sides use the current view, including its projected counts.
+	before=scene("Work"); before.agents[1].domains={"pim"}
+	r,u=fresh(before); r.bumped_at={}
+	local after=scene("Work"); after.agents[1].domains={"dev"}
+	R.adopt(r,after,os.time())
+	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
+	Past.set({}); Layers.reset()
+	local failures={}
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states} do
+		local ok,err=pcall(run,R)
+		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
+	end
+	assert(#failures==0,table.concat(failures,"\n"))
+end
+
+function Cases.crew_regression(R)
+	local list=scene("Work")
+	local root,hidden=list.agents[2],list.agents[1]
+	root.crew=101; root.own_lane=root.lane
+	hidden.crew=101; hidden.hidden_in_crew=true
+	list.crews={{root=101,members={101,102},needs={102},lane="needs",edges={{from=101,to=102}}}}
+	local r=R.init(H.cx,nil); R.adopt(r,list,os.time())
+	local u=r.ui; u.view="agents"; u.open=101; u.crew_pick={[101]=102}
+	R.ctx(r)
+	local active=u.crew_active
+	R.focus(r,C.path_card("needs",101)..".reply.editor")
+	check("crew field routes to drawn root",u.editing==101 and active~=102,"editing="..tostring(u.editing)..", active="..tostring(active))
+	u.editing=nil; u.crew_pick={[101]=101}
+	R.perform(r,"crew-step","101:101",1,nil)
+	check("crew navigation never picks hidden member",u.crew_pick[101]~=102 and u.crew_active~=102)
+	u.editing=nil; u.crew_pick={[101]=102}; u.open=101
+	R.adopt(r,copy(list),os.time())
+	check("adopt keeps hidden crew member inactive",u.crew_active~=102)
+	u.editing=nil; u.crew_pick={[101]=102}; u.open=101
+	R.select(r,102,"start")
+	check("scoped selection refuses hidden crew member",u.crew_active~=102 and u.open==101)
+	u.crew_pick={[101]=102}
+	R.send(r,101,"fixture message",nil)
+	check("visible reply preserves hidden crew pick",u.crew_pick[101]==102)
+	check("reply consumer sends visible identity",r.outbox[#r.outbox].pane==101)
+	u.crew_pick={[101]=102}
+	R.perform(r,"dismiss","101",nil,nil)
+	check("visible dismissal preserves hidden crew pick",u.crew_pick[101]==102)
+	-- A visible member whose root is hidden becomes its own card.
+	list=copy(list); list.agents[2].domains={"pim"}; list.agents[1].domains={"dev"}
+	r=R.init(H.cx,nil); R.adopt(r,list,os.time())
+	check("member field path uses projected card",R.card(r,list.agents[1])==C.path_card("needs",102))
+	list=scene("Work")
+	list.agents[1].reason={source="classifier",kind="asks",requests={{kind="decide",quote="Proceed?",answer="yes_no"}}}
+	r=R.init(H.cx,nil); R.adopt(r,list,os.time())
+	R.perform(r,"ask-fold","102",nil,nil)
+	check("hidden ask control changes no draft or marks",r.ui.drafts["102"]==nil and (r.ui.asks==nil or r.ui.asks["102"]==nil))
+end
+
+function Cases.new_regression(R)
+	for _,on in {false,true} do
+		local list=scene("Work")
+		if not on then list.focus=nil end
+		Past.set({["/work/empty-dev"]={{file="recent.jsonl",title="recent unrelated history",at=os.time()+100}}})
+		local r=R.init(H.cx,nil); R.adopt(r,list,os.time())
+		local u=r.ui; u.open=101; u.cursor.needs=101; u.lane="needs"
+		TextEdit.set(Search.buffer(u),"Pick"); R.refilter(r)
+		R.perform(r,"sheet-new",nil,nil,nil)
+		local rows=New.rows(R.ctx(r),"")
+		check("new form selected project ignores search history "..tostring(on),
+			rows[u.sheet.sel]~=nil and rows[u.sheet.sel].cwd=="/work/ledger-app",
+			"selected="..tostring(u.sheet.sel)..", cwd="..tostring(rows[u.sheet.sel] and rows[u.sheet.sel].cwd))
+	end
+	Past.set({})
+end
+
+function Cases.form_states(R)
+	local F=require("../../lib/form_answers")
+	local Ask=require("../../lib/ask")
+	local json=require("./json")
+	local samples=require("../samples/forms")
+	local function field(name,kind,labels)
+		local options={}
+		for _,label in labels or {} do table.insert(options,{label=label,value=string.lower(label),picked=false,disabled=false}) end
+		return {name=string.lower(name),label=name,question=name,section=name,kind=kind,select=false,
+			options=options,other=kind~="text",value="",multiline=false,password=false,required=false}
+	end
+	local spec={tabs={{label="Store",fields={1},texts={"Testing the radar card."}},
+		{label="Targets",fields={2},texts={}},{label="Notes",fields={3,4},texts={}}},
+		fields={field("Store","one",{"SQLite","Redis"}),field("Targets","many",{"npm","GitHub"}),
+			field("Notes","text"),field("Days","text")}}
+	local truth=Ask.dialog(assert(Ask.read(json.decode(samples.choice))))
+	local state=assert(F.start(spec,truth,truth.live),"form state starts")
+	F.apply(state,{field=1,pick=1})
+	local source=F.source; F.source=function() return spec end
+	local r=R.init(H.cx,nil)
+	local function form_scene(mode)
+		local list=scene(mode); list.agents[3].dialog=copy(truth)
+		return list
+	end
+	R.adopt(r,form_scene(nil),os.time()); r.forms[104]=state
+	R.adopt(r,form_scene("Work"),os.time())
+	check("actual form store keeps hidden pick",r.forms[104]==state and state.values[1].picks[1]==true)
+	R.adopt(r,form_scene(nil),os.time())
+	check("actual form store restores same pick",r.forms[104]==state and state.values[1].picks[1]==true)
+	check("focus transitions send no form answer",#r.outbox==0)
+	local list=form_scene("Work")
+	list.agents[2].crew=101; list.agents[3].crew=101
+	list.crews={{root=101,members={101,104},needs={104},lane="needs",edges={{from=101,to=104}}}}
+	R.adopt(r,list,os.time()); r.ui.crew_pick={[101]=104}
+	R.submit(r,list.agents[3],state)
+	check("accepted form submit preserves hidden crew pick",r.ui.crew_pick[101]==104 and r.outbox[#r.outbox].pane==104)
+	r=R.init(H.cx,nil); R.adopt(r,list,os.time()); r.ui.crew_pick={[101]=104}
+	local agent=list.agents[3]
+	R.answer(r,agent,agent.dialog,agent.dialog.live,{pick=1},1,nil)
+	check("accepted dialog answer preserves hidden crew pick",r.ui.crew_pick[101]==104 and r.outbox[#r.outbox].pane==104)
+	F.source=source
+end
+
 return Cases

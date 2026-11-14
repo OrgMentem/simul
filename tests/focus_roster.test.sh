@@ -13,7 +13,7 @@ for file in lib/*.luau radar.luau cache.luau roster.luau; do
   { printf 'setfenv(1, setmetatable({tern = require("%s").tern}, {__index = getfenv()}))\n' "$runtime"; cat "$file"; } > "$copy/$file"
 done
 cat >> "$copy/roster.luau" <<'LUA'
-return {init=new_roster,adopt=adopt,ctx=ctx_of,refilter=refilter,perform=perform,orders=lane_orders,flush=flush_outbox}
+return {init=new_roster,adopt=adopt,ctx=ctx_of,refilter=refilter,perform=perform,orders=lane_orders,flush=flush_outbox,frame=queue_frame,focus=on_focus,resumes=advance_resumes,select=select_pane,card=card_path,send=do_send,answer=send_answer,submit=form_submit}
 LUA
 printf 'require("./tests/helpers/focus_roster_cases").run(require("./roster"))\n' > "$copy/run.luau"
 (cd "$copy" && luau run.luau)

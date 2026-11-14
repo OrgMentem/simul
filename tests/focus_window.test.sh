@@ -18,7 +18,7 @@ cat >> "$file" <<'LUA'
 return {
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus
-  settings=radar.settings({domain_focus=true,export=true,sound=false,toast_waiting=true,toast_finished=false})
+  settings=radar.settings({domain_focus=true,export=true,sound=true,toast_waiting=true,toast_finished=true})
   poll_if_due=function() end
   reveal=function(_,pane) table.insert(T.jumps,pane) end
   recent={1,2,3}; back={pane=1}
@@ -29,10 +29,15 @@ return {
   pane_infos=function() return {} end
   local_panes=function() return nil end
   make_agent=function(_,item,_,began) local a=table.clone(item); a.since=began; a.state="idle"; a.alert=true; return a end
+  home_rosters=function() return {} end
+  Cross.publish=function() end
+  Cross.Slice.check=function(_,cx) return cx,false end
+  Cross.Widget.update=function(queue,counts) T.widget={queue=queue,counts=counts} end
  end,
  head=jump_head,next=jump_attention,prev=jump_prev,marker=jump_marker,state=jump,recent=jump_recent,back=jump_back,
  back_pane=function() return back and back.pane end,
  announce=announce,export=export_step,
+ publish=publish_rosters,status=function() return status_segments(lanes) end,
  dismiss=dismiss,restart_outdated=restart_outdated,
  finished=T.events.agent_finished,
 }

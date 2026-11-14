@@ -10,7 +10,7 @@ T.tern = {
  getenv=function() return nil end, now=function() return 10000 end,
  kv={get=function(k) return T.store[k] end,set=function(k,v) T.store[k]=v end},
  json={null=newproxy(),array=function(t) return t or {} end,encode=function() return "{}" end},
- command=function(c) T.commands[c.id]=c.run end,on=function(k,f) T.events[k]=f end,
+ command=function(c) T.commands[c.id]=c.run; if c.id=="attention-head" then T.head_keys=c.keys end end,on=function(k,f) T.events[k]=f end,
  route={link=noop},chrome={status=noop,widget=noop,refresh=noop},
  timer=function() return {cancel=noop} end,sleep=function() return {next=noop} end,
  process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
@@ -62,13 +62,21 @@ D.which=which
 function T.run(api)
  api.setup(T.agents,F)
  local focus = F.current.focus
- local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end}
+ local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end,window_key=function() return "main" end}
+ api.publish(cx)
+ assert(#T.widget.queue==2 and T.widget.queue[1].pane==2 and T.widget.counts.needs==2,"widget queue and counts take the view")
+ assert(string.find(api.status()[1].text,"2",1,true),"chrome status counts take the view")
+ T.jumps={}; T.commands["attention-head"](cx)
+ assert(T.head_keys[1]=="ctrl+cmd+alt+j" and #T.jumps==1 and T.jumps[1]==2,"Work head chord reaches visible head")
  for _,run in {api.head,api.next,api.prev,function(c) api.marker(c,1) end,function(c) api.state(c,"waiting_input","none") end,api.recent} do
   T.jumps={}; run(cx); assert(#T.jumps==1 and (T.jumps[1]==2 or T.jumps[1]==3),"production jump selects visible agent")
  end
  T.jumps={}
  api.dismiss({session={focused=function() return 2 end},toast=cx.toast})
  assert(T.dismissed==2 and T.jumps[1]==3,"dismiss advances only within the view")
+ T.jumps={}
+ api.dismiss({session={focused=function() return 3 end},toast=cx.toast})
+ assert(T.dismissed==3 and T.jumps[1]==2,"dismiss wraps past hidden successor")
  local plan=R.restart_plan
  R.restart_plan=function(rows)
   assert(#rows==2 and rows[1].pane==2 and rows[2].pane==3,"bulk restart receives visible agents")
@@ -76,15 +84,16 @@ function T.run(api)
  end
  api.restart_outdated(cx)
  R.restart_plan=plan
- api.back(cx); assert(api.back_pane()==1,"hidden back target remains stored")
- local notices=T.notices
+ T.jumps={}
+ api.back(cx); assert(api.back_pane()==1 and #T.jumps==0,"hidden back target remains stored without a jump")
+ local notices,sounds=T.notices,T.sounds
  api.announce(cx,"waiting",{T.agents[1]},true)
- assert(T.notices==notices and next(T.store.claims)~=nil,"hidden transition claims without notice")
+ assert(T.notices==notices and T.sounds==sounds and next(T.store.claims)~=nil,"hidden transition claims without notice or sound")
  F.current.focus={view=nil}
  api.announce(cx,"waiting",{T.agents[1]},true)
- assert(T.notices==notices,"Q5: reveal does not repeat claimed notice")
+ assert(T.notices==notices and T.sounds==sounds,"Q5: reveal does not repeat claimed notice or sound")
  api.announce(cx,"waiting",{T.agents[2]},true)
- assert(T.notices==notices+1,"visible transition notifies")
+ assert(T.notices==notices+1 and T.sounds==sounds+1,"visible transition notifies and sounds")
  F.current.focus=focus
  api.export(100,nil)
  assert(T.writes[#T.writes].elsewhere==2 and #T.writes[#T.writes].queue==2)
@@ -97,9 +106,14 @@ function T.run(api)
  assert(#T.writes==written+1 and T.writes[#T.writes].elsewhere==1,"hidden count changes export key")
  api.export(163,nil)
  assert(#T.writes==written+2,"raw liveness still heartbeats")
- local before=T.notices
+ local before,before_sound=T.notices,T.sounds
  api.finished({pane=1,result="done"},cx)
- assert(T.notices==before,"hidden finished event stays quiet with disabled finish toast and sound")
+ assert(T.notices==before and T.sounds==before_sound,"hidden finished event stays quiet with notices and sound enabled")
+ T.agents[4].dismissed=false; T.agents[4].placed_lane="needs"
+ api.announce(cx,"waiting",{T.agents[4]},true)
+ api.export(164,nil)
+ assert(T.notices==before and T.sounds==before_sound and T.writes[#T.writes].elsewhere==2,"new hidden need grows elsewhere without notice or sound")
+ print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")
  print("focus production window callers passed")
 end
 return T

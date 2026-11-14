@@ -31,6 +31,7 @@ end
 for _, case in {
  {"single", {"dev"}, true, "dev"},
  {"base false", {"set"}, true, "pim"},
+ {"one usable base", {"dev", "set"}, true, "dev"},
  {"home unusable", {"home"}, true, "pim"},
  {"root unusable", {"root"}, true, "pim"},
  {"multiple", {"dev", "pim"}, true, "pim"},

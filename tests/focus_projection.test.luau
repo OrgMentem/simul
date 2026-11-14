@@ -5,6 +5,7 @@ local V=require("../lib/focus_view")
 local Search=require("../lib/search")
 local Model=require("../lib/model")
 local sample=require("./samples/model")
+local Sessions=require("../lib/v_sessions")
 local function check(name,ok) assert(ok,name); print("ok projection: "..name) end
 local function copy(v) if type(v)~="table" then return v end local t={} for k,x in v do t[k]=copy(x) end return t end
 check("nil matches unknown",C.in_view(nil,nil))
@@ -39,9 +40,10 @@ Search.refresh(roster,past,layers,1,true)
 check("unchanged folders do not recompute",calls==4)
 for _=1,20 do Search.current(roster,1); Model.projects(roster.focus_scope,1) end
 check("renders do not call D.which",calls==4)
-ui.sheet={kind="sessions",cwd="/personal/old",extra={}}
+ui.sheet=Sessions.open({ui=ui,past=past},"/personal/old")
 Search.current(roster,1)
 check("engaged sessions sheet keeps its folder",roster.focus_past["/personal/old"]~=nil)
+check("real sessions sheet retains its rows",#Sessions.list({past=roster.focus_past},ui.sheet)==1)
 ui.sheet=nil; Search.current(roster,1)
 check("leaving sessions hides folder",roster.focus_past["/personal/old"]==nil)
 past["/work/new"]={}

@@ -16,7 +16,7 @@ T.tern = {
  process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
  fs={exists=function() return false end},
 }
-local registry='{"version":1,"domains":[{"name":"work","paths":["/work"],"modes":["Work"]},{"name":"home","paths":["/home"]}]}'
+local registry='{"version":1,"areas":[{"name":"work","paths":["/work"],"modes":["Work"]},{"name":"home","paths":["/home"]}]}'
 local mode='{"version":1,"mode":"Work"}'
 local reads, calls, anchors = 0, 0, 0
 local which=D.which

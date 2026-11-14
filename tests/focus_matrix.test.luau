@@ -7,7 +7,7 @@ local Store = require("../lib/domains_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 U.use(Fake.ui)
-local text = [[{"version":1,"owner":"tools","domains":[{"name":"dev","paths":["~/dev"],"modes":["Old","Work"]},{"name":"pim","paths":["~/pim"],"modes":["Personal","Old"]}],"editors":{"agent-radar":{"seeded":1}}}]]
+local text = [[{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"modes":["Old","Work"]},{"name":"pim","paths":["~/pim"],"modes":["Personal","Old"]}],"editors":{"agent-radar":{"seeded":1}}}]]
 local focus = {mode="Current",known={"Work","Sleep","Work"},known_present=true,looks={Work={symbol="person.lanyardcard.fill",tint="systemTealColor"}}}
 local cols = F.columns(D.read(text),focus)
 local names = {}
@@ -23,7 +23,7 @@ assert(F.columns(D.read(text),{known={},known_present=true})[1].missing)
 assert(not F.columns(D.read(text),{known={}})[1].missing)
 assert(not F.columns(D.read(text),nil)[1].missing)
 print("ok absent versus empty modes list")
-local path = "/tmp/focus-matrix/agent-domains/domains.json"
+local path = "/tmp/focus-matrix/agent-areas/areas.json"
 local files, runs, callback, argv_saved = {[path]=text}, 0, nil, nil
 local io = {
  getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME="/tmp/focus-matrix",AGENT_RADAR_FIXTURE="1"})[k] end,
@@ -84,7 +84,7 @@ ctx.raw_list=nil
 tree=render()
 assert(#Fake.by_class(tree,"ar-fmap-col")==3 and #Fake.by_class(tree,"is-missing")==0)
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
-files[path]='{"version":1,"owner":"tools","domains":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
+files[path]='{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
 assert(string.find(Fake.text(tree),"no modes",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"

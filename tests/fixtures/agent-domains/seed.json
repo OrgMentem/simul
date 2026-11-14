@@ -13,7 +13,7 @@
           { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
         ] }
       ],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "development", "paths": ["~/@dev"] },
         { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
       ] }
@@ -28,7 +28,7 @@
         ] },
         { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }
       ],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "development", "paths": ["~/@dev"] },
         { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
       ] }
@@ -37,40 +37,40 @@
       "name": "a seed alone carries the mark",
       "start": null,
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
       ] }
     },
     {
       "name": "a domain that a person named keeps its name; the import adds what it lacks",
-      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "code", "paths": ["~/@dev"] }] },
-      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev", "~/extra"], "limits": ["x"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
-        { "name": "code", "paths": ["~/@dev", "~/extra"], "limits": ["x"] }
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "code", "paths": ["~/@dev"] }] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev", "~/extra"], "deny": ["x"] }] }],
+      "expect": { "version": 1, "owner": "tools", "areas": [
+        { "name": "code", "paths": ["~/@dev", "~/extra"], "deny": ["x"] }
       ] }
     },
     {
       "name": "a key that is there is not changed; a missing key is added",
-      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev"], "grants": ["a"] }] },
-      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"], "grants": ["b"], "remove": ["skill:x"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
-        { "name": "dev", "paths": ["~/@dev"], "grants": ["a"], "remove": ["skill:x"] }
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev"], "allow": ["a"] }] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"], "allow": ["b"], "remove": ["skill:x"] }] }],
+      "expect": { "version": 1, "owner": "tools", "areas": [
+        { "name": "dev", "paths": ["~/@dev"], "allow": ["a"], "remove": ["skill:x"] }
       ] }
     },
     {
       "name": "a new first path whose name is taken gets a number",
-      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/code"] }] },
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/code"] }] },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
       ] }
     },
     {
       "name": "the number goes up until the name is free",
-      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/code"] }, { "name": "dev-2", "paths": ["~/x"] }] },
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/code"] }, { "name": "dev-2", "paths": ["~/x"] }] },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/x"] },
         { "name": "dev-3", "paths": ["~/@dev"], "from": "seed" }
@@ -78,37 +78,37 @@
     },
     {
       "name": "an import cannot give a name that another domain has; the mark still goes",
-      "start": { "version": 1, "owner": "tools", "domains": [
+      "start": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
       ] },
       "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/@dev"] }
       ] }
     },
     {
       "name": "first paths are compared after normalization",
-      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev/"] }] },
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev/"] }] },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["/Users/u/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev/"] }] }
+      "expect": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev/"] }] }
     },
     {
       "name": "keys the seeder does not know are kept",
-      "start": { "version": 1, "owner": "tools", "domains": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } },
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "domains": [
+      "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "pim", "paths": ["~/@pim"], "x-note": 1 },
         { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
       ], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } }
     },
     {
       "name": "owner hand: a program does not write",
-      "start": { "version": 1, "owner": "hand", "domains": [{ "name": "pim", "paths": ["~/@pim"] }] },
+      "start": { "version": 1, "owner": "hand", "areas": [{ "name": "pim", "paths": ["~/@pim"] }] },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
       "refused": true,
-      "expect": { "version": 1, "owner": "hand", "domains": [{ "name": "pim", "paths": ["~/@pim"] }] }
+      "expect": { "version": 1, "owner": "hand", "areas": [{ "name": "pim", "paths": ["~/@pim"] }] }
     }
   ]
 }

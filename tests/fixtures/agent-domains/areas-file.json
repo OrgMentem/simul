@@ -4,15 +4,15 @@
   "cases": [
     { "name": "no file", "file": null, "expect": { "present": false } },
     { "name": "text that is not JSON", "file": "{ not json", "expect": { "present": false } },
-    { "name": "another version is read as absent", "file": { "version": 2, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev"] }] }, "expect": { "present": false } },
-    { "name": "domains that is not an array is read as absent", "file": { "version": 1, "domains": { "dev": { "paths": ["~/@dev"] } } }, "expect": { "present": false } },
-    { "name": "no owner key means hand", "file": { "version": 1, "domains": [{ "name": "dev", "paths": ["~/@dev"] }] },
+    { "name": "another version is read as absent", "file": { "version": 2, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev"] }] }, "expect": { "present": false } },
+    { "name": "domains that is not an array is read as absent", "file": { "version": 1, "areas": { "dev": { "paths": ["~/@dev"] } } }, "expect": { "present": false } },
+    { "name": "no owner key means hand", "file": { "version": 1, "areas": [{ "name": "dev", "paths": ["~/@dev"] }] },
       "expect": { "present": true, "owner": "hand", "names": ["dev"] } },
-    { "name": "an owner value that is not known means hand", "file": { "version": 1, "owner": "everyone", "domains": [] },
+    { "name": "an owner value that is not known means hand", "file": { "version": 1, "owner": "everyone", "areas": [] },
       "expect": { "present": true, "owner": "hand", "names": [] } },
-    { "name": "owner tools", "file": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev"] }] },
+    { "name": "owner tools", "file": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev"] }] },
       "expect": { "present": true, "owner": "tools", "names": ["dev"] } },
-    { "name": "a domain with a name that is not valid is skipped", "file": { "version": 1, "owner": "tools", "domains": [
+    { "name": "a domain with a name that is not valid is skipped", "file": { "version": 1, "owner": "tools", "areas": [
         { "name": "Dev", "paths": ["~/a"] },
         { "name": "has space", "paths": ["~/b"] },
         { "name": "", "paths": ["~/c"] },
@@ -23,19 +23,19 @@
         { "name": "abcdefghijklmnopqrstuvwxyz012345", "paths": ["~/h"] }
       ] },
       "expect": { "present": true, "owner": "tools", "names": ["ok_1-a", "abcdefghijklmnopqrstuvwxyz012345"] } },
-    { "name": "a name that an earlier domain has is skipped", "file": { "version": 1, "owner": "tools", "domains": [
+    { "name": "a name that an earlier domain has is skipped", "file": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/@dev"] },
         { "name": "dev", "paths": ["~/code"] },
         { "name": "pim", "paths": ["~/@pim"] }
       ] },
       "expect": { "present": true, "owner": "tools", "names": ["dev", "pim"] } },
-    { "name": "a domain with no valid path stays in the list; it matches nothing", "file": { "version": 1, "owner": "tools", "domains": [
+    { "name": "a domain with no valid path stays in the list; it matches nothing", "file": { "version": 1, "owner": "tools", "areas": [
         { "name": "broken", "paths": ["relative/path"] },
         { "name": "empty", "paths": [] },
         { "name": "none" }
       ] },
       "expect": { "present": true, "owner": "tools", "names": ["broken", "empty", "none"] } },
-    { "name": "a domain a program made, and keys the reader does not know", "file": { "version": 1, "owner": "tools", "x-top": 1, "domains": [
+    { "name": "a domain a program made, and keys the reader does not know", "file": { "version": 1, "owner": "tools", "x-top": 1, "areas": [
         { "name": "a", "paths": ["~/a"], "from": "pattern", "x-note": "kept" },
         { "name": "b", "paths": ["~/b"], "from": "seed" }
       ], "editors": { "some-tool": { "k": 1 } } },

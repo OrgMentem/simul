@@ -63,8 +63,8 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 		end
 		config = home .. "/.config"
 	end
-	local dir = (config :: string) .. "/agent-domains"
-	local registry = dir .. "/domains.json"
+	local dir = (config :: string) .. "/agent-areas"
+	local registry = dir .. "/areas.json"
 	return { registry = registry, lock = registry .. ".lock", dir = dir }, nil
 end
 
@@ -115,7 +115,7 @@ function Store.seed(tree: any, entries: { any }, home: string): (any, { string }
 	end
 	local before: { [string]: boolean } = {}
 	if tree ~= nil then
-		for _, node in J.get(tree, "domains").items do
+		for _, node in J.get(tree, "areas").items do
 			-- A domain with no name (a reader skips it; the file keeps it) is no key.
 			local name = J.get(node, "name")
 			if type(name) == "string" then
@@ -128,7 +128,7 @@ function Store.seed(tree: any, entries: { any }, home: string): (any, { string }
 		return tree, {}
 	end
 	local added: { string } = {}
-	for _, node in J.get(merged, "domains").items do
+	for _, node in J.get(merged, "areas").items do
 		local name = J.get(node, "name")
 		if type(name) == "string" and not before[name] and J.get(node, "from") == "seed" then
 			table.insert(added, name)
@@ -268,7 +268,7 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	seq += 1
-	local tmp = paths.dir .. "/.domains.json.radar-" .. string.format("%d-%d", math.floor(io.now()), seq) .. ".tmp"
+	local tmp = paths.dir .. "/.areas.json.radar-" .. string.format("%d-%d", math.floor(io.now()), seq) .. ".tmp"
 	local wrote, err = pcall(function()
 		io.fs.mkdir(paths.dir)
 		io.fs.write(tmp, new)

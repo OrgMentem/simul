@@ -1,14 +1,15 @@
 #!/bin/bash
-# All focus fixtures use injected IO or temporary XDG folders. The real
-# agent-domains folders must remain absent on this workstation.
+# All focus fixtures use injected IO or temporary XDG folders.
+# Never inspect the user's config or state, even to check absence.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for path in "$HOME/.config/agent-domains" "$HOME/.local/state/agent-domains"; do
-  test ! -e "$path" || { echo "FAIL real path exists before fixture: $path"; exit 1; }
-done
+tmp=$(mktemp -d /tmp/ar-focus-safety.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state
 luau tests/focus_poll.test.luau
 luau tests/focus_fixture.test.luau
-for path in "$HOME/.config/agent-domains" "$HOME/.local/state/agent-domains"; do
-  test ! -e "$path" || { echo "FAIL fixture touched real path: $path"; exit 1; }
-done
-echo 'ok   real config and state agent-domains folders remain absent'
+if grep -nE '"/agent-domains(/|")|"/domains\.json"' lib/domains_file.luau lib/focus.luau; then
+  echo 'FAIL an old config or state folder remains'
+  exit 1
+fi
+echo 'ok fixtures use temporary XDG folders; readers name only the new folders'

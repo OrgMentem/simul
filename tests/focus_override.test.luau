@@ -11,7 +11,7 @@ end
 local list = copy(sample.list)
 list.focus = {mode="Work", view={"dev"}, how="mode"}
 list.focus_home = "/test"
-list.focus_registry = '{"version":1,"domains":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
+list.focus_registry = '{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
 for _, a in list.agents do a.domains = if a.pane == 101 then {"dev"} else {"pim"} end
 list.agents[1].domains = {}
 list.folder_domains = {["/work/place"]={"dev"}, ["/personal/place"]={"pim"}}

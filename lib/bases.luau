@@ -484,7 +484,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 		end
 		local path = r.adding :: string
 		local have = D.find_base(view.reg.tree or D.fresh(), path, B.home())
-		if have ~= nil and J.get(have, "base") == false then
+		if have ~= nil and J.get(have, "projects_folder") == false then
 			S.error = { row = ROW.add, why = "this domain has no base" }
 			return "nudge", nil
 		end
@@ -906,7 +906,7 @@ function B.apply(ctx: C.ViewCtx, reply: any): string?
 			-- The listed folders come first, in the reply's order; other domains
 			-- stay after them. What the reply changed is kept, so "put the old
 			-- list back" undoes only that: the domains it added, the order, the mode.
-			local items = J.get(tree, "domains").items
+			local items = J.get(tree, "areas").items
 			local order: { string } = {}
 			for _, node in items do
 				local name = J.get(node, "name")
@@ -1069,7 +1069,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, make_pan
 				-- another tool has given them keys since), the order of the
 				-- domains that were there before (the others keep their places),
 				-- and the mode. Keys and domains other tools wrote meanwhile stay.
-				local items = J.get(tree, "domains").items
+				local items = J.get(tree, "areas").items
 				for _, name in replaced.added do
 					local node = D.find(tree, name)
 					local own = node ~= nil

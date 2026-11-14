@@ -1,9 +1,9 @@
 {
   "contract": 1,
   "about": "Cases for `looks` in the focus file. CONTRACT.md section 4 defines the rules. In `looks`, `expect` is the map from a mode name to its look, with only the keys that count; `file: null` means the focus file does not exist. In `resolve`, `expect` is the view; null means everything. The cases of focus.json and focus-modes.json hold too.",
-  "registry": {
+  "areas_file": {
     "version": 1,
-    "domains": [
+    "areas": [
       { "name": "dev", "paths": ["~/@dev"], "modes": ["Work"] },
       { "name": "pim", "paths": ["~/@pim"], "modes": ["Personal"] }
     ]
@@ -60,7 +60,7 @@
       "file": { "version": 1, "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
       "expect": null },
     { "name": "a direct focus decides alone, also beside looks",
-      "file": { "version": 1, "domains": ["pim"], "mode": "Work", "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
+      "file": { "version": 1, "areas": ["pim"], "mode": "Work", "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
       "expect": ["pim"] }
   ]
 }

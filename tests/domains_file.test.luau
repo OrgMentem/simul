@@ -20,7 +20,7 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local HOME = "/Users/u"
-local REG = "/tmp/xdg/agent-domains/domains.json"
+local REG = "/tmp/xdg/agent-areas/areas.json"
 
 -- An in-memory disk and a script that acts as tools/domains-write.sh does.
 local function world(env: { [string]: string })
@@ -96,7 +96,7 @@ do
 	local p = Store.paths(function(n: string): string?
 		return ({ HOME = HOME }) [n]
 	end)
-	check("no XDG_CONFIG_HOME: ~/.config/agent-domains/domains.json", p ~= nil and p.registry == HOME .. "/.config/agent-domains/domains.json")
+	check("no XDG_CONFIG_HOME: ~/.config/agent-areas/areas.json", p ~= nil and p.registry == HOME .. "/.config/agent-areas/areas.json")
 	check("XDG_CONFIG_HOME moves it", (Store.paths(function(n: string): string? return ENV[n] end)).registry == REG)
 	local off, why = Store.paths(function(n: string): string?
 		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1" }) [n]
@@ -109,7 +109,7 @@ do
 	local temp = Store.paths(function(n: string): string?
 		return ({ HOME = HOME, AGENT_RADAR_FIXTURE = "1", XDG_CONFIG_HOME = "/tmp/ar-x/config" }) [n]
 	end)
-	check("a sandbox with a temp XDG_CONFIG_HOME uses it", temp ~= nil and temp.registry == "/tmp/ar-x/config/agent-domains/domains.json")
+	check("a sandbox with a temp XDG_CONFIG_HOME uses it", temp ~= nil and temp.registry == "/tmp/ar-x/config/agent-areas/areas.json")
 end
 
 -- Seed entries from the older store.
@@ -154,7 +154,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "domains": [\n    { "name": "development", "paths": ["~/@dev"] }\n  ]\n}\n'
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [\n    { "name": "development", "paths": ["~/@dev"] }\n  ]\n}\n'
 	local entries = Store.seed_entries("~/@dev", "~/code", HOME)
 	local v = Store.view(w.io, entries, HOME)
 	check("the seed skips a folder a domain has as its base", v.pending.dev == nil and v.pending.code == true and #v.reg.domains == 2)
@@ -165,7 +165,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "domains": [\n    { "paths": ["~/f"] },\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [\n    { "paths": ["~/f"] },\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'
 	local entries = Store.seed_entries("~/@dev", nil, HOME)
 	local ok_view, v = pcall(Store.view, w.io, entries, HOME)
 	check("a nameless domain: the view reads, the seed is pending", ok_view and v.pending.dev == true, tostring(v))
@@ -174,7 +174,7 @@ do
 	end)
 	local t = J.decode(w.files[REG])
 	local nameless = 0
-	for _, node in J.get(t, "domains").items do
+	for _, node in J.get(t, "areas").items do
 		if J.get(node, "name") == nil then
 			nameless += 1
 		end
@@ -197,7 +197,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	local text = '{ "version": 1, "owner": "hand", "domains": [ { "name": "pim", "paths": ["~/@pim"] } ] }\n'
+	local text = '{ "version": 1, "owner": "hand", "areas": [ { "name": "pim", "paths": ["~/@pim"] } ] }\n'
 	w.files[REG] = text
 	local entries = Store.seed_entries("~/@dev", nil, HOME)
 	local v = Store.view(w.io, entries, HOME)
@@ -212,7 +212,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	local text = '{ "version": 2, "owner": "tools", "domains": [] }\n'
+	local text = '{ "version": 2, "owner": "tools", "areas": [] }\n'
 	w.files[REG] = text
 	local v = Store.view(w.io, {}, HOME)
 	check("version 2: read as absent, says why, read only", not v.reg.present and v.readonly ~= nil and not v.writable)
@@ -228,13 +228,13 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "domains": [],\n  "editors": { "agent-radar": { "seeded": 1 } }\n}\n'
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [],\n  "editors": { "agent-radar": { "seeded": 1 } }\n}\n'
 	w.before_compare = function(files)
 		local t = J.decode(files[REG])
-		J.set(t, "grants", J.obj())
-		J.set(J.get(t, "grants"), "training-routes", J.obj())
+		J.set(t, "restricted", J.obj())
+		J.set(J.get(t, "restricted"), "training-routes", J.obj())
 		D.add(t, "~/@research", HOME)
-		J.set(D.find(t, "research"), "grants", J.arr({ "training-routes" }))
+		J.set(D.find(t, "research"), "allow", J.arr({ "training-routes" }))
 		J.set(t, "x-cli", "kept")
 		files[REG] = J.encode(t)
 	end
@@ -243,8 +243,8 @@ do
 	end)
 	local tree = J.decode(w.files[REG])
 	check("a change between two reads: the write tries again and succeeds", ok == true and w.runs == 2)
-	check("the other program's keys survive", J.get(tree, "x-cli") == "kept" and J.get(J.get(tree, "grants"), "training-routes") ~= nil
-		and J.get(D.find(tree, "research"), "grants") ~= nil and D.find(tree, "dev") ~= nil, w.files[REG])
+	check("the other program's keys survive", J.get(tree, "x-cli") == "kept" and J.get(J.get(tree, "restricted"), "training-routes") ~= nil
+		and J.get(D.find(tree, "research"), "allow") ~= nil and D.find(tree, "dev") ~= nil, w.files[REG])
 end
 
 -- A held lock: the reason goes to the person, nothing is written.
@@ -269,7 +269,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "domains": [],\n  "editors": {\n    "agent-radar": {\n      "seeded": 1\n    }\n  }\n}\n'
+	w.files[REG] = '{\n  "version": 1,\n  "owner": "tools",\n  "areas": [],\n  "editors": {\n    "agent-radar": {\n      "seeded": 1\n    }\n  }\n}\n'
 	local ok, why = write(w, {}, function(_t)
 		return "no"
 	end)
@@ -313,7 +313,7 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	w.files[REG] = J.encode(J.decode([[{ "version": 1, "owner": "tools", "domains": [
+	w.files[REG] = J.encode(J.decode([[{ "version": 1, "owner": "tools", "areas": [
 		{ "name": "dev", "paths": ["~/@dev"], "modes": ["Work"] },
 		{ "name": "pim", "paths": ["~/@pim"], "modes": ["Personal", "Do Not Disturb"] },
 		{ "name": "a", "paths": ["~/p/a"], "from": "pattern", "modes": ["Reading"] },
@@ -360,7 +360,7 @@ do
 end
 
 do
-	local tree = J.decode([[{"version":1,"owner":"tools","domains":[
+	local tree = J.decode([[{"version":1,"owner":"tools","areas":[
 		{"name":"dev","paths":["~/dev"],"modes":["Work",false,"",17,"Work","work"],"unknown":{"z":1,"a":2}},
 		{"name":"pim","paths":["~/pim"],"modes":false}
 	]}]])
@@ -379,13 +379,13 @@ do
 	Store.reset()
 	local w = world(ENV)
 	w.io.fs.list = function() return {} end
-	w.files[REG] = J.encode(J.decode([[{"version":1,"owner":"tools","domains":[
+	w.files[REG] = J.encode(J.decode([[{"version":1,"owner":"tools","areas":[
 		{"name":"mapped","paths":["~/mapped"],"from":"pattern","modes":["Work"],"unknown":{"z":1,"a":2}},
 		{"name":"folders","paths":["~/folders","~/extra"],"from":"pattern"},
 		{"name":"plain","paths":["~/plain"],"from":"pattern"},
 		{"name":"manual","paths":["~/manual"],"modes":["Work"]},
-		{"name":"matched","paths":["~/matched"],"from":"pattern","grants":["g"]},
-		{"name":"invalid-path","paths":[],"from":"pattern","limits":["l"]},
+		{"name":"matched","paths":["~/matched"],"from":"pattern","allow":["g"]},
+		{"name":"invalid-path","paths":[],"from":"pattern","deny":["l"]},
 		{"name":"Bad Name","paths":["~/bad"],"from":"pattern","unknown":true}
 	],"editors":{"other":{"z":1},"agent-radar":{"seeded":1,"other":"keep"}}}]]))
 	local mapped = J.copy(D.find(J.decode(w.files[REG]), "mapped"))
@@ -479,7 +479,7 @@ do
 end
 
 do
-	local tree = J.decode([[{"version":1,"owner":"tools","domains":[
+	local tree = J.decode([[{"version":1,"owner":"tools","areas":[
 		{"name":"a","paths":["~/a"],"from":"pattern"},
 		{"name":"b","paths":["~/b"]},
 		{"name":"c","paths":["~/c"]}
@@ -496,7 +496,7 @@ end
 
 -- False is an existing editor value, even though it shows no info reason.
 do
-	local tree = J.decode([[{"version":1,"owner":"tools","domains":[
+	local tree = J.decode([[{"version":1,"owner":"tools","areas":[
 		{"name":"a","paths":["~/a"]},{"name":"b","paths":["~/b"]},
 		{"name":"c","paths":["~/c"]},{"name":"d","paths":["~/d"]}
 	],"editors":{"agent-radar":{"pattern-kept:a":false,"pattern-kept:b":false,

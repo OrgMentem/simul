@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")"
 repo=${AGENT_DOMAINS_REPO:-$HOME/@dev/agent-domains}
 commit=${1:-$(cat CONTRACT_COMMIT)}
-for f in which registry focus focus-modes focus-looks seed base; do
+for f in which areas-file focus focus-modes focus-looks seed projects-folder; do
 	git -C "$repo" show "$commit:fixtures/$f.json" >"$f.json"
 done
 printf '%s\n' "$commit" >CONTRACT_COMMIT

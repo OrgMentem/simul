@@ -13,19 +13,16 @@ SCRIPT=$PWD/tools/domains-write.sh
 fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
-REAL=$HOME/.config/agent-domains/domains.json
-real_state() { if [ -e "$REAL" ]; then stat -f '%i %m %z' "$REAL"; shasum "$REAL" | cut -d' ' -f1; else echo absent; fi; [ -e "$REAL.lock" ] && echo locked; true; }
-before=$(real_state)
 
 tmp=$(mktemp -d /tmp/ar-domains-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state
-dir=$XDG_CONFIG_HOME/agent-domains
-reg=$dir/domains.json
+dir=$XDG_CONFIG_HOME/agent-areas
+reg=$dir/areas.json
 lock=$reg.lock
 mkdir -p "$dir"
 
-newtmp() { t=$dir/.domains.json.test-$RANDOM.tmp; printf '%s\n' "$1" >"$t"; echo "$t"; }
+newtmp() { t=$dir/.areas.json.test-$RANDOM.tmp; printf '%s\n' "$1" >"$t"; echo "$t"; }
 
 # No file yet: created.
 t=$(newtmp '{"v":1}')
@@ -111,14 +108,14 @@ cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
 local D = require("./lib/domains")
 local Store = require("./lib/domains_file")
-local path = "/tmp/focus-writer/agent-domains/domains.json"
+local path = "/tmp/focus-writer/agent-areas/areas.json"
 local initial = J.encode(J.decode([[{
   "version":1,"owner":"tools","unknown":{"z":17,"a":[false,null]},
-  "domains":[
-    {"name":"dev","paths":["~/dev"],"grants":["g"],"limits":["l"],"base":false,"from":"pattern","unknown":{"z":1,"a":2}},
+  "areas":[
+    {"name":"dev","paths":["~/dev"],"allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"z":1,"a":2}},
     {"name":"pim","paths":["~/pim"],"modes":["Personal"],"from":"seed"}
   ],
-  "grants":{"g":{"unknown":true}},"limits":{"l":{}},"neutral":["/usr"],
+  "restricted":{"g":{"unknown":true}},"deny":{"l":{}},"neutral":["/usr"],
   "editors":{"other":{"untouched":true},"agent-radar":{"seeded":1}}
 }]]))
 local files = { [path] = initial }
@@ -199,7 +196,7 @@ repo=${AGENT_DOMAINS_REPO:-$HOME/@dev/agent-domains}
 commit=$(cat tests/fixtures/agent-domains/CONTRACT_COMMIT)
 if git -C "$repo" cat-file -e "$commit" 2>/dev/null; then
 	same=0
-	for f in which registry focus focus-modes focus-looks seed base; do
+	for f in which areas-file focus focus-modes focus-looks seed projects-folder; do
 		git -C "$repo" show "$commit:fixtures/$f.json" | cmp -s - "tests/fixtures/agent-domains/$f.json" || same=1
 	done
 	check "the vendored fixtures are the contract's at $commit" $same
@@ -207,6 +204,4 @@ else
 	echo "ok   (skipped: $repo has no commit $commit)"
 fi
 
-after=$(real_state)
-check "the real ~/.config/agent-domains/domains.json is untouched ($before)" $([ "$before" = "$after" ] && echo 0 || echo 1)
 exit $fail

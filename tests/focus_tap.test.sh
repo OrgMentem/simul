@@ -5,13 +5,13 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d /tmp/focus-tap.XXXXXX)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/config/agent-domains" "$work/lib" "$work/tests/helpers"
+mkdir -p "$work/config/agent-areas" "$work/lib" "$work/tests/helpers"
 cp lib/*.luau "$work/lib/"
 cp cache.luau "$work/"
 cp tests/helpers/fake_ui.luau "$work/tests/helpers/"
-reg=$work/config/agent-domains/domains.json
+reg=$work/config/agent-areas/areas.json
 cat > "$reg" <<'JSON'
-{"version":1,"owner":"tools","domains":[{"name":"dev","paths":["~/dev"],"grants":["g"],"limits":["l"],"base":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","paths":["~/pim"],"modes":["Personal"]}],"grants":{"g":{}},"limits":{"l":{}},"editors":{"agent-radar":{"seeded":1}},"unknown_top":[2,1]}
+{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","paths":["~/pim"],"modes":["Personal"]}],"restricted":{"g":{}},"deny":{"l":{}},"editors":{"agent-radar":{"seeded":1}},"unknown_top":[2,1]}
 JSON
 cp "$reg" "$work/original.json"
 cat > "$work/tap.luau" <<'LUA'

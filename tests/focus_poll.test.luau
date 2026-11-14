@@ -7,18 +7,18 @@ local W = require("../lib/wmodel")
 local Model = require("../lib/model")
 local json = { null = newproxy(), array = function(t) return t or {} end }
 local home = "/Users/u"
-local registry = '{"version":1,"domains":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"base":false,"modes":["Work"]}]}'
+local registry = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 local reads, calls, clock = 0, 0, 0
 local focus_reads = 0
 local focus_text = '{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill"}},"by":"test","at":42}'
 local io = {
 	getenv = function(k) return ({HOME=home, XDG_CONFIG_HOME="/tmp/focus-test/config", XDG_STATE_HOME="/tmp/focus-test/state", AGENT_RADAR_FIXTURE="1"})[k] end,
 	fs = { exists = function() return true end, read = function(path)
-		if path == "/tmp/focus-test/state/agent-domains/focus.json" then
+		if path == "/tmp/focus-test/state/agent-areas/focus.json" then
 			focus_reads += 1
 			return assert(focus_text, "absent")
 		end
-		assert(path == "/tmp/focus-test/config/agent-domains/domains.json", path)
+		assert(path == "/tmp/focus-test/config/agent-areas/areas.json", path)
 		reads += 1
 		return registry
 	end },
@@ -97,7 +97,7 @@ locals[2] = nil
 F.poll(true, agents, io, locals)
 assert(#F.current.domains[2] == 0, "remote path cannot match this Mac's registry")
 clock += 3000
-registry = '{"version":1,"domains":[]}'
+registry = '{"version":1,"areas":[]}'
 F.poll(true, agents, io, locals)
 assert(calls == 59 and #F.current.domains[1] == 0, "registry change clears all local anchor results")
 local remote = table.clone(first)
@@ -125,7 +125,7 @@ F.poll(false, agents, io, locals)
 assert(reads == last_reads and calls == last_calls and focus_reads == 6)
 assert(radar.queue_key(radar.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
 assert(F.path(function(k) return ({HOME="/Users/real", AGENT_RADAR_FIXTURE="1"})[k] end) == nil)
-registry = '{"version":1,"domains":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"base":false,"modes":["Work"]}]}'
+registry = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
 clock += 3000
 F.poll(true, agents, io, locals)
 local read_before, focus_before, which_before = reads, focus_reads, calls
@@ -185,7 +185,7 @@ for _, case in {
 	assert(Model.read(build(true)).focus.known_present == case[2], "roster preserves array presence")
 end
 print("ok   known modes presence: empty, populated, absent, malformed and unsupported version")
-focus_text = '{"version":1,"mode":"Work","domains":["missing","dev","missing","other"]}'
+focus_text = '{"version":1,"mode":"Work","areas":["missing","dev","missing","other"]}'
 F.poll(true, agents, io, locals)
 local direct = Model.read(build(true)).focus
 assert(table.concat(direct.direct, ",") == "missing,dev,missing,other")

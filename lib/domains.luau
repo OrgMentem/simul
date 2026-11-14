@@ -33,7 +33,6 @@ export type Reg = {
 	why: string?,
 	owner: string, -- "tools" | "hand"
 	domains: { Domain },
-	neutral: { string },
 	tree: any, -- the whole file (lib/ojson.luau), nil when absent
 }
 
@@ -144,7 +143,7 @@ local function strings(v: any): { string }
 end
 
 local function absent(why: string?): Reg
-	return { present = false, why = why, owner = "hand", domains = {}, neutral = {}, tree = nil }
+	return { present = false, why = why, owner = "hand", domains = {}, tree = nil }
 end
 
 -- A registry from the file's text (nil: no file). A file that is not JSON,
@@ -166,7 +165,7 @@ function D.read(text: string?): Reg
 	if version ~= D.VERSION then
 		return absent("version " .. (if J.is_num(J.get(tree, "version")) then J.get(tree, "version").raw else "missing") .. ", not 1")
 	end
-	local list = J.get(tree, "domains")
+	local list = J.get(tree, "areas")
 	if not J.is_arr(list) then
 		return absent("its domains is not a list")
 	end
@@ -194,14 +193,14 @@ function D.read(text: string?): Reg
 				name = name,
 				paths = paths,
 				modes = modes,
-				nobase = J.get(node, "base") == false,
-				grants = strings(J.get(node, "grants")),
-				limits = strings(J.get(node, "limits")),
+				nobase = J.get(node, "projects_folder") == false,
+				grants = strings(J.get(node, "allow")),
+				limits = strings(J.get(node, "deny")),
 				from = if from == "seed" or from == "pattern" then from else nil,
 			})
 		end
 	end
-	return { present = true, why = nil, owner = owner, domains = domains, neutral = strings(J.get(tree, "neutral")), tree = tree }
+	return { present = true, why = nil, owner = owner, domains = domains, tree = tree }
 end
 
 -- The base (§2 amendment 2), or none for a set of folders.
@@ -222,7 +221,7 @@ function D.focus(text: string?, reg: Reg): Focus
 	local raw = focus_file(text)
 	local mode = J.get(raw, "mode")
 	mode = if type(mode) == "string" and mode ~= "" then mode else nil
-	local direct = J.get(raw, "domains")
+	local direct = J.get(raw, "areas")
 	local out: { string } = {}
 	if J.is_arr(direct) then
 		local want: { [string]: boolean } = {}
@@ -312,7 +311,7 @@ end
 
 -- `which` (§3) -----------------------------------------------------------------------------
 
-export type Which = { domains: { string }, grants: { string }, limits: { string }, listed: boolean, neutral: boolean }
+export type Which = { areas: { string }, allow: { string }, deny: { string }, in_area: boolean }
 
 local function add_once(list: { string }, seen: { [string]: boolean }, items: { string })
 	for _, item in items do
@@ -357,26 +356,15 @@ function D.which(anchors: { string }, reg: Reg, home: string): Which
 		end
 		return a.at < b.at
 	end)
-	local out: Which = { domains = {}, grants = {}, limits = {}, listed = #hits > 0, neutral = false }
+	local out: Which = { areas = {}, allow = {}, deny = {}, in_area = #hits > 0 }
 	local granted: { [string]: boolean } = {}
 	local limited: { [string]: boolean } = {}
 	for _, h in hits do
-		table.insert(out.domains, h.d.name)
+		table.insert(out.areas, h.d.name)
 		if h.depth == hits[1].depth then
-			add_once(out.grants, granted, h.d.grants)
+			add_once(out.allow, granted, h.d.grants)
 		end
-		add_once(out.limits, limited, h.d.limits)
-	end
-	if #hits == 0 then
-		local first = D.norm(anchors[1], home)
-		if first ~= nil then
-			for _, p in reg.neutral do
-				local folder = D.norm(p, home)
-				if folder ~= nil and D.under(first, folder) then
-					out.neutral = true
-				end
-			end
-		end
+		add_once(out.deny, limited, h.d.limits)
 	end
 	return out
 end
@@ -388,7 +376,7 @@ function D.fresh(): any
 	local tree = J.obj()
 	J.set(tree, "version", J.num(1))
 	J.set(tree, "owner", "tools")
-	J.set(tree, "domains", J.arr())
+	J.set(tree, "areas", J.arr())
 	return tree
 end
 
@@ -410,7 +398,7 @@ function D.writable(text: string?): (boolean, string?)
 end
 
 local function domain_nodes(tree: any): { any }
-	local list = J.get(tree, "domains")
+	local list = J.get(tree, "areas")
 	return if J.is_arr(list) then list.items else {}
 end
 
@@ -470,10 +458,10 @@ function D.merge(tree: any, entries: { any }, source: string, home: string): (an
 	if J.get(out, "owner") ~= "tools" then
 		return nil, "owner is not tools"
 	end
-	if not J.is_arr(J.get(out, "domains")) then
-		J.set(out, "domains", J.arr())
+	if not J.is_arr(J.get(out, "areas")) then
+		J.set(out, "areas", J.arr())
 	end
-	local list = J.get(out, "domains")
+	local list = J.get(out, "areas")
 	for _, entry in entries do
 		local base = first_path(entry, home)
 		local found = if base ~= nil then D.find_base(out, base, home) else nil

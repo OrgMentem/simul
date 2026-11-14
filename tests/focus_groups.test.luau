@@ -26,9 +26,9 @@ local function equal(a, b)
 	for key in b do if a[key] == nil then return false end end
 	return true
 end
-local REG = [[{"version":1,"domains":[
+local REG = [[{"version":1,"areas":[
 {"name":"dev","paths":["/work"]},
-{"name":"oss","paths":["/work/shared","/oss"],"base":false},
+{"name":"oss","paths":["/work/shared","/oss"],"projects_folder":false},
 {"name":"pim","paths":["/personal"]},
 {"name":"empty","paths":["/empty"]}
 ]}]]
@@ -273,7 +273,7 @@ D.read, D.which = original_read, original_which
 
 -- Reordered registry changes ownership without changing membership or duplicating cards.
 local reordered = fixture(nil)
-reordered.list.focus_registry = [[{"version":1,"domains":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
+reordered.list.focus_registry = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
 check("registry reorder changes first match", placement(inspect("registry reorder", reordered.context()), "shared") == "oss")
 
 -- A repeated layer row cannot duplicate a repo, its key or its plus editor.

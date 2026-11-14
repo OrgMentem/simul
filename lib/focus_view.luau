@@ -217,7 +217,7 @@ function V.prepare(roster: any, past: any, layers: any)
 		local key = cwd .. "\0" .. (anchor or "")
 		local hit = cache.domains[key]
 		if hit == nil then
-			hit = D.which(if anchor ~= nil then { cwd, anchor } else { cwd }, cache.reg, cache.home or "").domains
+			hit = D.which(if anchor ~= nil then { cwd, anchor } else { cwd }, cache.reg, cache.home or "").areas
 			cache.domains[key] = hit
 		end
 		domains[cwd] = hit

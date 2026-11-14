@@ -64,7 +64,7 @@ end
 do
 	local fx = J.decode(F.which)
 	local home = J.get(fx, "home")
-	local reg = D.read(J.encode(J.get(fx, "registry")))
+	local reg = D.read(J.encode(J.get(fx, "areas_file")))
 	check("which.json: the registry reads", reg.present)
 	local n = 0
 	for _, case in J.get(fx, "cases").items do
@@ -72,16 +72,29 @@ do
 		local anchors = plain(J.get(case, "anchors"))
 		local want = J.get(case, "expect")
 		local got = D.which(anchors, reg, home)
-		local ok = same_list(got.domains, J.get(want, "domains")) and same_list(got.grants, J.get(want, "grants"))
-			and same_list(got.limits, J.get(want, "limits")) and got.listed == J.get(want, "listed") and got.neutral == J.get(want, "neutral")
-		check("which: " .. J.get(case, "name"), ok, string.format("domains %s grants %s limits %s listed %s neutral %s", list_text(got.domains), list_text(got.grants), list_text(got.limits), tostring(got.listed), tostring(got.neutral)))
+		local ok = same_list(got.areas, J.get(want, "areas")) and same_list(got.allow, J.get(want, "allow"))
+			and same_list(got.deny, J.get(want, "deny")) and got.in_area == J.get(want, "in_area")
+		check("which: " .. J.get(case, "name"), ok, string.format("areas %s allow %s deny %s in_area %s", list_text(got.areas), list_text(got.allow), list_text(got.deny), tostring(got.in_area)))
 	end
-	check("which.json has 25 cases", n == 25, tostring(n))
+	check("which.json has 19 cases", n == 19, tostring(n))
+end
+
+-- Amendment 7 has no aliases for the old public keys.
+do
+	local old = D.read('{"version":1,"domains":[{"name":"old","paths":["/work"],"grants":["g"],"limits":["l"],"base":false}],"grants":{"g":[]},"limits":{"l":[]},"neutral":["/work"]}')
+	check("old-only file has no areas", not old.present and #old.domains == 0)
+	local got = D.which({"/work"}, old, "/u")
+	check("old-only file yields none of the old keys", #got.areas == 0 and #got.allow == 0 and #got.deny == 0 and not got.in_area
+		and got.domains == nil and got.grants == nil and got.limits == nil and got.listed == nil and got.neutral == nil and old.neutral == nil)
+	local mixed = D.read('{"version":1,"areas":[{"name":"new","paths":["/work"],"grants":["g"],"limits":["l"],"base":false}],"neutral":["/work"]}')
+	local match = D.which({"/work"}, mixed, "/u")
+	check("old area keys have no aliases", #match.allow == 0 and #match.deny == 0 and D.base(mixed.domains[1], "/u") == "/work")
+	check("old focus domains key has no alias", D.focus('{"version":1,"domains":["new"]}', mixed).view == nil)
 end
 
 -- registry.json: every case.
 do
-	local fx = J.decode(F.registry)
+	local fx = J.decode(F["areas-file"])
 	local n = 0
 	for _, case in J.get(fx, "cases").items do
 		n += 1
@@ -108,14 +121,14 @@ local function same_registry(a: any, b: any): boolean
 	-- names, paths and keys; the order of the `domains` array is not compared
 	local function by_name(tree: any): { [string]: any }
 		local out = {}
-		for _, node in J.get(tree, "domains").items do
+		for _, node in J.get(tree, "areas").items do
 			out[J.get(node, "name")] = node
 		end
 		return out
 	end
 	local ka, kb = J.copy(a), J.copy(b)
-	J.del(ka, "domains")
-	J.del(kb, "domains")
+	J.del(ka, "areas")
+	J.del(kb, "areas")
 	if not J.equal(ka, kb) then
 		return false
 	end
@@ -159,7 +172,7 @@ end
 -- The editor's changes keep what it does not own.
 do
 	local home = "/Users/u"
-	local text = '{\n  "version": 1,\n  "owner": "tools",\n  "x-top": { "keep": [1, null] },\n  "domains": [\n    { "name": "dev", "paths": ["~/@dev", "~/code"], "grants": ["g"], "x-note": null },\n    { "name": "pim", "paths": ["~/@pim"], "from": "seed" }\n  ],\n  "editors": { "other": { "k": 1 } }\n}\n'
+	local text = '{\n  "version": 1,\n  "owner": "tools",\n  "x-top": { "keep": [1, null] },\n  "areas": [\n    { "name": "dev", "paths": ["~/@dev", "~/code"], "allow": ["g"], "x-note": null },\n    { "name": "pim", "paths": ["~/@pim"], "from": "seed" }\n  ],\n  "editors": { "other": { "k": 1 } }\n}\n'
 	local tree = J.decode(text)
 	check("rename removes the from mark", D.rename(tree, "pim", "notes") == nil and J.get(D.find(tree, "notes"), "from") == nil)
 	check("rename refuses a taken name", D.rename(tree, "notes", "dev") ~= nil)
@@ -168,19 +181,19 @@ do
 	local added = D.add(tree, "~/@research", home)
 	check("add names a domain after its folder", added == "research")
 	check("add refuses a second domain with the same base", (D.add(tree, "/Users/u/@research/", home)) == nil)
-	check("move reorders", D.move(tree, "research", -1) and J.get(J.get(tree, "domains").items[2], "name") == "research")
+	check("move reorders", D.move(tree, "research", -1) and J.get(J.get(tree, "areas").items[2], "name") == "research")
 	local node, at = D.remove(tree, "research")
 	check("remove gives the node back for an undo", node ~= nil and at == 2 and D.find(tree, "research") == nil)
-	check("insert puts it back", D.insert(tree, node, at) == nil and J.get(J.get(tree, "domains").items[2], "name") == "research")
+	check("insert puts it back", D.insert(tree, node, at) == nil and J.get(J.get(tree, "areas").items[2], "name") == "research")
 	D.set_editor(tree, "mode", "pattern")
 	D.set_editor(tree, "seeded", 1)
 	local out = J.encode(tree)
 	local back = J.decode(out)
 	check("other tools' keys survive: top level, domain and editors", J.equal(J.get(back, "x-top"), J.get(J.decode(text), "x-top"))
 		and J.get(D.find(back, "dev"), "x-note") == J.null and J.get(J.get(J.get(back, "editors"), "other"), "k").raw == "1"
-		and same_list({ "g" }, J.get(D.find(back, "dev"), "grants")), out)
+		and same_list({ "g" }, J.get(D.find(back, "dev"), "allow")), out)
 	check("editors.agent-radar holds the editor's keys", D.editor_value(back, "mode") == "pattern" and D.editor_value(back, "seeded") == 1)
-	check("the top-level key order is kept", table.concat(back.keys, ",") == "version,owner,x-top,domains,editors")
+	check("the top-level key order is kept", table.concat(back.keys, ",") == "version,owner,x-top,areas,editors")
 end
 
 -- The pattern sync: adds the folders it matches, removes what it made and no
@@ -191,10 +204,10 @@ do
 	D.add(tree, "~/@dev", home)
 	local added = D.sync_pattern(tree, { "~/@dev", "~/@pim", "~/@clients" }, home)
 	check("sync adds the folders no domain has as its base", list_text(added) == "[pim,clients]" and J.get(D.find(tree, "pim"), "from") == "pattern" and J.get(D.find(tree, "dev"), "from") == nil)
-	J.set(D.find(tree, "clients"), "limits", J.arr({ "client-data" }))
+	J.set(D.find(tree, "clients"), "deny", J.arr({ "client-data" }))
 	local a2, removed, kept = D.sync_pattern(tree, { "~/@research" }, home)
 	check("sync removes a pattern domain it no longer matches", list_text(removed) == "[pim]" and D.find(tree, "pim") == nil)
-	check("sync keeps one another tool gave keys, without the mark", list_text(kept) == "[clients]" and J.get(D.find(tree, "clients"), "from") == nil and J.get(D.find(tree, "clients"), "limits") ~= nil)
+	check("sync keeps one another tool gave keys, without the mark", list_text(kept) == "[clients]" and J.get(D.find(tree, "clients"), "from") == nil and J.get(D.find(tree, "clients"), "deny") ~= nil)
 	check("sync never touches a domain it did not make", D.find(tree, "dev") ~= nil and list_text(a2) == "[research]")
 end
 
@@ -206,10 +219,10 @@ check("free_name counts up", D.free_name("dev", { dev = true, ["dev-2"] = true }
 
 -- Writable: no file yes; hand, another version, not JSON no.
 check("no file may be created", (D.writable(nil)))
-check("owner tools may be written", (D.writable('{"version":1,"owner":"tools","domains":[]}')))
-check("owner hand is read only", not D.writable('{"version":1,"owner":"hand","domains":[]}'))
-check("no owner is hand", not D.writable('{"version":1,"domains":[]}'))
-check("another version is never written", not D.writable('{"version":2,"owner":"tools","domains":[]}'))
+check("owner tools may be written", (D.writable('{"version":1,"owner":"tools","areas":[]}')))
+check("owner hand is read only", not D.writable('{"version":1,"owner":"hand","areas":[]}'))
+check("no owner is hand", not D.writable('{"version":1,"areas":[]}'))
+check("another version is never written", not D.writable('{"version":2,"owner":"tools","areas":[]}'))
 check("text that is not JSON is never written", not D.writable("{ nope"))
 
 if failures > 0 then

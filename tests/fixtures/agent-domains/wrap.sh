@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 echo "-- Written by wrap.sh from the JSON files beside it; do not edit."
 echo "-- Contract commit: $(cat CONTRACT_COMMIT)"
 echo "return {"
-for f in which registry focus focus-modes focus-looks seed base; do
+for f in which areas-file focus focus-modes focus-looks seed projects-folder; do
 	printf '\t["%s"] = [==[\n' "$f"
 	cat "$f.json"
 	printf ']==],\n'

@@ -3,14 +3,14 @@
 -- In-memory registry only; no host filesystem or runtime API.
 local B = require("../lib/bases")
 local Store = require("../lib/domains_file")
-local registry = [[{"version":1,"owner":"tools","domains":[
+local registry = [[{"version":1,"owner":"tools","areas":[
  {"name":"dev","paths":["~/@dev"]},
  {"name":"pim","paths":["~/@pim"]},
- {"name":"set","paths":["~/@set"],"base":false},
+ {"name":"set","paths":["~/@set"],"projects_folder":false},
  {"name":"home","paths":["~"]},
  {"name":"root","paths":["/"]}
 ],"editors":{"agent-radar":{"seeded":1,"last":"pim"}}}]]
-local path = "/tmp/focus-default/agent-domains/domains.json"
+local path = "/tmp/focus-default/agent-areas/areas.json"
 B.use({
  getenv = function(k) return ({HOME="/Users/fixture", XDG_CONFIG_HOME="/tmp/focus-default"})[k] end,
  fs = { exists=function(p) return p == path end, read=function(p) assert(p == path); return registry end },

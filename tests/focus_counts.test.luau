@@ -6,7 +6,7 @@ local function check(name,ok) assert(ok,name); print("ok counts: "..name) end
 local function copy(v) if type(v)~="table" then return v end local o={} for k,x in v do o[k]=copy(x) end return o end
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"}}
-list.focus_registry='{"version":1,"domains":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
+list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
 list.focus_home="/test"
 list.agents={copy(sample.list.agents[2]),copy(sample.list.agents[3]),copy(sample.list.agents[1])}
 list.agents[1].domains={"dev"}

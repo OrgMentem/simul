@@ -14,7 +14,7 @@ check("one shared domain matches",C.in_view({"oss","dev"},{"dev"}))
 check("disjoint domains hide",not C.in_view({"pim"},{"dev"}))
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"}}
-list.focus_registry='{"version":1,"domains":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"]}]}'
+list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"]}]}'
 list.focus_home="/test"
 for _,a in list.agents do a.domains=if a.pane==101 or a.pane==105 then {"dev"} else {"pim"} end
 list.agents[4].domains={}

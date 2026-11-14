@@ -5,7 +5,7 @@ local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 local radar = require("../radar")
 U.use(Fake.ui)
-local raw = '{"version":1,"owner":"tools","domains":[{"name":"oss","paths":["~/repos/one","~/repos/two"],"base":false},{"name":"dev","paths":["~/dev"]}],"editors":{"agent-radar":{"seeded":1,"last":"oss"}}}'
+local raw = '{"version":1,"owner":"tools","areas":[{"name":"oss","paths":["~/repos/one","~/repos/two"],"projects_folder":false},{"name":"dev","paths":["~/dev"]}],"editors":{"agent-radar":{"seeded":1,"last":"oss"}}}'
 local writes = 0
 B.use({
 	getenv=function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/base-false"})[k] end,
@@ -32,10 +32,10 @@ for _, on in {false, true} do
 	assert(B.layer_roots(nil, nil) == "/Users/u/dev", "both non-base paths leave repos roots")
 	print("ok   base:false pill, folder target, repos roots; domain_focus=" .. tostring(on))
 end
-raw = '{"version":1,"domains":[{"name":"oss","paths":["~/repos/one"],"base":false}],"editors":{"agent-radar":{"seeded":1}}}'
+raw = '{"version":1,"areas":[{"name":"oss","paths":["~/repos/one"],"projects_folder":false}],"editors":{"agent-radar":{"seeded":1}}}'
 Store.forget()
 assert(B.layer_roots("~/repos/one", nil) == nil, "all non-base domains use the same older-root fallback as the new-project step")
-raw = '{"version":1,"domains":[],"editors":{"agent-radar":{"seeded":1}}}'
+raw = '{"version":1,"areas":[],"editors":{"agent-radar":{"seeded":1}}}'
 Store.forget()
 assert(B.layer_roots("~/repos/one", nil) == nil, "zero-domain fallback stays unchanged")
 print("ok   all-no-base and zero-domain registries both use the older roots")

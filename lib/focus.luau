@@ -169,7 +169,7 @@ function F.path(getenv: (string) -> string?): string?
 		if home == "" then return nil end
 		state = home .. "/.local/state"
 	end
-	return state .. "/agent-domains/focus.json"
+	return state .. "/agent-areas/focus.json"
 end
 
 -- The only production entry point that computes domains. Tests inject IO;
@@ -203,7 +203,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 			if hit == nil then
 				local anchors = { agent.cwd or "" }
 				if agent.home ~= nil then table.insert(anchors, agent.home) end
-				hit = D.which(anchors, reg, home).domains
+				hit = D.which(anchors, reg, home).areas
 			end
 			domains[agent.pane] = hit
 			used[anchor] = hit
@@ -221,7 +221,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw = nil end
 		local by, at = J.get(raw, "by"), J.number(J.get(raw, "at"))
 		local direct, unknown = nil, {}
-		local names = J.get(raw, "domains")
+		local names = J.get(raw, "areas")
 		if J.is_arr(names) then
 			direct = {}
 			local known = {}
@@ -276,7 +276,7 @@ function F.folders(places: { any }, background: { any }, anchor: (string) -> str
 				local hit = folder_cache[cwd]
 				if hit == nil then
 					local home = anchor(cwd)
-					hit = D.which(if home ~= nil then { cwd, home } else { cwd }, snapshot.reg, snapshot.home).domains
+					hit = D.which(if home ~= nil then { cwd, home } else { cwd }, snapshot.reg, snapshot.home).areas
 				end
 				out[cwd], used[cwd] = hit, hit
 			end

@@ -10,7 +10,7 @@ local function copy(v) if type(v)~="table" then return v end; local out={}; for 
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"},how="mode"}
 list.focus_home="/test"
-list.focus_registry='{"version":1,"domains":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
+list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
 for _,a in list.agents do a.domains=if a.pane==101 then {"dev"} else {"pim"} end
 list.agents[1].domains={}
 local r={list=list,settings={domain_focus=true},ui={view="agents",lane="needs",cursor={},drafts={}}}

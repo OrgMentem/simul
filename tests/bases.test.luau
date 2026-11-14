@@ -29,7 +29,7 @@ local function check(name: string, ok: boolean, detail: string?)
 end
 
 local HOME = "/Users/u"
-local REG = "/tmp/xdg/agent-domains/domains.json"
+local REG = "/tmp/xdg/agent-areas/areas.json"
 
 -- The disk: folders (and files) by full path.
 local dirs: { [string]: boolean } = {}
@@ -200,7 +200,7 @@ B.S.field = nil
 B.act(ctx, nil, "bx-del", "1", function() return true end)
 check("remove", D.find(tree(), "dev") == nil and B.S.removed ~= nil)
 B.act(ctx, nil, "bx-undo", nil, function() return true end)
-check("undo puts it back where it was", J.get(J.get(tree(), "domains").items[1], "name") == "dev")
+check("undo puts it back where it was", J.get(J.get(tree(), "areas").items[1], "name") == "dev")
 check("a removed seed domain stays removed after later writes", (function()
 	B.act(ctx, nil, "bx-del", "1", function() return true end)
 	B.act(ctx, nil, "bx-mode", "list", function() return true end)
@@ -273,7 +273,7 @@ check("the json stream gives the session, cost, tools offered and the reply", st
 do
 	local function names(): string
 		local out = {}
-		for _, node in J.get(tree(), "domains").items do
+		for _, node in J.get(tree(), "areas").items do
 			table.insert(out, J.get(node, "name"))
 		end
 		return table.concat(out, ",")
@@ -285,14 +285,14 @@ do
 	-- Another tool writes after the reply.
 	local t = tree()
 	D.add(t, "~/@other", HOME)
-	J.set(D.find(t, "other"), "grants", J.arr({ "g" }))
-	J.set(D.find(t, "pim"), "limits", J.arr({ "l" }))
+	J.set(D.find(t, "other"), "allow", J.arr({ "g" }))
+	J.set(D.find(t, "pim"), "deny", J.arr({ "l" }))
 	files[REG] = J.encode(t)
 	Store.forget()
 	B.act(ctx, nil, "bx-restore", nil, function() return true end)
 	local after = tree()
 	check("restore: the domain the reply added goes", D.find(after, "newone") == nil)
-	check("restore: another tool's domain and keys stay", D.find(after, "other") ~= nil and J.get(D.find(after, "other"), "grants") ~= nil and J.get(D.find(after, "pim"), "limits") ~= nil, files[REG])
+	check("restore: another tool's domain and keys stay", D.find(after, "other") ~= nil and J.get(D.find(after, "other"), "allow") ~= nil and J.get(D.find(after, "pim"), "deny") ~= nil, files[REG])
 	check("restore: the old domains are back in their order, the mode too", names() == before .. ",other" and D.editor_value(after, "mode") == mode_before, names())
 end
 
@@ -318,7 +318,7 @@ do
 end
 
 -- owner hand: read only, says why, offers no change.
-files[REG] = '{\n  "version": 1,\n  "owner": "hand",\n  "domains": [\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'
+files[REG] = '{\n  "version": 1,\n  "owner": "hand",\n  "areas": [\n    { "name": "pim", "paths": ["~/@pim"] }\n  ]\n}\n'
 Store.forget()
 local before = files[REG]
 local hbody = page(ctx)

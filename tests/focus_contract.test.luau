@@ -17,7 +17,7 @@ local function names(list)
 end
 for _, file in { "focus", "focus-modes", "focus-looks" } do
 	local doc = J.decode(Fixtures[file])
-	local reg = D.read(J.encode(J.get(doc, "registry")))
+	local reg = D.read(J.encode(J.get(doc, "areas_file")))
 	for _, case in J.get(doc, "resolve").items do
 		local want = J.get(case, "expect")
 		check(file .. " resolve: " .. J.get(case, "name"), names(D.focus(text(J.get(case, "file")), reg).view) == names(if J.is_arr(want) then want.items else nil))
@@ -37,26 +37,26 @@ for _, case in J.get(J.decode(Fixtures["focus-looks"]), "looks").items do
 	end
 	check("looks: " .. J.get(case, "name"), n == #want.keys)
 end
-local base = J.decode(Fixtures.base)
+local base = J.decode(Fixtures["projects-folder"])
 for _, case in J.get(base, "cases").items do
 	local tree = J.obj()
 	J.set(tree, "version", J.num(1))
-	J.set(tree, "domains", J.arr({ J.get(case, "domain") }))
+	J.set(tree, "areas", J.arr({ J.get(case, "area") }))
 	local reg = D.read(J.encode(tree))
-	local want = J.get(J.get(case, "expect"), "base")
+	local want = J.get(J.get(case, "expect"), "projects_folder")
 	check("base: " .. J.get(case, "name"), D.base(reg.domains[1], J.get(base, "home")) == (if want == J.null then nil else want))
 end
 -- The five matching cases exercise the resolved view and which domains.
 -- This brief does not add a filter; matching here is the contract's set rule.
 local doc = J.decode(Fixtures.focus)
-local reg = D.read(J.encode(J.get(doc, "registry")))
+local reg = D.read(J.encode(J.get(doc, "areas_file")))
 for _, case in J.get(doc, "matches").items do
 	local file = J.obj()
 	J.set(file, "version", J.num(1))
-	J.set(file, "domains", J.get(case, "view"))
+	J.set(file, "areas", J.get(case, "view"))
 	local view = D.focus(J.encode(file), reg).view
 	local matched = view == nil
-	for _, name in J.get(case, "domains").items do
+	for _, name in J.get(case, "areas").items do
 		if view ~= nil and table.find(view, name) then matched = true end
 	end
 	check("match: " .. J.get(case, "name"), matched == J.get(case, "expect"))

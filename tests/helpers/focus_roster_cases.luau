@@ -34,7 +34,7 @@ local function scene(mode)
 	list.agents[1].domains={"pim"}
 	list.places={{name="empty-dev",cwd="/work/empty-dev"},{name="empty-pim",cwd="/personal/empty-pim"}}
 	list.focus_home="/test"
-	list.focus_registry='{"version":1,"domains":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"],"modes":["Personal"]}]}'
+	list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"],"modes":["Personal"]}]}'
 	list.agents[1].dialog=nil; list.agents[1].state="idle"
 	list.agents[3].state="waiting_input"
 	list.agents[3].dialog={question="choice",options={"a","b"},live={step="question",multi=true,picked={false,true}}}

@@ -50,6 +50,14 @@
 -- open card's header closes it back to its line, a tap on its text jumps
 -- (lib/v_card.luau). Needs-you agents come first among the lines, as in the
 -- agents view's lanes.
+--
+-- With domain_focus on, the poll registry orders groups and each card occurs
+-- once. Past-only cards use the cached folder domains; live cards use their
+-- agents' domains. Each group owns its masonry and then its repos card.
+-- Grouped paths insert `g-<domain>.body.cols` before a project's column;
+-- repos live at `g-<domain>.body.repos`. `g--` names the no-domain group.
+-- The projection already retains engaged targets: an out-of-view target
+-- stays under its first own registry domain, never an unrelated domain.
 
 local C = require("./contracts")
 local Carousel = require("./carousel")
@@ -60,6 +68,7 @@ local U = require("./ui")
 local Layers = require("./layers")
 local Page = require("./v_page")
 local Search = require("./search")
+local D = require("./domains")
 
 local Projects = {}
 
@@ -67,7 +76,54 @@ local UNKNOWN = "unknown project"
 
 local LANES: { C.Lane } = { "needs", "working", "idle", "fleet" }
 
-type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number }
+type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
+type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
+type Group = { name: string, boxes: { Box }, repos: RepoCard? }
+
+-- Registry order belongs to the poll snapshot, not the order of D.which's
+-- deepest-first membership. Reuse the roster cache when it is available.
+local registry_text: string? = nil
+local registry: D.Reg? = nil
+local function group_registry(ctx: C.ViewCtx): D.Reg
+	if ctx.focus_registry ~= nil then return ctx.focus_registry end
+	local text = if ctx.list ~= nil then ctx.list.focus_registry else nil
+	if registry == nil or registry_text ~= text then
+		registry_text, registry = text, D.read(text)
+	end
+	return registry :: D.Reg
+end
+
+local function group_of(ctx: C.ViewCtx, reg: D.Reg, domains: { [string]: boolean }): string
+	local view = if ctx.list ~= nil and ctx.list.focus ~= nil then ctx.list.focus.view else nil
+	local first: string? = nil
+	for _, domain in reg.domains do
+		if domains[domain.name] then
+			if first == nil then first = domain.name end
+			if view == nil or table.find(view, domain.name) ~= nil then return domain.name end
+		end
+	end
+	-- The upstream projection retains an engaged target outside the view.
+	-- Keep it under its first own registry domain until it releases the keys.
+	return first or ""
+end
+
+local function folder_group(ctx: C.ViewCtx, reg: D.Reg, cwd: string?): string
+	local folders = ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_domains else nil)
+	local domains: { [string]: boolean } = {}
+	for _, name in if folders ~= nil and cwd ~= nil then folders[cwd] or {} else {} do domains[name] = true end
+	return group_of(ctx, reg, domains)
+end
+
+local function project_group(ctx: C.ViewCtx, reg: D.Reg, box: Box): string
+	-- Only a card with no live agents takes its folder's membership. In
+	-- particular, a remote agent's empty membership must not become local.
+	if #box.project.agents == 0 then return folder_group(ctx, reg, box.project.cwd) end
+	local domains: { [string]: boolean } = {}
+	for _, agent in box.project.agents do
+		for _, name in agent.domains or {} do domains[name] = true end
+	end
+	return group_of(ctx, reg, domains)
+end
 
 -- Cards go into COLUMNS columns, each into the shortest so far (user,
 -- 2026-11-01: rows of cards left holes under the short ones). The heights are
@@ -259,11 +315,31 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 			boxes = first
 		end
 	end
+	if ctx.settings.domain_focus then
+		local reg = group_registry(ctx)
+		local by: { [string]: { Box } } = {}
+		for _, box in boxes do
+			local name = project_group(ctx, reg, box)
+			box.group = name
+			if by[name] == nil then by[name] = {} end
+			table.insert(by[name], box)
+		end
+		boxes = {}
+		for _, domain in reg.domains do
+			for _, box in by[domain.name] or {} do table.insert(boxes, box) end
+		end
+		for _, box in by[""] or {} do table.insert(boxes, box) end
+	end
 	for i, box in boxes do
 		box.ord = i
 	end
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
+	local previous: string? = nil
 	for _, box in boxes do
+		if box.group ~= previous then
+			previous = box.group
+			heights = table.create(Projects.COLUMNS, 0)
+		end
 		local col = 1
 		for k = 2, Projects.COLUMNS do
 			if heights[k] < heights[col] then
@@ -276,7 +352,6 @@ local function layout(ctx: C.ViewCtx): ({ Box }, { number })
 	return boxes, heights
 end
 
-type RepoCard = { repos: { C.LayerRepo }, hidden: number, col: number, height: number }
 
 -- Encode the folder, not its array position: refreshing or expanding the
 -- list must not give an existing editor another repo's identity.
@@ -312,6 +387,49 @@ local function repos_of(ctx: C.ViewCtx, boxes: { Box }, heights: { number }): Re
 	end
 	heights[col] += height
 	return { repos = repos, hidden = hidden, col = col, height = height }
+end
+
+-- Split the already-projected repo list once. Keep the existing recent/fewer
+-- behavior per group, and put the repos card after that group's project grid.
+local function groups_of(ctx: C.ViewCtx, boxes: { Box }): { Group }
+	local reg = group_registry(ctx)
+	local by: { [string]: Group } = {}
+	local function group(name: string): Group
+		if by[name] == nil then by[name] = { name = name, boxes = {} } end
+		return by[name]
+	end
+	local shown: { [string]: boolean } = {}
+	for _, box in boxes do
+		table.insert(group(box.group :: string).boxes, box)
+		if box.project.cwd ~= nil then shown[box.project.cwd] = true end
+	end
+	if ctx.list ~= nil and layer_on(ctx, "repos") and ctx.layers ~= nil and not Search.active(ctx.ui) then
+		for _, repo in ctx.layers.repos do
+			if shown[repo.c] then continue end
+			shown[repo.c] = true
+			local g = group(folder_group(ctx, reg, repo.c))
+			if g.repos == nil then g.repos = { repos = {}, hidden = 0, col = 1, height = 0 } end
+			local extra = g.repos :: RepoCard
+			local recent = repo.t >= ctx.now - Layers.RECENT_S
+			if not recent then extra.hidden += 1 end
+			if recent or ctx.ui.repos_all then table.insert(extra.repos, repo) end
+		end
+	end
+	local out: { Group } = {}
+	for _, domain in reg.domains do
+		if by[domain.name] ~= nil then table.insert(out, by[domain.name]) end
+	end
+	if by[""] ~= nil then table.insert(out, by[""]) end
+	return out
+end
+
+local function group_key(name: string): string
+	return "g-" .. (if name == "" then "-" else name)
+end
+
+local function box_path(box: Box, path: string): string
+	if box.group == nil then return path end
+	return (string.gsub(path, "%.inner%.", ".inner." .. group_key(box.group) .. ".body.cols.", 1))
 end
 
 -- Header --------------------------------------------------------------------------
@@ -686,10 +804,38 @@ end
 
 -- The view (key `projects`, in every state); roster.luau puts it in
 -- `main.app.body`.
+local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
+	local children: { any } = {}
+	for _, group in groups do
+		local columns: { { any } } = {}
+		for k = 1, Projects.COLUMNS do columns[k] = {} end
+		for _, box in group.boxes do table.insert(columns[box.col], box_node(box, ctx)) end
+		local cols: { any } = {}
+		for k, cards in columns do table.insert(cols, U.div("ar-pcol", cards, "c" .. tostring(k))) end
+		local body: { any } = {}
+		if #group.boxes > 0 then table.insert(body, U.div("ar-pgcols", cols, "cols")) end
+		if group.repos ~= nil then table.insert(body, repos_card(group.repos, ctx)) end
+		table.insert(children, U.div("ar-pgroup", {
+			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
+				U.text("ar-pgname", if group.name == "" then "no domain" else group.name, "name"),
+				U.text("ar-pgcount", plural(#group.boxes, "project", "projects"), "count"),
+			}, "head"),
+			U.div("ar-pgbody", body, "body"),
+		}, group_key(group.name)))
+	end
+	return U.keep_scroll("ar-projects is-grouped", children, "projects", ctx.ui.search_open == true)
+end
+
 function Projects.render(ctx: C.ViewCtx): any
 	local list = ctx.list
 	local boxes, heights = layout(ctx)
-	local repos = repos_of(ctx, boxes, heights)
+	local repos: RepoCard? = nil
+	if ctx.settings.domain_focus and list ~= nil then
+		local groups = groups_of(ctx, boxes)
+		if #groups > 0 then return grouped_render(ctx, groups) end
+	else
+		repos = repos_of(ctx, boxes, heights)
+	end
 	if list == nil or (#boxes == 0 and repos == nil and not Search.active(ctx.ui)) then
 		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
 	end
@@ -725,11 +871,11 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 			continue
 		end
 		for _, agent in box.rows do
-			table.insert(out, { pane = agent.pane, path = C.path_project_agent(box.col, box.index, agent.pane), box = box.index })
+			table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
 		end
 		local last = past_of(box.project, ctx)[1]
 		if last ~= nil then
-			table.insert(out, { file = last.file, path = C.path_past(box.col, box.index), box = box.index })
+			table.insert(out, { file = last.file, path = box_path(box, C.path_past(box.col, box.index)), box = box.index })
 		end
 	end
 	return out
@@ -738,6 +884,17 @@ end
 -- Resolve a repo's hidden plus editor from its rendered placement.
 function Projects.repo_cwd_of_path(ctx: C.ViewCtx, id: string): string?
 	local boxes, heights = layout(ctx)
+	if ctx.settings.domain_focus then
+		for _, group in groups_of(ctx, boxes) do
+			local extra = group.repos
+			if extra == nil then continue end
+			local prefix = "main.app.body.projects.inner." .. group_key(group.name) .. ".body.repos."
+			for _, repo in extra.repos do
+				if id == prefix .. repo_key(repo.c) .. ".new.editor" then return repo.c end
+			end
+		end
+		return nil
+	end
 	local repos = repos_of(ctx, boxes, heights)
 	if repos == nil then return nil end
 	local prefix = "main.app.body.projects.inner.c" .. tostring(repos.col) .. ".repos."

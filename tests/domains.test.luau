@@ -92,6 +92,13 @@ do
 	check("old focus domains key has no alias", D.focus('{"version":1,"domains":["new"]}', mixed).view == nil)
 end
 
+do
+	check("empty slug uses area", D.name_for("/---", "/u") == "area")
+	local tree = D.fresh()
+	check("fallback area name starts unsuffixed", D.add(tree, "/---", "/u") == "area")
+	check("fallback area name keeps free_name suffix", D.add(tree, "/___", "/u") == "area-2")
+end
+
 -- registry.json: every case.
 do
 	local fx = J.decode(F["areas-file"])
@@ -203,7 +210,7 @@ do
 	local tree = D.fresh()
 	D.add(tree, "~/@dev", home)
 	local added = D.sync_pattern(tree, { "~/@dev", "~/@pim", "~/@clients" }, home)
-	check("sync adds the folders no domain has as its base", list_text(added) == "[pim,clients]" and J.get(D.find(tree, "pim"), "from") == "pattern" and J.get(D.find(tree, "dev"), "from") == nil)
+	check("sync adds the folders no area has as its base", list_text(added) == "[pim,clients]" and J.get(D.find(tree, "pim"), "from") == "pattern" and J.get(D.find(tree, "dev"), "from") == nil)
 	J.set(D.find(tree, "clients"), "deny", J.arr({ "client-data" }))
 	local a2, removed, kept = D.sync_pattern(tree, { "~/@research" }, home)
 	check("sync removes a pattern domain it no longer matches", list_text(removed) == "[pim]" and D.find(tree, "pim") == nil)

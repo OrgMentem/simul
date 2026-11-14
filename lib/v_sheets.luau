@@ -49,7 +49,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_return", label = "Done cards at the alert", hint = "a card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 	{ name = "thumb", label = "Thumb", hint = "on a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
 	{ name = "active_card", label = "Active card", hint = "how the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
-	{ name = "domain_focus", label = "Experimental: focus", hint = "filter agents by the current focus or choose domains in find", default = false },
+	{ name = "domain_focus", label = "show areas (experimental)", hint = "find gets a panel with follow Focus, all and choose; the projects view groups its cards by area", default = false },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -60,7 +60,7 @@ local SCOPE_NAMES: { [string]: string } = {
 	answer = "a dialog with the keys (⇥ on its card)",
 	editor = "reply editor",
 	page = "a project's page",
-	focus = "focus",
+	focus = "areas",
 }
 
 -- Lookups ---------------------------------------------------------------------------
@@ -85,8 +85,8 @@ end
 
 -- Bases (0.98.0) is settings › Bases: the folders new projects go in, kept as
 -- the domains of the agent-domains registry (lib/bases.luau draws it).
-Sheets.PAGES = { "General", "Replies", "Bases" }
-local FOCUS_PAGES = { "General", "Replies", "Bases", "Focus" }
+Sheets.PAGES = { "General", "Replies", "Areas" }
+local FOCUS_PAGES = { "General", "Replies", "Areas", "Focus" }
 
 function Sheets.pages(ctx: C.ViewCtx): { string }
 	return if ctx.settings.domain_focus == true then FOCUS_PAGES else Sheets.PAGES
@@ -360,7 +360,7 @@ local function keys_sheet(ctx: C.ViewCtx): any
 		table.insert(body, U.div("ar-key-row" .. (if now then " is-now" else ""), children, "k-" .. index))
 	end
 	return sheet_node("keys", {
-		head("keyboard", "keys", "the keys that work in your current focus are marked now"),
+		head("keyboard", "keys", "the keys that work on your active card or open sheet are marked now"),
 		U.div("ar-sheet-b", body, "body"),
 		foot({ U.button("close", "close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }) }, nil),
 	})

@@ -23,7 +23,7 @@ list.folder_areas={["/work/empty"]={"dev"},["/personal/empty"]={"pim"}}
 local ui={drafts={},cursor={},folded={},view="agents",search={text="",cursor=0}}
 local visible=V.list(list,{"dev"},ui)
 check("agent list matches",#visible.agents==2)
-check("remote has no domains",not table.find(visible.agents,list.agents[4]))
+check("remote has no areas",not table.find(visible.agents,list.agents[4]))
 check("place list matches",#visible.places==1 and visible.places[1].name=="empty-dev")
 check("nil focus is exact identity",V.list(list,nil,ui)==list)
 check("raw rows remain unchanged",#list.agents==11 and #list.places==2)

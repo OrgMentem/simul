@@ -98,7 +98,7 @@ act("focus-domain","dev"); act("focus-domain","pim"); act("focus-all"); act("foc
 check("Choose restores remembered empty set",#r.focus_view.domains==0)
 act("focus-follow"); r.list.focus={how="none"}; refresh(); act("focus-all"); act("focus-choose")
 check("plain All initializes every registry domain",table.concat(r.focus_view.domains,",")=="dev,pim,oss")
-check("Choose never includes no domain",not table.find(r.focus_view.domains,""))
+check("Choose never includes no area",not table.find(r.focus_view.domains,""))
 for _,ending in {"mode","direct","follow","off","reload"} do
 	r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
 	act("focus-all")

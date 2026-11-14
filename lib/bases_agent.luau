@@ -152,14 +152,14 @@ end
 -- run, which cannot).
 function A.prompt(mode: string, walk: Walk.Result, known: { Known }, reply: string?): string
 	local want = if mode == "list"
-		then "The user wants a LIST of base folders, the most used first, at most 8."
-		else "The user wants ONE PATTERN that matches their base folders, in this dialect:\n" .. A.DIALECT .. "\nMatch at most 8 folders. Do not match ~ itself. Prefer a pattern that also matches the next folder of the same kind (a new client, a new domain) over a list of today's names."
+		then "The user wants a LIST of projects folders for areas, the most used first, at most 8."
+		else "The user wants ONE PATTERN that matches their projects folders for areas, in this dialect:\n" .. A.DIALECT .. "\nMatch at most 8 folders. Do not match ~ itself. Prefer a pattern that also matches the next folder of the same kind (a new client, a new area) over a list of today's names."
 	local shape = if mode == "list"
 		then '{"mode": "list", "list": ["~/...", "~/..."], "why": "<one short sentence>"}'
 		else '{"mode": "pattern", "pattern": "<the pattern>", "why": "<one short sentence>"}'
 	local walk_lines, cut = A.walk_lines(walk)
 	local lines = {
-		"You are helping Agent Radar, a Tern plugin, set up the user's base folders: the folders that hold their project folders, where Radar puts a new project. A project folder (a git repository, or one the user names as a project) is never a base; its parent is. The home folder itself is never a base.",
+		"You are helping Agent Radar, a Tern plugin, set up the user's areas and their projects folders: the folders that hold their project folders, where Radar puts a new project. A project folder (a git repository, or one the user names as a project) is never an area's projects folder; its parent is. The home folder itself is never an area's projects folder.",
 		"",
 		"You have no tools and need none: Radar has looked at the disk for you, below. Do not ask to read files. Write every path from the home folder as ~/... .",
 		"",

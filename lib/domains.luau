@@ -109,7 +109,7 @@ function D.name_for(path: string, home: string?): string
 	name = string.gsub(name, "^[%-_]+", "")
 	name = string.sub(name, 1, 32)
 	name = string.gsub(name, "[%-_]+$", "")
-	return if name == "" then "domain" else name
+	return if name == "" then "area" else name
 end
 
 -- `name`, else `name-2`, `name-3`, … the first that `taken` lacks (§6).
@@ -167,7 +167,7 @@ function D.read(text: string?): Reg
 	end
 	local list = J.get(tree, "areas")
 	if not J.is_arr(list) then
-		return absent("its domains is not a list")
+		return absent("its areas is not a list")
 	end
 	local owner = if J.get(tree, "owner") == "tools" then "tools" else "hand"
 	local seen: { [string]: boolean } = {}
@@ -282,10 +282,10 @@ end
 function D.toggle_mode(tree: any, name: string, mode: string): string?
 	local node = D.find(tree, name)
 	if node == nil then
-		return "no domain " .. name
+		return "no area " .. name
 	end
 	if mode == "" then
-		return "a mode has a name"
+		return "a Focus has a name"
 	end
 	local cur = J.get(node, "modes")
 	local items: { any } = if J.is_arr(cur) then cur.items else {}
@@ -389,7 +389,7 @@ function D.writable(text: string?): (boolean, string?)
 	end
 	local reg = D.read(text)
 	if not reg.present then
-		return false, "the file is " .. (reg.why or "not a registry") .. ": Radar reads it as no registry and does not write it"
+		return false, "the file is " .. (reg.why or "not an areas file") .. ": Radar reads it as no areas file and does not write it"
 	end
 	if reg.owner ~= "tools" then
 		return false, 'its owner is "' .. tostring(J.get(reg.tree, "owner") or "hand") .. '": a person edits it by hand, so Radar only reads it'
@@ -468,7 +468,7 @@ function D.merge(tree: any, entries: { any }, source: string, home: string): (an
 		if found == nil then
 			local node = J.copy(entry)
 			local name = J.get(node, "name")
-			J.set(node, "name", D.free_name(if type(name) == "string" then name else "domain", taken_names(out)))
+			J.set(node, "name", D.free_name(if type(name) == "string" then name else "area", taken_names(out)))
 			if source == "seed" then
 				J.set(node, "from", "seed")
 			end
@@ -553,7 +553,7 @@ end
 -- name is `name` or the folder's, made free. Returns the name, or nil and why.
 function D.add(tree: any, path: string, home: string, name: string?, from: string?): (string?, string?)
 	if D.find_base(tree, path, home) ~= nil then
-		return nil, "a domain has this folder as its base already"
+		return nil, "an area has this projects folder already"
 	end
 	local node = J.obj()
 	local wanted = name or D.name_for(path, home)
@@ -587,7 +587,7 @@ end
 -- or its base is another domain's now.
 function D.insert(tree: any, node: any, at: number?): string?
 	if D.find(tree, J.get(node, "name")) ~= nil then
-		return "another domain has its name now"
+		return "another area has its name now"
 	end
 	local items = domain_nodes(tree)
 	table.insert(items, math.clamp(at or (#items + 1), 1, #items + 1), node)
@@ -598,7 +598,7 @@ end
 function D.rename(tree: any, old: string, new: string): string?
 	local node = D.find(tree, old)
 	if node == nil then
-		return "no domain " .. old
+		return "no area " .. old
 	end
 	if old == new then
 		return nil
@@ -607,7 +607,7 @@ function D.rename(tree: any, old: string, new: string): string?
 		return "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
 	end
 	if D.find(tree, new) ~= nil then
-		return "another domain is called " .. new
+		return "another area is called " .. new
 	end
 	J.set(node, "name", new)
 	J.del(node, "from")
@@ -623,11 +623,11 @@ end
 function D.set_base(tree: any, name: string, path: string, home: string): string?
 	local node = D.find(tree, name)
 	if node == nil then
-		return "no domain " .. name
+		return "no area " .. name
 	end
 	local other = D.find_base(tree, path, home)
 	if other ~= nil and other ~= node then
-		return "domain " .. tostring(J.get(other, "name")) .. " has this folder as its base"
+		return "area " .. tostring(J.get(other, "name")) .. " has this projects folder"
 	end
 	local paths = J.get(node, "paths")
 	if not J.is_arr(paths) then

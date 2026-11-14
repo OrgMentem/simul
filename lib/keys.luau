@@ -65,13 +65,13 @@ local KEYS: { Key } = {
 	{ scope = "views", keys = { "?" }, label = "keys", act = "sheet-keys", when = "always" },
 
 	-- Focus is experimental; these rows disappear with its setting.
-	{ scope = "focus", keys = { "⇥" }, label = "open focus", act = "fc-open", when = "focus-open" },
+	{ scope = "focus", keys = { "⇥" }, label = "open areas", act = "fc-open", when = "focus-open" },
 	{ scope = "focus", keys = { "↑", "↓" }, label = "choose a row", when = "focus-panel" },
-	{ scope = "focus", keys = { "←", "→" }, label = "change the lens", when = "focus-panel" },
+	{ scope = "focus", keys = { "←", "→" }, label = "change shown areas", when = "focus-panel" },
 	{ scope = "focus", keys = { "space" }, label = "activate and stay", act = "fc-activate", when = "focus-panel" },
 	{ scope = "focus", keys = { "⏎" }, label = "activate and close", act = "fc-activate=close", when = "focus-panel" },
-	{ scope = "focus", keys = { "⇥", "esc" }, label = "close focus", act = "fc-close", when = "focus-panel" },
-	{ scope = "focus", keys = { "e" }, label = "all or follow", act = "focus-toggle-all", when = "focus-toggle" },
+	{ scope = "focus", keys = { "⇥", "esc" }, label = "close areas", act = "fc-close", when = "focus-panel" },
+	{ scope = "focus", keys = { "e" }, label = "all or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
 
 	-- Agents view.
 	{ scope = "agents", keys = { "h", "l" }, label = "lane (also ← →)", when = "always" },
@@ -144,7 +144,7 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "choose a row", when = "sheet:settings" },
 	{ scope = "settings sheet", keys = { "1" }, label = "General", act = "settings-page-1", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "2" }, label = "Replies", act = "settings-page-2", when = "sheet:settings-pages" },
-	{ scope = "settings sheet", keys = { "3" }, label = "Bases", act = "settings-page-3", when = "sheet:settings-pages" },
+	{ scope = "settings sheet", keys = { "3" }, label = "Areas", act = "settings-page-3", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "4" }, label = "Focus", act = "settings-page-4", when = "sheet:settings-focus" },
 	{ scope = "settings sheet", keys = { "⇥" }, label = "next page (⇧⇥ previous)", act = "settings-page", when = "sheet:settings-pages" },
 	{ scope = "settings sheet", keys = { "←", "→" }, label = "change a choice (also h/l)", when = "sheet:settings-choice" },

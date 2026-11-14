@@ -38,7 +38,7 @@ assert(F.current.folder_areas["/wt"][1]=="work")
 local n=calls
 F.poll(true,T.agents,io)
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
-assert(calls==n and anchors==2,"quiet folder poll does no domain or anchor work")
+assert(calls==n and anchors==2,"quiet folder poll does no area or anchor work")
 local snapshot=F.current
 local other={window="other",needs=99,working=99,idle=99,focus_agents={{areas={"home"},lane="needs"},{areas={"work"},lane="idle"}}}
 local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,areas=snapshot.areas,focus_areas_file=snapshot.registry,focus_home=snapshot.home,folder_areas=snapshot.folder_areas})

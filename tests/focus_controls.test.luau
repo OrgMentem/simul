@@ -47,7 +47,7 @@ for i,row in r.focus_counts.domains do
 	check("row count "..row.name,Fake.text(Fake.by_key(drawn,"count"))==(if row.once_need>0 then tostring(row.once_need) else ""))
 	check("project stack from counts "..row.name,#Fake.by_class(drawn,"ar-fc-tile")==math.min(3,#row.projects))
 end
-check("no domain toggles All, never joins Choose",keep(tree,"focus-toggle-all"))
+check("no area toggles All, never joins Choose",keep(tree,"focus-toggle-all"))
 check("scrim keeps keyboard",keep(F.scrim(ctx),"fc-close"))
 check("list gaps keep keyboard",keep(tree,"stay"))
 check("no prose before info",#Fake.by_class(tree,"ar-fc-note")==0)
@@ -64,7 +64,7 @@ act("fc-open"); act("fc-close"); check("close returns field",not F.open(ctx) and
 act("fc-open"); check("second open resets lens cursor",F.open(ctx) and r.ui.focus_cursor==0)
 act("fc-move",nil,-1); check("up wraps to footer",r.ui.focus_cursor==#r.focus_counts.domains+2)
 act("fc-move",nil,-1); act("fc-activate")
-check("no domain keyboard toggles All",calls[#calls][1]=="focus-toggle-all")
+check("no area keyboard toggles All",calls[#calls][1]=="focus-toggle-all")
 act("fc-type",nil,nil,{name="x",text="x"})
 check("other key returns to search only",not F.open(ctx) and calls[#calls][1]=="search-edit")
 act("fc-open"); act("fc-map")
@@ -79,7 +79,7 @@ for _,bad in {"unmapped","domains"} do
 	for _,row in r.focus_counts.domains do check(bad.." row in view",row.in_view) end
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
-check("no registry has no domain rows",#r.focus_counts.domains==0)
+check("no registry has no area rows",#r.focus_counts.domains==0)
 check("no mode lens has All and Choose",#Fake.by_class(F.panel(ctx),"ar-fc-seg")==2)
 for _,block in {"sheet","page","closed","off"} do
 	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.settings.domain_focus=true

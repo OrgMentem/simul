@@ -75,7 +75,7 @@ assert(string.find(Fake.text(tree),"read only",1,true))
 assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==Bases.view(ctx).readonly,"readonly reason shows without info")
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
 F.act(ctx,"focus-info",nil)
-assert(string.find(Fake.text(render()),'Edit the registry yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
+assert(string.find(Fake.text(render()),'Edit the areas file yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
 ctx.ui.sheet.focus_info=false
 files[path]=text;Store.forget();ctx.list.focus=nil
 ctx.raw_list={focus=focus}
@@ -86,7 +86,7 @@ assert(#Fake.by_class(tree,"ar-fmap-col")==3 and #Fake.by_class(tree,"is-missing
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
 files[path]='{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
-assert(string.find(Fake.text(tree),"no modes",1,true))
+assert(string.find(Fake.text(tree),"no Focus known",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
 ctx.list.focus=focus

@@ -54,7 +54,7 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 	if getenv("AGENT_RADAR_FIXTURE") ~= nil then
 		local safe = config ~= nil and (string.match(config, "^/tmp/.") ~= nil or string.match(config, "^/private/tmp/.") ~= nil or string.match(config, "^/private/var/folders/.") ~= nil or string.match(config, "^/var/folders/.") ~= nil)
 		if not safe then
-			return nil, "a sandbox uses the registry only when XDG_CONFIG_HOME is a temp folder"
+			return nil, "a sandbox uses the areas file only when XDG_CONFIG_HOME is a temp folder"
 		end
 	end
 	if config == nil or config == "" then
@@ -286,10 +286,10 @@ local function attempt(io: Io, job: any, tries: number)
 		elseif status == 4 and tries < Store.TRIES then
 			attempt_safe(io, job, tries + 1)
 		elseif status == 4 then
-			finish(false, "another program keeps changing the registry; try again")
+			finish(false, "another program keeps changing the areas file; try again")
 		elseif status == 3 then
 			local pid = string.match(result.stdout or "", "%S+") or "?"
-			finish(false, "the registry is locked by " .. (if pid == "?" then "another program" else "process " .. pid) .. " (" .. paths.lock .. "); try again when it is done")
+			finish(false, "the areas file is locked by " .. (if pid == "?" then "another program" else "process " .. pid) .. " (" .. paths.lock .. "); try again when it is done")
 		else
 			pcall(io.fs.remove, tmp)
 			local words = string.match(result.stdout or "", "^%s*(.-)%s*$") or ""

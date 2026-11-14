@@ -162,17 +162,17 @@ check("Choose group ignores file view",placement(chosen_tree,"shared")=="oss")
 overridden.roster.focus_override = {all=true}
 local all_tree = inspect("All override",overridden.context())
 check("All group restores first registry domain",placement(all_tree,"shared")=="dev")
-check("All group restores no-domain project",placement(all_tree,"scratch")=="no domain")
+check("All group restores no-domain project",placement(all_tree,"scratch")=="no area")
 
 local all = fixture(nil)
 local ctx = all.context()
 local root, repos = inspect("no focus", ctx)
-check("registry order then no domain", names(root) == "dev,oss,pim,empty,no domain")
+check("registry order then no area", names(root) == "dev,oss,pim,empty,no area")
 check("two domains choose registry not deepest order", placement(root, "shared") == "dev")
 check("union of agent memberships", placement(root, "union") == "dev")
 check("past-only uses folder", placement(root, "past-only") == "dev")
 check("worktree uses poll membership", placement(root, "worktree") == "dev")
-check("no-domain and remote are last", placement(root, "scratch") == "no domain" and placement(root, "remote") == "no domain")
+check("no-domain and remote are last", placement(root, "scratch") == "no area" and placement(root, "remote") == "no area")
 check("repo excludes existing project", not repos["/work/shared"])
 check("all repo groups present", repos["/work/repo"] and repos["/oss/repo"] and repos["/personal/repo"] and repos["/unlisted"])
 local function repo_group(root, cwd)
@@ -185,7 +185,7 @@ local function repo_group(root, cwd)
 end
 check("repo shared membership follows registry order", repo_group(root, "/work/shared/repo") == "dev")
 check("repo own domain", repo_group(root, "/oss/repo") == "oss")
-check("repo no domain", repo_group(root, "/unlisted") == "no domain")
+check("repo no area", repo_group(root, "/unlisted") == "no area")
 local empty = Fake.by_key(root, "g-empty")
 check("old-only repo group has a real more card", Fake.by_key(empty, "more").p.text == "1 more")
 all.ui.repos_all = true
@@ -230,7 +230,7 @@ engaged.ui.page = { name = "personal", edit = "path" }
 check("page edit retains target", placement(inspect("page target", engaged.context()), "personal") == "pim")
 engaged.ui.page = nil
 engaged.ui.editing = 4
-check("engaged unknown stays in no domain", placement(inspect("engaged no domain", engaged.context()), "scratch") == "no domain")
+check("engaged unknown stays in no area", placement(inspect("engaged no area", engaged.context()), "scratch") == "no area")
 
 local filtered = fixture(nil)
 filtered.ui.search = { text = "past-only", cursor = 9 }
@@ -244,16 +244,16 @@ local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }
 pinned.ui.folded = { shared = true }
 local pinned_root = inspect("pinned and folded", pinned.context())
-check("pins do not reorder domains", names(pinned_root) == "dev,oss,pim,empty,no domain")
+check("pins do not reorder domains", names(pinned_root) == "dev,oss,pim,empty,no area")
 check("fold keeps same grouping", placement(pinned_root, "shared") == "dev")
 for _, entry in Projects.order(pinned.context()) do check("fold removes navigation line", entry.pane ~= 1) end
 
--- No file: before the first enabled poll, each card has no domain.
+-- No file: before the first enabled poll, each card has no area.
 local before = fixture(nil)
 before.list.focus, before.list.focus_areas_file, before.list.folder_areas = nil, nil, nil
 for _, a in before.list.agents do a.areas = nil end
 local before_root = inspect("before first poll", before.context())
-check("absent registry has only no-domain header", names(before_root) == "no domain")
+check("absent registry has only no-domain header", names(before_root) == "no area")
 
 -- Cached registry/folders must suffice: all rendering/navigation calls reject D.which.
 local original_read, original_which = D.read, D.which
@@ -284,7 +284,7 @@ inspect("duplicate repo input", duplicates.context())
 -- Registry domains without cards never acquire a header just by existing.
 local cards_only = fixture(nil)
 cards_only.ui.layers.repos = nil
-check("empty registry domain omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,no domain")
+check("empty registry domain omitted", names(inspect("repos layer off", cards_only.context())) == "dev,pim,no area")
 
 -- Group ownership comes from all the live rows, not the project's folder.
 -- Repos and past-only cards use the prepared folder cache, not the poll's
@@ -298,7 +298,7 @@ local cached_root = inspect("prepared folder cache", cached_ctx)
 check("prepared past folder wins", placement(cached_root, "past-only") == "pim")
 local pim = Fake.by_key(cached_root, "g-pim")
 check("prepared repo folder wins", Fake.find(pim, function(node) return Fake.act(node) == "git=/work/repo" end) ~= nil)
-check("live rows do not use folder fallback", placement(cached_root, "remote") == "no domain")
+check("live rows do not use folder fallback", placement(cached_root, "remote") == "no area")
 
 local per_group = fixture(nil)
 local per_group_ctx = per_group.context()

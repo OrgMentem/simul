@@ -421,7 +421,7 @@ function Cases.override_actions(R)
 	check("domain on enters Choose",#ctx.list.agents==2 and r.focus_view.domains[1]=="dev")
 	local kept=r.focus_override
 	act("focus-domain",""); act("focus-domain","missing")
-	check("no domain and unknown names never join Choose",r.focus_override==kept)
+	check("no area and unknown names never join Choose",r.focus_override==kept)
 	act("focus-toggle-all")
 	check("toggle All from Choose",r.focus_view.kind=="all")
 	act("focus-toggle-all")

@@ -822,7 +822,7 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 		if group.repos ~= nil then table.insert(body, repos_card(group.repos, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
-				U.text("ar-pgname", if group.name == "" then "no domain" else group.name, "name"),
+				U.text("ar-pgname", if group.name == "" then "no area" else group.name, "name"),
 				U.text("ar-pgcount", plural(#group.boxes, "project", "projects"), "count"),
 			}, "head"),
 			U.div("ar-pgbody", body, "body"),

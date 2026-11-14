@@ -81,6 +81,27 @@ return function(source)
 	eq(J.decode(f.file).mode, nil, "writer: confirmed read failure clears own mode")
 	eq(table.concat(D.known(f.file), ","), table.concat(value.modes, ","), "writer: failed read preserves modes")
 	eq(D.looks(f.file).Atlas.symbol, "globe", "writer: failed read preserves looks")
+	-- A source failure is not a macOS change. Keep the last successful value.
+	f, state = fixture(M.focus_text(value, 1)), {}
+	M.focus_sample(state, f.api, false)
+	f.file = external; f.a = nil
+	M.focus_sample(state, f.api, true)
+	eq(f.writes, 0, "recovery: failure leaves another writer")
+	f.a = H.assertions("mode.a"); M.focus_sample(state, f.api, true)
+	eq(f.writes, 0, "recovery: unchanged source keeps another writer")
+	eq(f.file, external, "recovery: external bytes stay unchanged")
+	f.a = H.assertions("mode.b"); M.focus_sample(state, f.api, false)
+	eq(f.writes, 1, "recovery: actual source change still writes")
+	f, state = fixture(M.focus_text(value, 1)), {}
+	M.focus_sample(state, f.api, false)
+	f.a = nil; M.focus_sample(state, f.api, true)
+	eq(f.writes, 1, "recovery: failure clears our own file")
+	f.a = H.assertions("mode.a"); M.focus_sample(state, f.api, true)
+	eq(f.writes, 2, "recovery: restore the file we cleared")
+	eq(J.decode(f.file).mode, "Atlas", "recovery: restore actual mode")
+	f.a = nil; M.focus_sample(state, f.api, true)
+	f.file = external; f.a = H.assertions("mode.a"); M.focus_sample(state, f.api, true)
+	eq(f.file, external, "recovery: another writer after our clear still wins")
 	-- 3(a): each nested slot has an individual wrong-type-versus-absent check.
 	local slots = {
 		{ "assertions root", "a", {} }, { "assertions data", "a", { "data" } },

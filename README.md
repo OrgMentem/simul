@@ -2583,6 +2583,8 @@ and renames the temporary file over it.
 It writes only when the source mode, list or look changes.
 A reload first compares the existing file, ignoring `at` and `by`.
 After that, another writer's value stays until macOS changes.
+A source failure keeps the last good observation.
+Recovery restores only a file this hook cleared and still owns.
 A closed gate leaves the file untouched.
 
 #### Use another tool

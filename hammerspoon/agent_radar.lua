@@ -330,25 +330,41 @@ function M.focus_atomic(path, text, fs)
   end
 end
 
--- last is what macOS said, not what we last wrote. Another writer owns its
--- value until macOS changes. Metadata never makes an unchanged value differ.
+-- last is the last successful macOS observation, not a failure or our last
+-- write. A recovery may restore our own clear, never another writer's value.
 function M.focus_observe(state, value, api)
-  local signature = (value.error or "") .. "\n" .. M.focus_text(value, 0)
-  if state.last == signature then return false end
-  local first = state.last == nil
-  state.last = signature
-  if state.reason ~= value.error then
-    state.reason = value.error
-    if value.error then api.log(M.text[value.error]) end
+  local signature = M.focus_text(value, 0)
+  local first, same = state.last == nil, state.last == signature
+  if value.error then
+    local failure = value.error .. "\n" .. signature
+    if state.failure == failure then return false end
+    state.failure = failure
+    if state.reason ~= value.error then
+      state.reason = value.error
+      api.log(M.text[value.error])
+    end
+  else
+    state.failure, state.reason = nil, nil
+    state.last = signature
+    if same and not state.cleared then return false end
   end
   local raw = object(decode(api.read(api.path), api.decode))
   local existing = M.focus_snapshot(raw)
   if value.error then
     if not existing or not existing.mode or raw.by ~= FOCUS_BY then return false end
-    value = {
+    local clear = {
       modes = value.modes or existing.modes,
       looks = value.looks or existing.looks,
     }
+    api.write(api.path, M.focus_text(clear, api.now()))
+    state.cleared = M.focus_text(clear, 0)
+    return true
+  end
+  local cleared = state.cleared
+  state.cleared = nil
+  if same then
+    if not existing or raw.by ~= FOCUS_BY or M.focus_text(existing, 0) ~= cleared then return false end
+    if signature == cleared then return false end
   elseif first and existing and M.focus_text(existing, 0) == M.focus_text(value, 0) then
     return false
   end

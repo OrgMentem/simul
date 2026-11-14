@@ -58,7 +58,7 @@ function Cases.run(R)
 	end
 	do
 		local FocusUi=require("../../lib/focus_ui")
-		local Bases=require("../../lib/bases")
+		local Bases=require("../../lib/areas_editor")
 		local action=FocusUi.act
 		local calls=0
 		local r=R.init(H.cx,nil)
@@ -475,8 +475,8 @@ function Cases.override_actions(R)
 end
 
 function Cases.override_surfaces(R)
-	local Bases=require("../../lib/bases")
-	local Store=require("../../lib/domains_file")
+	local Bases=require("../../lib/areas_editor")
+	local Store=require("../../lib/areas_file")
 	local list=scene("Work")
 	local registry=list.focus_areas_file
 	Bases.use({

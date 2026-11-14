@@ -1,9 +1,9 @@
 --!nonstrict
 local F = require("../lib/focus_ui")
-local D = require("../lib/domains")
+local D = require("../lib/areas")
 local J = require("../lib/ojson")
-local Bases = require("../lib/bases")
-local Store = require("../lib/domains_file")
+local Bases = require("../lib/areas_editor")
+local Store = require("../lib/areas_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 U.use(Fake.ui)

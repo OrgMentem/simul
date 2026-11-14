@@ -3085,7 +3085,7 @@ local function sheet_change(roster: Roster)
 			return
 		elseif Sheets.page(sheet) == 3 then
 			-- Settings › Bases: "save" commits the field with the typing.
-			local Bases = require("./lib/bases")
+			local Bases = require("./lib/areas_editor")
 			if Bases.state(roster.ui).field ~= nil and Bases.field_commit(ctx_of(roster)) then
 				queue_frame(roster, nil, "main.app")
 			end
@@ -3176,8 +3176,8 @@ local function sheet_cancel(roster: Roster)
 		focus_field(roster, sheet, nil)
 		return
 	end
-	-- Esc in a field of settings › Bases stops the typing (lib/bases.luau).
-	local Bases = require("./lib/bases")
+	-- Esc in a field of settings › Bases stops the typing (lib/areas_editor.luau).
+	local Bases = require("./lib/areas_editor")
 	local bases = Bases.state(roster.ui)
 	if sheet.kind == "settings" and bases.field ~= nil then
 		bases.field = nil
@@ -3270,10 +3270,10 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		return
 	end
 	if record ~= nil and sheet.kind == "new" and Route.extra(sheet).bx_base ~= nil then
-		-- A new project in a base: that base becomes the one used last (lib/bases.luau).
+		-- A new project in a base: that base becomes the one used last (lib/areas_editor.luau).
 		local extra = Route.extra(sheet)
 		if extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project" then
-			local Bases = require("./lib/bases")
+			local Bases = require("./lib/areas_editor")
 			Bases.bind(roster)
 			Bases.started(ctx_of(roster), extra)
 		end
@@ -4321,14 +4321,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	if act == "focus-map" or act == "focus-info" then
 		if roster.settings.domain_focus == true then
-			require("./lib/bases").bind(roster)
+			require("./lib/areas_editor").bind(roster)
 			require("./lib/focus_ui").act(ctx_of(roster), act, value)
 		end
 		return
 	end
 	if string.sub(act, 1, 3) == "bx-" then
-		-- Settings › Bases and the new-project step's bases (lib/bases.luau).
-		local Bases = require("./lib/bases")
+		-- Settings › Bases and the new-project step's bases (lib/areas_editor.luau).
+		local Bases = require("./lib/areas_editor")
 		Bases.bind(roster)
 		Bases.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(payload: any): boolean
 			return make_action(roster, "bases-pane", nil, nil, payload) ~= nil
@@ -4567,7 +4567,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local extra = Route.extra(sheet)
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
-			require("./lib/bases").state(ui).field = nil
+			require("./lib/areas_editor").state(ui).field = nil
 			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.pages(ctx_of(roster)) + 1)
 			Sheets.select_page(ctx_of(roster), page)
 			-- The Replies page opens at its top: its first line and what a card
@@ -4633,9 +4633,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- ⏎, the keyboard's return or the arrow in the name field: the
 				-- message in the folder the name makes; a name that makes none
 				-- shakes its folder line.
-				-- With bases (lib/bases.luau), the chosen base is where the name
+				-- With bases (lib/areas_editor.luau), the chosen base is where the name
 				-- goes, and "+ folder" adds a base and stays on the name.
-				local Bases = require("./lib/bases")
+				local Bases = require("./lib/areas_editor")
 				Bases.bind(roster)
 				local how, root = "message", extra.root or require("./lib/new_folder").DEFAULT_ROOT
 				extra.bx_base = nil
@@ -4667,7 +4667,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
 			if act == "new-project" then
-				require("./lib/bases").begin(ui, ctx_of(roster))
+				require("./lib/areas_editor").begin(ui, ctx_of(roster))
 				New.begin_name(sheet, ctx_of(roster))
 			else
 				-- The roster's own count of temp taps keeps two starts of one second apart.
@@ -4679,7 +4679,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "new-name-off" then
 		local sheet = ui.sheet
-		local Bases = require("./lib/bases")
+		local Bases = require("./lib/areas_editor")
 		if sheet ~= nil and sheet.kind == "new" and Bases.adding(ui) then
 			-- Esc (or ‹) while adding a base folder goes back to the name.
 			Bases.state(ui).adding = false
@@ -5068,8 +5068,8 @@ end
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == 3 then
-		-- A field of settings › Bases takes the typing (lib/bases.luau).
-		local Bases = require("./lib/bases")
+		-- A field of settings › Bases takes the typing (lib/areas_editor.luau).
+		local Bases = require("./lib/areas_editor")
 		Bases.bind(roster)
 		local path = Bases.focus(ctx_of(roster), id)
 		if path ~= nil then
@@ -5719,9 +5719,9 @@ tern.block.define("roster", {
 			return true
 		end
 		-- Settings › Bases' fields, and ⇥ over the bases while naming a new
-		-- project (lib/bases.luau).
+		-- project (lib/areas_editor.luau).
 		if roster.ui.sheet ~= nil and type(key) == "table" then
-			local Bases = require("./lib/bases")
+			local Bases = require("./lib/areas_editor")
 			Bases.bind(roster)
 			if Bases.roster_key(ctx_of(roster), roster.ui.sheet, key, function(path: string)
 				queue_frame(roster, nil, path)
@@ -5835,7 +5835,7 @@ tern.block.define("roster", {
 			if not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)
-				and not require("./lib/bases").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
+				and not require("./lib/areas_editor").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then

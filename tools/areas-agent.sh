@@ -1,5 +1,5 @@
 #!/bin/sh
-# The agent button of settings › Bases (lib/bases_agent.luau) runs this
+# The agent button of settings › Bases (lib/areas_agent.luau) runs this
 # through tern.process.run.
 #
 #   bases-agent.sh check            prints "ok <version> <path>", "old <version> <path> <missing flags>"

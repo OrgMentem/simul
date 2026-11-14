@@ -5,9 +5,9 @@
 --
 -- A write: read the file, check that a program may write it (a version 1
 -- registry with `"owner": "tools"`, or no file), seed it once (below), apply
--- the editor's change to the tree (lib/domains.luau keeps every key Radar
+-- the editor's change to the tree (lib/areas.luau keeps every key Radar
 -- does not own), write the new text to a temp file in the same folder, then
--- tools/domains-write.sh takes the lock, checks under it that the file is
+-- tools/areas-write.sh takes the lock, checks under it that the file is
 -- still the text read, and renames the temp file over it. A file another
 -- program changed in between: read and change again (at most 5 times). A
 -- held lock: the script tries for 2 s, then the reason goes to the person.
@@ -28,14 +28,14 @@
 -- ~/.config/agent-domains/domains.json.
 
 local J = require("./ojson")
-local D = require("./domains")
+local D = require("./areas")
 
 local Store = {}
 
 Store.MAX_BYTES = 1024 * 1024
 Store.CACHE_MS = 1500
 Store.TRIES = 5
-Store.SCRIPT = "tools/domains-write.sh"
+Store.SCRIPT = "tools/areas-write.sh"
 
 export type Io = {
 	getenv: (string) -> string?,

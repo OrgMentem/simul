@@ -1,6 +1,6 @@
 --!nonstrict
-local B = require("../lib/bases")
-local Store = require("../lib/domains_file")
+local B = require("../lib/areas_editor")
+local Store = require("../lib/areas_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
 local radar = require("../radar")

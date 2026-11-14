@@ -2221,15 +2221,15 @@ local have_at = -math.huge
 local layers_seen = ""
 
 -- The repos layer's folders: every base (the domains of the agent-domains
--- registry, lib/bases.luau), else the new projects folder setting (0.92.0),
+-- registry, lib/areas_editor.luau), else the new projects folder setting (0.92.0),
 -- else AGENT_RADAR_ROOTS, else the home folder (lib/new_folder.luau `layer_roots`).
 local function layer_roots(): string
 	local ok, raw = pcall(tern.kv.get, "settings")
 	local setting = radar.settings(if ok then raw else nil).project_root
 	local roots = tern.getenv("AGENT_RADAR_ROOTS")
-	-- The bases (the agent-domains registry's domains, lib/bases.luau) when there are any.
+	-- The bases (the agent-domains registry's domains, lib/areas_editor.luau) when there are any.
 	local ok_bases, bases = pcall(function()
-		return require("./lib/bases").layer_roots(setting, roots)
+		return require("./lib/areas_editor").layer_roots(setting, roots)
 	end)
 	if ok_bases and bases ~= nil then
 		return bases

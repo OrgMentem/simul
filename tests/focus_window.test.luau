@@ -1,6 +1,6 @@
 --!nonstrict
 local F = require("../lib/focus")
-local D = require("../lib/domains")
+local D = require("../lib/areas")
 local W = require("../lib/wmodel")
 local R = require("../radar")
 local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }

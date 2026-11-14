@@ -1,6 +1,6 @@
 --!nonstrict
 local C=require("../lib/contracts")
-local D=require("../lib/domains")
+local D=require("../lib/areas")
 local V=require("../lib/focus_view")
 local Search=require("../lib/search")
 local Model=require("../lib/model")

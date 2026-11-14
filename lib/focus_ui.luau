@@ -52,8 +52,8 @@
 
 local U = require("./ui")
 local C = require("./contracts")
-local D = require("./domains")
-local Bases = require("./bases")
+local D = require("./areas")
+local Bases = require("./areas_editor")
 
 local F = {}
 

@@ -1,13 +1,13 @@
 --!nonstrict
--- Run with: luau tests/domains_file.test.luau
--- The registry's reads and writes (lib/domains_file.luau) on an in-memory
--- disk and a fake tools/domains-write.sh: the sandbox guard on the path, the
+-- Run with: luau tests/areas_file.test.luau
+-- The registry's reads and writes (lib/areas_file.luau) on an in-memory
+-- disk and a fake tools/areas-write.sh: the sandbox guard on the path, the
 -- pending seed and its marker, `owner: "hand"`, a held lock, and a change
 -- another program made between Radar's read and its write (its keys
--- survive). tests/domains_write.test.sh runs the real script.
+-- survive). tests/areas_write.test.sh runs the real script.
 local J = require("../lib/ojson")
-local D = require("../lib/domains")
-local Store = require("../lib/domains_file")
+local D = require("../lib/areas")
+local Store = require("../lib/areas_file")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -22,7 +22,7 @@ end
 local HOME = "/Users/u"
 local REG = "/tmp/xdg/agent-areas/areas.json"
 
--- An in-memory disk and a script that acts as tools/domains-write.sh does.
+-- An in-memory disk and a script that acts as tools/areas-write.sh does.
 local function world(env: { [string]: string })
 	local files: { [string]: string } = {}
 	local w: any = { files = files, runs = 0, before_compare = nil, lock_pid = nil, clock = 0 }
@@ -408,7 +408,7 @@ do
 	tree = J.decode(w.files[REG])
 	check("retained: another expansion keeps the reason after the marker is gone", D.editor_value(tree, "pattern-kept:mapped") == true)
 
-	local B = require("../lib/bases")
+	local B = require("../lib/areas_editor")
 	local U = require("../lib/ui")
 	local Fake = require("./helpers/fake_ui")
 	U.use(Fake.ui)

@@ -317,7 +317,7 @@ end
 -- start does, over the search row whose field is the name.
 local function making(ctx: C.ViewCtx, extra: any, root: string): any
 	-- With bases (settings › Bases), their pills and the chosen base's folder.
-	local bases = require("./bases").making(ctx, extra)
+	local bases = require("./areas_editor").making(ctx, extra)
 	if bases ~= nil then
 		return bases
 	end
@@ -348,7 +348,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 			key = "editor",
 			text = extra.filter.text,
 			cursor = TextEdit.cursor16(extra.filter),
-			placeholder = if naming then (require("./bases").placeholder(extra) or "name the new project") else "find a project",
+			placeholder = if naming then (require("./areas_editor").placeholder(extra) or "name the new project") else "find a project",
 		}),
 	}
 	if naming then

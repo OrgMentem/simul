@@ -16,7 +16,7 @@ JSON
 cp "$reg" "$work/original.json"
 cat > "$work/tap.luau" <<'LUA'
 local F = require("./lib/focus_ui")
-local B = require("./lib/bases")
+local B = require("./lib/areas_editor")
 local U = require("./lib/ui")
 local Fake = require("./tests/helpers/fake_ui")
 local data = require("./data")
@@ -27,7 +27,7 @@ B.use({getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME=data.co
  now=function() return 1 end,plugin_dir=data.root,
  fs={exists=function(p) return files[p]~=nil end,read=function(p) return files[p] end,write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},
  run=function(argv,opts,_cb)
-  assert(argv[2]==data.root.."/tools/domains-write.sh" and argv[3]==data.path and argv[6]=="present")
+  assert(argv[2]==data.root.."/tools/areas-write.sh" and argv[3]==data.path and argv[6]=="present")
   assert(opts.stdin==data.text)
   ran=true
   print(files[argv[5]])
@@ -60,7 +60,7 @@ PY
 for action in add remove; do
   cp "$reg" "$work/expected"
   prepare false > "$work/next"
-  bash tools/domains-write.sh "$reg" "$reg.lock" "$work/next" present < "$work/expected"
+  bash tools/areas-write.sh "$reg" "$reg.lock" "$work/next" present < "$work/expected"
   python3 - "$reg" "$work/original.json" "$action" <<'PY'
 import json,sys
 from collections import OrderedDict

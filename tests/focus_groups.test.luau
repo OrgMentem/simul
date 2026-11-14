@@ -2,7 +2,7 @@
 -- Run with: luau tests/focus_groups.test.luau
 -- Production grouping and paths through the same projection/cache as the roster.
 local C = require("../lib/contracts")
-local D = require("../lib/domains")
+local D = require("../lib/areas")
 local Fake = require("./helpers/fake_ui")
 local Layers = require("../lib/layers")
 local Model = require("../lib/model")

@@ -278,7 +278,7 @@ function A.user_text(text: string): string
 	return table.concat(out)
 end
 
--- The background run's argv (`root`: A.root; `script`: tools/bases-agent.sh).
+-- The background run's argv (`root`: A.root; `script`: tools/areas-agent.sh).
 -- `--` ends omp's options, so a text that starts with `-` is the message.
 function A.argv(script: string, root: string, pidfile: string, prompt_file: string, describe: string): { string }
 	return {
@@ -317,7 +317,7 @@ end
 
 -- Running -------------------------------------------------------------------------------
 
--- What tools/bases-agent.sh check found: nil until asked.
+-- What tools/areas-agent.sh check found: nil until asked.
 A.avail = nil :: any
 
 local function t(): any
@@ -325,7 +325,7 @@ local function t(): any
 end
 
 function A.script(): string
-	return t().plugin.dir .. "/tools/bases-agent.sh"
+	return t().plugin.dir .. "/tools/areas-agent.sh"
 end
 
 function A.check(rerender: () -> ())

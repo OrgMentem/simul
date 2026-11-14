@@ -1,8 +1,8 @@
 --!nonstrict
 -- Run with: luau tests/focus_default.test.luau
 -- In-memory registry only; no host filesystem or runtime API.
-local B = require("../lib/bases")
-local Store = require("../lib/domains_file")
+local B = require("../lib/areas_editor")
+local Store = require("../lib/areas_file")
 local registry = [[{"version":1,"owner":"tools","areas":[
  {"name":"dev","paths":["~/@dev"]},
  {"name":"pim","paths":["~/@pim"]},

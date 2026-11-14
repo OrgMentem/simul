@@ -369,7 +369,7 @@ local function new_row(sheet: C.Sheet): { any }
 			actions = { click = if naming then "new-name-off" else "sheet-cancel" },
 		}, { U.icon("arrow-left") }),
 	}
-	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./bases").placeholder(sheet) or "name the new project") else "find a project", false) }
+	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./areas_editor").placeholder(sheet) or "name the new project") else "find a project", false) }
 	if not naming and buf.text ~= "" then
 		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
 	end

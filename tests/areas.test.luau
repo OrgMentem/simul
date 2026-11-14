@@ -1,11 +1,11 @@
 --!nonstrict
--- Run with: luau tests/domains.test.luau
--- The agent-domains contract (lib/domains.luau, lib/ojson.luau): every case
+-- Run with: luau tests/areas.test.luau
+-- The agent-domains contract (lib/areas.luau, lib/ojson.luau): every case
 -- of the vendored fixtures which.json, registry.json and seed.json
 -- (tests/fixtures/agent-areas, commit in CONTRACT_COMMIT), then the
 -- editor's own changes: unknown keys kept, the rename mark, the pattern sync.
 local J = require("../lib/ojson")
-local D = require("../lib/domains")
+local D = require("../lib/areas")
 local F = require("./fixtures/agent-areas/fixtures")
 
 local failures = 0

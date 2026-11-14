@@ -36,7 +36,7 @@
 -- The override's existing lifetime clears this memory too. Never keep a
 -- second view in ui, and never include no-domain or stale registry names.
 local C = require("./contracts")
-local D = require("./domains")
+local D = require("./areas")
 local Links = require("./links")
 local V = {}
 

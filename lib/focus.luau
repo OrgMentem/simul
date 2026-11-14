@@ -58,8 +58,8 @@
 -- | 20 | Route.selected/project_cwd/context, lib/route.luau:198,217,319 | view | Keys and dock actions cannot target a hidden selection. |
 -- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view + engaged pin | Keep an engaged agent sheet drawn until the user leaves. |
 -- | 22 | project-wide dismiss/restart choices, roster.luau:2727,4696; window.luau:3037 | view | A bulk action only offers the visible scope. |
--- | 23 | Bases.held/projects, lib/bases.luau:198,220 | raw | Registry editor labels retain all known projects. |
--- | 24 | new-project default, lib/bases.luau:405 | view | One domain with a base overrides last-used only on entry. |
+-- | 23 | Bases.held/projects, lib/areas_editor.luau:198,220 | raw | Registry editor labels retain all known projects. |
+-- | 24 | new-project default, lib/areas_editor.luau:405 | view | One domain with a base overrides last-used only on entry. |
 -- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
 -- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
 -- | 27 | WModel.summary/read_others, lib/wmodel.luau:840; window.luau:1561 | view | Summary needs count matches the file's view. |
@@ -143,9 +143,9 @@
 -- it in queue_key. It counts the lease holder's OWN hidden needs, not all
 -- windows or background sessions. Schema stays 2; readers stay unchanged.
 
-local D = require("./domains")
+local D = require("./areas")
 local J = require("./ojson")
-local Store = require("./domains_file")
+local Store = require("./areas_file")
 local C = require("./contracts")
 local F = {}
 

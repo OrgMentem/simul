@@ -22,7 +22,7 @@ local Route = require("./route")
 local Sessions = require("./v_sessions")
 local U = require("./ui")
 local VQuick = require("./v_quick")
-local Bases = require("./bases")
+local Bases = require("./areas_editor")
 
 local Sheets = {}
 
@@ -84,7 +84,7 @@ function Sheets.last_row(count: number): number
 end
 
 -- Bases (0.98.0) is settings › Bases: the folders new projects go in, kept as
--- the domains of the agent-domains registry (lib/bases.luau draws it).
+-- the domains of the agent-domains registry (lib/areas_editor.luau draws it).
 Sheets.PAGES = { "General", "Replies", "Areas" }
 local FOCUS_PAGES = { "General", "Replies", "Areas", "Focus" }
 

@@ -68,7 +68,7 @@ local U = require("./ui")
 local Layers = require("./layers")
 local Page = require("./v_page")
 local Search = require("./search")
-local D = require("./domains")
+local D = require("./areas")
 
 local Projects = {}
 Projects.GROUP_BY_DOMAIN = true

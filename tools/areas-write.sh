@@ -1,6 +1,6 @@
 #!/bin/sh
 # Agent Radar's write of the agent-domains registry (CONTRACT.md §5), run by
-# lib/domains_file.luau through tern.process.run (tern.fs has no rename and
+# lib/areas_file.luau through tern.process.run (tern.fs has no rename and
 # no exclusive create). Radar has read the registry, changed only its own
 # keys and written the new text to TMP (a file in the registry's folder);
 # this script does the part that needs the lock:

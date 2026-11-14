@@ -2,7 +2,7 @@
 -- The agent-domains registry (`~/@dev/agent-domains/CONTRACT.md`, version 1,
 -- amendments 1–5): reading it, `which` for a path, the seed merge, and the
 -- changes Agent Radar's editor makes. Pure: the file and the lock are
--- lib/domains_file.luau's; the tests run every case of the contract's
+-- lib/areas_file.luau's; the tests run every case of the contract's
 -- fixtures (tests/fixtures/agent-areas/) under the plain `luau` CLI.
 --
 -- A domain is a name and its folders; the first folder is its base, where

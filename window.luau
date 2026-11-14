@@ -3674,7 +3674,7 @@ local real_verbs = {
 	-- A shell tab in `cwd`, a folder, shown (the right-click entry: you asked
 	-- for the terminal, so the focus moves to it).
 	bases_pane = function(cx: any, session: string, mode: string, omp: string): (number?, string?)
-		local Agent = require("./lib/bases_agent")
+		local Agent = require("./lib/areas_agent")
 		local root = Agent.root(tern.plugin.data)
 		local command = Agent.pane_command(omp, root, session, root .. "/prompts/" .. mode .. "-pane.md")
 		local ok, pane = pcall(function()

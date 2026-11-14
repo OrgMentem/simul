@@ -830,8 +830,8 @@ local function act_terminal(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return make_ack(ctx, "done", tostring(pane))
 end
 
--- Settings › Bases' "continue in a pane" (lib/bases.luau): the window builds
--- the command (lib/bases_agent.luau `pane_command`) from a session id, a
+-- Settings › Bases' "continue in a pane" (lib/areas_editor.luau): the window builds
+-- the command (lib/areas_agent.luau `pane_command`) from a session id, a
 -- mode and an omp path it checks, so the record carries no shell text.
 local function act_bases_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
@@ -839,7 +839,7 @@ local function act_bases_pane(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local mode = if payload ~= nil then payload.mode else nil
 	local omp = if payload ~= nil then payload.omp else nil
 	local safe_omp = type(omp) == "string" and (omp == "omp" or string.match(omp, "^/[^%c'\\]*/omp$") ~= nil)
-	if not require("./bases_agent").safe_id(session) or (mode ~= "list" and mode ~= "pattern") or not safe_omp then
+	if not require("./areas_agent").safe_id(session) or (mode ~= "list" and mode ~= "pattern") or not safe_omp then
 		return make_ack(ctx, "failed", "needs a session, a mode and omp")
 	end
 	local pane, err = ctx.verbs.bases_pane(cx, session, mode, omp)

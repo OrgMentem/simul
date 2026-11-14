@@ -1,7 +1,7 @@
 --!nonstrict
 -- The real poll's domain/focus step, with injected files, then its consumers.
 local F = require("../lib/focus")
-local D = require("../lib/domains")
+local D = require("../lib/areas")
 local radar = require("../radar")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")

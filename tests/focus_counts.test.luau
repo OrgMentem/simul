@@ -48,7 +48,7 @@ r.list=copy(list); r.list.agents[2].own_lane="working"; s=refresh()
 check("counts use each crew member own lane",s.hidden==2 and s.need==1 and sum(s)==1)
 local builds,which=0,0
 local build=Search.Counts.build
-local D=require("../lib/domains"); local original=D.which
+local D=require("../lib/areas"); local original=D.which
 Search.Counts.build=function(...) builds+=1; return build(...) end
 D.which=function(...) which+=1; return original(...) end
 r.settings.domain_focus=false; r.focus_override={all=true}; refresh()

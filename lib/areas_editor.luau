@@ -1,6 +1,6 @@
 --!strict
 -- Bases: the folders new projects go in, kept as the domains of the shared
--- agent-domains registry (lib/domains.luau, lib/domains_file.luau). The user,
+-- agent-domains registry (lib/areas.luau, lib/areas_file.luau). The user,
 -- 2026-11-12: "the new agent feature really begs some form of base or
 -- grouping of projects, I think, for most users. The current flat structure
 -- is potentially going to overwhelm or frustrate users that are used to
@@ -16,7 +16,7 @@
 --     pattern  one pattern (lib/rx.luau) over Radar's own walk of the home
 --              folder (lib/walk.luau), checked and previewed; ⏎ writes the
 --              folders it matches as domains marked `"from": "pattern"`
---   and in both modes "ask your agent" (lib/bases_agent.luau).
+--   and in both modes "ask your agent" (lib/areas_agent.luau).
 -- The pattern, its description, retained-domain reasons, the mode and the
 -- domain used last are Radar's own keys in the registry (`editors.agent-radar`).
 -- A registry that is not Radar's to write (`"owner": "hand"`, another version, not JSON)
@@ -32,11 +32,11 @@ local U = require("./ui")
 local TextEdit = require("./textedit")
 local NewFolder = require("./new_folder")
 local J = require("./ojson")
-local D = require("./domains")
-local Store = require("./domains_file")
+local D = require("./areas")
+local Store = require("./areas_file")
 local Rx = require("./rx")
 local Walk = require("./walk")
-local Agent = require("./bases_agent")
+local Agent = require("./areas_agent")
 
 local B = {}
 
@@ -139,7 +139,7 @@ local function get_io(): any
 	return io
 end
 
--- For the tests: the registry's io (lib/domains_file.luau Io).
+-- For the tests: the registry's io (lib/areas_file.luau Io).
 function B.use(test_io: any)
 	io = test_io
 	Store.forget()

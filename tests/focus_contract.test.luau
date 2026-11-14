@@ -1,7 +1,7 @@
 --!nonstrict
 -- Contract 2b9e8c9 through production functions. No prototype writer or UI.
 local J = require("../lib/ojson")
-local D = require("../lib/domains")
+local D = require("../lib/areas")
 local Fixtures = require("./fixtures/agent-areas/fixtures")
 local count = 0
 local function check(name, ok)

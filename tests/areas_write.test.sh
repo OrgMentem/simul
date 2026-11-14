@@ -1,5 +1,5 @@
 #!/bin/bash
-# tools/domains-write.sh, the lock and rename of the agent-domains registry
+# tools/areas-write.sh, the lock and rename of the agent-domains registry
 # (CONTRACT.md §5), on a temp registry: a free lock, a lock held by a live
 # pid (refused after about 2 s, exit 3, the file unchanged), a lock whose pid
 # is dead (removed, the write goes through), a file another program changed
@@ -9,7 +9,7 @@
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
-SCRIPT=$PWD/tools/domains-write.sh
+SCRIPT=$PWD/tools/areas-write.sh
 fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
@@ -103,11 +103,11 @@ check "two writers on the same read: one writes, the other is told the file chan
 # Prepare requests through the production Luau writer, then execute its real
 # lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
 mkdir -p "$tmp/lib"
-cp lib/domains.luau lib/domains_file.luau lib/ojson.luau "$tmp/lib/"
+cp lib/areas.luau lib/areas_file.luau lib/ojson.luau "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
-local D = require("./lib/domains")
-local Store = require("./lib/domains_file")
+local D = require("./lib/areas")
+local Store = require("./lib/areas_file")
 local path = "/tmp/focus-writer/agent-areas/areas.json"
 local initial = J.encode(J.decode([[{
   "version":1,"owner":"tools","unknown":{"z":17,"a":[false,null]},

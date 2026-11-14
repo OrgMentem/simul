@@ -1,6 +1,6 @@
 --!nonstrict
--- Run with: luau tests/bases.test.luau
--- Settings › Bases and the new-project step's bases (lib/bases.luau) on an
+-- Run with: luau tests/areas_editor.test.luau
+-- Settings › Bases and the new-project step's bases (lib/areas_editor.luau) on an
 -- in-memory registry and home folder: the pending seed, "+ folder", the base
 -- used last, renames, the read-only state, pattern mode over Radar's walk
 -- (no hidden folder, no ~/Library, no repository's inside), the repos
@@ -9,10 +9,10 @@
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 local J = require("../lib/ojson")
-local D = require("../lib/domains")
-local Store = require("../lib/domains_file")
-local B = require("../lib/bases")
-local Agent = require("../lib/bases_agent")
+local D = require("../lib/areas")
+local Store = require("../lib/areas_file")
+local B = require("../lib/areas_editor")
+local Agent = require("../lib/areas_agent")
 local Walk = require("../lib/walk")
 local TextEdit = require("../lib/textedit")
 
@@ -250,7 +250,7 @@ check("the prompt names no hidden file or folder and nothing in ~/Library", stri
 check("the prompt has no relative age (it stays the same all day)", string.find(prompt, " ago", 1, true) == nil and string.find(prompt, "just now", 1, true) == nil)
 check("the prompt says the agent has no tools", string.find(prompt, "You have no tools", 1, true) ~= nil)
 check("the prompt totals the folders that hold projects", string.find(prompt, "- ~/@dev: 2 projects, 2 omp sessions, newest started 2026-11-10", 1, true) ~= nil, prompt)
-local argv = table.concat(Agent.argv("/p/tools/bases-agent.sh", "/d/bases-agent", "/d/1.pid", "/d/p.md", "hi"), " ")
+local argv = table.concat(Agent.argv("/p/tools/areas-agent.sh", "/d/bases-agent", "/d/1.pid", "/d/p.md", "hi"), " ")
 check("the run has no tools, no extensions, skills, rules or context files", string.find(argv, "--no-tools --no-extensions --no-skills --no-rules --no-context-files", 1, true) ~= nil and string.find(argv, "--tools", 1, true) == nil)
 check("the run asks for every approval and starts in an empty folder of Radar's", string.find(argv, "--approval-mode always-ask", 1, true) ~= nil and string.find(argv, "--cwd /d/bases-agent/cwd", 1, true) ~= nil and string.find(argv, "--allow-home", 1, true) == nil)
 check("the overlay makes every folder restricted, memory and autolearn off", string.find(Agent.OVERLAY, "restrictedFolders:\n    - /", 1, true) ~= nil and string.find(Agent.OVERLAY, 'backend: "off"', 1, true) ~= nil)

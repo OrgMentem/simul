@@ -1,6 +1,6 @@
 local H = require("./hammerspoon_parser")
 local J = require("./json")
-local D = require("../../lib/domains")
+local D = require("../../lib/areas")
 return function(source)
 	local M, eq = H.load(source), H.eq
 	local value = { mode = "Atlas", modes = { "Atlas" }, looks = { Atlas = { symbol = "globe", tint = "systemBlueColor" } } }

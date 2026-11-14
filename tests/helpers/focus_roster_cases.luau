@@ -292,11 +292,27 @@ function Cases.new_regression(R)
 	for _,on in {false,true} do
 		local list=scene("Work")
 		if not on then list.focus=nil end
-		Past.set({["/work/empty-dev"]={{file="recent.jsonl",title="recent unrelated history",at=os.time()+100}}})
+		Past.set({
+			["/work/empty-dev"]={{file="recent.jsonl",title="recent unrelated history",at=os.time()+100}},
+			["/personal/empty-pim"]={{file="personal.jsonl",title="hidden personal history",at=os.time()+200}},
+		})
 		local r=R.init(H.cx,nil); R.adopt(r,list,os.time())
 		local u=r.ui; u.open=101; u.cursor.needs=101; u.lane="needs"
 		TextEdit.set(Search.buffer(u),"Pick"); R.refilter(r)
-		R.perform(r,"sheet-new",nil,nil,nil)
+		local create=New.create
+		local input_past
+		New.create=function(input,...)
+			input_past=input.past
+			return create(input,...)
+		end
+		local ok,err=pcall(R.perform,r,"sheet-new",nil,nil,nil)
+		New.create=create
+		assert(ok,err)
+		check("new form receives visible history independent of search "..tostring(on),
+			input_past~=nil and input_past["/work/empty-dev"]~=nil
+			and input_past["/work/empty-dev"][1].file=="recent.jsonl")
+		check("new form history input obeys focus "..tostring(on),
+			(input_past["/personal/empty-pim"]==nil)==on)
 		local rows=New.rows(R.ctx(r),"")
 		check("new form selected project ignores search history "..tostring(on),
 			rows[u.sheet.sel]~=nil and rows[u.sheet.sel].cwd=="/work/ledger-app",

@@ -107,6 +107,107 @@ local function state_file()
 end
 M.state_file = state_file
 
+-- Pure focus parsing. JSON nulls (including userdata) and wrong types are
+-- absent; do not coerce values from another macOS version into names.
+local function object(value)
+  if type(value) ~= "table" then return nil end
+  for key in pairs(value) do
+    if type(key) ~= "string" then return nil end
+  end
+  return value
+end
+
+local function array(value)
+  if type(value) ~= "table" then return nil end
+  local n = #value
+  for key in pairs(value) do
+    if type(key) ~= "number" or key < 1 or key > n or key % 1 ~= 0 then return nil end
+  end
+  return value
+end
+
+local function name(value)
+  if type(value) == "string" and value ~= "" then return value end
+  return nil
+end
+
+local function finite(value)
+  return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+local function store(value)
+  local root = object(value)
+  local data = root and array(root.data)
+  return data and object(data[1])
+end
+
+local function decode(text, decoder)
+  if type(text) ~= "string" then return nil, "unreadable" end
+  local ok, value = pcall(decoder, text)
+  if not ok or value == nil then return nil, "invalid JSON" end
+  return value
+end
+
+function M.focus_parse(assertions, configurations)
+  local config = store(configurations)
+  local modes = config and object(config.modeConfigurations)
+  if not modes then return { error = "configurations: missing modeConfigurations" } end
+  local result = { modes = {}, looks = {} }
+  local identifiers, seen = {}, {}
+  for id in pairs(modes) do table.insert(identifiers, id) end
+  table.sort(identifiers)
+  for _, id in ipairs(identifiers) do
+    local entry = object(modes[id])
+    local mode = entry and object(entry.mode)
+    local label = mode and name(mode.name)
+    if label and not seen[label] then
+      seen[label] = true
+      table.insert(result.modes, label)
+      local symbol, tint = name(mode.symbolImageName), name(mode.tintColorName)
+      if symbol or tint then result.looks[label] = { symbol = symbol, tint = tint } end
+    end
+  end
+  table.sort(result.modes)
+  local assertion = store(assertions)
+  if not assertion then
+    result.error = "assertions: missing data store"
+    return result
+  end
+  local records = array(assertion.storeAssertionRecords) or {}
+  local latest, timestamp
+  for _, value in ipairs(records) do
+    local record = object(value)
+    if record then
+      local date = record.assertionStartDateTimestamp
+      if not finite(date) then date = -math.huge end
+      if not latest or date > timestamp then
+        latest, timestamp = record, date
+      end
+    end
+  end
+  if latest then
+    local details = object(latest.assertionDetails)
+    local id = details and name(details.assertionDetailsModeIdentifier)
+    local entry = id and object(modes[id])
+    local mode = entry and object(entry.mode)
+    if not id then result.error = "assertions: missing mode identifier"
+    elseif not entry then result.error = "assertions: unknown mode identifier"
+    elseif not mode or not name(mode.name) then result.error = "assertions: mode has no name"
+    else result.mode = mode.name end
+  end
+  return result
+end
+
+function M.focus_parse_text(assertions, configurations, decoder)
+  local a, ae = decode(assertions, decoder)
+  local c, ce = decode(configurations, decoder)
+  local result = M.focus_parse(a, c)
+  if ce then result.error = "configurations: " .. ce
+  elseif ae then result.error = "assertions: " .. ae end
+  result.unreadable = ae == "unreadable" or ce == "unreadable"
+  return result
+end
+
 -- Module-level, never chunk locals: Hammerspoon stops hotkeys and timers via
 -- __gc, so anything held only by a local can go dead silently.
 M.hotkey = nil

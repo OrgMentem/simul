@@ -40,6 +40,9 @@ export type Input = {
 	background: { C.Background }?,
 	domains: { [number]: { string } }?,
 	focus: C.Focus?,
+	focus_registry: string?,
+	focus_home: string?,
+	folder_domains: { [string]: { string } }?,
 }
 
 local LIMIT = C.LIMIT
@@ -525,6 +528,9 @@ function WModel.build(input: Input): C.List
 		at = now,
 		agents = agents,
 		focus = input.focus,
+		focus_registry = if input.focus ~= nil then input.focus_registry else nil,
+		focus_home = if input.focus ~= nil then input.focus_home else nil,
+		folder_domains = if input.focus ~= nil then input.folder_domains else nil,
 		facts = {
 			counts = counts,
 			next_cold_s = next_cold,
@@ -537,7 +543,7 @@ function WModel.build(input: Input): C.List
 			parked = parked,
 			exited = exited,
 			projects = projects,
-			others = input.others,
+			others = WModel.others(input.others, input.focus),
 		},
 		places = places,
 		background = background_rows(input.background),
@@ -557,6 +563,13 @@ function WModel.key(list: C.List): string
 	local lines: { string } = {}
 	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
 	if list.focus ~= nil then table.insert(lines, "focus:" .. C.focus_key(list.focus, true)) end
+	if list.focus ~= nil then
+		table.insert(lines, "registry:" .. (list.focus_registry or "") .. "\0" .. (list.focus_home or ""))
+		local dirs = {}
+		for cwd in list.folder_domains or {} do table.insert(dirs, cwd) end
+		table.sort(dirs)
+		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_domains :: any)[cwd], ",")) end
+	end
 	for _, agent in list.agents do
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
@@ -666,6 +679,9 @@ function WModel.key(list: C.List): string
 	local others: { string } = {}
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
+		if list.focus ~= nil then
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.domains, ",")) end
+		end
 	end
 	table.insert(
 		lines,
@@ -836,6 +852,9 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		rev = own.rev,
 		at = own.at,
 		focus = own.focus,
+		focus_registry = own.focus_registry,
+		focus_home = own.focus_home,
+		folder_domains = own.folder_domains,
 		agents = agents,
 		facts = facts,
 		places = own.places,
@@ -847,15 +866,41 @@ end
 
 -- This window's summary for other windows' notes.
 function WModel.summary(list: C.List): C.Summary
-	return {
-		schema = list.schema,
-		window = list.window,
-		gen = list.gen,
-		at = list.at,
-		needs = list.facts.counts.needs,
-		working = list.facts.counts.working,
-		idle = list.facts.counts.idle,
+	local summary: C.Summary = {
+		schema = list.schema, window = list.window, gen = list.gen, at = list.at,
+		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
 	}
+	if list.focus ~= nil then
+		local rows = {}
+		summary.needs, summary.working, summary.idle = 0, 0, 0
+		for _, agent in list.agents do
+			table.insert(rows, { domains = agent.domains or {}, lane = agent.lane })
+			if C.in_view(agent.domains, list.focus.view) and agent.lane ~= "fleet" then
+				(summary :: any)[agent.lane] += 1
+			end
+		end
+		summary.focus_agents = rows
+	end
+	return summary
+end
+
+-- Never use a remote window's filtered totals under a different local view.
+function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
+	if focus == nil then return others end
+	local out = {}
+	for _, other in others do
+		local row = table.clone(other)
+		if other.focus_agents ~= nil or focus.view ~= nil then
+			row.needs, row.working, row.idle = 0, 0, 0
+			for _, agent in other.focus_agents or {} do
+				if agent.lane ~= "fleet" and C.in_view(agent.domains, focus.view) then
+					(row :: any)[agent.lane] += 1
+				end
+			end
+		end
+		table.insert(out, row)
+	end
+	return out
 end
 
 return WModel

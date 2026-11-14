@@ -1,0 +1,105 @@
+--!nonstrict
+local F = require("../lib/focus")
+local D = require("../lib/domains")
+local W = require("../lib/wmodel")
+local R = require("../radar")
+local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }
+local noop = function() end
+T.tern = {
+ runtime={os="macos"}, plugin={id="agent-radar",dir="/tmp/focus-window"},
+ getenv=function() return nil end, now=function() return 10000 end,
+ kv={get=function(k) return T.store[k] end,set=function(k,v) T.store[k]=v end},
+ json={null=newproxy(),array=function(t) return t or {} end,encode=function() return "{}" end},
+ command=function(c) T.commands[c.id]=c.run end,on=function(k,f) T.events[k]=f end,
+ route={link=noop},chrome={status=noop,widget=noop,refresh=noop},
+ timer=function() return {cancel=noop} end,sleep=function() return {next=noop} end,
+ process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
+ fs={exists=function() return false end},
+}
+local registry='{"version":1,"domains":[{"name":"work","paths":["/work"],"modes":["Work"]},{"name":"home","paths":["/home"]}]}'
+local mode='{"version":1,"mode":"Work"}'
+local reads, calls, anchors = 0, 0, 0
+local which=D.which
+D.which=function(...) calls+=1 return which(...) end
+local io={getenv=function(k) return ({HOME="/u",XDG_CONFIG_HOME="/tmp/focus-window/config",XDG_STATE_HOME="/tmp/focus-window/state"})[k] end, now=function() return 100000 end,
+ fs={exists=function() return true end,read=function(path) reads+=1 return if string.find(path,"focus.json",1,true) then mode else registry end}}
+T.agents={}
+for i,cwd in {"/home/a","/work/b","/work/c","/none"} do
+ T.agents[i]={pane=i,cwd=cwd,name="agent"..i,project="p"..i,program="omp",state="waiting_input",since=i,alert=false,focused=false}
+end
+R.place(T.agents,100)
+F.poll(false,T.agents,io)
+assert(F.visible(false,T.agents)==T.agents and reads==0 and calls==0)
+F.poll(true,T.agents,io)
+assert(#F.visible(true,T.agents)==2 and F.visible(true,T.agents)==F.visible(true,T.agents))
+local function folder_anchor(cwd) anchors+=1 return if cwd=="/wt" then "/work/repo" else nil end
+F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
+assert(F.current.folder_domains["/wt"][1]=="work")
+local n=calls
+F.poll(true,T.agents,io)
+F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
+assert(calls==n and anchors==2,"quiet folder poll does no domain or anchor work")
+local snapshot=F.current
+local other={window="other",needs=99,working=99,idle=99,focus_agents={{domains={"home"},lane="needs"},{domains={"work"},lane="idle"}}}
+local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,domains=snapshot.domains,focus_registry=snapshot.registry,focus_home=snapshot.home,folder_domains=snapshot.folder_domains})
+assert(#list.agents==4 and list.facts.counts.needs==4,"transport stays raw")
+assert(list.facts.others[1].needs==0 and list.facts.others[1].idle==1,"local view, not remote totals")
+local summary=W.summary(list)
+assert(summary.needs==2 and #summary.focus_agents==4)
+assert(list.focus==snapshot.focus and list.focus_registry==registry)
+local queue=R.queue_entries(F.visible(true,T.agents),100,snapshot.domains)
+local wire=R.attention_json(R.attention_file(queue,true,100,nil,snapshot.focus,2),T.tern.json)
+assert(wire.elsewhere==2 and #wire.queue==2)
+assert(R.file_key(wire)==R.queue_key(queue,nil,snapshot.focus,2))
+assert(R.queue_key(queue,nil,snapshot.focus,1)~=R.queue_key(queue,nil,snapshot.focus,2))
+assert(R.attention_json(R.attention_file(queue,false,100,nil,snapshot.focus,2),T.tern.json).elsewhere==nil)
+assert(R.lease_step(nil,"g",100,0,4)=="take","listed stays raw")
+assert(R.lease_step(nil,"g",100,0,0)=="yield")
+local held={owner="other",at=100,dir="/tmp",n=0,rev=1,merged_at=100,merged_until=120}
+assert(R.lease_step(held,"g",101,2,4)=="take","visible queue wins independently of merged freshness")
+assert(R.lease_merged_fresh(held,101) and not R.lease_merged_fresh(held,121),"merged read freshness fence stays intact")
+D.which=which
+function T.run(api)
+ api.setup(T.agents,F)
+ local focus = F.current.focus
+ local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end}
+ for _,run in {api.head,api.next,api.prev,function(c) api.marker(c,1) end,function(c) api.state(c,"waiting_input","none") end,api.recent} do
+  T.jumps={}; run(cx); assert(#T.jumps==1 and (T.jumps[1]==2 or T.jumps[1]==3),"production jump selects visible agent")
+ end
+ T.jumps={}
+ api.dismiss({session={focused=function() return 2 end},toast=cx.toast})
+ assert(T.dismissed==2 and T.jumps[1]==3,"dismiss advances only within the view")
+ local plan=R.restart_plan
+ R.restart_plan=function(rows)
+  assert(#rows==2 and rows[1].pane==2 and rows[2].pane==3,"bulk restart receives visible agents")
+  return {},{}
+ end
+ api.restart_outdated(cx)
+ R.restart_plan=plan
+ api.back(cx); assert(api.back_pane()==1,"hidden back target remains stored")
+ local notices=T.notices
+ api.announce(cx,"waiting",{T.agents[1]},true)
+ assert(T.notices==notices and next(T.store.claims)~=nil,"hidden transition claims without notice")
+ F.current.focus={view=nil}
+ api.announce(cx,"waiting",{T.agents[1]},true)
+ assert(T.notices==notices,"Q5: reveal does not repeat claimed notice")
+ api.announce(cx,"waiting",{T.agents[2]},true)
+ assert(T.notices==notices+1,"visible transition notifies")
+ F.current.focus=focus
+ api.export(100,nil)
+ assert(T.writes[#T.writes].elsewhere==2 and #T.writes[#T.writes].queue==2)
+ assert(T.store.export_lease.n==2,"lease counts the visible queue")
+ local written=#T.writes
+ api.export(101,nil)
+ assert(#T.writes==written,"quiet export does not write")
+ T.agents[4].dismissed=true; T.agents[4].placed_lane="idle"
+ api.export(102,nil)
+ assert(#T.writes==written+1 and T.writes[#T.writes].elsewhere==1,"hidden count changes export key")
+ api.export(163,nil)
+ assert(#T.writes==written+2,"raw liveness still heartbeats")
+ local before=T.notices
+ api.finished({pane=1,result="done"},cx)
+ assert(T.notices==before,"hidden finished event stays quiet with disabled finish toast and sound")
+ print("focus production window callers passed")
+end
+return T

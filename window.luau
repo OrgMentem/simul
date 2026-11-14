@@ -469,6 +469,9 @@ local Cross: {
 	-- poll's safe points and drivers ask for it many times a second.
 	Slice: any,
 	Focus: any, -- lazy: an enabled poll loads lib/focus once
+	visible: () -> { Agent },
+	matches: (number) -> boolean,
+	folders: () -> (),
 	-- Counts the calls of `publish_rosters` and the changes to what it reads
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
@@ -499,6 +502,23 @@ local Cross: {
 	-- Tern 0.9.17's widget bar: Radar's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
+
+function Cross.visible(): { Agent }
+	return if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.visible(true, agents) else agents
+end
+
+function Cross.matches(pane: number): boolean
+	return not settings.domain_focus or Cross.Focus == nil or Cross.Focus.matches(true, pane)
+end
+
+function Cross.folders()
+	if settings.domain_focus and Cross.Focus ~= nil then
+		Cross.Focus.folders(places, background, function(cwd: string): string?
+			local _, home = project_of(cwd, true)
+			return home
+		end)
+	end
+end
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
@@ -790,19 +810,22 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		background = background,
 		domains = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.domains else nil,
 		focus = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
+		focus_registry = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.registry else nil,
+		focus_home = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
+		folder_domains = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_domains else nil,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
 	-- the settings' warning about an action omp cannot run.
 	list.facts.commands = require("./lib/commands").union(list.agents, turns_view)
-	lanes = { needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle }
+	local summary = WModel.summary(list)
+	lanes = { needs = summary.needs, working = summary.working, idle = summary.idle }
 	refresh_segments()
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock.
-	local widget_ok, widget_err = pcall(Cross.Widget.update, queue, lanes, now)
+	local widget_ok, widget_err = pcall(Cross.Widget.update, if settings.domain_focus then radar.attention(Cross.visible(), now) else queue, lanes, now)
 	if not widget_ok then
 		tern.log.warn("agent radar widget: " .. tostring(widget_err))
 	end
-	local summary = WModel.summary(list)
 	if superseded() then
 		return
 	end
@@ -867,6 +890,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	end
 	summary.lists = revs
 	local summary_key = string.format("%d\t%d\t%d\t%s", summary.needs, summary.working, summary.idle, table.concat(rev_parts, ","))
+	if list.focus ~= nil then summary_key ..= "\n" .. WModel.key(list) end
 	local summary_due = summary_key ~= summary_written.key or now - summary_written.s >= TIME.heartbeat_s
 	-- A list just stored is named at once, so its roster reads it.
 	if summary_due and (stored or ms - summary_written.ms >= TIME.write_min_ms) then
@@ -973,7 +997,7 @@ end
 local function announce(cx: WindowCx, kind: string, due: { Agent }, toast: boolean)
 	local mine: { Agent } = {}
 	for _, agent in due do
-		if claim(agent.pane, kind, agent.since) then
+		if claim(agent.pane, kind, agent.since) and Cross.matches(agent.pane) then
 			table.insert(mine, agent)
 		end
 	end
@@ -1596,6 +1620,7 @@ local function read_others(window: string, now: number): { Contracts.Other }
 					needs = raw.needs,
 					working = raw.working,
 					idle = raw.idle,
+					focus_agents = raw.focus_agents,
 					bar = holder ~= nil and raw.gen == holder,
 				})
 			end
@@ -1751,8 +1776,8 @@ end
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
 -- user, and a file that is not `live` has none. Nulls and the empty array are
 -- explicit, as the file's readers expect.
-local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?)
-	channel.send(dir, radar.attention_json(radar.attention_file(queue, live, now, active, focus), tern.json))
+local function write_export(dir: string, queue: { radar.Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
+	channel.send(dir, radar.attention_json(radar.attention_file(queue, live, now, active, focus, elsewhere), tern.json))
 end
 
 -- One step of the export, from a poll or a focus change. Only the window that
@@ -1782,7 +1807,14 @@ local function export_step(now: number, focused: number?)
 	local dir = publish.dir()
 	local snapshot = if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.current else nil
 	local focus = if snapshot ~= nil then snapshot.focus else nil
-	local queue = radar.queue_entries(agents, now, if snapshot ~= nil then snapshot.domains else nil)
+	local queue = radar.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.domains else nil)
+	local elsewhere: number? = nil
+	if snapshot ~= nil then
+		elsewhere = 0
+		for _, agent in agents do
+			if radar.needs_you(agent) and not Cross.matches(agent.pane) then elsewhere += 1 end
+		end
+	end
 	local step = radar.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then
 		exporting, exported_key = false, nil
@@ -1808,7 +1840,7 @@ local function export_step(now: number, focused: number?)
 	if not settings.export then return end
 	exporting = true
 	local active = radar.active(queue, focused)
-	local key = radar.queue_key(queue, active, focus)
+	local key = radar.queue_key(queue, active, focus, elsewhere)
 	if dir ~= exported_dir then
 		exported_key = nil
 	elseif step ~= "keep" and exported_key == key and radar.file_key(publish.read(dir)) ~= key then
@@ -1816,7 +1848,7 @@ local function export_step(now: number, focused: number?)
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
-		write_export(dir, queue, true, now, active, focus)
+		write_export(dir, queue, true, now, active, focus, elsewhere)
 	end
 end
 
@@ -1878,6 +1910,7 @@ local function poll_fixture(cx: WindowCx)
 	add_place_sessions()
 	-- So does its stand-in for the host half's background look.
 	background = read_background(cx:window_key(), now, fixture.background(now))
+	Cross.folders()
 	others = read_others(Contracts.window_name(cx:window_key()), now)
 	cx = (Cross.Slice.check(Cross.slice, cx))
 	busy()
@@ -2099,6 +2132,7 @@ local function poll(cx: WindowCx)
 	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now, panes)
 	add_place_sessions()
+	Cross.folders()
 	Perf.mark(perf, "queue")
 	part()
 
@@ -2582,7 +2616,7 @@ end
 -- Focuses the next agent in `state`, or toasts `none` when there is none.
 local function jump(cx: WindowCx, state: string, none: string)
 	poll_if_due(cx)
-	local target = radar.next_agent(agents, state, cx.session:focused())
+	local target = radar.next_agent(Cross.visible(), state, cx.session:focused())
 	if target == nil then
 		cx:toast("info", none)
 		return
@@ -2600,7 +2634,7 @@ local function jump_attention(cx: WindowCx)
 		return
 	end
 	local focused = cx.session:focused()
-	local target = radar.next_attention(agents, focused, os.time())
+	local target = radar.next_attention(Cross.visible(), focused, os.time())
 	if target == nil then
 		cx:toast("success", "All agents clear")
 		return
@@ -2620,7 +2654,7 @@ local function jump_head(cx: WindowCx)
 	if last_error then
 		return
 	end
-	local target = radar.head(agents, os.time())
+	local target = radar.head(Cross.visible(), os.time())
 	if target == nil then
 		cx:toast("success", "All agents clear")
 		return
@@ -2638,7 +2672,7 @@ local function jump_prev(cx: WindowCx)
 		return
 	end
 	local focused = cx.session:focused()
-	local target = radar.next_attention(agents, focused, os.time(), -1)
+	local target = radar.next_attention(Cross.visible(), focused, os.time(), -1)
 	if target == nil then
 		cx:toast("success", "All agents clear")
 	elseif target.pane ~= focused then
@@ -2653,7 +2687,7 @@ local function jump_marker(cx: WindowCx, n: number)
 	if last_error then
 		return
 	end
-	local target = radar.attention(agents, os.time())[n]
+	local target = radar.attention(Cross.visible(), os.time())[n]
 	if target == nil then
 		cx:toast("info", string.format("No agent at marker %d", n))
 	elseif target.pane ~= cx.session:focused() then
@@ -2668,7 +2702,14 @@ end
 local function jump_recent(cx: WindowCx)
 	poll_if_due(cx)
 	local focused = cx.session:focused()
-	local pane = radar.previous_agent(recent, focused)
+	local history = recent
+	if settings.domain_focus then
+		history = {}
+		for _, pane in recent do
+			if Cross.matches(pane) then table.insert(history, pane) end
+		end
+	end
+	local pane = radar.previous_agent(history, focused)
 	local target = if pane ~= nil then find(pane) else nil
 	if target == nil then
 		cx:toast("info", "No previous agent yet: it fills as you visit agents")
@@ -2734,7 +2775,7 @@ local function dismiss(cx: WindowCx)
 		cx:toast("info", "This pane is not an agent that needs you")
 		return
 	end
-	local after = radar.next_attention(agents, focused, os.time())
+	local after = radar.next_attention(Cross.visible(), focused, os.time())
 	dismiss_pane(cx, current)
 	if after ~= nil and after.pane ~= current.pane then
 		reveal(cx, after.pane, after.session)
@@ -3034,7 +3075,7 @@ end
 -- The idle agents that run an older omp, restarted on the newest.
 local function restart_outdated(cx: WindowCx)
 	safe_poll(cx)
-	local outdated, ready = radar.restart_plan(agents)
+	local outdated, ready = radar.restart_plan(Cross.visible())
 	if #ready > 0 then
 		restart(cx, ready)
 	elseif #outdated == 0 then
@@ -3067,6 +3108,7 @@ local function jump_back(cx: WindowCx)
 		cx:toast("info", "No jump to go back from")
 		return
 	end
+	if not Cross.matches(to.pane) then return end
 	local ok = pcall(reveal, cx, to.pane, to.session)
 	if not ok then
 		back = nil
@@ -3253,7 +3295,7 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 		return
 	end
 	load_shared()
-	if not (settings.toast_finished or settings.sound) then
+	if not settings.domain_focus and not (settings.toast_finished or settings.sound) then
 		return
 	end
 	for _, item in agent_rows(cx, (pane_infos(cx))) do

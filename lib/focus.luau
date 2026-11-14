@@ -56,9 +56,9 @@
 -- | 18 | Rail/Snooze/Carousel/Glide drawing, lib/v_lanes.luau:309; lib/carousel.luau:84; lib/glide.luau:90 | view | No hidden pip, ghost or adjacent card. |
 -- | 19 | sender link, lib/v_card.luau:327 | view | Hidden senders have no clickable name. |
 -- | 20 | Route.selected/project_cwd/context, lib/route.luau:198,217,319 | view | Keys and dock actions cannot target a hidden selection. |
--- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view | Hide their drawing, retain their state. |
+-- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view + engaged pin | Keep an engaged agent sheet drawn until the user leaves. |
 -- | 22 | project-wide dismiss/restart choices, roster.luau:2727,4696; window.luau:3037 | view | A bulk action only offers the visible scope. |
--- | 23 | Bases.held/projects, lib/bases.luau:198,220 | view | Known-project labels do not disclose hidden projects. |
+-- | 23 | Bases.held/projects, lib/bases.luau:198,220 | raw | Registry editor labels retain all known projects. |
 -- | 24 | new-project default, lib/bases.luau:405 | view | One domain with a base overrides last-used only on entry. |
 -- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
 -- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
@@ -91,8 +91,8 @@
 -- | 53 | past/layer/probe stores, host.luau:2040,2117,2244,2788 | raw | Stored data survives focus changes. |
 -- | 54 | raw project_dirs/Past.want/Layers.want, roster.luau:1005,1016,1268 | raw | A hidden project's history stays ready on return. |
 -- | 55 | drafts/forms/answers/save synchronization, roster.luau:1073,1204-1249; lib/native.luau:145 | raw | Retain text, picks and identities; no focus-triggered send. |
--- | 56 | selection/open/editor repair, roster.luau:909,938,975,1262 | raw | Only actual removal or search closes state; focus suspends drawing. |
--- | 57 | first-tap guard, roster.luau:4127,5071-5146 | raw | Keep pane and tap time while hidden. |
+-- | 56 | selection/open/editor repair, roster.luau:909,938,975,1262 | raw + engaged pin | Keep an engaged editor/form drawn and routed to its original target until the user leaves. |
+-- | 57 | first-tap guard, roster.luau:4127,5071-5146 | raw + engaged pin | Keep pane, tap time and keyboard routing while the target leaves focus. |
 -- | 58 | CloseUndo.view/held, lib/close_undo.luau:155,174 | raw | Keep undo records; only visible cards draw their lines. |
 -- | 59 | outbox/acks/send_stopped/actions, roster.luau:1473,1533,3485; window.luau:4239 | raw | Already accepted work completes without changing scope. |
 -- | 60 | full text/subs/feed detail, roster.luau:1735,1766,2173 | raw | Keep the selected agent's data, hide its presentation. |
@@ -113,9 +113,9 @@
 -- | 75 | SketchyBar jq, sketchybar/plugins/agent_radar.sh:121 | view | Existing reader consumes the filtered export unchanged. |
 --
 -- Q2. lease_step n is the visible queue length; listed is raw. The merged
--- lease's freshness fence (merged_at/merged_until) stays: it can delay a
--- takeover until its short freshness interval ends, but never changes what
--- either queue contains. Merge transport remains raw and readers filter it.
+-- freshness fence (merged_at/merged_until) gates shared-roster reads only.
+-- It does not delay takeover or change either queue. Merge transport remains
+-- raw and each receiving roster filters it.
 -- Q3. Search.derive accepts an explicit view. It first derives a focus-only
 -- list, then applies existing search. The roster passes list.focus.view;
 -- a later roster override can replace that argument without changing match.
@@ -128,9 +128,9 @@
 -- roster.forms/ui.checks/ui.answers (form choices), roster.close_undo (close
 -- and timer), ui.open/open_in_projects/folded (card state), roster.tap and
 -- ui.editing/answer_input (first-tap field state). Keep these against the raw
--- list. Focus suppresses drawing and input to hidden targets; returning to
--- the view reads the same records. Search still closes a search-hidden card.
--- Confirmed close timers and accepted outbox work continue independently.
+-- list. An engaged editor/form/agent sheet stays drawn outside the view until
+-- the user leaves; draft keys keep editing that target, never act on the roster.
+-- Other hidden state stays stored. Confirmed closes and accepted work continue.
 -- Q5. No toast or sound when focus reveals an existing need. Claims and the
 -- transition baseline stay raw; only delivery of a newly claimed notice
 -- takes the view. Hidden needs appear in lane counts and export on return.
@@ -141,6 +141,7 @@
 local D = require("./domains")
 local J = require("./ojson")
 local Store = require("./domains_file")
+local C = require("./contracts")
 local F = {}
 
 F.current = nil :: any
@@ -149,6 +150,7 @@ local which_cache: { [string]: { string } } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
 local focus_value: any = nil
+local folder_cache: { [string]: { string } } = {}
 
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
 function F.path(getenv: (string) -> string?): string?
@@ -183,6 +185,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 	if key ~= registry_key then
 		registry_key = key
 		which_cache = {}
+		folder_cache = {}
 	end
 	local domains: { [number]: { string } } = {}
 	local used: { [string]: { string } } = {}
@@ -218,7 +221,49 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 			by = if type(by) == "string" then by else nil, at = at,
 		}
 	end
-	F.current = { domains = domains, focus = focus_value }
+	F.current = { domains = domains, focus = focus_value, registry = key, home = home, reg = reg }
+end
+
+-- Keep the raw snapshot and its visible projection together. Rows stay shared,
+-- so lifecycle updates (dismiss, seen, snooze) remain visible without rebuilding.
+function F.visible(on: boolean, agents: { any }): { any }
+	local snapshot = if on then F.current else nil
+	if snapshot == nil or snapshot.focus.view == nil then return agents end
+	if snapshot.raw ~= agents then
+		local visible = {}
+		for _, agent in agents do
+			if C.in_view(snapshot.domains[agent.pane], snapshot.focus.view) then table.insert(visible, agent) end
+		end
+		snapshot.raw, snapshot.visible = agents, visible
+	end
+	return snapshot.visible
+end
+
+function F.matches(on: boolean, pane: number): boolean
+	local snapshot = if on then F.current else nil
+	return snapshot == nil or C.in_view(snapshot.domains[pane], snapshot.focus.view)
+end
+
+-- Poll-owned directories use the exact registry already read by poll.
+function F.folders(places: { any }, background: { any }, anchor: (string) -> string?)
+	local snapshot = F.current
+	if snapshot == nil then return end
+	local out, used = {}, {}
+	for _, rows in { places, background } do
+		for _, row in rows do
+			local cwd = row.cwd
+			if type(cwd) == "string" and out[cwd] == nil then
+				local hit = folder_cache[cwd]
+				if hit == nil then
+					local home = anchor(cwd)
+					hit = D.which(if home ~= nil then { cwd, home } else { cwd }, snapshot.reg, snapshot.home).domains
+				end
+				out[cwd], used[cwd] = hit, hit
+			end
+		end
+	end
+	folder_cache = used
+	snapshot.folder_domains = out
 end
 
 return F

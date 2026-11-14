@@ -1679,7 +1679,7 @@ export type Entry = {
 	domains: { string }?,
 }
 
-export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number?, focus: Contracts.Focus? }
+export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number?, focus: Contracts.Focus?, elsewhere: number? }
 
 -- The pane of `focused` when it is in `queue`, else nil: the agent the bar
 -- outlines.
@@ -1731,7 +1731,7 @@ end
 -- What identifies an export for the bar: the file is written again only when
 -- this changes, never as time passes (the bar computes colors from the
 -- deadlines).
-function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Focus?): string
+function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Focus?, elsewhere: number?): string
 	local parts = table.create(#queue)
 	for i, entry in queue do
 		parts[i] = entry_key(entry)
@@ -1739,6 +1739,7 @@ function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Foc
 	end
 	local text = if #queue == 0 then "-" else table.concat(parts, ";")
 	if focus ~= nil then text ..= "|focus:" .. Contracts.focus_key(focus) end
+	if focus ~= nil and elsewhere ~= nil then text ..= "|elsewhere:" .. tostring(elsewhere) end
 	return if active ~= nil then string.format("%s@%d", text, active) else text
 end
 
@@ -1751,9 +1752,10 @@ function radar.file_key(raw: any): string?
 	end
 	local active = if type(raw.active) == "number" then raw.active else nil
 	local focus = if raw.focus ~= nil then Contracts.read_focus(raw.focus) else nil
+	local elsewhere = if focus ~= nil and type(raw.elsewhere) == "number" then raw.elsewhere else nil
 	local queue = raw.queue
 	if type(queue) ~= "table" then
-		return radar.queue_key({}, active, focus)
+		return radar.queue_key({}, active, focus, elsewhere)
 	end
 	local out: { Entry } = {}
 	for _, entry in queue do
@@ -1781,12 +1783,12 @@ function radar.file_key(raw: any): string?
 			domains = domains,
 		})
 	end
-	return radar.queue_key(out, active, focus)
+	return radar.queue_key(out, active, focus, elsewhere)
 end
 
 -- The file's content: stale (`live` false, no queue, no active agent) when
 -- `live` is false.
-function radar.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?): Attention
+function radar.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?): Attention
 	return {
 		schema = radar.EXPORT_SCHEMA,
 		live = live,
@@ -1794,6 +1796,7 @@ function radar.attention_file(queue: { Entry }, live: boolean, now: number, acti
 		queue = if live then queue else nil,
 		active = if live then active else nil,
 		focus = if live then focus else nil,
+		elsewhere = if live and focus ~= nil then elsewhere else nil,
 	}
 end
 
@@ -1821,6 +1824,7 @@ function radar.attention_json(file: Attention, json: any): any
 		out.queue = items
 	end
 	if file.live and file.focus ~= nil then
+		out.elsewhere = file.elsewhere
 		out.focus = {
 			mode = if file.focus.mode ~= nil then file.focus.mode else json.null,
 			view = if file.focus.view ~= nil then json.array(table.clone(file.focus.view)) else json.null,

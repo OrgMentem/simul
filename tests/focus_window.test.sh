@@ -1,0 +1,42 @@
+#!/bin/bash
+# Run the production window chunk with an injected host and captured boundaries.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+file=$(mktemp "$PWD/.focus-window-XXXXXX.luau")
+trap 'rm -f "$file"' EXIT
+cat > "$file" <<'LUA'
+local T = require("./tests/focus_window.test")
+local native_require = require
+local function entry(tern)
+local function require(path)
+ if path == "./publish" then return {channel=function() return {send=function(_,payload) table.insert(T.writes,payload) end} end,dir=function() return "/tmp/focus-window" end,read=function() return T.writes[#T.writes] end} end
+ return native_require(path)
+end
+LUA
+cat window.luau >> "$file"
+cat >> "$file" <<'LUA'
+return {
+ setup=function(rows,focus)
+  agents=rows; listed=#rows; Cross.Focus=focus
+  settings=radar.settings({domain_focus=true,export=true,sound=false,toast_waiting=true,toast_finished=false})
+  poll_if_due=function() end
+  reveal=function(_,pane) table.insert(T.jumps,pane) end
+  recent={1,2,3}; back={pane=1}
+  safe_poll=function() end
+  dismiss_pane=function(_,agent) T.dismissed=agent.pane end
+  load_shared=function() end
+  agent_rows=function() return rows end
+  pane_infos=function() return {} end
+  local_panes=function() return nil end
+  make_agent=function(_,item,_,began) local a=table.clone(item); a.since=began; a.state="idle"; a.alert=true; return a end
+ end,
+ head=jump_head,next=jump_attention,prev=jump_prev,marker=jump_marker,state=jump,recent=jump_recent,back=jump_back,
+ back_pane=function() return back and back.pane end,
+ announce=announce,export=export_step,
+ dismiss=dismiss,restart_outdated=restart_outdated,
+ finished=T.events.agent_finished,
+}
+end
+T.run(entry(T.tern))
+LUA
+luau "$file"

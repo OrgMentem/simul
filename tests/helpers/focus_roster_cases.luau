@@ -275,7 +275,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -451,6 +451,85 @@ function Cases.override_actions(R)
 	check("off actions keep no override or counts",r.focus_override==nil and r.focus_view==nil and r.focus_counts==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
 	H.tern.fs=fs
+end
+
+function Cases.override_surfaces(R)
+	local Bases=require("../../lib/bases")
+	local Store=require("../../lib/domains_file")
+	local list=scene("Work")
+	local registry=list.focus_registry
+	Bases.use({
+		getenv=function(k) return ({HOME="/test",XDG_CONFIG_HOME="/tmp/focus-override"})[k] end,
+		fs={exists=function() return true end,read=function() return registry end},
+		now=function() return 0 end,run=function() error("no registry writes") end,plugin_dir=".",
+	})
+	Store.reset()
+	Past.set({["/work/empty-dev"]={{file="dev.jsonl",title="dev history",at=os.time()}},
+		["/personal/empty-pim"]={{file="pim.jsonl",title="pim history",at=os.time()}}})
+	Layers.set({git={},rumen={},forge={},have={},repos={
+		{n="repo-dev",c="/work/repo",t=os.time()},{n="repo-pim",c="/personal/repo",t=os.time()}}})
+	for _,kind in {"follow","all","choose"} do
+		local r=R.init(H.cx,nil); R.adopt(r,copy(list),os.time())
+		if kind=="all" then R.perform(r,"focus-all",nil,nil,nil)
+		elseif kind=="choose" then
+			R.perform(r,"focus-all",nil,nil,nil); R.perform(r,"focus-domain","dev",nil,nil)
+		end
+		local ctx=R.ctx(r)
+		local n=if kind=="follow" then 2 elseif kind=="all" then 11 else 9
+		local needs=if kind=="all" then 4 else 2
+		check(kind.." list and title",#ctx.list.agents==n and H.block.title(r)=="Agent Radar ("..n..")")
+		check(kind.." lane counts",Top.counts(ctx.list).needs==needs)
+		check(kind.." other-window note",string.find(Fake.text(Top.note(ctx)),if kind=="all" then "2 need" else "1 need",1,true)~=nil)
+		check(kind.." other-window hold row",string.find(Row.view_rows(ctx)[1].label,if kind=="all" then "2 need" else "1 need",1,true)~=nil)
+		check(kind.." past sessions", (ctx.past["/work/empty-dev"]~=nil)==(kind~="choose") and (ctx.past["/personal/empty-pim"]~=nil)==(kind~="follow"))
+		check(kind.." layers",#ctx.layers.repos==(if kind=="all" then 2 else 1) and (kind=="all" or ctx.layers.repos[1].n==(if kind=="follow" then "repo-dev" else "repo-pim")))
+		check(kind.." background",#ctx.list.background==(if kind=="all" then 2 else 1))
+		local lane_text=Fake.text(Lanes.render(ctx))
+		check(kind.." drawn lists",(string.find(lane_text,"Publish the release",1,true)~=nil)==(kind~="follow"))
+		r.ui.view="projects"; r.ui.layers={repos=true}; ctx=R.ctx(r)
+		local tree=Projects.render(ctx)
+		local text=Fake.text(tree)
+		check(kind.." groups",(string.find(text,"pim",1,true)~=nil)==(kind~="follow") and (string.find(text,"dev",1,true)~=nil)==(kind~="choose"))
+		for _,entry in Projects.order(ctx) do
+			check(kind.." project navigation reveals a drawn path",Fake.path(tree,entry.path)~=nil)
+			if entry.pane then check(kind.." project order uses resolved view",not Search.Focus.hidden(r,entry.pane)) end
+		end
+		r.ui.page={name="papyrus"}; ctx=R.ctx(r)
+		check(kind.." project page",(Page.render(ctx)~=nil)==(kind~="follow")); r.ui.page=nil
+		Bases.begin(r.ui,ctx)
+		check(kind.." new-project default",Bases.state(r.ui).sel==(if kind=="choose" then "pim" else "dev"))
+		local names={}; for _,p in Bases.projects(ctx) do names[p.name]=true end
+		check(kind.." Bases editor retains raw projects",names.papyrus and names["empty-dev"] and names["empty-pim"])
+		r.ui.view="agents"
+		TextEdit.set(Search.buffer(r.ui),"Publish"); R.refilter(r)
+		check(kind.." search",#r.filtered.list.agents==(if kind=="follow" then 0 else 1))
+		TextEdit.set(Search.buffer(r.ui),""); R.refilter(r)
+		local override=r.focus_override
+		for _,lane in {"needs","working","idle","fleet"} do
+			R.perform(r,"lane",lane,nil,nil)
+			for _=1,12 do
+				H.block.key(r,{name="j",text="j"},H.cx)
+				local pane=r.ui.cursor[lane]
+				if pane then check(kind.." card-to-card move stays in roster view",not Search.Focus.hidden(r,pane)) end
+			end
+		end
+		R.perform(r,"lane","idle",nil,nil)
+		for _,act in {"tier-next","tier-prev"} do
+			R.perform(r,act,nil,nil,nil)
+			local pane=r.ui.cursor.idle
+			if pane then check(kind.." tier uses roster view",not Search.Focus.hidden(r,pane)) end
+		end
+		H.opened={}
+		R.perform(r,"jump","102",nil,nil)
+		check(kind.." roster jump uses roster view",#H.opened==(if kind=="follow" then 0 else 1))
+		check(kind.." jumps never change override",r.focus_override==override)
+		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-domain","dev",nil,nil)
+		r.ui.open=nil; r.ui.cursor={}; r.ui.lane="needs"
+		ctx=R.ctx(r)
+		check(kind.." empty Choose all-clear counts",Top.counts(ctx.list).needs==0 and #ctx.list.agents==0)
+		check(kind.." empty Choose all-clear drawing",string.find(Fake.text(Lanes.render(ctx)),"all clear",1,true)~=nil)
+	end
+	Past.set({}); Layers.reset()
 end
 
 return Cases

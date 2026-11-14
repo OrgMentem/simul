@@ -63,13 +63,24 @@ function T.run(api)
  api.setup(T.agents,F)
  local focus = F.current.focus
  local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end,window_key=function() return "main" end}
+ local Search=require("../lib/search")
+ local roster={list=list,settings={domain_focus=true},ui={cursor={},drafts={}}}
+ Search.refresh(roster,{},nil,100,true)
+ assert(Search.Focus.change(roster,"focus-all"))
+ Search.refresh(roster,{},nil,100,true)
+ local override=roster.focus_override
+ assert(roster.focus_scope==list and #roster.focus_scope.agents==4)
+ assert(F.current.focus==focus and #F.visible(true,T.agents)==2,"roster All never reaches the window snapshot")
+ assert(W.summary(list).needs==summary.needs,"roster All never reaches WModel.summary")
  api.publish(cx)
  assert(#T.widget.queue==2 and T.widget.queue[1].pane==2 and T.widget.counts.needs==2,"widget queue and counts take the view")
  assert(string.find(api.status()[1].text,"2",1,true),"chrome status counts take the view")
  T.jumps={}; T.commands["attention-head"](cx)
  assert(T.head_keys[1]=="ctrl+cmd+alt+j" and #T.jumps==1 and T.jumps[1]==2,"Work head chord reaches visible head")
+ assert(roster.focus_override==override,"outside head chord does not change roster override")
  for _,run in {api.head,api.next,api.prev,function(c) api.marker(c,1) end,function(c) api.state(c,"waiting_input","none") end,api.recent} do
   T.jumps={}; run(cx); assert(#T.jumps==1 and (T.jumps[1]==2 or T.jumps[1]==3),"production jump selects visible agent")
+  assert(roster.focus_override==override,"window jump does not change roster override")
  end
  T.jumps={}
  api.dismiss({session={focused=function() return 2 end},toast=cx.toast})
@@ -98,6 +109,7 @@ function T.run(api)
  api.export(100,nil)
  assert(T.writes[#T.writes].elsewhere==2 and #T.writes[#T.writes].queue==2)
  assert(T.store.export_lease.n==2,"lease counts the visible queue")
+ assert(roster.focus_override==override and list.focus==focus,"export and lease never change roster override or raw focus")
  local written=#T.writes
  api.export(101,nil)
  assert(#T.writes==written,"quiet export does not write")

@@ -448,6 +448,14 @@ do
 	tree = J.decode(w.files[REG])
 	check("retained: rename moves the editor reason", D.editor_value(tree, "pattern-kept:mapped") == nil and D.editor_value(tree, "pattern-kept:renamed") == true)
 	check("retained: false metadata is not a reason", Fake.by_key(Fake.by_key(page(), "row-1013"), "retained") == nil)
+	write(w, {}, function(t) D.set_editor(t, "mode", "pattern"); return nil end)
+	local false_pattern = page()
+	check("retained: pattern mode ignores false metadata", Fake.by_key(false_pattern, "retained-manual") == nil
+		and string.find(Fake.text(Fake.by_key(false_pattern, "others")), "manual", 1, true) ~= nil)
+	write(w, {}, function(t) D.set_editor(t, "mode", "list"); return nil end)
+	B.act(ctx, nil, "bx-del", "3", function() return false end)
+	B.act(ctx, nil, "bx-undo", nil, function() return false end)
+	check("retained: undo preserves false metadata exactly", D.editor_value(J.decode(w.files[REG]), "pattern-kept:manual") == false)
 	write(w, {}, function(t)
 		D.sync_pattern(t, { "~/mapped", "~/matched" }, HOME)
 		return nil
@@ -484,6 +492,24 @@ do
 	check("retained: an ordinary base change adds no metadata", J.get(tree, "editors") == nil)
 	D.remove(tree, "c")
 	check("retained: an ordinary removal adds no metadata", J.get(tree, "editors") == nil)
+end
+
+-- False is an existing editor value, even though it shows no info reason.
+do
+	local tree = J.decode([[{"version":1,"owner":"tools","domains":[
+		{"name":"a","paths":["~/a"]},{"name":"b","paths":["~/b"]},
+		{"name":"c","paths":["~/c"]},{"name":"d","paths":["~/d"]}
+	],"editors":{"agent-radar":{"pattern-kept:a":false,"pattern-kept:b":false,
+		"pattern-kept:c":false,"pattern-kept:d":false}}}]])
+	D.remove(tree, "a")
+	check("retained: removal clears false metadata", D.editor_value(tree, "pattern-kept:a") == nil)
+	D.rename(tree, "b", "bee")
+	check("retained: rename moves false metadata exactly", D.editor_value(tree, "pattern-kept:b") == nil
+		and D.editor_value(tree, "pattern-kept:bee") == false)
+	D.set_base(tree, "c", "~/new-c", HOME)
+	check("retained: base change clears false metadata", D.editor_value(tree, "pattern-kept:c") == nil)
+	D.sync_pattern(tree, { "~/d" }, HOME)
+	check("retained: matching clears false metadata", D.editor_value(tree, "pattern-kept:d") == nil)
 end
 
 if failures > 0 then

@@ -319,6 +319,15 @@ D.which = function(...) which += 1; error("D.which with switch off") end
 local off_tree = tree(off_ctx)
 check("off exact node class and action parity", equal(old_tree, off_tree))
 check("off exact navigation parity", equal(old_order, Projects.order(off_ctx)))
+for _, entry in Projects.order(off_ctx) do
+	check("off navigation resolves in rendered tree", Fake.path(off_tree, entry.path) ~= nil)
+end
+for _, row in Fake.by_class(off_tree, "ar-rline") do
+	local path = node_path(off_tree, Fake.by_key(row, "editor"))
+	local action = Fake.act(Fake.by_key(row, "row"))
+	check("off repo editor resolves exact folder", Projects.repo_cwd_of_path(off_ctx, path) == string.sub(action, 5))
+	check("off repo rejects extended path", Projects.repo_cwd_of_path(off_ctx, path .. ".other") == nil)
+end
 check("off no headers", #Fake.by_class(off_tree, "ar-pgroup") == 0)
 check("off no registry read or lookup", reads == 0 and which == 0)
 D.read, D.which = original_read, original_which

@@ -52,6 +52,14 @@ end
 
 local ctx = context(true)
 Sheets.select_page(ctx, 4)
+ctx.ui.settings_cols=45
+check("Focus bottom sheet uses the available height",Fake.by_key(Sheets.render(ctx),"sheet").p.size==1)
+Sheets.select_page(ctx,1)
+check("other bottom sheets keep their size",Fake.by_key(Sheets.render(ctx),"sheet").p.size==0.85)
+Sheets.select_page(ctx,4)
+for _, name in {"up","down"} do
+	check("Focus alt row key does nothing: "..name,Route.key(Route.state(ctx),{name=name,alt=true})==nil)
+end
 local first, last = Sheets.page_bounds(ctx)
 check("Focus has no row cursor", first == last and ctx.ui.sheet.sel == first)
 for _, name in { "up", "down", "j", "k", "enter", "space", "backspace", "left", "right" } do
@@ -74,11 +82,15 @@ Sheets.select_page(ctx, 3)
 Sheets.select_page(ctx, 4)
 check("explicit page 4 off leaves current page unchanged", Sheets.page(ctx.ui.sheet) == 3)
 Route.extra(ctx.ui.sheet).page = 4
+local focus_ui=require("../lib/focus_ui")
+local render_focus=focus_ui.settings_page
+focus_ui.settings_page=function() error("off page must not enter Focus renderer") end
 local tree = Sheets.render(ctx)
 check("Focus overlay has no explanatory meta", Fake.by_key(tree, "sheet").p.meta == nil)
 local inner = Fake.by_key(tree, "inner")
 check("stale Focus page draws no Focus tab or body", Fake.by_key(tree, "page-4") == nil and #inner.c == 1 and inner.c[1].p.key == "keep-stay")
 check("stale Focus page never wraps on render", Sheets.page(ctx.ui.sheet) == 4)
+focus_ui.settings_page=render_focus
 
 if failures > 0 then error(tostring(failures) .. " focus page checks failed") end
 print("focus page checks passed")

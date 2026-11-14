@@ -91,9 +91,9 @@ function F.columns(reg: D.Reg, focus: C.Focus?): { Column }
 		add(name)
 	end
 	if focus ~= nil and focus.mode ~= nil then add(focus.mode) end
+	for _, name in D.modes(reg) do add(name) end
 	for _, domain in reg.domains do
 		for _, name in domain.modes do
-			add(name)
 			local col = by[name]
 			col.domains[domain.name], col.empty = true, false
 			col.missing = focus ~= nil and focus.known_present == true and known[name] ~= true
@@ -125,14 +125,12 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	if not view.writable then info ..= " " .. (view.readonly or view.off or "the registry is read only") .. "."
 	elseif not view.exists then info ..= " Add a base in settings › Bases to create the registry."
 	elseif #columns == 0 then info ..= " The focus file and the registry name no modes yet." end
-	local body: { any } = {
-		U.div("ar-fmap-state", {
-			U.text("ar-fmap-status", status, "status"),
-			U.ibutton("info", "info", info, "focus-info", "ar-fmap-info"),
-		}, "state"),
-	}
+	local body: { any } = {}
+	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if ex.focus_info then table.insert(body, U.text("ar-fmap-note", info, "info")) end
-	local names: { any } = { U.div("ar-fmap-corner", {}, "corner") }
+	local names: { any } = { U.div("ar-fmap-corner", {
+		U.ibutton("info", "info", info, "focus-info", "ar-fmap-info"),
+	}, "corner") }
 	for _, domain in reg.domains do
 		table.insert(names, U.text("ar-fmap-name", domain.name, "d-" .. domain.name))
 	end
@@ -140,7 +138,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	for i, col in columns do
 		local badge = if col.missing then F.mode_of(col.mode.name, nil) else col.mode
 		local marks: { any } = {}
-		if col.missing then table.insert(marks, U.icon("alert")) end
+		if col.missing then table.insert(marks, U.icon("warn")) end
 		if col.empty then table.insert(marks, U.icon("eye")) end
 		local cells: { any } = { U.div("ar-fmap-head", {
 			F.badge(badge, if col.missing then "is-missing" else nil),

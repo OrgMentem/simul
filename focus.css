@@ -18,9 +18,9 @@
 /* Matrix: plain domain names stay fixed while the mode columns scroll.
    The 44px cell is the hit target; only its 20px rounded square is filled. */
 .ar-focus-settings { font-family: var(--sans); color: var(--t1); }
-.ar-fmap-state { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }
 .ar-fmap-status { font: 400 12px/1.4 var(--sans); color: var(--t3); }
-.ar-fmap-state .ar-fmap-info { flex: none; width: 36px; height: 36px; }
+.ar-fmap-corner { display: flex; box-sizing: border-box; align-items: flex-start; padding-top: 0; }
+.ar-fmap-corner .ar-fmap-info { flex: none; width: 44px; height: 44px; }
 .ar-fmap-note { display: block; padding: 8px 0 12px; color: var(--t2); font: 400 13px/1.4 var(--sans); }
 .ar-fmap { --fm-head: 112px; display: flex; flex-flow: row nowrap; align-items: flex-start; padding: 4px 0 8px; }
 .ar-fmap-names { display: flex; flex: none; flex-direction: column; padding-right: 12px; max-width: 40%; }

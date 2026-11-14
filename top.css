@@ -115,6 +115,18 @@
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--ar-fg3); font-size: 11px; }
 .ar-app .ar-row .ar-layers { flex: 0 1 auto; }
+/* Grouped projects keep the find field legible at the narrow desk width.
+   The new-agent control keeps its existing plus and accessible name. */
+@media (max-width: 900px) {
+	.ar-app:where(:has(.ar-projects.is-grouped)) .ar-row .ar-row-new { width: 34px; padding: 0; }
+	.ar-app:where(:has(.ar-projects.is-grouped)) .ar-row .ar-row-new .ar-row-wl,
+	.ar-app:where(:has(.ar-projects.is-grouped)) .ar-row .ar-row-new .ar-row-wk { display: none; }
+}
+/* pane copy (tools/pane_css.py) */
+.ar-app:where(:has(.ar-projects.is-grouped)):where(.pw-900) .ar-row .ar-row-new { width: 34px; padding: 0; }
+.ar-app:where(:has(.ar-projects.is-grouped)):where(.pw-900) .ar-row .ar-row-new .ar-row-wl, .ar-app:where(:has(.ar-projects.is-grouped)):where(.pw-900) .ar-row .ar-row-new .ar-row-wk { display: none; }
+/* end pane copy */
+
 /* Narrow: the phone's set at the foot. */
 @media (max-width: 640px) {
 	.ar-app > .ar-note { display: none; }

@@ -50,6 +50,33 @@ local function contains(list,pane)
 	return false
 end
 function Cases.run(R)
+	do
+		local FocusUi=require("../../lib/focus_ui")
+		local Bases=require("../../lib/bases")
+		local action=FocusUi.act
+		local calls=0
+		local r=R.init(H.cx,nil)
+		R.adopt(r,scene("Work"),os.time())
+		r.ui.sheet=Route.sheet("settings")
+		Route.extra(r.ui.sheet).page=4
+		FocusUi.act=function(input,act,value)
+			calls+=1
+			check("focus dispatch carries raw roster",input.raw_list==r.list and input.raw_list.focus.mode=="Work")
+			check("focus dispatch carries action",act=="focus-map" and value=="dev|Work")
+			return true
+		end
+		r.settings.domain_focus=true
+		R.perform(r,"focus-map","dev|Work",nil,nil)
+		check("roster dispatches matrix tap",calls==1)
+		r.settings.domain_focus=false
+		R.perform(r,"focus-map","dev|Work",nil,nil)
+		check("off roster never dispatches matrix tap",calls==1)
+		FocusUi.act=action
+		Route.extra(r.ui.sheet).page=3
+		Bases.state(r.ui).field={kind="name",name="dev"}
+		R.perform(r,"settings-page","4",nil,nil)
+		check("off stale page action preserves Bases editor",Bases.state(r.ui).field~=nil and Route.extra(r.ui.sheet).page==3)
+	end
 	local roster=R.init(H.cx,nil)
 	local list=scene("Work")
 	R.adopt(roster,list,os.time())

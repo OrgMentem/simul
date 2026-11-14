@@ -320,7 +320,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	local side = if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then "bottom" else "right"
 	return U.node("overlay", {
-		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then 0.85 else "lg",
+		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == 4 then 1 else 0.85) else "lg",
 		head = "settings", icon = "sliders", meta = if page == 4 then nil else "shared by every window; a change applies within a few seconds",
 		foot = "layer.scrim.sheet.foot",
 	}, {

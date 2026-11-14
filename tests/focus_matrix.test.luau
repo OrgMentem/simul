@@ -37,6 +37,7 @@ local ctx={settings={domain_focus=true},ui={sheet={kind="settings",page=4}},list
 local function render() return U.div("test",F.settings_page(ctx),"root") end
 local tree = render()
 assert(#Fake.by_class(tree,"ar-fmap-col") == 5 and #Fake.by_class(tree,"ar-fmap-name") == 2)
+assert(#Fake.all(tree,function(n) return n.k=="icon" and n.p.name=="warn" end)==2,"stale columns show alert marks")
 assert(#Fake.by_class(tree,"is-missing") == 4)
 local eyes=Fake.all(tree,function(n) return n.k=="icon" and n.p.name=="eye" end)
 assert(#eyes==2)
@@ -50,19 +51,25 @@ local act,value=string.match(action,"^([^=]+)=(.*)$")
 assert(F.act(ctx,act,value) and runs==1)
 assert(#Fake.by_class(render(),"is-pending")==1)
 F.act(ctx,act,value);assert(runs==1,"pending guard")
+for _, pending_cell in Fake.by_class(render(),"ar-fmap-cell") do assert(Fake.act(pending_cell)==nil,"pending cells have no action") end
 files[path]=files[argv_saved[5]];callback({status=0})
 assert(not table.find(D.read(files[path]).domains[1].modes,"Work"))
 assert(#Fake.by_class(render(),"is-pending")==0)
 print("ok actual cell action, pending lock, writer completion and feedback")
 F.act(ctx,"focus-map","dev|Unlisted");assert(runs==1,"unlisted mode guard")
+local original_view = Bases.view
+Bases.view = function() error("malformed action must not read the registry") end
 F.act(ctx,"focus-map","garbage");assert(runs==1,"malformed action guard")
+Bases.view = original_view
 ctx.settings.domain_focus=false
 F.act(ctx,"focus-map","dev|Work");assert(runs==1 and #F.settings_page(ctx)==0,"switch off")
 ctx.settings.domain_focus=true;ctx.ui.sheet.page=3
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"page guard")
 ctx.ui.sheet.page=4
 files[path]=string.gsub(text,'"tools"','"hand"');Store.forget()
+ctx.ui.sheet.focus_target=nil
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"hand writes nothing")
+assert(ctx.ui.sheet.focus_target==nil,"readonly action leaves no pending target")
 tree=render()
 assert(string.find(Fake.text(tree),"read only",1,true))
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
@@ -70,6 +77,9 @@ F.act(ctx,"focus-info",nil)
 assert(string.find(Fake.text(render()),"owner",1,true),"readonly reason behind info")
 ctx.ui.sheet.focus_info=false
 files[path]=text;Store.forget();ctx.list.focus=nil
+ctx.raw_list={focus=focus}
+assert(#Fake.by_class(render(),"ar-fmap-col")==5,"matrix uses the unprojected roster snapshot")
+ctx.raw_list=nil
 tree=render()
 assert(#Fake.by_class(tree,"ar-fmap-col")==3 and #Fake.by_class(tree,"is-missing")==0)
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
@@ -78,6 +88,23 @@ tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(t
 assert(string.find(Fake.text(tree),"no modes",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
+ctx.list.focus=focus
+ctx.ui.sheet.focus_target=nil
 assert(string.find(Fake.text(tree),"no file yet: your first change makes it",1,true))
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"no registry write")
+assert(ctx.ui.sheet.focus_target==nil,"absent registry action leaves no pending target")
+assert(not F.act(ctx,"unrelated",nil),"unrelated action belongs to its caller")
+files[path]=text;Store.forget()
+ctx.ui.sheet=nil
+F.act(ctx,"focus-map","dev|Work");assert(runs==1,"closed sheet guard")
+ctx.ui.sheet={kind="keys",page=4}
+F.act(ctx,"focus-map","dev|Work");assert(runs==1,"wrong sheet guard")
+ctx.ui.sheet={kind="settings",page=4}
+files[path]=text;Store.forget()
+F.act(ctx,"focus-map","dev|Work");assert(runs==2)
+callback({status=5,stderr="fixture failure"})
+tree=render()
+assert(#Fake.by_class(tree,"is-failed")==1 and #Fake.by_class(tree,"ar-fmap-error")==1,"failed write marks its cell and cause")
+assert(#Fake.by_class(tree,"is-pending")==0,"failed write clears pending")
+assert(table.find(D.read(files[path]).domains[1].modes,"Work"),"failed write preserves mapping")
 print("ok no focus, no modes, no registry, readonly, stale actions and off")

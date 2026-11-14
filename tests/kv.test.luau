@@ -165,6 +165,88 @@ do
 	check("another writer's delete stays", store.lease == nil)
 end
 
+do
+	local api, store, sets = fake()
+	local reports = 0
+	for revision = 1, 12 do
+		store.ptr = { rev = 0 }
+		Kv.set(api, "ptr", { rev = revision })
+		local before = #sets
+		for _ = 1, Kv.TRIES do
+			store.ptr = { rev = 0 }
+			reports += #Kv.check(api, NOW)
+			check("changed pointer gets every repair: " .. revision, store.ptr.rev == revision)
+		end
+		store.ptr = { rev = 0 }
+		reports += #Kv.check(api, NOW)
+		check("each pointer value has its own bounded repair budget: " .. revision, #sets - before == Kv.TRIES and store.ptr.rev == 0)
+	end
+	check("changed values still report only once", reports == 1)
+end
+
+do
+	local api, store = fake()
+	local reports = 0
+	for revision = 1, 4 do
+		local before = store.ptr
+		Kv.set(api, "ptr", { rev = revision })
+		store.ptr = before
+		reports += #Kv.check(api, NOW)
+	end
+	check("the fourth unrelated lost pointer repairs even when publication stops", store.ptr.rev == 4)
+	check("unrelated losses do not repeat the warning", reports == 1)
+end
+
+do
+	local api, store, sets = fake()
+	local reports = 0
+	for _ = 1, 12 do
+		store.same = 0
+		Kv.set(api, "same", 1)
+		store.same = 0
+		reports += #Kv.check(api, NOW)
+	end
+	check("repeated publication of the same value keeps its bounded budget", #sets == 12 + Kv.TRIES)
+	check("same-value repairs report only once", reports == 1)
+end
+
+do
+	local api, store, sets = fake()
+	local reports = 0
+	for revision = 1, 12 do
+		Kv.shared(api, "shared", revision)
+		local before = #sets
+		for _ = 1, Kv.TRIES do
+			-- A partial lost write leaves the current stamp but an old value.
+			store.shared = 0
+			reports += #Kv.check(api, NOW)
+			check("each shared write gets every repair: " .. revision, store.shared == revision)
+		end
+		store.shared = 0
+		reports += #Kv.check(api, NOW)
+		check("each shared stamp has its own bounded repair budget: " .. revision, #sets - before == Kv.TRIES and store.shared == 0)
+	end
+	check("shared repairs report only once", reports == 1)
+end
+
+do
+	local api, store = fake()
+	Kv.set(api, "out", 1)
+	store.out = nil
+	check("the first normal lost write reports its repair", #Kv.check(api, NOW) == 1 and store.out == 1)
+	store.out = nil
+	check("a second normal loss still repairs without another warning", #Kv.check(api, NOW) == 0 and store.out == 1)
+end
+
+do
+	local host, store = fake()
+	local block = { kv = host.kv }
+	Kv.fence(host, "requests", function() return false end)
+	Kv.shared(block, "requests", { wanted = true })
+	store.requests, store["requests~w"] = nil, nil
+	check("host fences do not block the roster's own request repair", #Kv.check(block, NOW) == 1 and store.requests.wanted)
+end
+
 if failures > 0 then
 	error(failures .. " check(s) failed")
 end

@@ -5,6 +5,7 @@ local Model = require("../lib/model")
 local WModel = require("../lib/wmodel")
 local Reasons = require("../lib/reasons")
 local radar = require("../radar")
+local Primary = require("../lib/primary")
 local checks = 0
 local function check(name, ok)
 	assert(ok, name)
@@ -192,15 +193,25 @@ end
 
 do
 	local ledger, writes = nil, 0
+	local lease_kv = {}
 	local api = { kv = {
-		get = function(key) assert(key == C.LINKS_KEY); return ledger end,
-		set = function(key, value) assert(key == C.LINKS_KEY); ledger = value; writes += 1 end,
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value)
+			if key == C.LINKS_KEY then ledger = value; writes += 1 else lease_kv[key] = value end
+		end,
 	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
 	local facts = {
 		[1] = { at = 30, turn = "end", turn_at = 29, turn_started = 10, handoffs = { { to = 2, at = 20 } }, reason = { kind = "awaits", source = "rules" } },
 		[2] = { at = 30, turn_started = 21 },
 	}
 	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "working", at = 21 } }
+	local secondary = { kv = api.kv }
+	local other = Primary.new(secondary, "b")
+	check("another host stays secondary", not other.tick(25))
+	L.publish(secondary, facts, states, { true, true }, 30)
+	check("a secondary publishes no links", writes == 0 and ledger == nil)
 	L.publish(api, facts, states, { true, true }, 30)
 	check("host stores a live edge and prompt provenance", #L.read(ledger) == 1 and ledger.turns["2"].from == 1)
 	L.publish(api, facts, states, { true, true }, 31)
@@ -322,10 +333,15 @@ end
 -- The host persists closures and exact provenance through missing-fact reloads.
 do
 	local ledger
+	local lease_kv = {}
 	local api = { kv = {
-		get = function() return ledger end,
-		set = function(_, value) ledger = value end,
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value)
+			if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end
+		end,
 	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
 	local facts = {
 		[1] = { at = 30, turn = "end", turn_at = 29, turn_started = 10,
 			handoffs = { { to = 2, at = 20, id = "host-request", expects_reply = true } } },

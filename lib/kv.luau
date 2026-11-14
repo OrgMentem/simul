@@ -22,7 +22,7 @@
 local Kv = {}
 
 Kv.GUARD_S = 10 -- how long a write is watched
-Kv.TRIES = 3 -- writes again at most this often per guard
+Kv.TRIES = 3 -- repairs per value (one writer), or per stamped shared write
 Kv.BEFORES = 8 -- earlier values a guard keeps
 
 -- `stamp`: set for a shared key's guard (`befores` then holds stamps).
@@ -68,6 +68,15 @@ end
 
 -- One guard table per runtime (`api` is `tern`, or a test's fake).
 local guards: { [any]: { [string]: Guard } } = setmetatable({}, { __mode = "k" }) :: any
+local fences: { [any]: { [string]: (number) -> boolean } } = setmetatable({}, { __mode = "k" }) :: any
+local reported: { [any]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+
+-- A lease owner can lose ownership between a write and another hook's check.
+-- Fence repairs in this module, because the roster also calls Kv.check.
+function Kv.fence(api: any, key: string, allowed: (number) -> boolean)
+	if fences[api] == nil then fences[api] = {} end
+	fences[api][key] = allowed
+end
 local function guards_of(api: any): { [string]: Guard }
 	local held = guards[api]
 	if held == nil then
@@ -81,7 +90,8 @@ local ABSENT = table.freeze({})
 
 -- Writes a one-writer `key` (raises as `kv.set` does) and watches it. A write
 -- while the last one is still watched keeps that one's earlier values: after
--- rev 2 and rev 3, a lost update can put back rev 1.
+-- rev 2 and rev 3, a lost update can put back rev 1. A new value gets its
+-- own repair budget; repeated sets of the same value keep that value's budget.
 function Kv.set(api: any, key: string, value: any)
 	local ok, before = pcall(api.kv.get, key)
 	api.kv.set(key, value)
@@ -102,7 +112,8 @@ function Kv.set(api: any, key: string, value: any)
 	if #befores == 0 then
 		held[key] = nil
 	else
-		held[key] = { value = copy(value), befores = befores, at = now, tries = 0 }
+		held[key] = { value = copy(value), befores = befores, at = now,
+			tries = if last ~= nil and now - last.at <= Kv.GUARD_S and equal(last.value, value) then last.tries else 0 }
 	end
 end
 
@@ -151,17 +162,33 @@ local function seen(befores: { any }, value: any): boolean
 	return false
 end
 
--- Writes again each watched key a lost update put back; returns the keys it
--- wrote (for the log).
+-- Repair a lost value at most TRIES times. A new value/stamp gets a fresh budget.
+-- Log suppression is separate: report each repaired key only once per VM.
 function Kv.check(api: any, now: number?): { string }
 	local at = now or os.time()
 	local held = guards_of(api)
 	local wrote: { string } = {}
+	local logged = reported[api]
+	if logged == nil then logged = {}; reported[api] = logged end
+	local function note(key: string)
+		if not logged[key] then
+			logged[key] = true
+			table.insert(wrote, key)
+		end
+	end
 	for key, guard in held do
+		local allowed = if fences[api] then fences[api][key] else nil
+		if allowed ~= nil then
+			local ok, owns = pcall(allowed, at)
+			if not ok or not owns then held[key] = nil; continue end
+		end
 		if at - guard.at > Kv.GUARD_S then
 			held[key] = nil
 			continue
 		end
+		-- Keep an exhausted guard until it expires, so repeated sets of the
+		-- same one-writer value cannot reset its repair budget.
+		if guard.tries >= Kv.TRIES then continue end
 		if guard.stamp ~= nil then
 			-- A shared key: its stamp says whose write the file holds.
 			local ok_s, stamp = pcall(api.kv.get, Kv.stamp_key(key))
@@ -173,18 +200,18 @@ function Kv.check(api: any, now: number?): { string }
 				if not equal(current, guard.value) and guard.tries < Kv.TRIES then
 					guard.tries += 1
 					if pcall(api.kv.set, key, guard.value) then
-						table.insert(wrote, key)
+						note(key)
 					end
 				end
 				continue
 			end
-			if not seen(guard.befores, stamp) or guard.tries >= Kv.TRIES then
+			if not seen(guard.befores, stamp) then
 				held[key] = nil
 				continue
 			end
 			guard.tries += 1
 			if pcall(api.kv.set, key, guard.value) and pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then
-				table.insert(wrote, key)
+				note(key)
 			end
 			continue
 		end
@@ -192,13 +219,13 @@ function Kv.check(api: any, now: number?): { string }
 		if not ok or equal(current, guard.value) then
 			continue
 		end
-		if not seen(guard.befores, current) or guard.tries >= Kv.TRIES then
+		if not seen(guard.befores, current) then
 			held[key] = nil
 			continue
 		end
 		guard.tries += 1
 		if pcall(api.kv.set, key, guard.value) then
-			table.insert(wrote, key)
+			note(key)
 		end
 	end
 	return wrote

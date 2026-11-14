@@ -2,6 +2,7 @@
 -- Open handoffs, placement, and crew projection. No Tern or fixture dependency.
 local C = require("./contracts")
 local Kv = require("./kv")
+local Primary = require("./primary")
 local L = { GRACE = 60, KEEP = 86400 }
 export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number? }
 export type Placement = { lane: C.Lane, under: number?, kind: C.ReasonKind?, target: number? }
@@ -418,6 +419,7 @@ end
 
 -- Host-only publisher. A reload with missing facts keeps the retained work.
 function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: any }, present: { [number]: boolean }, now: number, titles: { [number]: string }?)
+	if not Primary.owns(t, now) then return end
 	local previous = t.kv.get(C.LINKS_KEY)
 	local retained = L.read(previous)
 	for i = #retained, 1, -1 do

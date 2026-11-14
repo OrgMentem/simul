@@ -2408,6 +2408,43 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.110.2
+
+- **One host publishes shared facts.** After a daemon connection timeout,
+  Tern can keep an app-side host running beside the daemon's host, on the
+  same `kv.json`. On 2026-11-14 (15:21-16:10) the two copies rewrote
+  `links_v1` over each other every tick and logged "a kv write was lost;
+  written again links_v1" 13,000+ times. Radar now elects one publisher
+  through `host_primary_v1` (`lib/primary.luau`). One parent-process probe
+  supplies `pid` and `daemon` in the lease. A reloaded VM in the same process
+  takes its predecessor's live lease at once; a daemon also takes over an
+  app-held lease at once, and an app never contests a fresh daemon-held
+  lease. Same-kind contenders prefer the earlier claim, then the lower
+  writer id; unknown identities wait for a stale lease. Other acquisitions
+  wait four seconds before publication. The lease renews every ten seconds
+  and expires after thirty if its process goes away.
+- **The secondary keeps its own blocks working.** It still reads transcripts,
+  feeds, past sessions, summaries and layers for its local roster. Only the
+  primary stores host facts, runs classifiers and project probes, checks
+  versions and background agents, or marks the export stale. Publication and
+  repair guards check ownership again after asynchronous work. Promotion
+  reloads saved reasons before it starts classification, clears interrupted
+  probes' busy flags and drops their local queues; old callbacks cannot
+  continue after promotion.
+- **Repair limits and warning limits are separate.** Each new value gets up
+  to three lost-write repairs; repeated writes of the same value keep its
+  budget; shared writes get a fresh budget with each new stamp. Each VM logs
+  each repaired key once.
+- Proven in a real-mode sandbox (Tern 0.9.20): the host identified itself as
+  the daemon (`pid`, `daemon = true` in the lease), published `links_v1`,
+  `cache`, `cli`, versions, `parked` and `background`, and after `tern plugin
+  reload agent-radar` the new VM took the lease within a second (the first
+  design, without process identity, left no publisher for 22 s). A second
+  copy in the app process cannot be started in a sandbox: that case rests on
+  `tests/primary.test.luau` (election, concurrent claims, stale takeover,
+  lease rollback, same-process succession, daemon priority, unknown
+  identity), `tests/kv.test.luau` and `tests/links.test.luau`.
+
 ## Changes in 0.110.1
 
 - **A prompt that omp refused no longer keeps its card working.** Tern

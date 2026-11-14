@@ -79,7 +79,16 @@ end
 -- 4. The host must match the named sender, not the newest competing handoff.
 do
 	local ledger
-	local api = { kv = { get = function() return ledger end, set = function(_, value) ledger = value end } }
+	local values = {}
+	local api = { kv = {
+		get = function(key) return values[key] end,
+		set = function(key, value)
+			values[key] = value
+			if key == "links_v1" then ledger = value end
+		end,
+	} }
+	local primary = require("../lib/primary").new(api, "test")
+	primary.tick(20); primary.tick(24)
 	local facts = {
 		[1] = { at = 30, turn_started = 10, handoffs = { { to = 3, at = 20 } } },
 		[2] = { at = 30, turn_started = 10, handoffs = { { to = 3, at = 22 } } },

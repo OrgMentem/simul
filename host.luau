@@ -1,6 +1,6 @@
 --!strict
--- Agent Radar, host half. It runs in the session daemon, so it keeps working
--- whichever windows are open or awake. Two jobs:
+-- Agent Radar, host half. Usually in the daemon; Tern can also keep an app
+-- copy alive after reattachment. A lease elects one publisher. Jobs:
 --
 -- 1. Cache state. It finds the omp transcript of each agent pane, reads the tail
 --    of the file for the last request, its measured cache lifetime and any reset
@@ -77,6 +77,10 @@ local Layers = require("./lib/layers")
 local Probe = require("./lib/probe")
 local publish = require("./publish")
 local radar = require("./radar")
+-- Separate repair guards from the roster's writes in this VM. In particular,
+-- fencing a host request acknowledgement must not fence the block's request.
+local host_api = { kv = tern.kv, fs = tern.fs, json = tern.json, plugin = tern.plugin }
+local primary = require("./lib/primary").new(host_api)
 
 local TICK_MS = 2000
 local INSPECT_MS = 10000
@@ -473,6 +477,7 @@ end
 
 -- Stores the omp panes in no tab (`parked`) when they changed.
 local function publish_parked(info: any)
+	if not primary.owns() then return end
 	local panes: { [string]: any } = {}
 	for pane, found in radar.parked_panes(info) do
 		panes[tostring(pane)] = { title = found.title, cwd = found.cwd, file = found.file }
@@ -480,7 +485,7 @@ local function publish_parked(info: any)
 	local encoded = tern.json.encode(panes)
 	if encoded ~= parked_published then
 		parked_published = encoded
-		require("./lib/kv").set(tern, "parked", { panes = panes })
+		require("./lib/kv").set(host_api, "parked", { panes = panes })
 	end
 end
 
@@ -824,16 +829,20 @@ local function restore_values()
 	local now = tern.now()
 	if now - Proc.restore_at < 5000 then return end
 	Proc.restore_at = now
+	-- restore() can migrate legacy values and delete old keys. A secondary
+	-- only reads the store; promotion retries the writer's restoration.
+	local store = require("./lib/store")
+	local read_store = if primary.owns() then store.restore else store.get
 	if not Proc.restored.turns then
-		local ok, value = pcall(require("./lib/store").restore, tern, Contracts.TURNS_KEY)
+		local ok, value = pcall(read_store, host_api, Contracts.TURNS_KEY)
 		if ok then
 			if type(value) == "table" then
 				turns_stamp = math.max(turns_stamp, value.at)
 				for key, facts in value.panes do
 					local pane = tonumber(key)
 					local link = if pane ~= nil then sources()[pane] else nil
-					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) and (link == nil or link.facts == nil) then
-						carried_turns[pane] = facts
+					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) then
+						if link == nil or link.facts == nil then carried_turns[pane] = facts end
 						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
 							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
 						end
@@ -860,7 +869,7 @@ local function restore_values()
 		end
 	end
 	if not Proc.restored.past then
-		local ok, value = pcall(require("./lib/store").restore, tern, Past.KEY)
+		local ok, value = pcall(read_store, host_api, Past.KEY)
 		if ok then
 			Past.set(Past.read(value))
 			Proc.restored.past = true
@@ -925,6 +934,7 @@ local TRIM_LEVELS = 7
 -- comparison: a read that found nothing new stores nothing. The value's own
 -- `at` grows with every store and only then.
 local function publish_turns()
+	if not primary.owns() then return end
 	if not Proc.restored.turns then
 		if not FIXTURE and not inspected then return end
 		for _, link in sources() do
@@ -1028,7 +1038,7 @@ local function publish_turns()
 	if signature ~= turns_published then
 		-- The signature and the time count only once the store took the value;
 		-- a failed write is tried again on the next tick.
-		local stored_ok, failure = pcall(require("./lib/store").set, tern, Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = stamp, panes = panes })
+		local stored_ok, failure = pcall(require("./lib/store").set, host_api, Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = stamp, panes = panes })
 		if stored_ok then
 			turns_published = signature
 			turns_at = tern.now()
@@ -1097,8 +1107,10 @@ end
 -- answered already. The request goes to the script on stdin (nothing is
 -- written to disk) and neither it nor the answer goes to a log.
 local function run_classify(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }, input: Reasons.ClassifyInput, model: string): boolean
+	if not primary.owns() then return false end
 	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
 	local function answer(reason: Contracts.Reason?, via: string)
+		if not primary.owns() then return end
 		-- No usable answer (nil): the phrase rules decide.
 		local final: Contracts.Reason = reason or Reasons.rules(replies, reasons_facts)
 		if reason == nil then
@@ -1173,6 +1185,7 @@ end
 -- others go on. The feed's reply ends serve only when that read cannot give
 -- the turn's last message: logged once per turn.
 kick_classify = function()
+	if not primary.owns() then return end
 	while true do
 		if classify_busy then
 			return
@@ -1226,6 +1239,7 @@ end
 -- A blocked to-do supplies its own reason.
 -- todo statuses include `blocked`, with a `blocker` text).
 local function settle(pane: number, facts: Contracts.TurnFacts)
+	if not primary.owns() then return end
 	local turn = facts.turn
 	if turn == nil then
 		return
@@ -1458,6 +1472,14 @@ local function step_turns()
 		end
 	end
 	kick_extract()
+	-- A secondary still fills Transcript for its own cards. Only the primary
+	-- classifies; promotion reuses the reasons in the latest stored turns.
+	if primary.owns() then
+		for pane, link in current do
+			if link.facts ~= nil then settle(pane, link.facts) end
+		end
+		kick_classify()
+	end
 	publish_turns()
 end
 
@@ -1534,6 +1556,7 @@ end
 -- goes. A pane this run has not read yet keeps the entry the last run stored
 -- (`carried_cache`).
 local function publish_cache(now: number, since: { [string]: any })
+	if not primary.owns() then return end
 	if not Proc.restored.cache then
 		if not inspected then return end
 		for _, link in links do
@@ -1592,7 +1615,7 @@ local function publish_cache(now: number, since: { [string]: any })
 	-- The value's own `at` is when it was stored, not part of the comparison.
 	local signature = if count == 0 then "empty" else tern.json.encode(panes)
 	if signature ~= published and (count > 0 or published ~= "empty") then
-		require("./lib/kv").set(tern, "cache", { v = 1, at = now, panes = panes })
+		require("./lib/kv").set(host_api, "cache", { v = 1, at = now, panes = panes })
 		published = signature
 		Proc.restored.cache = true
 	end
@@ -1702,8 +1725,9 @@ end
 -- Stores the versions (`versions`) when they changed, and after a window
 -- asked (its `at` then tells the window the look is newer than its request).
 local function publish_versions(now: number, asked: boolean)
+	if not primary.owns() then return end
 	local panes: { [string]: any } = {}
-	local restored, carried = pcall(require("./lib/store").restore, tern, VERSIONS_KEY)
+	local restored, carried = pcall(require("./lib/store").restore, host_api, VERSIONS_KEY)
 	if not restored then
 		if not inspected then return end
 		for _, pane in version_panes() do
@@ -1738,7 +1762,7 @@ local function publish_versions(now: number, asked: boolean)
 	local signature = tern.json.encode(value)
 	if signature ~= versions_published or asked then
 		value.at = now
-		require("./lib/store").set(tern, VERSIONS_KEY, value)
+		require("./lib/store").set(host_api, VERSIONS_KEY, value)
 		versions_published = signature
 	end
 	Proc.dirty = false
@@ -1806,6 +1830,7 @@ end
 -- anything in it changed (a pane's build stamp and session file come from the
 -- transcript links, so they change it without a look).
 local function check_versions()
+	if not primary.owns() then return end
 	if versions_busy then
 		return
 	end
@@ -1912,11 +1937,12 @@ done
 -- it: a window drops such a window's summary from its note at once, not when
 -- the summary goes stale a minute later.
 local function publish_background(found: { [string]: any }, closed: { string }, now: number, asked: boolean)
+	if not primary.owns() then return end
 	table.sort(closed)
 	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",")
 	if encoded ~= background_published or asked then
 		background_published = encoded
-		require("./lib/kv").set(tern, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
+		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
 	end
 end
 
@@ -1993,6 +2019,7 @@ end
 -- `note_windows`), and when a window asks. With no window open there is no
 -- roster to show them, and every window would count as closed: no look.
 local function check_background()
+	if not primary.owns() then return end
 	if background_busy or not inspected or next(background_windows) == nil then
 		return
 	end
@@ -2019,14 +2046,15 @@ local past_seen = ""
 
 -- Commit the in-memory signature only after the file and pointer succeed.
 local function publish_past(by_dir: { [string]: { Contracts.PastSession } })
-	if not Proc.restored.past or not Past.same(by_dir) then
+	if primary.owns() and (not Proc.restored.past or not Past.same(by_dir)) then
 		local value = Past.value(by_dir, os.time(), function(v: any): number
 			return #tern.json.encode(v)
 		end)
-		require("./lib/store").set(tern, Past.KEY, value)
-		Past.set(by_dir)
+		require("./lib/store").set(host_api, Past.KEY, value)
 		Proc.restored.past = true
 	end
+	-- Past is also the local roster's model, even in the secondary VM.
+	Past.set(by_dir)
 end
 
 -- Looks at the past sessions of the directories the rosters show
@@ -2311,6 +2339,7 @@ end
 -- is stale and no window is attached. A window that is merely asleep (Tern runs
 -- a hidden window's timers only when something wakes it) still counts.
 local function watch_export(now: number)
+	if not primary.owns() then return end
 	if watching then
 		return
 	end
@@ -2320,12 +2349,13 @@ local function watch_export(now: number)
 	end
 	local current = publish.read(lease.dir)
 	if type(current) ~= "table" or current.live ~= true then
-		require("./lib/kv").shared(tern, "export_lease", nil)
+		require("./lib/kv").shared(host_api, "export_lease", nil)
 		return
 	end
 	watching = true
 	inspect(function(info: any?)
 		watching = false
+		if not primary.owns() then return end
 		-- No answer is no proof: leave the file as it is.
 		if info == nil or has_window(info) then
 			return
@@ -2336,7 +2366,7 @@ local function watch_export(now: number)
 			return
 		end
 		channel.send(lease.dir, radar.attention_file({}, false, stamp))
-		require("./lib/kv").shared(tern, "export_lease", nil)
+		require("./lib/kv").shared(host_api, "export_lease", nil)
 	end)
 end
 
@@ -2344,11 +2374,12 @@ end
 -- scripts with it.
 local cli_published = ""
 local function publish_cli()
+	if not primary.owns() then return end
 	local cli = tern_cli()
 	local path = if cli ~= nil then cli else ""
 	if path ~= cli_published then
 		cli_published = path
-		require("./lib/kv").set(tern, "cli", { path = if cli ~= nil then cli else tern.json.null })
+		require("./lib/kv").set(host_api, "cli", { path = if cli ~= nil then cli else tern.json.null })
 	end
 end
 
@@ -2364,7 +2395,8 @@ local function poll_feeds(now: number)
 				return tern.kv.get(Contracts.FEED_PIDS_KEY)
 			end,
 			save_liveness = function(value)
-				require("./lib/kv").set(tern, Contracts.FEED_PIDS_KEY, value)
+				if not primary.owns() then return end
+				require("./lib/kv").set(host_api, Contracts.FEED_PIDS_KEY, value)
 			end,
 		})
 	end
@@ -2461,9 +2493,20 @@ local Probing = {
 	HISTORY_KEEP_S = 180 * 86400,
 	busy = false,
 	loaded = false,
+	generation = 0,
 	probes = {} :: { string },
 	removals = {} :: { { cwd: string, path: string } },
 }
+
+-- Drop work already consumed from kv on a change of ownership. In particular,
+-- never replay a removal whose process may already have completed. Fresh kv
+-- requests remain available to the next poll; old callbacks cannot continue.
+function Probing.reset()
+	Probing.generation += 1
+	Probing.busy, Probing.loaded = false, false
+	table.clear(Probing.probes)
+	table.clear(Probing.removals)
+end
 
 function Probing.read(key: string): any
 	local ok, value = pcall(tern.kv.get, key)
@@ -2482,6 +2525,7 @@ end
 -- Writes `projects` as kv `probes_v1`: a probe older than Probe.KEEP_S goes,
 -- and each list is a JSON array, so an empty one stays one.
 function Probing.publish(projects: { [string]: any })
+	if not primary.owns() then return end
 	local now = os.time()
 	for cwd, value in projects do
 		if type(value) ~= "table" or type(value.at) ~= "number" or now - value.at > Probe.KEEP_S then
@@ -2501,7 +2545,7 @@ function Probing.publish(projects: { [string]: any })
 			end
 		end
 	end
-	require("./lib/kv").set(tern, Probing.PUBLISHED, { schema = 1, projects = projects })
+	require("./lib/kv").set(host_api, Probing.PUBLISHED, { schema = 1, projects = projects })
 end
 
 -- `busy` on or off for a folder's probe (a placeholder when it has none yet).
@@ -2516,7 +2560,7 @@ function Probing.mark(cwd: string, busy: boolean)
 	Probing.publish(projects)
 end
 
--- A host that reloaded while a probe ran left `busy` set: nothing runs now.
+-- A reload or primary takeover can leave a project busy without a live request.
 function Probing.clear_busy()
 	local projects = Probing.projects()
 	local any = false
@@ -2546,6 +2590,7 @@ function Probing.history(cwd: string): { Probe.Snapshot }
 end
 
 function Probing.save_history(cwd: string, list: { Probe.Snapshot })
+	if not primary.owns() then return end
 	local raw = Probing.read(Probing.HISTORY)
 	local projects: { [string]: any } = {}
 	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then
@@ -2559,7 +2604,7 @@ function Probing.save_history(cwd: string, list: { Probe.Snapshot })
 			projects[key] = nil
 		end
 	end
-	require("./lib/kv").set(tern, Probing.HISTORY, { schema = 1, projects = projects })
+	require("./lib/kv").set(host_api, Probing.HISTORY, { schema = 1, projects = projects })
 end
 
 -- Publishes what a probe found. `parsed` nil: the probe failed (`why`), and the
@@ -2606,12 +2651,16 @@ end
 -- Runs `tools/probe.sh MODE ARGS` in `cwd`. `done` gets the result, or nil and
 -- why it did not start; an error in `done` stops the run (`fail`).
 function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: number, fail: (string) -> (), done: (result: ProcessResult?, why: string?) -> ())
+	if not primary.owns() then Probing.reset(); return end
+	local generation = Probing.generation
 	local argv: { string } = { "/bin/bash", tern.plugin.dir .. "/tools/probe.sh", mode }
 	for _, arg in args do
 		table.insert(argv, arg)
 	end
 	local started, err = pcall(function()
 		tern.process.run(argv, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
+			if generation ~= Probing.generation then return end
+			if not primary.owns() then Probing.reset(); return end
 			local ok, failure = pcall(done, result, nil)
 			if not ok then
 				fail(tostring(failure))
@@ -2669,8 +2718,11 @@ end
 
 -- The fixture's probe: canned numbers, a moment later so the page shows busy.
 function Probing.fixture_probe(cwd: string, done: () -> ())
+	local generation = Probing.generation
 	Probing.mark(cwd, true)
 	tern.timer(500, function(_cx: any)
+		if generation ~= Probing.generation then return end
+		if not primary.owns() then Probing.reset(); return end
 		local ok, failure = pcall(function()
 			local projects = Probing.projects()
 			projects[cwd] = fixture.probe(cwd, os.time())
@@ -2786,6 +2838,7 @@ end
 
 -- Reads and clears the two request keys; what they hold waits in a queue.
 function Probing.take()
+	if not primary.owns() then return end
 	local kv = require("./lib/kv")
 	local requests = Probing.read(Probing.REQUESTS)
 	if type(requests) == "table" then
@@ -2795,7 +2848,7 @@ function Probing.take()
 			end
 		end
 		-- Shared with the roster, which writes it.
-		kv.shared(tern, Probing.REQUESTS, nil)
+		kv.shared(host_api, Probing.REQUESTS, nil)
 	end
 	local actions = Probing.read(Probing.ACTIONS)
 	if type(actions) == "table" then
@@ -2810,15 +2863,19 @@ function Probing.take()
 				end
 			end
 		end
-		kv.shared(tern, Probing.ACTIONS, nil)
+		kv.shared(host_api, Probing.ACTIONS, nil)
 	end
 end
 
 function Probing.pump()
+	if not primary.owns() then return end
 	if Probing.busy then
 		return
 	end
+	local generation = Probing.generation
 	local function idle()
+		if generation ~= Probing.generation then return end
+		if not primary.owns() then Probing.reset(); return end
 		Probing.busy = false
 		Probing.pump()
 	end
@@ -2837,15 +2894,42 @@ end
 
 -- One look each tick.
 function Probing.poll()
+	if not primary.owns() then return end
 	if not Probing.loaded then
-		Probing.loaded = true
 		Probing.clear_busy()
+		Probing.loaded = true
 	end
 	Probing.take()
 	Probing.pump()
 end
 
+-- Fence repairs as well as publishers, including Store's pointer and legacy
+-- keys. The separate host_api leaves the roster's own shared writes alone.
+primary.protect({
+	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
+	Contracts.LINKS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
+	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY,
+	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
+})
+local was_primary = false
+local function elect_primary()
+	local owns = primary.tick()
+	if owns and not was_primary then
+		Probing.reset()
+		-- A promotion must not trust signatures or reasons from before the
+		-- other VM's tenure. Keep local transcript/detail models intact.
+		Proc.restored = { turns = false, cache = false, past = fixture.enabled }
+		Proc.restore_at = -math.huge
+		published, turns_published, parked_published, versions_published, background_published, cli_published = "", "", "", "", "", ""
+		turns_dirty, Proc.dirty = true, true
+		stored, settled, attempted, pending = {}, {}, {}, {}
+		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
+	end
+	was_primary = owns
+end
+
 local function step()
+	elect_primary()
 	restore_values()
 	local now = os.time()
 	local seen: { [number]: boolean } = {}
@@ -2906,7 +2990,7 @@ local function step()
 	for pane, link in sources() do
 		if link.facts then crew_facts[pane] = link.facts end
 	end
-	Links.publish(tern, crew_facts, since, seen, now, titles)
+	Links.publish(host_api, crew_facts, since, seen, now, titles)
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)
@@ -2943,9 +3027,9 @@ local function step()
 	end
 end
 
--- A kv write that the other process's write undid goes out again (lib/kv.luau).
+-- Kv.check fences old host guards and reports each repaired key once per VM.
 local function check_kv()
-	local ok, wrote = pcall(require("./lib/kv").check, tern)
+	local ok, wrote = pcall(require("./lib/kv").check, host_api)
 	if ok and #wrote > 0 then
 		tern.log.warn("agent-radar host: a kv write was lost; written again", table.concat(wrote, ", "))
 	end
@@ -2966,7 +3050,10 @@ if fixture.enabled then
 	local function fixture_tick()
 		tern.timer(TICK_MS, fixture_tick)
 		check_kv()
-		local ok, err = pcall(fixture_step)
+		local ok, err = pcall(function()
+			elect_primary()
+			fixture_step()
+		end)
 		if not ok then
 			warn_once("fixture-step", "tick failed", tostring(err))
 		end
@@ -3012,3 +3099,21 @@ else
 	end
 	tern.timer(0, tick)
 end
+
+-- PPID identifies the host process across plugin reloads. Probe once, not
+-- once per tick; failures retain the unknown-identity election rules.
+pcall(function()
+	tern.process.run({ "/bin/sh", "-c", 'echo "PPID=$PPID"; ps -o pid=,args= -p $PPID' }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+		if result.status ~= 0 or result.timed_out or not primary.identify(result.stdout) then return end
+		-- Do not wait for the next timer to adopt a same-process lease.
+		local ok, failure = pcall(function()
+			if fixture.enabled then
+				elect_primary()
+				fixture_step()
+			else
+				step()
+			end
+		end)
+		if not ok then warn_once("identity-step", "cannot resume the host after identifying its process", tostring(failure)) end
+	end)
+end)

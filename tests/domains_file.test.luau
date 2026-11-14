@@ -309,6 +309,70 @@ do
 	check("queued writes both land, in order", table.concat(order, ",") == "a,b" and D.find(tree, "a") ~= nil and D.find(tree, "b") ~= nil)
 end
 
+-- Mode mappings survive every existing editor operation through the writer.
+do
+	Store.reset()
+	local w = world(ENV)
+	w.files[REG] = J.encode(J.decode([[{ "version": 1, "owner": "tools", "domains": [
+		{ "name": "dev", "paths": ["~/@dev"], "modes": ["Work"] },
+		{ "name": "pim", "paths": ["~/@pim"], "modes": ["Personal", "Do Not Disturb"] },
+		{ "name": "a", "paths": ["~/p/a"], "from": "pattern", "modes": ["Reading"] },
+		{ "name": "b", "paths": ["~/p/b"], "from": "pattern", "modes": ["Work"] }
+	], "editors": { "agent-radar": { "seeded": 1 } } }]]))
+	local function modes_of(name)
+		for _, d in D.read(w.files[REG]).domains do
+			if d.name == name then return table.concat(d.modes, ",") end
+		end
+		return "(gone)"
+	end
+	check("modes: first appearance order without duplicates", table.concat(D.modes(D.read(w.files[REG])), ",") == "Work,Personal,Do Not Disturb,Reading")
+	check("modes: no registry means no names", #D.modes(D.read(nil)) == 0)
+	local ok1 = write(w, {}, function(t) return D.rename(t, "dev", "code") end)
+	check("modes: a rename keeps the list", ok1 == true and modes_of("code") == "Work")
+	local ok2 = write(w, {}, function(t)
+		D.move(t, "pim", -1)
+		return nil
+	end)
+	check("modes: a move keeps the list", ok2 == true and modes_of("pim") == "Personal,Do Not Disturb" and D.read(w.files[REG]).domains[1].name == "pim")
+	local ok3 = write(w, {}, function(t)
+		D.sync_pattern(t, { "~/p/a", "~/p/c" }, HOME)
+		return nil
+	end)
+	check("modes: a pattern re-expand keeps a matched domain's list", ok3 == true and modes_of("a") == "Reading")
+	check("modes: an unmatched pattern domain stays for its list without its mark", modes_of("b") == "Work"
+		and J.get(D.find(J.decode(w.files[REG]), "b"), "from") == nil)
+	check("modes: the new pattern domain has none", modes_of("c") == "")
+	local ok4 = write(w, {}, function(t) return D.toggle_mode(t, "pim", "Personal") end)
+	check("modes: removing one preserves the other lists", ok4 == true and modes_of("pim") == "Do Not Disturb" and modes_of("code") == "Work" and modes_of("a") == "Reading")
+	local ok5 = write(w, {}, function(t) return D.toggle_mode(t, "pim", "Do Not Disturb") end)
+	check("modes: the last removal deletes the key", ok5 == true and J.get(D.find(J.decode(w.files[REG]), "pim"), "modes") == nil)
+	local ok6 = write(w, {}, function(t) return D.toggle_mode(t, "pim", "Personal") end)
+	check("modes: adding to an absent list", ok6 == true and modes_of("pim") == "Personal")
+	local before, runs = w.files[REG], w.runs
+	local missing = write(w, {}, function(t) return D.toggle_mode(t, "gone", "Work") end)
+	check("modes: a missing domain refuses without writing", missing == false and w.files[REG] == before and w.runs == runs)
+	local empty = write(w, {}, function(t) return D.toggle_mode(t, "pim", "") end)
+	check("modes: an empty name refuses without writing", empty == false and w.files[REG] == before and w.runs == runs)
+	w.files[REG] = string.gsub(before, '"owner": "tools"', '"owner": "hand"')
+	local hand = w.files[REG]
+	local ok7 = write(w, {}, function(t) return D.toggle_mode(t, "code", "Reading") end)
+	check("modes: owner hand refuses without writing", ok7 == false and w.files[REG] == hand and w.runs == runs)
+end
+
+do
+	local tree = J.decode([[{"version":1,"owner":"tools","domains":[
+		{"name":"dev","paths":["~/dev"],"modes":["Work",false,"",17,"Work","work"],"unknown":{"z":1,"a":2}},
+		{"name":"pim","paths":["~/pim"],"modes":false}
+	]}]])
+	check("modes: reader skips invalid entries and preserves exact names", table.concat(D.modes(D.read(J.encode(tree))), ",") == "Work,work")
+	local unknown = J.encode(J.get(D.find(tree, "dev"), "unknown"))
+	D.toggle_mode(tree, "dev", "Work")
+	check("modes: removal drops all exact duplicates only", J.encode(J.get(D.find(tree, "dev"), "modes")) == J.encode(J.arr({ false, "", J.num(17), "work" })))
+	check("modes: unrelated ordered keys stay intact", J.encode(J.get(D.find(tree, "dev"), "unknown")) == unknown)
+	D.toggle_mode(tree, "pim", "Work")
+	check("modes: a non-list becomes a list on add", J.encode(J.get(D.find(tree, "pim"), "modes")) == J.encode(J.arr({ "Work" })))
+end
+
 if failures > 0 then
 	print(failures .. " failed")
 end

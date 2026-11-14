@@ -103,6 +103,96 @@ sh "$SCRIPT" "$reg" "$lock" "$t2" present <"$tmp/v8" & p2=$!
 wait $p1; r1=$?; wait $p2; r2=$?
 check "two writers on the same read: one writes, the other is told the file changed ($r1 $r2)" $( { [ $r1 = 0 ] && [ $r2 = 4 ]; } || { [ $r1 = 4 ] && [ $r2 = 0 ]; } && echo 0 || echo 1)
 
+# Prepare requests through the production Luau writer, then execute its real
+# lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
+mkdir -p "$tmp/lib"
+cp lib/domains.luau lib/domains_file.luau lib/ojson.luau "$tmp/lib/"
+cat >"$tmp/mode-requests.luau" <<'LUA'
+local J = require("./lib/ojson")
+local D = require("./lib/domains")
+local Store = require("./lib/domains_file")
+local path = "/tmp/focus-writer/agent-domains/domains.json"
+local initial = J.encode(J.decode([[{
+  "version":1,"owner":"tools","unknown":{"z":17,"a":[false,null]},
+  "domains":[
+    {"name":"dev","paths":["~/dev"],"grants":["g"],"limits":["l"],"base":false,"from":"pattern","unknown":{"z":1,"a":2}},
+    {"name":"pim","paths":["~/pim"],"modes":["Personal"],"from":"seed"}
+  ],
+  "grants":{"g":{"unknown":true}},"limits":{"l":{}},"neutral":["/usr"],
+  "editors":{"other":{"untouched":true},"agent-radar":{"seeded":1}}
+}]]))
+local files = { [path] = initial }
+local requests, runs, writes, changed = {}, 0, 0, 0
+local io = {
+	getenv = function(k) return ({HOME="/Users/u", XDG_CONFIG_HOME="/tmp/focus-writer", AGENT_RADAR_FIXTURE="1"})[k] end,
+	fs = {
+		exists = function(p) return files[p] ~= nil end,
+		read = function(p) return assert(files[p]) end,
+		write = function(p, text) writes += 1; files[p] = text end,
+		mkdir = function() end,
+		remove = function(p) files[p] = nil end,
+	},
+	now = function() return 10000 end,
+	plugin_dir = ".",
+	run = function(argv, opts, done)
+		runs += 1
+		local request = J.obj()
+		J.set(request, "before", opts.stdin)
+		J.set(request, "after", files[argv[5]])
+		J.set(request, "mode", argv[6])
+		table.insert(requests, request)
+		files[path], files[argv[5]] = files[argv[5]], nil
+		done({status=0})
+	end,
+}
+for _ = 1, 2 do
+	local done = false
+	Store.change(io, {}, "/Users/u", function(tree)
+		return D.toggle_mode(tree, "dev", "Work")
+	end, function(ok, why) assert(ok, why); done = true end)
+	assert(done)
+end
+assert(runs == 2 and writes == 2 and files[path] == initial, "add/remove must restore every ordered key")
+files[path] = string.gsub(initial, '"owner": "tools"', '"owner": "hand"')
+local hand = files[path]
+local refused = false
+Store.change(io, {}, "/Users/u", function(tree)
+	changed += 1
+	return D.toggle_mode(tree, "dev", "Work")
+end, function(ok, why) refused = not ok and why ~= nil end)
+assert(refused and changed == 0 and runs == 2 and writes == 2 and files[path] == hand, "hand must write nothing")
+print(J.encode(J.arr(requests)))
+LUA
+luau "$tmp/mode-requests.luau" >"$tmp/mode-requests.json"
+check "mode taps: prepared by Store.change, hand makes no request or temp write" $?
+python3 - "$tmp" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+requests = json.loads((root / "mode-requests.json").read_text())
+assert len(requests) == 2
+for i, request in enumerate(requests):
+    before, after = json.loads(request["before"]), json.loads(request["after"])
+    assert request["mode"] == "present"
+    assert [d["name"] for d in after["domains"]] == ["dev", "pim"]
+    assert after["domains"][0].get("modes") == (["Work"] if i == 0 else None)
+    for value in (before, after):
+        value["domains"][0].pop("modes", None)
+    assert before == after, "a mode tap changes no other value"
+    # The ordered encoding also preserves every object's key order.
+    assert json.dumps(before) == json.dumps(after), "a mode tap reorders no key"
+    (root / f"mode-{i}.before").write_text(request["before"])
+    (root / f"mode-{i}.after").write_text(request["after"])
+PY
+check "mode taps: grants, limits, base, from, unknown keys and domain/key order survive" $?
+cp "$tmp/mode-0.before" "$reg"
+for i in 0 1; do
+	t=$(newtmp "")
+	cp "$tmp/mode-$i.after" "$t"
+	sh "$SCRIPT" "$reg" "$lock" "$t" present <"$tmp/mode-$i.before"
+	rc=$?
+	check "mode tap $i: real writer adds/removes the mode" $([ "$rc" = 0 ] && cmp -s "$reg" "$tmp/mode-$i.after" && [ ! -e "$lock" ] && [ ! -e "$t" ] && echo 0 || echo 1)
+done
+
 # The vendored fixtures: the Luau wrapper is the JSON files, byte for byte.
 check "tests/fixtures/agent-domains/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/agent-domains/wrap.sh | cmp -s - tests/fixtures/agent-domains/fixtures.luau && echo 0 || echo 1)
 repo=${AGENT_DOMAINS_REPO:-$HOME/@dev/agent-domains}

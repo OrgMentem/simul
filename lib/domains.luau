@@ -9,7 +9,7 @@
 -- Radar puts a new project of that domain (Radar's "base" is a domain). The
 -- registry is a file Radar, the omp side and a user's scripts share, so a
 -- change keeps every key Radar does not own as it found it: Radar changes
--- only domain names, `paths`, `from` and `editors.agent-radar` (§5).
+-- only domain names, `paths`, `from`, `modes` and `editors.agent-radar` (§5).
 
 local J = require("./ojson")
 
@@ -263,6 +263,51 @@ function D.looks(text: string?): { [string]: Look }
 		end
 	end
 	return out
+end
+
+-- Every mode some domain lists, in the order they first appear.
+function D.modes(reg: Reg): { string }
+	local out: { string } = {}
+	for _, d in reg.domains do
+		for _, mode in d.modes do
+			if table.find(out, mode) == nil then
+				table.insert(out, mode)
+			end
+		end
+	end
+	return out
+end
+
+-- Every editor may change `modes` (§2). Keep the ordered tree and every
+-- other key intact; removing the last mode removes the optional key.
+function D.toggle_mode(tree: any, name: string, mode: string): string?
+	local node = D.find(tree, name)
+	if node == nil then
+		return "no domain " .. name
+	end
+	if mode == "" then
+		return "a mode has a name"
+	end
+	local cur = J.get(node, "modes")
+	local items: { any } = if J.is_arr(cur) then cur.items else {}
+	local kept: { any } = {}
+	local found = false
+	for _, item in items do
+		if item == mode then
+			found = true
+		else
+			table.insert(kept, item)
+		end
+	end
+	if not found then
+		table.insert(kept, mode)
+	end
+	if #kept == 0 then
+		J.del(node, "modes")
+	else
+		J.set(node, "modes", J.arr(kept))
+	end
+	return nil
 end
 
 -- `which` (§3) -----------------------------------------------------------------------------

@@ -2408,6 +2408,29 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.110.0
+
+- **The hidden focus switch now hides agents and projects.** With
+  `domain_focus` on, rosters apply the agent-domains view before search.
+  This includes crews, background agents, past sessions, repo cards,
+  project pages, new-agent choices, counts and keyboard navigation.
+  The widget, chrome, jumps, toasts and sound use the same poll snapshot.
+- **State survives a focus change.** Hidden cards keep their selection,
+  drafts, form choices, open state, first-tap state and pending close.
+  An engaged editor or sheet stays drawn until the person leaves it.
+  Its keys keep the same target, including fields on a crew card.
+  Snooze timers and confirmed closes continue while their agents hide.
+- **The export counts hidden needs.** An enabled live `attention.json`
+  adds `elsewhere`, limited to the lease holder's own hidden agents.
+  Its queue and lease count use the visible needs. Schema 2 and both
+  external readers stay unchanged. A focus change makes no toast or sound.
+- **One focused base supplies the new-project default.** This choice
+  applies only on entry. A later mode change preserves the person's choice.
+  Registry editing keeps the full project set.
+- **The switch remains off by default.** Off keeps the previous lists,
+  export shape and new-agent ordering, including entry from an active search.
+  Radar adds no focus controls and never writes the focus file.
+
 ## Changes in 0.109.0
 
 - **Focus data behind a hidden switch.** `domain_focus` defaults to false.

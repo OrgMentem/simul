@@ -208,6 +208,72 @@ function M.focus_parse_text(assertions, configurations, decoder)
   return result
 end
 
+local FOCUS_BY = "agent-radar-hammerspoon"
+
+local function quote(value)
+  local escaped = value:gsub('[%z\1-\31"\\]', function(char)
+    if char == '"' then return '\\"' end
+    if char == "\\" then return "\\\\" end
+    return string.format("\\u%04x", string.byte(char))
+  end)
+  return '"' .. escaped .. '"'
+end
+
+-- The bytes written on the Mac, independent of hs.json.encode's table rules.
+function M.focus_text(value, at)
+  local fields = { '"version":1', '"mode":' .. (value.mode and quote(value.mode) or "null") }
+  if value.modes then
+    local modes = {}
+    for _, label in ipairs(value.modes) do table.insert(modes, quote(label)) end
+    table.insert(fields, '"modes":[' .. table.concat(modes, ",") .. "]")
+  end
+  if value.looks then
+    local names, looks = {}, {}
+    for label in pairs(value.looks) do table.insert(names, label) end
+    table.sort(names)
+    for _, label in ipairs(names) do
+      local look, parts = value.looks[label], {}
+      if look.symbol then table.insert(parts, '"symbol":' .. quote(look.symbol)) end
+      if look.tint then table.insert(parts, '"tint":' .. quote(look.tint)) end
+      table.insert(looks, quote(label) .. ":{" .. table.concat(parts, ",") .. "}")
+    end
+    table.insert(fields, '"looks":{' .. table.concat(looks, ",") .. "}")
+  end
+  table.insert(fields, '"at":' .. tostring(at))
+  table.insert(fields, '"by":' .. quote(FOCUS_BY))
+  return "{" .. table.concat(fields, ",") .. "}\n"
+end
+
+-- Read only the contract's usable values; never carry domains into a mode write.
+function M.focus_snapshot(raw)
+  raw = object(raw)
+  if not raw or raw.version ~= 1 then return nil end
+  local result = { mode = name(raw.mode) }
+  local modes = array(raw.modes)
+  if modes then
+    result.modes = {}
+    local seen = {}
+    for _, label in ipairs(modes) do
+      if name(label) and not seen[label] then
+        seen[label] = true
+        table.insert(result.modes, label)
+      end
+    end
+  end
+  local looks = object(raw.looks)
+  if looks then
+    result.looks = {}
+    for label, value in pairs(looks) do
+      local look = object(value)
+      if name(label) and look then
+        local symbol, tint = name(look.symbol), name(look.tint)
+        if symbol or tint then result.looks[label] = { symbol = symbol, tint = tint } end
+      end
+    end
+  end
+  return result
+end
+
 -- Module-level, never chunk locals: Hammerspoon stops hotkeys and timers via
 -- __gc, so anything held only by a local can go dead silently.
 M.hotkey = nil

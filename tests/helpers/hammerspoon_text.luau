@@ -1,0 +1,35 @@
+local H = require("./hammerspoon_parser")
+local J = require("./json")
+local D = require("../../lib/domains")
+return function(source)
+	local M, eq = H.load(source), H.eq
+	local value = { mode = "Atlas", modes = { "Atlas" }, looks = { Atlas = { symbol = "globe", tint = "systemBlueColor" } } }
+	local text = M.focus_text(value, 123)
+	eq(text, '{"version":1,"mode":"Atlas","modes":["Atlas"],"looks":{"Atlas":{"symbol":"globe","tint":"systemBlueColor"}},"at":123,"by":"agent-radar-hammerspoon"}\n', "text: exact bytes with looks")
+	local reg = D.read('{"version":1,"domains":[{"name":"dev","paths":["/src"],"modes":["Atlas"]}]}')
+	eq(D.focus(text, reg).view[1], "dev", "text: Radar resolves mode")
+	eq(D.known(text)[1], "Atlas", "text: Radar reads names")
+	eq(D.looks(text).Atlas.symbol, "globe", "text: Radar reads symbol")
+	eq(D.looks(text).Atlas.tint, "systemBlueColor", "text: Radar reads tint")
+	value.mode = nil
+	text = M.focus_text(value, 124)
+	eq(text, '{"version":1,"mode":null,"modes":["Atlas"],"looks":{"Atlas":{"symbol":"globe","tint":"systemBlueColor"}},"at":124,"by":"agent-radar-hammerspoon"}\n', "text: exact no-mode bytes")
+	eq(D.focus(text, reg).view, nil, "text: Radar shows all with no mode")
+	text = M.focus_text({ modes = {}, looks = {} }, 125)
+	eq(text, '{"version":1,"mode":null,"modes":[],"looks":{},"at":125,"by":"agent-radar-hammerspoon"}\n', "text: empty array and object bytes")
+	eq(#D.known(text), 0, "text: Radar reads empty list")
+	eq(next(D.looks(text)), nil, "text: Radar reads empty looks")
+	local unusual = 'A"\\é\n\0\31'
+	text = M.focus_text({ mode = unusual, modes = { unusual }, looks = { [unusual] = { symbol = unusual } } }, 126)
+	local q = '"A\\"\\\\é\\u000a\\u0000\\u001f"'
+	eq(text, '{"version":1,"mode":' .. q .. ',"modes":[' .. q .. '],"looks":{' .. q .. ':{"symbol":' .. q .. '}},"at":126,"by":"agent-radar-hammerspoon"}\n', "text: quote backslash UTF-8 and controls")
+	eq(D.focus(text, reg).mode, unusual, "text: Radar reads escaped mode")
+	eq(D.known(text)[1], unusual, "text: Radar reads escaped name")
+	eq(D.looks(text)[unusual].symbol, unusual, "text: Radar reads escaped look")
+	local snap = M.focus_snapshot(J.decode('{"version":1,"mode":"Atlas","modes":["Atlas","Atlas",7,""],"looks":{"Atlas":{"symbol":"globe","extra":1},"Empty":{},"Bad":3},"domains":["other"]}'))
+	eq(#snap.modes, 1, "text: snapshot filters names")
+	eq(snap.domains, nil, "text: snapshot never carries domains")
+	eq(snap.looks.Atlas.extra, nil, "text: snapshot keeps only look fields")
+	eq(snap.looks.Bad, nil, "text: snapshot ignores invalid look")
+	eq(M.focus_snapshot({ version = 2 }), nil, "text: snapshot rejects another version")
+end

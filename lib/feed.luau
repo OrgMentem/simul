@@ -349,6 +349,39 @@ function Feed.state(value: any, reported: string?, now: number): string
 	return reported or "unknown"
 end
 
+-- Tern's `working` that omp never began. Tern lists an agent as working from
+-- the moment it hands omp a prompt until omp ends a turn, so a prompt omp
+-- refuses before any turn starts leaves the agent working in Tern's list for
+-- good (the user's live Tern, 2026-11-14: omp's OAuth refresh got a 403 at
+-- 16:12:03 and the pane showed `No API key found for anthropic`; Tern 0.9.20
+-- still listed it as working two hours later, its tab not busy, and the
+-- card sat in the working lane on the last turn's text). omp's feed writes
+-- `working` the moment a turn starts. A fresh feed that has said idle since
+-- before Tern's working began, and was written again UNSTARTED_S or more
+-- after it, shows that no turn started: the agent is idle. A turn that ends
+-- and starts again (`state_since` after the start) and a compaction or retry
+-- keep Tern's word. The start is when this VM first saw the working, so after
+-- a reload the correction waits for the feed's next write.
+Feed.UNSTARTED_S = 30
+local working_from: { [number]: number } = {}
+
+function Feed.settle(pane: number, value: any, reported: string?, now: number): string
+	if reported ~= "working" then
+		working_from[pane] = nil
+		return Feed.state(value, reported, now)
+	end
+	local from = working_from[pane]
+	if from == nil then
+		from = now
+		working_from[pane] = now
+	end
+	if Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
+		and number(value.state_since) and value.state_since <= from and value.updated_at >= from + Feed.UNSTARTED_S then
+		return "idle"
+	end
+	return "working"
+end
+
 function Feed.new(io: IO)
 	local entries: { [string]: Entry } = {}
 	local reader = {}

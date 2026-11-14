@@ -521,6 +521,38 @@ factValue.state = "waiting-for-input"
 check("waiting state maps to radar", Feed.state(factValue, nil, NOW) == "waiting_input")
 check("stale state cannot replace unknown", Feed.state(factValue, "unknown", NOW + 90) == "unknown")
 
+-- Tern says working from the prompt it hands omp; omp's feed says idle when
+-- omp refused that prompt before any turn began (2026-11-14: OAuth 403).
+local function idle_feed(since: number, updated: number)
+	local value = sample()
+	value.state, value.state_since, value.updated_at = "idle", since, updated
+	return value
+end
+check("a just-sent prompt stays working before the feed writes again",
+	Feed.settle(11, idle_feed(900, 1000), "working", 1000) == "working"
+		and Feed.settle(11, idle_feed(900, 1029), "working", 1029) == "working")
+check("an idle feed written UNSTARTED_S after Tern's working began makes it idle",
+	Feed.settle(11, idle_feed(900, 1030), "working", 1030) == "idle"
+		and Feed.settle(11, idle_feed(900, 1090), "working", 1090) == "idle")
+check("a turn that ended after Tern's working began keeps Tern's word",
+	Feed.settle(12, idle_feed(900, 1000), "working", 1000) == "working"
+		and Feed.settle(12, idle_feed(1010, 1060), "working", 1060) == "working")
+local compacting = idle_feed(900, 1060)
+compacting.compacting = true
+local retrying = idle_feed(900, 1060)
+retrying.retrying = true
+check("a compaction or retry keeps Tern's working",
+	Feed.settle(13, idle_feed(900, 1000), "working", 1000) == "working"
+		and Feed.settle(13, compacting, "working", 1060) == "working"
+		and Feed.settle(13, retrying, "working", 1060) == "working")
+check("a stale feed cannot end Tern's working", Feed.settle(13, idle_feed(900, 1060), "working", 1160) == "working")
+check("a working feed keeps it working", Feed.settle(14, sample(), "working", NOW) == "working"
+	and Feed.settle(14, sample(), "working", NOW + 60) == "working")
+check("Tern's idle ends the spell", Feed.settle(11, idle_feed(900, 1100), "idle", 1100) == "idle"
+	and Feed.settle(11, idle_feed(900, 1101), "working", 1101) == "working")
+check("no feed keeps Tern's working", Feed.settle(15, nil, "working", NOW) == "working"
+	and Feed.settle(15, nil, "working", NOW + 600) == "working")
+
 local persisted = { loads = 0, writes = 0 }
 local durable, durableIO = rig(persisted)
 check("liveness load is lazy", persisted.loads == 0 and persisted.writes == 0)

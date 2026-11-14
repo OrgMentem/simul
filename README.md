@@ -2408,6 +2408,28 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.110.1
+
+- **A prompt that omp refused no longer keeps its card working.** Tern
+  lists an agent as working from the moment it hands omp a prompt until omp
+  ends a turn. When omp refuses the prompt before any turn starts, no turn
+  ends, and Tern 0.9.20 keeps the agent working. On 2026-11-14 omp's OAuth
+  refresh got a 403 at 16:12, the pane showed `No API key found for
+  anthropic`, and the TERN card sat in the working lane on the previous
+  turn's text for two hours. Now `Feed.settle` (`lib/feed.luau`) reads that
+  agent as idle when omp's feed is fresh, has said idle since before Tern's
+  working began, and was written again 30 s or more after it. The card goes
+  to needs you as `finished · question unavailable · open the pane`, so the
+  pane with the error is one tap away. A turn that ended and started again,
+  a compaction and a retry keep Tern's state. The start is when the window
+  half first saw the working, so after a reload the card waits for the
+  feed's next write (at most about 90 s).
+- Proven in a sandbox (Tern 0.9.20, omp 18.20.0): an omp with a model that
+  has no key (`groq/llama-3.1-8b-instant`) got a reply from the card, printed
+  `No API key found for groq.`, and its card moved from working to needs you
+  90 s later. Tests: `tests/feed.test.luau`. Sends still read Tern's own
+  state, so a send to that agent goes as Tern routes it.
+
 ## Changes in 0.110.0
 
 - **The hidden focus switch now hides agents and projects.** With

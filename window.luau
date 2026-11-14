@@ -1973,7 +1973,7 @@ local function poll(cx: WindowCx)
 	local states: { { pane: number, state: string, focused: boolean } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
-		local state = Feed.state(if facts ~= nil then facts.feed else nil, str(item.state), now)
+		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
 		if state ~= item.state then
 			local updated: any = table.clone(item)
 			updated.state = state

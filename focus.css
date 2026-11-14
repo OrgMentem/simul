@@ -35,7 +35,7 @@
 .ar-fmap-marks { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; color: var(--t3); }
 .ar-fmap-marks .sf-icon, .ar-fmap-check .sf-icon { width: 14px; height: 14px; }
 .ar-fmap-col .ar-fmap-cell.ar-fmap-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; }
-.ar-fmap-check { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--l3); color: var(--page); }
+.ar-fmap-check { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--t3); color: var(--page); }
 .ar-fmap-cell.is-on .ar-fmap-check { background: var(--accent); box-shadow: none; }
 .ar-fmap-cell:not(.is-readonly):hover .ar-fmap-check { box-shadow: inset 0 0 0 1.5px var(--t3); }
 .ar-fmap-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }

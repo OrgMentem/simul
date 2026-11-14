@@ -70,8 +70,8 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		io = runtime_io
 	end
 	local home = io.getenv("HOME") or ""
-	local reg = Store.view(io, {}, home).reg
-	local key = if reg.tree ~= nil then J.encode(reg.tree) else ""
+	local view = Store.view(io, {}, home)
+	local reg, key = view.reg, view.text
 	local registry_changed = key ~= registry_key
 	if key ~= registry_key then
 		registry_key = key

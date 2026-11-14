@@ -144,6 +144,7 @@ export type View = {
 	path: string?, -- the registry file, nil when off
 	off: string?, -- why the registry is off (a sandbox without a temp XDG_CONFIG_HOME)
 	exists: boolean,
+	text: string?, -- the file text before any pending seed; nil when absent or unreadable
 	reg: D.Reg, -- what the editor shows: the file, plus the pending seed when it may be written
 	writable: boolean,
 	readonly: string?, -- why not, for the person
@@ -185,6 +186,7 @@ function Store.view(io: Io, entries: { any }, home: string): View
 			view.reg.why = view.readonly
 		else
 			view.exists = text ~= nil
+			view.text = text
 			view.reg = D.read(text)
 			local writable, why = D.writable(text)
 			view.writable, view.readonly = writable, why

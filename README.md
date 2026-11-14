@@ -2171,6 +2171,7 @@ The decisions for brief 2b1a also live in `lib/focus.luau`:
 4. The window computes `D.which` only with the switch on.
    Its cache uses the cwd and the main-checkout anchor from `project_of`.
    A registry change clears the cache. Quiet polls and renders call no `D.which`.
+   Polls compare the cached file text without serializing the registry.
    Remote agents have no domains: registry paths name folders on this Mac.
 5. Live schema 2 adds `focus: {mode: string|null, view: [names]|null}`.
    A null view means everything. Each queue row adds `domains: [names]`,

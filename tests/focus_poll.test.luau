@@ -137,6 +137,15 @@ end
 local elapsed = os.clock() - began
 assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
 print(string.format("ok   unchanged poll cost: 1 registry + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
+local before_text_change = calls
+registry ..= "\n"
+clock += 3000
+F.poll(true, agents, io, locals)
+assert(calls == before_text_change + 29, "changed registry file text clears the cache even when decoded content matches")
+clock += 3000
+F.poll(true, agents, io, locals)
+assert(calls == before_text_change + 29, "a rebuilt view with unchanged text keeps the cache")
+print("ok   registry text changes invalidate lookup results; unchanged text retains them")
 -- Switching back on before a poll must not pair new agents with the old snapshot.
 assert(F.current.focus.mode == "Personal")
 local next_agents = table.clone(agents)

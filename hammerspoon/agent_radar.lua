@@ -88,6 +88,7 @@ M.config = {
   url_event = "agent-radar",
   schema = 2,
   stale_after = 180, -- seconds; the plugin rewrites the file every 60 s
+  focus = "auto", -- true: always read macOS; false: another tool owns focus
   poll_interval = 0.05, -- seconds between "is Tern frontmost yet" checks
   poll_timeout = 1.5, -- give up waiting for Tern after this long
   key_delay = 10000, -- microseconds between key down and key up
@@ -552,7 +553,154 @@ local function connect_kanata()
   end)
 end
 
+-- Focus lifecycle. All native resources live on M, including one-shot timers.
+local source_resources = { "focus_source_watch", "focus_source_timer", "focus_initial_timer", "focus_retry_timer" }
+local gate_resources = { "focus_export_watch", "focus_gate_timer" }
+
+local function focus_stop_resources(fields)
+  for _, field in ipairs(fields) do
+    local resource = M[field]
+    M[field] = nil
+    if resource then pcall(function() resource:stop() end) end
+  end
+end
+
+local function focus_stop_source()
+  M.focus_open = false
+  M.focus_generation = (M.focus_generation or 0) + 1
+  focus_stop_resources(source_resources)
+  M.focus_state, M.focus_api = nil, nil
+end
+
+function M.focus_stop()
+  M.focus_running = false
+  focus_stop_source()
+  focus_stop_resources(gate_resources)
+end
+
+local function focus_safe(fn)
+  local ok, err = pcall(fn)
+  if not ok then
+    M.focus_stop()
+    pcall(function() M.log.e("focus: stopped after error; " .. tostring(err)) end)
+  end
+end
+
+local function focus_status(status)
+  if M.focus_status == status then return end
+  M.focus_status = status
+  if status == "closed" then M.log.i("focus: gate closed")
+  elseif status == "readable" then M.log.i("focus: gate open; macOS files readable")
+  else M.log.i("focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access") end
+end
+
+function M.focus_gate(setting, state, now, stale_after)
+  if setting == true then return true end
+  if setting ~= "auto" then return false end
+  return type(state) == "table" and state.schema == 2 and state.live == true
+    and type(state.focus) == "table" and finite(state.at) and now - state.at <= stale_after
+end
+
+local function focus_read_file(path)
+  local file
+  local ok, text = pcall(function()
+    file = io.open(path, "r")
+    if not file then return nil end
+    return file:read("a")
+  end)
+  if file then pcall(function() file:close() end) end
+  if ok and type(text) == "string" then return text end
+  return nil
+end
+
+local function focus_api()
+  local home = assert(name(os.getenv("HOME")), "focus: HOME is missing")
+  local folder = home .. "/Library/DoNotDisturb/DB"
+  local fs = {
+    mode = function(path) return hs.fs.attributes(path, "mode") end,
+    mkdir = function(path) return hs.fs.mkdir(path) end,
+    uuid = function() return hs.host.uuid() end,
+    open = function(path, mode) return io.open(path, mode) end,
+    rename = function(from, to) return os.rename(from, to) end,
+    remove = function(path) return os.remove(path) end,
+  }
+  return {
+    folder = folder, path = assert(M.focus_path(os.getenv), "focus: no output path"),
+    assertions = folder .. "/Assertions.json", configurations = folder .. "/ModeConfigurations.json",
+    read = focus_read_file, decode = hs.json.decode, now = os.time,
+    write = function(path, text) M.focus_atomic(path, text, fs) end,
+    log = function(line) M.log.i(line) end,
+    status = function(unreadable) focus_status(unreadable and "unreadable" or "readable") end,
+  }
+end
+
+local focus_update_gate
+
+local function focus_look(generation, confirmed)
+  if not M.focus_running or generation ~= M.focus_generation then return end
+  focus_update_gate()
+  if not M.focus_open or generation ~= M.focus_generation then return end
+  if M.focus_retry_timer then return end -- events cannot shorten the retry
+  if M.focus_sample(M.focus_state, M.focus_api, confirmed) == "retry" then
+    M.focus_retry_timer = hs.timer.doAfter(0.5, function()
+      focus_safe(function()
+        if generation ~= M.focus_generation then return end
+        M.focus_retry_timer = nil
+        focus_look(generation, true)
+      end)
+    end)
+  end
+end
+
+local function focus_open_source()
+  M.focus_api, M.focus_state = focus_api(), {}
+  M.focus_open = true
+  local generation = M.focus_generation
+  local look = function() focus_safe(function() focus_look(generation, false) end) end
+  M.focus_source_watch = hs.pathwatcher.new(M.focus_api.folder, look)
+  M.focus_source_watch:start()
+  M.focus_source_timer = hs.timer.doEvery(60, look)
+  -- A gate check reads only attention.json. The next run-loop turn does the
+  -- first macOS read, even when the gate timer discovered the open gate.
+  M.focus_initial_timer = hs.timer.doAfter(0, function()
+    focus_safe(function()
+      if generation ~= M.focus_generation then return end
+      M.focus_initial_timer = nil
+      focus_look(generation, false)
+    end)
+  end)
+end
+
+focus_update_gate = function()
+  if not M.focus_running then return end
+  local state
+  if M.config.focus == "auto" then
+    state = decode(focus_read_file(state_file()), hs.json.decode)
+  else
+    focus_stop_resources(gate_resources)
+  end
+  local open = M.focus_gate(M.config.focus, state, os.time(), M.config.stale_after)
+  if open then
+    if not M.focus_open then focus_open_source() end
+  else
+    if M.focus_open then focus_stop_source() end
+    focus_status("closed")
+  end
+end
+
+function M.focus_start()
+  M.focus_running, M.focus_status = true, nil
+  if M.config.focus == "auto" then
+    local check = function() focus_safe(focus_update_gate) end
+    M.focus_gate_timer = hs.timer.doEvery(5, check)
+    M.focus_export_watch = hs.pathwatcher.new(state_file():match("^(.*)/[^/]+$"), check)
+    M.focus_export_watch:start()
+  end
+  focus_update_gate()
+end
+
 function M.stop()
+  pcall(M.focus_stop)
   stop_poll()
   if M.hotkey then
     M.hotkey:delete()
@@ -581,6 +729,7 @@ function M.start()
   end)
   connect_kanata()
   M.kanata_timer = hs.timer.doEvery(M.config.reconnect_every, connect_kanata)
+  focus_safe(M.focus_start)
   return M
 end
 

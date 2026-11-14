@@ -103,6 +103,8 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
+	focus_override: { all: boolean?, domains: { string }? }?, -- memory only, never saved
+	focus_view: C.RosterFocus?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
 	started: boolean, -- the first list was handled
 	order: { [string]: { number } }, -- lane -> panes in display order
@@ -522,6 +524,8 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	return {
 		list = list,
 		raw_list = roster.list,
+		focus_view = roster.focus_view,
+		focus_others = (roster :: any).focus_others,
 		focus_folders = if focus ~= nil then focus.folders else nil,
 		focus_registry = if focus ~= nil then focus.reg else nil,
 		probes = roster.probes,
@@ -928,7 +932,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 		local order = roster.order[lane]
 		local pane = ui.cursor[lane]
 		if pane ~= nil and not contains(order, pane) then
-			if Search.Focus.hidden(roster.list, pane) then continue end
+			if Search.Focus.hidden(roster, pane) then continue end
 			local target = nearest(prev[lane] or {}, pane, order)
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
@@ -995,7 +999,7 @@ local function refilter(roster: Roster)
 	derive_search(roster)
 	repair(roster, prev)
 	-- A filtered-out card closes rather than opening a different agent.
-	if open ~= nil and not Search.Focus.hidden(roster.list, open) and roster.filtered ~= nil and find_agent(roster.filtered.list, open) == nil then
+	if open ~= nil and not Search.Focus.hidden(roster, open) and roster.filtered ~= nil and find_agent(roster.filtered.list, open) == nil then
 		roster.ui.open, roster.ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
@@ -1063,7 +1067,7 @@ local function advance_resumes(roster: Roster, now: number): boolean
 			Past.claim(file, now + C.TIME.past_claim_s)
 			-- A filter that hides the agent goes first, as `row-open` does, or
 			-- the card would open out of sight.
-			if not Search.Focus.hidden(roster.list, pane) then
+			if not Search.Focus.hidden(roster, pane) then
 				if roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil then close_search(roster, true) end
 				select_pane(roster, pane, "start")
 			end
@@ -1206,10 +1210,13 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
-	local view = Search.Focus.view(list)
-	local before_visible = Search.Focus.list(roster.list, view, ui)
-	local after_visible = Search.Focus.list(list, view, ui)
-	if list.focus ~= nil and (roster.list == nil or roster.list.focus == nil or C.focus_key(list.focus) ~= C.focus_key(roster.list.focus)) then
+	local previous = roster.list
+	roster.list = list
+	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
+	local view = Search.Focus.view(roster)
+	local before_visible = Search.Focus.list(previous, view, ui)
+	local after_visible = Search.current(roster, now)
+	if list.focus ~= nil and (previous == nil or previous.focus == nil or C.focus_key(list.focus) ~= C.focus_key(previous.focus)) then
 		Lanes.release(ui)
 	end
 	-- A dismissed card leaves the lane in front of the user: the dock (the bar on
@@ -1221,7 +1228,6 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	note_arrivals(roster, before_visible, after_visible :: C.List)
 	require("./lib/fx").listed(roster, list)
 	local moving = Glide.note(roster.glide, before_visible, after_visible :: C.List, prev, ui, roster.leaving_at, tern.now())
-	roster.list = list
 	-- The cards' own answers to their forms stand in for the new list's
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
@@ -1283,7 +1289,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	else
 		repair(roster, prev)
 	end
-	if open_was ~= nil and not Search.Focus.hidden(roster.list, open_was) and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
+	if open_was ~= nil and not Search.Focus.hidden(roster, open_was) and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
 		ui.open, ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
@@ -4135,7 +4141,7 @@ end
 -- the Mac that is the Mac's window, also for a tap on the phone.
 local function jump_to(roster: Roster, pane: number)
 	local agent = find_agent(roster.list, pane)
-	if Search.Focus.hidden(roster.list, pane) then return end
+	if Search.Focus.hidden(roster, pane) then return end
 	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil)
 	local ok, err = pcall(function()
 		roster.cx:open(url)
@@ -4367,7 +4373,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- An agent from a hold of the one row (lib/v_row.luau): its card opens
 		-- in its lane in the agents view; a filter that hides it goes.
 		local pane = tonumber(value)
-		if pane ~= nil and not Search.Focus.hidden(roster.list, pane) and find_agent(roster.list, pane) ~= nil then
+		if pane ~= nil and not Search.Focus.hidden(roster, pane) and find_agent(roster.list, pane) ~= nil then
 			local hidden = roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil
 			if ui.search_open or hidden then close_search(roster, hidden) end
 			set_view(roster, "agents")

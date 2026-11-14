@@ -50,6 +50,12 @@ local function contains(list,pane)
 	return false
 end
 function Cases.run(R)
+	local init = R.init
+	R.init = function(...)
+		local roster = init(...)
+		roster.settings.domain_focus = true
+		return roster
+	end
 	do
 		local FocusUi=require("../../lib/focus_ui")
 		local Bases=require("../../lib/bases")

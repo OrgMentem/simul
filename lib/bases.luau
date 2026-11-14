@@ -404,8 +404,7 @@ function B.begin(ui: any, ctx: C.ViewCtx?)
 	S.adding = false
 	-- Capture once on entry. Later polls must not change a draft's base.
 	if ctx ~= nil and ctx.settings.domain_focus then
-		local focus = ctx.list and ctx.list.focus
-		local names = focus and focus.view
+		local names = if ctx.focus_view ~= nil then ctx.focus_view.domains else nil
 		local view = B.view(ctx)
 		local bases = B.bases(view)
 		local focused: D.Domain? = nil

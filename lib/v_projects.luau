@@ -94,7 +94,7 @@ local function group_registry(ctx: C.ViewCtx): D.Reg
 end
 
 local function group_of(ctx: C.ViewCtx, reg: D.Reg, domains: { [string]: boolean }): string
-	local view = if ctx.list ~= nil and ctx.list.focus ~= nil then ctx.list.focus.view else nil
+	local view = if ctx.focus_view ~= nil then ctx.focus_view.domains else nil
 	local first: string? = nil
 	for _, domain in reg.domains do
 		if domains[domain.name] then

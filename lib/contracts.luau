@@ -33,6 +33,13 @@ export type Focus = {
 	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
 	known_present: boolean?,
 	by: string?, at: number?,
+	direct: { string }?, -- direct file names before registry resolution; nil means no list
+	unknown: { string }?, -- direct names absent from this poll's registry
+}
+
+export type RosterFocus = {
+	kind: "follow" | "all" | "choose", domains: { string }?,
+	file: Focus, how: string?, unknown: { string }?,
 }
 
 local function focus_strings(raw: any): { string }?
@@ -63,6 +70,7 @@ function Contracts.read_focus(raw: any): Focus?
 		how = if type(raw.how) == "string" then raw.how else nil,
 		known = focus_strings(raw.known), looks = looks,
 		known_present = raw.known_present == true,
+		direct = focus_strings(raw.direct), unknown = focus_strings(raw.unknown),
 		by = if type(raw.by) == "string" then raw.by else nil,
 		at = if type(raw.at) == "number" then raw.at else nil,
 	}
@@ -79,6 +87,10 @@ function Contracts.focus_key(focus: Focus, full: boolean?): string
 		table.insert(parts, string.format("%q", focus.how or ""))
 		table.insert(parts, string.format("%q", focus.by or ""))
 		table.insert(parts, tostring(focus.at))
+		table.insert(parts, if focus.direct ~= nil then "direct" else "no-direct")
+		for _, name in focus.direct or {} do table.insert(parts, string.format("%q", name)) end
+		table.insert(parts, "unknown")
+		for _, name in focus.unknown or {} do table.insert(parts, string.format("%q", name)) end
 		table.insert(parts, if focus.known_present then "known-list" else "no-known-list")
 		for _, mode in focus.known or {} do table.insert(parts, string.format("%q", mode)) end
 		table.insert(parts, "looks")
@@ -1675,6 +1687,8 @@ export type ViewCtx = {
 	visible: List?, -- one derived list for filtered lanes and their counts
 	focus_folders: { [string]: { string } }?,
 	focus_registry: any?, -- the roster's cached domains Reg; avoids a contracts/domains cycle
+	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
+	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
 	matched_projects: { [string]: { Agent } }?, -- nil means no search filter
 	ui: Ui,
 	settings: Settings,

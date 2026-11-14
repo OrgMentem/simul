@@ -260,7 +260,7 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	local list = ctx.list
 	if list ~= nil then
-		for _, other in list.facts.others do
+		for _, other in ctx.focus_others or list.facts.others do
 			if other.needs > 0 then
 				table.insert(rows, { id = "row-note", label = "window " .. tostring(other.window) .. ": " .. need_words(other.needs), icon = "bell" })
 			end

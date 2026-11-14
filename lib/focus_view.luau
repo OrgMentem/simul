@@ -35,12 +35,31 @@ local D = require("./domains")
 local Links = require("./links")
 local V = {}
 
-function V.view(list: C.List?): { string }?
-	return if list ~= nil and list.focus ~= nil then list.focus.view else nil
+-- Called only by Search.refresh, before any roster projection.
+function V.resolve(roster: any)
+	local list = roster.list
+	if roster.settings ~= nil and roster.settings.domain_focus ~= true or list == nil or list.focus == nil then
+		roster.focus_override, roster.focus_view, roster.focus_counts = nil, nil, nil
+		return
+	end
+	local file = list.focus
+	local parts = { if file.mode ~= nil then string.format("%q", file.mode) else "none", if file.direct ~= nil then "direct" else "mode" }
+	for _, name in file.direct or {} do table.insert(parts, string.format("%q", name)) end
+	local identity = table.concat(parts, "|")
+	local previous = roster.focus_view
+	if previous ~= nil and previous.identity ~= identity then roster.focus_override = nil end
+	local override = roster.focus_override
+	local kind = if override == nil then "follow" elseif override.all then "all" else "choose"
+	local domains = if override == nil then file.view elseif override.all then nil else override.domains
+	roster.focus_view = { kind = kind, domains = domains, file = file, how = file.how, unknown = file.unknown, identity = identity }
 end
 
-function V.hidden(list: C.List?, pane: number?): boolean
-	local view = V.view(list)
+function V.view(roster: any): { string }?
+	return if roster.focus_view ~= nil then roster.focus_view.domains else nil
+end
+
+function V.hidden(roster: any, pane: number?): boolean
+	local list, view = roster.list, V.view(roster)
 	if view == nil or pane == nil or list == nil then return false end
 	for _, a in list.agents do
 		if a.pane == pane then return not C.in_view(a.domains, view) end
@@ -109,16 +128,23 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		for _, edge in crew.edges do table.insert(edges, edge) end
 	end
 	Links.project(out, edges)
-	-- Other windows publish raw domain rows, so this refresh can use its own
-	-- view even if another window has not read the new focus file yet.
-	facts.others = {}
-	for _, other in list.facts.others do
+	facts.others = V.others(list.facts.others, view)
+	return out
+end
+
+-- All must preserve list identity, so the roster also carries these totals
+-- outside the list. Window summaries themselves remain file-filtered.
+function V.others(others: { C.Other }, view: { string }?): { C.Other }
+	local out = {}
+	for _, other in others do
 		local copy = table.clone(other)
-		copy.needs, copy.working, copy.idle = 0, 0, 0
-		for _, a in other.focus_agents or {} do
-			if C.in_view(a.domains, view) and a.lane ~= "fleet" then (copy :: any)[a.lane] += 1 end
+		if other.focus_agents ~= nil or view ~= nil then
+			copy.needs, copy.working, copy.idle = 0, 0, 0
+			for _, a in other.focus_agents or {} do
+				if C.in_view(a.domains, view) and a.lane ~= "fleet" then (copy :: any)[a.lane] += 1 end
+			end
 		end
-		table.insert(facts.others, copy)
+		table.insert(out, copy)
 	end
 	return out
 end
@@ -127,7 +153,7 @@ end
 -- The registry travels with the list: a render cannot mix two registry reads.
 function V.prepare(roster: any, past: any, layers: any)
 	local list = roster.list
-	if list == nil or list.focus == nil then roster.focus_folders = nil; return end
+	if list == nil or roster.focus_view == nil then roster.focus_folders = nil; return end
 	local cache = roster.focus_folders
 	if cache == nil or cache.text ~= list.focus_registry or cache.home ~= list.focus_home then
 		cache = { text = list.focus_registry, home = list.focus_home, reg = D.read(list.focus_registry), domains = {} }
@@ -180,8 +206,8 @@ end
 -- uses raw existence, not projected existence, so a closed agent still repairs.
 function V.keep_project(roster: any): boolean
 	local list, ui = roster.list, roster.ui
-	if V.view(list) == nil or list == nil then return false end
-	if V.hidden(list, ui.cursor.projects) then return true end
+	if V.view(roster) == nil or list == nil then return false end
+	if V.hidden(roster, ui.cursor.projects) then return true end
 	if ui.cursor_file ~= nil and roster.focus_past ~= nil then
 		for _, sessions in roster.focus_raw_past or {} do
 			for _, session in sessions do

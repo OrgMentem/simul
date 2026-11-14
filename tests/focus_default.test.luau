@@ -23,7 +23,7 @@ local function check(name, ok)
 end
 local function ctx(view, on)
  return {ui={}, settings={domain_focus=on, actions={}}, now=0,
-  list={agents={}, places={}, background={}, focus={view=view}}}
+  list={agents={}, places={}, background={}, focus={view=view}}, focus_view={kind="follow",domains=view}}
 end
 local function resolve(c)
  return B.resolve(c, {filter={text="My project"}})
@@ -45,17 +45,17 @@ end
 local c = ctx({"dev"}, true)
 B.begin(c.ui, c)
 check("single domain path", resolve(c).cwd == "~/@dev/my-project")
-c.list.focus.view = {"pim"}
+c.focus_view.domains = {"pim"}
 check("mode change preserves entry default", resolve(c).base.name == "dev")
 B.next_base(c, 1)
 check("manual selection wins", resolve(c).base.name == "pim")
-c.list.focus.view = {"dev"}
+c.focus_view.domains = {"dev"}
 check("mode change preserves manual selection", resolve(c).base.name == "pim")
 B.begin(c.ui, c)
 check("next entry uses current mode", resolve(c).base.name == "dev")
 local typed = {filter={text="/tmp/typed-project"}}
 check("explicit path wins", B.resolve(c, typed).cwd == "/tmp/typed-project")
-c.list.focus.view = {"pim"}
+c.focus_view.domains = {"pim"}
 check("mode change preserves typed path", B.resolve(c, typed).cwd == "/tmp/typed-project" and typed.filter.text == "/tmp/typed-project")
 
 -- Registry maintenance must retain the project hidden by Work.

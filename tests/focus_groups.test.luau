@@ -75,6 +75,7 @@ local function fixture(view)
 		Search.refresh(roster, past, layers, NOW, true)
 		local filtered = roster.filtered
 		return { list = Search.current(roster, NOW), raw_list = list, ui = ui, settings = settings, now = NOW,
+			focus_view = roster.focus_view, focus_others = roster.focus_others,
 			visible = if filtered then filtered.list else nil, matched_projects = if filtered then filtered.projects else nil,
 			past = if filtered then filtered.past else roster.focus_past or past,
 			layers = roster.focus_layers or layers,

@@ -122,8 +122,8 @@
 -- It does not delay takeover or change either queue. Merge transport remains
 -- raw and each receiving roster filters it.
 -- Q3. Search.derive accepts an explicit view. It first derives a focus-only
--- list, then applies existing search. The roster passes list.focus.view;
--- a later roster override can replace that argument without changing match.
+-- list, then applies existing search. Brief 2b2b resolves roster.focus_view
+-- before every roster projection; the window still uses F.current.
 -- Contracts.in_view is the only match rule: nil view matches all; otherwise
 -- intersect domains, with no domains (remote included) matching nothing.
 -- Directory domains are cached by registry text and anchors on data changes:
@@ -220,11 +220,25 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		local raw = if text ~= nil then J.decode(text) else nil
 		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw = nil end
 		local by, at = J.get(raw, "by"), J.number(J.get(raw, "at"))
+		local direct, unknown = nil, {}
+		local names = J.get(raw, "domains")
+		if J.is_arr(names) then
+			direct = {}
+			local known = {}
+			for _, domain in reg.domains do known[domain.name] = true end
+			for _, name in names.items do
+				if type(name) == "string" and name ~= "" then
+					table.insert(direct, name)
+					if not known[name] and table.find(unknown, name) == nil then table.insert(unknown, name) end
+				end
+			end
+		end
 		focus_value = {
 			mode = focus.mode, view = focus.view, how = focus.how,
 			known = D.known(text), looks = D.looks(text),
 			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,
+			direct = direct, unknown = unknown,
 		}
 	end
 	F.current = { domains = domains, focus = focus_value, registry = key, home = home, reg = reg }

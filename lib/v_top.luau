@@ -86,7 +86,7 @@ function Top.note(ctx: C.ViewCtx): any?
 		return nil
 	end
 	local lines: { any } = {}
-	for _, other in list.facts.others do
+	for _, other in ctx.focus_others or list.facts.others do
 		if other.needs > 0 then
 			table.insert(lines, U.text("ar-note-l", string.format("window %s: %s · open the roster there", other.window, need_words(other.needs)), "w" .. other.window))
 			if other.bar then

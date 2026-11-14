@@ -2241,9 +2241,9 @@ also names its function. The table covers both halves and the external readers.
    `listed` still counts all agents in the window's own sessions.
    The existing `merged_at`/`merged_until` fence and raw merged transport stay.
    The fence gates shared-roster reads, not lease takeover.
-3. **Search accepts the view.** The roster passes `list.focus.view` into
-   its derive step before search. A later roster override can supply that
-   same argument. Outside rosters, consumers reuse `F.current`.
+3. **Search accepts the view.** `Search.refresh` resolves `roster.focus_view`
+   before it projects the list, past sessions and layers.
+   Outside rosters, consumers reuse `F.current`.
 4. **Focus hides state without deleting it.** Selection stays in `ui.cursor`;
    drafts stay in `ui.drafts`; form choices stay in `roster.forms`,
    `ui.checks` and `ui.answers`; close records stay in `roster.close_undo`;
@@ -2286,13 +2286,13 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    a filled tinted badge. Radar's snooze stays a bare outline moon. Compare
    the pair in one sandbox shot; a mode badge never means snooze.
 5. **One group per card.** Use the first matching registry domain in
-   `list.focus.view`, or all domains when that view is nil. Past-only project
+   `roster.focus_view`, or all domains when its domains are nil. Past-only project
    cards use their folders. Each group lists its own repos after its project
    cards. Unmatched cards belong to “no domain”. Empty groups have no header.
    An engaged out-of-view card remains drawn until it releases the keyboard.
 
 The switch remains hidden. Off means no page 4, badge or domain header;
-`4` does nothing. Groups read `list.focus.view`, with no session override.
+`4` does nothing. Groups use the roster's resolved view.
 
 **CSS budget before implementation:** 228,471 loaded bytes; the gate is
 253,952 bytes. Brief 2b2b reserves **12,171 stripped bytes**: prototype

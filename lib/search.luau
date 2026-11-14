@@ -115,18 +115,21 @@ end
 -- rebuilds the pure projection, keeping D.which out of every render.
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
 	local list, ui = roster.list, roster.ui
-	if list == nil or list.focus == nil then
-		roster.focus_scope, roster.focus_past, roster.focus_layers = nil, nil, nil
+	Search.Focus.resolve(roster)
+	if roster.focus_view == nil then
+		roster.focus_scope, roster.focus_past, roster.focus_layers, roster.focus_folders = nil, nil, nil, nil
+		roster.focus_others = nil
 		roster.filtered = Search.derive(list, past, ui, now)
 		return
 	end
-	if prepare then Search.Focus.prepare(roster, past, layers) end
+	if prepare or roster.focus_folders == nil then Search.Focus.prepare(roster, past, layers) end
 	roster.focus_raw_past, roster.focus_raw_layers = past, layers
 	roster.focus_pin, roster.focus_sheet = Search.Focus.engaged(ui), ui.sheet
 	roster.focus_page_edit = ui.page ~= nil and ui.page.edit ~= nil
-	local view = list.focus.view
+	local view = Search.Focus.view(roster)
 	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_domains
 	roster.focus_scope = Search.Focus.list(list, view, ui)
+	roster.focus_others = if view ~= nil then roster.focus_scope.facts.others else Search.Focus.others(list.facts.others, view)
 	roster.focus_past = Search.Focus.past(past, folders, view, ui)
 	roster.focus_layers = Search.Focus.layers(layers, folders, view)
 	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now)
@@ -134,8 +137,10 @@ end
 
 function Search.current(roster: any, now: number): C.List?
 	local list, ui = roster.list, roster.ui
-	if list == nil or list.focus == nil then return list end
-	if roster.focus_pin ~= Search.Focus.engaged(ui) or roster.focus_sheet ~= ui.sheet
+	local enabled = roster.settings == nil or roster.settings.domain_focus == true
+	if (not enabled or list == nil or list.focus == nil) and roster.focus_view == nil and roster.focus_override == nil then return list end
+	if not enabled or roster.focus_view == nil or roster.focus_view.file ~= (list and list.focus)
+		or roster.focus_pin ~= Search.Focus.engaged(ui) or roster.focus_sheet ~= ui.sheet
 		or roster.focus_page_edit ~= (ui.page ~= nil and ui.page.edit ~= nil) then
 		Search.refresh(roster, roster.focus_raw_past or {}, roster.focus_raw_layers, now, false)
 		roster.focus_order = true

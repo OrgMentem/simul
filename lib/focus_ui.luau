@@ -15,13 +15,13 @@
 --    mode badge. Radar snooze remains a bare outline moon, never a filled badge.
 --    Compare both in one sandbox shot before accepting the distinction.
 -- 5. Every project card appears once, under the first matching registry domain
---    in list.focus.view (all domains when nil). A past-only card uses its folder.
+--    in the resolved roster view (all domains when nil). A past-only card uses its folder.
 --    Each group has its own repos card AFTER its project cards, containing only
 --    its repos. Unmatched cards use no domain; no card means no header.
 --    Keep the engaged-target rule: a retained out-of-view card needs a group
 --    until its editor/sheet releases the keys; do not drop it during grouping.
 -- Off: no page 4 (key 4 does nothing), badges, headers, new nodes or classes.
--- No session override here; groups use list.focus.view only.
+-- Brief 2b2b supplies the roster's resolved view; the matrix still describes the file.
 -- CSS measured before edits: 228471 loaded bytes. Reserve 12171 loaded bytes
 -- for 2b2b: prototype b.css 11-65,93-120 (6204); c.css 2-45,101-125 (5340);
 -- d.css 1-24 (627), stripped with tern-plugin-kit's css-strip. This conservative

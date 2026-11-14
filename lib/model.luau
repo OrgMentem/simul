@@ -431,10 +431,10 @@ end
 
 local function read_focus_agents(raw: any): { { domains: { string }, lane: C.Lane } }?
 	if type(raw) ~= "table" then return nil end
-	local out = {}
+	local out: { { domains: { string }, lane: C.Lane } } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { domains = read_domains(row.domains), lane = row.lane })
+			table.insert(out, { domains = read_domains(row.domains) or {}, lane = row.lane :: C.Lane })
 		end
 	end
 	return out

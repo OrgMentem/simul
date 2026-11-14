@@ -49,8 +49,8 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		local copy = table.clone(a)
 		if copy.own_lane ~= nil then copy.lane, copy.cache, copy.reason = copy.own_lane, copy.own_cache, copy.own_reason end
 		copy.crew, copy.hidden_in_crew, copy.own_lane, copy.own_cache, copy.own_reason = nil, nil, nil, nil, nil
-		table.insert(out.agents, copy)
-		facts.counts[copy.lane] += 1
+		table.insert(out.agents, copy);
+		(facts.counts :: { [string]: number })[copy.lane] += 1
 		named[copy.project] = true
 		if copy.context ~= nil then
 			if copy.context >= C.THRESHOLD.context_bad then facts.context_hot += 1
@@ -87,7 +87,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		local copy = table.clone(other)
 		copy.needs, copy.working, copy.idle = 0, 0, 0
 		for _, a in other.focus_agents or {} do
-			if C.in_view(a.domains, view) and a.lane ~= "fleet" then copy[a.lane] += 1 end
+			if C.in_view(a.domains, view) and a.lane ~= "fleet" then (copy :: any)[a.lane] += 1 end
 		end
 		table.insert(facts.others, copy)
 	end

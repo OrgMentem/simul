@@ -84,7 +84,7 @@
 -- | 46 | prev/newly_waiting, window.luau:2105,2125 | raw | View changes are not agent transitions. |
 -- | 47 | recent/back history storage, window.luau:2113,2447 | raw | A view change never destroys navigation history. |
 -- | 48 | lease listed/heartbeat/watchdog, window.luau:1850,1818; host.luau:2313 | raw | Liveness and ownership still describe real windows. |
--- | 49 | merged_at/merged_until, window.luau:705-728 | raw | Keep the existing freshness election and fallback. |
+-- | 49 | merged_at/merged_until, window.luau:705-728 | raw | Keep the existing shared-roster freshness fence and fallback. |
 -- | 50 | report_omp/transcript linking, window.luau:1327; host.luau:313,338 | raw | Hidden agents still have reliable facts. |
 -- | 51 | feed/tails/cache/classifier/turns, host.luau:568,717,927,1175,1453,1536,2358 | raw | Focus never stops agent accounting. |
 -- | 52 | versions/parked/background discovery, host.luau:475,1704,1924 | raw | Hidden state stays current. |
@@ -102,13 +102,13 @@
 -- | 64 | health/revive/ack heartbeat, roster.luau:1839,2109 | raw | A window with no visible agent is still alive. |
 -- | 65 | explicit action identity lookup, roster.luau:2501,3318,3516; window.luau:3757 | raw | Validate delivered actions against real agent identity. |
 -- | 66 | project-index actions, roster.luau:2618,5044; lib/v_projects.luau:756 | view | Resolve indices against the same focus list as drawing. |
--- | 67 | project page and sessions state, roster.luau:1893,1910; lib/v_page.luau:137 | raw | Keep page/sheet choices while hiding excluded content. |
+-- | 67 | project page and sessions state, roster.luau:1893,1910; lib/v_page.luau:137 | raw + engaged pin | Keep page/sheet choices; an engaged sheet stays drawn. |
 -- | 68 | note_arrivals/dismissed_note, roster.luau:1134,1193 | view | A hidden change produces no visible count pop or notice. |
 -- | 69 | advance_resumes selection, roster.luau:1042-1051 | view | Keep raw claims, but never clear focus to reveal a resumed agent. |
 -- | 70 | roster jump_to/reveal alignment, roster.luau:432,4110 | view | A delayed click cannot reveal an excluded target. |
 -- | 71 | root_class/new readiness, roster.luau:5346; lib/v_new.luau:456 | view | Derived classes and readiness use the drawn list. |
 -- | 72 | ctx_of, roster.luau:507 | view | All views receive a cached focus-only list; raw work uses roster.list. |
--- | 73 | publish.channel, window.luau:193; lib/publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
+-- | 73 | publish.channel, window.luau:193; publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
 -- | 74 | Hammerspoon read_state/go, hammerspoon/agent_radar.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
 -- | 75 | SketchyBar jq, sketchybar/plugins/agent_radar.sh:121 | view | Existing reader consumes the filtered export unchanged. |
 --

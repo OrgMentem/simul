@@ -871,7 +871,7 @@ function WModel.summary(list: C.List): C.Summary
 		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
 	}
 	if list.focus ~= nil then
-		local rows = {}
+		local rows: { { domains: { string }, lane: C.Lane } } = {}
 		summary.needs, summary.working, summary.idle = 0, 0, 0
 		for _, agent in list.agents do
 			table.insert(rows, { domains = agent.domains or {}, lane = agent.lane })

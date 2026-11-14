@@ -26,7 +26,7 @@ return function(source, setting, attention, fail)
 	local function timer(delay, callback, repeating)
 		local label
 		if repeating then
-			label = delay == 60 and "source.timer" or (#f.timers == 0 and "kanata.timer" or "gate.timer")
+			label = delay == 60 and "source.timer" or (f.M.kanata_timer == nil and "kanata.timer" or "gate.timer")
 		else label = delay == 0 and "source.initial" or "source.retry" end
 		step(label .. ".new")
 		local t = resource(label, callback)

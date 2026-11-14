@@ -27,6 +27,28 @@
 -- d.css 1-24 (627), stripped with tern-plugin-kit's css-strip. This conservative
 -- envelope includes C's unused menu rules and B's shared settings selectors.
 -- Under the 253952-byte gate, 2b2a may add at most 13310 bytes. No style removed.
+--
+-- Focus controls decisions (brief 2b2c).
+-- Q1. Unmapped modes and direct names with no known domain show everything.
+-- The scope stays absent at rest; open search shows the mode (neutral Focus
+-- for direct names), a muted warn mark and no count. The follow lens has the
+-- same mark; all domain rows are checked. Only info explains the reason.
+-- Q2. On touch layouts the scope drops its name when the needs count shows.
+-- The badge preserves identity without squeezing the find field. The panel
+-- is a bottom sheet, calc(100% - 12px), above the foot row; no keyboard notes.
+-- Its bounded list scrolls in portrait, landscape and keyboard-height panes.
+-- All controls and scroll gaps keep typing through U.keep_tap/keep_scroll;
+-- the final queued frame returns focus to Search.ROW. Close/reopen and text
+-- after taps need phone-shell proof; physical keyboard behaviour needs iPhone.
+-- Q3. Keep the 18px radius and blur, but make the modal token fully opaque.
+-- Cards must not show through the domain rows, including in glass themes.
+-- Q4. Sheets and project pages keep priority. The panel owns all its keys
+-- before search; closed-panel Tab applies only to search, never to a reply
+-- or card. Closed-panel e is a view key only: search and every editor type it.
+-- Arrow, space, Enter, Escape and Tab panel keys never reach card routing.
+-- Other text closes the panel and edits search, as prototype D.key does.
+-- ui holds only panel open/cursor/info. The roster owns the view and every
+-- override transition; Choose initialization belongs in focus_view, not UI.
 
 local U = require("./ui")
 local C = require("./contracts")

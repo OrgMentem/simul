@@ -2188,6 +2188,34 @@ and `AGENT_RADAR_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
 and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the
 manual focus-file command. Radar itself never writes that file.
 
+### Focus controls decisions (brief 2b2c)
+
+The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
+
+1. Unmapped modes and direct names with no known domain show everything.
+   At rest the scope is absent. Open search shows the mode badge and name,
+   or a neutral Focus badge for direct names, with a muted `warn` and no count.
+   The follow lens repeats that mark; all domain rows show in view.
+   Only `info` explains the reason.
+2. The phone scope drops its name when the hidden-needs count shows.
+   The badge keeps the identity without squeezing the field.
+   The bottom sheet uses `calc(100% - 12px)` above the foot row.
+   Its bounded list scrolls in portrait, landscape and keyboard-height panes.
+   It has no keyboard notes. Controls and scroll gaps use keyboard-persisting
+   fields; the final queued frame returns focus to the find field.
+   Phone-shell checks cover taps, text arrival, scrolling and close/reopen.
+   The physical iPhone must still prove its keyboard and touch behaviour.
+3. The panel keeps its 18px radius and blur, with a fully opaque modal token.
+   Card text must not show through its rows, even with window glass.
+4. Sheets and project pages keep priority. The open panel owns its keys
+   before search. Tab opens it only from search, never from a card or reply.
+   Plain `e` switches All/follow at rest and in the panel; in search it types.
+   Panel arrows, space, Return, Escape and Tab never reach a card or editor.
+   Other text closes the panel and edits search, as prototype `D.key` does.
+
+The controls own only panel open/cursor/info state in `ui`.
+The roster owns every override transition, including Choose initialization.
+
 ### Roster focus decisions (brief 2b2b)
 
 The matching design note lives in [`lib/focus_view.luau`](lib/focus_view.luau).

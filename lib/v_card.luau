@@ -592,6 +592,23 @@ local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: 
 	return node
 end
 
+-- The dialog's back button (`answer-prev`): the previous question, or from the
+-- Review the last one, as omp's ← and a form's ⇧⇥ (user, 2026-11-14: "it
+-- needs a back button"). Its caps show `h` while the dialog has the keys.
+-- `go` sits beside it; with no earlier question the go button alone.
+local function nav_row(ctx: C.ViewCtx, agent: C.Agent, live: C.Live, answer: C.Answering?, go: any?): any?
+	local back = live.step == "review" or (live.step == "question" and (live.at or 1) > 1 and (live.of or 0) > 1)
+	if not back then
+		return go
+	end
+	local prev = U.button("prev", "back", if answer == nil then "answer-prev=" .. agent.pane else nil, {
+		class = if answer ~= nil then "is-off" else nil,
+		caps = if AskKeys.active(ctx.ui, agent) then ({ keys = { "h" } } :: any) else nil,
+		title = if live.step == "review" then "back to the last question" else "back to the previous question",
+	})
+	return U.div("ar-ask-nav", if go ~= nil then { prev, go } else { prev }, "nav")
+end
+
 -- The checks of a multi-select question as the card shows them: the ones being
 -- made (`ui.checks`, kept for this question) or the dialog's own.
 local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): { boolean }
@@ -672,7 +689,7 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	if live.more ~= nil and live.more > 0 then
 		table.insert(rows, U.text("ar-card-note", string.format("%d more field%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
 	end
-	table.insert(rows, go_button(ctx, agent, live.submit or "next", answer))
+	table.insert(rows, nav_row(ctx, agent, live, answer, go_button(ctx, agent, live.submit or "next", answer)))
 	return rows
 end
 
@@ -695,7 +712,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			table.insert(rows, U.div("ar-ask-ans", { U.text("ar-ask-k", row.k, "k"), U.text("ar-ask-v", row.v, "v") }, "r" .. i))
 		end
 		local go = go_button(ctx, agent, live.submit or "submit", answer)
-		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
+		table.insert(rows, nav_row(ctx, agent, live, answer, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go))
 	elseif step == "hidden" then
 		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
 		table.insert(head, U.text("ar-card-note", "hidden in its pane", "hidden"))
@@ -745,8 +762,10 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 				local other = dialog_field(ctx, agent, "other", "your own answer…", false, live.own)
 				table.insert(rows, if at_stop(stop, "other") then cursor_on(other) else other)
 			end
-			if live.multi then
-				table.insert(rows, go_button(ctx, agent, live.submit or "next", answer))
+			local go = if live.multi then go_button(ctx, agent, live.submit or "next", answer) else nil
+			local nav = nav_row(ctx, agent, live, answer, go)
+			if nav ~= nil then
+				table.insert(rows, nav)
 			end
 		end
 	end

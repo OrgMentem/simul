@@ -1866,7 +1866,7 @@ keybinding to a plugin command always runs the command (Tern 0.9.10 sandbox,
 | open card, both views | `⇥` | your note (omp's field is open for a note on an option) |
 | open card, both views | `⇥` | answer with the keys (a dialog's question, review or hidden question) |
 | a dialog with the keys | `j` `k` (also `↑` `↓`) | move the cursor over the options and fields of your own |
-| a dialog with the keys | `h` `l` (also `←` `→` `⇧⇥` `⇥`) | previous or next question, the Review last |
+| a dialog with the keys | `h` `l` (also `←` `→` `⇧⇥` `⇥`) | previous or next question, the Review last (the card's **back** button also goes back, on a tap or a click) |
 | a dialog with the keys | `space` | pick the option, check it, or open its field (on the review: Submit; hidden: Show) |
 | a dialog with the keys | `n` | a note on the option under the cursor, as omp's own `n`; every other letter does nothing |
 | a dialog with the keys | `⏎` send when Return sends; `⌘⏎` send · `⏎` picks otherwise | send: the option under the cursor, or the checks, the form's Next or Submit, the review |
@@ -2510,6 +2510,17 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.114.0
+
+- **A back button on a dialog's card** (user, 2026-11-14: "it needs a back
+  button"). From question 2 on, and on the Review, the card shows **back**
+  beside Next or Submit (beside nothing on a single-select question). It goes
+  to the previous question, or from the Review to the last one: on a form the
+  card's own tab, as `h` does; on a plain ask omp's ←. Its caps show `h` while
+  the dialog has the keys. On a phone the two buttons share the row. Sandbox,
+  `busy6`: question 2 showed `back` and `next`, back went to question 1,
+  and question 1 showed no back.
 
 ## Changes in 0.112.0
 

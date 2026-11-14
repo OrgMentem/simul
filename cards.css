@@ -1760,6 +1760,13 @@
 	align-self: flex-start;
 	margin: 4px 0 0;
 }
+/* The back button beside Next or Submit (v_card.luau `nav_row`). */
+.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav {
+	display: flex;
+	gap: 8px;
+	align-self: flex-start;
+	margin: 4px 0 0;
+}
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
@@ -1947,11 +1954,19 @@
 		min-height: 40px;
 		padding: 8px 12px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
 		min-height: 40px;
 		margin: 4px 0 0;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav {
+		align-self: stretch;
+	}
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav > .ar-btn {
+		flex: 1;
+		margin: 0;
 	}
 }
 
@@ -2008,7 +2023,8 @@
 	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-opt {
 		min-height: 36px;
 	}
-	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn {
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask > .ar-btn,
+	.sf-region[data-surface='plugin.agent-radar.roster'] .ar-ask-nav > .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;
 	}

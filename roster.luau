@@ -3918,14 +3918,11 @@ local function ask_send(roster: Roster)
 	end
 end
 
--- h l ← → ⇥ ⇧⇥ (`dialog-tab`): the previous or next question, as omp's own
--- keys; a form's tab is the card's own (`form_change`).
-local function ask_tab(roster: Roster, n: number)
-	local held = roster.ui.ask_keys
-	if held == nil then
-		return
-	end
-	local form_agent = find_agent(roster.list, held.pane)
+-- h l ← → ⇥ ⇧⇥ (`dialog-tab`), or the card's back button (`answer-prev`): the
+-- previous or next question, as omp's own keys; a form's tab is the card's
+-- own (`form_change`).
+local function tab_step(roster: Roster, pane: number, n: number)
+	local form_agent = find_agent(roster.list, pane)
 	if form_agent ~= nil then
 		local _, shown = Model.live(form_agent)
 		if shown ~= nil and shown.form == true then
@@ -3933,7 +3930,7 @@ local function ask_tab(roster: Roster, n: number)
 			return
 		end
 	end
-	local agent, dialog, live = dialog_target(roster, tostring(held.pane))
+	local agent, dialog, live = dialog_target(roster, tostring(pane))
 	if agent == nil or dialog == nil or live == nil then
 		return
 	end
@@ -3941,6 +3938,13 @@ local function ask_tab(roster: Roster, n: number)
 		return
 	end
 	send_answer(roster, agent, dialog, live, { tab = n }, nil)
+end
+
+local function ask_tab(roster: Roster, n: number)
+	local held = roster.ui.ask_keys
+	if held ~= nil then
+		tab_step(roster, held.pane, n)
+	end
 end
 
 
@@ -4949,6 +4953,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_go(roster, value)
 	elseif act == "answer-other" then
 		answer_other(roster, value)
+	elseif act == "answer-prev" then
+		-- The card's back button (`answer-prev=<pane>`): the previous question.
+		local pane = tonumber(value) or target_pane(roster, nil)
+		if pane ~= nil then
+			tab_step(roster, pane, -1)
+		end
 	elseif act == "answer-back" then
 		answer_back(roster, value)
 	elseif act == "answer-note" then

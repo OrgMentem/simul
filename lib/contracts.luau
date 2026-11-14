@@ -1115,6 +1115,9 @@ export type Ui = {
 	return_touch: boolean?,
 	settings_cols: number?,
 	settings_rows: number?,
+	focus_panel: boolean?,
+	focus_cursor: number?,
+	focus_info: boolean?,
 	view: View,
 	search: any?, -- UTF-8 text buffer; shared by both views, saved
 	search_open: boolean?, -- the search editor owns the keys

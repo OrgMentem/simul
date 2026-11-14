@@ -45,6 +45,7 @@ function V.resolve(roster: any)
 	local list = roster.list
 	if roster.settings ~= nil and roster.settings.domain_focus ~= true or list == nil or list.focus == nil then
 		roster.focus_override, roster.focus_view, roster.focus_counts = nil, nil, nil
+		if roster.ui ~= nil then roster.ui.focus_panel, roster.ui.focus_cursor, roster.ui.focus_info = nil, nil, nil end
 		return
 	end
 	local file = list.focus

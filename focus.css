@@ -60,3 +60,30 @@
 @media (prefers-reduced-motion: reduce) {
 	.ar-fmap-cell.is-pending .ar-fmap-check { animation: none; opacity: 0.55; }
 }
+
+/* Design D: the scope belongs to find, never a new main-row control. */
+.ar-app .ar-fc-scope.ar-fc-scope { position: relative; z-index: 2; display: flex; flex: 0 1 auto; align-items: center; align-self: stretch; gap: 6px; min-width: 0; margin: 3px 0 3px 4px; padding: 0 8px; border-radius: 6px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+.ar-fc-scope::after { content: ''; position: absolute; right: -2px; top: 6px; bottom: 6px; width: 1px; background: var(--l2); }
+.ar-fc-scope:hover, .ar-fc-scope.is-on { background: var(--sf-shade); }
+.ar-fc-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-app .ar-row .ar-fbadge { width: 16px; height: 16px; }
+.ar-app .ar-row .ar-fbadge .sf-icon { width: 10px; height: 10px; color: inherit; }
+.ar-fc-eye, .ar-fc-warning, .ar-fc-need { display: flex; flex: none; align-items: center; gap: 3px; }
+.ar-fc-warning { color: var(--t3); }
+.ar-fc-need { color: var(--ar-warn-t); font: 600 12px/1 var(--sans); }
+.ar-app .ar-fc-scope > .sf-icon, .ar-app .ar-fc-warning .sf-icon { width: 11px; height: 11px; color: var(--t3); }
+.ar-app .ar-fc-need .sf-icon { width: 12px; height: 12px; }
+.ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
+.ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
+@media (max-width: 640px) {
+	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 1 auto; width: auto; min-width: 44px; }
+	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 38px; padding: 0; }
+	.ar-fc-scope.has-need .ar-fc-name { display: none; }
+	.ar-fc-name { max-width: 105px; }
+}
+@media (max-height: 500px) {
+	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 1 auto; width: auto; min-width: 44px; }
+	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: none; width: 38px; padding: 0; }
+	.ar-fc-scope.has-need .ar-fc-name { display: none; }
+	.ar-fc-name { max-width: 105px; }
+}

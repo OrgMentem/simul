@@ -4237,6 +4237,12 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	if string.sub(act, 1, 3) == "fc-" then
+		require("./lib/focus_controls").act(ctx_of(roster), act, value, n, key,
+			function(a, v, direction, input) perform(roster, a, v, direction, input) end,
+			function(path) queue_frame(roster, if path ~= nil then { path } else nil, Search.ROW) end)
+		return
+	end
 	if act == "focus-follow" or act == "focus-all" or act == "focus-domain" or act == "focus-toggle-all" or act == "focus-choose" then
 		Search.current(roster, os.time())
 		if Search.Focus.change(roster, act, value) then
@@ -5009,13 +5015,14 @@ local function on_focus(roster: Roster, id: string)
 		local resume = if keep == "unchoose" then ui.choosing else nil
 		local searching = ui.search_open == true and (keep == "stay" or keep == "row-clear" or string.match(keep, "^view%-") ~= nil
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
-			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil)
+			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
+			or string.match(keep, "^focus%-") ~= nil or string.match(keep, "^fc%-") ~= nil)
 		if keep ~= "stay" then
 			local act, value = string.match(keep, "^([^=]+)=(.*)$")
 			perform(roster, act or keep, value, nil, nil)
 		end
 		if resume ~= nil then ui.editing = resume end
-		if searching then
+		if (searching or (keep == "fc-open" and ui.search_open)) and ui.sheet == nil then
 			focus_search(roster)
 		elseif ui.sheet ~= nil then
 			local path = Sheets.field_path(ui.sheet)
@@ -5407,6 +5414,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local Row = require("./lib/v_row")
 	ui.recent = Row.note_open(ui.recent, ui.open)
 	table.insert(children, Row.render(ctx))
+	table.insert(children, require("./lib/focus_controls").scrim(ctx))
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
 	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")

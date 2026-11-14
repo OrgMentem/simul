@@ -57,6 +57,7 @@ end
 
 function Search.close(ui: C.Ui, clear: boolean)
 	ui.search_open = false
+	ui.focus_panel, ui.focus_cursor, ui.focus_info = nil, nil, nil
 	if clear then TextEdit.set(Search.buffer(ui), "") end
 end
 

@@ -45,6 +45,7 @@ local Snooze = require("./snooze")
 local TextEdit = require("./textedit")
 local Top = require("./v_top")
 local U = require("./ui")
+local FocusControls = require("./focus_controls")
 
 local Row = {}
 
@@ -309,6 +310,8 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local buf = Search.buffer(ui)
 	local active = Search.active(ui)
 	local kids: { any } = {}
+	local scope = FocusControls.scope(ctx)
+	if scope ~= nil then table.insert(kids, scope) end
 	if not open then
 		table.insert(kids, U.div("ar-row-look", {
 			U.icon(if active then "funnel" else "search"),
@@ -326,7 +329,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	elseif not open and active then
 		table.insert(kids, U.ibutton("x", "x", "clear the search (esc)", "search-clear", "ar-row-x"))
 	end
-	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else ""), kids, "find")
+	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil then " has-focus" else ""), kids, "find")
 end
 
 -- New ----------------------------------------------------------------------------------

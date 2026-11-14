@@ -49,6 +49,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_return", label = "Done cards at the alert", hint = "a card marked done whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay" },
 	{ name = "thumb", label = "Thumb", hint = "on a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right" },
 	{ name = "active_card", label = "Active card", hint = "how the card with the keys stands out: an accent ring around it, or every other card fades", default = "ring" },
+	{ name = "domain_focus", label = "Experimental: focus", hint = "filter agents by the current focus or choose domains in find", default = false },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -59,6 +60,7 @@ local SCOPE_NAMES: { [string]: string } = {
 	answer = "a dialog with the keys (⇥ on its card)",
 	editor = "reply editor",
 	page = "a project's page",
+	focus = "focus",
 }
 
 -- Lookups ---------------------------------------------------------------------------
@@ -343,7 +345,9 @@ local function keys_sheet(ctx: C.ViewCtx): any
 	local body: { any } = {}
 	local last: string? = nil
 	for index, row in Keys do
-		if row.when == "sheet:settings-focus" and ctx.settings.domain_focus ~= true then continue end
+		if ctx.settings.domain_focus ~= true and (row.scope == "focus"
+			or row.when == "sheet:settings-focus"
+			or row.when == "focus-ready" or row.when == "focus-search" or row.when == "focus-panel") then continue end
 		if row.scope ~= last then
 			last = row.scope
 			table.insert(body, U.text("ar-sheet-group", SCOPE_NAMES[row.scope] or row.scope, "g-" .. index))

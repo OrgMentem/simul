@@ -1081,9 +1081,10 @@ The glimpse uses Tern's own chrome, including its translucent background.
     no answer), your call on all, and any request whose words the reply
     does not have word for word (a quote over a line break or with
     Markdown inside it, or in a code block), each with its answers. On a
-    phone (≤ 520 px wide) the folded tray takes no row: an icon button at
-    the end of the quick-reply bar, with a badge that counts the requests
-    not answered yet, folds it open and shut. Only
+    phone (≤ 520 px wide) the folded tray takes no row: a round orange
+    button over the right end of the quick-reply bar, its face the count
+    of requests not answered yet (a check once all are), folds it open and
+    shut; the quick replies scroll under it and fade out before it. Only
     the blocks that hold a mark draw as plain lines (with bold, code and
     link text); the rest of the reply stays Markdown. While a reply has
     marks, its text box takes no tap of its own (the marks take them), so

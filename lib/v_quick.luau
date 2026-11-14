@@ -48,9 +48,11 @@ end
 -- send is on its way or just went, `state` its draft's state (lib/v_card.luau
 -- quiet_send): its button pulses on the way, holds a clock while omp queues
 -- it, and flashes once when the agent has it, as the field's arrow does.
--- `asks`: the open requests of a card with an ask tray; an icon button with
--- that count ends the row, outside the scroller, and folds the tray open or
--- shut. Only a phone shows it, in place of the folded tray's row (quick.css).
+-- `asks`: the open requests of a card with an ask tray; a round button with
+-- that count as its face (a check once all are answered) sits over the
+-- row's right end, and the replies scroll under it. A tap folds the tray
+-- open or shut. Only a phone shows it, in place of the folded tray's row
+-- (quick.css; user, 2026-11-14, prototype askpin A/5).
 function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?, asks: number?): any?
 	local actions = ctx.settings.actions or {}
 	local working = agent.state == "working"
@@ -98,11 +100,10 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			attrs = { ["aria-label"] = label },
 			actions = { click = "ask-fold=" .. agent.pane },
 		}, {
-			U.icon("help"),
-			if asks > 0 then U.text("ar-qa-asks-n", tostring(asks), "n") else nil,
+			if asks > 0 then U.text("ar-qa-asks-c", tostring(asks), "c") else U.icon("check"),
 		}))
 	end
-	local class = "ar-quicks ar-qa-row" .. (if working then " is-steers" else "") .. (if #buttons == 0 then " is-asks-only" else "")
+	local class = "ar-quicks ar-qa-row" .. (if working then " is-steers" else "") .. (if asks ~= nil then " has-asks" else "") .. (if #buttons == 0 then " is-asks-only" else "")
 	return U.div(class, kids, "quick")
 end
 

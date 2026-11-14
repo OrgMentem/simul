@@ -1865,6 +1865,10 @@ local function poll_fixture(cx: WindowCx)
 		radar.place(list, now, tern.kv.get(Contracts.LINKS_KEY))
 		WModel.mark_reasons(list, turns_view, dialogs)
 	end
+	if settings.domain_focus then
+		Cross.Focus = Cross.Focus or require("./lib/focus")
+		Cross.Focus.poll(true, list)
+	end
 	agents = list
 	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
@@ -1882,10 +1886,6 @@ local function poll_fixture(cx: WindowCx)
 		error(failure, 0)
 	end
 	last_error = nil
-	if settings.domain_focus then
-		Cross.Focus = Cross.Focus or require("./lib/focus")
-		Cross.Focus.poll(true, agents)
-	end
 	export(now, cx.session:focused())
 	publish_rosters(cx)
 	if tern.kv.get("fixture_stall") == true then
@@ -2076,6 +2076,15 @@ local function poll(cx: WindowCx)
 			WModel.mark_reasons(list, view, found)
 		end
 	end
+	if settings.domain_focus then
+		-- The host's parked registry names local panes, including those absent
+		-- from this window's pane list. Keep their main-checkout anchors too.
+		if locals ~= nil then
+			for pane in parked_ids do locals[pane] = true end
+		end
+		Cross.Focus = Cross.Focus or require("./lib/focus")
+		Cross.Focus.poll(true, list, nil, locals)
+	end
 	agents = list
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)
@@ -2120,10 +2129,6 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "states")
 	if part() then
 		now = os.time()
-	end
-	if settings.domain_focus then
-		Cross.Focus = Cross.Focus or require("./lib/focus")
-		Cross.Focus.poll(true, agents, nil, locals)
 	end
 	export(now, cx.session:focused())
 	Perf.mark(perf, "export")

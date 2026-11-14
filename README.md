@@ -2151,11 +2151,11 @@ places, `+ folder` targets and repos roots, with either switch value.
 
 The decisions for brief 2b1a also live in `lib/focus.luau`:
 
-1. The window reads the focus once per poll, immediately before its existing
-   export call. The fixture calls the same step immediately before `publish_rosters`.
-   Other publishes reuse the last snapshot. No new poll starts across a safe point.
+1. Each real or fixture poll reads the focus immediately before `agents = list`.
+   No safe point separates the snapshot from that assignment.
+   Actions during a yielded poll also see that matching pair.
    `WModel.build` carries `focus` on the list and `domains` on each agent row.
-   The export uses that snapshot, also on a pane-focus change or a dismiss.
+   Other publishes and exports reuse that snapshot, including pane-focus changes and dismissals.
    The switch-off call order stays unchanged.
 2. Each window reads for itself. Normally the values can differ for one
    3-second poll. A registry change can add its 1.5-second cache interval.
@@ -2357,6 +2357,35 @@ To remove it: `tern plugin unlink agent-radar` for a linked copy, or
 and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
+
+## Changes in 0.109.0
+
+- **Focus data behind a hidden switch.** `domain_focus` defaults to false.
+  With it on, each window reads the agent-domains focus once per poll.
+  The roster carries that snapshot and each agent's domains.
+  Live `attention.json` adds `focus` and queue-row `domains`, with schema 2 unchanged.
+  Radar hides nothing, draws no focus UI and never writes the focus file.
+- **Domains without a base stay out of new-project places.**
+  `"base": false` also excludes their paths from the repos layer.
+  This rule applies with either switch value.
+- **The contract fixtures track `2b9e8c9`.** Tests cover all 68 focus/base
+  fixture cases, malformed JSON, linked worktrees, remote agents, cached
+  domain lookup, merged lists, explicit nulls and unchanged switch-off output.
+  The existing test expectations stay unchanged.
+- **The focus sandbox runs the production data path.**
+  `prototype/focus/run start on` starts `focus-data` with temp XDG folders
+  and a recorded SketchyBar stub; `start off` leaves the focus gate off.
+  `prototype/focus/run focus Work` writes its focus file by hand.
+  `prototype/focus/run absent` removes that fixture file.
+  `prototype/focus/run stop` stops only that sandbox.
+  The `oss` fixture domain has no base.
+
+The poll snapshot and its agents commit together, without a safe point.
+The switch-off export keeps its previous place in the poll.
+No new top-level local enters `window.luau`; no stylesheet changes.
+The normal read interval is 3 seconds; suspended windows have no time bound.
+The isolated checks do not prove real remote-host behavior, an iPhone run,
+or a bound while Tern suspends a window. This version awaits review and release.
 
 ## Changes in 0.108.1
 

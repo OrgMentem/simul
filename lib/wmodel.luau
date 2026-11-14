@@ -565,7 +565,7 @@ function WModel.key(list: C.List): string
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 		}
-		if agent.domains ~= nil then table.insert(parts, "domains:" .. table.concat(agent.domains, ",")) end
+		if list.focus ~= nil and agent.domains ~= nil then table.insert(parts, "domains:" .. table.concat(agent.domains, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then
 			table.insert(parts, reason.kind)
@@ -736,6 +736,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 				listed[agent.pane] = true
 				local copy = table.clone(agent)
 				copy.window = list.window
+				if own.focus == nil then copy.domains = nil end
 				table.insert(agents, copy)
 				if agent.project ~= "" and not named[agent.project] then
 					named[agent.project] = true

@@ -2,7 +2,6 @@
 -- The real poll's domain/focus step, with injected files, then its consumers.
 local F = require("../lib/focus")
 local D = require("../lib/domains")
-local Store = require("../lib/domains_file")
 local radar = require("../radar")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")
@@ -50,6 +49,7 @@ assert(reads == 0 and calls == 0 and F.current == nil)
 assert(build(false).agents[1].domains == nil)
 F.poll(true, agents, io, locals)
 assert(calls == 30, "first poll: 30 distinct anchors")
+for _, a in agents do assert(F.current.domains[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
 assert(focus_reads == 1 and F.current.focus.mode == "Work")
 assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.focus.known == 2)
 assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
@@ -80,6 +80,17 @@ assert(calls == 30, "quiet poll: zero which calls")
 assert(focus_reads == 2, "exactly one focus read per enabled poll")
 assert(W.key(build(true)) == key)
 Model.projects(decoded, 100)
+local U = require("../lib/ui")
+local Fake = require("./helpers/fake_ui")
+local Lanes = require("../lib/v_lanes")
+U.use(Fake.ui)
+local render_settings = radar.settings({domain_focus=true})
+render_settings.actions = require("../lib/contracts").default_actions()
+local rendered = Lanes.render({
+	list=decoded, now=100, settings=render_settings,
+	ui={view="agents", lane="needs", cursor={needs=1}, drafts={}, gen="g", counter=1},
+})
+assert(rendered ~= nil and focus_reads == 2 and calls == 30, "one real lane render reads no focus and calls no which")
 assert(calls == 30, "render model: zero which calls")
 locals[2] = nil
 F.poll(true, agents, io, locals)
@@ -96,6 +107,9 @@ local merged = W.merge(build(true), {remote}, 100)
 for _, a in merged.agents do
 	if a.pane == 99 then assert(table.concat(a.domains, ",") == "oss,dev") end
 end
+local off_merged = W.merge(build(false), {remote}, 100)
+for _, a in off_merged.agents do assert(a.domains == nil, "off drops another window's old domain data") end
+assert(off_merged.focus == nil)
 assert(focus_reads == 4)
 focus_text = "not JSON"
 F.poll(true, agents, io, locals)
@@ -104,9 +118,23 @@ focus_text = nil
 F.poll(true, agents, io, locals)
 assert(F.current.focus.view == nil and focus_reads == 6)
 local last_reads, last_calls = reads, calls
+local off_key = radar.queue_key(radar.queue_entries(agents, 100))
 focus_text = '{"version":1,"mode":"Personal"}'
 F.poll(false, agents, io, locals)
 assert(reads == last_reads and calls == last_calls and focus_reads == 6)
+assert(radar.queue_key(radar.queue_entries(agents, 100)) == off_key, "off: changing the focus file does not request a write")
 assert(F.path(function(k) return ({HOME="/Users/real", AGENT_RADAR_FIXTURE="1"})[k] end) == nil)
+registry = '{"version":1,"domains":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"base":false,"modes":["Work"]}]}'
+clock += 3000
+F.poll(true, agents, io, locals)
+local read_before, focus_before, which_before = reads, focus_reads, calls
+local began = os.clock()
+for _ = 1, 1000 do
+	clock += 3000
+	F.poll(true, agents, io, locals)
+end
+local elapsed = os.clock() - began
+assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
+print(string.format("ok   unchanged poll cost: 1 registry + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
 D.which = which
 print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")

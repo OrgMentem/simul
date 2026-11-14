@@ -429,7 +429,7 @@ end
 local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?, restore: (() -> ())?)
 	if reveals ~= nil then
 		for _, path in reveals do
-			local keep = Carousel.align(roster.ui, roster.list, path, align or "nearest")
+			local keep = Carousel.align(roster.ui, Search.current(roster, os.time()), path, align or "nearest")
 			for i = #roster.frame.reveals, 1, -1 do
 				local queued = roster.frame.reveals[i]
 				if queued.path == path then
@@ -507,10 +507,16 @@ end
 local function ctx_of(roster: Roster): C.ViewCtx
 	Route.Crew.sync(roster.ui, roster.list)
 	local now = os.time()
+	local list = Search.current(roster, now)
+	if (roster :: any).focus_order then
+		(roster :: any).focus_order = nil
+		roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else list)
+	end
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
 	return {
-		list = roster.list,
+		list = list,
+		raw_list = roster.list,
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
@@ -518,9 +524,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		settings = roster.settings,
 		now = now,
 		detail = nil,
-		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else Past.view(now),
+		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else (roster :: any).focus_past or Past.view(now),
 		summaries = Past.summaries(),
-		layers = Layers.view(),
+		layers = (roster :: any).focus_layers or Layers.view(),
 		roots_env = tern.getenv("AGENT_RADAR_ROOTS"),
 		-- Closes waiting for their undo time (lib/close_undo.luau).
 		held = require("./lib/close_undo").view(roster),
@@ -912,6 +918,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 		local order = roster.order[lane]
 		local pane = ui.cursor[lane]
 		if pane ~= nil and not contains(order, pane) then
+			if Search.Focus.hidden(roster.list, pane) then continue end
 			local target = nearest(prev[lane] or {}, pane, order)
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
@@ -941,6 +948,7 @@ local function repair_projects(roster: Roster)
 		return
 	end
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
+	if Search.Focus.keep_project(roster) then return end
 	local order = Projects.order(ctx_of(roster))
 	local pane, file = ui.cursor.projects, ui.cursor_file
 	for _, entry in order do
@@ -954,8 +962,8 @@ local function repair_projects(roster: Roster)
 end
 
 local function derive_search(roster: Roster)
-	roster.filtered = Search.derive(roster.list, Past.view(os.time()), roster.ui, os.time())
-	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else roster.list)
+	Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), true)
+	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else Search.current(roster, os.time()))
 	-- A close waiting for its undo time is out of the keyboard order: j and k
 	-- never land on its undo line (lib/close_undo.luau).
 	if (roster :: any).close_undo ~= nil then
@@ -977,7 +985,7 @@ local function refilter(roster: Roster)
 	derive_search(roster)
 	repair(roster, prev)
 	-- A filtered-out card closes rather than opening a different agent.
-	if open ~= nil and roster.filtered ~= nil and find_agent(roster.filtered.list, open) == nil then
+	if open ~= nil and not Search.Focus.hidden(roster.list, open) and roster.filtered ~= nil and find_agent(roster.filtered.list, open) == nil then
 		roster.ui.open, roster.ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
@@ -1045,10 +1053,10 @@ local function advance_resumes(roster: Roster, now: number): boolean
 			Past.claim(file, now + C.TIME.past_claim_s)
 			-- A filter that hides the agent goes first, as `row-open` does, or
 			-- the card would open out of sight.
-			if roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil then
-				close_search(roster, true)
+			if not Search.Focus.hidden(roster.list, pane) then
+				if roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil then close_search(roster, true) end
+				select_pane(roster, pane, "start")
 			end
-			select_pane(roster, pane, "start")
 			changed = true
 		elseif now - resume.at > C.TIME.resume_wait_s then
 			resumes[file] = nil
@@ -1188,15 +1196,21 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
+	local view = Search.Focus.view(list)
+	local before_visible = Search.Focus.list(roster.list, view, ui)
+	local after_visible = Search.Focus.list(list, view, ui)
+	if list.focus ~= nil and (roster.list == nil or roster.list.focus == nil or C.focus_key(list.focus) ~= C.focus_key(roster.list.focus)) then
+		Lanes.release(ui)
+	end
 	-- A dismissed card leaves the lane in front of the user: the dock (the bar on
 	-- a phone) says where it went.
-	local note = Model.dismissed_note(roster.list, list)
+	local note = Model.dismissed_note(before_visible, after_visible :: C.List)
 	if note ~= nil then
 		notice(roster, note)
 	end
-	note_arrivals(roster, roster.list, list)
+	note_arrivals(roster, before_visible, after_visible :: C.List)
 	require("./lib/fx").listed(roster, list)
-	local moving = Glide.note(roster.glide, roster.list, list, prev, ui, roster.leaving_at, tern.now())
+	local moving = Glide.note(roster.glide, before_visible, after_visible :: C.List, prev, ui, roster.leaving_at, tern.now())
 	roster.list = list
 	-- The cards' own answers to their forms stand in for the new list's
 	-- dialogs before anything reads them (`check_editing` below keeps a field
@@ -1259,7 +1273,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	else
 		repair(roster, prev)
 	end
-	if open_was ~= nil and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
+	if open_was ~= nil and not Search.Focus.hidden(roster.list, open_was) and roster.filtered ~= nil and find_agent(roster.filtered.list, open_was) == nil then
 		ui.open, ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
@@ -1918,6 +1932,7 @@ local function look(roster: Roster): boolean
 	local layers_rev = Layers.rev()
 	if layers_rev ~= roster.layers_rev then
 		roster.layers_rev = layers_rev
+		derive_search(roster)
 		due = true
 	end
 	if roster.out_dirty then
@@ -2615,7 +2630,7 @@ local function toggle_fold(roster: Roster, value: string?)
 		return
 	end
 	local index: number? = nil
-	for i, project in Model.projects(roster.list, os.time()) do
+	for i, project in Model.projects(Search.current(roster, os.time()) :: C.List, os.time()) do
 		if project.name == name then
 			index = i
 		end
@@ -2676,7 +2691,6 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ui.page = nil
 		local direct = value ~= nil and value ~= ""
 		local ctx = ctx_of(roster)
-		ctx.past = Past.view(ctx.now)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
@@ -2724,7 +2738,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		-- makes the review for that agent alone.
 		local pane = tonumber(value)
 		local sheet = Route.sheet("restart", pane)
-		Route.extra(sheet).targets = Route.targets(roster.list, pane)
+		Route.extra(sheet).targets = Route.targets(Search.current(roster, os.time()), pane)
 		ui.sheet = sheet
 	else
 		ui.sheet = Route.sheet(kind)
@@ -4108,6 +4122,7 @@ end
 -- the Mac that is the Mac's window, also for a tap on the phone.
 local function jump_to(roster: Roster, pane: number)
 	local agent = find_agent(roster.list, pane)
+	if Search.Focus.hidden(roster.list, pane) then return end
 	local url = C.jump_url(pane, if agent ~= nil then agent.session else nil)
 	local ok, err = pcall(function()
 		roster.cx:open(url)
@@ -4331,7 +4346,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- An agent from a hold of the one row (lib/v_row.luau): its card opens
 		-- in its lane in the agents view; a filter that hides it goes.
 		local pane = tonumber(value)
-		if pane ~= nil and find_agent(roster.list, pane) ~= nil then
+		if pane ~= nil and not Search.Focus.hidden(roster.list, pane) and find_agent(roster.list, pane) ~= nil then
 			local hidden = roster.filtered ~= nil and find_agent(roster.filtered.list, pane) == nil
 			if ui.search_open or hidden then close_search(roster, hidden) end
 			set_view(roster, "agents")
@@ -4415,7 +4430,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				close_search(roster, true)
 			end
 			refilter(roster)
-			if ui.view == "agents" then
+			if ui.view == "agents" and not Search.Focus.hidden(roster.list, back) then
 				select_pane(roster, back, "start")
 			end
 		end
@@ -4529,7 +4544,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
 			if act == "new-project" then
-				require("./lib/bases").begin(ui)
+				require("./lib/bases").begin(ui, ctx_of(roster))
 				New.begin_name(sheet, ctx_of(roster))
 			else
 				-- The roster's own count of temp taps keeps two starts of one second apart.
@@ -4693,7 +4708,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- check of every card in its needs-you lane.
 		local name = if value ~= nil and string.sub(value, 1, 2) == "p:" then string.sub(value, 3) else nil
 		if name ~= nil and roster.list ~= nil then
-			for _, agent in roster.list.agents do
+			for _, agent in (Search.current(roster, os.time()) :: C.List).agents do
 				if agent.lane == "needs" and agent.project == name then
 					dismiss_soon(roster, agent.pane)
 				end
@@ -4749,7 +4764,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "tier-next" or act == "tier-prev" then
 		-- J / K in the idle lane (0.83.0, lib/snooze.luau).
-		local list = roster.filtered and roster.filtered.list or roster.list
+		local list = roster.filtered and roster.filtered.list or Search.current(roster, os.time())
 		-- A close waiting for its undo time is no tier's card (lib/close_undo.luau).
 		local held = require("./lib/close_undo").view(roster)
 		if list ~= nil and held ~= nil then
@@ -5041,7 +5056,7 @@ local function on_focus(roster: Roster, id: string)
 	end
 	if box ~= nil then
 		-- The plus field raises the keyboard before the shared form takes it.
-		local cwd = Projects.cwd_of(roster.list, box, os.time(), ctx_of(roster))
+		local cwd = Projects.cwd_of(Search.current(roster, os.time()), box, os.time(), ctx_of(roster))
 		if cwd ~= nil then
 			open_sheet(roster, "new", cwd)
 		end
@@ -5383,7 +5398,7 @@ tern.block.define("roster", {
 	end,
 
 	title = function(roster: Roster): string?
-		local list = roster.list
+		local list = Search.current(roster, os.time())
 		if roster.excess or list == nil or list.facts.counts.needs == 0 then
 			return TITLE
 		end
@@ -5426,7 +5441,7 @@ tern.block.define("roster", {
 					extra.woken[pane], extra.woken_at[pane] = nil, nil
 				end
 			end
-			for _, pane in require("./lib/snooze").to_wake(ctx, extra.woken) do
+			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken) do
 				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
 					roster.arrived_at[pane] = tern.now()
 					local woke = find_agent(roster.list, pane)
@@ -5470,7 +5485,7 @@ tern.block.define("roster", {
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
-		local open_agent = Route.Crew.agent(roster.list, C.open_pane(ui))
+		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
 		local layer = Sheets.render(ctx)
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)

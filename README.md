@@ -2145,7 +2145,7 @@ and the iPhone, whose shell draws no widget bar.
 ## Domain focus data (hidden switch)
 
 `radar.settings` has a hidden boolean, `domain_focus`, off by default.
-It has no settings row. It hides no agent and changes no screen.
+It has no settings row. With it on, the focus view hides agents and projects.
 The bases rule stands alone: `"base": false` removes a domain from new-project
 places, `+ folder` targets and repos roots, with either switch value.
 When no domain gives a base, both the new-project step and the repos layer
@@ -2198,10 +2198,12 @@ also names its function. The table covers both halves and the external readers.
    queue and jump takes the view; agent accounting keeps the raw list.
    Domains for places, background agents, past folders and repo cards use
    caches keyed by registry text and folder anchors, never a render lookup.
+   The Bases registry editor keeps the raw project set for its counts,
+   pattern checks and agent prompt, so focus cannot change registry writes.
 2. **The lease counts the visible queue.** `n` counts needs in view;
    `listed` still counts all agents in the window's own sessions.
    The existing `merged_at`/`merged_until` fence and raw merged transport stay.
-   Its short freshness fence can delay takeover, but cannot change either queue.
+   The fence gates shared-roster reads, not lease takeover.
 3. **Search accepts the view.** The roster passes `list.focus.view` into
    its derive step before search. A later roster override can supply that
    same argument. Outside rosters, consumers reuse `F.current`.
@@ -2210,8 +2212,12 @@ also names its function. The table covers both halves and the external readers.
    `ui.checks` and `ui.answers`; close records stay in `roster.close_undo`;
    open cards stay in `ui.open`, `open_in_projects` and `folded`;
    first-tap state stays in `roster.tap`, `ui.editing` and `answer_input`.
-   Hidden targets receive no new input. The previous view draws these records
-   again. Search still closes a card that search excludes.
+   An engaged editor, form or agent sheet stays drawn outside the view until
+   the person leaves it. Its keys continue to reach the same target.
+   After escape, send, close or a tap elsewhere, the focus hides it.
+   Other hidden targets keep their state without drawing.
+   The previous view draws these records again.
+   Search still closes a card that search excludes.
    Confirmed close timers and accepted actions continue on raw state.
 5. **A returning need makes no toast or sound.** Claims and transition
    comparisons stay raw. Only a new transition in view can make a notice.

@@ -1,0 +1,171 @@
+--!strict
+-- Roster projection. Stored lists, drafts and timers remain raw. The caller
+-- prepares folder domains on data changes; rendering only reads the cache.
+local C = require("./contracts")
+local D = require("./domains")
+local Links = require("./links")
+local V = {}
+
+function V.view(list: C.List?): { string }?
+	return if list ~= nil and list.focus ~= nil then list.focus.view else nil
+end
+
+function V.hidden(list: C.List?, pane: number?): boolean
+	local view = V.view(list)
+	if view == nil or pane == nil or list == nil then return false end
+	for _, a in list.agents do
+		if a.pane == pane then return not C.in_view(a.domains, view) end
+	end
+	return false
+end
+
+-- Only deliberate engagement pins a target. A merely selected/open card does
+-- not pin itself forever. Native editing and dialog keys keep their node.
+function V.engaged(ui: C.Ui): number?
+	local sheet = ui.sheet
+	if sheet ~= nil and sheet.pane ~= nil then return sheet.pane end
+	return ui.editing or (if ui.ask_keys ~= nil then ui.ask_keys.pane else nil) or ui.choosing
+end
+
+function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
+	if list == nil or view == nil then return list end
+	local pin = if ui ~= nil then V.engaged(ui) else nil
+	local pinned_root: number? = nil
+	for _, a in list.agents do
+		if a.pane == pin then pinned_root = a.crew end
+	end
+	local out = table.clone(list)
+	out.agents, out.places, out.background = {}, {}, {}
+	out.facts = table.clone(list.facts)
+	local facts = out.facts
+	facts.counts = { needs = 0, working = 0, idle = 0, fleet = 0 }
+	facts.context_warm, facts.context_hot, facts.outdated, facts.restartable = 0, 0, 0, 0
+	facts.parked, facts.exited, facts.projects, facts.oldest_idle_s, facts.next_cold_s = 0, 0, 0, nil, nil
+	local named = {}
+	for _, a in list.agents do
+		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == a.project
+		if not C.in_view(a.domains, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
+		-- Crew projection mutates only these copies, never the raw rows.
+		local copy = table.clone(a)
+		if copy.own_lane ~= nil then copy.lane, copy.cache, copy.reason = copy.own_lane, copy.own_cache, copy.own_reason end
+		copy.crew, copy.hidden_in_crew, copy.own_lane, copy.own_cache, copy.own_reason = nil, nil, nil, nil, nil
+		table.insert(out.agents, copy)
+		facts.counts[copy.lane] += 1
+		named[copy.project] = true
+		if copy.context ~= nil then
+			if copy.context >= C.THRESHOLD.context_bad then facts.context_hot += 1
+			elseif copy.context >= C.THRESHOLD.context_warn then facts.context_warm += 1 end
+		end
+		if copy.omp ~= nil and copy.omp.outdated then
+			facts.outdated += 1
+			if copy.state == "idle" then facts.restartable += 1 end
+		end
+		if copy.state == "parked" then facts.parked += 1 end
+		if copy.state == "exited" then facts.exited += 1 end
+	end
+	local folders = list.folder_domains or {}
+	for _, place in list.places or {} do
+		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == place.name
+		if C.in_view(folders[place.cwd], view) or page_pin then
+			table.insert(out.places, place)
+			named[place.name] = true
+		end
+	end
+	for _, row in list.background or {} do
+		if C.in_view(folders[row.cwd], view) or row.pane == pin then table.insert(out.background, row) end
+	end
+	for _ in named do facts.projects += 1 end
+	local edges = {}
+	for _, crew in list.crews or {} do
+		for _, edge in crew.edges do table.insert(edges, edge) end
+	end
+	Links.project(out, edges)
+	-- Other windows publish raw domain rows, so this refresh can use its own
+	-- view even if another window has not read the new focus file yet.
+	facts.others = {}
+	for _, other in list.facts.others do
+		local copy = table.clone(other)
+		copy.needs, copy.working, copy.idle = 0, 0, 0
+		for _, a in other.focus_agents or {} do
+			if C.in_view(a.domains, view) and a.lane ~= "fleet" then copy[a.lane] += 1 end
+		end
+		table.insert(facts.others, copy)
+	end
+	return out
+end
+
+-- Called by derive_search at list/past/layer changes, never ctx_of/render.
+-- The registry travels with the list: a render cannot mix two registry reads.
+function V.prepare(roster: any, past: any, layers: any)
+	local list = roster.list
+	if list == nil or list.focus == nil then roster.focus_folders = nil; return end
+	local cache = roster.focus_folders
+	if cache == nil or cache.text ~= list.focus_registry or cache.home ~= list.focus_home then
+		cache = { text = list.focus_registry, home = list.focus_home, reg = D.read(list.focus_registry), domains = {} }
+		roster.focus_folders = cache
+	end
+	local domains = table.clone(list.folder_domains or {})
+	local function folder(cwd: string, anchor: string?)
+		if domains[cwd] ~= nil then return end
+		local key = cwd .. "\0" .. (anchor or "")
+		local hit = cache.domains[key]
+		if hit == nil then
+			hit = D.which(if anchor ~= nil then { cwd, anchor } else { cwd }, cache.reg, cache.home or "").domains
+			cache.domains[key] = hit
+		end
+		domains[cwd] = hit
+	end
+	for _, a in list.agents do
+		-- Agent anchors already came from the window's project_of. Do not infer
+		-- domains for remote agents whose window explicitly sent no domains.
+		if a.cwd ~= "" then domains[a.cwd] = a.domains or {} end
+		if a.home ~= nil then folder(a.home, nil) end
+	end
+	for cwd in past do folder(cwd, nil) end
+	for _, repo in if layers ~= nil then layers.repos or {} else {} do folder(repo.c, nil) end
+	cache.folders = domains
+end
+
+function V.past(past: any, folders: any, view: { string }?, ui: C.Ui?): any
+	if view == nil then return past end
+	local out = {}
+	local sheet = if ui ~= nil then ui.sheet else nil
+	local pin = if sheet ~= nil and sheet.kind == "sessions" then (sheet :: any).cwd else nil
+	for cwd, sessions in past do
+		if C.in_view(if folders ~= nil then folders[cwd] else nil, view) or cwd == pin then out[cwd] = sessions end
+	end
+	return out
+end
+
+function V.layers(layers: any, folders: any, view: { string }?): any
+	if view == nil or layers == nil then return layers end
+	local out = table.clone(layers)
+	out.repos = {}
+	for _, repo in layers.repos or {} do
+		if C.in_view(if folders ~= nil then folders[repo.c] else nil, view) then table.insert(out.repos, repo) end
+	end
+	return out
+end
+
+-- A hidden selection stays intact until actual input changes it. This check
+-- uses raw existence, not projected existence, so a closed agent still repairs.
+function V.keep_project(roster: any): boolean
+	local list, ui = roster.list, roster.ui
+	if V.view(list) == nil or list == nil then return false end
+	if V.hidden(list, ui.cursor.projects) then return true end
+	if ui.cursor_file ~= nil and roster.focus_past ~= nil then
+		for _, sessions in roster.focus_raw_past or {} do
+			for _, session in sessions do
+				if session.file == ui.cursor_file then
+					for _, shown in roster.focus_past do
+						for _, row in shown do if row.file == ui.cursor_file then return false end end
+					end
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+return V

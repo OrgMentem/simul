@@ -6,6 +6,7 @@ local Model = require("./model")
 local TextEdit = require("./textedit")
 
 local Search = {}
+Search.Focus = require("./focus_view")
 -- The search's one field is the row's (lib/v_row.luau): the Mac's header
 -- and the phone's foot row are the same nodes since 0.93.0.
 Search.ROW = "main.app.row.find.field.editor"
@@ -58,7 +59,8 @@ function Search.close(ui: C.Ui, clear: boolean)
 	if clear then TextEdit.set(Search.buffer(ui), "") end
 end
 
-function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number): Result?
+function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?): Result?
+	list = Search.Focus.list(list, view, ui)
 	if list == nil or not Search.active(ui) then return nil end
 	local words = Search.words(Search.buffer(ui).text)
 	local visible = table.clone(list)
@@ -107,6 +109,38 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	end
 	visible.background = background
 	return { list = visible, projects = projects, past = sessions }
+end
+
+-- Data refreshes prepare directory domains; a change of engagement only
+-- rebuilds the pure projection, keeping D.which out of every render.
+function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
+	local list, ui = roster.list, roster.ui
+	if list == nil or list.focus == nil then
+		roster.focus_scope, roster.focus_past, roster.focus_layers = nil, nil, nil
+		roster.filtered = Search.derive(list, past, ui, now)
+		return
+	end
+	if prepare then Search.Focus.prepare(roster, past, layers) end
+	roster.focus_raw_past, roster.focus_raw_layers = past, layers
+	roster.focus_pin, roster.focus_sheet = Search.Focus.engaged(ui), ui.sheet
+	roster.focus_page_edit = ui.page ~= nil and ui.page.edit ~= nil
+	local view = list.focus.view
+	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_domains
+	roster.focus_scope = Search.Focus.list(list, view, ui)
+	roster.focus_past = Search.Focus.past(past, folders, view, ui)
+	roster.focus_layers = Search.Focus.layers(layers, folders, view)
+	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now)
+end
+
+function Search.current(roster: any, now: number): C.List?
+	local list, ui = roster.list, roster.ui
+	if list == nil or list.focus == nil then return list end
+	if roster.focus_pin ~= Search.Focus.engaged(ui) or roster.focus_sheet ~= ui.sheet
+		or roster.focus_page_edit ~= (ui.page ~= nil and ui.page.edit ~= nil) then
+		Search.refresh(roster, roster.focus_raw_past or {}, roster.focus_raw_layers, now, false)
+		roster.focus_order = true
+	end
+	return roster.focus_scope or list
 end
 
 return Search

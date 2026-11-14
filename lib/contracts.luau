@@ -18,6 +18,16 @@ local Contracts = {}
 
 Contracts.SCHEMA = 2
 
+-- The one focus match rule, shared by both VMs. A nil view is everything;
+-- a focused view excludes items with no domains, including remote agents.
+function Contracts.in_view(domains: { string }?, view: { string }?): boolean
+	if view == nil then return true end
+	for _, name in domains or {} do
+		if table.find(view, name) ~= nil then return true end
+	end
+	return false
+end
+
 export type Focus = {
 	mode: string?, view: { string }?, how: string?,
 	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
@@ -797,7 +807,7 @@ export type Agent = {
 }
 
 -- Another window's counts, for the note.
-export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean }
+export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { domains: { string }, lane: Lane } }? }
 
 export type Facts = {
 	counts: { needs: number, working: number, idle: number, fleet: number }, -- add up to #agents
@@ -858,6 +868,9 @@ export type List = {
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
 	focus: Focus?, -- snapshot from the window's enabled poll
+	focus_registry: string?, -- exact registry text from this poll, for roster-only folders
+	focus_home: string?, -- expansion home of that registry snapshot
+	folder_domains: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
 }
 
@@ -873,6 +886,7 @@ export type Summary = {
 	needs: number,
 	working: number,
 	idle: number,
+	focus_agents: { { domains: { string }, lane: Lane } }?,
 	lists: { [string]: number }?,
 }
 
@@ -1654,6 +1668,7 @@ export type CarouselView = {
 -- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
 export type ViewCtx = {
 	list: List?,
+	raw_list: List?, -- correctness work and registry editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts
 	matched_projects: { [string]: { Agent } }?, -- nil means no search filter
 	ui: Ui,

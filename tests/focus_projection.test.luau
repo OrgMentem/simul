@@ -1,0 +1,70 @@
+--!nonstrict
+local C=require("../lib/contracts")
+local D=require("../lib/domains")
+local V=require("../lib/focus_view")
+local Search=require("../lib/search")
+local Model=require("../lib/model")
+local sample=require("./samples/model")
+local function check(name,ok) assert(ok,name); print("ok projection: "..name) end
+local function copy(v) if type(v)~="table" then return v end local t={} for k,x in v do t[k]=copy(x) end return t end
+check("nil matches unknown",C.in_view(nil,nil))
+check("empty focus excludes unknown",not C.in_view(nil,{}))
+check("one shared domain matches",C.in_view({"oss","dev"},{"dev"}))
+check("disjoint domains hide",not C.in_view({"pim"},{"dev"}))
+local list=copy(sample.list)
+list.focus={mode="Work",view={"dev"}}
+list.focus_registry='{"version":1,"domains":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"]}]}'
+list.focus_home="/test"
+for _,a in list.agents do a.domains=if a.pane==101 or a.pane==105 then {"dev"} else {"pim"} end
+list.agents[4].domains={}
+list.places={{name="empty-dev",cwd="/work/empty"},{name="empty-pim",cwd="/personal/empty"}}
+list.folder_domains={["/work/empty"]={"dev"},["/personal/empty"]={"pim"}}
+local ui={drafts={},cursor={},folded={},view="agents",search={text="",cursor=0}}
+local visible=V.list(list,{"dev"},ui)
+check("agent list matches",#visible.agents==2)
+check("remote has no domains",not table.find(visible.agents,list.agents[4]))
+check("place list matches",#visible.places==1 and visible.places[1].name=="empty-dev")
+check("nil focus is exact identity",V.list(list,nil,ui)==list)
+check("raw rows remain unchanged",#list.agents==11 and #list.places==2)
+local past={["/work/old"]={{file="dev.jsonl",title="dev",at=1}},["/personal/old"]={{file="pim.jsonl",title="pim",at=1}}}
+local layers={repos={{n="repo-dev",c="/work/repo"},{n="repo-pim",c="/personal/repo"}}}
+local roster={list=list,ui=ui}
+local which=D.which; local calls=0
+D.which=function(...) calls+=1; return which(...) end
+Search.refresh(roster,past,layers,1,true)
+check("four unique new folder lookups",calls==4)
+check("past sessions match",roster.focus_past["/work/old"]~=nil and roster.focus_past["/personal/old"]==nil)
+check("repo cards match",#roster.focus_layers.repos==1 and roster.focus_layers.repos[1].n=="repo-dev")
+Search.refresh(roster,past,layers,1,true)
+check("unchanged folders do not recompute",calls==4)
+for _=1,20 do Search.current(roster,1); Model.projects(roster.focus_scope,1) end
+check("renders do not call D.which",calls==4)
+ui.sheet={kind="sessions",cwd="/personal/old",extra={}}
+Search.current(roster,1)
+check("engaged sessions sheet keeps its folder",roster.focus_past["/personal/old"]~=nil)
+ui.sheet=nil; Search.current(roster,1)
+check("leaving sessions hides folder",roster.focus_past["/personal/old"]==nil)
+past["/work/new"]={}
+Search.refresh(roster,past,layers,1,true)
+check("one new folder costs one lookup",calls==5)
+list.focus_registry=string.gsub(list.focus_registry,"/work","/elsewhere")
+Search.refresh(roster,past,layers,1,true)
+check("registry change recomputes five folders",calls==10)
+check("changed registry hides old repos",#roster.focus_layers.repos==0)
+D.which=which
+-- Crew reconstruction must not retain a hidden member or its inherited lane.
+list.crews={{root=101,members={101,102},edges={{from=101,to=102}},lane="needs",needs={102}}}
+list.agents[2].crew=101; list.agents[2].own_lane="working"; list.agents[2].lane="needs"
+list.agents[1].crew=101; list.agents[1].hidden_in_crew=true
+visible=V.list(list,{"dev"},ui)
+check("crew drops hidden member",#visible.crews==0 and visible.agents[1].lane=="working")
+check("crew projection leaves raw placement intact",list.agents[2].crew==101 and list.agents[2].lane=="needs")
+-- Search's public argument is the future override seam, not a second matcher.
+ui.search.text="Publish"
+local result=Search.derive(list,past,ui,1,{"dev"})
+check("derive accepts explicit view",result~=nil and #result.list.agents==0)
+ui.search.text=""
+list.focus=nil
+Search.refresh(roster,past,layers,1,true)
+check("off clears projections",roster.focus_scope==nil and Search.current(roster,1)==list)
+print("ok D.which counts: first=4 repeated=0 render=0 new-folder=1 registry-change=5")

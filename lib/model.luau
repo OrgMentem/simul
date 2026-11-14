@@ -429,6 +429,26 @@ local function read_agent(v: any): C.Agent?
 	}
 end
 
+local function read_focus_agents(raw: any): { { domains: { string }, lane: C.Lane } }?
+	if type(raw) ~= "table" then return nil end
+	local out = {}
+	for _, row in raw do
+		if type(row) == "table" and LANES[row.lane] then
+			table.insert(out, { domains = read_domains(row.domains), lane = row.lane })
+		end
+	end
+	return out
+end
+
+local function read_folder_domains(raw: any): { [string]: { string } }?
+	if type(raw) ~= "table" then return nil end
+	local out = {}
+	for folder, names in raw do
+		if type(folder) == "string" then out[folder] = read_domains(names) end
+	end
+	return out
+end
+
 local function read_others(v: any): { C.Other }
 	local out: { C.Other } = {}
 	local list = tbl(v)
@@ -445,6 +465,7 @@ local function read_others(v: any): { C.Other }
 				working = num(t.working) or 0,
 				idle = num(t.idle) or 0,
 				bar = bool(t.bar) == true,
+				focus_agents = read_focus_agents(t.focus_agents),
 			})
 		end
 	end
@@ -589,6 +610,9 @@ function Model.read(raw: any): C.List?
 		agents = agents,
 		crews = crews,
 		focus = if t.focus ~= nil then C.read_focus(t.focus) else nil,
+		focus_registry = if t.focus ~= nil then str(t.focus_registry) else nil,
+		focus_home = if t.focus ~= nil then str(t.focus_home) else nil,
+		folder_domains = if t.focus ~= nil then read_folder_domains(t.folder_domains) else nil,
 		facts = {
 			counts = counts,
 			in_crews = in_crews,

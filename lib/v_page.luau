@@ -418,6 +418,7 @@ function Page.render(ctx: C.ViewCtx): any?
 		return nil
 	end
 	local project = Page.project(ctx, page.name)
+	if project == nil and ctx.list ~= nil and ctx.list.focus ~= nil and ctx.list.focus.view ~= nil then return nil end
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
 	local cwd = folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil

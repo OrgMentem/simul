@@ -43,38 +43,57 @@ agents[1].cwd, agents[1].home = wt, main
 local function build(on)
 	radar.place(agents, 100)
 	local snapshot = if on then F.current else nil
-	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, domains=if snapshot ~= nil then snapshot.domains else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
+	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, areas=if snapshot ~= nil then snapshot.areas else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
 end
 F.poll(false, agents, io, locals)
 assert(reads == 0 and calls == 0 and F.current == nil)
-assert(build(false).agents[1].domains == nil)
+assert(build(false).agents[1].areas == nil)
 F.poll(true, agents, io, locals)
 assert(calls == 30, "first poll: 30 distinct anchors")
-for _, a in agents do assert(F.current.domains[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
+for _, a in agents do assert(F.current.areas[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
 assert(focus_reads == 1 and F.current.focus.mode == "Work")
 assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.focus.known == 2)
 assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
-assert(table.concat(F.current.domains[1], ",") == "oss,dev", "linked worktree uses its main checkout")
+assert(table.concat(F.current.areas[1], ",") == "oss,dev", "linked worktree uses its main checkout")
 local first = build(true)
 -- The poll exports before publishing. A file change between those consumers
 -- must not trigger a second read or give the roster another value.
 local snapshot = F.current
-local queue = radar.queue_entries(agents, 100, snapshot.domains)
+local queue = radar.queue_entries(agents, 100, snapshot.areas)
 local exported = radar.attention_json(radar.attention_file(queue, true, 100, nil, snapshot.focus), json)
 local saved_text = focus_text
 focus_text = '{"version":1,"mode":"Personal"}'
 local same_poll = build(true)
 assert(same_poll.focus == snapshot.focus and exported.focus.mode == same_poll.focus.mode)
 assert(table.concat(exported.focus.view, ",") == table.concat(same_poll.focus.view, ","))
-assert(table.concat(exported.queue[1].domains, ",") == table.concat(snapshot.domains[exported.queue[1].pane], ","))
+assert(table.concat(exported.queue[1].areas, ",") == table.concat(snapshot.areas[exported.queue[1].pane], ","))
 assert(focus_reads == 1)
 focus_text = saved_text
 assert(radar.file_key(exported) == radar.queue_key(queue, nil, snapshot.focus))
 assert(radar.attention_file(queue, false, 100, nil, snapshot.focus).focus == nil)
 local key = W.key(first)
 local decoded = Model.read(first)
-assert(table.concat(decoded.agents[1].domains, ",") == "oss,dev")
+assert(table.concat(decoded.agents[1].areas, ",") == "oss,dev")
 assert(decoded.focus.mode == "Work" and decoded.focus.by == "test" and decoded.focus.looks.Work.symbol == "briefcase.fill")
+do
+	assert(exported.schema == 2 and exported.queue[1].domains == nil, "export carries areas, never domains")
+	assert(first.agents[1].domains == nil and first.focus_registry == nil and first.folder_domains == nil, "raw list has no old fields")
+	local summary = W.summary(first)
+	assert(summary.focus_agents[1].areas ~= nil and summary.focus_agents[1].domains == nil, "summary carries only areas")
+	local raw = table.clone(first)
+	raw.agents = {table.clone(first.agents[1])}
+	raw.agents[1].domains, raw.agents[1].areas = {"old"}, nil
+	raw.focus_registry, raw.focus_areas_file = registry, nil
+	raw.folder_domains, raw.folder_areas = {["/old"]={"old"}}, nil
+	raw.facts = table.clone(first.facts)
+	raw.facts.others = {{window="old",needs=1,working=0,idle=0,focus_agents={{lane="needs",domains={"old"}}}}}
+	local refused = Model.read(raw)
+	assert(refused.agents[1].areas == nil and refused.agents[1].domains == nil, "reader refuses old agent field")
+	assert(refused.focus_areas_file == nil and refused.focus_registry == nil, "reader refuses old file field")
+	assert(refused.folder_areas == nil and refused.folder_domains == nil, "reader refuses old folder field")
+	assert(#refused.facts.others[1].focus_agents[1].areas == 0 and refused.facts.others[1].focus_agents[1].domains == nil, "reader refuses old summary field")
+	print("ok raw transport and export refuse every old field")
+end
 clock += 3000
 F.poll(true, agents, io, locals)
 assert(calls == 30, "quiet poll: zero which calls")
@@ -95,21 +114,21 @@ assert(rendered ~= nil and focus_reads == 2 and calls == 30, "one real lane rend
 assert(calls == 30, "render model: zero which calls")
 locals[2] = nil
 F.poll(true, agents, io, locals)
-assert(#F.current.domains[2] == 0, "remote path cannot match this Mac's registry")
+assert(#F.current.areas[2] == 0, "remote path cannot match this Mac's registry")
 clock += 3000
 registry = '{"version":1,"areas":[]}'
 F.poll(true, agents, io, locals)
-assert(calls == 59 and #F.current.domains[1] == 0, "registry change clears all local anchor results")
+assert(calls == 59 and #F.current.areas[1] == 0, "registry change clears all local anchor results")
 local remote = table.clone(first)
 remote.window = "other"
 remote.agents = {table.clone(first.agents[1])}
 remote.agents[1].pane = 99
 local merged = W.merge(build(true), {remote}, 100)
 for _, a in merged.agents do
-	if a.pane == 99 then assert(table.concat(a.domains, ",") == "oss,dev") end
+	if a.pane == 99 then assert(table.concat(a.areas, ",") == "oss,dev") end
 end
 local off_merged = W.merge(build(false), {remote}, 100)
-for _, a in off_merged.agents do assert(a.domains == nil, "off drops another window's old domain data") end
+for _, a in off_merged.agents do assert(a.areas == nil, "off drops another window's old domain data") end
 assert(off_merged.focus == nil)
 assert(focus_reads == 4)
 focus_text = "not JSON"
@@ -158,17 +177,17 @@ agents = next_agents
 assert(F.current == nil and focus_reads == before_off_reads and calls == before_off_calls)
 local function export_on()
 	local current = F.current
-	local entries = radar.queue_entries(agents, 100, if current ~= nil then current.domains else nil)
+	local entries = radar.queue_entries(agents, 100, if current ~= nil then current.areas else nil)
 	return radar.attention_json(radar.attention_file(entries, true, 100, nil, if current ~= nil then current.focus else nil), json)
 end
 local pending_list, pending_export = build(true), export_on()
 assert(pending_list.focus == nil and pending_export.focus == nil, "on without a poll: no focus keys")
-for _, row in pending_list.agents do assert(row.domains == nil) end
-for _, row in pending_export.queue do assert(row.domains == nil) end
+for _, row in pending_list.agents do assert(row.areas == nil) end
+for _, row in pending_export.queue do assert(row.areas == nil) end
 F.poll(true, agents, io, locals)
 local resumed_list, resumed_export = build(true), export_on()
 assert(resumed_list.focus.mode == "Work" and resumed_export.focus.mode == "Work")
-assert(#resumed_list.agents[1].domains == 0 and #F.current.domains[1] == 0, "next enabled poll uses the new agents")
+assert(#resumed_list.agents[1].areas == 0 and #F.current.areas[1] == 0, "next enabled poll uses the new agents")
 assert(focus_reads == before_off_reads + 1)
 print("ok   on/off/on: no stale snapshot before the next enabled poll")
 for _, case in {

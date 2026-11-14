@@ -6,14 +6,14 @@ local function check(name,ok) assert(ok,name); print("ok counts: "..name) end
 local function copy(v) if type(v)~="table" then return v end local o={} for k,x in v do o[k]=copy(x) end return o end
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"}}
-list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
+list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
 list.focus_home="/test"
 list.agents={copy(sample.list.agents[2]),copy(sample.list.agents[3]),copy(sample.list.agents[1])}
-list.agents[1].domains={"dev"}
-list.agents[2].domains={"oss","pim"}; list.agents[2].cwd="/personal/shared"
-list.agents[3].domains={}; list.agents[3].cwd="/loose"
+list.agents[1].areas={"dev"}
+list.agents[2].areas={"oss","pim"}; list.agents[2].cwd="/personal/shared"
+list.agents[3].areas={}; list.agents[3].cwd="/loose"
 list.places={{name="past-only",cwd="/personal/past"},{name="loose-place",cwd="/loose/place"}}
-list.folder_domains={["/personal/past"]={"pim"},["/loose/place"]={}}
+list.folder_areas={["/personal/past"]={"pim"},["/loose/place"]={}}
 local r={list=list,settings={domain_focus=true},ui={cursor={},drafts={}}}
 local function refresh() Search.refresh(r,{},nil,sample.now,true); return r.focus_counts end
 local function sum(s)

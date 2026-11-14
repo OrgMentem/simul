@@ -534,7 +534,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		focus_others = (roster :: any).focus_others,
 		focus_counts = roster.focus_counts,
 		focus_folders = if focus ~= nil then focus.folders else nil,
-		focus_registry = if focus ~= nil then focus.reg else nil,
+		focus_areas_file = if focus ~= nil then focus.reg else nil,
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,

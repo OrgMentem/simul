@@ -2359,9 +2359,9 @@ function fixture.others(now: number): { C.Other }
 		return {
 			{ window = "2", needs = 2, working = 1, idle = 0, bar = false,
 				focus_agents = {
-					{ domains = { "dev" }, lane = "needs" },
-					{ domains = { "pim" }, lane = "needs" },
-					{ domains = {}, lane = "working" },
+					{ areas = { "dev" }, lane = "needs" },
+					{ areas = { "pim" }, lane = "needs" },
+					{ areas = {}, lane = "working" },
 				},
 			},
 		}

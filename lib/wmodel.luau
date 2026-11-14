@@ -38,11 +38,11 @@ export type Input = {
 	-- The agents in the sessions of closed windows (the host half's look),
 	-- in their roster order; the list carries at most LIMIT.background.
 	background: { C.Background }?,
-	domains: { [number]: { string } }?,
+	areas: { [number]: { string } }?,
 	focus: C.Focus?,
-	focus_registry: string?,
+	focus_areas_file: string?,
 	focus_home: string?,
-	folder_domains: { [string]: { string } }?,
+	folder_areas: { [string]: { string } }?,
 }
 
 local LIMIT = C.LIMIT
@@ -445,7 +445,7 @@ function WModel.build(input: Input): C.List
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 		}
-		if input.domains ~= nil then row.domains = input.domains[agent.pane] or {} end
+		if input.areas ~= nil then row.areas = input.areas[agent.pane] or {} end
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The final message's whole length, from the feed (quick actions' `long`).
 		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
@@ -528,9 +528,9 @@ function WModel.build(input: Input): C.List
 		at = now,
 		agents = agents,
 		focus = input.focus,
-		focus_registry = if input.focus ~= nil then input.focus_registry else nil,
+		focus_areas_file = if input.focus ~= nil then input.focus_areas_file else nil,
 		focus_home = if input.focus ~= nil then input.focus_home else nil,
-		folder_domains = if input.focus ~= nil then input.folder_domains else nil,
+		folder_areas = if input.focus ~= nil then input.folder_areas else nil,
 		facts = {
 			counts = counts,
 			next_cold_s = next_cold,
@@ -564,11 +564,11 @@ function WModel.key(list: C.List): string
 	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
 	if list.focus ~= nil then table.insert(lines, "focus:" .. C.focus_key(list.focus, true)) end
 	if list.focus ~= nil then
-		table.insert(lines, "registry:" .. (list.focus_registry or "") .. "\0" .. (list.focus_home or ""))
+		table.insert(lines, "registry:" .. (list.focus_areas_file or "") .. "\0" .. (list.focus_home or ""))
 		local dirs = {}
-		for cwd in list.folder_domains or {} do table.insert(dirs, cwd) end
+		for cwd in list.folder_areas or {} do table.insert(dirs, cwd) end
 		table.sort(dirs)
-		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_domains :: any)[cwd], ",")) end
+		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_areas :: any)[cwd], ",")) end
 	end
 	for _, agent in list.agents do
 		local parts: { string } = {
@@ -578,7 +578,7 @@ function WModel.key(list: C.List): string
 			if agent.context ~= nil then field(radar.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
 		}
-		if list.focus ~= nil and agent.domains ~= nil then table.insert(parts, "domains:" .. table.concat(agent.domains, ",")) end
+		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then
 			table.insert(parts, reason.kind)
@@ -680,7 +680,7 @@ function WModel.key(list: C.List): string
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
 		if list.focus ~= nil then
-			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.domains, ",")) end
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.areas, ",")) end
 		end
 	end
 	table.insert(
@@ -752,7 +752,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 				listed[agent.pane] = true
 				local copy = table.clone(agent)
 				copy.window = list.window
-				if own.focus == nil then copy.domains = nil end
+				if own.focus == nil then copy.areas = nil end
 				table.insert(agents, copy)
 				if agent.project ~= "" and not named[agent.project] then
 					named[agent.project] = true
@@ -852,9 +852,9 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		rev = own.rev,
 		at = own.at,
 		focus = own.focus,
-		focus_registry = own.focus_registry,
+		focus_areas_file = own.focus_areas_file,
 		focus_home = own.focus_home,
-		folder_domains = own.folder_domains,
+		folder_areas = own.folder_areas,
 		agents = agents,
 		facts = facts,
 		places = own.places,
@@ -871,12 +871,12 @@ function WModel.summary(list: C.List): C.Summary
 		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
 	}
 	if list.focus ~= nil then
-		local rows: { { domains: { string }, lane: C.Lane } } = {}
+		local rows: { { areas: { string }, lane: C.Lane } } = {}
 		summary.needs, summary.working, summary.idle = 0, 0, 0
 		for _, agent in list.agents do
 			local lane = agent.own_lane or agent.lane
-			table.insert(rows, { domains = agent.domains or {}, lane = lane })
-			if C.in_view(agent.domains, list.focus.view) and lane ~= "fleet" then
+			table.insert(rows, { areas = agent.areas or {}, lane = lane })
+			if C.in_view(agent.areas, list.focus.view) and lane ~= "fleet" then
 				(summary :: any)[lane] += 1
 			end
 		end
@@ -894,7 +894,7 @@ function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
 		if other.focus_agents ~= nil or focus.view ~= nil then
 			row.needs, row.working, row.idle = 0, 0, 0
 			for _, agent in other.focus_agents or {} do
-				if agent.lane ~= "fleet" and C.in_view(agent.domains, focus.view) then
+				if agent.lane ~= "fleet" and C.in_view(agent.areas, focus.view) then
 					(row :: any)[agent.lane] += 1
 				end
 			end

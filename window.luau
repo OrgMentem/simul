@@ -808,11 +808,11 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		places = places,
 		dialogs = dialogs,
 		background = background,
-		domains = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.domains else nil,
+		areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.areas else nil,
 		focus = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
-		focus_registry = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.registry else nil,
+		focus_areas_file = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.registry else nil,
 		focus_home = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
-		folder_domains = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_domains else nil,
+		folder_areas = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1807,7 +1807,7 @@ local function export_step(now: number, focused: number?)
 	local dir = publish.dir()
 	local snapshot = if settings.domain_focus and Cross.Focus ~= nil then Cross.Focus.current else nil
 	local focus = if snapshot ~= nil then snapshot.focus else nil
-	local queue = radar.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.domains else nil)
+	local queue = radar.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.areas else nil)
 	local elsewhere: number? = nil
 	if snapshot ~= nil then
 		elsewhere = 0

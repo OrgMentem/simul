@@ -30,18 +30,18 @@ end
 local function scene(mode)
 	local list=copy(sample.list)
 	list.at=os.time(); list.focus={mode=mode,view=if mode=="Work" then {"dev"} elseif mode=="Personal" then {"pim"} else nil}
-	for _,a in list.agents do a.domains=if a.project=="ledger-app" then {"dev"} else {"pim"} end
-	list.agents[1].domains={"pim"}
+	for _,a in list.agents do a.areas=if a.project=="ledger-app" then {"dev"} else {"pim"} end
+	list.agents[1].areas={"pim"}
 	list.places={{name="empty-dev",cwd="/work/empty-dev"},{name="empty-pim",cwd="/personal/empty-pim"}}
 	list.focus_home="/test"
-	list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"],"modes":["Personal"]}]}'
+	list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"],"modes":["Personal"]}]}'
 	list.agents[1].dialog=nil; list.agents[1].state="idle"
 	list.agents[3].state="waiting_input"
 	list.agents[3].dialog={question="choice",options={"a","b"},live={step="question",multi=true,picked={false,true}}}
-	list.folder_domains={["/work/empty-dev"]={"dev"},["/personal/empty-pim"]={"pim"},["/work/bg"]={"dev"},["/personal/bg"]={"pim"}}
-	list.background={{pane=901,window="closed",title="hidden background",project="bg-pim",cwd="/personal/bg",domains={"pim"}}, {pane=902,window="closed",title="shown background",project="bg-dev",cwd="/work/bg",domains={"dev"}}}
+	list.folder_areas={["/work/empty-dev"]={"dev"},["/personal/empty-pim"]={"pim"},["/work/bg"]={"dev"},["/personal/bg"]={"pim"}}
+	list.background={{pane=901,window="closed",title="hidden background",project="bg-pim",cwd="/personal/bg",areas={"pim"}}, {pane=902,window="closed",title="shown background",project="bg-dev",cwd="/work/bg",areas={"dev"}}}
 	for _,row in list.background do row.since=os.time()-60; row.working=false end
-	list.facts.others={{window="other",needs=8,working=7,idle=6,bar=false,focus_agents={{domains={"dev"},lane="needs"},{domains={"pim"},lane="needs"}}}}
+	list.facts.others={{window="other",needs=8,working=7,idle=6,bar=false,focus_agents={{areas={"dev"},lane="needs"},{areas={"pim"},lane="needs"}}}}
 	return list
 end
 local function count(list) return #list.agents end
@@ -250,7 +250,7 @@ function Cases.boundaries(R)
 	u.lane="idle"; u.cursor.idle=nil; u.open=nil
 	act(r,"tier-next")
 	check("idle tier navigation cannot select hidden card",u.open==nil)
-	local idle=scene("Work"); idle.agents[8].snoozed=true; idle.agents[9].domains={"dev"}
+	local idle=scene("Work"); idle.agents[8].snoozed=true; idle.agents[9].areas={"dev"}
 	r,u=fresh(idle); u.lane="idle"; u.cursor.idle=nil; u.open=nil
 	act(r,"tier-next")
 	check("idle navigation skips hidden earlier tier",u.open==109)
@@ -268,9 +268,9 @@ function Cases.boundaries(R)
 	R.adopt(r,scene("Work"),os.time())
 	check("hidden arrival creates no animation",r.arrived_at[102]==nil)
 	-- Both refresh sides use the current view, including its projected counts.
-	before=scene("Work"); before.agents[1].domains={"pim"}
+	before=scene("Work"); before.agents[1].areas={"pim"}
 	r,u=fresh(before); r.bumped_at={}
-	local after=scene("Work"); after.agents[1].domains={"dev"}
+	local after=scene("Work"); after.agents[1].areas={"dev"}
 	R.adopt(r,after,os.time())
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
@@ -311,7 +311,7 @@ function Cases.crew_regression(R)
 	R.perform(r,"dismiss","101",nil,nil)
 	check("visible dismissal preserves hidden crew pick",u.crew_pick[101]==102)
 	-- A visible member whose root is hidden becomes its own card.
-	list=copy(list); list.agents[2].domains={"pim"}; list.agents[1].domains={"dev"}
+	list=copy(list); list.agents[2].areas={"pim"}; list.agents[1].areas={"dev"}
 	r=R.init(H.cx,nil); R.adopt(r,list,os.time())
 	check("member field path uses projected card",R.card(r,list.agents[1])==C.path_card("needs",102))
 	list=scene("Work")
@@ -478,7 +478,7 @@ function Cases.override_surfaces(R)
 	local Bases=require("../../lib/bases")
 	local Store=require("../../lib/domains_file")
 	local list=scene("Work")
-	local registry=list.focus_registry
+	local registry=list.focus_areas_file
 	Bases.use({
 		getenv=function(k) return ({HOME="/test",XDG_CONFIG_HOME="/tmp/focus-override"})[k] end,
 		fs={exists=function() return true end,read=function() return registry end},

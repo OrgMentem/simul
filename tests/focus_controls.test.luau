@@ -10,9 +10,9 @@ local function copy(v) if type(v)~="table" then return v end; local out={}; for 
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"},how="mode"}
 list.focus_home="/test"
-list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
-for _,a in list.agents do a.domains=if a.pane==101 then {"dev"} else {"pim"} end
-list.agents[1].domains={}
+list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
+for _,a in list.agents do a.areas=if a.pane==101 then {"dev"} else {"pim"} end
+list.agents[1].areas={}
 local r={list=list,settings={domain_focus=true},ui={view="agents",lane="needs",cursor={},drafts={}}}
 local function refresh() Search.refresh(r,{},{},sample.now,true); return {settings=r.settings,ui=r.ui,focus_view=r.focus_view,focus_counts=r.focus_counts,logos={}} end
 local ctx=refresh()
@@ -78,7 +78,7 @@ for _,bad in {"unmapped","domains"} do
 	check(bad.." lens warns",#Fake.by_class(F.panel(ctx),"ar-fc-warning")==1)
 	for _,row in r.focus_counts.domains do check(bad.." row in view",row.in_view) end
 end
-list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_registry=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
+list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
 check("no registry has no domain rows",#r.focus_counts.domains==0)
 check("no mode lens has All and Choose",#Fake.by_class(F.panel(ctx),"ar-fc-seg")==2)
 for _,block in {"sheet","page","closed","off"} do

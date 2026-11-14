@@ -27,12 +27,12 @@ function Counts.build(roster: any, now: number): State
 	local out: State = { hidden = 0, need = 0, hidden_agents = {}, needs_agents = {}, domains = {}, no_domain = row("", view) }
 	for _, domain in cache.reg.domains do table.insert(out.domains, row(domain.name, view)) end
 	for _, agent in list.agents do
-		local hidden = not C.in_view(agent.domains, view)
+		local hidden = not C.in_view(agent.areas, view)
 		local need = (agent.own_lane or agent.lane) == "needs"
 		local first: Row? = nil
 		local matched = false
 		for _, domain in out.domains do
-			if table.find(agent.domains or {}, domain.name) == nil then continue end
+			if table.find(agent.areas or {}, domain.name) == nil then continue end
 			matched = true
 			domain.agents += 1
 			if need then domain.need += 1 end
@@ -64,7 +64,7 @@ function Counts.build(roster: any, now: number): State
 	for _, project in Model.projects(list, now) do
 		local names: { [string]: boolean } = {}
 		for _, agent in project.agents do
-			for _, name in agent.domains or {} do names[name] = true end
+			for _, name in agent.areas or {} do names[name] = true end
 		end
 		-- As in the projects view, remote live agents must not inherit local
 		-- folder membership. Only an agentless place uses its folder.

@@ -1676,7 +1676,7 @@ export type Entry = {
 	-- The user has seen it since it began to wait or finished its turn
 	-- (`radar.seen`): the bar dims its marker.
 	seen: boolean,
-	domains: { string }?,
+	areas: { string }?,
 }
 
 export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number?, focus: Contracts.Focus?, elsewhere: number? }
@@ -1708,7 +1708,7 @@ function radar.queue_entries(agents: { Agent }, now: number, domains: { [number]
 			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
 			since = agent.since,
 			seen = radar.seen(agent),
-			domains = if domains ~= nil then domains[agent.pane] or {} else nil,
+			areas = if domains ~= nil then domains[agent.pane] or {} else nil,
 		})
 	end
 	return out
@@ -1735,7 +1735,7 @@ function radar.queue_key(queue: { Entry }, active: number?, focus: Contracts.Foc
 	local parts = table.create(#queue)
 	for i, entry in queue do
 		parts[i] = entry_key(entry)
-		if focus ~= nil then parts[i] ..= "|domains:" .. table.concat(entry.domains or {}, ",") end
+		if focus ~= nil then parts[i] ..= "|areas:" .. table.concat(entry.areas or {}, ",") end
 	end
 	local text = if #queue == 0 then "-" else table.concat(parts, ";")
 	if focus ~= nil then text ..= "|focus:" .. Contracts.focus_key(focus) end
@@ -1765,8 +1765,8 @@ function radar.file_key(raw: any): string?
 		local domains: { string }? = nil
 		if focus ~= nil then
 			domains = {}
-			if type(entry.domains) == "table" then
-				for _, name in ipairs(entry.domains) do
+			if type(entry.areas) == "table" then
+				for _, name in ipairs(entry.areas) do
 					if type(name) == "string" then table.insert(domains :: { string }, name) end
 				end
 			end
@@ -1780,7 +1780,7 @@ function radar.file_key(raw: any): string?
 			ttl = if type(entry.ttl) == "number" then entry.ttl else nil,
 			since = entry.since,
 			seen = entry.seen == true,
-			domains = domains,
+			areas = domains,
 		})
 	end
 	return radar.queue_key(out, active, focus, elsewhere)
@@ -1818,7 +1818,7 @@ function radar.attention_json(file: Attention, json: any): any
 				ttl = if entry.ttl ~= nil then entry.ttl else json.null,
 				since = entry.since, seen = entry.seen,
 			}
-			if file.focus ~= nil then row.domains = json.array(table.clone(entry.domains or {})) end
+			if file.focus ~= nil then row.areas = json.array(table.clone(entry.areas or {})) end
 			table.insert(items, row)
 		end
 		out.queue = items

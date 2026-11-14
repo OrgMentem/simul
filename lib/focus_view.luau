@@ -114,7 +114,7 @@ function V.hidden(roster: any, pane: number?): boolean
 	local list, view = roster.list, V.view(roster)
 	if view == nil or pane == nil or list == nil then return false end
 	for _, a in list.agents do
-		if a.pane == pane then return not C.in_view(a.domains, view) end
+		if a.pane == pane then return not C.in_view(a.areas, view) end
 	end
 	return false
 end
@@ -144,7 +144,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 	local named = {}
 	for _, a in list.agents do
 		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == a.project
-		if not C.in_view(a.domains, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
+		if not C.in_view(a.areas, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
 		-- Crew projection mutates only these copies, never the raw rows.
 		local copy = table.clone(a)
 		if copy.own_lane ~= nil then copy.lane, copy.cache, copy.reason = copy.own_lane, copy.own_cache, copy.own_reason end
@@ -163,7 +163,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		if copy.state == "parked" then facts.parked += 1 end
 		if copy.state == "exited" then facts.exited += 1 end
 	end
-	local folders = list.folder_domains or {}
+	local folders = list.folder_areas or {}
 	for _, place in list.places or {} do
 		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == place.name
 		if C.in_view(folders[place.cwd], view) or page_pin then
@@ -193,7 +193,7 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 		if other.focus_agents ~= nil or view ~= nil then
 			copy.needs, copy.working, copy.idle = 0, 0, 0
 			for _, a in other.focus_agents or {} do
-				if C.in_view(a.domains, view) and a.lane ~= "fleet" then (copy :: any)[a.lane] += 1 end
+				if C.in_view(a.areas, view) and a.lane ~= "fleet" then (copy :: any)[a.lane] += 1 end
 			end
 		end
 		table.insert(out, copy)
@@ -207,11 +207,11 @@ function V.prepare(roster: any, past: any, layers: any)
 	local list = roster.list
 	if list == nil or roster.focus_view == nil then roster.focus_folders = nil; return end
 	local cache = roster.focus_folders
-	if cache == nil or cache.text ~= list.focus_registry or cache.home ~= list.focus_home then
-		cache = { text = list.focus_registry, home = list.focus_home, reg = D.read(list.focus_registry), domains = {} }
+	if cache == nil or cache.text ~= list.focus_areas_file or cache.home ~= list.focus_home then
+		cache = { text = list.focus_areas_file, home = list.focus_home, reg = D.read(list.focus_areas_file), domains = {} }
 		roster.focus_folders = cache
 	end
-	local domains = table.clone(list.folder_domains or {})
+	local domains = table.clone(list.folder_areas or {})
 	local function folder(cwd: string, anchor: string?)
 		if domains[cwd] ~= nil then return end
 		local key = cwd .. "\0" .. (anchor or "")
@@ -225,7 +225,7 @@ function V.prepare(roster: any, past: any, layers: any)
 	for _, a in list.agents do
 		-- Agent anchors already came from the window's project_of. Do not infer
 		-- domains for remote agents whose window explicitly sent no domains.
-		if a.cwd ~= "" then domains[a.cwd] = a.domains or {} end
+		if a.cwd ~= "" then domains[a.cwd] = a.areas or {} end
 		if a.home ~= nil then folder(a.home, nil) end
 	end
 	for cwd in past do folder(cwd, nil) end

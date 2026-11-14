@@ -766,7 +766,7 @@ export type Agent = {
 	project: string, -- "" when unknown
 	cwd: string,
 	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
-	domains: { string }?, -- enabled window poll only; deepest first
+	areas: { string }?, -- enabled window poll only; deepest first
 	session: number?,
 	model: string?,
 	text: string?, -- the last message, at most LIMIT.text
@@ -822,7 +822,7 @@ export type Agent = {
 }
 
 -- Another window's counts, for the note.
-export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { domains: { string }, lane: Lane } }? }
+export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { areas: { string }, lane: Lane } }? }
 
 export type Facts = {
 	counts: { needs: number, working: number, idle: number, fleet: number }, -- add up to #agents
@@ -883,9 +883,9 @@ export type List = {
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
 	focus: Focus?, -- snapshot from the window's enabled poll
-	focus_registry: string?, -- exact registry text from this poll, for roster-only folders
+	focus_areas_file: string?, -- exact registry text from this poll, for roster-only folders
 	focus_home: string?, -- expansion home of that registry snapshot
-	folder_domains: { [string]: { string } }?, -- poll-owned places and background folders
+	folder_areas: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
 }
 
@@ -901,7 +901,7 @@ export type Summary = {
 	needs: number,
 	working: number,
 	idle: number,
-	focus_agents: { { domains: { string }, lane: Lane } }?,
+	focus_agents: { { areas: { string }, lane: Lane } }?,
 	lists: { [string]: number }?,
 }
 
@@ -1689,7 +1689,7 @@ export type ViewCtx = {
 	raw_list: List?, -- correctness work and registry editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts
 	focus_folders: { [string]: { string } }?,
-	focus_registry: any?, -- the roster's cached domains Reg; avoids a contracts/domains cycle
+	focus_areas_file: any?, -- the roster's cached domains Reg; avoids a contracts/domains cycle
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
 	focus_counts: any?, -- lib/focus_counts.State; no contracts/model cycle

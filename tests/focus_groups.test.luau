@@ -34,7 +34,7 @@ local REG = [[{"version":1,"areas":[
 ]}]]
 local function agent(pane, name, cwd, domains)
 	return { pane = pane, lane = "idle", state = "idle", since = NOW - 60,
-		title = "agent " .. pane, project = name, cwd = cwd, domains = domains,
+		title = "agent " .. pane, project = name, cwd = cwd, areas = domains,
 		seen = false, dismissed = false, alert = false }
 end
 local function fixture(view)
@@ -55,8 +55,8 @@ local function fixture(view)
 	list.crews, list.background = nil, nil
 	list.facts.others = {}
 	list.focus = { mode = if view ~= nil then "Work" else nil, view = view }
-	list.focus_registry, list.focus_home = REG, "/test"
-	list.folder_domains = { ["/work/shared/past"] = { "oss", "dev" }, ["/loose"] = {} }
+	list.focus_areas_file, list.focus_home = REG, "/test"
+	list.folder_areas = { ["/work/shared/past"] = { "oss", "dev" }, ["/loose"] = {} }
 	local past = { ["/work/shared/past"] = { { file = "past.jsonl", title = "older work", at = NOW - 90, cwd = "/work/shared/past" } } }
 	local ui = { view = "projects", lane = "idle", cursor = {}, drafts = {}, gen = "g", counter = 0, layers = { repos = true } }
 	local layers = { repos = {
@@ -80,7 +80,7 @@ local function fixture(view)
 			past = if filtered then filtered.past else roster.focus_past or past,
 			layers = roster.focus_layers or layers,
 			focus_folders = if roster.focus_folders then roster.focus_folders.folders else nil,
-			focus_registry = if roster.focus_folders then roster.focus_folders.reg else nil }
+			focus_areas_file = if roster.focus_folders then roster.focus_folders.reg else nil }
 	end
 	return { list = list, roster = roster, ui = ui, settings = settings, layers = layers, past = past, context = context }
 end
@@ -250,8 +250,8 @@ for _, entry in Projects.order(pinned.context()) do check("fold removes navigati
 
 -- No file: before the first enabled poll, each card has no domain.
 local before = fixture(nil)
-before.list.focus, before.list.focus_registry, before.list.folder_domains = nil, nil, nil
-for _, a in before.list.agents do a.domains = nil end
+before.list.focus, before.list.focus_areas_file, before.list.folder_areas = nil, nil, nil
+for _, a in before.list.agents do a.areas = nil end
 local before_root = inspect("before first poll", before.context())
 check("absent registry has only no-domain header", names(before_root) == "no domain")
 
@@ -264,7 +264,7 @@ inspect("cached render", ctx)
 check("cached render never reads or computes domains", reads == 0 and which == 0)
 -- The optional cache fallback parses snapshot text once, then retains it.
 local fallback = table.clone(ctx)
-fallback.focus_registry = nil
+fallback.focus_areas_file = nil
 inspect("snapshot fallback", fallback)
 local first_reads = reads
 inspect("snapshot cache", fallback)
@@ -273,7 +273,7 @@ D.read, D.which = original_read, original_which
 
 -- Reordered registry changes ownership without changing membership or duplicating cards.
 local reordered = fixture(nil)
-reordered.list.focus_registry = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
+reordered.list.focus_areas_file = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
 check("registry reorder changes first match", placement(inspect("registry reorder", reordered.context()), "shared") == "oss")
 
 -- A repeated layer row cannot duplicate a repo, its key or its plus editor.
@@ -320,8 +320,8 @@ local off_ctx = off.context()
 off_ctx.settings.domain_focus = false
 local baseline = table.clone(off_ctx)
 baseline.list = table.clone(off_ctx.list)
-baseline.list.focus, baseline.list.focus_registry, baseline.list.folder_domains = nil, nil, nil
-baseline.focus_registry, baseline.focus_folders = nil, nil
+baseline.list.focus, baseline.list.focus_areas_file, baseline.list.folder_areas = nil, nil, nil
+baseline.focus_areas_file, baseline.focus_folders = nil, nil
 local old_tree, old_order = tree(baseline), Projects.order(baseline)
 off_ctx.list.focus.view = { "pim" }
 reads, which = 0, 0

@@ -5,8 +5,8 @@ local sample=require("./samples/model")
 local list=table.clone(sample.list)
 local root=table.clone(sample.list.agents[5])
 local member=table.clone(sample.list.agents[1])
-root.lane,root.own_lane,root.crew,root.domains="needs","working",root.pane,{"dev"}
-member.crew,member.hidden_in_crew,member.domains=root.pane,true,{"pim"}
+root.lane,root.own_lane,root.crew,root.areas="needs","working",root.pane,{"dev"}
+member.crew,member.hidden_in_crew,member.areas=root.pane,true,{"pim"}
 list.agents={root,member}
 list.facts=table.clone(list.facts)
 list.facts.counts={needs=1,working=1,idle=0,fleet=0}

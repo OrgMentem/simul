@@ -390,7 +390,7 @@ local function read_agent(v: any): C.Agent?
 		title = title,
 		project = project,
 		home = str(t.home),
-		domains = if t.domains ~= nil then read_domains(t.domains) else nil,
+		areas = if t.areas ~= nil then read_domains(t.areas) else nil,
 		cwd = cwd,
 		session = num(t.session),
 		model = str(t.model),
@@ -429,12 +429,12 @@ local function read_agent(v: any): C.Agent?
 	}
 end
 
-local function read_focus_agents(raw: any): { { domains: { string }, lane: C.Lane } }?
+local function read_focus_agents(raw: any): { { areas: { string }, lane: C.Lane } }?
 	if type(raw) ~= "table" then return nil end
-	local out: { { domains: { string }, lane: C.Lane } } = {}
+	local out: { { areas: { string }, lane: C.Lane } } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { domains = read_domains(row.domains) or {}, lane = row.lane :: C.Lane })
+			table.insert(out, { areas = read_domains(row.areas) or {}, lane = row.lane :: C.Lane })
 		end
 	end
 	return out
@@ -610,9 +610,9 @@ function Model.read(raw: any): C.List?
 		agents = agents,
 		crews = crews,
 		focus = if t.focus ~= nil then C.read_focus(t.focus) else nil,
-		focus_registry = if t.focus ~= nil then str(t.focus_registry) else nil,
+		focus_areas_file = if t.focus ~= nil then str(t.focus_areas_file) else nil,
 		focus_home = if t.focus ~= nil then str(t.focus_home) else nil,
-		folder_domains = if t.focus ~= nil then read_folder_domains(t.folder_domains) else nil,
+		folder_areas = if t.focus ~= nil then read_folder_domains(t.folder_areas) else nil,
 		facts = {
 			counts = counts,
 			in_crews = in_crews,

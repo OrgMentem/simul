@@ -90,8 +90,8 @@ type Group = { name: string, boxes: { Box }, repos: RepoCard? }
 local registry_text: string? = nil
 local registry: D.Reg? = nil
 local function group_registry(ctx: C.ViewCtx): D.Reg
-	if ctx.focus_registry ~= nil then return ctx.focus_registry end
-	local text = if ctx.list ~= nil then ctx.list.focus_registry else nil
+	if ctx.focus_areas_file ~= nil then return ctx.focus_areas_file end
+	local text = if ctx.list ~= nil then ctx.list.focus_areas_file else nil
 	if registry == nil or registry_text ~= text then
 		registry_text, registry = text, D.read(text)
 	end
@@ -113,7 +113,7 @@ local function group_of(ctx: C.ViewCtx, reg: D.Reg, domains: { [string]: boolean
 end
 
 local function folder_group(ctx: C.ViewCtx, reg: D.Reg, cwd: string?): string
-	local folders = ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_domains else nil)
+	local folders = ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_areas else nil)
 	local domains: { [string]: boolean } = {}
 	for _, name in if folders ~= nil and cwd ~= nil then folders[cwd] or {} else {} do domains[name] = true end
 	return group_of(ctx, reg, domains)
@@ -125,7 +125,7 @@ local function project_group(ctx: C.ViewCtx, reg: D.Reg, box: Box): string
 	if #box.project.agents == 0 then return folder_group(ctx, reg, box.project.cwd) end
 	local domains: { [string]: boolean } = {}
 	for _, agent in box.project.agents do
-		for _, name in agent.domains or {} do domains[name] = true end
+		for _, name in agent.areas or {} do domains[name] = true end
 	end
 	return group_of(ctx, reg, domains)
 end

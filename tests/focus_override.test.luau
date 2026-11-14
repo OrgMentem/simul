@@ -11,12 +11,12 @@ end
 local list = copy(sample.list)
 list.focus = {mode="Work", view={"dev"}, how="mode"}
 list.focus_home = "/test"
-list.focus_registry = '{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
-for _, a in list.agents do a.domains = if a.pane == 101 then {"dev"} else {"pim"} end
-list.agents[1].domains = {}
-list.folder_domains = {["/work/place"]={"dev"}, ["/personal/place"]={"pim"}}
+list.focus_areas_file = '{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
+for _, a in list.agents do a.areas = if a.pane == 101 then {"dev"} else {"pim"} end
+list.agents[1].areas = {}
+list.folder_areas = {["/work/place"]={"dev"}, ["/personal/place"]={"pim"}}
 list.places = {{name="work",cwd="/work/place"},{name="personal",cwd="/personal/place"}}
-list.facts.others = {{window="other",needs=1,working=0,idle=0,focus_agents={{lane="needs",domains={"dev"}},{lane="needs",domains={"pim"}}}}}
+list.facts.others = {{window="other",needs=1,working=0,idle=0,focus_agents={{lane="needs",areas={"dev"}},{lane="needs",areas={"pim"}}}}}
 local past = {["/work/past"]={{file="dev.jsonl"}},["/personal/past"]={{file="pim.jsonl"}}}
 local layers = {repos={{n="work",c="/work/repo"},{n="personal",c="/personal/repo"}}}
 local function roster()

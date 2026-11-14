@@ -241,7 +241,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 			direct = direct, unknown = unknown,
 		}
 	end
-	F.current = { domains = domains, focus = focus_value, registry = key, home = home, reg = reg }
+	F.current = { areas = domains, focus = focus_value, registry = key, home = home, reg = reg }
 end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
@@ -252,7 +252,7 @@ function F.visible(on: boolean, agents: { any }): { any }
 	if snapshot.raw ~= agents then
 		local visible = {}
 		for _, agent in agents do
-			if C.in_view(snapshot.domains[agent.pane], snapshot.focus.view) then table.insert(visible, agent) end
+			if C.in_view(snapshot.areas[agent.pane], snapshot.focus.view) then table.insert(visible, agent) end
 		end
 		snapshot.raw, snapshot.visible = agents, visible
 	end
@@ -261,7 +261,7 @@ end
 
 function F.matches(on: boolean, pane: number): boolean
 	local snapshot = if on then F.current else nil
-	return snapshot == nil or C.in_view(snapshot.domains[pane], snapshot.focus.view)
+	return snapshot == nil or C.in_view(snapshot.areas[pane], snapshot.focus.view)
 end
 
 -- Poll-owned directories use the exact registry already read by poll.
@@ -283,7 +283,7 @@ function F.folders(places: { any }, background: { any }, anchor: (string) -> str
 		end
 	end
 	folder_cache = used
-	snapshot.folder_domains = out
+	snapshot.folder_areas = out
 end
 
 return F

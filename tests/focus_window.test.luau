@@ -34,20 +34,20 @@ F.poll(true,T.agents,io)
 assert(#F.visible(true,T.agents)==2 and F.visible(true,T.agents)==F.visible(true,T.agents))
 local function folder_anchor(cwd) anchors+=1 return if cwd=="/wt" then "/work/repo" else nil end
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
-assert(F.current.folder_domains["/wt"][1]=="work")
+assert(F.current.folder_areas["/wt"][1]=="work")
 local n=calls
 F.poll(true,T.agents,io)
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
 assert(calls==n and anchors==2,"quiet folder poll does no domain or anchor work")
 local snapshot=F.current
-local other={window="other",needs=99,working=99,idle=99,focus_agents={{domains={"home"},lane="needs"},{domains={"work"},lane="idle"}}}
-local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,domains=snapshot.domains,focus_registry=snapshot.registry,focus_home=snapshot.home,folder_domains=snapshot.folder_domains})
+local other={window="other",needs=99,working=99,idle=99,focus_agents={{areas={"home"},lane="needs"},{areas={"work"},lane="idle"}}}
+local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,areas=snapshot.areas,focus_areas_file=snapshot.registry,focus_home=snapshot.home,folder_areas=snapshot.folder_areas})
 assert(#list.agents==4 and list.facts.counts.needs==4,"transport stays raw")
 assert(list.facts.others[1].needs==0 and list.facts.others[1].idle==1,"local view, not remote totals")
 local summary=W.summary(list)
 assert(summary.needs==2 and #summary.focus_agents==4)
-assert(list.focus==snapshot.focus and list.focus_registry==registry)
-local queue=R.queue_entries(F.visible(true,T.agents),100,snapshot.domains)
+assert(list.focus==snapshot.focus and list.focus_areas_file==registry)
+local queue=R.queue_entries(F.visible(true,T.agents),100,snapshot.areas)
 local wire=R.attention_json(R.attention_file(queue,true,100,nil,snapshot.focus,2),T.tern.json)
 assert(wire.elsewhere==2 and #wire.queue==2)
 assert(R.file_key(wire)==R.queue_key(queue,nil,snapshot.focus,2))

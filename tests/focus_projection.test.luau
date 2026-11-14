@@ -14,12 +14,12 @@ check("one shared domain matches",C.in_view({"oss","dev"},{"dev"}))
 check("disjoint domains hide",not C.in_view({"pim"},{"dev"}))
 local list=copy(sample.list)
 list.focus={mode="Work",view={"dev"}}
-list.focus_registry='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"]}]}'
+list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"]}]}'
 list.focus_home="/test"
-for _,a in list.agents do a.domains=if a.pane==101 or a.pane==105 then {"dev"} else {"pim"} end
-list.agents[4].domains={}
+for _,a in list.agents do a.areas=if a.pane==101 or a.pane==105 then {"dev"} else {"pim"} end
+list.agents[4].areas={}
 list.places={{name="empty-dev",cwd="/work/empty"},{name="empty-pim",cwd="/personal/empty"}}
-list.folder_domains={["/work/empty"]={"dev"},["/personal/empty"]={"pim"}}
+list.folder_areas={["/work/empty"]={"dev"},["/personal/empty"]={"pim"}}
 local ui={drafts={},cursor={},folded={},view="agents",search={text="",cursor=0}}
 local visible=V.list(list,{"dev"},ui)
 check("agent list matches",#visible.agents==2)
@@ -49,7 +49,7 @@ check("leaving sessions hides folder",roster.focus_past["/personal/old"]==nil)
 past["/work/new"]={}
 Search.refresh(roster,past,layers,1,true)
 check("one new folder costs one lookup",calls==5)
-list.focus_registry=string.gsub(list.focus_registry,"/work","/elsewhere")
+list.focus_areas_file=string.gsub(list.focus_areas_file,"/work","/elsewhere")
 Search.refresh(roster,past,layers,1,true)
 check("registry change recomputes five folders",calls==10)
 check("changed registry hides old repos",#roster.focus_layers.repos==0)

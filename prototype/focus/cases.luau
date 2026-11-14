@@ -64,6 +64,24 @@ function Cases.sessions(): { any }
 	}
 end
 
+-- Repo-only projects exercise the cards without an agent or Tern session.
+function Cases.layers(now: number): any
+	local out: any = { git = {}, rumen = {}, forge = {}, repos = {}, have = { rumen = false, forge = false } }
+	for _, row in { { "dev-archive", "/@dev/" }, { "personal-archive", "/@pim/" } } do
+		local cwd = Cases.HOME .. row[2] .. row[1]
+		out.git[cwd] = { b = "main", def = true, d = 0, a = 0, t = now - 3600 }
+		table.insert(out.repos, { n = row[1], c = cwd, t = now - 3600 })
+	end
+	return out
+end
+
+function Cases.background(): { any }
+	return {
+		{ pane = 4294967310, title = "DEV-BG: Index the archive", project = "radar-kit", working = true, age = 420 },
+		{ pane = 4294967311, title = "PIM-BG: Sort the inbox", project = "mailroom", working = false, age = 2400 },
+	}
+end
+
 -- The agent in a linked worktree: omp's `worktree.onStart` puts it outside
 -- ~/@dev, so its cwd is in no domain; its second anchor is.
 local WORKTREE = "~/.omp/wt/radar-kit-focus"
@@ -82,10 +100,11 @@ function Cases.specs(): { any }
 	return {
 		-- dev
 		{
-			pane = 9501, state = "working", title = "Redesign the roster", project = "radar-kit", age = 720,
+			pane = 9501, state = "working", title = "FOCUS-LEAD: Redesign the roster", project = "radar-kit", age = 720,
 			model = "Opus 5.5", session = 1, version = "0.70.0", context = 0.52,
 			progress = { phase = "build", phase_i = 2, phase_n = 3, done = 6, total = 9, current = "Edit lanes.css" },
 			tool = { name = "edit", target = "lanes.css" },
+			hands = { { to = 9503, ago = 600 }, { to = 9510, ago = 600 } },
 		},
 		{
 			pane = 9502, state = "idle", title = "\u{eafe} FOCUS: Pick the focus control", project = "radar-kit", age = 300,
@@ -93,7 +112,7 @@ function Cases.specs(): { any }
 			text = "Three designs are ready in the worktree. Which control do you want to keep?",
 			cache = { age = 300, ttl = 3600 }, wt = WORKTREE,
 		},
-		idle(9503, "Fix the sandbox shot", "tern-plugins", 1800, "The shot now waits for the frame. All tests pass."),
+		idle(9503, "FOCUS-DEV: Fix the sandbox shot", "tern-plugins", 1800, "The shot now waits for the frame. All tests pass.", { prompt_from = "FOCUS-LEAD", turn_age = 599 }),
 		{ pane = 9504, state = "parked", title = "Check the invoices", project = "ledger-app", age = 90000, model = "Sonnet 5.5", nolaunch = true, text = "Parked until the new quarter starts." },
 		-- oss (and dev): rumen
 		{
@@ -120,6 +139,7 @@ function Cases.specs(): { any }
 			pane = 9510, state = "waiting_input", title = "\u{eafe} MAILROOM: Move the inbox rules", project = "mailroom", age = 600,
 			model = "Opus 5.5", alert = true, session = 10, version = "0.70.0", context = 0.41,
 			text = "The rules are written. Move them to the live inbox now?", cache = { age = 600, ttl = 3600 },
+			prompt_from = "FOCUS-LEAD", turn_age = 599,
 		},
 		{ pane = 9511, state = "exited", title = "Export the old calendar", project = "calendar", age = 1800, result = "exited", model = "Sonnet 5.5", nolaunch = true, nocache = true, text = "The export is in calendar.ics." },
 		{
@@ -151,7 +171,7 @@ end
 -- worktree agent's cwd and its second anchor (the real `radar.repo`, over a
 -- stub `.git` file), and calendar's agent, which comes to need you
 -- Cases.LATE_S after the start.
-function Cases.adjust(spec: any, agent: any, t0: number, now: number)
+function Cases.adjust(spec: any, agent: any, t0: number, now: number, late_s: number?)
 	if spec.wt ~= nil then
 		local cwd = Cases.expand(spec.wt)
 		local name, home = radar.repo(cwd, function(dir: string): boolean
@@ -165,13 +185,14 @@ function Cases.adjust(spec: any, agent: any, t0: number, now: number)
 			agent.launch.cwd, agent.launch.shell_cwd = cwd, cwd
 		end
 	end
-	if spec.late == true and now >= t0 + Cases.LATE_S then
+	local deadline = t0 + (late_s or Cases.LATE_S)
+	if spec.late == true and now >= deadline then
 		agent.state = "waiting_input"
-		agent.since = t0 + Cases.LATE_S
+		agent.since = deadline
 		agent.from = "working"
 		agent.alert = true
 		agent.last_message = "The rehearsal room is free on Tuesday at 18:00 or Thursday at 19:00. Which slot should I book?"
-		agent.turn_started = t0 + Cases.LATE_S - 200
+		agent.turn_started = deadline - 200
 		agent.cache = nil
 	end
 end

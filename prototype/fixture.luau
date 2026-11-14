@@ -647,6 +647,7 @@ function fixture.layers(now: number): C.Layers
 	if not fixture.enabled then
 		return out
 	end
+	if fixture.scenario() == "focus" then return require("./focus/cases").layers(now) end
 	out.have = fixture_have()
 	for name, facts in LAYER_GIT do
 		local dir = "/work/" .. name
@@ -1929,7 +1930,10 @@ function fixture.agents(now: number): { radar.Agent }
 	local t0 = epoch(now)
 	for _, view in views(now) do
 		local agent = agent_of(view, t0)
-		if fixture.scenario() == "focus" then require("./focus/cases").adjust(view.spec, agent, t0, now) end
+		if fixture.scenario() == "focus" then
+			local delay = tonumber(tern.getenv("AGENT_RADAR_FOCUS_LATE_S") or "")
+			require("./focus/cases").adjust(view.spec, agent, t0, now, if delay ~= nil then math.max(0, delay) else nil)
+		end
 		table.insert(out, agent)
 	end
 	return out
@@ -1953,16 +1957,17 @@ end
 -- brought here or closed.
 function fixture.background(now: number): any
 	local panes: { [string]: any } = {}
-	if fixture.enabled and fixture.scenario() == "background" then
+	if fixture.enabled and (fixture.scenario() == "background" or fixture.scenario() == "focus") then
 		local t0 = epoch(now)
 		local gone = mutations().gone
-		for _, spec in BACKGROUND do
+		local specs = if fixture.scenario() == "focus" then require("./focus/cases").background() else BACKGROUND
+		for _, spec in specs do
 			local key = tostring(spec.pane)
 			if not gone[key] then
 				panes[key] = {
 					window = "2",
 					title = spec.title,
-					cwd = "/work/" .. spec.project,
+					cwd = if fixture.scenario() == "focus" then project_dir(spec.project) else "/work/" .. spec.project,
 					file = background_file(spec),
 					working = spec.working,
 					since = t0 - spec.age,
@@ -2350,6 +2355,17 @@ end
 -- agent; it holds the export lease, so the bar follows it. Window 3 has one idle
 -- agent and nothing that needs you, so it has no line.
 function fixture.others(now: number): { C.Other }
+	if fixture.enabled and fixture.scenario() == "focus" then
+		return {
+			{ window = "2", needs = 2, working = 1, idle = 0, bar = false,
+				focus_agents = {
+					{ domains = { "dev" }, lane = "needs" },
+					{ domains = { "pim" }, lane = "needs" },
+					{ domains = {}, lane = "working" },
+				},
+			},
+		}
+	end
 	if fixture.enabled and fixture.scenario() == "otherwindow" then
 		return {
 			{ window = "2", needs = 1, working = 2, idle = 4, bar = true },

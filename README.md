@@ -2229,6 +2229,42 @@ It counts only the lease holder's own hidden agents that need the person,
 not hidden agents in every window or background session. `radar.queue_key`
 includes that count. Off and stale exports add no key; neither reader changes.
 
+### Focus structure decisions (brief 2b2a)
+
+The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
+
+1. **Roster-owned looks.** The matrix and badges read `list.focus.known` and
+   `list.focus.looks`, never a file during render. Before the first enabled
+   poll, registry mode names show neutral compass badges. The next list adds
+   the looks. `known_present` distinguishes an empty modes array from no array.
+2. **Columns in source order.** First come the file's modes, then its current
+   mode if missing, then registry modes in first-appearance order. A registry
+   name absent from a present modes array has a dim fallback badge and alert
+   mark. Only `info` explains the mark. No array means no stale-name mark.
+3. **Empty states.** Without a focus file, use registry mode names. Without
+   mode names, keep domain rows with no columns, one short state line and
+   `info`. Without a registry, use Bases' pending-file state. Pending seed
+   domains do not become real registry rows.
+4. **The moon exception to C13.** Apple's Do Not Disturb identity stays inside
+   a filled tinted badge. Radar's snooze stays a bare outline moon. Compare
+   the pair in one sandbox shot; a mode badge never means snooze.
+5. **One group per card.** Use the first matching registry domain in
+   `list.focus.view`, or all domains when that view is nil. Past-only project
+   cards use their folders. Each group lists its own repos after its project
+   cards. Unmatched cards belong to “no domain”. Empty groups have no header.
+   An engaged out-of-view card remains drawn until it releases the keyboard.
+
+The switch remains hidden. Off means no page 4, badge or domain header;
+`4` does nothing. Groups read `list.focus.view`, with no session override.
+
+**CSS budget before implementation:** 228,471 loaded bytes; the gate is
+253,952 bytes. Brief 2b2b reserves **12,171 stripped bytes**: prototype
+`b.css:11-65,93-120` (6,204), `c.css:2-45,101-125` (5,340) and
+`d.css:1-24` (627), measured with `tools/css-strip` from tern-plugin-kit.
+This conservative envelope includes C's unused menu and shared settings
+selectors. This brief can add at most **13,310 bytes**. Every existing
+stylesheet stays in `plugin.toml`.
+
 ## The bar item and the hotkey
 
 Turn on **Write attention.json for the SketchyBar item and the hotkey** in the

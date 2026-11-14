@@ -1,0 +1,32 @@
+--!strict
+-- Focus structure decisions (brief 2b2a, 2026-11-14).
+-- 1. Roster badges and the matrix read list.focus.known/looks, never files.
+--    Before the first enabled poll they show registry modes with the neutral
+--    compass fallback. The next list supplies the looks. known_present records
+--    whether the usable focus file has a modes array (including an empty one).
+-- 2. Columns: known modes in writer order; current mode if absent; registry
+--    modes in first-appearance order. A registry name missing from a present
+--    modes array has a dim fallback badge and a quiet alert mark. Only info
+--    explains it. An absent array never implies that a name became stale.
+-- 3. Without a focus file, show registry modes. With no mode names, retain
+--    domain rows, no columns, one quiet state line and info. With no registry,
+--    match Bases' pending-file state, not its pending seed domains as real data.
+-- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
+--    mode badge. Radar snooze remains a bare outline moon, never a filled badge.
+--    Compare both in one sandbox shot before accepting the distinction.
+-- 5. Every project card appears once, under the first matching registry domain
+--    in list.focus.view (all domains when nil). A past-only card uses its folder.
+--    Each group has its own repos card AFTER its project cards, containing only
+--    its repos. Unmatched cards use no domain; no card means no header.
+--    Keep the engaged-target rule: a retained out-of-view card needs a group
+--    until its editor/sheet releases the keys; do not drop it during grouping.
+-- Off: no page 4 (key 4 does nothing), badges, headers, new nodes or classes.
+-- No session override here; groups use list.focus.view only.
+-- CSS measured before edits: 228471 loaded bytes. Reserve 12171 loaded bytes
+-- for 2b2b: prototype b.css 11-65,93-120 (6204); c.css 2-45,101-125 (5340);
+-- d.css 1-24 (627), stripped with tern-plugin-kit's css-strip. This conservative
+-- envelope includes C's unused menu rules and B's shared settings selectors.
+-- Under the 253952-byte gate, 2b2a may add at most 13310 bytes. No style removed.
+
+local F = {}
+return F

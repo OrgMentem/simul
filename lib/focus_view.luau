@@ -30,6 +30,11 @@
 --    the resolved file view alone cannot distinguish two unknown direct lists.
 -- Jumps within a roster read its resolved view; window/head jumps keep the
 -- file's view. No jump changes the override. No controls or CSS in this brief.
+-- 2b2c extends these actions with focus-choose: D.key's lens arrows pass
+-- through All. All remembers the previous domain set on focus_override;
+-- Choose restores it, or takes every registry domain when none was saved.
+-- The override's existing lifetime clears this memory too. Never keep a
+-- second view in ui, and never include no-domain or stale registry names.
 local C = require("./contracts")
 local D = require("./domains")
 local Links = require("./links")
@@ -70,10 +75,20 @@ function V.change(roster: any, act: string, name: string?): boolean
 	if roster.settings.domain_focus ~= true or roster.focus_view == nil then return false end
 	if act == "focus-follow" then
 		roster.focus_override = nil
-	elseif act == "focus-all" then
-		roster.focus_override = { all = true }
+	elseif act == "focus-all" or (act == "focus-toggle-all" and roster.focus_view.kind ~= "all") then
+		local before = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
+		roster.focus_override = { all = true, before = if before ~= nil then table.clone(before) else nil }
 	elseif act == "focus-toggle-all" then
-		roster.focus_override = if roster.focus_view.kind == "all" then nil else { all = true }
+		roster.focus_override = nil
+	elseif act == "focus-choose" then
+		local cache = roster.focus_folders
+		if cache == nil then return false end
+		local current = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
+		local domains = {}
+		for _, domain in cache.reg.domains do
+			if current == nil or table.find(current, domain.name) ~= nil then table.insert(domains, domain.name) end
+		end
+		roster.focus_override = { domains = domains }
 	elseif act == "focus-domain" then
 		local cache = roster.focus_folders
 		if cache == nil then return false end

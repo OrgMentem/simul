@@ -78,3 +78,37 @@ r.focus_override={all=true}; r.list.focus={mode="Work",view=nil,direct={},how="d
 check("empty direct list ends override and follows everything",r.focus_override==nil and r.focus_scope==list)
 check("view equality distinguishes All and empty Choose",not Search.Focus.same(nil,{}) and not Search.Focus.same({},nil))
 check("view equality compares names and lengths",Search.Focus.same({"dev"},{"dev"}) and not Search.Focus.same({"dev"},{"pim"}) and not Search.Focus.same({"dev"},{"dev","pim"}))
+
+-- The lens passes through All. Its memory is part of the override, so the
+-- same lifetime guard removes both; UI never holds a second chosen set.
+local function act(name, value)
+	check("accepted "..name, Search.Focus.change(r,name,value))
+	refresh()
+end
+r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
+act("focus-all")
+check("All remembers follow set",r.focus_override.before[1]=="dev")
+act("focus-all")
+check("repeated All retains remembered set",r.focus_override.before[1]=="dev")
+act("focus-choose")
+check("Choose restores follow through All",table.concat(r.focus_view.domains,",")=="dev")
+act("focus-domain","pim"); act("focus-all"); act("focus-choose")
+check("Choose restores earlier Choose",table.concat(r.focus_view.domains,",")=="dev,pim")
+act("focus-domain","dev"); act("focus-domain","pim"); act("focus-all"); act("focus-choose")
+check("Choose restores remembered empty set",#r.focus_view.domains==0)
+act("focus-follow"); r.list.focus={how="none"}; refresh(); act("focus-all"); act("focus-choose")
+check("plain All initializes every registry domain",table.concat(r.focus_view.domains,",")=="dev,pim,oss")
+check("Choose never includes no domain",not table.find(r.focus_view.domains,""))
+for _,ending in {"mode","direct","follow","off","reload"} do
+	r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
+	act("focus-all")
+	check(ending.." starts with memory",r.focus_override.before[1]=="dev")
+	if ending=="mode" then r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
+	elseif ending=="direct" then r.list.focus={mode="Work",direct={"pim"},view={"pim"},how="domains"}; refresh()
+	elseif ending=="follow" then act("focus-follow")
+	elseif ending=="off" then r.settings.domain_focus=false; refresh(); r.settings.domain_focus=true; refresh()
+	else r=roster(); refresh() end
+	check(ending.." clears remembered override",r.focus_override==nil)
+	act("focus-choose")
+	check(ending.." Choose starts from current follow",Search.Focus.same(r.focus_view.domains,r.list.focus.view))
+end

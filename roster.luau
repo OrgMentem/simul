@@ -103,7 +103,7 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
-	focus_override: { all: boolean?, domains: { string }? }?, -- memory only, never saved
+	focus_override: { all: boolean?, domains: { string }?, before: { string }? }?, -- memory only, never saved
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
 	focus_view: C.RosterFocus?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
@@ -4237,7 +4237,7 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
-	if act == "focus-follow" or act == "focus-all" or act == "focus-domain" or act == "focus-toggle-all" then
+	if act == "focus-follow" or act == "focus-all" or act == "focus-domain" or act == "focus-toggle-all" or act == "focus-choose" then
 		Search.current(roster, os.time())
 		if Search.Focus.change(roster, act, value) then
 			Lanes.release(ui)

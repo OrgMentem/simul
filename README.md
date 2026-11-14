@@ -2843,6 +2843,29 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.118.0
+
+- **Radar says “area”.** An area is a named set of folders, edited in
+  settings › Areas (was Bases). The first folder is its projects folder,
+  where a new project goes. “Focus” means only Apple's Focus.
+- **The row “show areas (experimental)”** gives find a panel with
+  follow Focus, all and choose. The projects view groups its cards by area.
+  The stored setting stays the same, so an existing choice stays on.
+- **The files use agent-areas.** Radar reads
+  `~/.config/agent-areas/areas.json` (`areas`, `allow`, `deny`, `projects_folder`)
+  and `~/.local/state/agent-areas/focus.json` (`areas` for a direct list).
+  No file existed on any machine before this change, so nothing moves.
+  `attention.json` rows say `areas`; schema 2 stays the same.
+- **The panel's three options fit their labels.** “follow Focus” fits
+  at 760 px and on the phone.
+- **A direct list shows its area names.** For example,
+  `agent-areas focus set dev oss` shows `dev, oss` in find, not “Focus”.
+- Added the [Hammerspoon Focus hook](#hammerspoon-writes-the-focus-file).
+  That section gives its gate, permissions, file format, console states,
+  checks and device-dependent limits. Reload Hammerspoon to load the hook.
+  With no export folder, it waits and checks every five seconds.
+  The hotkey, URL and kanata bindings stay independent of the Focus setup.
+
 ## Changes in 0.117.0
 
 - **A reply is taken at once** (user, 2026-11-14: "are regular responses

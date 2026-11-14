@@ -86,7 +86,9 @@ return function(source)
 	f = fake(source, true, nil)
 	f.M.start(); f.advance(0); f.files[f.a] = nil; f.event("source")
 	local count = f.writes
+	reads = f.mac_reads
 	f.event("source"); f.advance(0.49)
+	eq(f.mac_reads, reads, "retry: events do not read during delay")
 	eq(f.writes, count, "retry: no clear before 0.5 seconds")
 	f.files[f.a] = "assertions"; f.assertions = H.assertions("mode.b"); f.advance(0.01)
 	eq(J.decode(f.files[f.output]).mode, "Brook", "retry: second good read writes mode not null")

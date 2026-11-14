@@ -468,6 +468,34 @@ do
 	check("working send: an agent idle at the send gets a plain prompt", count(idle_world, "ask", 5) == 1 and count(idle_world, "steer") == 0 and ack_of(done, "900.b1.5").status == "queued")
 end
 
+-- Tern lists an agent as working for a prompt omp refused before a turn
+-- began; the card shows it idle (Feed.settle). Its plain reply goes through
+-- omp's composer, not `ask`; without that reading it is still refused.
+do
+	local Feed = require("../lib/feed")
+	local function idle_feed(updated: number)
+		return { state = "idle", state_since = 50, updated_at = updated, compacting = false, retrying = false }
+	end
+	Feed.settle(5, idle_feed(NOW), "working", NOW)
+	check("unstarted: the card reads idle", Feed.settle(5, idle_feed(NOW + 30), "working", NOW + 30) == "idle" and Feed.unstarted(5))
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle") })
+	world.fresh[5] = row(5, "working")
+	local acks = cycle(box({ send_rec("900.b1.1", 5, "try again") }), nil, ctx)
+	check("unstarted: a plain reply goes through omp's composer", count(world, "steer", 5) == 1 and count(world, "ask") == 0
+		and last_call(world, "steer").text == "try again" and ack_of(acks, "900.b1.1").status == "queued", show(ack_of(acks, "900.b1.1")))
+
+	Feed.settle(5, nil, "idle", NOW + 40)
+	Actions.reset()
+	local plain = new_world()
+	local plain_ctx = make_ctx(plain, { row(5, "idle") })
+	plain.fresh[5] = row(5, "working")
+	local refused = cycle(box({ send_rec("900.b1.2", 5, "try again") }), nil, plain_ctx)
+	check("unstarted: an agent Tern really lists as working still refuses a plain reply", ack_of(refused, "900.b1.2").status == "not_sent"
+		and count(plain, "steer") + count(plain, "ask") == 0)
+end
+
 -- A send: sending, queued, confirming, sent. `handle` never asks; `ask` runs once.
 do
 	Actions.reset()

@@ -2424,11 +2424,16 @@ it.
   a compaction and a retry keep Tern's state. The start is when the window
   half first saw the working, so after a reload the card waits for the
   feed's next write (at most about 90 s).
+- **A reply to that card reaches omp.** Tern still lists the agent as
+  working, and the send's fresh read refuses a plain reply to a working
+  agent (`the agent is working`). A plain reply to an agent that
+  `Feed.settle` reads as idle goes through omp's composer, as a steer does,
+  and omp takes it as a prompt (`lib/actions.luau`, `Feed.unstarted`). An
+  agent that Tern lists as working for a real turn still refuses it.
 - Proven in a sandbox (Tern 0.9.20, omp 18.20.0): an omp with a model that
   has no key (`groq/llama-3.1-8b-instant`) got a reply from the card, printed
   `No API key found for groq.`, and its card moved from working to needs you
-  90 s later. Tests: `tests/feed.test.luau`. Sends still read Tern's own
-  state, so a send to that agent goes as Tern routes it.
+  90 s later. Tests: `tests/feed.test.luau`, `tests/actions.test.luau`.
 
 ## Changes in 0.110.0
 

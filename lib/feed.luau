@@ -362,24 +362,35 @@ end
 -- and starts again (`state_since` after the start) and a compaction or retry
 -- keep Tern's word. The start is when this VM first saw the working, so after
 -- a reload the correction waits for the feed's next write.
+--
+-- Tern still lists the agent as working, and an `ask` to a pane that Tern
+-- holds a prompt for is refused (Tern 0.9.10, README: steer and follow-up), so
+-- a reply to it goes through omp's composer (`Feed.unstarted`,
+-- lib/actions.luau).
 Feed.UNSTARTED_S = 30
-local working_from: { [number]: number } = {}
+type Spell = { from: number, unstarted: boolean }
+local spells: { [number]: Spell } = {}
 
 function Feed.settle(pane: number, value: any, reported: string?, now: number): string
 	if reported ~= "working" then
-		working_from[pane] = nil
+		spells[pane] = nil
 		return Feed.state(value, reported, now)
 	end
-	local from = working_from[pane]
-	if from == nil then
-		from = now
-		working_from[pane] = now
+	local spell = spells[pane]
+	if spell == nil then
+		spell = { from = now, unstarted = false }
+		spells[pane] = spell
 	end
-	if Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
-		and number(value.state_since) and value.state_since <= from and value.updated_at >= from + Feed.UNSTARTED_S then
-		return "idle"
-	end
-	return "working"
+	spell.unstarted = Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
+		and number(value.state_since) and value.state_since <= spell.from and value.updated_at >= spell.from + Feed.UNSTARTED_S
+	return if spell.unstarted then "idle" else "working"
+end
+
+-- Whether the last `Feed.settle` of the pane read Tern's `working` as a
+-- prompt omp never began.
+function Feed.unstarted(pane: number): boolean
+	local spell = spells[pane]
+	return spell ~= nil and spell.unstarted
 end
 
 function Feed.new(io: IO)

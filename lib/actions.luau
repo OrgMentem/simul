@@ -23,6 +23,7 @@
 local Ask = require("./ask")
 local C = require("./contracts")
 local Commands = require("./commands")
+local Feed = require("./feed")
 local StartOptions = require("./start_options")
 
 local Actions = {}
@@ -1434,7 +1435,12 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		else
 			-- A fresh read of the agent right before the call: it may have moved
 			-- on since the block saw it or since `handle` wrote the dispatch.
-			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, d.mode ~= nil)
+			-- Tern's `working` for a prompt omp never began (Feed.settle): the
+			-- card shows the agent idle, and its plain reply goes through omp's
+			-- composer, which takes it as a prompt.
+			local unstarted = d.mode == nil and Feed.unstarted(d.pane)
+			local fresh, why, now_state = fresh_ok(cx, ctx, d.pane, d.identity, true, d.mode ~= nil or unstarted)
+			local busy = now_state == "working" and not unstarted
 			if not fresh then
 				state, detail = "not_sent", why
 			else
@@ -1447,11 +1453,11 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 						text = string.sub(text, 1, 600),
 						after = Commands.baseline(ctx.verbs.surface(cx, d.pane, MAIN_ROWS)),
 						at = ctx.now,
-						beside = now_state == "working",
+						beside = busy,
 					}
 				end
 				-- An agent that stopped working takes a plain prompt.
-				local ok, err = deliver(cx, ctx, d.pane, text, if now_state == "working" then d.mode else nil)
+				local ok, err = deliver(cx, ctx, d.pane, text, if busy then d.mode elseif now_state == "working" then "steer" else nil)
 				if ok and d.command ~= nil then
 					-- What it did shows in omp's surface: `tick` reads it until
 					-- omp shows an outcome (user, 2026-11-11: "if i use

@@ -588,6 +588,7 @@ function Model.read(raw: any): C.List?
 		at = at,
 		agents = agents,
 		crews = crews,
+		focus = if t.focus ~= nil then C.read_focus(t.focus) else nil,
 		facts = {
 			counts = counts,
 			in_crews = in_crews,

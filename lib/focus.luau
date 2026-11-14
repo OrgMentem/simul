@@ -38,6 +38,23 @@ F.current = nil :: any
 local registry_key: string? = nil
 local which_cache: { [string]: { string } } = {}
 local runtime_io: any = nil
+local focus_text: string? = nil
+local focus_value: any = nil
+
+-- Contract §1. Fixtures fail closed unless their state directory is temporary.
+function F.path(getenv: (string) -> string?): string?
+	local state = getenv("XDG_STATE_HOME")
+	if getenv("AGENT_RADAR_FIXTURE") ~= nil then
+		if state == nil or not (string.match(state, "^/tmp/.") or string.match(state, "^/private/tmp/.")
+			or string.match(state, "^/var/folders/.") or string.match(state, "^/private/var/folders/.")) then return nil end
+	end
+	if state == nil or state == "" then
+		local home = getenv("HOME") or ""
+		if home == "" then return nil end
+		state = home .. "/.local/state"
+	end
+	return state .. "/agent-domains/focus.json"
+end
 
 -- The only production entry point that computes domains. Tests inject IO;
 -- the runtime creates it only on the first enabled poll, never on a render.
@@ -50,6 +67,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 	local home = io.getenv("HOME") or ""
 	local reg = Store.view(io, {}, home).reg
 	local key = if reg.tree ~= nil then J.encode(reg.tree) else ""
+	local registry_changed = key ~= registry_key
 	if key ~= registry_key then
 		registry_key = key
 		which_cache = {}
@@ -72,7 +90,23 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		end
 	end
 	which_cache = used
-	F.current = { domains = domains }
+	local path = F.path(io.getenv)
+	local ok, text = false, nil
+	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
+	text = if ok and type(text) == "string" then text else nil
+	if focus_value == nil or registry_changed or text ~= focus_text then
+		focus_text = text
+		local focus = D.focus(text, reg)
+		local raw = if text ~= nil then J.decode(text) else nil
+		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw = nil end
+		local by, at = J.get(raw, "by"), J.number(J.get(raw, "at"))
+		focus_value = {
+			mode = focus.mode, view = focus.view, how = focus.how,
+			known = D.known(text), looks = D.looks(text),
+			by = if type(by) == "string" then by else nil, at = at,
+		}
+	end
+	F.current = { domains = domains, focus = focus_value }
 end
 
 return F

@@ -789,6 +789,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		dialogs = dialogs,
 		background = background,
 		domains = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.domains else nil,
+		focus = if settings.domain_focus and Cross.Focus ~= nil and Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for

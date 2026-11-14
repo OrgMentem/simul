@@ -39,6 +39,7 @@ export type Input = {
 	-- in their roster order; the list carries at most LIMIT.background.
 	background: { C.Background }?,
 	domains: { [number]: { string } }?,
+	focus: C.Focus?,
 }
 
 local LIMIT = C.LIMIT
@@ -523,6 +524,7 @@ function WModel.build(input: Input): C.List
 		rev = 0,
 		at = now,
 		agents = agents,
+		focus = input.focus,
 		facts = {
 			counts = counts,
 			next_cold_s = next_cold,
@@ -554,6 +556,7 @@ end
 function WModel.key(list: C.List): string
 	local lines: { string } = {}
 	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
+	if list.focus ~= nil then table.insert(lines, "focus:" .. C.focus_key(list.focus, true)) end
 	for _, agent in list.agents do
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
@@ -831,6 +834,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		gen = own.gen,
 		rev = own.rev,
 		at = own.at,
+		focus = own.focus,
 		agents = agents,
 		facts = facts,
 		places = own.places,

@@ -18,6 +18,68 @@ local Contracts = {}
 
 Contracts.SCHEMA = 2
 
+export type Focus = {
+	mode: string?, view: { string }?, how: string?,
+	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
+	by: string?, at: number?,
+}
+
+local function focus_strings(raw: any): { string }?
+	if type(raw) ~= "table" then return nil end
+	local out: { string } = {}
+	for _, name in ipairs(raw) do
+		if type(name) == "string" and name ~= "" then table.insert(out, name) end
+	end
+	return out
+end
+
+-- Optional data in a roster or export from an enabled window; never disk IO.
+function Contracts.read_focus(raw: any): Focus?
+	if type(raw) ~= "table" then return nil end
+	local looks = {}
+	if type(raw.looks) == "table" then
+		for name, look in raw.looks do
+			if type(name) == "string" and name ~= "" and type(look) == "table" then
+				local symbol = if type(look.symbol) == "string" and look.symbol ~= "" then look.symbol else nil
+				local tint = if type(look.tint) == "string" and look.tint ~= "" then look.tint else nil
+				if symbol ~= nil or tint ~= nil then looks[name] = { symbol = symbol, tint = tint } end
+			end
+		end
+	end
+	return {
+		mode = if type(raw.mode) == "string" then raw.mode else nil,
+		view = focus_strings(raw.view),
+		how = if type(raw.how) == "string" then raw.how else nil,
+		known = focus_strings(raw.known), looks = looks,
+		by = if type(raw.by) == "string" then raw.by else nil,
+		at = if type(raw.at) == "number" then raw.at else nil,
+	}
+end
+
+-- Quoted names preserve boundaries, including mode names with separators.
+-- Export keys use mode/view only; roster keys retain metadata for its UI.
+function Contracts.focus_key(focus: Focus, full: boolean?): string
+	local parts = { if focus.mode ~= nil then string.format("%q", focus.mode) else "null" }
+	table.insert(parts, if focus.view == nil then "all" else "view")
+	for _, name in focus.view or {} do table.insert(parts, string.format("%q", name)) end
+	if full then
+		table.insert(parts, "meta")
+		table.insert(parts, string.format("%q", focus.how or ""))
+		table.insert(parts, string.format("%q", focus.by or ""))
+		table.insert(parts, tostring(focus.at))
+		for _, mode in focus.known or {} do table.insert(parts, string.format("%q", mode)) end
+		table.insert(parts, "looks")
+		local names = {}
+		for name in focus.looks or {} do table.insert(names, name) end
+		table.sort(names)
+		for _, name in names do
+			local look = (focus.looks :: any)[name]
+			table.insert(parts, string.format("%q:%q:%q", name, look.symbol or "", look.tint or ""))
+		end
+	end
+	return table.concat(parts, "|")
+end
+
 -- kv keys --------------------------------------------------------------------
 
 -- The window's name in keys and notes: "main" for the empty main-window key.
@@ -795,6 +857,7 @@ export type List = {
 	crews: { Crew }?,
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
+	focus: Focus?, -- snapshot from the window's enabled poll
 	background: { Background }?, -- nil in a list from before 0.36.0
 }
 

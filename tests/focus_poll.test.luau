@@ -9,9 +9,15 @@ local Model = require("../lib/model")
 local home = "/Users/u"
 local registry = '{"version":1,"domains":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"base":false,"modes":["Work"]}]}'
 local reads, calls, clock = 0, 0, 0
+local focus_reads = 0
+local focus_text = '{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill"}},"by":"test","at":42}'
 local io = {
 	getenv = function(k) return ({HOME=home, XDG_CONFIG_HOME="/tmp/focus-test/config", XDG_STATE_HOME="/tmp/focus-test/state", AGENT_RADAR_FIXTURE="1"})[k] end,
 	fs = { exists = function() return true end, read = function(path)
+		if path == "/tmp/focus-test/state/agent-domains/focus.json" then
+			focus_reads += 1
+			return assert(focus_text, "absent")
+		end
 		assert(path == "/tmp/focus-test/config/agent-domains/domains.json", path)
 		reads += 1
 		return registry
@@ -36,21 +42,26 @@ assert(project == "rumen" and main == home .. "/@dev/rumen")
 agents[1].cwd, agents[1].home = wt, main
 local function build(on)
 	radar.place(agents, 100)
-	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, domains=if on then F.current.domains else nil})
+	return W.build({window="main", gen="g", now=100, agents=agents, queue=radar.attention(agents, 100), others={}, domains=if on then F.current.domains else nil, focus=if on then F.current.focus else nil})
 end
 F.poll(false, agents, io, locals)
 assert(reads == 0 and calls == 0 and F.current == nil)
 assert(build(false).agents[1].domains == nil)
 F.poll(true, agents, io, locals)
 assert(calls == 30, "first poll: 30 distinct anchors")
+assert(focus_reads == 1 and F.current.focus.mode == "Work")
+assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.focus.known == 2)
+assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
 assert(table.concat(F.current.domains[1], ",") == "oss,dev", "linked worktree uses its main checkout")
 local first = build(true)
 local key = W.key(first)
 local decoded = Model.read(first)
 assert(table.concat(decoded.agents[1].domains, ",") == "oss,dev")
+assert(decoded.focus.mode == "Work" and decoded.focus.by == "test" and decoded.focus.looks.Work.symbol == "briefcase.fill")
 clock += 3000
 F.poll(true, agents, io, locals)
 assert(calls == 30, "quiet poll: zero which calls")
+assert(focus_reads == 2, "exactly one focus read per enabled poll")
 assert(W.key(build(true)) == key)
 Model.projects(decoded, 100)
 assert(calls == 30, "render model: zero which calls")
@@ -69,5 +80,17 @@ local merged = W.merge(build(true), {remote}, 100)
 for _, a in merged.agents do
 	if a.pane == 99 then assert(table.concat(a.domains, ",") == "oss,dev") end
 end
+assert(focus_reads == 4)
+focus_text = "not JSON"
+F.poll(true, agents, io, locals)
+assert(F.current.focus.mode == nil and F.current.focus.view == nil and #F.current.focus.known == 0 and next(F.current.focus.looks) == nil)
+focus_text = nil
+F.poll(true, agents, io, locals)
+assert(F.current.focus.view == nil and focus_reads == 6)
+local last_reads, last_calls = reads, calls
+focus_text = '{"version":1,"mode":"Personal"}'
+F.poll(false, agents, io, locals)
+assert(reads == last_reads and calls == last_calls and focus_reads == 6)
+assert(F.path(function(k) return ({HOME="/Users/real", AGENT_RADAR_FIXTURE="1"})[k] end) == nil)
 D.which = which
 print("ok   domain poll: first 30, quiet 0, render 0; linked worktree, remote host, registry invalidation and merged rows")

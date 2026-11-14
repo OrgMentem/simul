@@ -612,7 +612,7 @@
 	.ar-prepo .ar-ibtn { pointer-events: auto; }
 }
 
-/* Focus structure: plain domain words in a left margin; each group owns one
+/* Focus structure: plain area words in a left margin; each group owns one
    masonry grid. Its repos card follows that grid, never a wrapped last row. */
 .ar-projects.is-grouped { flex-flow: column nowrap; align-items: stretch; gap: 24px; }
 .ar-pgroup { display: flex; flex: none; align-items: flex-start; min-width: 0; gap: 10px; }

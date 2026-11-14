@@ -7033,11 +7033,11 @@ every card itself, not with Tern's `agent` widget.
 
 ## Limits
 
-- If no domain gives a base, Radar uses the person's older root setting:
+- If no area has a projects folder, Radar uses the person's older root setting:
   `project_root` or `AGENT_RADAR_ROOTS`, else `~`.
-  That setting can name the same folder as a `base: false` domain.
+  That setting can name the same folder as a `projects_folder: false` area.
   This is an accepted edge: Radar takes the path from the person's setting,
-  not from the domain's first path.
+  not from the area's first path.
 
 - The rail and the palettes (0.73.0) were checked in a Tern 0.9.12 sandbox on
   the `palette` fixture (16 cards in the needs lane): shots at wide 1280 × 860

@@ -184,7 +184,7 @@ do
 	check("rename removes the from mark", Areas.rename(tree, "pim", "notes") == nil and J.get(Areas.find(tree, "notes"), "from") == nil)
 	check("rename refuses a taken name", Areas.rename(tree, "notes", "dev") ~= nil)
 	check("rename refuses a name that is not valid", Areas.rename(tree, "notes", "Not Valid") ~= nil)
-	check("set_base changes only the first path", Areas.set_projects_folder(tree, "dev", "~/@devel", home) == nil and same_list({ "~/@devel", "~/code" }, J.get(Areas.find(tree, "dev"), "paths")))
+	check("set_projects_folder changes only the first path", Areas.set_projects_folder(tree, "dev", "~/@devel", home) == nil and same_list({ "~/@devel", "~/code" }, J.get(Areas.find(tree, "dev"), "paths")))
 	local added = Areas.add(tree, "~/@research", home)
 	check("add names a area after its folder", added == "research")
 	check("add refuses a second area with the same projects folder", (Areas.add(tree, "/Users/u/@research/", home)) == nil)

@@ -123,7 +123,7 @@ B.S.adding=true;sheet.filter.text="~/new"
 changed(B.making(ctx,sheet),"add an area","add a base folder")
 changed(B.making(ctx,sheet),"adds an area with this projects folder (settings › Areas keeps it)","adds it as a base")
 changed(B.making(ctx,sheet),"add an area (settings › Areas keeps it)","add a base folder (settings › Bases keeps it)")
--- Errors use the actual domain operations and the page's field-error renderer.
+-- Errors use the actual area operations and the page's field-error renderer.
 B.S.adding=false
 local function error_text(why,new,old)
  B.field_begin(ctx,"name-1")

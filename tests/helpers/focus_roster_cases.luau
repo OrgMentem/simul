@@ -521,7 +521,7 @@ function Cases.override_surfaces(R)
 		AreasEditor.begin(r.ui,ctx)
 		check(kind.." new-project default",AreasEditor.state(r.ui).sel==(if kind=="choose" then "pim" else "dev"))
 		local names={}; for _,p in AreasEditor.projects(ctx) do names[p.name]=true end
-		check(kind.." Bases editor retains raw projects",names.papyrus and names["empty-dev"] and names["empty-pim"])
+		check(kind.." Areas editor retains raw projects",names.papyrus and names["empty-dev"] and names["empty-pim"])
 		r.ui.view="agents"
 		TextEdit.set(Search.buffer(r.ui),"Publish"); R.refilter(r)
 		check(kind.." search",#r.filtered.list.agents==(if kind=="follow" then 0 else 1))

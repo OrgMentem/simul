@@ -30,6 +30,11 @@ function H.run(source)
 	eq(p.error, nil, "parser: absent records mean no focus")
 	eq(p.mode, nil, "parser: no focus on")
 	eq(table.concat(p.modes, ","), "Atlas,Brook,Cedar,Dune,Ember,Fern", "parser: six names sorted")
+	local renamed = H.config()
+	renamed.data[1].modeConfigurations["mode.a"].mode.name = "Zephyr"
+	renamed.data[1].modeConfigurations["mode.f"].mode.name = "Atlas"
+	eq(table.concat(M.focus_parse(H.assertions(), renamed).modes, ","), "Atlas,Brook,Cedar,Dune,Ember,Zephyr",
+		"parser: names sort independently of identifiers")
 	eq(p.looks.Atlas.symbol, "globe", "parser: symbol")
 	eq(p.looks.Fern.tint, "systemMintColor", "parser: tint")
 	local n = 0; for _ in p.looks do n += 1 end

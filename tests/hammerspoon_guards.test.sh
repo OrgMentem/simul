@@ -16,13 +16,13 @@ guards = [
     ('live', 'state.live == true', 'true', 'gate live false'),
     ('focus signal', 'type(state.focus) == "table"', 'true', 'gate no focus'),
     ('freshness', 'now - state.at <= stale_after', 'true', 'gate stale at'),
-    ('at type', 'finite(state.at) and now - state.at <= stale_after', 'true', 'gate no at'),
+    ('at type', 'finite(state.at) and now - state.at <= stale_after', 'now - state.at <= stale_after', 'gate no at'),
     ('false switch', 'if setting ~= FOCUS_AUTO then return false end', 'if setting ~= FOCUS_AUTO then return true end', 'switch false'),
     ('auto-only resources', 'if M.config.focus == FOCUS_AUTO then\n    local check', 'if true then\n    local check', 'switch false'),
     ('callback gate', '  focus_update_gate()\n  if not M.focus_open', '  -- no gate check\n  if not M.focus_open', 'source callback rechecks gate'),
-    ('unchanged source', 'if state.last == signature then return false end', 'if false then return false end', 'writer: unchanged source'),
+    ('unchanged source', 'local first, same = state.last == nil, state.last == signature', 'local first, same = state.last == nil, false', 'writer: unchanged source'),
     ('first look', 'elseif first and existing and M.focus_text(existing, 0) == M.focus_text(value, 0) then', 'elseif false then', 'writer: first look compares file'),
-    ('writer ownership', ' or raw.by ~= FOCUS_BY', '', 'writer: cannot-name leaves another writer'),
+    ('writer ownership', 'if not existing or not existing.mode or raw.by ~= FOCUS_BY then return false end', 'if not existing or not existing.mode then return false end', 'writer: cannot-name leaves another writer'),
     ('clear own unknown mode', 'if not existing or not existing.mode or raw.by ~= FOCUS_BY then return false end', 'if true then return false end', 'writer: cannot-name clears own mode'),
     ('retain modes', 'modes = value.modes or existing.modes', 'modes = value.modes', 'writer: failed read preserves modes'),
     ('retain looks', 'looks = value.looks or existing.looks', 'looks = value.looks', 'writer: failed read preserves looks'),
@@ -30,8 +30,17 @@ guards = [
     ('retry delay', 'focus_retry_after = 0.5', 'focus_retry_after = 0.1', 'retry: no clear before 0.5 seconds'),
     ('retry event shield', 'if M.focus_retry_timer then return end -- events cannot shorten the retry', '-- events can read again', 'retry: events do not read during delay'),
     ('state log dedup', 'if M.focus_status == status then return end', '-- repeat status', 'gate no file: no repeated console line'),
+    ('console text table', 'M.log.i(M.text[status])', 'M.log.i("hard-coded line")', 'gate no file: closed line'),
+    ('last good observation', '    state.failure = failure', '    state.failure = failure\n    state.last = nil', 'recovery: unchanged source keeps another writer'),
+    ('restore only own clear', 'if not existing or raw.by ~= FOCUS_BY or M.focus_text(existing, 0) ~= cleared then return false end', 'if not existing then return false end', 'recovery: another writer after our clear still wins'),
     ('identifier mapping', 'else result.mode = mode.name end', 'else result.mode = id end', 'parser: active identifier maps to name'),
     ('sorted names', '  table.sort(result.modes)', '  -- no name ordering', 'parser: six names sorted'),
+    ('object type', 'local function object(value)\n  if type(value) ~= "table" then return nil end', 'local function object(value)\n  -- accept non-tables', 'parser type guard'),
+    ('array type', 'local function array(value)\n  if type(value) ~= "table" then return nil end', 'local function array(value)\n  -- accept non-tables', 'parser type guard'),
+    ('name type', 'if type(value) == "string" and value ~= "" then return value end', 'if value ~= nil then return value end', 'text: snapshot filters names'),
+    ('date type', 'if not finite(date) then date = -math.huge end', 'if false then date = -math.huge end', 'parser: missing dates sort last'),
+    ('file version', 'if not raw or raw.version ~= 1 then return nil end', 'if not raw then return nil end', 'text: snapshot rejects another version'),
+    ('JSON controls', 'return string.format("\\\\u%04x", string.byte(char))', 'return char', 'text: quote backslash UTF-8 and controls'),
     ('duplicate names', 'if label and not seen[label] then', 'if label then', 'parser: duplicate name once'),
     ('duplicate look order', 'table.sort(identifiers)', 'table.sort(identifiers, function(a, b) return a > b end)', 'parser: duplicate uses first identifier look'),
     ('latest assertion', 'date > timestamp', 'date < timestamp', 'parser: latest numeric start wins'),
@@ -53,7 +62,9 @@ with tempfile.TemporaryDirectory(prefix='ar-focus-guards-') as temp:
         result = subprocess.run(['bash', 'tests/hammerspoon.test.sh'], env={**os.environ, 'HAMMERSPOON_SOURCE': str(path)}, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode == 0:
             raise SystemExit(f'FAIL guard survived: {label}: {before!r} -> {after!r}')
-        failure = next((line for line in result.stdout.splitlines() if 'FAIL ' in line or 'error' in line.lower()), result.stdout.splitlines()[0] if result.stdout else '(no output)')
+        lines = result.stdout.splitlines()
+        failure = next((line for line in lines if 'FAIL ' in line),
+                       next((line for line in lines if not line.startswith('ok ')), '(no output)'))
         print(f'ok guard {label}: {before!r} -> {after!r}; failed: {failure}')
     path = Path(temp) / 'luau-only.lua'
     path.write_text('local x = 0; x += 1\n' + source)

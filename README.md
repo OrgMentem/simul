@@ -2185,6 +2185,44 @@ and `AGENT_RADAR_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
 and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the
 manual focus-file command. Radar itself never writes that file.
 
+### Focus reach decisions (brief 2b1b)
+
+The header of [`lib/focus.luau`](lib/focus.luau) contains the full
+75-row consumer table. Its line references name commit `66887ce`; each row
+also names its function. The table covers both halves and the external readers.
+
+1. **One match rule.** `Contracts.in_view` matches every item when the view
+   is nil, otherwise any shared domain. A focused view excludes items with
+   no domains, including remote agents. Rosters keep their raw list and
+   derive a focus-only list before search. Every drawn list, count, notice,
+   queue and jump takes the view; agent accounting keeps the raw list.
+   Domains for places, background agents, past folders and repo cards use
+   caches keyed by registry text and folder anchors, never a render lookup.
+2. **The lease counts the visible queue.** `n` counts needs in view;
+   `listed` still counts all agents in the window's own sessions.
+   The existing `merged_at`/`merged_until` fence and raw merged transport stay.
+   Its short freshness fence can delay takeover, but cannot change either queue.
+3. **Search accepts the view.** The roster passes `list.focus.view` into
+   its derive step before search. A later roster override can supply that
+   same argument. Outside rosters, consumers reuse `F.current`.
+4. **Focus hides state without deleting it.** Selection stays in `ui.cursor`;
+   drafts stay in `ui.drafts`; form choices stay in `roster.forms`,
+   `ui.checks` and `ui.answers`; close records stay in `roster.close_undo`;
+   open cards stay in `ui.open`, `open_in_projects` and `folded`;
+   first-tap state stays in `roster.tap`, `ui.editing` and `answer_input`.
+   Hidden targets receive no new input. The previous view draws these records
+   again. Search still closes a card that search excludes.
+   Confirmed close timers and accepted actions continue on raw state.
+5. **A returning need makes no toast or sound.** Claims and transition
+   comparisons stay raw. Only a new transition in view can make a notice.
+   A hidden transition is claimed, so it never produces a notice on return.
+   The lanes and export show the need instead.
+
+An enabled live export adds top-level `elsewhere: N` to schema 2.
+It counts only the lease holder's own hidden agents that need the person,
+not hidden agents in every window or background session. `radar.queue_key`
+includes that count. Off and stale exports add no key; neither reader changes.
+
 ## The bar item and the hotkey
 
 Turn on **Write attention.json for the SketchyBar item and the hotkey** in the

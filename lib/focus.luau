@@ -31,6 +31,113 @@
 -- Radar never writes focus.json. prototype/focus/run owns manual fixture
 -- writes. The default path performs no focus IO or domain computation.
 
+-- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
+-- function names remain the anchors when implementation moves the lines.
+-- Q1. Consumer inventory (75 rows). "View" means focus first, search second
+-- where search already applies. "Raw" means no focus filtering of the work.
+-- | # | Consumer (file:line) | Input | Reason |
+-- | 1 | Search.derive, lib/search.luau:61 | view | Search cannot find hidden items. |
+-- | 2 | lane_orders/idle tier navigation, roster.luau:293,957,4752 | view | Keys follow drawn cards. |
+-- | 3 | Model.lane/Lanes.render, lib/model.luau:752; lib/v_lanes.luau:281,346 | view | All four lanes hide excluded agents. |
+-- | 4 | Top.counts/lane headers, lib/v_top.luau:19; lib/v_lanes.luau:287 | view | Counts describe drawn agents. |
+-- | 5 | Row.lane_rows/lane_toggle, lib/v_row.luau:166,203 | view | Toggle and hold counts agree. |
+-- | 6 | Projects.layout/summary/order, lib/v_projects.luau:220,345,697 | view | Project cards, folded counts and navigation agree. |
+-- | 7 | Projects.repos_of, lib/v_projects.luau:289 | view | Repos without agents also have domains. |
+-- | 8 | NewAgent.projects/rows, lib/new_agent.luau:29,79 | view | New-agent choices hide excluded projects. |
+-- | 9 | Page.project/folders/primary, lib/v_page.luau:102,114,125,137 | view | A project page cannot expose hidden folders. |
+-- | 10 | Sessions.list/selected, lib/v_sessions.luau:40,69 | view | Past sessions inherit their folder's domains. |
+-- | 11 | Arrival.lane_node, lib/arrival.luau:186 | view | Recent arrival cards cannot leak hidden agents. |
+-- | 12 | Row.recent rows, lib/v_row.luau:147 | view | Recent-agent hold lists only visible agents. |
+-- | 13 | Crew.render/rows, lib/v_crew.luau:69,143 | view | Hidden crew members cannot leak through roots or tabs. |
+-- | 14 | background lane rows, lib/v_lanes.luau:281 | view | Closed-window agents obey the same match. |
+-- | 15 | roster title, roster.luau:5385 | view | The title counts needs in view. |
+-- | 16 | all-clear/empty/care/lane facts, lib/v_lanes.luau:280,344; lib/model.luau:964 | view | No hidden counts or care messages. |
+-- | 17 | Top.note/Row.other rows, lib/v_top.luau:83; lib/v_row.luau:260 | view | Other-window counts use this refresh's view. |
+-- | 18 | Rail/Snooze/Carousel/Glide drawing, lib/v_lanes.luau:309; lib/carousel.luau:84; lib/glide.luau:90 | view | No hidden pip, ghost or adjacent card. |
+-- | 19 | sender link, lib/v_card.luau:327 | view | Hidden senders have no clickable name. |
+-- | 20 | Route.selected/project_cwd/context, lib/route.luau:198,217,319 | view | Keys and dock actions cannot target a hidden selection. |
+-- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view | Hide their drawing, retain their state. |
+-- | 22 | project-wide dismiss/restart choices, roster.luau:2727,4696; window.luau:3037 | view | A bulk action only offers the visible scope. |
+-- | 23 | Bases.held/projects, lib/bases.luau:198,220 | view | Known-project labels do not disclose hidden projects. |
+-- | 24 | new-project default, lib/bases.luau:405 | view | One domain with a base overrides last-used only on entry. |
+-- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
+-- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
+-- | 27 | WModel.summary/read_others, lib/wmodel.luau:840; window.luau:1561 | view | Summary needs count matches the file's view. |
+-- | 28 | announce toast, window.luau:973,2110,3242 | view | Only visible transitions produce a toast. |
+-- | 29 | announce sound, window.luau:986 | view | No sound for a hidden transition. |
+-- | 30 | state jump, window.luau:2583 | view | Waiting and idle jumps stay inside the view. |
+-- | 31 | next attention jump, window.luau:2597 | view | Queue cycling matches the bar. |
+-- | 32 | head chord, window.luau:2618 | view | Hammerspoon lands on the visible head. |
+-- | 33 | previous attention jump, window.luau:2635 | view | Reverse cycling matches the bar. |
+-- | 34 | marker jump, window.luau:2651 | view | Marker positions refer to the visible queue. |
+-- | 35 | recent/back jumps, window.luau:2668; history commands | view | History stays raw; target selection respects focus. |
+-- | 36 | jump after dismiss, window.luau:2737 | view | Dismiss never jumps to a hidden successor. |
+-- | 37 | export queue/active, radar.luau:1697,1789; window.luau:1785 | view | The bar lists the lease holder's visible queue only. |
+-- | 38 | lease n, window.luau:1786,1793; radar.luau:1891 | view | Hidden queues cannot win over visible work. |
+-- | 39 | export elsewhere, window.luau:1785; radar.queue_key | raw | Count own hidden needs once by subtracting visible needs. |
+-- | 40 | list/queue transport and keys, lib/wmodel.luau:364,556; lib/model.luau:554 | raw | Rosters must retain hidden agents and their metadata. |
+-- | 41 | merged lists/owner routes, window.luau:640,683; lib/wmodel.luau:708 | raw | A later roster view can reveal every original agent. |
+-- | 42 | snooze wake timer, roster.luau:5429; lib/snooze.luau:362 | raw | Hidden snoozes still expire. |
+-- | 43 | held close timer, lib/close_undo.luau:71 | raw | Deliver a confirmed close even while its card hides. |
+-- | 44 | claims, window.luau:953,976 | raw | Claim hidden transitions so they never toast on return. |
+-- | 45 | since/finish/dismiss/placement, window.luau:1977,2059,2686,3233 | raw | Preserve lifecycle and action correctness. |
+-- | 46 | prev/newly_waiting, window.luau:2105,2125 | raw | View changes are not agent transitions. |
+-- | 47 | recent/back history storage, window.luau:2113,2447 | raw | A view change never destroys navigation history. |
+-- | 48 | lease listed/heartbeat/watchdog, window.luau:1850,1818; host.luau:2313 | raw | Liveness and ownership still describe real windows. |
+-- | 49 | merged_at/merged_until, window.luau:705-728 | raw | Keep the existing freshness election and fallback. |
+-- | 50 | report_omp/transcript linking, window.luau:1327; host.luau:313,338 | raw | Hidden agents still have reliable facts. |
+-- | 51 | feed/tails/cache/classifier/turns, host.luau:568,717,927,1175,1453,1536,2358 | raw | Focus never stops agent accounting. |
+-- | 52 | versions/parked/background discovery, host.luau:475,1704,1924 | raw | Hidden state stays current. |
+-- | 53 | past/layer/probe stores, host.luau:2040,2117,2244,2788 | raw | Stored data survives focus changes. |
+-- | 54 | raw project_dirs/Past.want/Layers.want, roster.luau:1005,1016,1268 | raw | A hidden project's history stays ready on return. |
+-- | 55 | drafts/forms/answers/save synchronization, roster.luau:1073,1204-1249; lib/native.luau:145 | raw | Retain text, picks and identities; no focus-triggered send. |
+-- | 56 | selection/open/editor repair, roster.luau:909,938,975,1262 | raw | Only actual removal or search closes state; focus suspends drawing. |
+-- | 57 | first-tap guard, roster.luau:4127,5071-5146 | raw | Keep pane and tap time while hidden. |
+-- | 58 | CloseUndo.view/held, lib/close_undo.luau:155,174 | raw | Keep undo records; only visible cards draw their lines. |
+-- | 59 | outbox/acks/send_stopped/actions, roster.luau:1473,1533,3485; window.luau:4239 | raw | Already accepted work completes without changing scope. |
+-- | 60 | full text/subs/feed detail, roster.luau:1735,1766,2173 | raw | Keep the selected agent's data, hide its presentation. |
+-- | 61 | arrival hold/fx bookkeeping, lib/arrival.luau:628; roster.luau:1197-1200 | raw | A view change must not become an arrival or remove state. |
+-- | 62 | window session/place ownership, window.luau:1620,1654,2099 | raw | Focus does not move sessions or change where actions run. |
+-- | 63 | slash-command union, window.luau:797; lib/v_quick.luau:95 | raw | Capability facts are not a hidden-agent list. |
+-- | 64 | health/revive/ack heartbeat, roster.luau:1839,2109 | raw | A window with no visible agent is still alive. |
+-- | 65 | explicit action identity lookup, roster.luau:2501,3318,3516; window.luau:3757 | raw | Validate delivered actions against real agent identity. |
+-- | 66 | project-index actions, roster.luau:2618,5044; lib/v_projects.luau:756 | view | Resolve indices against the same focus list as drawing. |
+-- | 67 | project page and sessions state, roster.luau:1893,1910; lib/v_page.luau:137 | raw | Keep page/sheet choices while hiding excluded content. |
+-- | 68 | note_arrivals/dismissed_note, roster.luau:1134,1193 | view | A hidden change produces no visible count pop or notice. |
+-- | 69 | advance_resumes selection, roster.luau:1042-1051 | view | Keep raw claims, but never clear focus to reveal a resumed agent. |
+-- | 70 | roster jump_to/reveal alignment, roster.luau:432,4110 | view | A delayed click cannot reveal an excluded target. |
+-- | 71 | root_class/new readiness, roster.luau:5346; lib/v_new.luau:456 | view | Derived classes and readiness use the drawn list. |
+-- | 72 | ctx_of, roster.luau:507 | view | All views receive a cached focus-only list; raw work uses roster.list. |
+-- | 73 | publish.channel, window.luau:193; lib/publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
+-- | 74 | Hammerspoon read_state/go, hammerspoon/agent_radar.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
+-- | 75 | SketchyBar jq, sketchybar/plugins/agent_radar.sh:121 | view | Existing reader consumes the filtered export unchanged. |
+--
+-- Q2. lease_step n is the visible queue length; listed is raw. The merged
+-- lease's freshness fence (merged_at/merged_until) stays: it can delay a
+-- takeover until its short freshness interval ends, but never changes what
+-- either queue contains. Merge transport remains raw and readers filter it.
+-- Q3. Search.derive accepts an explicit view. It first derives a focus-only
+-- list, then applies existing search. The roster passes list.focus.view;
+-- a later roster override can replace that argument without changing match.
+-- Contracts.in_view is the only match rule: nil view matches all; otherwise
+-- intersect domains, with no domains (remote included) matching nothing.
+-- Directory domains are cached by registry text and anchors on data changes:
+-- poll-owned places/background use the window snapshot; roster-only repos
+-- and past directories use its registry snapshot. No render calls D.which.
+-- Q4. Six retained states: ui.cursor (selection), ui.drafts (reply buffers),
+-- roster.forms/ui.checks/ui.answers (form choices), roster.close_undo (close
+-- and timer), ui.open/open_in_projects/folded (card state), roster.tap and
+-- ui.editing/answer_input (first-tap field state). Keep these against the raw
+-- list. Focus suppresses drawing and input to hidden targets; returning to
+-- the view reads the same records. Search still closes a search-hidden card.
+-- Confirmed close timers and accepted outbox work continue independently.
+-- Q5. No toast or sound when focus reveals an existing need. Claims and the
+-- transition baseline stay raw; only delivery of a newly claimed notice
+-- takes the view. Hidden needs appear in lane counts and export on return.
+-- Export adds top-level elsewhere only in enabled live files and includes
+-- it in queue_key. It counts the lease holder's OWN hidden needs, not all
+-- windows or background sessions. Schema stays 2; readers stay unchanged.
+
 local D = require("./domains")
 local J = require("./ojson")
 local Store = require("./domains_file")

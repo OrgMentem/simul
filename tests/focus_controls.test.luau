@@ -16,6 +16,7 @@ list.agents[1].domains={}
 local r={list=list,settings={domain_focus=true},ui={view="agents",lane="needs",cursor={},drafts={}}}
 local function refresh() Search.refresh(r,{},{},sample.now,true); return {settings=r.settings,ui=r.ui,focus_view=r.focus_view,focus_counts=r.focus_counts,logos={}} end
 local ctx=refresh()
+check("empty no-domain row stays absent",not F.no_domain({no_domain={agents=0,projects={}}}))
 local function action(node) return node.p.actions and node.p.actions.click end
 local function keep(node,act)
 	return Fake.by_key(node,"keep-"..act)~=nil

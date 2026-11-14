@@ -5763,7 +5763,10 @@ tern.block.define("roster", {
 				end
 			end
 		elseif ev.ev == "edit" then
-			if not require("./lib/bases").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
+			if not require("./lib/focus_controls").native(ctx_of(roster), ev,
+				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
+				function(_) focus_search(roster) end)
+				and not require("./lib/bases").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then

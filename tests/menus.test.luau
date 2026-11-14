@@ -235,6 +235,7 @@ check("the past line's menu is well formed and tidy", wellformed(past_menu) and 
 
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0 }
 local settings: C.Settings = { toast_waiting = true, toast_finished = true, show_idle = true, sound = false, export = false, stack = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, actions = C.default_actions() }
+settings.domain_focus = false
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end
@@ -346,7 +347,10 @@ do
 	local values: any = settings
 	local follows = true
 	for i, field in Sheets.SETTINGS do
-		if type(field.default) == "boolean" then follows = follows and switches[i].p.on == values[field.name] end
+		if type(field.default) == "boolean" then
+			local switch = Fake.by_key(Fake.by_key(layer, "row-" .. tostring(i)), "sw")
+			follows = follows and switch ~= nil and switch.p.on == values[field.name]
+		end
 	end
 	check("a switch's on is its setting's value", follows)
 	check("a click on the row's text still flips the same setting", Fake.act(Fake.by_key(layer, "row-4") :: Fake.Node) == "set=" .. Sheets.SETTINGS[4].name)

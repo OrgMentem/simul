@@ -275,7 +275,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -557,6 +557,30 @@ function Cases.override_surfaces(R)
 		check(kind.." empty Choose drawing",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="no agents running" end)~=nil)
 	end
 	Past.set({}); Layers.reset()
+end
+
+function Cases.controls_native(R)
+	local r=R.init(H.cx,nil)
+	R.adopt(r,scene("Work"),os.time())
+	local function open()
+		R.perform(r,"search",nil,nil,nil)
+		TextEdit.set(Search.buffer(r.ui),"dev")
+		r.ui.focus_panel=true; r.ui.focus_cursor=1
+	end
+	local function edit(text,id)
+		H.block.event(r,{ev="edit",id=id or Search.ROW,from=0,to=3,text=text,cursor=#text,len=3},H.cx)
+	end
+	open(); edit("replaced")
+	check("panel native replacement closes before editing find",r.ui.focus_panel==nil and Search.buffer(r.ui).text=="replaced")
+	open(); local before=r.focus_view.kind; edit(" ")
+	check("panel native space activates row without editing find",r.ui.focus_panel and r.focus_view.kind=="choose"
+		and before=="follow" and Search.buffer(r.ui).text=="dev")
+	open(); edit("e")
+	check("panel native e toggles All without editing find",r.ui.focus_panel and r.focus_view.kind=="all" and Search.buffer(r.ui).text=="dev")
+	edit("bad","main.app.body.lanes.a.needs.body.a102.reply.editor")
+	check("panel ignores native edits from another field",r.ui.focus_panel and Search.buffer(r.ui).text=="dev")
+	H.block.event(r,{ev="edit",id=Search.ROW,from=0,to=0,text="",cursor=2,len=3},H.cx)
+	check("panel owns native caret movement",r.ui.focus_panel and Search.buffer(r.ui).cursor==3 and Search.buffer(r.ui).text=="dev")
 end
 
 return Cases

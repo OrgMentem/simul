@@ -762,6 +762,13 @@ do
 				end
 			end
 		end
+		-- Focus only applies outside sheets/pages, with three distinct
+		-- states: at rest, find open, and the lens panel over find.
+		for _, search in {false, true} do
+			for _, panel in {false, true} do
+				if Route.holds({domain_focus=true,search=search,focus_panel=panel}, row.when) then seen=true end
+			end
+		end
 		if not seen then
 			table.insert(unknown, table.concat(row.keys, "+") .. " " .. tostring(row.when))
 		end

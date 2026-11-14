@@ -3,6 +3,8 @@
 -- Rendering reads only the roster projection and counts. The panel owns no view.
 local U = require("./ui")
 local Identity = require("./focus_ui")
+local Search = require("./search")
+local NativeEdit = require("./native_edit")
 local F = {}
 
 function F.ready(ctx: any): boolean
@@ -188,6 +190,28 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 		if value == "close" then close() end
 	elseif act == "fc-type" then
 		close(); run("search-edit", nil, nil, key)
+	end
+	return true
+end
+-- Tern can send replacement text as a native edit instead of a key when
+-- find has a selection. The panel owns that path too. Only ordinary text
+-- closes the panel first and then reaches Native.event's search branch.
+function F.native(ctx: any, ev: any, run: (string, string?, number?, any?) -> (), focus: (string?) -> ()): boolean
+	if not F.open(ctx) then return false end
+	if ev.id ~= Search.ROW then focus(nil); return true end
+	if NativeEdit.apply(Search.buffer(ctx.ui).text, ev, true) == nil then return true end
+	local text = ev.text or ""
+	if text == "" and ev.from == ev.to then
+		focus(nil)
+	elseif text == " " then
+		run("fc-activate", nil, nil, nil)
+	elseif text == "e" then
+		run("focus-toggle-all", nil, nil, nil)
+	elseif text == "\n" or text == "\r" then
+		run("fc-activate", "close", nil, nil)
+	else
+		run("fc-close", nil, nil, nil)
+		return false
 	end
 	return true
 end

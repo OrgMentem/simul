@@ -2214,8 +2214,8 @@ The matching note lives in [`lib/focus_ui.luau`](lib/focus_ui.luau).
    fields; the final queued frame returns focus to the find field.
    Phone-shell checks cover taps, text arrival, scrolling and close/reopen.
    The physical iPhone must still prove its keyboard and touch behaviour.
-3. The panel keeps its 18px radius, with a fully opaque modal token.
-   It omits backdrop blur because Tern's glass exposes card colours.
+3. The panel keeps its 18px radius and uses the fully opaque popup token.
+   The modal token belongs to Tern's layer, not the roster region.
    Card text must not show through its rows, even with window glass.
 4. Sheets and project pages keep priority. The open panel owns its keys
    before search. Tab opens it only from search, never from a card or reply.
@@ -2244,7 +2244,7 @@ change, follow, switch off or reload clears both the override and its memory.
 3. Open settings › Bases and save your first change.
    Bases writes the registry with your bases. Returning to the panel now
    shows those domain rows. Choose lets you set this roster's view by hand.
-   No mode badge appears until a focus writer supplies a mode; brief 2b3
+   No named mode appears until a focus writer supplies one; brief 2b3
    adds that writer. Radar never changes the Mac's mode.
 4. Open the projects view (`2`). Domain names label the groups that have
    cards, beside them on wide panes and above them on narrow panes.

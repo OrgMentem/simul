@@ -132,7 +132,7 @@ function Cases.specs(): { any }
 		{
 			pane = 9509, state = "idle", title = "\u{eafe} SCOPES: Read the contract", project = "config-scopes", age = 420,
 			model = "Opus 5.5", from = "working", alert = true, session = 9, result = "done", context = 0.24, version = "0.70.0",
-			text = "Section 4 leaves the agent in no domain to Radar. Hide it or show it?", cache = { age = 420, ttl = 3600 },
+			text = "Section 4 leaves the agent in no area to Radar. Hide it or show it?", cache = { age = 420, ttl = 3600 },
 		},
 		-- pim
 		{

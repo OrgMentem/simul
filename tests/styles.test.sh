@@ -11,6 +11,12 @@
 set -u
 cd "$(dirname "$0")/.."
 fail=0
+# Approved rename exception: equal spare space, not equal total widths.
+# Measured at 760 and 390 px with the badge and a three-digit hidden count.
+if ! grep -Fqx '.ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }' focus.css; then
+	echo 'FAIL the area options must retain content-based widths'
+	fail=1
+fi
 if ! python3 tools/carousel-css.py --check; then
 	fail=1
 fi

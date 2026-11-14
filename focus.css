@@ -97,7 +97,7 @@
 .ar-fc-panel { position: absolute; z-index: 40; top: calc(100% + 8px); left: 0; display: flex; flex-direction: column; width: max(100%, 360px); max-width: 440px; max-height: 520px; box-sizing: border-box; padding: 8px; border-radius: 18px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 18px 42px -14px rgb(from var(--t1) r g b / 25%); color: var(--t1); font-family: var(--sans); overflow: hidden; animation: ar-fc-open 180ms ease-out; }
 .ar-fc-top { display: flex; flex: none; align-items: center; gap: 4px; padding-bottom: 6px; }
 .ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
-.ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+.ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
 .ar-fc-label { overflow: hidden; text-overflow: ellipsis; }
 .ar-fc-hidden { display: flex; flex: none; align-items: center; gap: 3px; color: var(--t3); font: 400 12px/1 var(--sans); }
 .ar-app .ar-fc-hidden .sf-icon { width: 12px; height: 12px; }

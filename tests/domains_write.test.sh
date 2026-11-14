@@ -191,13 +191,13 @@ for i in 0 1; do
 done
 
 # The vendored fixtures: the Luau wrapper is the JSON files, byte for byte.
-check "tests/fixtures/agent-domains/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/agent-domains/wrap.sh | cmp -s - tests/fixtures/agent-domains/fixtures.luau && echo 0 || echo 1)
-repo=${AGENT_DOMAINS_REPO:-$HOME/@dev/agent-domains}
-commit=$(cat tests/fixtures/agent-domains/CONTRACT_COMMIT)
+check "tests/fixtures/agent-areas/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/agent-areas/wrap.sh | cmp -s - tests/fixtures/agent-areas/fixtures.luau && echo 0 || echo 1)
+repo=${AGENT_AREAS_REPO:-$HOME/@dev/agent-areas}
+commit=$(cat tests/fixtures/agent-areas/CONTRACT_COMMIT)
 if git -C "$repo" cat-file -e "$commit" 2>/dev/null; then
 	same=0
 	for f in which areas-file focus focus-modes focus-looks seed projects-folder; do
-		git -C "$repo" show "$commit:fixtures/$f.json" | cmp -s - "tests/fixtures/agent-domains/$f.json" || same=1
+		git -C "$repo" show "$commit:fixtures/$f.json" | cmp -s - "tests/fixtures/agent-areas/$f.json" || same=1
 	done
 	check "the vendored fixtures are the contract's at $commit" $same
 else

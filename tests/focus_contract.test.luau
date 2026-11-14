@@ -2,7 +2,7 @@
 -- Contract 2b9e8c9 through production functions. No prototype writer or UI.
 local J = require("../lib/ojson")
 local D = require("../lib/domains")
-local Fixtures = require("./fixtures/agent-domains/fixtures")
+local Fixtures = require("./fixtures/agent-areas/fixtures")
 local count = 0
 local function check(name, ok)
 	assert(ok, name)
@@ -63,4 +63,4 @@ for _, case in J.get(doc, "matches").items do
 end
 check("invalid JSON means everything", D.focus("{", reg).view == nil)
 check("invalid JSON has no known modes or looks", #D.known("{") == 0 and next(D.looks("{")) == nil)
-print("focus contract: " .. count .. " cases (68 fixture cases + 2 malformed JSON checks)")
+print("focus contract: " .. count .. " cases (69 fixture cases + 2 malformed JSON checks)")

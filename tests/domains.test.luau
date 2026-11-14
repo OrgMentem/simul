@@ -2,11 +2,11 @@
 -- Run with: luau tests/domains.test.luau
 -- The agent-domains contract (lib/domains.luau, lib/ojson.luau): every case
 -- of the vendored fixtures which.json, registry.json and seed.json
--- (tests/fixtures/agent-domains, commit in CONTRACT_COMMIT), then the
+-- (tests/fixtures/agent-areas, commit in CONTRACT_COMMIT), then the
 -- editor's own changes: unknown keys kept, the rename mark, the pattern sync.
 local J = require("../lib/ojson")
 local D = require("../lib/domains")
-local F = require("./fixtures/agent-domains/fixtures")
+local F = require("./fixtures/agent-areas/fixtures")
 
 local failures = 0
 local function check(name: string, ok: boolean, detail: string?)
@@ -76,7 +76,7 @@ do
 			and same_list(got.deny, J.get(want, "deny")) and got.in_area == J.get(want, "in_area")
 		check("which: " .. J.get(case, "name"), ok, string.format("areas %s allow %s deny %s in_area %s", list_text(got.areas), list_text(got.allow), list_text(got.deny), tostring(got.in_area)))
 	end
-	check("which.json has 19 cases", n == 19, tostring(n))
+	check("which.json has 20 cases", n == 20, tostring(n))
 end
 
 -- Amendment 7 has no aliases for the old public keys.
@@ -119,7 +119,7 @@ do
 		end
 		check("registry: " .. J.get(case, "name"), ok, tostring(reg.why))
 	end
-	check("registry.json has 11 cases", n == 11, tostring(n))
+	check("registry.json has 12 cases", n == 12, tostring(n))
 end
 
 -- seed.json: every case (Radar seeds; the import is the CLI's rule, run here

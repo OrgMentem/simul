@@ -1,6 +1,6 @@
 {
   "contract": 1,
-  "about": "Cases for seeding the registry from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no registry file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `domains` array is not compared; names, paths and keys are.",
+  "about": "Cases for seeding the areas file from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no areas file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `areas` array is not compared; names, paths and keys are.",
   "home": "/Users/u",
   "cases": [
     {
@@ -19,7 +19,7 @@
       ] }
     },
     {
-      "name": "the same two steps in the other order give the same domains",
+      "name": "the same two steps in the other order give the same areas",
       "start": null,
       "steps": [
         { "source": "import", "entries": [
@@ -42,7 +42,7 @@
       ] }
     },
     {
-      "name": "a domain that a person named keeps its name; the import adds what it lacks",
+      "name": "an area that a person named keeps its name; the import adds what it lacks",
       "start": { "version": 1, "owner": "tools", "areas": [{ "name": "code", "paths": ["~/@dev"] }] },
       "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev", "~/extra"], "deny": ["x"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
@@ -77,7 +77,7 @@
       ] }
     },
     {
-      "name": "an import cannot give a name that another domain has; the mark still goes",
+      "name": "an import cannot give a name that another area has; the mark still goes",
       "start": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
@@ -96,12 +96,12 @@
     },
     {
       "name": "keys the seeder does not know are kept",
-      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } },
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "pim", "paths": ["~/@pim"], "x-note": 1 },
         { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
-      ], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } }
+      ], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } }
     },
     {
       "name": "owner hand: a program does not write",

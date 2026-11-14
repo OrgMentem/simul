@@ -1,10 +1,10 @@
 -- Written by wrap.sh from the JSON files beside it; do not edit.
--- Contract commit: 423b1f1
+-- Contract commit: 0b2bed5
 return {
 	["which"] = [==[
 {
   "contract": 1,
-  "about": "Cases for which(anchors, registry). CONTRACT.md section 3 defines the rules. Every implementation runs every case.",
+  "about": "Cases for which(anchors, areas file). CONTRACT.md section 3 defines the rules. Every implementation runs every case.",
   "home": "/Users/u",
   "areas_file": {
     "version": 1,
@@ -21,37 +21,38 @@ return {
       { "name": "shared-a", "paths": ["~/@shared"], "allow": ["g1", "g2"] },
       { "name": "shared-b", "paths": ["~/@shared"], "allow": ["g2"], "deny": ["l1"] },
       { "name": "my-skills", "paths": ["~/.agents/skills/mine"] },
+      { "name": "old-keys", "paths": ["~/@old"], "grants": ["g1"], "limits": ["l1"] },
       { "name": "broken", "paths": ["relative/path", ""] }
     ],
     "restricted": { "training-routes": {}, "fast-routes": {}, "g1": {}, "g2": {} },
     "deny": { "client-data": {}, "nda": {}, "acme-only": {}, "l1": {} }
   },
   "cases": [
-    { "name": "a domain folder itself", "anchors": ["~/@dev"],
+    { "name": "an area folder itself", "anchors": ["~/@dev"],
       "expect": { "areas": ["dev"], "allow": [], "deny": [], "in_area": true } },
-    { "name": "a file deep under a domain folder", "anchors": ["~/@dev/orbit-maps/src/a.ts"],
+    { "name": "a file deep under an area folder", "anchors": ["~/@dev/orbit-maps/src/a.ts"],
       "expect": { "areas": ["dev"], "allow": [], "deny": [], "in_area": true } },
-    { "name": "a sibling whose name starts with a domain folder's name is not in it", "anchors": ["~/@developer/x"],
+    { "name": "a sibling whose name starts with an area folder's name is not in it", "anchors": ["~/@developer/x"],
       "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } },
-    { "name": "the deeper domain comes first and gives the grants", "anchors": ["~/@dev/rumen/src"],
+    { "name": "the deeper area comes first and gives the allow", "anchors": ["~/@dev/rumen/src"],
       "expect": { "areas": ["oss", "dev"], "allow": ["training-routes"], "deny": [], "in_area": true } },
-    { "name": "a trailing slash in the registry changes nothing", "anchors": ["~/@dev/tern-plugins/agent-radar"],
+    { "name": "a trailing slash in the areas file changes nothing", "anchors": ["~/@dev/tern-plugins/agent-radar"],
       "expect": { "areas": ["oss", "dev"], "allow": ["training-routes"], "deny": [], "in_area": true } },
-    { "name": "a folder in two domains at the same depth has a grant that either one gives", "anchors": ["~/@dev/zotio/x"],
+    { "name": "a folder in two areas at the same depth has an allow that either one gives", "anchors": ["~/@dev/zotio/x"],
       "expect": { "areas": ["research", "open-tools", "dev"], "allow": ["training-routes"], "deny": [], "in_area": true } },
-    { "name": "a domain's first path", "anchors": ["~/@research/notes"],
+    { "name": "an area's first path", "anchors": ["~/@research/notes"],
       "expect": { "areas": ["research"], "allow": [], "deny": [], "in_area": true } },
-    { "name": "a domain with a limit", "anchors": ["~/@clients/ACME101/a.md"],
+    { "name": "an area with a deny", "anchors": ["~/@clients/ACME101/a.md"],
       "expect": { "areas": ["clients"], "allow": [], "deny": ["client-data"], "in_area": true } },
-    { "name": "grants come from the deepest domain; limits unite over every matching domain", "anchors": ["~/@work/acme/repo"],
+    { "name": "allow comes from the deepest area; deny unites over every matching area", "anchors": ["~/@work/acme/repo"],
       "expect": { "areas": ["acme", "work"], "allow": ["fast-routes", "training-routes"], "deny": ["acme-only", "nda"], "in_area": true } },
-    { "name": "the deepest domain has no grants, so the path has none; a limit that two matching domains name is listed once", "anchors": ["~/@work/quiet/notes"],
+    { "name": "the deepest area allows nothing, so the path has no allow; a deny that two matching areas name is given once", "anchors": ["~/@work/quiet/notes"],
       "expect": { "areas": ["quiet", "work"], "allow": [], "deny": ["nda"], "in_area": true } },
-    { "name": "only the broader domain matches", "anchors": ["~/@work/other"],
+    { "name": "only the broader area matches", "anchors": ["~/@work/other"],
       "expect": { "areas": ["work"], "allow": ["fast-routes"], "deny": ["nda"], "in_area": true } },
-    { "name": "two domains with the same folder: registry order, grants unite, limits unite", "anchors": ["~/@shared/x"],
+    { "name": "two areas with the same folder: areas-file order, allow unites, deny unites", "anchors": ["~/@shared/x"],
       "expect": { "areas": ["shared-a", "shared-b"], "allow": ["g1", "g2"], "deny": ["l1"], "in_area": true } },
-    { "name": "a home path in no domain is not listed and not neutral", "anchors": ["~/Documents/tax.pdf"],
+    { "name": "a home path in no area is not in an area", "anchors": ["~/Documents/tax.pdf"],
       "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } },
     { "name": "the home folder itself", "anchors": ["~"],
       "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } },
@@ -61,29 +62,32 @@ return {
       "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } },
     { "name": "an anchor with double slashes, dot segments and a trailing slash", "anchors": ["~/@dev//orbit-maps/./src/../"],
       "expect": { "areas": ["dev"], "allow": [], "deny": [], "in_area": true } },
-    { "name": "a domain with no usable path matches nothing", "anchors": ["~/relative/path"],
+    { "name": "an area with no usable path matches nothing", "anchors": ["~/relative/path"],
       "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } },
     { "name": "an anchor that is not absolute is not valid and matches nothing", "anchors": ["relative/x"],
-      "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } }
+      "expect": { "areas": [], "allow": [], "deny": [], "in_area": false } },
+    { "name": "the old keys grants and limits on an area have no meaning", "anchors": ["~/@old/x"],
+      "expect": { "areas": ["old-keys"], "allow": [], "deny": [], "in_area": true } }
   ]
 }
 ]==],
 	["areas-file"] = [==[
 {
   "contract": 1,
-  "about": "Cases for reading the registry file. CONTRACT.md section 2 defines the rules. `file: null` means the file does not exist; a string is the raw text of a file that is not JSON. `expect.present: false` means the reader behaves as with no registry. `names` lists the domains the reader keeps, in order.",
+  "about": "Cases for reading the areas file. CONTRACT.md section 2 defines the rules. `file: null` means the file does not exist; a string is the raw text of a file that is not JSON. `expect.present: false` means the reader behaves as with no areas file. `names` lists the areas the reader keeps, in order.",
   "cases": [
     { "name": "no file", "file": null, "expect": { "present": false } },
     { "name": "text that is not JSON", "file": "{ not json", "expect": { "present": false } },
     { "name": "another version is read as absent", "file": { "version": 2, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev"] }] }, "expect": { "present": false } },
-    { "name": "domains that is not an array is read as absent", "file": { "version": 1, "areas": { "dev": { "paths": ["~/@dev"] } } }, "expect": { "present": false } },
+    { "name": "areas that is not an array is read as absent", "file": { "version": 1, "areas": { "dev": { "paths": ["~/@dev"] } } }, "expect": { "present": false } },
+    { "name": "the old key domains has no meaning: a file with domains and no areas is read as absent", "file": { "version": 1, "owner": "tools", "domains": [{ "name": "dev", "paths": ["~/@dev"] }] }, "expect": { "present": false } },
     { "name": "no owner key means hand", "file": { "version": 1, "areas": [{ "name": "dev", "paths": ["~/@dev"] }] },
       "expect": { "present": true, "owner": "hand", "names": ["dev"] } },
     { "name": "an owner value that is not known means hand", "file": { "version": 1, "owner": "everyone", "areas": [] },
       "expect": { "present": true, "owner": "hand", "names": [] } },
     { "name": "owner tools", "file": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev"] }] },
       "expect": { "present": true, "owner": "tools", "names": ["dev"] } },
-    { "name": "a domain with a name that is not valid is skipped", "file": { "version": 1, "owner": "tools", "areas": [
+    { "name": "an area with a name that is not valid is skipped", "file": { "version": 1, "owner": "tools", "areas": [
         { "name": "Dev", "paths": ["~/a"] },
         { "name": "has space", "paths": ["~/b"] },
         { "name": "", "paths": ["~/c"] },
@@ -94,19 +98,19 @@ return {
         { "name": "abcdefghijklmnopqrstuvwxyz012345", "paths": ["~/h"] }
       ] },
       "expect": { "present": true, "owner": "tools", "names": ["ok_1-a", "abcdefghijklmnopqrstuvwxyz012345"] } },
-    { "name": "a name that an earlier domain has is skipped", "file": { "version": 1, "owner": "tools", "areas": [
+    { "name": "a name that an earlier area has is skipped", "file": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/@dev"] },
         { "name": "dev", "paths": ["~/code"] },
         { "name": "pim", "paths": ["~/@pim"] }
       ] },
       "expect": { "present": true, "owner": "tools", "names": ["dev", "pim"] } },
-    { "name": "a domain with no valid path stays in the list; it matches nothing", "file": { "version": 1, "owner": "tools", "areas": [
+    { "name": "an area with no valid path stays in the list; it matches nothing", "file": { "version": 1, "owner": "tools", "areas": [
         { "name": "broken", "paths": ["relative/path"] },
         { "name": "empty", "paths": [] },
         { "name": "none" }
       ] },
       "expect": { "present": true, "owner": "tools", "names": ["broken", "empty", "none"] } },
-    { "name": "a domain a program made, and keys the reader does not know", "file": { "version": 1, "owner": "tools", "x-top": 1, "areas": [
+    { "name": "an area a program made, and keys the reader does not know", "file": { "version": 1, "owner": "tools", "x-top": 1, "areas": [
         { "name": "a", "paths": ["~/a"], "from": "pattern", "x-note": "kept" },
         { "name": "b", "paths": ["~/b"], "from": "seed" }
       ], "editors": { "some-tool": { "k": 1 } } },
@@ -132,26 +136,27 @@ return {
     { "name": "null means everything", "file": { "version": 1, "areas": null, "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "an empty list means everything", "file": { "version": 1, "areas": [], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "two known names", "file": { "version": 1, "areas": ["dev", "research"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
-    { "name": "the view is in registry order", "file": { "version": 1, "areas": ["research", "dev"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
+    { "name": "the view is in areas-file order", "file": { "version": 1, "areas": ["research", "dev"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
     { "name": "an unknown name is dropped", "file": { "version": 1, "areas": ["dev", "nope"], "at": 1794450000, "by": "test" }, "expect": ["dev"] },
     { "name": "no known name is left, so everything", "file": { "version": 1, "areas": ["nope"], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "a repeated name counts once", "file": { "version": 1, "areas": ["pim", "pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
     { "name": "another version is read as no focus", "file": { "version": 2, "areas": ["dev"], "at": 1794450000, "by": "test" }, "expect": null },
-    { "name": "a value of the wrong type is read as no focus", "file": { "version": 1, "areas": "dev", "at": 1794450000, "by": "test" }, "expect": null }
+    { "name": "a value of the wrong type is read as no focus", "file": { "version": 1, "areas": "dev", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "the old key domains has no meaning: with no areas and no mode the view is everything", "file": { "version": 1, "domains": ["dev"], "at": 1794450000, "by": "test" }, "expect": null }
   ],
   "matches": [
-    { "name": "no focus shows an item in a domain", "view": null, "areas": ["pim"], "expect": true },
-    { "name": "no focus shows an item in no domain", "view": null, "areas": [], "expect": true },
+    { "name": "no focus shows an item in an area", "view": null, "areas": ["pim"], "expect": true },
+    { "name": "no focus shows an item in no area", "view": null, "areas": [], "expect": true },
     { "name": "one shared name is enough", "view": ["dev"], "areas": ["oss", "dev"], "expect": true },
     { "name": "no shared name", "view": ["dev"], "areas": ["pim"], "expect": false },
-    { "name": "an item in no domain does not match a focus; what a consumer does with it is its own choice", "view": ["dev"], "areas": [], "expect": false }
+    { "name": "an item in no area does not match a focus; what a consumer does with it is its own choice", "view": ["dev"], "areas": [], "expect": false }
   ]
 }
 ]==],
 	["focus-modes"] = [==[
 {
   "contract": 1,
-  "about": "Cases for the focus file when it names a mode. CONTRACT.md section 4 defines the rules, and section 2 defines `modes` on a domain. In `resolve`, `expect` is the view; null means everything. In `known`, `expect` is the list of modes that the writer knows, for an editor; `file: null` means the focus file does not exist. The cases of focus.json hold too.",
+  "about": "Cases for the focus file when it names a mode. CONTRACT.md section 4 defines the rules, and section 2 defines `modes` on an area. In `resolve`, `expect` is the view; null means everything. In `known`, `expect` is the list of modes that the writer knows, for an editor; `file: null` means the focus file does not exist. The cases of focus.json hold too.",
   "areas_file": {
     "version": 1,
     "areas": [
@@ -168,18 +173,18 @@ return {
     ]
   },
   "resolve": [
-    { "name": "a mode gives the domains that list it, in registry order, each once", "file": { "version": 1, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
-    { "name": "a second mode; a domain that the reader skips gives nothing", "file": { "version": 1, "mode": "Personal", "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
-    { "name": "entries of a domain's list that are not names are ignored", "file": { "version": 1, "mode": "Sleep", "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a mode gives the areas that list it, in areas-file order, each once", "file": { "version": 1, "mode": "Work", "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
+    { "name": "a second mode; an area that the reader skips gives nothing", "file": { "version": 1, "mode": "Personal", "at": 1794450000, "by": "test" }, "expect": ["oss", "pim"] },
+    { "name": "entries of an area's list that are not names are ignored", "file": { "version": 1, "mode": "Sleep", "at": 1794450000, "by": "test" }, "expect": ["pim"] },
     { "name": "a mode name may hold spaces", "file": { "version": 1, "mode": "Do Not Disturb", "at": 1794450000, "by": "test" }, "expect": ["av"] },
-    { "name": "a domain with no valid path is still a name", "file": { "version": 1, "mode": "Night", "at": 1794450000, "by": "test" }, "expect": ["nopath"] },
-    { "name": "a mode that no domain lists means everything", "file": { "version": 1, "mode": "Driving", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "an area with no valid path is still a name", "file": { "version": 1, "mode": "Night", "at": 1794450000, "by": "test" }, "expect": ["nopath"] },
+    { "name": "a mode that no area lists means everything", "file": { "version": 1, "mode": "Driving", "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "names compare exactly: another letter case is another mode", "file": { "version": 1, "mode": "work", "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "names compare exactly: a space at the start is not removed", "file": { "version": 1, "mode": " Work", "at": 1794450000, "by": "test" }, "expect": null },
-    { "name": "an empty mode is no mode, also when a domain lists an empty string", "file": { "version": 1, "mode": "", "at": 1794450000, "by": "test" }, "expect": null },
-    { "name": "a mode that is not a string is no mode, also when a domain lists that value", "file": { "version": 1, "mode": 7, "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "an empty mode is no mode, also when an area lists an empty string", "file": { "version": 1, "mode": "", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "a mode that is not a string is no mode, also when an area lists that value", "file": { "version": 1, "mode": 7, "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "a null mode means everything", "file": { "version": 1, "mode": null, "at": 1794450000, "by": "test" }, "expect": null },
-    { "name": "a list of domains wins over the mode", "file": { "version": 1, "mode": "Work", "areas": ["pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a list of areas wins over the mode", "file": { "version": 1, "mode": "Work", "areas": ["pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
     { "name": "a list with no known name does not fall back to the mode", "file": { "version": 1, "mode": "Work", "areas": ["nope"], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "an empty list is a direct focus on everything, also with a mode", "file": { "version": 1, "mode": "Work", "areas": [], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "a null list leaves the mode to decide", "file": { "version": 1, "mode": "Work", "areas": null, "at": 1794450000, "by": "test" }, "expect": ["dev", "oss", "research"] },
@@ -260,7 +265,7 @@ return {
     { "name": "a look does not change the view: the mode decides",
       "file": { "version": 1, "mode": "Work", "looks": { "Personal": { "symbol": "person.fill" } }, "at": 1794450000, "by": "test" },
       "expect": ["dev"] },
-    { "name": "a look is not a focus: with no mode and no domains the view is everything",
+    { "name": "a look is not a focus: with no mode and no areas the view is everything",
       "file": { "version": 1, "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
       "expect": null },
     { "name": "a direct focus decides alone, also beside looks",
@@ -272,7 +277,7 @@ return {
 	["seed"] = [==[
 {
   "contract": 1,
-  "about": "Cases for seeding the registry from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no registry file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `domains` array is not compared; names, paths and keys are.",
+  "about": "Cases for seeding the areas file from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no areas file). `source` is `seed` (a program that knows only folders, such as Agent Radar) or `import` (the CLI import of domains.yml). The order of the `areas` array is not compared; names, paths and keys are.",
   "home": "/Users/u",
   "cases": [
     {
@@ -291,7 +296,7 @@ return {
       ] }
     },
     {
-      "name": "the same two steps in the other order give the same domains",
+      "name": "the same two steps in the other order give the same areas",
       "start": null,
       "steps": [
         { "source": "import", "entries": [
@@ -314,7 +319,7 @@ return {
       ] }
     },
     {
-      "name": "a domain that a person named keeps its name; the import adds what it lacks",
+      "name": "an area that a person named keeps its name; the import adds what it lacks",
       "start": { "version": 1, "owner": "tools", "areas": [{ "name": "code", "paths": ["~/@dev"] }] },
       "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev", "~/extra"], "deny": ["x"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
@@ -349,7 +354,7 @@ return {
       ] }
     },
     {
-      "name": "an import cannot give a name that another domain has; the mark still goes",
+      "name": "an import cannot give a name that another area has; the mark still goes",
       "start": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
@@ -368,12 +373,12 @@ return {
     },
     {
       "name": "keys the seeder does not know are kept",
-      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } },
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } },
       "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "pim", "paths": ["~/@pim"], "x-note": 1 },
         { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
-      ], "neutral": ["/usr"], "editors": { "other-tool": { "k": true } } }
+      ], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } }
     },
     {
       "name": "owner hand: a program does not write",
@@ -388,17 +393,17 @@ return {
 	["projects-folder"] = [==[
 {
   "contract": 1,
-  "about": "Cases for the base of a domain. CONTRACT.md section 2 defines the rules. `expect.base` is the base in normal form, or null when the domain has none.",
+  "about": "Cases for the projects folder of an area. CONTRACT.md section 2 defines the rules. `expect.projects_folder` is the projects folder in normal form, or null when the area has none.",
   "home": "/Users/u",
   "cases": [
-    { "name": "the first path is the base", "area": { "name": "dev", "paths": ["~/@dev", "~/extra"] }, "expect": { "projects_folder": "/Users/u/@dev" } },
-    { "name": "the base is in normal form", "area": { "name": "dev", "paths": ["~/@dev//x/"] }, "expect": { "projects_folder": "/Users/u/@dev/x" } },
+    { "name": "the first path is the projects folder", "area": { "name": "dev", "paths": ["~/@dev", "~/extra"] }, "expect": { "projects_folder": "/Users/u/@dev" } },
+    { "name": "the projects folder is in normal form", "area": { "name": "dev", "paths": ["~/@dev//x/"] }, "expect": { "projects_folder": "/Users/u/@dev/x" } },
     { "name": "a first path that is not valid is skipped", "area": { "name": "dev", "paths": ["relative/x", "/srv/code"] }, "expect": { "projects_folder": "/srv/code" } },
-    { "name": "base false: no base", "area": { "name": "oss", "paths": ["~/@dev/zotio", "~/@dev/papio"], "projects_folder": false }, "expect": { "projects_folder": null } },
-    { "name": "base true changes nothing", "area": { "name": "dev", "paths": ["~/@dev"], "projects_folder": true }, "expect": { "projects_folder": "/Users/u/@dev" } },
-    { "name": "only the value false removes the base", "area": { "name": "dev", "paths": ["~/@dev"], "projects_folder": 0 }, "expect": { "projects_folder": "/Users/u/@dev" } },
+    { "name": "projects_folder false: no projects folder", "area": { "name": "oss", "paths": ["~/@dev/zotio", "~/@dev/papio"], "projects_folder": false }, "expect": { "projects_folder": null } },
+    { "name": "projects_folder true changes nothing", "area": { "name": "dev", "paths": ["~/@dev"], "projects_folder": true }, "expect": { "projects_folder": "/Users/u/@dev" } },
+    { "name": "only the value false removes the projects folder", "area": { "name": "dev", "paths": ["~/@dev"], "projects_folder": 0 }, "expect": { "projects_folder": "/Users/u/@dev" } },
     { "name": "a text value changes nothing", "area": { "name": "dev", "paths": ["~/@dev"], "projects_folder": "false" }, "expect": { "projects_folder": "/Users/u/@dev" } },
-    { "name": "no valid path: no base", "area": { "name": "broken", "paths": ["relative/x"] }, "expect": { "projects_folder": null } }
+    { "name": "no valid path: no projects folder", "area": { "name": "broken", "paths": ["relative/x"] }, "expect": { "projects_folder": null } }
   ]
 }
 ]==],

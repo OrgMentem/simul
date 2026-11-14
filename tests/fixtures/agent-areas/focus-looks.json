@@ -56,7 +56,7 @@
     { "name": "a look does not change the view: the mode decides",
       "file": { "version": 1, "mode": "Work", "looks": { "Personal": { "symbol": "person.fill" } }, "at": 1794450000, "by": "test" },
       "expect": ["dev"] },
-    { "name": "a look is not a focus: with no mode and no domains the view is everything",
+    { "name": "a look is not a focus: with no mode and no areas the view is everything",
       "file": { "version": 1, "looks": { "Work": { "symbol": "briefcase.fill" } }, "at": 1794450000, "by": "test" },
       "expect": null },
     { "name": "a direct focus decides alone, also beside looks",

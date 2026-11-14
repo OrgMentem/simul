@@ -15,18 +15,19 @@
     { "name": "null means everything", "file": { "version": 1, "areas": null, "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "an empty list means everything", "file": { "version": 1, "areas": [], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "two known names", "file": { "version": 1, "areas": ["dev", "research"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
-    { "name": "the view is in registry order", "file": { "version": 1, "areas": ["research", "dev"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
+    { "name": "the view is in areas-file order", "file": { "version": 1, "areas": ["research", "dev"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
     { "name": "an unknown name is dropped", "file": { "version": 1, "areas": ["dev", "nope"], "at": 1794450000, "by": "test" }, "expect": ["dev"] },
     { "name": "no known name is left, so everything", "file": { "version": 1, "areas": ["nope"], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "a repeated name counts once", "file": { "version": 1, "areas": ["pim", "pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
     { "name": "another version is read as no focus", "file": { "version": 2, "areas": ["dev"], "at": 1794450000, "by": "test" }, "expect": null },
-    { "name": "a value of the wrong type is read as no focus", "file": { "version": 1, "areas": "dev", "at": 1794450000, "by": "test" }, "expect": null }
+    { "name": "a value of the wrong type is read as no focus", "file": { "version": 1, "areas": "dev", "at": 1794450000, "by": "test" }, "expect": null },
+    { "name": "the old key domains has no meaning: with no areas and no mode the view is everything", "file": { "version": 1, "domains": ["dev"], "at": 1794450000, "by": "test" }, "expect": null }
   ],
   "matches": [
-    { "name": "no focus shows an item in a domain", "view": null, "areas": ["pim"], "expect": true },
-    { "name": "no focus shows an item in no domain", "view": null, "areas": [], "expect": true },
+    { "name": "no focus shows an item in an area", "view": null, "areas": ["pim"], "expect": true },
+    { "name": "no focus shows an item in no area", "view": null, "areas": [], "expect": true },
     { "name": "one shared name is enough", "view": ["dev"], "areas": ["oss", "dev"], "expect": true },
     { "name": "no shared name", "view": ["dev"], "areas": ["pim"], "expect": false },
-    { "name": "an item in no domain does not match a focus; what a consumer does with it is its own choice", "view": ["dev"], "areas": [], "expect": false }
+    { "name": "an item in no area does not match a focus; what a consumer does with it is its own choice", "view": ["dev"], "areas": [], "expect": false }
   ]
 }

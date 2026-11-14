@@ -2540,7 +2540,39 @@ Set `radar.config.focus` before `radar.start()`:
 
 The original kanata reconnect timer still runs with `false`.
 With `"auto"` and the row off, only the export watcher and gate timer remain.
-They read `attention.json`, never a macOS file.
+The watcher waits if the export folder does not exist.
+The timer checks every five seconds and starts the watcher when the folder appears.
+It can open the gate from `attention.json` without a watcher event.
+Neither reads a macOS file while the gate is closed.
+Once per start, a missing export folder prints:
+
+```text
+Focus: waiting for the export folder; checking every 5 seconds
+```
+
+The closed line follows it. The timer keeps running while the folder is absent.
+
+**Missing-folder decision (brief 3b).** Hammerspoon's
+[`new`, lines 122–153](https://github.com/Hammerspoon/hammerspoon/blob/b03d628f792eb88188962643c32a490f1174c10d/extensions/pathwatcher/libpathwatcher.m#L122-L153)
+returns a watcher object without an existence check or a check of `FSEventStreamCreate`.
+Its [`start`, lines 165–175](https://github.com/Hammerspoon/hammerspoon/blob/b03d628f792eb88188962643c32a490f1174c10d/extensions/pathwatcher/libpathwatcher.m#L165-L175)
+returns that object and ignores `FSEventStreamStart`'s result.
+Neither wrapper turns a missing path into a Lua error or `nil`.
+This does not prove that the native stream watches a missing folder.
+Apple's [`FSEventStreamCreate` documentation](https://developer.apple.com/documentation/coreservices/1443980-fseventstreamcreate)
+and SDK `FSEvents.h:747–775` describe directory roots and allow a `NULL` result.
+[`FSEventStreamStart`](https://developer.apple.com/documentation/coreservices/1448000-fseventstreamstart),
+SDK lines 1263–1282, can return false and recommends a scan fallback.
+Neither specifies event delivery for a root that does not yet exist.
+Apple's [guide, “Handling Events”](https://developer.apple.com/library/archive/documentation/Darwin/Conceptual/FSEvents_ProgGuide/UsingtheFSEventsFramework/UsingtheFSEventsFramework.html)
+requires a rescan when a watched root disappears; `WatchRoot` is not a promise about a missing initial root.
+A native FSEvents probe on this Mac, using only a temporary folder and Hammerspoon's flags,
+returned a non-NULL stream and true from Start with the folder absent and present.
+It did not test event delivery or run Hammerspoon.
+The hook therefore waits before constructing the watcher and keeps the gate timer independent of events.
+The lifecycle fake returns a watcher from both calls, as Hammerspoon does.
+Its missing-folder case creates the folder and export without delivering any event.
+
 If Radar uses a custom export folder, set `AGENT_RADAR_STATE` for Hammerspoon
 to that folder too.
 
@@ -2615,9 +2647,17 @@ There is no lock: the last writer wins.
 #### For the user: check the released hook
 
 These are manual checks, not steps the test suite performs.
+With no setup, **show areas (experimental)** is off and every agent stays visible.
+Radar creates neither an areas file nor a focus file just by loading.
+Before turning on the two switches below, open settings › Areas.
+Add your projects folder in **add an area: ~/… or /…**, then press Return.
+Radar creates `~/.config/agent-areas/areas.json`; the first folder is the area's projects folder.
+After the hook supplies Focus names, settings › Focus maps each Focus to the areas you want to show.
+
 
 1. After the release, reload Hammerspoon with **show areas (experimental)** off.
    The console should show `Focus: gate closed`.
+   If the export folder does not exist, the waiting line above appears first.
    Hyper+A, the URL and the kanata layer should work as before.
 2. In Radar settings, turn on **Write attention.json for the SketchyBar item and the hotkey**.
    Turn on **show areas (experimental)** in General.
@@ -2648,6 +2688,9 @@ These are manual checks, not steps the test suite performs.
    Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
    No further macOS read or focus write should occur.
    If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.
+   Then turn the export off if you do not need the SketchyBar item or the hotkey's exported queue.
+   To stop even the gate timer and export watcher, set `radar.config.focus = false` before `radar.start()` and reload Hammerspoon.
+   The jump bindings still work. The areas file and focus file stay on disk.
 
 These delays assume an awake Mac and a running event loop.
 Allow about four seconds from a delivered Mac file change to Radar's next poll,

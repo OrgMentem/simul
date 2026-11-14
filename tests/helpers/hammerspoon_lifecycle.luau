@@ -25,6 +25,42 @@ return function(source)
 		eq(f.logs[1], f.M.text.closed, "gate " .. case[1] .. ": closed line")
 		f.M.stop()
 	end
+	-- A watcher cannot be our only way to discover a newly created export.
+	local missing = fake(source, "auto", nil)
+	missing.dirs[missing.export_dir] = nil
+	-- Hammerspoon returns its watcher from new/start, without a path-exists
+	-- error or forwarding FSEventStreamStart's Boolean. Event delivery is not
+	-- promised: this scenario deliberately delivers no native events.
+	local native = missing.hs.pathwatcher.new(missing.export_dir, function() error("unexpected watcher event") end)
+	eq(type(native), "table", "missing export: fake new returns watcher")
+	eq(native:start(), native, "missing export: fake start returns watcher")
+	native:stop(); missing.watches = {}
+	missing.M.start(); missing.advance(10)
+	eq(missing.M.focus_running, true, "missing export: focus part keeps running")
+	eq(missing.M.focus_export_watch, nil, "missing export: no watcher before folder exists")
+	eq(#missing.watches, 0, "missing export: no native watcher construction")
+	eq(missing.mac_reads, 0, "missing export: no macOS reads")
+	eq(missing.writes, 0, "missing export: no writes")
+	eq(#missing.logs, 2, "missing export: waiting and closed lines only once")
+	eq(missing.logs[1], missing.M.text.waiting, "missing export: waiting line")
+	eq(missing.logs[2], missing.M.text.closed, "missing export: closed line")
+	eq(#missing.hotkeys, 1, "missing export: hotkey bound once")
+	missing.hotkeys[1].callback(); missing.urls["agent-radar"](); missing.M.on_message("agent:prev")
+	eq(missing.strokes, 3, "missing export: hotkey URL and kanata callbacks work")
+	eq(missing.M.kanata_timer.active, true, "missing export: kanata timer stays active")
+	missing.dirs[missing.export_dir], missing.files[missing.attention] = true, live
+	missing.advance(4.99)
+	eq(missing.mac_reads, 0, "missing export: source waits for gate timer")
+	missing.advance(0.01) -- NO watcher event, only the five-second gate timer.
+	eq(missing.M.focus_open, true, "missing export: gate timer opens gate without event")
+	eq(missing.M.focus_export_watch.active, true, "missing export: gate timer starts export watcher")
+	eq(missing.writes, 1, "missing export: gate timer leads to first source write")
+	eq(missing.logs[3], missing.M.text.readable, "missing export: readable line follows gate timer")
+	local watch = missing.M.focus_export_watch
+	missing.advance(5)
+	eq(missing.M.focus_export_watch, watch, "missing export: reuse existing watcher")
+	eq(#missing.logs, 3, "missing export: no repeated waiting line")
+	missing.M.stop()
 	local f = fake(source, false, live)
 	f.M.start(); f.advance(120)
 	eq(f.mac_reads, 0, "switch false: no macOS reads")

@@ -42,6 +42,13 @@
 --    after export changes; staleness: <=5 s after stale_after (180 s).
 --    Closed: no macOS reads, source watcher, source timer, retry or writes.
 --    The export watcher/timer read only attention.json; false starts neither.
+--    If the export folder is absent, wait before creating its watcher. The
+--    gate timer retries every 5 s without needing a filesystem event.
+--    hs.pathwatcher.new/start return the watcher, not native success (source:
+--    Hammerspoon b03d628 extensions/pathwatcher/libpathwatcher.m:122-175).
+--    FSEventStreamCreate may return NULL and Start may return false; neither
+--    result becomes a Lua error/nil in that wrapper. Apple does not promise
+--    creation events for a missing root. See README for sources and limits.
 -- 4. M.text holds the three state lines and every failure line. Log only
 --    state changes: gate closed, files readable, files unreadable (check Full
 --    Disk Access). A separate case line names parse/shape,
@@ -127,6 +134,7 @@ M.text = {
   assertions_name = "Focus: cannot name the Focus; assertions: Focus has no name",
   home_missing = "HOME is missing",
   path_missing = "no output path",
+  waiting = "Focus: waiting for the export folder; checking every 5 seconds",
 }
 local FOCUS_AUTO = M.config.focus
 
@@ -710,10 +718,25 @@ local function focus_open_source()
   end)
 end
 
+local function focus_watch_export()
+  if M.focus_export_watch then return end
+  local folder = state_file():match("^(.*)/[^/]+$")
+  if hs.fs.attributes(folder, "mode") ~= "directory" then
+    if not M.focus_waiting then
+      M.focus_waiting = true
+      M.log.i(M.text.waiting)
+    end
+    return
+  end
+  M.focus_export_watch = hs.pathwatcher.new(folder, function() focus_safe(focus_update_gate) end)
+  M.focus_export_watch:start()
+end
+
 focus_update_gate = function()
   if not M.focus_running then return end
   local state
   if M.config.focus == FOCUS_AUTO then
+    focus_watch_export()
     state = decode(focus_read_file(state_file()), hs.json.decode)
   else
     focus_stop_resources(gate_resources)
@@ -728,12 +751,10 @@ focus_update_gate = function()
 end
 
 function M.focus_start()
-  M.focus_running, M.focus_status = true, nil
+  M.focus_running, M.focus_status, M.focus_waiting = true, nil, false
   if M.config.focus == FOCUS_AUTO then
     local check = function() focus_safe(focus_update_gate) end
     M.focus_gate_timer = hs.timer.doEvery(M.config.focus_gate_every, check)
-    M.focus_export_watch = hs.pathwatcher.new(state_file():match("^(.*)/[^/]+$"), check)
-    M.focus_export_watch:start()
   end
   focus_update_gate()
 end

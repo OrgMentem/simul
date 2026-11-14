@@ -3,7 +3,7 @@ local fake = require("./hammerspoon_fake")
 return function(source)
 	local eq = H.eq
 	local live = '{"schema":2,"live":true,"focus":{},"at":1000}'
-	local faults = { "gate.timer.new", "gate.watch.new", "gate.watch.start", "source.home", "source.watch.new",
+	local faults = { "gate.timer.new", "gate.mode", "gate.watch.new", "gate.watch.start", "source.home", "source.watch.new",
 		"source.watch.start", "source.timer.new", "source.initial.new", "source.retry.new", "source.read", "source.decode",
 		"log.info", "write.mode", "write.mkdir", "write.uuid", "write.open", "write.bytes", "write.close", "write.rename" }
 	for _, fault in faults do
@@ -83,6 +83,7 @@ return function(source)
 	local f = translated(false); f.M.start(); collect(f)
 	f = translated(true); f.M.start(); f.advance(0); collect(f)
 	f = translated("auto", "gate.watch.new"); f.M.start(); collect(f)
+	f = translated("auto"); f.dirs[f.export_dir] = nil; f.M.start(); f.advance(10); collect(f)
 	local cases = {
 		assertions_unreadable = function(x) x.files[x.a] = nil end,
 		configurations_unreadable = function(x) x.files[x.c] = nil end,

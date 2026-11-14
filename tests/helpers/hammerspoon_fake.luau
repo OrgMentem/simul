@@ -13,6 +13,9 @@ return function(source, setting, attention, fail)
 	f.c = "/fixture/home/Library/DoNotDisturb/DB/ModeConfigurations.json"
 	f.output = "/fixture/state/agent-areas/focus.json"
 	f.attention = "/fixture/state/agent-radar/attention.json"
+	f.export_dir = "/fixture/state/agent-radar"
+	f.dirs[f.export_dir] = true
+	f.dirs["/fixture/home/Library/DoNotDisturb/DB"] = true
 	f.assertions, f.configurations = H.assertions("mode.a"), H.config()
 	f.files[f.a], f.files[f.c], f.files[f.attention] = "assertions", "configurations", attention
 	local function resource(label, callback)
@@ -94,7 +97,7 @@ return function(source, setting, attention, fail)
 			step(label .. ".new")
 			local w = resource(label, fn); w.path = path; table.insert(f.watches, w); return w
 		end },
-		fs = { attributes = function(path) step("write.mode"); return f.dirs[path] and "directory" end,
+		fs = { attributes = function(path) step(path == f.export_dir and "gate.mode" or "write.mode"); return f.dirs[path] and "directory" end,
 			mkdir = function(path) step("write.mkdir"); f.dirs[path] = true; return true end },
 		host = { uuid = function() step("write.uuid"); return "fixture-uuid" end },
 		hotkey = { bind = function(_, _, fn)
@@ -110,6 +113,7 @@ return function(source, setting, attention, fail)
 		execute = function() return "fixture tern", true end,
 		eventtap = { keyStroke = function() f.strokes += 1 end },
 	}
+	f.hs = hs
 	f.M = H.load(source, { hs = hs, io = { open = io_open }, os = fake_os })
 	if setting ~= nil then f.M.config.focus = setting end
 	return f

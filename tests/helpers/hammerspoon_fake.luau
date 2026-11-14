@@ -8,9 +8,10 @@ return function(source, setting, attention, fail)
 		table.insert(f.steps, label)
 		if fail == label then error("injected " .. label) end
 	end
+	f.home = "/fixture/home"
 	f.a = "/fixture/home/Library/DoNotDisturb/DB/Assertions.json"
 	f.c = "/fixture/home/Library/DoNotDisturb/DB/ModeConfigurations.json"
-	f.output = "/fixture/state/agent-domains/focus.json"
+	f.output = "/fixture/state/agent-areas/focus.json"
 	f.attention = "/fixture/state/agent-radar/attention.json"
 	f.assertions, f.configurations = H.assertions("mode.a"), H.config()
 	f.files[f.a], f.files[f.c], f.files[f.attention] = "assertions", "configurations", attention
@@ -68,7 +69,7 @@ return function(source, setting, attention, fail)
 	end
 	local fake_os = {
 		getenv = function(key)
-			if key == "HOME" then step("source.home"); return "/fixture/home" end
+			if key == "HOME" then step("source.home"); return f.home end
 			if key == "XDG_STATE_HOME" then return "/fixture/state" end
 			return nil
 		end,

@@ -98,5 +98,15 @@ return function(source)
 		f = translated(true); prepare(f); f.M.start(); f.advance(0.5); collect(f)
 		eq(emitted[key], true, "table diagnostic exercised: " .. key)
 	end
+	for _, key in { "home_missing", "path_missing" } do
+		f = fake(source, true, live)
+		local detail = key == "home_missing" and "HOME is missing" or "no output path"
+		if key == "home_missing" then f.home = nil else f.M.focus_path = function() return nil end end
+		f.M.start()
+		eq(#f.errors, 1, "path diagnostic logs once: " .. key)
+		eq(f.errors[1], "Focus: stopped after error; " .. detail, "path diagnostic full line: " .. key)
+		emitted[key] = true
+		f.M.stop()
+	end
 	for key in f.M.text do eq(emitted[key], true, "every M.text line exercised: " .. key) end
 end

@@ -70,7 +70,7 @@ return function(source)
 	eq(f.writes, 1, "gate reopen compares unchanged file")
 	f.assertions = H.assertions("mode.b"); f.event("source")
 	eq(J.decode(f.files[f.output]).mode, "Brook", "source watcher writes a changed mode")
-	local external = '{"version":1,"mode":"Other","domains":["dev"],"by":"other"}'
+	local external = '{"version":1,"mode":"Other","areas":["dev"],"by":"other"}'
 	f.files[f.output] = external; f.event("source"); f.advance(60)
 	eq(f.files[f.output], external, "source event and timer leave another writer alone")
 	f.now = 1181; f.M.focus_gate_timer.callback()

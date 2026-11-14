@@ -7,7 +7,7 @@ return function(source)
 	local function fixture(initial)
 		local f = { file = initial, writes = 0, logs = {}, reads = 0, a = H.assertions("mode.a"), c = H.config(), statuses = {} }
 		f.api = {
-			path = "/test/state/agent-domains/focus.json", assertions = "/source/a", configurations = "/source/c",
+			path = "/test/state/agent-areas/focus.json", assertions = "/source/a", configurations = "/source/c",
 			read = function(path) f.reads += 1; if path == "/source/a" then return f.a and "a" elseif path == "/source/c" then return f.c and "c" else return f.file end end,
 			decode = function(text) if text == "a" then return f.a elseif text == "c" then return f.c else return J.decode(text) end end,
 			write = function(_, text) f.writes += 1; f.file = text end,
@@ -31,20 +31,20 @@ return function(source)
 	v.looks.Atlas.tint = "systemRedColor"
 	M.focus_observe(state, v, f.api)
 	eq(f.writes, 4, "writer: look change writes")
-	eq(J.decode(f.file).domains, nil, "writer: no domains key")
+	eq(J.decode(f.file).areas, nil, "writer: no areas key")
 	f = fixture(M.focus_text(value, 10))
 	M.focus_observe({}, value, f.api)
 	eq(f.writes, 0, "writer: first look compares file ignoring metadata")
-	local direct = f.file:gsub('"version":1', '"version":1,"domains":["other"]')
+	local direct = f.file:gsub('"version":1', '"version":1,"areas":["other"]')
 	f, state = fixture(direct), {}
 	M.focus_observe(state, value, f.api)
-	eq(f.file, direct, "writer: unchanged first look keeps another tool domains")
-	local external = '{"version":1,"mode":"External","domains":["other"],"by":"other"}'
+	eq(f.file, direct, "writer: unchanged first look keeps another tool areas")
+	local external = '{"version":1,"mode":"External","areas":["other"],"by":"other"}'
 	f.file = external
 	M.focus_observe(state, value, f.api)
 	eq(f.file, external, "writer: unchanged source never restores our value")
 	M.focus_observe(state, v, f.api)
-	eq(J.decode(f.file).domains, nil, "writer: changed source removes another tool domains")
+	eq(J.decode(f.file).areas, nil, "writer: changed source removes another tool areas")
 	f, state = fixture(M.focus_text(value, 1)), {}
 	M.focus_observe(state, { error = "assertions_unknown", modes = value.modes, looks = value.looks }, f.api)
 	eq(J.decode(f.file).mode, nil, "writer: cannot-name clears own mode")
@@ -167,16 +167,16 @@ return function(source)
 		rename = function(from, to) table.insert(renamed, { from, to }); files[to] = files[from]; files[from] = nil; return true end,
 		remove = function(path) files[path] = nil end,
 	}
-	M.focus_atomic("/test/new/agent-domains/focus.json", "bytes", fs)
-	eq(table.concat(made, ","), "/test/new,/test/new/agent-domains", "atomic: creates missing parents and folder")
-	eq(opened[1][1], "/test/new/agent-domains/.focus-test-uuid.tmp", "atomic: temp in same folder")
-	eq(renamed[1][2], "/test/new/agent-domains/focus.json", "atomic: rename to final file")
+	M.focus_atomic("/test/new/agent-areas/focus.json", "bytes", fs)
+	eq(table.concat(made, ","), "/test/new,/test/new/agent-areas", "atomic: creates missing parents and folder")
+	eq(opened[1][1], "/test/new/agent-areas/.focus-test-uuid.tmp", "atomic: temp in same folder")
+	eq(renamed[1][2], "/test/new/agent-areas/focus.json", "atomic: rename to final file")
 	eq(files[renamed[1][2]], "bytes", "atomic: exact output bytes")
 	fs.rename = function() return nil, "denied" end
-	eq(pcall(M.focus_atomic, "/test/new/agent-domains/focus.json", "replacement", fs), false, "atomic: failed rename surfaces")
+	eq(pcall(M.focus_atomic, "/test/new/agent-areas/focus.json", "replacement", fs), false, "atomic: failed rename surfaces")
 	eq(files[renamed[1][2]], "bytes", "atomic: failed rename keeps original")
 	eq(files[opened[1][1]], nil, "atomic: failed write removes temp")
-	eq(M.focus_path(function(key) return ({ HOME = "/test" })[key] end), "/test/.local/state/agent-domains/focus.json", "path: HOME fallback")
-	eq(M.focus_path(function(key) return ({ HOME = "/test", XDG_STATE_HOME = "/state" })[key] end), "/state/agent-domains/focus.json", "path: XDG wins")
+	eq(M.focus_path(function(key) return ({ HOME = "/test" })[key] end), "/test/.local/state/agent-areas/focus.json", "path: HOME fallback")
+	eq(M.focus_path(function(key) return ({ HOME = "/test", XDG_STATE_HOME = "/state" })[key] end), "/state/agent-areas/focus.json", "path: XDG wins")
 	eq(M.focus_path(function() return nil end), nil, "path: missing HOME fails closed")
 end

@@ -112,19 +112,21 @@ M.state_file = state_file
 
 -- All focus console text lives here. Parsers return stable reason keys.
 M.text = {
-  closed = "focus: gate closed",
-  readable = "focus: gate open; macOS files readable",
-  unreadable = "focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access",
-  stopped = "focus: stopped after error; %s",
-  assertions_unreadable = "focus: cannot name mode; assertions: unreadable",
-  configurations_unreadable = "focus: cannot name mode; configurations: unreadable",
-  assertions_json = "focus: cannot name mode; assertions: invalid JSON",
-  configurations_json = "focus: cannot name mode; configurations: invalid JSON",
-  assertions_shape = "focus: cannot name mode; assertions: missing data store",
-  configurations_shape = "focus: cannot name mode; configurations: missing modeConfigurations",
-  assertions_identifier = "focus: cannot name mode; assertions: missing mode identifier",
-  assertions_unknown = "focus: cannot name mode; assertions: unknown mode identifier",
-  assertions_name = "focus: cannot name mode; assertions: mode has no name",
+  closed = "Focus: gate closed",
+  readable = "Focus: gate open; macOS files readable",
+  unreadable = "Focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access",
+  stopped = "Focus: stopped after error; %s",
+  assertions_unreadable = "Focus: cannot name the Focus; assertions: unreadable",
+  configurations_unreadable = "Focus: cannot name the Focus; configurations: unreadable",
+  assertions_json = "Focus: cannot name the Focus; assertions: invalid JSON",
+  configurations_json = "Focus: cannot name the Focus; configurations: invalid JSON",
+  assertions_shape = "Focus: cannot name the Focus; assertions: missing data store",
+  configurations_shape = "Focus: cannot name the Focus; configurations: missing modeConfigurations",
+  assertions_identifier = "Focus: cannot name the Focus; assertions: missing Focus identifier",
+  assertions_unknown = "Focus: cannot name the Focus; assertions: unknown Focus identifier",
+  assertions_name = "Focus: cannot name the Focus; assertions: Focus has no name",
+  home_missing = "HOME is missing",
+  path_missing = "no output path",
 }
 local FOCUS_AUTO = M.config.focus
 
@@ -265,7 +267,7 @@ function M.focus_text(value, at)
   return "{" .. table.concat(fields, ",") .. "}\n"
 end
 
--- Read only the contract's usable values; never carry domains into a mode write.
+-- Read only the contract's usable values; never carry areas into a mode write.
 function M.focus_snapshot(raw)
   raw = object(raw)
   if not raw or raw.version ~= 1 then return nil end
@@ -302,7 +304,7 @@ function M.focus_path(getenv)
     if not home or home == "" then return nil end
     dir = home .. "/.local/state"
   end
-  return dir .. "/agent-domains/focus.json"
+  return dir .. "/agent-areas/focus.json"
 end
 
 -- fs is the small native file API, also supplied by the tests.
@@ -648,7 +650,8 @@ local function focus_read_file(path)
 end
 
 local function focus_api()
-  local home = assert(name(os.getenv("HOME")), "focus: HOME is missing")
+  local home = name(os.getenv("HOME"))
+  if not home then error(M.text.home_missing, 0) end
   local folder = home .. "/Library/DoNotDisturb/DB"
   local fs = {
     mode = function(path) return hs.fs.attributes(path, "mode") end,
@@ -658,8 +661,10 @@ local function focus_api()
     rename = function(from, to) return os.rename(from, to) end,
     remove = function(path) return os.remove(path) end,
   }
+  local path = M.focus_path(os.getenv)
+  if not path then error(M.text.path_missing, 0) end
   return {
-    folder = folder, path = assert(M.focus_path(os.getenv), "focus: no output path"),
+    folder = folder, path = path,
     assertions = folder .. "/Assertions.json", configurations = folder .. "/ModeConfigurations.json",
     read = focus_read_file, decode = hs.json.decode, now = os.time,
     write = function(path, text) M.focus_atomic(path, text, fs) end,

@@ -2526,15 +2526,15 @@ is left the host half writes `"live":false` so the bar hides.
 
 ### Hammerspoon writes the focus file
 
-The same module can report the Mac's Focus name, known modes and their looks.
-It never changes the Mac's Focus or writes the domain registry.
-Radar still reads only the agent-domains files.
+The same module can report the Mac's Focus name, known Focus names and their looks.
+It never changes the Mac's Focus or writes the areas file.
+Radar still reads only the agent-areas files.
 
 Set `radar.config.focus` before `radar.start()`:
 
 | Value | Behaviour |
 | --- | --- |
-| `"auto"` (default) | Follow the fresh, live export's `focus` key. Both the export and **Experimental: focus** must be on. |
+| `"auto"` (default) | Follow the fresh, live export's `focus` key. Both the export and **show areas (experimental)** must be on. |
 | `true` | Read macOS without the export, for a person who keeps the export off. |
 | `false` | Do not read macOS, start focus watchers or timers, or write the focus file. Use this with another writer. |
 
@@ -2562,25 +2562,25 @@ The module checks permission only with an open gate.
 Its three console lines, each printed once per state change, are:
 
 ```text
-focus: gate closed
-focus: gate open; macOS files readable
-focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access
+Focus: gate closed
+Focus: gate open; macOS files readable
+Focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access
 ```
 
 Readable files can still contain unusable data.
-A separate `focus: cannot name mode; ...` line identifies the failing file,
+A separate `Focus: cannot name the Focus; ...` line identifies the failing file,
 invalid JSON, missing store, unknown identifier, missing identifier or missing name.
 Each reason prints once until the reason changes or a good read resets it.
 The hook retries once after 0.5 seconds before it accepts a source failure.
 It then clears a named file only when `by` is `agent-radar-hammerspoon`.
-Radar follows that clear as **All**.
+Radar follows that clear as **all**.
 If another tool owns the file, that file and Radar's view stay unchanged.
-When the source list is unavailable, the clear keeps the file's known modes and looks.
+When the source list is unavailable, the clear keeps the file's known Focus names and looks.
 
-The file is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-domains/focus.json`.
+The file is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-areas/focus.json`.
 The hook creates missing parent folders, writes a temporary file beside it,
 and renames the temporary file over it.
-It writes only when the source mode, list or look changes.
+It writes only when the source Focus, list or look changes.
 A reload first compares the existing file, ignoring `at` and `by`.
 After that, another writer's value stays until macOS changes.
 A source failure keeps the last good observation.
@@ -2591,11 +2591,11 @@ A closed gate leaves the file untouched.
 #### Use another tool
 
 Set the Hammerspoon hook to `false` before using another writer.
-These commands use the agent-domains primitive:
+These commands use the agent-areas primitive:
 
 ```sh
-agent-domains focus mode Work --by my-hook
-agent-domains focus mode --clear
+agent-areas focus mode Work --by my-hook
+agent-areas focus mode --clear
 ```
 
 A tool can also write this format:
@@ -2604,10 +2604,10 @@ A tool can also write this format:
 {"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill","tint":"systemBlueColor"}},"at":1794450000,"by":"my-hook"}
 ```
 
-`mode` is the exact name, or `null` or absent for no mode.
+`mode` is the exact Focus name, or `null` or absent for no Focus.
 `modes` lists known names; `looks` maps names to optional `symbol` and `tint` strings.
 `at` is Unix seconds; `by` identifies the writer.
-A mode writer must omit `domains`.
+A writer of `mode` must omit `areas`.
 If it cannot supply `modes` or `looks`, it keeps those values from the existing file.
 Every writer uses a temporary file in the same folder and a rename.
 There is no lock: the last writer wins.
@@ -2616,11 +2616,11 @@ There is no lock: the last writer wins.
 
 These are manual checks, not steps the test suite performs.
 
-1. After the release, reload Hammerspoon with the focus row off.
-   The console should show `focus: gate closed`.
+1. After the release, reload Hammerspoon with **show areas (experimental)** off.
+   The console should show `Focus: gate closed`.
    Hyper+A, the URL and the kanata layer should work as before.
 2. In Radar settings, turn on **Write attention.json for the SketchyBar item and the hotkey**.
-   Turn on **Experimental: focus** in General.
+   Turn on **show areas (experimental)** in General.
    Expect the readable or unreadable line above.
    Normally the export takes one three-second poll and the watcher reacts in about one second.
    Without watcher delivery, allow five seconds after the export changes, plus 0.5 seconds for a failed-read retry.
@@ -2630,21 +2630,21 @@ These are manual checks, not steps the test suite performs.
 4. Turn a Focus on with the Mac's own controls.
    Check `focus.json` for its exact name, the sorted names, their looks,
    a current Unix `at`, and `"by":"agent-radar-hammerspoon"`.
-   The file must have no `domains`.
+   The file must have no `areas`.
    Expect about one second after the Mac changes its files, or 60 seconds through the safety timer.
    A failed read adds 0.5 seconds.
 5. Open Radar's find field.
-   Within its next normal three-second poll, the scope should show the mode and its badge.
-   With mappings, the view should show the domains that list the mode.
-   Without a mapping, the mode shows everything.
-   Turn the Focus off and confirm **All** with no mode part in the lens.
+   Within its next normal three-second poll, find should show the Focus and its badge.
+   With mappings, Radar should show the areas that list the Focus.
+   Without a mapping, the Focus shows everything.
+   Turn the Focus off and confirm **all** with no Focus name.
 6. Repeat the on/off check from the iPhone with Apple's Focus sharing on.
    Count the delay only after the change reaches the Mac; this hook cannot bound Apple's sync.
 7. Let a schedule turn a Focus on.
    Repeat with a place or automation if you use one.
    Confirm that the Mac writes an assertion and that the hook reports the same name.
    The hook deliberately does not guess activation from configured triggers.
-8. Turn **Experimental: focus** off.
+8. Turn **show areas (experimental)** off.
    Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
    No further macOS read or focus write should occur.
    If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.

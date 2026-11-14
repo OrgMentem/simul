@@ -45,7 +45,7 @@ guards = [
     ('duplicate names', 'if label and not seen[label] then', 'if label then', 'parser: duplicate name once'),
     ('duplicate look order', 'table.sort(identifiers)', 'table.sort(identifiers, function(a, b) return a > b end)', 'parser: duplicate uses first identifier look'),
     ('latest assertion', 'date > timestamp', 'date < timestamp', 'parser: latest numeric start wins'),
-    ('domains exclusion', 'local fields = { \'"version":1\'', 'local fields = { \'"domains":[]\', \'"version":1\'', 'text: exact bytes with looks'),
+    ('areas exclusion', 'local fields = { \'"version":1\'', 'local fields = { \'"areas":[]\', \'"version":1\'', 'text: exact bytes with looks'),
     ('same-folder temp', 'local temp = folder .. "/.focus-"', 'local temp = "/wrong/.focus-"', 'atomic: temp in same folder'),
     ('rename', 'assert(fs.rename(temp, path))', '-- no rename', 'atomic: rename to final file'),
     ('focus error boundary', 'focus_safe(M.focus_start)', 'M.focus_start()', 'fault stays inside start'),

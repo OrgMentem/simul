@@ -1738,21 +1738,28 @@
 .ar-ask > .ar-card-note {
 	padding: 0 2px;
 }
-/* The review: each question's name and its answer. */
+/* The review: each question's name and its answer. A long name (a form's
+   question text) wraps, and its answer goes under it; with `flex: none` it
+   kept one line and squeezed the answer to a column of letters (user,
+   2026-11-14, phone). */
 .ar-ask-ans {
 	display: flex;
-	gap: 10px;
+	flex-wrap: wrap;
+	column-gap: 10px;
+	row-gap: 2px;
 	min-width: 0;
 	padding: 2px 0;
 }
 .ar-ask-k {
-	flex: none;
+	flex: 0 1 auto;
 	min-width: 64px;
+	max-width: 100%;
 	font-size: 12px;
 	color: var(--ar-fg2);
+	overflow-wrap: anywhere;
 }
 .ar-ask-v {
-	flex: 1 1 auto;
+	flex: 1 1 8em;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }

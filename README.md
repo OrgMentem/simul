@@ -2511,6 +2511,15 @@ and settings stay in Tern's `plugin-data/agent-radar` folder until you delete
 it.
 
 
+## Changes in 0.114.1
+
+- **The Review on a phone shows long questions** (user, 2026-11-14, a
+  screenshot). A form's question name can be a whole paragraph; it kept one
+  line, ran off the card and squeezed the answer to a column of letters, so
+  the rows showed as tall empty gaps. The name now wraps and its answer goes
+  under it (`cards.css` `.ar-ask-ans`). Sandbox, a real omp form at 390 × 844:
+  both questions wrapped, with "Soup" and "Tea" under them.
+
 ## Changes in 0.114.0
 
 - **A back button on a dialog's card** (user, 2026-11-14: "it needs a back

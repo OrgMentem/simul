@@ -28,5 +28,48 @@
 -- envelope includes C's unused menu rules and B's shared settings selectors.
 -- Under the 253952-byte gate, 2b2a may add at most 13310 bytes. No style removed.
 
+local U = require("./ui")
+local C = require("./contracts")
+local D = require("./domains")
+local Bases = require("./bases")
+
 local F = {}
+
+-- Apple names map to the nearest Tern glyph and a theme colour, not a palette.
+F.TINTS = {
+	systemTealColor = "ansi6", systemCyanColor = "ansi14", systemMintColor = "ansi14",
+	systemIndigoColor = "ansi4", systemBlueColor = "ansi12", systemPurpleColor = "ansi5",
+	systemPinkColor = "ansi13", systemRedColor = "ansi1", systemOrangeColor = "ansi3",
+	systemYellowColor = "ansi11", systemGreenColor = "ansi2", systemBrownColor = "ansi3",
+	systemGrayColor = "neutral",
+} :: { [string]: string }
+F.SYMBOLS = {
+	["person.lanyardcard.fill"] = "laptop", ["person.fill"] = "user",
+	["graduationcap.fill"] = "brain", ["book.fill"] = "brain",
+	["bed.double.fill"] = "power", ["moon.fill"] = "moon",
+	["car.fill"] = "compass", ["figure.run"] = "footprints",
+	["gamecontroller.fill"] = "sparkle", ["lightbulb.fill"] = "lightbulb",
+	["waveform"] = "wave",
+} :: { [string]: string }
+F.GLYPH = "compass"
+
+export type Mode = { name: string, icon: string, tone: string }
+
+function F.mode_of(name: string, focus: C.Focus?): Mode
+	local look = if focus ~= nil and focus.looks ~= nil then focus.looks[name] else nil
+	return {
+		name = name,
+		icon = (if look ~= nil and look.symbol ~= nil then F.SYMBOLS[look.symbol] else nil) or F.GLYPH,
+		tone = (if look ~= nil and look.tint ~= nil then F.TINTS[look.tint] else nil) or "neutral",
+	}
+end
+
+-- Every mode badge uses this one node. Callers gate the entire surface.
+function F.badge(mode: Mode, class: string?): any
+	return U.el("span", {
+		key = "badge", class = "ar-fbadge ar-ft-" .. mode.tone .. (if class ~= nil then " " .. class else ""),
+		title = mode.name,
+	}, { U.icon(mode.icon) })
+end
+
 return F

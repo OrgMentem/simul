@@ -1,0 +1,16 @@
+/* Focus identity: this filled circle belongs only to an OS mode. Theme tokens
+   map Apple's names; a missing symbol/tint has an independent neutral fallback. */
+.ar-ft-neutral { --ar-ft: var(--t3); }
+.ar-ft-ansi1 { --ar-ft: var(--ansi1); }
+.ar-ft-ansi2 { --ar-ft: var(--ansi2); }
+.ar-ft-ansi3 { --ar-ft: var(--ansi3); }
+.ar-ft-ansi4 { --ar-ft: var(--ansi4); }
+.ar-ft-ansi5 { --ar-ft: var(--ansi5); }
+.ar-ft-ansi6 { --ar-ft: var(--ansi6); }
+.ar-ft-ansi11 { --ar-ft: var(--ansi11); }
+.ar-ft-ansi12 { --ar-ft: var(--ansi12); }
+.ar-ft-ansi13 { --ar-ft: var(--ansi13); }
+.ar-ft-ansi14 { --ar-ft: var(--ansi14); }
+.ar-fbadge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ar-ft); color: var(--page); }
+.ar-fbadge .sf-icon { width: 60%; height: 60%; color: inherit; }
+.ar-fbadge.is-missing { opacity: 0.55; }

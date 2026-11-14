@@ -16,7 +16,7 @@ window = "window.luau"
 # project's page) comes last: its field rules sit over sheets.css's. widget.css
 # fills the queue widget's ring in Tern's widget bar (lib/widget.luau).
 # arrival.css (lib/arrival.luau) comes last: it overrides carousel.css's fade.
-styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "glide.css", "projects.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css"]
+styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "glide.css", "projects.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css", "focus.css"]
 
 # The roster. "Show Agent Radar" opens it or goes to the open one; a palette
 # row that adds another roster would only duplicate it.

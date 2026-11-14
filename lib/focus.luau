@@ -223,6 +223,7 @@ function F.poll(on: boolean, agents: { any }, io: any?, locals: { [number]: bool
 		focus_value = {
 			mode = focus.mode, view = focus.view, how = focus.how,
 			known = D.known(text), looks = D.looks(text),
+			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,
 		}
 	end

@@ -31,6 +31,7 @@ end
 export type Focus = {
 	mode: string?, view: { string }?, how: string?,
 	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
+	known_present: boolean?,
 	by: string?, at: number?,
 }
 
@@ -61,6 +62,7 @@ function Contracts.read_focus(raw: any): Focus?
 		view = focus_strings(raw.view),
 		how = if type(raw.how) == "string" then raw.how else nil,
 		known = focus_strings(raw.known), looks = looks,
+		known_present = raw.known_present == true,
 		by = if type(raw.by) == "string" then raw.by else nil,
 		at = if type(raw.at) == "number" then raw.at else nil,
 	}
@@ -77,6 +79,7 @@ function Contracts.focus_key(focus: Focus, full: boolean?): string
 		table.insert(parts, string.format("%q", focus.how or ""))
 		table.insert(parts, string.format("%q", focus.by or ""))
 		table.insert(parts, tostring(focus.at))
+		table.insert(parts, if focus.known_present then "known-list" else "no-known-list")
 		for _, mode in focus.known or {} do table.insert(parts, string.format("%q", mode)) end
 		table.insert(parts, "looks")
 		local names = {}

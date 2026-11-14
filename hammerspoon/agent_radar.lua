@@ -1,10 +1,9 @@
 -- agent_radar.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you,
 -- and the kanata agent layer (hold `a`) reaches the other Agent Radar commands.
 --
--- Loaded from ~/.hammerspoon/init.lua (the module lives in the plugin repo, so
--- init.lua puts this directory on package.path). `require` has no side effects;
--- call `.start()` to bind the hotkey, the `hammerspoon://agent-radar` URL and
--- the kanata listener.
+-- Loaded from ~/.hammerspoon/init.lua, by require with this folder on
+-- package.path, or by loadfile on the release's full path. Call `.start()` to
+-- bind the hotkey, the URL and the kanata listener, then start the focus hook.
 --
 -- Hyper+A outside Tern: read attention.json -> (queue empty or stale: do
 -- nothing) -> activate Tern -> wait until it is frontmost -> post the head
@@ -43,9 +42,9 @@
 --    after export changes; staleness: <=5 s after stale_after (180 s).
 --    Closed: no macOS reads, source watcher, source timer, retry or writes.
 --    The export watcher/timer read only attention.json; false starts neither.
--- 4. Log only state changes: "focus: gate closed"; "focus: gate open; macOS
---    files readable"; "focus: gate open; macOS files unreadable; check
---    Hammerspoon Full Disk Access". A separate case line names parse/shape,
+-- 4. M.text holds the three state lines and every failure line. Log only
+--    state changes: gate closed, files readable, files unreadable (check Full
+--    Disk Access). A separate case line names parse/shape,
 --    missing name or unknown identifier. Clear only our own named file, once;
 --    preserve its known modes/looks when the list is unreadable. Radar then
 --    shows All; another writer's file stays unchanged.
@@ -89,6 +88,9 @@ M.config = {
   schema = 2,
   stale_after = 180, -- seconds; the plugin rewrites the file every 60 s
   focus = "auto", -- true: always read macOS; false: another tool owns focus
+  focus_gate_every = 5,
+  focus_read_every = 60,
+  focus_retry_after = 0.5,
   poll_interval = 0.05, -- seconds between "is Tern frontmost yet" checks
   poll_timeout = 1.5, -- give up waiting for Tern after this long
   key_delay = 10000, -- microseconds between key down and key up
@@ -107,6 +109,24 @@ local function state_file()
   return dir .. "/attention.json"
 end
 M.state_file = state_file
+
+-- All focus console text lives here. Parsers return stable reason keys.
+M.text = {
+  closed = "focus: gate closed",
+  readable = "focus: gate open; macOS files readable",
+  unreadable = "focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access",
+  stopped = "focus: stopped after error; %s",
+  assertions_unreadable = "focus: cannot name mode; assertions: unreadable",
+  configurations_unreadable = "focus: cannot name mode; configurations: unreadable",
+  assertions_json = "focus: cannot name mode; assertions: invalid JSON",
+  configurations_json = "focus: cannot name mode; configurations: invalid JSON",
+  assertions_shape = "focus: cannot name mode; assertions: missing data store",
+  configurations_shape = "focus: cannot name mode; configurations: missing modeConfigurations",
+  assertions_identifier = "focus: cannot name mode; assertions: missing mode identifier",
+  assertions_unknown = "focus: cannot name mode; assertions: unknown mode identifier",
+  assertions_name = "focus: cannot name mode; assertions: mode has no name",
+}
+local FOCUS_AUTO = M.config.focus
 
 -- Pure focus parsing. JSON nulls (including userdata) and wrong types are
 -- absent; do not coerce values from another macOS version into names.
@@ -145,14 +165,14 @@ end
 local function decode(text, decoder)
   if type(text) ~= "string" then return nil, "unreadable" end
   local ok, value = pcall(decoder, text)
-  if not ok or value == nil then return nil, "invalid JSON" end
+  if not ok or value == nil then return nil, "json" end
   return value
 end
 
 function M.focus_parse(assertions, configurations)
   local config = store(configurations)
   local modes = config and object(config.modeConfigurations)
-  if not modes then return { error = "configurations: missing modeConfigurations" } end
+  if not modes then return { error = "configurations_shape" } end
   local result = { modes = {}, looks = {} }
   local identifiers, seen = {}, {}
   for id in pairs(modes) do table.insert(identifiers, id) end
@@ -171,7 +191,7 @@ function M.focus_parse(assertions, configurations)
   table.sort(result.modes)
   local assertion = store(assertions)
   if not assertion then
-    result.error = "assertions: missing data store"
+    result.error = "assertions_shape"
     return result
   end
   local records = array(assertion.storeAssertionRecords) or {}
@@ -191,9 +211,9 @@ function M.focus_parse(assertions, configurations)
     local id = details and name(details.assertionDetailsModeIdentifier)
     local entry = id and object(modes[id])
     local mode = entry and object(entry.mode)
-    if not id then result.error = "assertions: missing mode identifier"
-    elseif not entry then result.error = "assertions: unknown mode identifier"
-    elseif not mode or not name(mode.name) then result.error = "assertions: mode has no name"
+    if not id then result.error = "assertions_identifier"
+    elseif not entry then result.error = "assertions_unknown"
+    elseif not mode or not name(mode.name) then result.error = "assertions_name"
     else result.mode = mode.name end
   end
   return result
@@ -203,8 +223,8 @@ function M.focus_parse_text(assertions, configurations, decoder)
   local a, ae = decode(assertions, decoder)
   local c, ce = decode(configurations, decoder)
   local result = M.focus_parse(a, c)
-  if ce then result.error = "configurations: " .. ce
-  elseif ae then result.error = "assertions: " .. ae end
+  if ce then result.error = "configurations_" .. ce
+  elseif ae then result.error = "assertions_" .. ae end
   result.unreadable = ae == "unreadable" or ce == "unreadable"
   return result
 end
@@ -319,7 +339,7 @@ function M.focus_observe(state, value, api)
   state.last = signature
   if state.reason ~= value.error then
     state.reason = value.error
-    if value.error then api.log("focus: cannot name mode; " .. value.error) end
+    if value.error then api.log(M.text[value.error]) end
   end
   local raw = object(decode(api.read(api.path), api.decode))
   local existing = M.focus_snapshot(raw)
@@ -582,21 +602,19 @@ local function focus_safe(fn)
   local ok, err = pcall(fn)
   if not ok then
     M.focus_stop()
-    pcall(function() M.log.e("focus: stopped after error; " .. tostring(err)) end)
+    pcall(function() M.log.e(string.format(M.text.stopped, tostring(err))) end)
   end
 end
 
 local function focus_status(status)
   if M.focus_status == status then return end
   M.focus_status = status
-  if status == "closed" then M.log.i("focus: gate closed")
-  elseif status == "readable" then M.log.i("focus: gate open; macOS files readable")
-  else M.log.i("focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access") end
+  M.log.i(M.text[status])
 end
 
 function M.focus_gate(setting, state, now, stale_after)
   if setting == true then return true end
-  if setting ~= "auto" then return false end
+  if setting ~= FOCUS_AUTO then return false end
   return type(state) == "table" and state.schema == 2 and state.live == true
     and type(state.focus) == "table" and finite(state.at) and now - state.at <= stale_after
 end
@@ -642,7 +660,7 @@ local function focus_look(generation, confirmed)
   if not M.focus_open or generation ~= M.focus_generation then return end
   if M.focus_retry_timer then return end -- events cannot shorten the retry
   if M.focus_sample(M.focus_state, M.focus_api, confirmed) == "retry" then
-    M.focus_retry_timer = hs.timer.doAfter(0.5, function()
+    M.focus_retry_timer = hs.timer.doAfter(M.config.focus_retry_after, function()
       focus_safe(function()
         if generation ~= M.focus_generation then return end
         M.focus_retry_timer = nil
@@ -659,7 +677,7 @@ local function focus_open_source()
   local look = function() focus_safe(function() focus_look(generation, false) end) end
   M.focus_source_watch = hs.pathwatcher.new(M.focus_api.folder, look)
   M.focus_source_watch:start()
-  M.focus_source_timer = hs.timer.doEvery(60, look)
+  M.focus_source_timer = hs.timer.doEvery(M.config.focus_read_every, look)
   -- A gate check reads only attention.json. The next run-loop turn does the
   -- first macOS read, even when the gate timer discovered the open gate.
   M.focus_initial_timer = hs.timer.doAfter(0, function()
@@ -674,7 +692,7 @@ end
 focus_update_gate = function()
   if not M.focus_running then return end
   local state
-  if M.config.focus == "auto" then
+  if M.config.focus == FOCUS_AUTO then
     state = decode(focus_read_file(state_file()), hs.json.decode)
   else
     focus_stop_resources(gate_resources)
@@ -690,9 +708,9 @@ end
 
 function M.focus_start()
   M.focus_running, M.focus_status = true, nil
-  if M.config.focus == "auto" then
+  if M.config.focus == FOCUS_AUTO then
     local check = function() focus_safe(focus_update_gate) end
-    M.focus_gate_timer = hs.timer.doEvery(5, check)
+    M.focus_gate_timer = hs.timer.doEvery(M.config.focus_gate_every, check)
     M.focus_export_watch = hs.pathwatcher.new(state_file():match("^(.*)/[^/]+$"), check)
     M.focus_export_watch:start()
   end

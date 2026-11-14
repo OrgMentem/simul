@@ -63,4 +63,40 @@ return function(source)
 		eq(#f.hotkeys, 2, "stop error allows next hotkey bind: " .. label)
 		f.M.stop()
 	end
+	-- Change every word once at its source. All native diagnostics must follow.
+	local emitted = {}
+	local function translated(setting, fault)
+		local f = fake(source, setting, live, fault)
+		for key in f.M.text do f.M.text[key] = "translated:" .. key end
+		return f
+	end
+	local function collect(f)
+		for _, lines in { f.logs, f.errors } do
+			for _, line in lines do
+				local key = line:match("^translated:(.+)$")
+				eq(key ~= nil and f.M.text[key] == line, true, "console line comes from M.text")
+				emitted[key] = true
+			end
+		end
+		f.M.stop()
+	end
+	local f = translated(false); f.M.start(); collect(f)
+	f = translated(true); f.M.start(); f.advance(0); collect(f)
+	f = translated("auto", "gate.watch.new"); f.M.start(); collect(f)
+	local cases = {
+		assertions_unreadable = function(x) x.files[x.a] = nil end,
+		configurations_unreadable = function(x) x.files[x.c] = nil end,
+		assertions_json = function(x) x.files[x.a] = "not JSON" end,
+		configurations_json = function(x) x.files[x.c] = "not JSON" end,
+		assertions_shape = function(x) x.assertions = {} end,
+		configurations_shape = function(x) x.configurations = {} end,
+		assertions_identifier = function(x) x.assertions.data[1].storeAssertionRecords[1].assertionDetails = nil end,
+		assertions_unknown = function(x) x.assertions = H.assertions("unknown") end,
+		assertions_name = function(x) x.configurations.data[1].modeConfigurations["mode.a"].mode.name = nil end,
+	}
+	for key, prepare in cases do
+		f = translated(true); prepare(f); f.M.start(); f.advance(0.5); collect(f)
+		eq(emitted[key], true, "table diagnostic exercised: " .. key)
+	end
+	for key in f.M.text do eq(emitted[key], true, "every M.text line exercised: " .. key) end
 end

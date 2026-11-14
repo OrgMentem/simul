@@ -46,13 +46,13 @@ return function(source)
 	M.focus_observe(state, v, f.api)
 	eq(J.decode(f.file).domains, nil, "writer: changed source removes another tool domains")
 	f, state = fixture(M.focus_text(value, 1)), {}
-	M.focus_observe(state, { error = "assertions: unknown mode identifier", modes = value.modes, looks = value.looks }, f.api)
+	M.focus_observe(state, { error = "assertions_unknown", modes = value.modes, looks = value.looks }, f.api)
 	eq(J.decode(f.file).mode, nil, "writer: cannot-name clears own mode")
-	M.focus_observe(state, { error = "assertions: unknown mode identifier", modes = value.modes, looks = value.looks }, f.api)
+	M.focus_observe(state, { error = "assertions_unknown", modes = value.modes, looks = value.looks }, f.api)
 	eq(f.writes, 1, "writer: cannot-name clears only once")
 	for _, initial in { external, false } do
 		f = fixture(initial or nil)
-		M.focus_observe({}, { error = "assertions: unreadable" }, f.api)
+		M.focus_observe({}, { error = "assertions_unreadable" }, f.api)
 		eq(f.writes, 0, "writer: cannot-name leaves " .. (initial and "another writer" or "absent file"))
 	end
 	-- Work item 3(b): no output until the second read; recovery never writes null.
@@ -63,14 +63,14 @@ return function(source)
 	M.focus_sample(state, f.api, true)
 	eq(J.decode(f.file).mode, "Atlas", "writer: good next read writes actual mode")
 	-- 3(c): every named failure gets its own line, once per reason transition.
-	local reasons = { "assertions: unreadable", "configurations: unreadable", "assertions: invalid JSON",
-		"configurations: invalid JSON", "assertions: missing data store", "configurations: missing modeConfigurations",
-		"assertions: missing mode identifier", "assertions: unknown mode identifier", "assertions: mode has no name" }
+	local reasons = { "assertions_unreadable", "configurations_unreadable", "assertions_json",
+		"configurations_json", "assertions_shape", "configurations_shape",
+		"assertions_identifier", "assertions_unknown", "assertions_name" }
 	f, state = fixture(), {}
 	for i, reason in reasons do
 		M.focus_observe(state, { error = reason }, f.api)
 		M.focus_observe(state, { error = reason }, f.api)
-		eq(f.logs[i], "focus: cannot name mode; " .. reason, "writer: one case line for " .. reason)
+		eq(f.logs[i], M.text[reason], "writer: one case line for " .. reason)
 		eq(#f.logs, i, "writer: repeated case stays quiet " .. reason)
 	end
 	-- 3(d): losing the source list keeps the previous file's list and looks.
@@ -110,8 +110,8 @@ return function(source)
 		end
 		eq(parse(false), parse(nil), "parser type guard: " .. slot[1])
 	end
-	eq(M.focus_parse({ data = "not an array" }, H.config()).error, "assertions: missing data store", "parser: data string rejected")
-	eq(M.focus_parse({ data = { [2] = {} } }, H.config()).error, "assertions: missing data store", "parser: sparse data rejected")
+	eq(M.focus_parse({ data = "not an array" }, H.config()).error, "assertions_shape", "parser: data string rejected")
+	eq(M.focus_parse({ data = { [2] = {} } }, H.config()).error, "assertions_shape", "parser: sparse data rejected")
 	eq(M.focus_parse({ data = { { storeAssertionRecords = { bad = {} } } } }, H.config()).mode, nil, "parser: record map rejected")
 	-- Native atomic writer: every operation hits only this fake filesystem.
 	local files, dirs, made, renamed, opened = {}, { ["/test"] = true }, {}, {}, {}

@@ -2524,7 +2524,141 @@ is left the host half writes `"live":false` so the bar hides.
   | `n` | `agent:dismiss` | Dismiss this agent, go to the next |
   | `m` | `agent:roster` | The roster |
 
-### Hammerspoon focus hook decisions (brief 2b3)
+### Hammerspoon writes the focus file
+
+The same module can report the Mac's Focus name, known modes and their looks.
+It never changes the Mac's Focus or writes the domain registry.
+Radar still reads only the agent-domains files.
+
+Set `radar.config.focus` before `radar.start()`:
+
+| Value | Behaviour |
+| --- | --- |
+| `"auto"` (default) | Follow the fresh, live export's `focus` key. Both the export and **Experimental: focus** must be on. |
+| `true` | Read macOS without the export, for a person who keeps the export off. |
+| `false` | Do not read macOS, start focus watchers or timers, or write the focus file. Use this with another writer. |
+
+The original kanata reconnect timer still runs with `false`.
+With `"auto"` and the row off, only the export watcher and gate timer remain.
+They read `attention.json`, never a macOS file.
+If Radar uses a custom export folder, set `AGENT_RADAR_STATE` for Hammerspoon
+to that folder too.
+
+The module stays self-contained for both install forms:
+`require("agent_radar")` with its folder on `package.path`, or `loadfile` on
+the released file's full path.
+For example, after installing a release:
+
+```lua
+local home = assert(os.getenv("HOME"))
+local radar = assert(loadfile(home .. "/.local/share/tern-plugins/agent-radar/current/hammerspoon/agent_radar.lua"))()
+radar.config.focus = "auto"
+radar.start()
+```
+
+Hammerspoon needs **Full Disk Access** to read
+`~/Library/DoNotDisturb/DB/Assertions.json` and `ModeConfigurations.json`.
+The module checks permission only with an open gate.
+Its three console lines, each printed once per state change, are:
+
+```text
+focus: gate closed
+focus: gate open; macOS files readable
+focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access
+```
+
+Readable files can still contain unusable data.
+A separate `focus: cannot name mode; ...` line identifies the failing file,
+invalid JSON, missing store, unknown identifier, missing identifier or missing name.
+Each reason prints once until the reason changes or a good read resets it.
+The hook retries once after 0.5 seconds before it accepts a source failure.
+It then clears a named file only when `by` is `agent-radar-hammerspoon`.
+Radar follows that clear as **All**.
+If another tool owns the file, that file and Radar's view stay unchanged.
+When the source list is unavailable, the clear keeps the file's known modes and looks.
+
+The file is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-domains/focus.json`.
+The hook creates missing parent folders, writes a temporary file beside it,
+and renames the temporary file over it.
+It writes only when the source mode, list or look changes.
+A reload first compares the existing file, ignoring `at` and `by`.
+After that, another writer's value stays until macOS changes.
+A closed gate leaves the file untouched.
+
+#### Use another tool
+
+Set the Hammerspoon hook to `false` before using another writer.
+These commands use the agent-domains primitive:
+
+```sh
+agent-domains focus mode Work --by my-hook
+agent-domains focus mode --clear
+```
+
+A tool can also write this format:
+
+```json
+{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill","tint":"systemBlueColor"}},"at":1794450000,"by":"my-hook"}
+```
+
+`mode` is the exact name, or `null` or absent for no mode.
+`modes` lists known names; `looks` maps names to optional `symbol` and `tint` strings.
+`at` is Unix seconds; `by` identifies the writer.
+A mode writer must omit `domains`.
+If it cannot supply `modes` or `looks`, it keeps those values from the existing file.
+Every writer uses a temporary file in the same folder and a rename.
+There is no lock: the last writer wins.
+
+#### For the user: check the released hook
+
+These are manual checks, not steps the test suite performs.
+
+1. After the release, reload Hammerspoon with the focus row off.
+   The console should show `focus: gate closed`.
+   Hyper+A, the URL and the kanata layer should work as before.
+2. In Radar settings, turn on **Write attention.json for the SketchyBar item and the hotkey**.
+   Turn on **Experimental: focus** in General.
+   Expect the readable or unreadable line above.
+   Normally the export takes one three-second poll and the watcher reacts in about one second.
+   Without watcher delivery, allow five seconds after the export changes, plus 0.5 seconds for a failed-read retry.
+3. If the line says unreadable, give Hammerspoon Full Disk Access in System Settings.
+   Reload Hammerspoon.
+   Confirm the readable line before continuing.
+4. Turn a Focus on with the Mac's own controls.
+   Check `focus.json` for its exact name, the sorted names, their looks,
+   a current Unix `at`, and `"by":"agent-radar-hammerspoon"`.
+   The file must have no `domains`.
+   Expect about one second after the Mac changes its files, or 60 seconds through the safety timer.
+   A failed read adds 0.5 seconds.
+5. Open Radar's find field.
+   Within its next normal three-second poll, the scope should show the mode and its badge.
+   With mappings, the view should show the domains that list the mode.
+   Without a mapping, the mode shows everything.
+   Turn the Focus off and confirm **All** with no mode part in the lens.
+6. Repeat the on/off check from the iPhone with Apple's Focus sharing on.
+   Count the delay only after the change reaches the Mac; this hook cannot bound Apple's sync.
+7. Let a schedule turn a Focus on.
+   Repeat with a place or automation if you use one.
+   Confirm that the Mac writes an assertion and that the hook reports the same name.
+   The hook deliberately does not guess activation from configured triggers.
+8. Turn **Experimental: focus** off.
+   Expect the closed line after the export changes: normally about one second, at most five seconds through the gate check.
+   No further macOS read or focus write should occur.
+   If the export stops without an off event, the gate closes within five seconds after `at` becomes 180 seconds old.
+
+These delays assume an awake Mac and a running event loop.
+Allow about four seconds from a delivered Mac file change to Radar's next poll,
+or about 64 seconds with the safety timer and a failed-read retry.
+Sleep, app suspension, disk faults and device sync have no finite bound.
+
+**Not proved on the user's devices:** manual and synced assertions, scheduled,
+place-based or automated activation, and precedence with two assertions.
+The actual `hs.json.decode` representation of both files, a permission prompt,
+Full Disk Access for Hammerspoon, and delivery of native watcher events also
+need the manual checks above.
+Tests use hand-written documents and fake native APIs; they never read the real DB.
+
+#### Focus hook decisions (brief 2b3)
 
 The matching note is in `hammerspoon/agent_radar.lua`.
 
@@ -2564,10 +2698,7 @@ The matching note is in `hammerspoon/agent_radar.lua`.
    A closed gate keeps no macOS watcher, source timer or retry, reads no macOS file,
    and writes nothing. The export watcher and gate timer read only `attention.json`.
    `false` starts neither; `true` ignores the export.
-4. **Permission.** Print each state only when it changes:
-   `focus: gate closed`;
-   `focus: gate open; macOS files readable`;
-   `focus: gate open; macOS files unreadable; check Hammerspoon Full Disk Access`.
+4. **Permission.** Print each of the three console states above only when it changes.
    A separate line names a parse/shape error, an unknown identifier or a missing name.
    When the hook cannot name the mode, it clears only its own named focus file, once.
    If it cannot read the list, it keeps the file's modes and looks.

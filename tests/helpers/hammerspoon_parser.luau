@@ -35,9 +35,9 @@ function H.run(source)
 	local n = 0; for _ in p.looks do n += 1 end
 	eq(n, 6, "parser: six looks")
 	eq(M.focus_parse(H.assertions("mode.b"), c).mode, "Brook", "parser: active identifier maps to name")
-	eq(M.focus_parse(H.assertions("missing"), c).error, "assertions: unknown mode identifier", "parser: unknown active identifier")
+	eq(M.focus_parse(H.assertions("missing"), c).error, "assertions_unknown", "parser: unknown active identifier")
 	c.data[1].modeConfigurations["unnamed"] = { mode = { symbolImageName = "star" } }
-	eq(M.focus_parse(H.assertions("unnamed"), c).error, "assertions: mode has no name", "parser: active mode without name")
+	eq(M.focus_parse(H.assertions("unnamed"), c).error, "assertions_name", "parser: active mode without name")
 	eq(#M.focus_parse(H.assertions(), c).modes, 6, "parser: inactive unnamed mode omitted")
 	c.data[1].modeConfigurations["mode.z"] = { mode = { name = "Atlas", symbolImageName = "wrong" } }
 	p = M.focus_parse(H.assertions(), c)
@@ -52,9 +52,9 @@ function H.run(source)
 	eq(M.focus_parse(a, c).mode, "Brook", "parser: missing dates sort last")
 	a.data[1].storeAssertionRecords[2].assertionStartDateTimestamp = nil
 	eq(M.focus_parse(a, c).mode, "Atlas", "parser: no dates keep array order")
-	eq(M.focus_parse_text("not json", "{}", J.decode).error, "assertions: invalid JSON", "parser: invalid JSON")
-	eq(M.focus_parse({}, c).error, "assertions: missing data store", "parser: no assertions data")
-	eq(M.focus_parse(a, {}).error, "configurations: missing modeConfigurations", "parser: no configuration data")
+	eq(M.focus_parse_text("not json", "{}", J.decode).error, "assertions_json", "parser: invalid JSON")
+	eq(M.focus_parse({}, c).error, "assertions_shape", "parser: no assertions data")
+	eq(M.focus_parse(a, {}).error, "configurations_shape", "parser: no configuration data")
 	local one = '{"data":[{"modeConfigurations":{"b":{"mode":{"name":"Brook"}},"a":{"mode":{"name":"Atlas"}}}}]}'
 	local two = '{"data":[{"modeConfigurations":{"a":{"mode":{"name":"Atlas"}},"b":{"mode":{"name":"Brook"}}}}]}'
 	eq(table.concat(M.focus_parse_text('{"data":[{}]}', one, J.decode).modes, ","),

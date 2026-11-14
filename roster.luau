@@ -154,7 +154,15 @@ type Roster = {
 
 local rosters: { [number]: Roster } = {}
 local next_seq = 0
-local blocks_published = ""
+-- The `roster_blocks` value this VM last wrote, as `publish_blocks` signs it.
+-- It starts as the empty set's signature, so a VM that never held a roster
+-- never writes the key. The app process loads this file too and holds no
+-- roster; it wrote "none" after each plugin reload, over the daemon's list
+-- (2026-11-14, tern.log 15:49:25, 15:50:38 and 15:56:27; at 15:50:38 both
+-- processes wrote the key again three times each). The daemon writes only
+-- when its own set changes, so the empty list stayed, and the window's
+-- Hyper+M (`show`) found no roster and opened a second one (15:52:39, 16:04:12).
+local blocks_published = "|"
 local ticks = 0
 local warned: { [string]: boolean } = {}
 

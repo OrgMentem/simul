@@ -2142,6 +2142,43 @@ the fixture. Not proven: the Edit widgets flow itself (the sandbox places the
 widget with `tern-sandbox --widgets`), real agents (only the fixture fed it),
 and the iPhone, whose shell draws no widget bar.
 
+## Domain focus data (hidden switch)
+
+`radar.settings` has a hidden boolean, `domain_focus`, off by default.
+It has no settings row. It hides no agent and changes no screen.
+The bases rule stands alone: `"base": false` removes a domain from new-project
+places, `+ folder` targets and repos roots, with either switch value.
+
+The decisions for brief 2b1a also live in `lib/focus.luau`:
+
+1. The window reads the focus once per poll in `publish_rosters`, for real
+   and fixture polls. Other publishes reuse its last snapshot.
+   `WModel.build` carries `focus` on the list and `domains` on each agent row.
+   The export uses that snapshot, also on a pane-focus change or a dismiss.
+   The old poll exports before publishing. The new poll exports within the
+   publish, before its first safe point, after it reads the focus.
+2. Each window reads for itself. Normally the values can differ for one
+   3-second poll. A registry change can add its 1.5-second cache interval.
+   Paused or sleeping windows have no finite bound.
+   The lease holder writes its snapshot; merged agents keep their window's domains.
+3. The host needs no focus. It writes a stale export without a focus key.
+   Its repos roots need only the independent `base: false` rule.
+4. The window computes `D.which` only with the switch on.
+   Its cache uses the cwd and the main-checkout anchor from `project_of`.
+   A registry change clears the cache. Quiet polls and renders call no `D.which`.
+   Remote agents have no domains: registry paths name folders on this Mac.
+5. Live schema 2 adds `focus: {mode: string|null, view: [names]|null}`.
+   A null view means everything. Each queue row adds `domains: [names]`,
+   deepest first, with `[]` for no match.
+   Off and `live: false` add no keys. The keys control writes, not a timer.
+   The existing minute heartbeat stays; neither external reader changes.
+
+Tests enable `radar.settings({domain_focus = true})` and inject file IO at the
+poll boundary. The sandbox uses fixture-only `AGENT_RADAR_DOMAIN_FOCUS=1`
+and `AGENT_RADAR_FIXTURE_EXPORT=1`, temp `XDG_CONFIG_HOME` and `XDG_STATE_HOME`,
+and a `sketchybar` stub first on `PATH`. `prototype/focus/run` supplies the
+manual focus-file command. Radar itself never writes that file.
+
 ## The bar item and the hotkey
 
 Turn on **Write attention.json for the SketchyBar item and the hotkey** in the

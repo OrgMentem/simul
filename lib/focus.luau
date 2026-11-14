@@ -1,0 +1,30 @@
+--!strict
+-- Focus data decision (brief 2b1a, contract 2b9e8c9).
+-- 1. The window reads once per completed poll, in publish_rosters, shared by
+--    real and fixture polls. Other publishes reuse the last snapshot. This
+--    module owns that snapshot; WModel.build puts it in list.focus and each
+--    agent's cached domains in its row. The export uses the same snapshot,
+--    including between polls. No filter, widget change or toast change here.
+--    The existing export precedes publish_rosters: move the poll export into
+--    that publish, before its first safe point, so it cannot use older focus.
+-- 2. Each window reads independently. Normally their focus differs by at most
+--    one 3 s poll; registry changes can add Store.CACHE_MS (1.5 s). A paused
+--    or sleeping window has no finite bound. The lease holder's snapshot is
+--    the export's; merged rows keep their originating window's domains.
+-- 3. The host needs no focus. Its stale export has no focus key. Its repos
+--    roots respect base:false regardless of the switch.
+-- 4. Only an enabled poll calls D.which, cached by cwd + the main-checkout
+--    anchor from project_of/radar.repo. Registry content changes clear the
+--    cache. A quiet poll and a render make zero calls. Remote agents have
+--    no domains: registry paths describe this Mac, not another host's disk.
+-- 5. Live schema 2 adds focus:{mode:string|null,view:[names]|null}; nil view
+--    means everything. Every queue row adds domains:[names], deepest first,
+--    including [] for no match. Off or live:false adds no keys. Semantic
+--    keys include focus/domains only when enabled; there is no timer write
+--    beyond the existing heartbeat. The readers remain unchanged.
+-- On-route: radar.settings({domain_focus=true}); no Sheets.SETTINGS row.
+-- Tests inject file IO into the poll boundary. The fixture-only sandbox
+-- route uses AGENT_RADAR_DOMAIN_FOCUS=1 and AGENT_RADAR_FIXTURE_EXPORT=1,
+-- temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a sketchybar stub first on PATH.
+-- Radar never writes focus.json. prototype/focus/run owns manual fixture
+-- writes. The default path performs no focus IO or domain computation.
